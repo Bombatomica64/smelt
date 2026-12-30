@@ -37,6 +37,12 @@ pub enum PyCollectionCtor {
     Tuple,
     /// A frozen set: `[members: set[T]]`, a set nothing else holds.
     FrozenSet,
+    /// `d.keys()`: `[dict]`, a dictionary or a mapping of `collections`.
+    DictKeys,
+    /// `d.values()`: `[dict]`.
+    DictValues,
+    /// `d.items()`: `[dict]`.
+    DictItems,
 }
 
 impl PyCollectionCtor {
@@ -53,6 +59,9 @@ impl PyCollectionCtor {
             | Self::FrozenSet => "new",
             Self::RangeChecked => "checked",
             Self::CounterFromCounts => "from_counts",
+            Self::DictKeys => "keys",
+            Self::DictValues => "values",
+            Self::DictItems => "entries",
         }
     }
 
@@ -76,6 +85,9 @@ impl PyCollectionCtor {
             Self::RangeChecked => "range_checked",
             Self::Tuple => "tuple",
             Self::FrozenSet => "frozenset",
+            Self::DictKeys => "dict_keys",
+            Self::DictValues => "dict_values",
+            Self::DictItems => "dict_items",
         }
     }
 }

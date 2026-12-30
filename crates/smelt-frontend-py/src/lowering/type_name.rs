@@ -72,7 +72,8 @@ impl ModuleBuilder<'_> {
         let is_union = matches!(self.ctx.krate.types.get(Self::expr_ty(body, whole)), Some(Type::Union(_) | Type::Optional(..)));
         // A library class has subclasses it does not tell of: a file opened to
         // be read is a `BufferedReader`.
-        let is_library = self.library_class_of(Self::expr_ty(body, whole)).is_some();
+        // Nor does a view say whether its dictionary is an `OrderedDict`.
+        let is_library = self.library_class_of(Self::expr_ty(body, whole)).is_some() || self.view_of(Self::expr_ty(body, whole)).is_some();
         let value = if is_union || is_library {
             let any = self.intern_type(Type::PyValue);
             self.at_dynamic_slot(whole, any, body)?

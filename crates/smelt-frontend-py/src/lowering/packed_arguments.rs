@@ -318,10 +318,21 @@ impl ModuleBuilder<'_> {
         self.expression_with_hint(&whole, body, type_hint)
     }
 
+    /// `{*a, b}`, the set of the items of `[*a, b]`.
+    fn starred_set(&mut self, set: &ruff_python_ast::ExprSet, type_hint: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Some(Expr::SetComp(mut whole)) = synthesized_expression("{__smelt_item for __smelt_item in ()}", set.range) else {
+            return Err(SmeltError::unsupported(self.span(set.range), "a set display"));
+        };
+        if let Some(generator) = whole.generators.first_mut() {
+            generator.iter = Self::list_display(set.elts.clone(), set.range);
+        }
+        self.expression_with_hint(&Expr::SetComp(whole), body, type_hint)
+    }
+
     /// Whether `value` is a list whose items a display at `type_hint` can hold
     /// as they are.
     fn is_list_at(&mut self, value: &Expr, type_hint: Option<TypeId>, body: &Body) -> bool {
-        self.static_receiver_type(value, body).is_some_and(|held| type_hint.is_none_or(|hint| hint == held) && matches!(self.ctx.krate.types.get(held), Some(Type::List(_))))
+        self.static_held_type(value, body).is_some_and(|held| type_hint.is_none_or(|hint| hint == held) && matches!(self.ctx.krate.types.get(held), Some(Type::List(_))))
     }
 
     /// `value[:]`, the copy of a list.
