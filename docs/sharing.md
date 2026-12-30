@@ -114,16 +114,16 @@ The random programs check the same promise on shapes nobody wrote down (`tests/r
 
 | Left out | Failing seeds | First |
 | --- | --- | --- |
-| `ListWrites`: a write by a call | 7 | 11 |
-| `ListWrites`: a write by a closure | 2 | 118 |
-| `ListWrites`: a write by an operation that is assigned | 10 | 54 |
-| `ListWrites`: the list's variable is replaced | 2 | 54 |
-| `ListWrites`: a store into the list | 0 (3 of 1,024) | 697 |
-| `Runs::by`: a closure is called | 2 | 118 |
-| `Runs::by`: a callback is called | 1 | 215 |
-| `give_back_before` | 8 | 33 |
-| `give_back_after` | 8 | 55 |
-| `arm_fields`: the arm is read once | 0 (3 of 640) | 317 |
+| `ListWrites`: a write by a call | 4 | 29 |
+| `ListWrites`: a write by a closure | 3 | 111 |
+| `ListWrites`: a write by an operation that is assigned | 13 | 30 |
+| `ListWrites`: the list's variable is replaced | 2 | 30 |
+| `ListWrites`: a store into the list | 0 (2 of 1,024) | 309 |
+| `Runs::by`: a closure is called | 3 | 111 |
+| `Runs::by`: a callback is called | 3 | 53 |
+| `give_back_before` | 13 | 29 |
+| `give_back_after` | 3 | 29 |
+| `arm_fields`: the arm is read once | 1 | 78 |
 | `arm_fields`: every arm stores the field | 0 of 1,024 | none |
 
 The last one changes the generated Rust of many programs and the output of none: the emitter asks the same question again

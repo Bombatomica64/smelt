@@ -184,8 +184,11 @@ impl Zone {
 
     /// Puts `added` into the table without closing it (the model's `insert`).
     pub(super) fn insert(&mut self, added: Fact) {
-        let row = self.bounds.chunks_mut(self.size).nth(added.left);
-        if let Some(known) = row.and_then(|row| row.get_mut(added.right)) {
+        let mut rows = self.bounds.chunks_mut(self.size);
+        let place = rows
+            .nth(added.left)
+            .and_then(|row| row.get_mut(added.right));
+        if let Some(known) = place {
             *known = meet(*known, added.bound);
         }
     }
