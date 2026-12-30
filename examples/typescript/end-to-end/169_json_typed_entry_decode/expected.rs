@@ -7670,7 +7670,7 @@ pub(crate) fn area(shape: Option<Option<SmeltUnion4>>) -> f64 {
     let _smelt_tmp_7: f64;
     let _smelt_tmp_10: f64;
     let _smelt_tmp_1: SmeltUnion4 = shape.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'kind')")).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of null (reading 'kind')"));
-    let _smelt_tmp_2: bool = match &_smelt_tmp_1 { SmeltUnion4::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion4::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "circle";
+    let _smelt_tmp_2: bool = (*match &_smelt_tmp_1 { SmeltUnion4::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion4::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "circle";
     if _smelt_tmp_2 {
     _smelt_tmp_4 = 3.141592653589793 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));
     _smelt_tmp_6 = _smelt_tmp_4 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));

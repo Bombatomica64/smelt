@@ -7050,7 +7050,7 @@ impl TrieNode {
     return this;
     }
     fn insert(&self, tokens: SmeltList<JsString>) -> Result<(), Box<dyn std::error::Error>> {
-    let mut token: JsString;
+    let mut token: ::std::cell::Ref<'_, JsString>;
     let mut next: Option<TrieNode>;
     let mut key: JsString;
     let mut _smelt_tmp_7: usize;
@@ -7072,8 +7072,8 @@ impl TrieNode {
     _smelt_tmp_7 = tokens.len();
     _smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    token = tokens.borrow()[_smelt_tmp_6].clone();
-    next = node.0.borrow().children.clone().get(&token);
+    token = ::std::cell::Ref::map(tokens.borrow(), |smelt_list| &smelt_list[_smelt_tmp_6]);
+    next = node.0.borrow().children.clone().get(&(*token));
     _smelt_tmp_10 = !(next.is_some());
     if _smelt_tmp_10 {
     _smelt_tmp_13 = Into::<Vec<_>>::into(smelt_for_in_record_keys(&node.0.borrow().children.clone()));
@@ -7086,7 +7086,7 @@ impl TrieNode {
     _smelt_tmp_19 = smelt_text!(":").clone();
     _smelt_tmp_20 = key.starts_with(&_smelt_tmp_19);
     _smelt_tmp_22 = smelt_text!(":").clone();
-    _smelt_tmp_23 = token.starts_with(&_smelt_tmp_22);
+    _smelt_tmp_23 = (*token).starts_with(&_smelt_tmp_22);
     _smelt_tmp_24 = _smelt_tmp_20 != _smelt_tmp_23;
     if _smelt_tmp_24 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltSymbol::from_spelling("Symbol()@237").into_smelt_unknown()));
@@ -7097,7 +7097,7 @@ impl TrieNode {
     }
     _smelt_tmp_25 = node.0.borrow().children.clone();
     let _smelt_tmp_26: TrieNode = TrieNode::new();
-    _smelt_tmp_25.insert(token, _smelt_tmp_26.clone());
+    _smelt_tmp_25.insert((*token).clone(), _smelt_tmp_26.clone());
     next = Some(_smelt_tmp_26);
     } else {
     }
@@ -7143,7 +7143,6 @@ impl Router {
     let _smelt_tmp_7: bool;
     let _smelt_tmp_8: TrieNode;
     let _smelt_tmp_9: SmeltList<JsString>;
-    let _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> bool>;
     let _smelt_tmp_13: bool;
     smelt_optional_link = self.0.borrow().tries.clone().get(&method);
     _smelt_tmp_6 = smelt_optional_link.is_none();
@@ -7151,10 +7150,6 @@ impl Router {
     if _smelt_tmp_7 {
     _smelt_tmp_8 = smelt_optional_link.expect("optional value was absent after narrowing");
     _smelt_tmp_9 = Into::<SmeltList<_>>::into({ let smelt_haystack = &path; smelt_haystack.split(smelt_text!("/"), usize::MAX) });
-    _smelt_tmp_10 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: bool = closure_arg_0 != "";
-    _smelt_tmp_1
-    });
     let e;
     'smelt_catch_3: {
     'smelt_try_3: {
