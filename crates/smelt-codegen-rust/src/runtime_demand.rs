@@ -2722,6 +2722,11 @@ impl RuntimeDemand {
         {
             self.add(Need::Unknown);
         }
+        // A call of a function with the elements of a list (`f.apply(x, list)`)
+        // hands each over as the erased value it is until its place is known.
+        if matches!(value, Rvalue::ClosureCallSpread { .. }) {
+            self.add(Need::Unknown);
+        }
         // A narrowing read of `T | undefined` at a type parameter that renders
         // erased goes through the same helper as one at `unknown`.
         if let Rvalue::Use(read) = value
