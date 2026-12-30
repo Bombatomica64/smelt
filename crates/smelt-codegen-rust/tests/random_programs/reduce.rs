@@ -152,7 +152,7 @@ fn inner_blocks(statement: &mut Stmt, visit: &mut dyn FnMut(&mut Vec<Stmt>)) {
         | Stmt::Loop(_, _, body)
         | Stmt::Closure(_, body, _)
         | Stmt::Hold(_, body)
-        | Stmt::Last(_, _, _, body, _) => {
+        | Stmt::Last(_, body) => {
             visit(body);
         }
         _ => {}
@@ -352,9 +352,8 @@ fn in_statement(statement: &mut Stmt, visit: Visit<'_>) {
                 in_cond(test, visit);
             }
         }
-        Stmt::SetOne(_, _, one) | Stmt::AddOne(_, one) | Stmt::Last(_, _, one, ..) => {
-            in_one(one, visit)
-        }
+        Stmt::SetOne(_, _, one) | Stmt::AddOne(_, one) => in_one(one, visit),
+        Stmt::Last(walked, _) => in_one(&mut walked.new, visit),
         Stmt::Step(..)
         | Stmt::Reverse(_)
         | Stmt::Cut(..)

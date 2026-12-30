@@ -313,10 +313,9 @@ pub(crate) enum Stmt {
     /// the block runs.
     Hold(Box<Held>, Vec<Self>),
     /// `let x = first; for (const y of list) { x = y; }`, the list one of
-    /// [`Many`] that may be empty and `first` a value in scope or a new one. The
-    /// block uses `x`, and after its last use the list is made shorter or turned
-    /// around, as the last pick says.
-    Last(Pick, Pick, One, Vec<Self>, Pick),
+    /// [`Many`] that may be empty. The block uses `x`, and after its last use the
+    /// list is written.
+    Last(Box<Walked>, Vec<Self>),
     /// A test of a union value's literal field: the value, how the test is
     /// spelled, the arms it lets through, and the two ways on.
     Narrow(Pick, Pick, Pick, Vec<Self>, Vec<Self>),
@@ -352,6 +351,19 @@ pub(crate) struct Held {
     /// The list gets a second name when the condition holds, and is made shorter
     /// or turned around through that while the element is held; the pick says how.
     pub(crate) written: Option<(Pick, Cond)>,
+}
+
+/// A list whose last element a variable takes from a loop.
+#[derive(Debug, Clone)]
+pub(crate) struct Walked {
+    /// The list.
+    pub(crate) list: Pick,
+    /// What the variable holds first: a variable in scope.
+    pub(crate) first: Pick,
+    /// The value of that when there is none.
+    pub(crate) new: One,
+    /// How the list is made shorter or turned around at the end.
+    pub(crate) how: Pick,
 }
 
 /// The field an assignment writes.

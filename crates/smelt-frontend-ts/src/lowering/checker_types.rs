@@ -215,10 +215,10 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(declared), Some(Type::Class { .. })) {
             return self.checker_instance_read(span, read, body);
         }
-        match self.checker_narrowed_arms(span, member, read, body) {
-            Some(ty) => body.push_flow_narrowing(read, ty, self.span(span.start, span.end)),
-            None => read,
-        }
+        self.checker_narrowed_arms(span, member, read, body)
+            .map_or(read, |ty| {
+                body.push_flow_narrowing(read, ty, self.span(span.start, span.end))
+            })
     }
 
     /// The read of `local`, spelled at `start..end`, asserted to the one arm of
@@ -277,10 +277,10 @@ impl ModuleBuilder<'_> {
         if !lacks_it {
             return receiver;
         }
-        match self.checker_narrowed_arms(span, None, receiver, body) {
-            Some(ty) => body.push_flow_narrowing(receiver, ty, self.span(span.start, span.end)),
-            None => receiver,
-        }
+        self.checker_narrowed_arms(span, None, receiver, body)
+            .map_or(receiver, |ty| {
+                body.push_flow_narrowing(receiver, ty, self.span(span.start, span.end))
+            })
     }
 
     /// The type [`Self::checker_narrowed_read`] asserts a read of a union to.

@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 
 use crate::program::{
     Cond, Field, Fields, Head, Held, Helper, Index, Item, List, Many, Maybe, Num, One, Pick,
-    Program, Shape, Stmt, Text, Value, Writers,
+    Program, Shape, Stmt, Text, Value, Walked, Writers,
 };
 
 /// What every generated file starts with: the `Item` type and the printers.
@@ -1306,9 +1306,7 @@ impl Renderer {
                 }
             }
             Stmt::Hold(held, body) => return self.hold(held, body),
-            Stmt::Last(list, first, one, body, how) => {
-                return self.last(*list, *first, one, body, *how);
-            }
+            Stmt::Last(walked, body) => return self.last(walked, body),
             Stmt::Narrow(pick, form, through, then, other) => {
                 return self.narrow(*pick, *form, *through, [then, other]);
             }
@@ -1511,16 +1509,16 @@ impl Renderer {
 
     /// A variable that a loop over a list gives each element, and a write of the
     /// list after its last use.
-    fn last(&mut self, list: Pick, first: Pick, one: &One, body: &[Stmt], how: Pick) -> bool {
-        let Some((list, elem)) = choose(&self.lists_of_many(), list).cloned() else {
+    fn last(&mut self, walked: &Walked, body: &[Stmt]) -> bool {
+        let Some((list, elem)) = choose(&self.lists_of_many(), walked.list).cloned() else {
             return self.bare_block(body);
         };
         self.line("{");
         let left = self.scope(|renderer| {
             let annotation = renderer.annotation(elem.ty());
-            let first = choose(&renderer.names(elem.ty()), first).cloned();
+            let first = choose(&renderer.names(elem.ty()), walked.first).cloned();
             let first = first.unwrap_or_else(|| {
-                let value = renderer.one(one, elem);
+                let value = renderer.one(&walked.new, elem);
                 let first = renderer.fresh("v");
                 renderer.line(&format!("const {first}: {annotation} = {value};"));
                 first
@@ -1535,7 +1533,7 @@ impl Renderer {
             let left = renderer.statements(body);
             if !left {
                 renderer.print(&name, elem.ty());
-                let cut = renderer.cut(&list, elem, how);
+                let cut = renderer.cut(&list, elem, walked.how);
                 renderer.line(&cut);
             }
             left
@@ -1665,14 +1663,14 @@ impl Renderer {
             self.frame.switched = Some(self.frame.loops.len());
         }
         self.line(&open);
-        let unpacked = form / 8 % 3 == 0;
-        let (then_left, then_known) = self.narrowed_block(index, &var, arms, unpacked, then);
+        let unpacked = (form / 8).is_multiple_of(3);
+        let (then_left, then_known) = self.narrowed_block((index, &var), arms, unpacked, then);
         let then_jumped = self.jumped;
         let (other_left, other_known) = if other.is_empty() && !switch {
             (false, true)
         } else {
             self.line(middle);
-            self.narrowed_block(index, &var, var.arms & !arms, false, other)
+            self.narrowed_block((index, &var), var.arms & !arms, false, other)
         };
         let other_jumped = self.jumped;
         self.frame.switched = switched;
@@ -1696,8 +1694,7 @@ impl Renderer {
     /// whether it leaves, and whether that is all the checker knows at its end.
     fn narrowed_block(
         &mut self,
-        index: usize,
-        var: &Var,
+        (index, var): (usize, &Var),
         arms: u8,
         unpacked: bool,
         body: &[Stmt],
