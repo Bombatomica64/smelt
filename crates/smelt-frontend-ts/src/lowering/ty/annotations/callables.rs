@@ -165,10 +165,10 @@ impl ModuleBuilder<'_> {
         params: &oxc::ast::ast::FormalParameters<'_>,
         return_type: &oxc::ast::ast::TSTypeAnnotation<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        self.push_closure_type_parameter_scope(type_parameters)?;
+        let own = self.push_closure_type_parameter_scope(type_parameters)?;
         let result = self.callable_parts_to_hir(params, return_type);
         self.pop_type_parameter_scope();
-        result
+        Ok(self.listing_own_params(result?, &own))
     }
 
     /// Take the type parameters of a generic function type the declaration

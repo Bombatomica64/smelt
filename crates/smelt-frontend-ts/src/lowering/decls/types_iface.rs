@@ -1009,8 +1009,7 @@ impl ModuleBuilder<'_> {
                             "dynamic computed interface methods are not lowered yet",
                         ));
                     }
-                    let _method_type_params =
-                        self.push_type_parameter_scope(method.type_parameters.as_deref())?;
+                    let own = self.push_type_parameter_scope(method.type_parameters.as_deref())?;
                     let result = (|| {
                         let return_ty = method
                             .return_type
@@ -1130,6 +1129,7 @@ impl ModuleBuilder<'_> {
                                     self.ctx.krate.types.get(return_ty),
                                     Some(Type::Future(_))
                                 ),
+                                type_params: Self::own_params(&own),
                                 ..FunctionType::new(param_tys, return_ty)
                             }));
                         // An optional method may be absent, exactly as an
@@ -1183,7 +1183,7 @@ impl ModuleBuilder<'_> {
                     // `Type::Function`) instead of an erased dictionary. Its
                     // own type parameters are scoped so generic construct
                     // signatures resolve their parameters.
-                    let _construct_type_params =
+                    let own =
                         self.push_type_parameter_scope(signature.type_parameters.as_deref())?;
                     let result = (|| {
                         let return_ty = signature
@@ -1209,6 +1209,7 @@ impl ModuleBuilder<'_> {
                     construct_signatures.push(FunctionType {
                         mutable_params: self
                             .mutable_params_from_returned_tuple_state(&params, return_ty),
+                        type_params: Self::own_params(&own),
                         ..FunctionType::new(params, return_ty)
                     });
                 }

@@ -290,6 +290,48 @@ impl ModuleBuilder<'_> {
         self.push_constraint_resolving_scope(params, false)
     }
 
+    /// The type parameters `declared` for a signature that a value of its type lists as its
+    /// own ([`smelt_hir::own_params`]): one with a constraint is that constraint there.
+    pub(in crate::lowering) fn own_params(declared: &[TypeParamDef]) -> Vec<smelt_hir::Symbol> {
+        let own = declared.iter().filter(|param| param.constraint.is_none());
+        own.map(|param| param.name).collect()
+    }
+
+    /// The function type `ty` where its signature declares the type parameters `declared`.
+    pub(in crate::lowering) fn listing_own_params(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        declared: &[TypeParamDef],
+    ) -> smelt_hir::TypeId {
+        let type_params = Self::own_params(declared);
+        let types = &mut self.ctx.krate.types;
+        match types.get(ty) {
+            Some(Type::Function(function)) if !type_params.is_empty() => {
+                let function = smelt_hir::FunctionType {
+                    type_params,
+                    ..function.clone()
+                };
+                types.intern(Type::Function(function))
+            }
+            _ => ty,
+        }
+    }
+
+    /// Gives `closure`, lowered in the scope of the type parameters `declared`, the type a
+    /// value of it has outside.
+    pub(in crate::lowering) fn close_signature(
+        &mut self,
+        closure: smelt_hir::ExprId,
+        declared: &[TypeParamDef],
+        body: &mut smelt_hir::Body,
+    ) {
+        let ty = self.listing_own_params(Self::expr_ty(body, closure), declared);
+        let index = usize::try_from(closure.0).ok();
+        if let Some(closure) = index.and_then(|index| body.exprs.get_mut(index)) {
+            closure.ty = ty;
+        }
+    }
+
     /// The scope [`Self::push_closure_type_parameter_scope`] describes; with
     /// `keep_erased_bounds`, a parameter whose constraint admits every object
     /// (`T extends JSONValue | {} | InvalidJSONValue`, see [`Self::bound_erases`])

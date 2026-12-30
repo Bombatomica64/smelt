@@ -710,10 +710,10 @@ impl ModuleBuilder<'_> {
         arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        self.push_closure_type_parameter_scope(arrow.type_parameters.as_deref())?;
+        let own = self.push_closure_type_parameter_scope(arrow.type_parameters.as_deref())?;
         let result = self.local_arrow_function_type_in_scope(arrow, type_hint);
         self.pop_type_parameter_scope();
-        result
+        Ok(self.listing_own_params(result?, &own))
     }
 
     /// [`Self::local_arrow_function_type`] once the arrow's scope is pushed.

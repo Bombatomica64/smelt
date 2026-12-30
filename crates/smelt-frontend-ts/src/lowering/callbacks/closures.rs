@@ -401,7 +401,7 @@ impl ModuleBuilder<'_> {
             self.function_expression_in_scope(function, type_hint, span, outer_body)
         });
         self.pop_type_parameter_scope();
-        value
+        value.inspect(|closure| self.close_signature(*closure, &own, outer_body))
     }
 
     /// [`Self::function_expression_value`] with its type parameters in scope.

@@ -1542,7 +1542,7 @@ impl ModuleBuilder<'_> {
             Ok(closure)
         })();
         self.pop_type_parameter_scope();
-        result
+        result.inspect(|closure| self.close_signature(*closure, &own_type_params, body))
     }
 
     /// The checker's inferred return for the unhinted `arrow` (its
