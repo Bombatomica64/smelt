@@ -1212,7 +1212,8 @@ fn lower_module_bodies(
 /// the body, which was lowered with the names the source declares, and in what a call of it
 /// answers ([`smelt_hir::Crate::own_params`]). Nothing holds the types they had before.
 fn name_own_params_alike(krate: &smelt_hir::Crate, mir: &mut Mir) {
-    if krate.own_params.is_empty() {
+    let lists = |ty: &Type| matches!(ty, Type::Function(own) if !own.type_params.is_empty());
+    if krate.own_params.is_empty() && !mir.types.all().iter().any(lists) {
         return;
     }
     let names = krate.own_params.iter().copied().collect();
