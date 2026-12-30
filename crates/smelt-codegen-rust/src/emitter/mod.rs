@@ -1069,9 +1069,9 @@ impl EmitContext {
         let HirOrigin::ClassMethod { class, method, .. } = function.origin else {
             return Ok(None);
         };
-        let own = crate::classes::find_class(mir, class)
-            .is_some_and(|item| item.own_methods.iter().any(|own| own.name == method));
-        if !own || !self.is_reference_class(class) {
+        if !smelt_mir::this_channel::is_arrow_field(mir, function)
+            || !self.is_reference_class(class)
+        {
             return Ok(None);
         }
         let class_name = mir

@@ -5,7 +5,7 @@
 //! by a call terminator; this module is that rule, once, for every entry of
 //! `smelt_hir::for_each_transcribed_op!`.
 
-use smelt_hir::{Expr, ExprKind, Span, Type, TypeId, type_normalize::peel_optional};
+use smelt_hir::{Expr, ExprId, ExprKind, Span, Type, TypeId, type_normalize::peel_optional};
 
 use crate::{Callee, MirListSpliceItem, Operand, Place, Rvalue, Terminator};
 
@@ -14,22 +14,31 @@ use super::context::LoweringCtx;
 
 /// Lowers one op field from its HIR form to its MIR form.
 macro_rules! lower_op_field {
-    ($ctx:ident, one, $field:ident) => {
+    ($ctx:ident, one, $field:ident @ CALLED) => {
+        $ctx.lower_called(*$field)?
+    };
+    ($ctx:ident, one, $field:ident $(@ $role:tt)?) => {
         $ctx.lower_expr(*$field)?
     };
-    ($ctx:ident, opt, $field:ident) => {
+    ($ctx:ident, opt, $field:ident @ CALLED) => {
+        $field
+            .as_ref()
+            .map(|child| $ctx.lower_called(*child))
+            .transpose()?
+    };
+    ($ctx:ident, opt, $field:ident $(@ $role:tt)?) => {
         $field
             .as_ref()
             .map(|child| $ctx.lower_expr(*child))
             .transpose()?
     };
-    ($ctx:ident, many, $field:ident) => {
+    ($ctx:ident, many, $field:ident $(@ $role:tt)?) => {
         $field
             .iter()
             .map(|child| $ctx.lower_expr(*child))
             .collect::<Result<Vec<_>, _>>()?
     };
-    ($ctx:ident, splice, $field:ident) => {
+    ($ctx:ident, splice, $field:ident $(@ $role:tt)?) => {
         $field
             .iter()
             .map(|item| {
@@ -40,22 +49,22 @@ macro_rules! lower_op_field {
             })
             .collect::<Result<Vec<_>, LowerError>>()?
     };
-    ($ctx:ident, symbol_pairs, $field:ident) => {
+    ($ctx:ident, symbol_pairs, $field:ident $(@ $role:tt)?) => {
         lower_op_field!($ctx, { _ }, $field)
     };
-    ($ctx:ident, { $key:ty }, $field:ident) => {
+    ($ctx:ident, { $key:ty }, $field:ident $(@ $role:tt)?) => {
         $field
             .iter()
             .map(|(key, value)| Ok((key.clone(), $ctx.lower_expr(*value)?)))
             .collect::<Result<Vec<_>, LowerError>>()?
     };
-    ($ctx:ident, [$data:ty], $field:ident) => {
+    ($ctx:ident, [$data:ty], $field:ident $(@ $role:tt)?) => {
         $field.clone()
     };
-    ($ctx:ident, (sym $label:literal), $field:ident) => {
+    ($ctx:ident, (sym $label:literal), $field:ident $(@ $role:tt)?) => {
         *$field
     };
-    ($ctx:ident, (ty), $field:ident) => {
+    ($ctx:ident, (ty), $field:ident $(@ $role:tt)?) => {
         *$field
     };
 }
@@ -102,7 +111,7 @@ macro_rules! define_lower_transcribed_op {
                 let value = match &expr.kind {
                     $(
                         ExprKind::$name $({ $($field),* })? => {
-                            $($(let $field = lower_op_field!(self, $kind, $field);)*)?
+                            $($(let $field = lower_op_field!(self, $kind, $field $(@ $role)?);)*)?
                             Rvalue::$name $({ $($field),* })?
                         }
                     )*
@@ -122,6 +131,30 @@ macro_rules! define_lower_transcribed_op {
 smelt_hir::for_each_transcribed_op!(define_lower_transcribed_op);
 
 impl LoweringCtx<'_> {
+    /// Lowers a value an operation calls. A method read off an instance
+    /// (`list.map(one.show)`) is a function made there, so it is stored at its
+    /// type first, as `const show = one.show` stores it.
+    pub(super) fn lower_called(&mut self, called: ExprId) -> Result<Operand, LowerError> {
+        let value = self.lower_expr(called)?;
+        let Some(Place::Field { base, field }) = value.place() else {
+            return Ok(value);
+        };
+        let Some(Type::Class { name, .. }) = self.krate.types.get(self.mir_local(*base)?.ty) else {
+            return Ok(value);
+        };
+        let stored = self.hir_class(*name).is_none()
+            || self.class_mro(*name).into_iter().any(|class| {
+                self.hir_class(class)
+                    .is_some_and(|item| item.fields.iter().any(|held| held.name == *field))
+            });
+        if stored {
+            return Ok(value);
+        }
+        let read = self.hir_expr(called)?;
+        let (ty, span) = (read.ty, read.span);
+        self.assign_temp(ty, span, Rvalue::Use(value))
+    }
+
     /// Places a lowered operation: an assignment, or for an op that can throw a
     /// call terminator.
     ///

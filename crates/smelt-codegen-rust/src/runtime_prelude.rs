@@ -358,6 +358,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         }
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
+        // A conversion whose failure is an answer.
+        "caught_conversions" => Some(
+            flag_for(demand, facts, "live_arrays") == Some(true)
+                || demand.has(Need::MethodReceivers),
+        ),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
         "typed_list_links" => Some(
             flag_for(demand, facts, "list_links") == Some(true) || demand.has(Need::ViewedLists),
@@ -619,6 +624,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "host_constructor" => Need::HostConstructor,
         "this_channel" => Need::ThisChannel,
         "this_read" => Need::ThisRead,
+        "method_receivers" => Need::MethodReceivers,
         "promise_receiver" => Need::PromiseReceiver,
         "construct" => Need::Construct,
         "instance_of_value" => Need::InstanceOfValue,

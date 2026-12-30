@@ -872,7 +872,7 @@ impl FunctionEmitter<'_> {
             ""
         };
         // `sort_by`'s closure has no error channel: a throw leaves as a panic.
-        let thrown = if function_ty.may_throw {
+        let thrown = if self.function_value_call_is_fallible(function_ty) {
             ".unwrap_or_else(|error: Box<dyn ::std::error::Error>| smelt_panic_throw(error))"
         } else {
             ""

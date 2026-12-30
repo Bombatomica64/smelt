@@ -507,6 +507,8 @@ declare_needs! {
     ThisChannel,
     /// A read of that channel.
     ThisRead,
+    /// A method taken as a value, which asks its call for the instance.
+    MethodReceivers,
     /// Receiver validation for a Promise static read as a callable.
     PromiseReceiver,
     /// JavaScript `[[Construct]]` through a function value.
@@ -1045,6 +1047,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::ThisChannel, &[Need::Unknown]),
     (Need::ThisRead, &[Need::ThisChannel]),
+    // A receiver that is no such instance fails to convert, which is caught.
+    (Need::MethodReceivers, &[Need::ThisRead, Need::PanicRoute]),
     (Need::PromiseReceiver, &[Need::Construct]),
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
@@ -1794,6 +1798,12 @@ impl RuntimeDemand {
         let names_exit = mir.symbols.lookup_rendered("SystemExit", "SystemExit");
         if demand.has(Need::PyException) && names_exit.is_some() {
             demand.add(Need::PyExit);
+        }
+        // A method taken as a value runs on the receiver its call names, where
+        // some call, a closure's included, names one.
+        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
+        {
+            demand.add(Need::MethodReceivers);
         }
         // A class converts itself under a directive by its own methods. What
         // its own type cannot draw or convert is erased, which only a program

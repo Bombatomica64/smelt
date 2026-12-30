@@ -688,7 +688,7 @@ impl LoweringCtx<'_> {
             } => {
                 let (list_operand, writeback) = self.lower_mutation_receiver(*list)?;
                 let comparator_operand = comparator
-                    .map(|comparator_expr| self.lower_expr(comparator_expr))
+                    .map(|comparator_expr| self.lower_called(comparator_expr))
                     .transpose()?;
                 let key_operand = key.map(|key_expr| self.lower_expr(key_expr)).transpose()?;
                 let sorted = self.place_callback_op(
@@ -1284,7 +1284,7 @@ impl LoweringCtx<'_> {
     }
 
     /// The HIR class named `name`.
-    fn hir_class(&self, name: Symbol) -> Option<&smelt_hir::Class> {
+    pub(super) fn hir_class(&self, name: Symbol) -> Option<&smelt_hir::Class> {
         self.krate.items.iter().find_map(|item| {
             if let smelt_hir::Item::Class(found) = item
                 && found.name == name
