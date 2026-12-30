@@ -123,8 +123,8 @@ use smelt_hir::{Type, TypeId};
 
 use self::summary::{ArgumentEffect, CallSummaries, ParamEffect, SummaryFacts};
 use crate::{
-    Callee, ClosureId, FuncId, GlobalProjection, LocalId, LocalKind, Mir, MirClosure, MirFunction,
-    Operand, Place, Rvalue, Statement, Terminator,
+    BodyOwner, Callee, ClosureId, FuncId, GlobalProjection, LocalId, LocalKind, Mir, MirClosure,
+    MirFunction, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// The class assigned to one list-typed local.
@@ -261,6 +261,15 @@ pub enum BodyKey {
     Function(FuncId),
     /// A closure body.
     Closure(ClosureId),
+}
+
+impl From<BodyKey> for BodyOwner {
+    fn from(key: BodyKey) -> Self {
+        match key {
+            BodyKey::Function(id) => Self::Function(id),
+            BodyKey::Closure(id) => Self::Closure(id),
+        }
+    }
 }
 
 /// The list-escape facts for one MIR body.
@@ -1161,9 +1170,10 @@ impl<'a> BodyWalk<'a> {
 
     /// Record that list local `local`, read by a moved operand when `moved`,
     /// escapes for `reason`: a hand-off when the move publishes it for a
-    /// genuine reason, an escape otherwise.
+    /// genuine reason, an escape otherwise. A closure that is given the list
+    /// has it as the shared list it is typed as, and can change it at any call.
     fn escape_local(&mut self, local: LocalId, reason: EscapeReason, moved: bool) {
-        if moved && reason.is_genuine() {
+        if moved && reason.is_genuine() && reason != EscapeReason::Captured {
             self.groups.hand_off(local.0, reason);
         } else {
             self.groups.escape(local.0, reason);

@@ -189,7 +189,7 @@ fn tag_all (FuncId(15)) -> List<String>
     %2 temp: fn(T, Float, List<T>) -> String
     %3 temp: List<String>
   bb0:
-    %2 = closure ClosureId(0) [copy %1]
+    %2 = closure ClosureId(0) [move %1]
     %3 = list_map move %0, move %2
     return move %3
 

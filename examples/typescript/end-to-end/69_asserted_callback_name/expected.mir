@@ -99,7 +99,7 @@ fn main (FuncId(3)) -> None
     %28 = call fn2() -> bb7
   bb7:
     %2 = move %28
-    %29 = closure ClosureId(6) [copy %2]
+    %29 = closure ClosureId(6) [move %2]
     %30 = list_filter move %0, move %29
     %31 = string_join move %30, ","
     %32 = call @console_log(move %31) -> bb8

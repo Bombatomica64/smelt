@@ -8,10 +8,6 @@ expression: emitted
 // ... shared generated runtime prelude omitted from selective snapshot ...
 
 fn double(values: &SmeltList<f64>) -> SmeltList<f64> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
-    let _smelt_tmp_1: f64 = closure_arg_0 * 2.0;
-    _smelt_tmp_1
-    });
     let _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_1: f64 = closure_arg_0 * 2.0;
     _smelt_tmp_1

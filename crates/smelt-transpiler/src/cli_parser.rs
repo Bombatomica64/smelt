@@ -79,6 +79,10 @@ pub enum Command {
         #[arg(long)]
         deny_type_errors: bool,
     },
+    /// Run the commands standard input lists, one JSON array per line
+    #[command(hide = true)]
+    Serve,
+
     /// Scaffold a new smelt project in a directory of that name
     New {
         /// Project name

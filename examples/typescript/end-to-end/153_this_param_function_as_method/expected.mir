@@ -23,11 +23,11 @@ fn match (FuncId(0)) -> List<String>
     %5 = this
     %3 = copy %5.field5
     %4 = []
-    %7 = closure ClosureId(0) [copy %4, copy %3]
+    %7 = closure ClosureId(0) [move %4, copy %3]
     %2 = move %7
     %8 = this
     %8.field2 = copy %2
-    %9 = dict_keys copy %3
+    %9 = dict_keys move %3
     %10 = len move %9
     %11 = call @console_log("first match", move %10) -> bb1
   bb1:
@@ -208,7 +208,7 @@ fn new (FuncId(8)) -> App
     storage_live %2
     %2 = copy %1[copy %7]!inb
     %10 = closure ClosureId(4) [copy %0, copy %2]
-    %0[copy %2] = move %10
+    %0[move %2] = move %10
     goto bb3
   bb3:
     %7 = copy %7 + 1
@@ -384,7 +384,7 @@ fn main (FuncId(11)) -> None throws
     %47 = {"prefix": "hi "}
     %48 = bind_this move %46, move %47
     %2 = move %48
-    %49 = closure ClosureId(6) [copy %2]
+    %49 = closure ClosureId(6) [move %2]
     %3 = move %49
     %50 = closure_call move %3("bob")
     %51 = call @console_log(move %50) -> bb17
@@ -394,7 +394,7 @@ fn main (FuncId(11)) -> None throws
     %54 = bind_this move %52, move %53
     %4 = move %54
     %5 = "amy"
-    %55 = closure ClosureId(8) [copy %4, copy %5]
+    %55 = closure ClosureId(8) [move %4, move %5]
     %6 = move %55
     %56 = closure_call move %6()
     %57 = call @console_log(move %56) -> bb18
@@ -460,7 +460,7 @@ closure ClosureId(2) -> List<String> throws
     %4 = closure_call copy %3.field2(move %0, move %1)
     %8 = bind_this copy %3.field2, copy %3
     %5 = move %8
-    %9 = closure ClosureId(3) [copy %5]
+    %9 = closure ClosureId(3) [move %5]
     %2.field2 = move %9
     %10 = "SmartRouter + " + move %3.field0
     %2.field0 = move %10

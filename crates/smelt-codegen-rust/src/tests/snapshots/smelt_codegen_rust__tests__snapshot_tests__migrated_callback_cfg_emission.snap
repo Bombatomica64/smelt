@@ -8,10 +8,6 @@ expression: emitted
 // ... shared generated runtime prelude omitted from selective snapshot ...
 
 fn plus_one(values: &SmeltList<f64>) -> SmeltList<f64> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
-    let _smelt_tmp_1: f64 = closure_arg_0 + 1.0;
-    _smelt_tmp_1
-    });
     let _smelt_tmp_2: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_1: f64 = closure_arg_0 + 1.0;
     _smelt_tmp_1
@@ -20,10 +16,6 @@ fn plus_one(values: &SmeltList<f64>) -> SmeltList<f64> {
 }
 
 fn lower(values: &SmeltList<JsString>) -> SmeltList<JsString> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: JsString = closure_arg_0.to_lower_case();
-    _smelt_tmp_1
-    });
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = closure_arg_0.to_lower_case();
     _smelt_tmp_1
@@ -32,24 +24,12 @@ fn lower(values: &SmeltList<JsString>) -> SmeltList<JsString> {
 }
 
 fn spread(values: &SmeltList<f64>, args: SmeltList<f64>, func: &dyn Fn(SmeltList<f64>) -> f64) -> SmeltList<f64> {
-    let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let args = args.clone();
-    move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
+    let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
     let _smelt_tmp_3: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![closure_arg_0]; smelt_list_items });
     let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_3.into_owned_vec(); let mut smelt_concat = Vec::with_capacity(args.len().saturating_add(smelt_rest.len())); smelt_concat.extend(args.borrow().iter().cloned()); smelt_concat.extend(smelt_rest); smelt_concat });
     let _smelt_tmp_5: f64 = func(_smelt_tmp_4);
     _smelt_tmp_5
-    }
-});
-    let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
-    let args = args.clone();
-    move |closure_arg_0: f64, _arg0: f64, _arg1: &SmeltList<f64>| {
-    let _smelt_tmp_3: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![closure_arg_0]; smelt_list_items });
-    let _smelt_tmp_4: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_rest = _smelt_tmp_3.into_owned_vec(); let mut smelt_concat = Vec::with_capacity(args.len().saturating_add(smelt_rest.len())); smelt_concat.extend(args.borrow().iter().cloned()); smelt_concat.extend(smelt_rest); smelt_concat });
-    let _smelt_tmp_5: f64 = func(_smelt_tmp_4);
-    _smelt_tmp_5
-    }
-}); let smelt_array = values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { if smelt_is_number_hole(*smelt_item) { smelt_number_hole() } else { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) } }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_4;
 }
 
@@ -76,10 +56,6 @@ fn collect_indices(values: &SmeltList<f64>) -> SmeltList<f64> {
 }
 
 fn iso(values: &SmeltList<SmeltDate>) -> SmeltList<JsString> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: SmeltDate, _arg0: f64, _arg1: &SmeltList<SmeltDate>| {
-    let _smelt_tmp_1: JsString = JsString::from((closure_arg_0).to_iso_string());
-    _smelt_tmp_1
-    });
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltDate, _arg0: f64, _arg1: &SmeltList<SmeltDate>| {
     let _smelt_tmp_1: JsString = JsString::from((closure_arg_0).to_iso_string());
     _smelt_tmp_1

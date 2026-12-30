@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::check::{Uses, settled};
 use super::decide_tests::{compare, open_model};
 use super::search::Cost;
-use super::{Answer, Block, Body, Name, Step};
+use super::{Answer, Block, Body, Key, Name, Step};
 
 /// The cases, as `AnTT` reads them.
 const CASES: &str = include_str!(concat!(
@@ -81,13 +81,20 @@ fn step(
                 name: names.of(name)?,
             })
         }
-        (Some("change"), Some([name])) => Ok(Step::Change(names.of(name)?)),
-        (Some("look"), Some([name])) => Ok(Step::Look(names.of(name)?)),
+        (Some("change"), Some([name])) => Ok(Step::Change(names.of(name)?, Vec::new())),
+        (Some("look"), Some([name])) => Ok(Step::Look(names.of(name)?, Vec::new())),
         (Some("site"), Some([site, to, from])) => Ok(Step::Site {
             site: sites.of(site)?,
             to: names.of(to)?,
             from: names.of(from)?,
         }),
+        (Some("part"), Some([site, to, from])) => Ok(Step::Part {
+            site: sites.of(site)?,
+            to: names.of(to)?,
+            from: names.of(from)?,
+            path: vec![Key::Behind],
+        }),
+        (Some("ends"), Some([taken])) => Ok(Step::Ends(sites.all(taken)?.into())),
         (Some("call"), Some([function, args])) => Ok(Step::Call {
             function: number(function)?,
             args: names.all(args)?,

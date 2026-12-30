@@ -78,12 +78,12 @@ fn a_part_a_handler_reads_stays() {
     }
 }
 
-/// The closure reads its capture whenever it runs, here after the read.
+/// The closure has the pair for itself, so the read of the whole is the last one.
 #[test]
-fn a_part_of_a_captured_variable_stays() {
+fn a_captured_variable_is_given_up_to_the_last_read_of_a_part() {
     assert_parts(
         "export function f(): () => string { const p = pair(); const g = () => p[0] + p[1]; console.log(p[0]); return g; }\n",
-        &["copy"],
+        &["move"],
     );
 }
 

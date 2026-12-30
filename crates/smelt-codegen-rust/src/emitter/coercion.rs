@@ -1320,13 +1320,13 @@ impl FunctionEmitter<'_> {
         value: &Operand,
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let value = self.erase(value)?;
+        let erased = self.erase(value)?;
         let scope = self.render_scope();
         if matches!(
             self.mir.types.get(target),
             Some(Type::Generator { is_async: true, .. })
         ) {
-            let iterator = RustExpr::chain(format!("smelt_async_iterator({})", value.delimited()));
+            let iterator = RustExpr::chain(format!("smelt_async_iterator({})", erased.delimited()));
             return self.extract_generator(&iterator.owned(), target, &scope);
         }
         let stepped = self.erased_iteration(
@@ -1338,7 +1338,7 @@ impl FunctionEmitter<'_> {
             self.carrier()?,
             format_args!(
                 "{{ let smelt_erased_iterable = {value}; {stepped} }}",
-                value = value.delimited()
+                value = erased.delimited()
             ),
         )))
     }

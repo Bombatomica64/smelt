@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::common::{TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, smelt_in};
+use crate::common::{TempProject, TestResult, ensure, ensure_build_prints};
 use crate::verified_program;
 
 /// Behaviour, against `CPython`: a keyword binds the parameter of its name for
@@ -65,10 +65,9 @@ print(helpers.area(2, height=3), helpers.area(height=4, width=5), helpers.area(6
 meter = helpers.Meter(step=2)
 print(meter.start, meter.step, helpers.Meter(1, step=3).step)
 ";
-    let stdout = output_of(&[("helpers.py", helpers), ("main.py", main)])?;
-    ensure_eq(
-        &stdout.as_str(),
-        &"203 504 610\n0 2 3\n",
+    ensure_prints(
+        &[("helpers.py", helpers), ("main.py", main)],
+        "203 504 610\n0 2 3\n",
         "keywords of a module's members",
     )
 }
@@ -99,16 +98,15 @@ bag.put(3, times=2)
 bag.put(item=4)
 print(len(bag.items), bag.put_all([1, 2], twice=True))
 ";
-    let stdout = output_of(&[("main.py", main)])?;
-    ensure_eq(
-        &stdout.as_str(),
-        &"3 4\n",
+    ensure_prints(
+        &[("main.py", main)],
+        "3 4\n",
         "keywords of a generic class's method",
     )
 }
 
-/// What the program of these source files prints; `main.py` is its entry.
-fn output_of(files: &[(&str, &str)]) -> TestResult<String> {
+/// Checks what the program of these source files prints; `main.py` is its entry.
+fn ensure_prints(files: &[(&str, &str)], expected: &str, label: &str) -> TestResult {
     let project = TempProject::new()?;
     let root = project.path();
     fs::create_dir_all(root.join("src"))?;
@@ -119,6 +117,5 @@ fn output_of(files: &[(&str, &str)]) -> TestResult<String> {
         root.join("Smelt.toml"),
         "[project]\nname = \"keywords\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.py\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"keywords\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
-    cargo_run_manifest(&root.join("dist/Cargo.toml"))
+    ensure_build_prints(root, expected, label)
 }

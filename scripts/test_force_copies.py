@@ -56,6 +56,13 @@ class ForceCopies(unittest.TestCase):
         copies.write(self.crate)
         self.assertIn(b"take(a, b.name.clone())", self.file.read_bytes())
 
+    def test_the_reason_is_what_the_error_says(self):
+        moved = {**error(0, 1, "use of moved value: `c`", "value moved here, in previous iteration of loop"), "code": {"code": "E0382"}}
+        self.assertEqual(force_copies.reason(moved), "E0382 loop")
+        captured = {**error(0, 1, "cannot move out of `c`, a captured variable in an `Fn` closure"), "code": {"code": "E0507"}}
+        self.assertEqual(force_copies.reason(captured), "E0507 captured variable in an `Fn` closure")
+        self.assertEqual(force_copies.reason(error(0, 1, "lifetime may not live long enough")), "lifetime may not live long enough")
+
     def test_an_error_puts_back_the_copy_at_its_place(self):
         copies = self.copies()
         at = SOURCE.replace(b".clone()", b"").index(b"b.name")

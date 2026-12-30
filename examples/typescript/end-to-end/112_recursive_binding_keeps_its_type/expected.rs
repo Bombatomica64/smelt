@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -858,7 +859,6 @@ pub(crate) fn banner(text: JsString, times: f64) -> JsString {
     let smelt_capture_repeat: ::std::rc::Rc<::std::cell::RefCell<SmeltBinding<::std::rc::Rc<dyn Fn(f64, JsString) -> JsString>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltBinding::unbound()));
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_repeat = ::std::rc::Rc::downgrade(&smelt_capture_repeat);
-    let text = text.clone();
     move |closure_arg_0: f64, closure_arg_1: JsString| {
     let _smelt_tmp_5: f64;
     let _smelt_tmp_6: JsString;
@@ -884,7 +884,6 @@ pub(crate) fn trim(label: JsString) -> JsString {
     let suffix: JsString = smelt_text!("!").clone();
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_strip = ::std::rc::Rc::downgrade(&smelt_capture_strip);
-    let suffix = suffix.clone();
     move |closure_arg_0: JsString| {
     let _smelt_tmp_7: f64;
     let _smelt_tmp_8: f64;
