@@ -27,6 +27,10 @@ SEEN = [HELD, {"name": "b", "table": [["Cell", "Link", "apart"]], "pair": ["Cell
 JOINED = {"name": "a", "definitions": [["x", {"both": ["y", {"part": {"text": "a%"}}]}], ["y", None]],
           "asked": "x", "answer": "formatted"}
 TEXTS = [JOINED, {"name": "b", "definitions": [["x", {"text": ""}]], "asked": "x", "answer": "printed"}]
+MODE = {"name": "a", "unions": {"a.mode": ["fast", "slow"], "b.mode": ["slow"]},
+        "definitions": [["a.mode", {"text": "fast"}], ["b.mode", {"tested": ["slow", "off"]}], ["a.mode", "b.mode"], ["a.mode", None]],
+        "views": [["a", "b"]], "asked": "b.mode", "answer": "text"}
+MODES = [MODE, {**MODE, "name": "b", "answer": "variants"}]
 GENERIC = {"name": "a", "does": {"f": ["read", ["g"]], "g": ["keep"]}, "ask": "f", "answer": "erased"}
 GENERICS = [GENERIC, {**GENERIC, "name": "b", "answer": "generic"}]
 TYPE_TEST = {"name": "a", "of": "number", "test": {"member": ["it", "then"]}, "answer": False}
@@ -109,7 +113,7 @@ def rendered(**changes):
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS,
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
-             "loans": LOANS, "sharing": SHARED}
+             "loans": LOANS, "sharing": SHARED, "variants": MODES}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -330,6 +334,18 @@ class Render(unittest.TestCase):
                 rendered(tuples=[*TUPLES, {**TUPLE, "name": "c", **change}])
         with self.assertRaises(check_proofs.CaseError):
             rendered(tuples=[TUPLE])
+
+    def test_a_variants_case_numbers_its_variables_and_texts(self):
+        self.assertEqual(
+            check_proofs.render_variants(MODE),
+            "Variants.decide 4 (λ a. λ b. eqb (Variants.spelled [ 0, 0 ] a) (Variants.spelled [ 0, 0 ] b)) "
+            "[ (0, (Variants.text 0)), (1, (Variants.tested [ 1, 2 ])), (0, (Variants.read 1)), (0, Variants.other) ] "
+            "[ (0, 1), (1, 0) ] 1 [ 1 ] ≡ Variants.stays_text",
+        )
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render_variants({**MODE, "definitions": [["a.mode", {"texts": "fast"}]]})
+        with self.assertRaises(check_proofs.CaseError):
+            rendered(variants=[MODE])
 
     def test_a_plain_case_numbers_its_variables(self):
         self.assertEqual(

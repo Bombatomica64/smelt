@@ -307,9 +307,11 @@ mod tests {
     use crate::stray_properties::PropertyKey;
     use crate::testing::optimized;
 
-    /// Each write through `any` that the body of `f` makes: the key it names, and the
-    /// type of the value.
-    fn writes(body: &str) -> Vec<(String, Option<Type>)> {
+    /// The key a write names, and the type of its value.
+    type KeyAndValue = (String, Option<Type>);
+
+    /// Each write through `any` that the body of `f` makes.
+    fn writes(body: &str) -> Vec<KeyAndValue> {
         let source =
             format!("export function f(o: any, k: string, n: number): void {{ {body} }}\n");
         let mir = optimized(&source);
