@@ -7,7 +7,7 @@ use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::{ModuleBuilder, RestParam};
 use crate::{OverloadSignature, SmeltError};
-use oxc::ast::ast::{Argument, Expression};
+use oxc::ast::ast::{Argument, Expression, ObjectPropertyKind};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Type, TypeParamDef};
 use std::collections::HashMap;
@@ -432,7 +432,7 @@ impl ModuleBuilder<'_> {
             .chain(
                 call.arguments
                     .iter()
-                    .map(|argument| oxc::span::GetSpan::span(argument).start),
+                    .map(|argument| GetSpan::span(argument).start),
             )
             .any(|start| self.has_ts_error_suppression_before(start))
     }
@@ -551,6 +551,12 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         callee: &FunctionType,
     ) {
+        let takes_open_record = !self.ctx.open_records.is_empty()
+            && call.arguments.iter().any(|argument| {
+                let span = argument.span();
+                self.checker_binding_type(span.start, span.end)
+                    .is_some_and(|given| self.is_open_record(given))
+            });
         let types = &self.ctx.krate.types;
         for (index, argument) in call.arguments.iter().enumerate() {
             let taken = callee
@@ -561,8 +567,11 @@ impl ModuleBuilder<'_> {
                 && callback.parameters().takes_untyped(types)
                 && let Some(value) = argument.as_expression()
             {
-                self.open_callback_arguments
-                    .insert(value.get_inner_expression().span().start);
+                let start = value.get_inner_expression().span().start;
+                self.open_callback_arguments.insert(start);
+                if takes_open_record {
+                    self.open_record_callbacks.insert(start, callback.clone());
+                }
             }
         }
     }
@@ -794,6 +803,17 @@ impl ModuleBuilder<'_> {
             call,
             &mut substitutions,
         );
+        let deferred = params
+            .iter()
+            .zip(lowered)
+            .filter(|(_, argument)| argument.is_none())
+            .map(|(param, _)| *param)
+            .collect::<Vec<_>>();
+        self.bind_deferred_from_instantiation(
+            (callee_type_params, &deferred),
+            call,
+            &mut substitutions,
+        );
         // A callback's `key: K` with `K extends keyof T` is a string, whatever
         // the value arguments left unbound. A parameter only a callback's
         // RETURN spells is the callback's to answer instead: `groupBy(xs, n =>
@@ -953,17 +973,41 @@ impl ModuleBuilder<'_> {
     }
 }
 
-/// Whether evaluating `expression` makes functions and nothing else: a function
-/// literal, or a list literal of some (`[(n) => n > 1, (n) => n < 9]`).
+/// Whether evaluating `expression` makes functions, and besides them only the
+/// lists and the objects that hold them and constants: a function literal,
+/// `[(n) => n > 1, (n) => n < 9]`, `{ name: "size", read: (box) => box.size }`.
+/// Nothing the program does can tell when it is evaluated.
 fn only_makes_functions(expression: &Expression<'_>) -> bool {
-    match expression {
-        Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => true,
-        Expression::ArrayExpression(array) => {
-            !array.elements.is_empty()
-                && array
-                    .elements
-                    .iter()
-                    .all(|element| element.as_expression().is_some_and(only_makes_functions))
+    let mut makes_one = false;
+    makes_only_constants(expression, &mut makes_one) && makes_one
+}
+
+/// Whether evaluating `expression` runs nothing and reads nothing. Sets
+/// `makes_function` where it makes a function.
+fn makes_only_constants(expression: &Expression<'_>, makes_function: &mut bool) -> bool {
+    match expression.get_inner_expression() {
+        Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
+            *makes_function = true;
+            true
+        }
+        Expression::StringLiteral(_)
+        | Expression::NumericLiteral(_)
+        | Expression::BooleanLiteral(_)
+        | Expression::NullLiteral(_)
+        | Expression::BigIntLiteral(_) => true,
+        Expression::Identifier(name) => name.name == "undefined",
+        Expression::ArrayExpression(array) => array.elements.iter().all(|element| {
+            element
+                .as_expression()
+                .is_some_and(|item| makes_only_constants(item, makes_function))
+        }),
+        Expression::ObjectExpression(object) => {
+            object.properties.iter().all(|property| match property {
+                ObjectPropertyKind::ObjectProperty(property) => {
+                    !property.computed && makes_only_constants(&property.value, makes_function)
+                }
+                ObjectPropertyKind::SpreadProperty(_) => false,
+            })
         }
         _ => false,
     }

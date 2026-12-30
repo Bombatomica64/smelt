@@ -546,7 +546,9 @@ impl FunctionEmitter<'_> {
             let stored = match read {
                 // A member the function owns is a present key; one it does
                 // not own is absent.
-                Some(own) if presence => crate::presence_storage::present_expr(&own),
+                Some(own) if presence => crate::presence_storage::present_expr(
+                    &self.record_field_value_at_slot_abi(own.into_string(), target, &field)?,
+                ),
                 None if presence => RustExpr::path(crate::presence_storage::ABSENT),
                 Some(own) if accessor => crate::accessor_prelude::constant_expr(&own),
                 Some(own) => {

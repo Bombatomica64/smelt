@@ -42,3 +42,10 @@ fn an_erased_function_keeps_its_length_and_name() -> TestResult {
 fn a_closure_over_a_callback_keeps_its_length_and_name() -> TestResult {
     verify_node_parity("captured_callback_identity")
 }
+
+/// Behaviour, against Node: `f.call(receiver)` in a `try` and outside one, for a
+/// function that may throw. It was Rust that does not compile.
+#[test]
+fn a_bound_function_throws_what_the_function_throws() -> TestResult {
+    verify_node_parity("bound_function_that_throws")
+}

@@ -1,0 +1,6 @@
+far string far {"x":"far","y":2,"z":3}
+{ x: 'far', y: 2, z: 3 } 3
+wide [ 'b' ] string
+undefined false {"size":"wide"}
+undefined [ 'x' ] 6
+7 12 { x: 5, y: 7 }

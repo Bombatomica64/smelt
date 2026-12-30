@@ -44,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "loans", "sharing", "variants")
+              "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -907,6 +907,27 @@ def render_keys(case):
     return f"{answers} ≡ {wanted}"
 
 
+def render_names(case):
+    """The AnTT type of one case of names.json: which records' objects can have a name without a type?"""
+    only_keys(case, ("name", "records", "meets", "untyped", "marked"))
+    numbers = {record: number for number, record in enumerate(case["records"])}
+    properties = [name for held in case["records"].values() for name in held]
+    keys = {name: number for number, name in enumerate(dict.fromkeys(properties))}
+    if set(case["marked"]) - set(numbers):
+        raise CaseError("a marked record is not one of the case's")
+
+    def many(items):
+        return f"[ {', '.join(items)} ]" if items else "[]"
+
+    meets = many([f"({numbers[one]}, {numbers[other]})" for one, other in case["meets"]])
+    held = many([f"({numbers[record]}, ({keys[name]}, {numbers[inner]}))"
+                 for record, found in case["records"].items() for name, inner in found.items()])
+    untyped = many([str(numbers[record]) for record in case["untyped"]])
+    answers = many([f"marked {len(numbers)} {meets} {held} {untyped} {number}" for number in numbers.values()])
+    wanted = many([str(record in case["marked"]).lower() for record in numbers])
+    return f"{answers} ≡ {wanted}"
+
+
 def render_open(case):
     """The AnTT type of one case of open.json: may a read of a named property take what its field holds?"""
     facts = ("open", "whole", "removes", "wide")
@@ -978,6 +999,8 @@ use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
 use smelt.Loan
+from smelt.Names use marked
+use smelt.Names
 use smelt.Open
 use smelt.Plain
 use smelt.Presence
@@ -1004,12 +1027,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, loans, sharing, variants):
+           type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1022,7 +1045,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("request", requests, render_request), ("called", called, render_called),
              ("installed", installed, render_installed), ("open", opened, render_open),
              ("turns", turns, render_turns), ("presence", presence, render_presence),
-             ("loan", loans, render_loan), ("sharing", sharing, sharing_cases.render),
+             ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
              ("variants", variants, render_variants))
     for prefix, cases, one in kinds:
         if not cases:

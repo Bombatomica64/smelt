@@ -650,7 +650,7 @@ impl ModuleBuilder<'_> {
             let symbol = self
                 .module_qualified_type_name(name)
                 .unwrap_or_else(|| self.intern_type_name(name));
-            self.ctx.class_type_params.entry(symbol).or_insert(lowered);
+            self.ctx.class_type_params.insert(symbol, lowered);
         }
     }
 

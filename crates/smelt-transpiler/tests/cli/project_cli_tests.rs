@@ -318,7 +318,8 @@ console.log(literal.keep, called.gone);
         omitted.contains("keep: JsString") && !omitted.contains("gone"),
         format!("OmitBase: {omitted}"),
     )?;
-    let picked = body("PickBase").ok_or_else(|| format!("no PickBase struct:\n{emitted}"))?;
+    // `pick` writes the record through an untyped name, so it is a shared one.
+    let picked = body("PickBaseInner").ok_or_else(|| format!("no PickBase struct:\n{emitted}"))?;
     ensure(
         picked.contains("gone: f64") && !picked.contains("keep"),
         format!("PickBase: {picked}"),

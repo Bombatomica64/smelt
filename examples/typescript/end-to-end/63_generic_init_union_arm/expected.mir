@@ -29,7 +29,7 @@ fn header_of (FuncId(0)) -> String
     %3 = unknown_is Object copy %0
     switch move %3 ? bb1 : bb2
   bb1:
-    %5 = unknown_cast copy %0 as t13
+    %5 = unknown_cast copy %0 as t14
     %6 = instanceof copy %5, class11
     switch move %6 ? bb3 : bb4
   bb2:
@@ -50,7 +50,7 @@ fn header_of (FuncId(0)) -> String
   bb6:
     switch move %4 ? bb7 : bb8
   bb7:
-    %13 = unknown_cast move %0 as t13
+    %13 = unknown_cast move %0 as t14
     %14 = instanceof copy %13, class11
     switch move %14 ? bb9 : bb10
   bb8:
@@ -86,7 +86,7 @@ fn status_of (FuncId(1)) -> Float
     %1 = unknown_is Object copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %3 = unknown_cast copy %0 as t13
+    %3 = unknown_cast copy %0 as t14
     %4 = instanceof move %3, class11
     %2 = !move %4
     goto bb3
@@ -96,7 +96,7 @@ fn status_of (FuncId(1)) -> Float
   bb3:
     switch move %2 ? bb4 : bb5
   bb4:
-    %7 = unknown_cast copy %0 as t11
+    %7 = unknown_cast copy %0 as t12
     %6 = primitive_cast_bool copy %7.field7
     goto bb6
   bb5:
@@ -105,7 +105,7 @@ fn status_of (FuncId(1)) -> Float
   bb6:
     switch move %6 ? bb7 : bb8
   bb7:
-    %9 = unknown_cast move %0 as t11
+    %9 = unknown_cast move %0 as t12
     return copy %9.field7
   bb8:
     return 0.0

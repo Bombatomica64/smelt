@@ -28,10 +28,13 @@
 //! (`smelt_hir::Crate::keyed_record_reads`): `S[keyof S]`, optional and union
 //! properties joined in. It states none for a record with a method, an index
 //! signature, or an erased or generic property, and every such receiver keeps
-//! the existing index-read lowering, as does one with an accessor. A key
-//! outside the record's fields is unreachable for a program TypeScript
-//! accepted, so it panics with the key, rather than inventing an `undefined`
-//! the read type cannot hold.
+//! the existing index-read lowering, as does one with an accessor.
+//!
+//! A record that may own a property its type does not declare has none either
+//! (`added_properties.rs`, `prepared::open_records`): there the key can name that
+//! property, and the read answers what the object holds. A key that still names no
+//! field here throws a `TypeError` with the key, since the read type has no room
+//! for an `undefined`.
 
 use crate::rust::RustExpr;
 use smelt_hir::{Type, TypeId};
@@ -111,7 +114,7 @@ impl FunctionEmitter<'_> {
         }
         let key_text = self.record_key_text(index)?;
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_key = {key_text}; match smelt_key.as_str() {{ {} smelt_key => unreachable!(\"`{{smelt_key}}` is not a key of the record\"), }} }}",
+            "{{ let smelt_key = {key_text}; match smelt_key.as_str() {{ {} smelt_key => smelt_throw_builtin_error(\"TypeError\", format!(\"`{{smelt_key}}` is not a declared key\")), }} }}",
             arms.join(" ")
         )))
     }

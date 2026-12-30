@@ -180,7 +180,16 @@ pub(crate) fn collect_file_types(
     while let Some(node) = work.pop() {
         evolving.declare(node);
         if let Some(key) = span_key(text, node) {
-            if is_value_position(node)
+            // A decorator stands for its call.
+            if node.kind() == Kind::Decorator {
+                let signature = converter.checker().get_resolved_signature_exported(node);
+                let returned = converter
+                    .checker()
+                    .get_return_type_of_signature_exported(signature);
+                collected
+                    .values
+                    .insert(key, converter.convert_root(returned));
+            } else if is_value_position(node)
                 && !collected.values.contains_key(&key)
                 && let Some(ty) = value_type(converter, node)
             {
@@ -339,7 +348,7 @@ pub(crate) fn collect_overload_calls(
     let mut work: Vec<P<Node>> = vec![file.as_node()];
     while let Some(node) = work.pop() {
         push_children_in_order(node, &mut work);
-        if node.kind() != Kind::CallExpression {
+        if !matches!(node.kind(), Kind::CallExpression | Kind::Decorator) {
             continue;
         }
         let Some(key) = span_key(file.text(), node) else {
@@ -352,12 +361,16 @@ pub(crate) fn collect_overload_calls(
             .and_then(crate::convert::location_of)
             .and_then(|name| Some(((*inputs.get(&name.file)?).to_owned(), name.start)));
         if let Some(overload) = declared_at {
-            let passed = node.arguments();
-            let spread = passed
-                .iter()
-                .any(|argument| argument.kind() == Kind::SpreadElement);
-            let arguments = (!spread).then(|| {
-                passed
+            // What a decorator is handed is written nowhere.
+            let passed = (node.kind() == Kind::CallExpression)
+                .then(|| node.arguments())
+                .filter(|passed| {
+                    !passed
+                        .iter()
+                        .any(|argument| argument.kind() == Kind::SpreadElement)
+                });
+            let arguments = passed.map(|given| {
+                given
                     .iter()
                     .map(|&argument| {
                         let ty = converter.checker().get_type_at_location(argument);
@@ -398,7 +411,10 @@ pub(crate) fn collect_instantiations(
         {
             slots.insert(key, slot);
         }
-        if !matches!(node.kind(), Kind::CallExpression | Kind::NewExpression) {
+        if !matches!(
+            node.kind(),
+            Kind::CallExpression | Kind::NewExpression | Kind::Decorator
+        ) {
             continue;
         }
         let Some(key) = span_key(file.text(), node) else {
@@ -449,6 +465,41 @@ pub(crate) fn collect_declared_keys(
         }
     }
     found
+}
+
+/// The `function` expressions and object-literal methods of `file` with a
+/// `this` parameter (`TsTypeFacts::declares_receiver`).
+pub(crate) fn collect_receiver_functions(
+    converter: &mut Converter<'_>,
+    file: P<SourceFile>,
+) -> std::collections::HashSet<SpanKey> {
+    let mut found = std::collections::HashSet::new();
+    let mut work: Vec<P<Node>> = vec![file.as_node()];
+    while let Some(node) = work.pop() {
+        push_children_in_order(node, &mut work);
+        if (node.kind() == Kind::FunctionExpression || ast::is_object_literal_method(node))
+            && declares_receiver(converter, node)
+        {
+            found.extend(span_key(file.text(), node));
+        }
+    }
+    found
+}
+
+/// Whether the function `node`, or the function type its place expects, has a
+/// `this` parameter.
+fn declares_receiver(converter: &mut Converter<'_>, node: P<Node>) -> bool {
+    let checker = converter.checker();
+    let own = checker.get_type_at_location(node);
+    let expected = checker
+        .get_apparent_type_of_contextual_type(node, ContextFlags::None)
+        .map(|expected| checker.get_non_nullable_type(expected));
+    [Some(own), expected].into_iter().flatten().any(|ty| {
+        checker
+            .get_signatures_of_type_exported(ty, SignatureKind::Call)
+            .iter()
+            .any(|signature| signature.this_parameter().is_some())
+    })
 }
 
 /// A key in brackets, and what it is a key of.

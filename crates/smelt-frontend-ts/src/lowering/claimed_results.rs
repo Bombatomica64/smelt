@@ -21,17 +21,20 @@
 //! Only primitives are claimed: their check looks at one value. That of a list or
 //! an object would walk it at each call.
 
+use std::collections::HashMap;
+
 use oxc::ast::ast::{
     BindingPattern, CallExpression, ChainElement, Expression, MemberExpression, VariableDeclarator,
 };
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Absence, Body, Expr, ExprKind, Span, Type, TypeId,
+    Absence, Body, Expr, ExprKind, Item, ItemId, Span, Type, TypeId,
     type_normalize::{is_checked_at_once, peel_optional, rebuild_optional},
 };
 
 use super::ModuleBuilder;
 use super::record_reads::source_span;
+use crate::SmeltError;
 use crate::context::ObjectUse;
 
 impl ModuleBuilder<'_> {
@@ -105,7 +108,8 @@ impl ModuleBuilder<'_> {
     /// (`super::assertion_views`), and each read makes the claim again.
     ///
     /// A binding whose claimed type has room for `undefined` holds that type: a missing
-    /// value is one of its own.
+    /// value is one of its own. A property the type does not declare is not
+    /// ([`Self::open_record_read`]), so what was read is held.
     pub(in crate::lowering) fn claim_held_by_binding(
         &mut self,
         declarator: &VariableDeclarator<'_>,
@@ -118,7 +122,7 @@ impl ModuleBuilder<'_> {
         let claimed = Self::expr_ty(body, value);
         match self.claimed_answer(value, body) {
             Some(_) if declarator.type_annotation.is_some() => value,
-            Some(answer) if peel_optional(&self.ctx.krate.types, claimed).1 => {
+            Some(answer) if !self.is_held_as_answered(answer, claimed, body) => {
                 body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: answer },
                     ty: claimed,
@@ -134,6 +138,116 @@ impl ModuleBuilder<'_> {
                 answer
             }
             None => value,
+        }
+    }
+
+    /// Whether a binding of the claim that `answer` is a `claimed` holds `answer`
+    /// ([`Self::claim_held_by_binding`]).
+    fn is_held_as_answered(&self, answer: smelt_hir::ExprId, claimed: TypeId, body: &Body) -> bool {
+        !peel_optional(&self.ctx.krate.types, claimed).1
+            || body
+                .expression(answer)
+                .is_some_and(|read| matches!(read.kind, ExprKind::Index { .. }))
+    }
+
+    /// The value that the slot `item` of a module `const` without an annotation starts
+    /// with, where [`Self::view_claim_in_slot`] made it a view of a claim on `init`:
+    /// the erased one, as a local holds it ([`Self::claim_held_by_binding`]).
+    ///
+    /// `init` may call a generic function whose instance was not lowered when the
+    /// slot was declared, and answers what it claimed. The slot is no view then: it has
+    /// that type, and so do the reads lowered since ([`Self::settle_slot_reads`]).
+    pub(in crate::lowering) fn claim_held_by_slot(
+        &mut self,
+        (item, claimed): (ItemId, TypeId),
+        init: &Expression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression_with_hint(init, body, None)?;
+        if let Some(answer) = self.claimed_answer(value, body) {
+            return Ok(answer);
+        }
+        if Self::expr_ty(body, value) == claimed {
+            self.set_slot_type(item, claimed);
+            self.ctx.assertion_view_slots.remove(&item);
+            self.settled_slots.insert(item, claimed);
+        }
+        Ok(value)
+    }
+
+    /// Reads the slots that turned out to have a type
+    /// ([`Self::claim_held_by_slot`]) at it, in the bodies from `first` on.
+    pub(in crate::lowering) fn settle_slot_reads(&mut self, first: usize) {
+        let settled = std::mem::take(&mut self.settled_slots);
+        if settled.is_empty() {
+            return;
+        }
+        let types = &self.ctx.krate.types;
+        for body in self.ctx.krate.bodies.iter_mut().skip(first) {
+            let reads: Vec<_> = body
+                .exprs
+                .iter()
+                .zip(0..)
+                .filter_map(|(own, index)| match own.kind {
+                    ExprKind::GlobalGet { item } if types.get(own.ty) == Some(&Type::Unknown) => {
+                        Some((smelt_hir::ExprId(index), *settled.get(&item)?))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let narrowed: HashMap<_, _> = reads
+                .into_iter()
+                .map(|(held, ty)| (held, body.narrow_from(held, ty)))
+                .collect();
+            if narrowed.is_empty() {
+                continue;
+            }
+            // A claim of such a read is the read.
+            for claim in &mut body.exprs {
+                if let ExprKind::TypeAssert { value } = &mut claim.kind {
+                    *value = narrowed.get(value).copied().unwrap_or(*value);
+                }
+            }
+        }
+    }
+
+    /// Gives the module slot `item` the type `ty`.
+    fn set_slot_type(&mut self, item: ItemId, ty: TypeId) {
+        let slot = usize::try_from(item.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.items.get_mut(index));
+        if let Some(Item::MutableGlobal(slot)) = slot {
+            slot.ty = ty;
+        }
+    }
+
+    /// Makes `item`, the slot of a module `const` recorded as a `recorded` whose
+    /// initializer is `init`, a view if that is a claim.
+    pub(in crate::lowering) fn view_claim_in_slot(
+        &mut self,
+        item: ItemId,
+        recorded: TypeId,
+        init: &Expression<'_>,
+    ) {
+        let types = &self.ctx.krate.types;
+        if types.get(recorded) != Some(&Type::Unknown) && !is_checked_at_once(types, recorded) {
+            return;
+        }
+        let mut probe = Body::new(None, self.expression_span(init));
+        let mark = self.speculation_mark(&probe);
+        let held = self
+            .expression_with_hint(init, &mut probe, None)
+            .ok()
+            .and_then(|value| {
+                let claimed = Self::expr_ty(&probe, value);
+                let answer = self.claimed_answer(value, &probe)?;
+                self.is_held_as_answered(answer, claimed, &probe)
+                    .then(|| (Self::expr_ty(&probe, answer), claimed))
+            });
+        self.roll_back_to(mark, &mut probe);
+        if let Some((answered, claimed)) = held {
+            self.set_slot_type(item, answered);
+            self.ctx.assertion_view_slots.insert(item, claimed);
         }
     }
 

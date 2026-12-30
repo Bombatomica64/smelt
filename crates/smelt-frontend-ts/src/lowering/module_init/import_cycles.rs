@@ -566,7 +566,7 @@ impl ModuleBuilder<'_> {
             }
         }
         let return_ty = match &arrow.return_type {
-            Some(annotation) => self.ts_type_to_hir(&annotation.type_annotation)?,
+            Some(annotation) => self.annotated_arrow_return(arrow, &annotation.type_annotation)?,
             None => contextual
                 .map(|function| function.return_ty)
                 .or_else(|| self.checker_function_return_type(arrow.span.start, arrow.span.end))

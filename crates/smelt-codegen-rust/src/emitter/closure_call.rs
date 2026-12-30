@@ -64,6 +64,28 @@ impl FunctionEmitter<'_> {
         } else {
             self.operand_ty(callee)?
         };
+        // A function that may be absent takes the receiver when it is there; the
+        // call says what an absent one throws, once its arguments ran.
+        if let Some(&Type::Optional(present_ty, _)) = self.mir.types.get(callee_ty)
+            && let Some(Type::Function(function)) = self.mir.types.get(present_ty)
+        {
+            let present = RustExpr::path("smelt_present_callee");
+            let bound = if self.is_erased_unknown_rest_function(function) && !function.may_throw {
+                present.postfix(format!(".smelt_bind_this({})", receiver_text.delimited()))
+            } else {
+                self.bound_function_expr(
+                    (callee, present_ty),
+                    (function, &present),
+                    receiver,
+                    &receiver_text,
+                )?
+            };
+            let held = self.callable_at_substituted_abi(callee)?.cloned_value();
+            return Ok(held.postfix(format!(
+                ".map(|smelt_present_callee| {})",
+                bound.delimited()
+            )));
+        }
         // An override that takes any arguments, read off the slot of a method
         // that names its own, is converted before the receiver is installed.
         if let (Some(Type::Function(held)), Some(Type::Function(taken))) =
@@ -145,108 +167,16 @@ impl FunctionEmitter<'_> {
                     ))
                 });
             }
-            let params = (0..function.params.len())
-                .map(|index| format!("smelt_bound_arg_{index}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            // A receiver that is still a concrete value (a class
-            // instance at an ordinary `obj.field(..)` call) is erased
-            // only if the callee actually reads `this`: the wrapper
-            // installs a THUNK, and `smelt_this()` forces it. Erasing
-            // it eagerly would rebuild the instance's whole erased
-            // view — every prototype member included — on every call
-            // through a function-valued field.
-            let typed_receiver = match receiver {
-                Some(operand) => {
-                    let receiver_ty = self.operand_ty(operand)?;
-                    (!matches!(self.mir.types.get(receiver_ty), Some(Type::Unknown)))
-                        .then_some((operand, receiver_ty))
-                }
-                None => None,
+            let held = match method {
+                Some(value) => value,
+                None => self.operand_expr(callee)?.cloned_value(),
             };
-            let (bind_receiver, install) = if let Some((typed_operand, receiver_ty)) =
-                typed_receiver
-            {
-                let lazy_erase = self.lazy_receiver_erasure(
-                    &RustExpr::path("smelt_bound_receiver").cloned_value(),
-                    receiver_ty,
-                )?;
-                let erased_receiver =
-                    self.mark_erased_inline_constructor(typed_operand, lazy_erase)?;
-                (
-                    format!(
-                        "let smelt_bound_receiver = {};",
-                        self.operand_expr(typed_operand)?.cloned_value().delimited()
-                    ),
-                    format!(
-                        "smelt_push_this_lazy({{ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || {lazy_erase}) }})",
-                        lazy_erase = erased_receiver.delimited()
-                    ),
-                )
-            } else {
-                (
-                    format!(
-                        "let smelt_bound_this = {receiver_text};",
-                        receiver_text = receiver_text.delimited()
-                    ),
-                    "smelt_push_this(smelt_bound_this.clone())".to_owned(),
-                )
-            };
-            // A generic class's function-valued field is STORED with
-            // its erased declared return (a union mentioning `T` has no
-            // concrete spelling at the declaration), while the read is
-            // typed with the receiver's arguments substituted. The
-            // wrapper has the read's type, so it converts the stored
-            // callable's result the way a direct call through the field
-            // does (see `declared_slot_return_is_erased`).
-            // The wrapper has the callee's substituted type, which every local
-            // and call site of the bound value agrees on; a callee stored in a
-            // generic record's slot is called at the slot's DECLARED ABI, so
-            // each argument is bridged across that seam as it is forwarded
-            // (`apply: (fn: (value: T) => T) => T` at `T = number` wants
-            // `Fn(&f64)` callbacks, the wrapper receives `Fn(f64)` ones).
-            let bridged_args = function
-                .params
-                .iter()
-                .enumerate()
-                .map(|(index, param)| {
-                    self.slot_argument_at_declared_abi(
-                        callee,
-                        index,
-                        *param,
-                        RustExpr::path(format!("smelt_bound_arg_{index}")),
-                    )
-                })
-                .collect::<Result<Vec<_>, EmitError>>()?;
-            let forwarded_args = self
-                .arguments_as_slot_takes_them(callee, bridged_args)?
-                .join(", ");
-            let direct_call = RustExpr::atom(format!("(smelt_bound_callee)({forwarded_args})"));
-            let forwarded = if self.declared_slot_return_is_erased(callee, &function) {
-                let unknown_ty = self.type_id(Type::Unknown)?;
-                self.rendered_at_type(
-                    &direct_call,
-                    unknown_ty,
-                    function.return_ty,
-                    &self.render_scope(),
-                )?
-            } else {
-                direct_call
-            };
-            let (measured, recorded) = self.bound_target_record(callee, callee_ty, &function)?;
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_bound_callee = {callee};{measured}                          {bind_receiver}                          let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{                          let _smelt_this_guard = {install};                          {forwarded} }}); {recorded} }}",
-                callee = match method {
-                    Some(value) => value,
-                    None => self.operand_expr(callee)?.cloned_value(),
-                }
-                .tight(),
-                // `impl Trait` is illegal in a `let` annotation, and the
-                // annotation is precisely what drives parameter inference
-                // here, so the boxed `dyn` spelling is required.
-                ty = self.rendered_type(callee_ty)?,
-                forwarded = forwarded.delimited(),
-            )));
+            return self.bound_function_expr(
+                (callee, callee_ty),
+                (&function, &held),
+                receiver,
+                &receiver_text,
+            );
         }
         {
             Ok(RustExpr::chain(format!(
@@ -255,6 +185,126 @@ impl FunctionEmitter<'_> {
                 receiver_text = receiver_text.delimited()
             )))
         }
+    }
+
+    /// `held`, a value of the typed function `callee` is, as a function of the
+    /// same type that installs `receiver` for each of its calls.
+    fn bound_function_expr(
+        &self,
+        (callee, callee_ty): (&Operand, TypeId),
+        (function, held): (&FunctionType, &RustExpr),
+        receiver: Option<&Operand>,
+        receiver_text: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let params = (0..function.params.len())
+            .map(|index| format!("smelt_bound_arg_{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        // A receiver that is still a concrete value (a class
+        // instance at an ordinary `obj.field(..)` call) is erased
+        // only if the callee actually reads `this`: the wrapper
+        // installs a THUNK, and `smelt_this()` forces it. Erasing
+        // it eagerly would rebuild the instance's whole erased
+        // view — every prototype member included — on every call
+        // through a function-valued field.
+        let typed_receiver = match receiver {
+            Some(operand) => {
+                let receiver_ty = self.operand_ty(operand)?;
+                (!matches!(self.mir.types.get(receiver_ty), Some(Type::Unknown)))
+                    .then_some((operand, receiver_ty))
+            }
+            None => None,
+        };
+        let (bind_receiver, install) = if let Some((typed_operand, receiver_ty)) = typed_receiver {
+            let lazy_erase = self.lazy_receiver_erasure(
+                &RustExpr::path("smelt_bound_receiver").cloned_value(),
+                receiver_ty,
+            )?;
+            let erased_receiver = self.mark_erased_inline_constructor(typed_operand, lazy_erase)?;
+            (
+                format!(
+                    "let smelt_bound_receiver = {};",
+                    self.operand_expr(typed_operand)?.cloned_value().delimited()
+                ),
+                format!(
+                    "smelt_push_this_lazy(smelt_bound_receiver.clone(), |smelt_bound_receiver| {lazy_erase})",
+                    lazy_erase = erased_receiver.delimited()
+                ),
+            )
+        } else if receiver.is_none() {
+            (
+                "let smelt_bound_this = smelt_frame_this.clone();".to_owned(),
+                "smelt_push_binding(smelt_bound_this.clone())".to_owned(),
+            )
+        } else {
+            (
+                format!(
+                    "let smelt_bound_this = {receiver_text};",
+                    receiver_text = receiver_text.delimited()
+                ),
+                "smelt_push_this(smelt_bound_this.clone())".to_owned(),
+            )
+        };
+        // A generic class's function-valued field is STORED with
+        // its erased declared return (a union mentioning `T` has no
+        // concrete spelling at the declaration), while the read is
+        // typed with the receiver's arguments substituted. The
+        // wrapper has the read's type, so it converts the stored
+        // callable's result the way a direct call through the field
+        // does (see `declared_slot_return_is_erased`).
+        // The wrapper has the callee's substituted type, which every local
+        // and call site of the bound value agrees on; a callee stored in a
+        // generic record's slot is called at the slot's DECLARED ABI, so
+        // each argument is bridged across that seam as it is forwarded
+        // (`apply: (fn: (value: T) => T) => T` at `T = number` wants
+        // `Fn(&f64)` callbacks, the wrapper receives `Fn(f64)` ones).
+        let declared = self.class_field_declared_function_type(callee);
+        let lends = |index: usize, param: TypeId| {
+            declared.as_ref().is_some_and(|slot| {
+                slot.params.get(index).is_some_and(|declared_param| {
+                    self.with_declared_slot_abi(self.callee_is_nested_slot(callee), || {
+                        self.callback_param_is_shared_reference(slot, index, *declared_param)
+                    })
+                })
+            }) && !self.callback_param_is_shared_reference(function, index, param)
+        };
+        let bridged_args = function
+            .params
+            .iter()
+            .enumerate()
+            .map(|(index, param)| {
+                let argument = RustExpr::path(format!("smelt_bound_arg_{index}"));
+                if lends(index, *param) {
+                    return Ok(argument.lent());
+                }
+                self.slot_argument_at_declared_abi(callee, index, *param, argument)
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        let forwarded_args = self
+            .arguments_as_slot_takes_them(callee, bridged_args)?
+            .join(", ");
+        let direct_call = RustExpr::atom(format!("(smelt_bound_callee)({forwarded_args})"));
+        let forwarded = if self.declared_slot_return_is_erased(callee, function) {
+            let unknown_ty = self.type_id(Type::Unknown)?;
+            self.rendered_at_type(
+                &direct_call,
+                unknown_ty,
+                function.return_ty,
+                &self.render_scope(),
+            )?
+        } else {
+            direct_call
+        };
+        let (measured, recorded) = self.bound_target_record(callee, callee_ty, function)?;
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_bound_callee = {callee};{measured}                          {bind_receiver}                          let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{                          let _smelt_this_guard = {install};                          {forwarded} }}); {recorded} }}",
+            callee = held.tight(),
+            // `impl Trait` is illegal in a `let` annotation, and the
+            // annotation is precisely what drives parameter inference
+            // here, so the boxed `dyn` spelling is required.
+            ty = self.rendered_type(callee_ty)?,
+            forwarded = forwarded.delimited(),
+        )))
     }
 
     /// A closure value at its destination.

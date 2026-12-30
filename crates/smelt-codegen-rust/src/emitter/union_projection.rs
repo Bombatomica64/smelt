@@ -1,29 +1,31 @@
-//! A narrowing whose only consumer reads one primitive field of a by-value
-//! record can snapshot just that field. Match by reference at the original
-//! cast, preserving the excluded arms' `TypeError` (`excluded_union_arms`) and
-//! evaluation order. No reference
-//! survives the statement, even if a callback later replaces the source.
+//! A narrowing whose only consumer reads one field of a by-value record takes
+//! just that field. It matches by reference at the original cast, preserving the
+//! excluded arms' `TypeError` (`excluded_union_arms`) and evaluation order. No
+//! reference survives the statement, even if a callback later replaces the source.
 
 use smelt_mir::arm_fields::ArmField;
 
+use super::union::MatchedUnion;
 use super::*;
+use crate::rust::RustExpr;
 
-/// A concrete field and the source variants admitted by its narrowing.
+/// A field, and the variants of the source that the narrowing admits.
 pub(super) struct Projection {
     /// The original enum binding.
     source: LocalId,
-    /// The shared source field to read.
+    /// What it is narrowed into.
+    narrowed: LocalId,
+    /// The field to read.
     field: Symbol,
-    /// Variant indices admitted by the original cast.
-    arms: Vec<usize>,
-    /// The declared type of that field on every admitted variant.
-    pub(super) ty: TypeId,
+    /// The variant of each arm of what the source is narrowed to.
+    variants: Vec<usize>,
     /// The type the original cast narrowed the source to.
     target: TypeId,
 }
 
 impl FunctionEmitter<'_> {
-    /// The binding and the field read must agree on the temporary's type.
+    /// How the variable of `local` holds one field of what the program narrows into
+    /// it, if it does.
     pub(super) fn union_projection(&self, local: LocalId) -> Option<&Projection> {
         self.union_projections
             .get_or_init(|| self.collect_projections())
@@ -33,6 +35,10 @@ impl FunctionEmitter<'_> {
     /// The narrowings of this body that only serve to read a field
     /// ([`smelt_mir::arm_fields`]), where the union is stored as an enum of
     /// records.
+    ///
+    /// Decided by the types of the arms: how the text of a variable reads depends on
+    /// this answer ([`Self::is_named_field`] asks for it), so nothing here may ask for
+    /// one.
     fn collect_projections(&self) -> HashMap<LocalId, Projection> {
         let moved = self.moved_narrowings();
         self.list_body
@@ -46,7 +52,8 @@ impl FunctionEmitter<'_> {
                         Ok(false)
                     )
             })
-            .filter_map(|(narrowed, read)| Some((*narrowed, self.projection_for(read)?)))
+            .filter_map(|(narrowed, read)| Some((*narrowed, self.projection_for(*narrowed, read)?)))
+            .filter(|(_, it)| matches!(self.read_from_arms(it, "smelt_union"), Ok(Some(_))))
             .collect()
     }
 
@@ -81,54 +88,72 @@ impl FunctionEmitter<'_> {
     }
 
     /// The variants that `read` admits, if each holds its record as it is.
-    fn projection_for(&self, read: &ArmField) -> Option<Projection> {
+    fn projection_for(&self, narrowed: LocalId, read: &ArmField) -> Option<Projection> {
         let members = self.concrete_union_members(self.local_decl(read.source).ok()?.ty)?;
         let admitted = self
             .concrete_union_members(read.target)
             .unwrap_or_else(|| std::slice::from_ref(&read.target));
-        let arms = admitted
-            .iter()
-            .map(|arm| {
-                (!self.is_erased_class_type(*arm))
-                    .then(|| members.iter().position(|member| member == arm))
-                    .flatten()
-            })
-            .collect::<Option<Vec<_>>>()?;
+        let variants = admitted.iter().map(|arm| {
+            let found = members.iter().position(|member| member == arm);
+            found.filter(|_| !self.is_erased_class_type(*arm))
+        });
         Some(Projection {
             source: read.source,
+            narrowed,
             field: read.field,
-            arms,
-            ty: read.ty,
+            variants: variants.collect::<Option<_>>()?,
             target: read.target,
         })
     }
 
-    /// The owned scalar or string handle is independent of the source.
-    pub(super) fn project_union_field(&self, p: &Projection) -> Result<String, EmitError> {
-        let name = self.union_name(self.local_decl(p.source)?.ty);
-        let field = self.context.names().field_text(self.mir, p.field);
-        let read = RustExpr::path(format!("value.{field}"));
-        let owned = if matches!(self.mir.types.get(p.ty), Some(Type::String)) {
-            read.cloned_value()
-        } else {
-            read
+    /// The type of the variable that holds the field: what a read of it answers.
+    pub(super) fn projected_field_type(
+        &self,
+        projection: &Projection,
+    ) -> Result<TypeId, EmitError> {
+        self.place_ty(&Place::Field {
+            base: projection.narrowed,
+            field: projection.field,
+        })
+    }
+
+    /// The value of the field, a copy of its own.
+    pub(super) fn project_union_field(&self, read: &Projection) -> Result<RustExpr, EmitError> {
+        let source = self.local_value(read.source)?;
+        let found = self.read_from_arms(read, &source.tight())?;
+        let value = found.ok_or_else(|| EmitError::new("a union has no arm with a field read"))?;
+        let stored = self.field_place_ty(read.narrowed, read.field)?;
+        Ok(self.settled_read(value, stored)?.0)
+    }
+
+    /// The field where the arms of the source, written `value`, store it. `None` if a
+    /// read of the narrowed value does more than take it out of them, which does not
+    /// depend on `value`.
+    fn read_from_arms(
+        &self,
+        read: &Projection,
+        value: &str,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let of = MatchedUnion {
+            value: value.to_owned(),
+            source: self.local_decl(read.source)?.ty,
+            ty: read.target,
+            variants: read.variants.clone(),
         };
-        let mut arms = Vec::new();
-        for index in &p.arms {
-            arms.push(format!("{name}::M{index}(value) => {}", owned.delimited()));
+        if self.concrete_union_members(read.target).is_some() {
+            return match self.matched_field_read(&of, read.field)? {
+                Some(found) => Ok(Some(found)),
+                None => self.matched_erased_read(&of, read.field),
+            };
         }
-        let source_ty = self.local_decl(p.source)?.ty;
-        let members = self.concrete_union_members(source_ty).unwrap_or_default();
-        let excluded = self.excluded_union_arms(
-            source_ty,
-            members,
-            |index| p.arms.contains(&index),
-            p.target,
-        )?;
-        Ok(format!(
-            "match &{} {{ {}{excluded} }}",
-            self.local_value(p.source)?.tight(),
-            arms.join(", ")
-        ))
+        let stored = self.union_arm_stored_read(read.target, read.field)?;
+        let name = self.union_name(of.source);
+        let arms = read.variants.iter().map(|index| {
+            format!(
+                "{name}::M{index}(smelt_union_arm) => {}",
+                stored.delimited()
+            )
+        });
+        self.arms_matched(&of, &arms.collect::<Vec<_>>()).map(Some)
     }
 }

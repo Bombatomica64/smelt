@@ -1,0 +1,16 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "typed_only", "records": {"A": {"f": "X"}, "B": {}, "X": {}}, "meets": [["A", "B"]], "untyped": [], "marked": []},
+    {"name": "untyped_itself", "records": {"A": {}, "B": {}}, "meets": [], "untyped": ["A"], "marked": ["A"]},
+    {"name": "through_two_others", "records": {"A": {}, "B": {}, "C": {}, "D": {}}, "meets": [["A", "B"], ["B", "C"]], "untyped": ["C"], "marked": ["A", "B", "C"]},
+    {"name": "against_the_use", "records": {"A": {}, "B": {}, "C": {}}, "meets": [["A", "B"], ["A", "C"]], "untyped": ["B"], "marked": ["A", "B", "C"]},
+    {"name": "what_it_holds", "records": {"A": {"f": "X"}, "X": {"g": "Y"}, "Y": {}, "Z": {}}, "meets": [], "untyped": ["A"], "marked": ["A", "X", "Y"]},
+    {"name": "not_what_holds_it", "records": {"A": {"f": "X"}, "X": {}}, "meets": [], "untyped": ["X"], "marked": ["X"]},
+    {"name": "one_property", "records": {"A": {"f": "X"}, "B": {"f": "Y"}, "X": {}, "Y": {}}, "meets": [["A", "B"]], "untyped": ["Y"], "marked": ["X", "Y"]},
+    {"name": "two_properties", "records": {"A": {"f": "X"}, "B": {"g": "Y"}, "X": {}, "Y": {}}, "meets": [["A", "B"]], "untyped": ["Y"], "marked": ["Y"]},
+    {"name": "one_property_past_a_third", "records": {"A": {"f": "X"}, "B": {}, "C": {"f": "Y"}, "X": {}, "Y": {}}, "meets": [["A", "B"], ["B", "C"]], "untyped": ["Y"], "marked": ["X", "Y"]},
+    {"name": "properties_that_meet_later", "records": {"A": {"f": "X"}, "B": {"f": "Y"}, "X": {"g": "V"}, "Y": {"g": "W"}, "V": {}, "W": {}}, "meets": [["A", "B"]], "untyped": ["V"], "marked": ["V", "W"]},
+    {"name": "held_by_itself", "records": {"A": {"f": "A"}, "B": {"f": "B"}, "C": {}}, "meets": [["A", "B"]], "untyped": ["B"], "marked": ["A", "B"]}
+  ]
+}

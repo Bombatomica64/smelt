@@ -789,7 +789,8 @@ fn synchronize_closure_capture_types_from_locals(
 // throwing ABI and the source return type.
 // ---------------------------------------------------------------------------
 
-/// Return local alias assignments from a block list.
+/// Return local alias assignments from a block list. A function on a receiver
+/// throws what the function throws, so a bind is one.
 fn local_alias_assignments(blocks: &[BasicBlock]) -> Vec<(LocalId, LocalId)> {
     blocks
         .iter()
@@ -797,13 +798,15 @@ fn local_alias_assignments(blocks: &[BasicBlock]) -> Vec<(LocalId, LocalId)> {
         .filter_map(|statement| {
             let Statement::Assign {
                 dest,
-                value: Rvalue::Use(operand),
+                value:
+                    Rvalue::Use(source)
+                    | Rvalue::BindThis { callee: source, .. }
+                    | Rvalue::BindOwnThis { callee: source },
             } = statement
             else {
                 return None;
             };
-            let source = operand.local()?;
-            Some((*dest, source))
+            Some((*dest, source.local()?))
         })
         .collect()
 }

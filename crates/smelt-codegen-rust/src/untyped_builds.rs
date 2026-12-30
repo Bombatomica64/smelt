@@ -25,10 +25,13 @@
     reason = "the scan is shared by the classification and the settling of a program"
 )]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{BasicBlock, Callee, Mir, Rvalue, Statement, Terminator};
+use smelt_mir::{
+    BasicBlock, Callee, FuncId, LocalDecl, Mir, MirBody, MirFunction, Operand, Rvalue, Statement,
+    Terminator,
+};
 
 /// How far type walks recurse.
 const MAX_DEPTH: usize = 16;
@@ -58,13 +61,13 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
                 value: cast,
                 target,
             } = value
-                && crate::place_types::operand_ty(mir, locals, cast)
-                    .is_none_or(|source| holds_untyped(mir, source, 0))
+                && casts_untyped(mir, locals, cast)
             {
                 slots.insert(target.0);
             }
         }
     }
+    slots.extend(answered_by_type_parameters(mir).iter().map(|slot| slot.0));
     let targets = slots.into_iter().map(TypeId).collect::<Vec<_>>();
     let mut records = smelt_mir::json_extras::records_built_as(mir, &targets);
     records.retain(|name| {
@@ -73,6 +76,87 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
         })
     });
     records
+}
+
+/// Where a call puts what a function returns as one of its type parameters, when the
+/// function made that object without a type.
+///
+/// ```ts
+/// function pickBy<T extends object>(o: T, keep: (v: T[keyof T]) => boolean): Partial<T>
+/// ```
+///
+/// `Partial<T>` is a `T` in the one compiled body, which makes the object without a type.
+/// `function first<T>(items: T[]): T` hands on an object that has one.
+fn answered_by_type_parameters(mir: &Mir) -> Vec<TypeId> {
+    let mut making = HashSet::new();
+    let mut handing: Vec<&MirFunction> = Vec::new();
+    for function in &mir.functions {
+        if !matches!(
+            mir.types.get(function.return_ty),
+            Some(Type::TypeParam { .. })
+        ) {
+            continue;
+        }
+        if makes_its_answer(mir, function) {
+            making.insert(function.id);
+        } else {
+            handing.push(function);
+        }
+    }
+    let answers = |makers: &HashSet<FuncId>, body: MirBody<'_>| -> Vec<TypeId> {
+        let made = body.blocks.iter().filter_map(|block| {
+            let Some(Terminator::Call {
+                callee: Callee::Static(called, _),
+                dest,
+                ..
+            }) = &block.terminator
+            else {
+                return None;
+            };
+            makers.contains(called).then_some(*dest)
+        });
+        made.filter_map(|dest| Some(body.local_decl(dest)?.ty))
+            .collect()
+    };
+    // A function that hands on the answer of one that makes it is one too.
+    loop {
+        let found = making.len();
+        handing.retain(|function| {
+            let is_handed = answers(&making, function.as_mir_body()).contains(&function.return_ty);
+            if is_handed {
+                making.insert(function.id);
+            }
+            !is_handed
+        });
+        if making.len() == found {
+            break;
+        }
+    }
+    mir.bodies()
+        .flat_map(|body| answers(&making, body))
+        .collect()
+}
+
+/// Whether `function` reads an object without a type as what it returns.
+fn makes_its_answer(mir: &Mir, function: &MirFunction) -> bool {
+    let (blocks, locals) = (&function.blocks, &function.locals);
+    let mut makes = blocks.iter().flat_map(computed).any(|value| {
+        matches!(value, Rvalue::UnknownCast { value: cast, target }
+            if *target == function.return_ty && casts_untyped(mir, locals, cast))
+    });
+    crate::classify::for_each_value_flow_in(
+        mir,
+        (locals, blocks),
+        function.return_ty,
+        |source, slot, _| makes |= slot == function.return_ty && holds_untyped(mir, source, 0),
+    );
+    makes
+}
+
+/// Whether an assertion on `value` reads an object without a type.
+fn casts_untyped(mir: &Mir, locals: &[LocalDecl], value: &Operand) -> bool {
+    crate::place_types::operand_ty(mir, locals, value)
+        .is_none_or(|source| holds_untyped(mir, source, 0))
 }
 
 /// The properties of the records [`records`] names that need [`getter_slots`]; none, at

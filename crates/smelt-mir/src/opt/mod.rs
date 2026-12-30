@@ -27,9 +27,11 @@ mod list_copy_elision;
 mod method_walk_bound;
 mod move_on_last_use;
 mod overwritten_undefined;
+mod owned_on_one_side;
 mod plain_text;
 mod present_once;
 mod proven_unwrap;
+mod repeated_test;
 mod rest_call_fusion;
 pub mod shared_locals;
 mod temp_copy_forwarding;
@@ -55,9 +57,11 @@ pub(crate) use list_copy_elision::element_only_consumer;
 pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
 pub use overwritten_undefined::OverwrittenUndefined;
+pub use owned_on_one_side::OwnedOnOneSide;
 pub use plain_text::PlainText;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
+pub use repeated_test::RepeatedTest;
 pub use rest_call_fusion::RestCallFusion;
 pub use temp_copy_forwarding::TempCopyForwarding;
 pub use tuple_parts::TupleParts;
@@ -161,6 +165,7 @@ impl Pass for CopyPropagation {
 fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     vec![
         Box::<DecidedBranch>::default(),
+        Box::<RepeatedTest>::default(),
         Box::<CopyPropagation>::default(),
         Box::<MoveOnLastUse>::default(),
         Box::<LetTempElision>::default(),
@@ -184,8 +189,8 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// them, [`TupleParts`] once, so that the rest sees the parts as locals, the
 /// fixpoint passes until a round changes nothing, then
 /// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
-/// [`CapturedOperands`], [`MoveOnLastUse::settled`], [`InBoundsReads`] and
-/// [`EmptyTests`] once each.
+/// [`CapturedOperands`], [`OwnedOnOneSide`], [`MoveOnLastUse::settled`],
+/// [`InBoundsReads`] and [`EmptyTests`] once each.
 ///
 /// [`OverwrittenUndefined`] comes after the fixpoint because the passes there
 /// fold a temporary into the assignment of a declared local, and it turns such
@@ -328,6 +333,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &AppendInPlace)?;
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     budget.run_pass(mir, &CapturedOperands)?;
+    budget.run_pass(mir, &OwnedOnOneSide)?;
     budget.run_pass(mir, &MoveOnLastUse::settled())?;
     budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
     budget.run_pass(mir, &EmptyTests)?;

@@ -26,7 +26,10 @@ pub use cache_key::{
     CacheKeyInput, GuestScriptHash, ProjectRoot, SPECIALIZER_REVISION, SpecializationCacheKey,
     SpecializerIdentity,
 };
-pub use detection::{DetectionReason, ModuleDetection, ModuleInput, detect_specialization_modules};
+pub use detection::{
+    DetectionReason, ModuleDetection, ModuleInput, calls_decorators_in_place,
+    detect_specialization_modules,
+};
 pub use manifest::{
     AdapterRequirement, BindingMode, CallableProvenance, ClassDefinition, ConstructorShape,
     Definition, DefinitionKind, DescriptorDefinition, EffectReplay, FieldDefinition,

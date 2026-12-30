@@ -33,8 +33,11 @@
 //! (`{ [key: string]: number | string; total: number }`): a computed key may name it
 //! and is written at the signature's type. One of that very type
 //! (`{ [key: string]: number; total: number }`) is only when the program deletes by a
-//! key that may name it, or gives it a value of another type through one that has no
-//! static type.
+//! key that may name it.
+//!
+//! So is a property of any record that the program writes through a value of no
+//! static type (`(o as any).v = "s"`), by its name or by a computed key, unless what
+//! it writes is known to be of the property's type.
 //!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
@@ -223,12 +226,12 @@ impl<'mir> OpenKeys<'mir> {
     }
 
     /// Whether the property `name` of type `ty`, of a record whose signature holds
-    /// values of type `value`, can end without a value of its type: such a key gives it
-    /// one that it does not have, or takes it out. Only a type that is the signature's,
+    /// values of type `value`, can end without a value of its type: a key the program
+    /// computes gives it one that it does not have, or takes it out. Only a type that is the signature's,
     /// or that with an absence, is known to hold every value.
     #[must_use]
     pub fn leave_stray(&self, name: Symbol, ty: TypeId, value: TypeId) -> bool {
-        !self.hold(ty, value) || self.remove(name) || self.write_untyped(name, ty)
+        !self.hold(ty, value) || self.remove(name)
     }
 
     /// What such a key can leave under the property `name` of type `ty`, when that is
@@ -236,16 +239,24 @@ impl<'mir> OpenKeys<'mir> {
     fn left(&self, name: Symbol, ty: TypeId, wide: &Left) -> impl Iterator<Item = TypeId> {
         let written = (!self.hold(ty, wide.value)).then_some(wide.value);
         let gone = self.remove(name).then_some(wide.gone);
-        let any = self.write_untyped(name, ty).then_some(wide.any);
-        written.into_iter().chain(gone).chain(any)
+        written.into_iter().chain(gone)
     }
 
     /// Whether the program may give the property `name` a value that is not known to be
     /// of type `ty` through an object without a static type.
-    fn write_untyped(&self, name: Symbol, ty: TypeId) -> bool {
-        self.untyped.iter().any(|write| {
-            self.names(write.key, name) && !write.value.is_some_and(|value| self.hold(ty, value))
-        })
+    #[must_use]
+    pub fn write_untyped(&self, name: Symbol, ty: TypeId) -> bool {
+        self.mir.types.get(ty) != Some(&Type::Unknown)
+            && self.untyped.iter().any(|write| {
+                self.names(write.key, name)
+                    && !write.value.is_some_and(|value| self.hold(ty, value))
+            })
+    }
+
+    /// Whether the program writes in an object without a static type at all.
+    #[must_use]
+    pub fn has_untyped_writes(&self) -> bool {
+        !self.untyped.is_empty()
     }
 
     /// Whether every value of type `value` is known to be one of type `ty`.
@@ -271,8 +282,6 @@ struct Left {
     value: TypeId,
     /// That of a property which is not there.
     gone: TypeId,
-    /// That of a value without a static type.
-    any: TypeId,
 }
 
 /// What `body` writes in an object without a static type.
@@ -726,7 +735,8 @@ fn fits(
 }
 
 /// Whether `ty` mentions a type parameter.
-pub(crate) fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
+#[must_use]
+pub fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
     types.get(ty).is_some_and(|found| {
         matches!(found, Type::TypeParam { .. })
             || found.children().any(|child| mentions_param(types, child))
@@ -811,7 +821,9 @@ impl StrayProperties {
         found.keep_untyped(&mut written);
         let keys = OpenKeys::of(mir);
         found.keep_open(mir, &keys, &mut written);
-        found.store(&written, &records);
+        let mut wider = found.by_record(written);
+        found.keep_written_untyped(&keys, &records, &mut wider);
+        found.store(&wider, &records);
         found.store_open(mir, &keys);
         found
     }
@@ -882,7 +894,6 @@ impl StrayProperties {
     /// the name of one, and is written at the type the signature states, or deleted.
     fn keep_open(&mut self, mir: &Mir, keys: &OpenKeys<'_>, written: &mut WiderTypes<TypeId>) {
         let gone = self.types.intern(Type::UNDEFINED);
-        let any = self.types.intern(Type::Unknown);
         for (source, seen) in &self.seen {
             let Seen::Record(owner, stored) = seen else {
                 continue;
@@ -896,7 +907,6 @@ impl StrayProperties {
             let left = Left {
                 value: *value,
                 gone,
-                any,
             };
             for held in stored {
                 for wide in keys.left(held.symbol, held.ty, &left) {
@@ -909,11 +919,32 @@ impl StrayProperties {
         }
     }
 
+    /// Adds to `written` the properties that a write in an object without a static type
+    /// may leave without a value of their type. Any record may be such an object: codegen
+    /// asks which can, and its properties are among these.
+    fn keep_written_untyped(
+        &mut self,
+        keys: &OpenKeys<'_>,
+        records: &HashMap<Symbol, Record>,
+        written: &mut WiderTypes<Symbol>,
+    ) {
+        if !keys.has_untyped_writes() {
+            return;
+        }
+        let any = self.types.intern(Type::Unknown);
+        for (name, record) in records {
+            for held in &record.properties {
+                if keys.write_untyped(held.symbol, held.ty) {
+                    written.entry((*name, held.symbol)).or_default().insert(any);
+                }
+            }
+        }
+    }
+
     /// Stores what [`Self::keep_open`] finds for the records no value has the type of:
     /// one that only others extend.
     fn store_open(&mut self, mir: &Mir, keys: &OpenKeys<'_>) {
         let gone = self.types.intern(Type::UNDEFINED);
-        let any = self.types.intern(Type::Unknown);
         for interface in &mir.interfaces {
             let Some(Type::Dict(_, value)) = mir
                 .index_dictionary(interface.name)
@@ -924,7 +955,6 @@ impl StrayProperties {
             let left = Left {
                 value: *value,
                 gone,
-                any,
             };
             for field in &interface.fields {
                 if !field.visibility.is_own_property() {
@@ -1021,9 +1051,20 @@ impl StrayProperties {
         }
     }
 
-    /// Stores `written` by record. The classes of one hierarchy are types of one
-    /// object, so what holds of one holds of all.
-    fn store(&mut self, written: &WiderTypes<TypeId>, records: &HashMap<Symbol, Record>) {
+    /// `written` by the name of the record.
+    fn by_record(&self, written: WiderTypes<TypeId>) -> WiderTypes<Symbol> {
+        let mut found = WiderTypes::<Symbol>::new();
+        for ((source, property), wide) in written {
+            if let Some(Seen::Record(name, _)) = self.seen.get(&source) {
+                found.entry((*name, property)).or_default().extend(wide);
+            }
+        }
+        found
+    }
+
+    /// Stores `written`. The classes of one hierarchy are types of one object, so what
+    /// holds of one holds of all.
+    fn store(&mut self, written: &WiderTypes<Symbol>, records: &HashMap<Symbol, Record>) {
         // By class, those that extend it, at any depth, and itself.
         let mut descendants = HashMap::<Symbol, Vec<Symbol>>::new();
         for (name, record) in records {
@@ -1031,10 +1072,7 @@ impl StrayProperties {
                 descendants.entry(*ancestor).or_default().push(*name);
             }
         }
-        for ((source, property), wide) in written {
-            let Some(Seen::Record(name, _)) = self.seen.get(source) else {
-                continue;
-            };
+        for ((name, property), wide) in written {
             let relatives = records
                 .get(name)
                 .into_iter()
