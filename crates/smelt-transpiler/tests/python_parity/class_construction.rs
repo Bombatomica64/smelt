@@ -105,3 +105,10 @@ fn a_stored_property_is_no_field() -> TestResult {
 fn descriptor_state() -> TestResult {
     verified_program("descriptor_state").map(drop)
 }
+
+/// Behaviour, against `CPython`: `__get__` and `__set__` take the instance as
+/// `object`, `Any`, an optional and a base class.
+#[test]
+fn descriptor_instances() -> TestResult {
+    verified_program("descriptor_instances").map(drop)
+}

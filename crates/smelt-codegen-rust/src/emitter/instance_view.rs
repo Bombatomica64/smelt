@@ -164,7 +164,7 @@ impl FunctionEmitter<'_> {
             &RenderScope::lexical(HashSet::new()),
         )?;
         self.descriptor_setter_on(
-            &RustExpr::path(INSTANCE),
+            (&RustExpr::path(INSTANCE), own),
             (owner, descriptor),
             &value,
             false,
