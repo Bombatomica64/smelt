@@ -62,6 +62,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyTemporaryDirectory"),
     Entry::Item("SmeltPyPatternReader"),
     Entry::Item("SmeltPyPattern"),
+    Entry::Item("smelt_py_named_character"),
     Entry::Item("SmeltPyDeque"),
     Entry::Item("SmeltPyCounter"),
     Entry::Item("SmeltPyDefaultDict"),

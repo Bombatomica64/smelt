@@ -5,6 +5,18 @@
 mod reader {
     include!("runtime/py_re_syntax.rs");
 
+    /// Any character does here: it has no part in the groups, which are all the
+    /// compiler reads. The program itself looks the name up.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a generated crate knows only the names its texts have"
+    )]
+    const fn smelt_py_named_character(
+        _name: &str,
+    ) -> Option<&'static (&'static str, Option<char>)> {
+        Some(&("", Some('x')))
+    }
+
     /// See [`super::read`].
     pub(super) fn read(pattern: &str, flags: u32) -> Result<Option<super::PatternGroups>, String> {
         match SmeltPyPatternReader::read(pattern, flags, SmeltPyTextNeeds::default()) {
