@@ -114,7 +114,7 @@ impl<'mir> Definitions<'mir> {
             }
         }
         found.declare(mir, follow);
-        found.places.settle_instances();
+        found.places.settle();
         found
     }
 
@@ -208,6 +208,16 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         Some(self.found.places.slot(Slot::Local(self.body.owner, local), ty).into())
     }
 
+    /// The place of `local`, which is read. A literal that is read once is written then:
+    /// where it goes may say what it is.
+    fn read_local(&mut self, local: LocalId) -> Option<Seen> {
+        let seen = self.local(local)?;
+        if let Some(Rvalue::Dict(entries)) = self.temps.get(&local) {
+            self.fill(entries, &seen);
+        }
+        Some(seen)
+    }
+
     /// The place of the module variable `global`.
     fn global(&mut self, global: u32) -> Option<Seen> {
         let ty = self.mir.global(global)?.ty;
@@ -263,10 +273,10 @@ impl<'run, 'mir> Reader<'run, 'mir> {
     /// `None` when one of them is not known.
     fn places_at(&mut self, place: &'mir Place) -> Option<Vec<Seen>> {
         let (object, key) = match place {
-            Place::Local(local) => return Some(vec![self.local(*local)?]),
-            Place::Field { base, field } => (self.local(*base)?, PropertyKey::Field(*field)),
+            Place::Local(local) => return Some(vec![self.read_local(*local)?]),
+            Place::Field { base, field } => (self.read_local(*base)?, PropertyKey::Field(*field)),
             Place::Index { base, index, .. } => {
-                let object = self.local(*base)?;
+                let object = self.read_local(*base)?;
                 self.key(index, &object);
                 (object, PropertyKey::of_index(index))
             }
@@ -375,6 +385,7 @@ impl<'run, 'mir> Reader<'run, 'mir> {
     /// Reads `statement`.
     fn statement(&mut self, statement: &'mir Statement) {
         match statement {
+            Statement::Assign { dest, value: Rvalue::Dict(_) } if self.temps.contains_key(dest) => {}
             Statement::Assign { dest, value } => {
                 if let Some(to) = self.local(*dest) {
                     self.value(value, &to);

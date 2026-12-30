@@ -101,6 +101,15 @@ impl<'mir> Definitions<'mir> {
                 self.note(place, noted);
             }
         }
+        for closure in &mir.closures {
+            let noted = notes.spans.get(&closure.span).copied();
+            let answer = if closure.is_async { part_note(noted, 0) } else { noted };
+            if let Some(own) = answer {
+                let slot = Slot::Answer(BodyOwner::Closure(closure.id));
+                let place = self.places.slot(slot, closure.return_ty);
+                self.note(place, own);
+            }
+        }
         for (record, field) in fields(mir) {
             if let Some(noted) = notes.spans.get(&field.span) {
                 let place = self.places.slot(Slot::Field(record, field.name), field.ty);

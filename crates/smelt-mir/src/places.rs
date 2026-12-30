@@ -173,6 +173,11 @@ pub(crate) struct Places<'mir> {
     open_records: HashSet<Symbol>,
     /// Each two records that were put together, by the places of the objects.
     views: HashSet<(PlaceId, PlaceId)>,
+    /// The records that the objects of each record came from.
+    origins: HashMap<Symbol, HashSet<Symbol>>,
+    /// Each property that an object of a record is asked for by another name of it, and
+    /// that the record does not say it has.
+    unsaid: HashSet<(Symbol, Symbol)>,
     /// Each type parameter's place, with what it is at one use. If the first is open,
     /// the declaration may hand on a value that was given it nowhere.
     instances: Vec<(PlaceId, PlaceId)>,
@@ -204,6 +209,8 @@ impl<'mir> Places<'mir> {
             given: Vec::new(),
             open_records: HashSet::new(),
             views: HashSet::new(),
+            origins: HashMap::new(),
+            unsaid: HashSet::new(),
             instances: Vec::new(),
             around: around.collect(),
         }
@@ -712,7 +719,12 @@ impl<'mir> Places<'mir> {
         if !self.views.insert((self.root(from.place), self.root(to.place))) {
             return;
         }
-        let Some(Type::Class { name, .. }) = self.kind(to.place) else { return };
+        let (Some(Type::Class { name: own, .. }), Some(Type::Class { name, .. })) =
+            (self.kind(from.place), self.kind(to.place))
+        else {
+            return;
+        };
+        self.origins.entry(*name).or_default().insert(*own);
         for field in self.record_fields(*name) {
             let Some(shown) = self.property(to, field) else { continue };
             if let Some(own) = self.property(from, field) {
@@ -720,7 +732,8 @@ impl<'mir> Places<'mir> {
             } else if let Some(method) = self.method(from, field) {
                 self.meet_function(&shown, method, from);
             } else {
-                // Something else answers it.
+                // Something else answers it, or it is added.
+                self.unsaid.insert((*own, field));
                 self.open_seen(&shown);
             }
         }
@@ -854,8 +867,9 @@ impl<'mir> Places<'mir> {
         self.instances.push((declared, given));
     }
 
-    /// Opens what each open type parameter is at its uses.
-    pub(crate) fn settle_instances(&mut self) {
+    /// Opens what is open by way of another: what an open type parameter is at its uses,
+    /// and the objects of an open record that came from others.
+    pub(crate) fn settle(&mut self) {
         loop {
             let found: Vec<_> = self
                 .instances
@@ -863,13 +877,52 @@ impl<'mir> Places<'mir> {
                 .filter(|(declared, given)| self.is_open(*declared) && !self.is_open(*given))
                 .map(|(_, given)| *given)
                 .collect();
-            if found.is_empty() {
-                return;
+            let open = self.open_records.iter().flat_map(|record| self.came_from(*record));
+            let records: Vec<_> = open.filter(|own| !self.open_records.contains(own)).collect();
+            if found.is_empty() && records.is_empty() {
+                break;
             }
             for given in found {
                 self.open(given);
             }
+            for record in records {
+                self.open_record(record);
+            }
         }
+        let known: Vec<_> = self
+            .unsaid
+            .iter()
+            .flat_map(|(record, name)| {
+                self.came_from(*record).into_iter().map(move |origin| (origin, *name))
+            })
+            .collect();
+        let mut has_more = false;
+        for (record, name) in known {
+            let classes = self.mir.class_mro(record).into_iter().chain([record]);
+            let declaring = classes.filter_map(|class| Some((class, self.declared(class, name)?)));
+            for (class, ty) in declaring.collect::<Vec<_>>() {
+                let place = self.slot(Slot::Field(class, name), ty);
+                has_more |= !self.is_open(place);
+                self.open(place);
+            }
+        }
+        if has_more {
+            self.settle();
+        }
+    }
+
+    /// The other records that an object of `record` can be one of.
+    fn came_from(&self, record: Symbol) -> HashSet<Symbol> {
+        let mut found = HashSet::new();
+        let mut open = vec![record];
+        while let Some(own) = open.pop() {
+            for origin in self.origins.get(&own).into_iter().flatten() {
+                if found.insert(*origin) {
+                    open.push(*origin);
+                }
+            }
+        }
+        found
     }
 }
 

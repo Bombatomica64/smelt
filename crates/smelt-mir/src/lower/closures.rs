@@ -234,6 +234,7 @@ impl LoweringCtx<'_> {
                 Some(Type::Function(declared)) if declared.may_throw);
         self.closures.push(MirClosure {
             id: closure_id,
+            span: closure.span,
             params: function.params,
             rest: closure.rest,
             required_params: closure.required_params,
