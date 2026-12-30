@@ -495,13 +495,10 @@ impl ParityStores {
     ) -> TestResult {
         let key = || oracle_cache_key(input, &runtime_version_text(input.tool));
         let result = self.check(CheckKind::Oracle, key, verify);
-        let Some(list) = self.listing().filter(|_| result.is_err()) else {
-            return result;
-        };
-        // What only this test asks of Node or `CPython` is a piece of its own.
-        let asked = key().map_or_else(|| input.expected_stdout.to_owned(), |key| key.hash);
-        let piece = hex::encode(Sha256::digest(asked));
-        list_unknown(list, std::iter::once(&piece))
+        // A listing asks what an edit changed. An edit to the source or to the expected
+        // output is in the key of the program too, and another version of Node or
+        // `CPython` than the one CI has is no edit.
+        self.listing().map_or(result, |_| Ok(()))
     }
 
     /// The one path to every store: a check with no key is neither looked up nor
