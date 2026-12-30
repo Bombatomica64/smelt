@@ -214,3 +214,16 @@ fn inferred_method_arguments() -> TestResult {
 fn inferred_constructor_arguments() -> TestResult {
     verified_program("inferred_constructors").map(|_| ())
 }
+
+/// A selected lambda takes its parameter types from the immediate call.
+/// The selection runs once before the arguments, whichever branch wins.
+#[test]
+fn selected_lambda() -> TestResult {
+    verified_program("selected_lambda").map(|_| ())
+}
+
+/// Integers use the same exact magnitude through typed and dynamic calls.
+#[test]
+fn integer_bits() -> TestResult {
+    verified_program("integer_bits").map(|_| ())
+}

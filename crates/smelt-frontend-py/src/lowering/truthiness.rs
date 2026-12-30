@@ -35,6 +35,17 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let held = self.held(value, body);
+        self.held_truth(held, span, body)
+    }
+
+    /// Test the value at its current type. Once an optional is known to be
+    /// present, recovering its storage again would undo the payload read.
+    fn held_truth(
+        &mut self,
+        held: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let given = self.items_view(held, None, body);
         let operand = self.member_value(given, body);
         let operand_ty = Self::expr_ty(body, operand);
@@ -149,7 +160,7 @@ impl ModuleBuilder<'_> {
         let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
         let present = self.compare_pair(CmpOp::IsNot, operand, none, span, body)?;
         let payload = self.narrowed_local_read(local, inner, span, body);
-        let payload_truth = self.python_truth(payload, span, body)?;
+        let payload_truth = self.held_truth(payload, span, body)?;
         let absent = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span });
         Ok(body.push_expr(HirExpr {
             kind: ExprKind::Conditional { cond: present, then_expr: payload_truth, else_expr: absent },

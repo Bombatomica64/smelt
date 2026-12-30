@@ -100,9 +100,8 @@
     "dashboard/accesso.py": {
       "checker": {},
       "lowering": {
-        "type-constraint: function 'X' must have an explicit return type annotation": 2,
-        "unsupported-lowering: a value of type `X` has no known method `X`: annotate it": 1,
-        "unsupported-lowering: lambda expressions need an expected `X` type from their context (…)": 1
+        "type-constraint: function 'X' must have an explicit return type annotation": 3,
+        "unsupported-lowering: pow() with a modulus needs three ints": 1
       }
     },
     "dashboard/api.py": {

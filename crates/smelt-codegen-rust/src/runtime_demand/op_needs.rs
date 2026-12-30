@@ -656,6 +656,7 @@ impl RuntimeDemand {
                 match smelt_stdlib::PY_LIBRARY_CLASSES.iter().find(|class| class.rust == owner) {
                     Some(class) => self.add_stdlib_class(smelt_stdlib::StdlibClass::PyLibrary(class.class)),
                     None if owner == "SmeltPyBase64" => self.add(Need::PyBase64),
+                    None if owner == "SmeltPyInt" => self.add(Need::PyInt),
                     None if owner == "SmeltPyClock" => self.add(Need::PyClock),
                     None if owner == "SmeltPyOs" => self.add(Need::PySystem),
                     None if owner == "SmeltPyShutil" => self.add(Need::PyShutil),

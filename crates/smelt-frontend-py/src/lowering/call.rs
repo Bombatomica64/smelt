@@ -27,6 +27,9 @@ impl ModuleBuilder<'_> {
         if let Expr::Lambda(lambda) = call.func.as_ref() {
             return self.immediate_lambda_call(lambda, call, body);
         }
+        if let Some(value) = self.selected_lambda_call(call, body, type_hint)? {
+            return Ok(value);
+        }
         if let Some(expr) = self.typed_dict_call(call, body, type_hint)? {
             return Ok(expr);
         }
@@ -1518,6 +1521,48 @@ impl ModuleBuilder<'_> {
             )),
             _ => Err(SmeltError::unsupported(span, "generator.close() takes no arguments")),
         }
+    }
+
+    /// Distribute a call over a choice of callees so each immediate lambda
+    /// learns its parameter types from the arguments. Only the chosen branch
+    /// evaluates those arguments. In `(f or (lambda ...))(x)`, hold `f` once
+    /// before testing it, including when obtaining it runs user code.
+    fn selected_lambda_call(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        body: &mut Body,
+        type_hint: Option<TypeId>,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let branch = |callee: &Expr| Box::new(Expr::Call(ruff_python_ast::ExprCall {
+            func: Box::new(callee.clone()),
+            ..call.clone()
+        }));
+        let mut block = None;
+        let (test, yes, no) = match call.func.as_ref() {
+            Expr::If(choice) if choice.body.is_lambda_expr() || choice.orelse.is_lambda_expr() => {
+                (choice.test.clone(), branch(&choice.body), branch(&choice.orelse))
+            }
+            Expr::BoolOp(choice) if choice.op == BoolOp::Or => {
+                let [first, fallback @ Expr::Lambda(_)] = choice.values.as_slice() else {
+                    return Ok(None);
+                };
+                let mut held = first.clone();
+                let before = body.push_block(self.span(call.range()));
+                self.hold_value(&mut held, before, body)?;
+                block = Some(before);
+                (Box::new(held.clone()), branch(&held), branch(fallback))
+            }
+            _ => return Ok(None),
+        };
+        let choice = ruff_python_ast::ExprIf {
+            node_index: ruff_python_ast::AtomicNodeIndex::NONE,
+            range: call.range(),
+            test,
+            body: yes,
+            orelse: no,
+        };
+        let answer = self.if_expression(&choice, body, type_hint)?;
+        Self::block_result(block, answer, body).map(Some)
     }
 
     /// Lower `(lambda x, y: body)(a, b)`, a lambda called where it is written.

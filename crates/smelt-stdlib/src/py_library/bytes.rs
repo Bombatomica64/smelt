@@ -70,6 +70,11 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
         "SmeltPyBytes::decode",
     )
     .only_answers(),
+    text(
+        "builtins.int.bit_length",
+        "(self, /) -> int",
+        "SmeltPyInt::bit_length",
+    ),
     PyLibraryRow::new(
         super::PyLibraryKind::ClassMethod,
         "builtins.int.from_bytes",
