@@ -464,10 +464,8 @@ impl LoweringCtx<'_> {
     /// global: the write goes to the map the global held before.
     fn global_writes_in_place(&self, receiver: ExprId) -> Result<bool, LowerError> {
         let ty = self.hir_expr(receiver)?.ty;
-        Ok(
-            matches!(self.krate.types.get(ty), Some(smelt_hir::Type::Dict(..)))
-                && !self.volatile_locals.is_replaced(self.body.id, receiver),
-        )
+        Ok(matches!(self.krate.types.get(ty), Some(Type::Dict(..)))
+            && !self.volatile_locals.is_replaced(self.body.id, receiver))
     }
 
     /// A copy of the global `receiver` reads, as a write root, with the
