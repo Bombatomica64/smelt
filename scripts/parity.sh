@@ -35,8 +35,11 @@ case "${1:-}" in
 esac
 
 if [ -z "${SMELT_BIN:-}" ]; then
-  # Barely optimized, `smelt` rebuilds as fast and runs four times faster.
-  "${cargo[@]}" build --config profile.dev.opt-level=1 -p smelt-transpiler --bin smelt
+  # `changed` generates every program: barely optimized, `smelt` does that several
+  # times faster, which repays its slower rebuild. A few named tests do not.
+  level=0
+  if [ "$1" = changed ]; then level=1; fi
+  "${cargo[@]}" build --config "profile.dev.opt-level=$level" -p smelt-transpiler --bin smelt
   SMELT_BIN=${CARGO_TARGET_DIR:-target}/debug/smelt
 fi
 SMELT_BIN=$(realpath "$SMELT_BIN")
@@ -76,7 +79,8 @@ if [ "$(grep -c '^test result:' "$log")" -ne "${#suites[@]}" ]; then
   cat "$log" >&2
   exit 1
 fi
-grep '^\[parity-cache\] manifest' "$log" | sort -u >&2 || true
+# The harness's own unit tests read manifests too; only this one's message is news.
+grep -F "[parity-cache] manifest $SMELT_PARITY_MANIFEST_READ " "$log" | sort -u >&2 || true
 mapfile -t changed < <(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log" | sort -u)
 count=${#changed[@]}
 echo "$count tests with a program not known to pass; $(grep -c '^test .* \.\.\. ok$' "$log") tests with none"

@@ -67,7 +67,7 @@ use super::{TestResult, nested_rustc};
 /// Bump this whenever the test harness changes how generated crates are built
 /// or invoked (`build_generated_artifacts`, `BuildSlot`, `CARGO_INCREMENTAL`,
 /// default flags or environment in `tests/common/mod.rs`).
-const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v3";
+const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v4";
 
 /// The helpers that build and run generated crates, hashed into the manifest
 /// header: a pull request that edits them reads no result `main` recorded with
