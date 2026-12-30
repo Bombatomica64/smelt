@@ -14,10 +14,10 @@ use crate::{LocalId, LocalKind, Mir, lower_hir, opt};
 /// What every program starts with.
 const MODE: &str = "type Mode = 'fast' | 'slow';\n";
 
-/// `source` after [`MODE`], lowered with the checker's facts and optimized.
-fn program(source: &str) -> Mir {
+/// `body` after [`MODE`], lowered with the checker's facts and optimized.
+fn program(body: &str) -> Mir {
     const PATH: &str = "src/main.ts";
-    let source = format!("{MODE}{source}");
+    let source = format!("{MODE}{body}");
     let facts = analyze(vec![SourceInput::new(PATH, source.as_str())])
         .unwrap_or_else(|error| fail(error.to_string()));
     let mut ctx = HirCtx::new();
@@ -32,14 +32,16 @@ fn program(source: &str) -> Mir {
     mir
 }
 
+/// An enum of `texts`, put together with a `|`, or `string`.
+fn spelled(texts: Option<&[String]>) -> String {
+    texts.map_or_else(|| "string".to_owned(), |own| own.join("|"))
+}
+
 /// The enums of every variable named `name`, each its texts put together with a `|`,
 /// or `string`.
 fn answers(mir: &Mir, name: &str) -> Vec<String> {
     let fields = TextFields::of(mir, &OtherNames::default());
     let variants = LiteralVariants::of(mir, &fields);
-    let spelled = |texts: Option<&[String]>| {
-        texts.map_or_else(|| "string".to_owned(), |texts| texts.join("|"))
-    };
     let mut found = Vec::new();
     for body in mir.bodies() {
         for (local, index) in body.locals.iter().zip(0_u32..) {
@@ -304,16 +306,16 @@ fn a_fallback_goes_into_the_enum() {
 /// [`answers`] spells one. An object of the first of each of `views` goes to the second.
 fn property_enums(source: &str, name: &str, views: &[(&str, &str)]) -> Vec<String> {
     let mir = program(source);
-    let record = |name: &str| {
+    let named = |record: &str| {
         let records = mir.interfaces.iter().map(|own| own.name);
-        let mut named = records.filter(|own| mir.symbols.get(*own) == Some(name));
+        let mut named = records.filter(|own| mir.symbols.get(*own) == Some(record));
         named
             .next()
-            .unwrap_or_else(|| fail(format!("no record {name}")))
+            .unwrap_or_else(|| fail(format!("no record {record}")))
     };
-    let views = views.iter().map(|(from, to)| (record(from), record(to)));
+    let seen = views.iter().map(|(from, to)| (named(from), named(to)));
     let other = OtherNames {
-        views: views.collect(),
+        views: seen.collect(),
         ..OtherNames::default()
     };
     let fields = TextFields::of(&mir, &other);
@@ -327,7 +329,7 @@ fn property_enums(source: &str, name: &str, views: &[(&str, &str)]) -> Vec<Strin
                 let texts = fields
                     .variable(record, field.name)
                     .and_then(|variable| variants.of_field(variable));
-                found.push(texts.map_or_else(|| "string".to_owned(), |texts| texts.join("|")));
+                found.push(spelled(texts));
             }
         }
     }
@@ -545,8 +547,8 @@ struct Cases {
 fn written(case: &Case) -> String {
     let mut before = String::new();
     let mut lines = String::new();
-    for (name, union) in &case.unions {
-        let union = format!("'{}'", union.join("' | '"));
+    for (name, texts) in &case.unions {
+        let union = format!("'{}'", texts.join("' | '"));
         if let Some((record, field)) = name.split_once('.') {
             before.extend([format!(
                 "interface R{record} {{ {field}?: {union}; {record}: number }}\n"
@@ -576,12 +578,12 @@ fn written(case: &Case) -> String {
             }
             Some(Named::Made(Shape::Text(text))) => {
                 let asserted = cast(std::slice::from_ref(text));
-                let any = if asserted.is_empty() {
+                let widened = if asserted.is_empty() {
                     ""
                 } else {
                     " as string"
                 };
-                (String::new(), format!("'{text}'{any}{asserted}"))
+                (String::new(), format!("'{text}'{widened}{asserted}"))
             }
             Some(Named::Made(Shape::Tested(texts))) => (
                 format!("if (given === '{}') ", texts.join("' || given === '")),
@@ -616,8 +618,8 @@ fn the_enums_are_those_of_the_shared_cases() {
         let source = written(case);
         let found = if let Some((record, field)) = case.asked.split_once('.') {
             let named = |(from, to): &(String, String)| (format!("R{from}"), format!("R{to}"));
-            let views: Vec<_> = case.views.iter().map(named).collect();
-            let views: Vec<_> = views
+            let pairs: Vec<_> = case.views.iter().map(named).collect();
+            let views: Vec<_> = pairs
                 .iter()
                 .map(|(a, b)| (a.as_str(), b.as_str()))
                 .collect();

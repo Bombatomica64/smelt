@@ -65,7 +65,7 @@ pub fn settle_implicit_generics(mir: &mut Mir) -> Vec<ErasureRecord> {
             }
         }
         // The program holds these types from here on.
-        let lifted: Vec<_> = lifted
+        let retyped: Vec<_> = lifted
             .into_iter()
             .map(|(local, ty)| (local, mir.types.intern(ty)))
             .collect();
@@ -75,7 +75,7 @@ pub fn settle_implicit_generics(mir: &mut Mir) -> Vec<ErasureRecord> {
         settled
             .type_params
             .retain(|param| !dropped.contains(&param.name));
-        for (local, ty) in lifted {
+        for (local, ty) in retyped {
             if let Some(decl) = usize::try_from(local.0)
                 .ok()
                 .and_then(|slot| settled.locals.get_mut(slot))

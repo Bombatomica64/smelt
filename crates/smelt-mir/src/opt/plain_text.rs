@@ -48,7 +48,7 @@ fn plain_variables(definitions: &Definitions<'_>) -> HashSet<Slot> {
             .copied()
             .filter(|slot| {
                 let made = definitions.0.get(slot);
-                made.is_some_and(|made| made.iter().all(|one| is_plain(one, &plain)))
+                made.is_some_and(|all| all.iter().all(|one| is_plain(one, &plain)))
             })
             .collect();
         if kept.len() == plain.len() {

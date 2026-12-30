@@ -625,7 +625,7 @@ mod tests {
                 ty: text,
                 visibility: Visibility::Public,
                 optional: false,
-                span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
+                span: Span::new(FileId(0), 0, 0),
             }],
             methods: Vec::new(),
             decode_facts: Vec::new(),

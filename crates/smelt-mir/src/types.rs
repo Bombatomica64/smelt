@@ -664,7 +664,7 @@ pub struct MirField {
     #[serde(default)]
     pub optional: bool,
     /// Its declaration, which [`Mir::literal_texts`] may say more of.
-    pub span: smelt_hir::Span,
+    pub span: Span,
 }
 
 /// MIR representation of a materialized class-level field.

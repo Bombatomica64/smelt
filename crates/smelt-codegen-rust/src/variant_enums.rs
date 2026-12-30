@@ -156,8 +156,8 @@ mod tests {
 
     /// The names of the union `name` of `texts`.
     fn names(name: Option<&str>, texts: &[&str]) -> Option<VariantNames> {
-        let texts = texts.iter().map(|text| (*text).to_owned()).collect();
-        let union = TextUnion::new(name.map(str::to_owned), texts)?;
+        let owned = texts.iter().map(|text| (*text).to_owned()).collect();
+        let union = TextUnion::new(name.map(str::to_owned), owned)?;
         Some(VariantNames::claim(
             &union,
             &mut NameScope::new(NameSpace::Types),
