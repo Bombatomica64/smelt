@@ -6904,10 +6904,10 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_4 = first.clone().await?;
     _smelt_tmp_5 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_6 = _smelt_tmp_5.get(smelt_text!("a"));
-    _smelt_tmp_7 = _smelt_tmp_6 == Some(first.clone());
+    _smelt_tmp_7 = _smelt_tmp_6.as_ref() == Some(&first);
     _smelt_tmp_8 = SMELT_GLOBAL_CACHE_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_9 = _smelt_tmp_8.get(smelt_text!("a!"));
-    _smelt_tmp_10 = _smelt_tmp_9 == Some(first);
+    _smelt_tmp_10 = _smelt_tmp_9.as_ref() == Some(&first);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_4), SmeltFormatArg::Bool(_smelt_tmp_7), SmeltFormatArg::Bool(_smelt_tmp_10)]); };
     let _smelt_tmp_12: Memo = Memo::new();
     memo = _smelt_tmp_12;

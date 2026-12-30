@@ -2,7 +2,14 @@
 //! lowered TypeScript. The same shapes run against Node in the `given_up_parts`
 //! parity fixture of `smelt-transpiler`.
 
-use crate::testing::{dump_of_f, optimized};
+use std::collections::HashSet;
+
+use smelt_hir::Symbol;
+
+use super::References;
+use crate::Mir;
+use crate::sharing::Facts;
+use crate::testing::{dump_of_f, fail, optimized};
 
 /// What the program under test calls: a pair and a record of its own, and a
 /// call that throws.
@@ -11,11 +18,22 @@ const HELPERS: &str = "type Line = { name: string; tags: string[] };\n\
     function line(): Line { return { name: \"n\", tags: [\"t\"] }; }\n\
     function fail(text: string): void { throw new Error(text); }\n";
 
+/// The program `source`, an application, where the answer has moved the parts.
+fn given_up(source: &str) -> Mir {
+    let mut mir = optimized(source);
+    let none: HashSet<Symbol> = HashSet::new();
+    let found = References::of(&mir, &none, false, &Facts::of(&mir, &none));
+    found
+        .unwrap_or_else(|| fail("no answer".to_owned()))
+        .give_up_parts(&mut mir);
+    mir
+}
+
 /// Asserts how `f` of `source` reads parts of its variables (`tuple_index move %0, 1`
 /// and `copy %0.field1`), in the order of the dump.
 #[track_caller]
 fn assert_parts(source: &str, expected: &[&str]) {
-    let dump = dump_of_f(&optimized(&format!("{HELPERS}{source}")));
+    let dump = dump_of_f(&given_up(&format!("{HELPERS}{source}")));
     let words: Vec<&str> = dump.split([' ', '(', '\n']).collect();
     let parts: Vec<&str> = words
         .windows(3)
@@ -32,7 +50,8 @@ fn assert_parts(source: &str, expected: &[&str]) {
     assert_eq!(parts, expected, "{source}\n{dump}");
 }
 
-/// Each part is read once, and the other one later.
+/// Each part is read once, and the other one later. `console.log` only looks at one,
+/// where it is.
 #[test]
 fn parts_nothing_reads_later_move() {
     assert_parts(
@@ -41,7 +60,7 @@ fn parts_nothing_reads_later_move() {
     );
     assert_parts(
         "export function f(): string[] { const r = line(); const tags = r.tags; console.log(r.name); return tags; }\n",
-        &["move", "move"],
+        &["move", "copy"],
     );
 }
 
@@ -70,7 +89,7 @@ fn a_part_a_handler_reads_stays() {
         "catch { console.log(p[0]); }",
         "finally { console.log(p[0]); }",
     ] {
-        let dump = dump_of_f(&optimized(&format!(
+        let dump = dump_of_f(&given_up(&format!(
             "{HELPERS}export function f(): void {{ const p = pair(); try {{ fail(p[0]); }} {handler} }}\n"
         )));
         let first = dump.split("tuple_index ").nth(1);
@@ -119,7 +138,7 @@ fn a_function_called_in_its_record_reads_the_whole() {
 fn a_part_a_getter_can_answer_stays() {
     assert_parts(
         "class A { constructor(public name: string, public tag: string) {} }\nclass B extends A { get name(): string { return this.tag; } set name(v: string) {} }\nexport function f(a: A): string { const name = a.name; return name + a.tag; }\n",
-        &["copy", "move"],
+        &["copy", "copy"],
     );
 }
 
@@ -130,5 +149,33 @@ fn a_part_that_is_put_back_stays() {
     assert_parts(
         "type Box<T> = { items: T[]; label: string };\nexport function f<T>(r: Box<T>, item: T): Box<T> { r.items.push(item); return r; }\n",
         &["copy"],
+    );
+}
+
+/// The first name still refers to the part when the second one is given it.
+#[test]
+fn a_part_another_reference_needs_stays() {
+    assert_parts(
+        "export function f(): number { const r: Line = { name: \"n\", tags: [\"t\"] }; const a = r.tags; const b = r.tags; console.log(b); return a.length; }\n",
+        &["copy", "copy"],
+    );
+}
+
+/// The generated code reads the list where the program does, not again through the
+/// record where the program reads the element.
+#[test]
+fn a_part_whose_element_is_read_moves() {
+    assert_parts(
+        "type Steps = { all: { run: (n: number) => number }[]; name: string };\nfunction steps(): Steps { return { all: [{ run: (n) => n }], name: \"n\" }; }\nexport function f(): number { const r = steps(); return r.all[0]!.run(1); }\n",
+        &["move", "copy"],
+    );
+}
+
+/// `+` grows the text on its left.
+#[test]
+fn a_text_that_grows_moves() {
+    assert_parts(
+        "export function f(): string { const r = line(); return r.name + r.tags[0]!; }\n",
+        &["copy", "move"],
     );
 }

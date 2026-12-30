@@ -1,0 +1,16 @@
+{<Color.RED: 'red'>: 1, 'x': 1, <Color.BLUE: 'blue'>: 1} [<Color.RED: 'red'>, 'x', <Color.BLUE: 'blue'>]
+{'r': [<Color.RED: 'red'>], 'x': ['x'], 'b': [<Color.BLUE: 'blue'>]}
+[<Color.BLUE: 'blue'>, <Color.RED: 'red'>, 'x']
+[<Color.RED: 'red'>, 'x', <Color.BLUE: 'blue'>]
+<Color.RED: 'red'>
+('b', <Color.RED: 'red'>)
+Bag(names=[<Color.RED: 'red'>, 'z'], by_name={<Color.RED: 'red'>: [<Color.RED: 'red'>], 'z': ['z']})
+<Color.RED: 'red'> [<Color.RED: 'red'>]
+'z' ['z']
+[<Color.RED: 'red'>, 'z', <Color.BLUE: 'blue'>] ['z', <Color.BLUE: 'blue'>] [<Color.BLUE: 'blue'>, 'z', <Color.RED: 'red'>] [<Color.RED: 'red'>, 'z', <Color.BLUE: 'blue'>, <Color.RED: 'red'>, 'z', <Color.BLUE: 'blue'>] [<Color.RED: 'red'>, 'z', <Color.BLUE: 'blue'>, 'q']
+{<Color.RED: 'red'>: [<Color.RED: 'red'>], 'z': ['z']}
+[True, False, True] True 1
+[[<Color.RED: 'red'>], ['a', <Color.BLUE: 'blue'>, 'last']] ['a', <Color.BLUE: 'blue'>, 'last']
+blue [<Color.RED: 'red'>, 'z']
+{<Color.RED: 'red'>: 'a', 'k': <Color.BLUE: 'blue'>}
+x blue red-x-blue

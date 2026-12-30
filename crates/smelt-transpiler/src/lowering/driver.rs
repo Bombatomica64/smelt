@@ -112,6 +112,8 @@ struct PyLoweringState {
 pub(super) struct SeededLowering {
     /// TypeScript frontend context; owns the shared HIR crate.
     ts: smelt_frontend_ts::HirCtx,
+    /// The Python classes that no container keeps the instances of.
+    left_out: BTreeSet<String>,
 }
 
 impl SeededLowering {
@@ -128,7 +130,10 @@ impl SeededLowering {
         ts.type_renames = seed.type_renames;
         ts.top_level_type_names = seed.top_level_type_names;
         ts.module_identities = seed.module_identities;
-        Self { ts }
+        Self {
+            ts,
+            left_out: BTreeSet::new(),
+        }
     }
 
     /// Tell which records may own properties they do not declare.
@@ -140,6 +145,12 @@ impl SeededLowering {
     /// Spell declaration-derived names from `directory`, the manifest's.
     pub(super) fn in_project(mut self, directory: &std::path::Path) -> Self {
         self.ts.project_dir = directory.to_path_buf();
+        self
+    }
+
+    /// Let no container of a Python module keep the instances of the classes `left_out`.
+    pub(super) fn leaving_out(mut self, left_out: &BTreeSet<String>) -> Self {
+        self.left_out.clone_from(left_out);
         self
     }
 
@@ -306,10 +317,16 @@ impl SeededLowering {
             .chain(&self.ts.top_level_type_names)
             .cloned()
             .collect();
+        let program_classes = crate::python::read_program_classes(
+            &python,
+            &self.ts.project_dir,
+            &taken,
+            &self.left_out,
+        );
         Ok(PredeclaredLowering {
             ts: self.ts,
             py: PyLoweringState {
-                program_classes: crate::python::read_program_classes(&python, &taken),
+                program_classes,
                 ..PyLoweringState::default()
             },
             early,
@@ -395,6 +412,11 @@ impl PredeclaredLowering {
             .map_err(|errors| frontend_diagnostics(&path, &source.source, file_id, &errors))?;
         }
         Ok(())
+    }
+
+    /// The Python classes whose instances some container keeps.
+    pub(super) fn classes_in_containers(&self) -> BTreeSet<String> {
+        crate::python::classes_in_containers(&self.py.program_classes)
     }
 
     /// The HIR crate lowered so far.

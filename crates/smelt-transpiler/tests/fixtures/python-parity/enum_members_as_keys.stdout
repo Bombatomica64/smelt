@@ -1,0 +1,10 @@
+[1, <Level.HIGH: 2>] True b b 1 [False, True] True True
+{<Level.HIGH: 2>: 'new'} {1} [<Level.HIGH: 2>] True True True True 0 2 True
+[<Level.LOW: 1>, 2] True b b 1 [True, False] True True
+{2: 'new'} {<Level.LOW: 1>} [2] True True True True 0 2 True
+['a', <Color.RED: 'red'>] True 1 1 1 [False, True] True
+{<Color.RED: 'red'>: 7} {'a'} True True True True
+['a', 'red'] True 1 1 1 [False, False] True
+{'red': 7} {'a'} True True True True
+[1, 2.5] False 1 [True, False] 1 True
+[2.0, 3] True 1 [False, True] 1 True

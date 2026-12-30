@@ -138,6 +138,7 @@ mod coercion;
 pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
+mod part_ref;
 mod proto_argument;
 pub(crate) mod record_absence;
 mod record_spread;
@@ -159,6 +160,7 @@ mod core;
 mod cycle_capture;
 mod date_clock;
 mod default_value;
+mod definitions;
 mod dict_entry_update;
 mod early_argument;
 pub(crate) mod emit_role;
@@ -2414,8 +2416,9 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// Closure-body locals bound to a captured callback parameter that the
     /// emitted Rust keeps as a borrowed `Fn` value.
     borrowed_callback_locals: HashSet<LocalId>,
-    /// Parameter locals whose emitted Rust binding is already a shared
-    /// reference (`name: &T`) rather than an owned `T`.
+    /// Locals whose emitted Rust binding is already a shared reference
+    /// (`name: &T`) rather than an owned `T`: parameters, and locals that refer to a
+    /// part of a variable ([`part_ref`]).
     ///
     /// A closure assigned to a `dyn Fn(&T, ..)` spells its parameters with the
     /// `&` that ABI owes them (see `callback_param_is_shared_reference`), but

@@ -426,60 +426,103 @@ pub(crate) struct ReadyLowering {
     report: CheckReport,
 }
 
+/// What a lowered program tells about its sources, for lowering them again.
+#[derive(Default)]
+struct Learned {
+    /// The Python classes whose members no container keeps as they are.
+    left_out: BTreeSet<String>,
+    /// The records whose objects may own properties their type does not declare.
+    open_records: BTreeSet<String>,
+}
+
 /// Runs what every lowering does first, in the order it must happen: the
 /// seed scan, then the predeclaration pass, so no module body lowers before
 /// the crate-wide facts exist.
 fn prepare_run<'run>(
     run: &'run ManifestLowering,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
-    open_records: &BTreeSet<String>,
+    learned: &Learned,
 ) -> Result<Prepared<'run>, Box<dyn std::error::Error>> {
     let ordered = run.sources.iter().collect::<Vec<_>>();
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
     let lowering = SeededLowering::new(seed)
         .in_project(&run.project_dir)
-        .with_open_records(open_records)
+        .leaving_out(&learned.left_out)
+        .with_open_records(&learned.open_records)
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
 
 /// Lowers every source of `run` into one crate; the first file that fails stops it.
-///
-/// Which records may own properties they do not declare is known of the lowered
-/// program alone (`smelt_codegen_rust::open_records`). Where one is read at a computed
-/// key, the sources are lowered once more with that. Which objects a program makes, and
-/// what it adds to them, does not depend on how it is lowered, so the second time
-/// has no more to tell.
 fn lower_run(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
 ) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
-    let lowered = lower_sources(run, inputs, &BTreeSet::new())?;
-    if lowered.krate.keyed_record_reads.is_empty() {
-        return Ok(lowered);
-    }
-    // A crate that does not lower is reported by whoever lowers it next.
-    let Ok(mir) = lower(&lowered.krate) else {
-        return Ok(lowered);
-    };
-    let open_records = smelt_codegen_rust::open_records(&mir);
-    if open_records.is_empty() {
-        return Ok(lowered);
-    }
-    lower_sources(run, inputs, &open_records)
+    lower_agreeing(run, inputs).1
 }
 
-/// [`lower_run`], with the records known to be open.
-fn lower_sources(
+/// [`lower_run`], and what had to be learned for it. Two things are known of the lowered
+/// program alone, and the sources are lowered again with them.
+///
+/// A container keeps the members of an `Enum` as they are where the program asks for
+/// them, and the places one container goes to must agree on that
+/// (`smelt_codegen_rust::parted_classes`). Where they do not, or where the program does
+/// not lower with it, the program is lowered again without: its containers then hold what
+/// their types say.
+///
+/// A record that is read at a computed key may own properties it does not declare
+/// (`smelt_codegen_rust::open_records`). Which objects a program makes, and what it adds
+/// to them, does not depend on how it is lowered, so that is asked until it is known.
+fn lower_agreeing(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
-    open_records: &BTreeSet<String>,
+) -> (Learned, Result<LoweredCrate, Box<dyn std::error::Error>>) {
+    let mut learned = Learned::default();
+    loop {
+        let prepared = match prepare_run(run, inputs.ts_facts, &learned) {
+            Ok(prepared) => prepared,
+            Err(error) => return (learned, Err(error)),
+        };
+        let kept = prepared.lowering.classes_in_containers();
+        let lowered = lower_prepared(run, inputs, prepared);
+        let asks_records = learned.open_records.is_empty()
+            && lowered
+                .as_ref()
+                .is_ok_and(|whole| !whole.krate.keyed_record_reads.is_empty());
+        let mir = lowered
+            .as_ref()
+            .ok()
+            .filter(|_| asks_records || !kept.is_empty())
+            .and_then(|whole| lower(&whole.krate).ok());
+        let open_records = mir
+            .as_ref()
+            .filter(|_| asks_records)
+            .map(smelt_codegen_rust::open_records)
+            .unwrap_or_default();
+        let parted = match &mir {
+            _ if kept.is_empty() => kept,
+            Some(mir) => smelt_codegen_rust::parted_classes(mir, &kept),
+            None => kept,
+        };
+        if parted.is_empty() && open_records.is_empty() {
+            return (learned, lowered);
+        }
+        learned.left_out.extend(parted);
+        learned.open_records.extend(open_records);
+    }
+}
+
+/// Lowers every source of `run`, which `prepared` is ready for.
+fn lower_prepared(
+    run: &ManifestLowering,
+    inputs: ModuleInputs<'_>,
+    prepared: Prepared<'_>,
 ) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
     timing::measure("manifest.frontend_lower", || {
         let Prepared {
             ordered,
             mut lowering,
-        } = prepare_run(run, inputs.ts_facts, open_records)?;
+        } = prepared;
         let mut modules = Vec::new();
         let mut source_modules = vec![None; run.sources.len()];
         for ((source, file_id), name) in ordered.iter().zip(&run.file_ids).zip(&run.module_names) {
@@ -566,11 +609,16 @@ impl ReadyLowering {
         erasure: Option<&crate::erasure::ErasureSettings>,
     ) -> Result<Vec<ManifestDiagnostic>, Box<dyn std::error::Error>> {
         let _quiet = QuietPanics::install();
+        let inputs = self.module_inputs();
+        let mut prepared = prepare_run(&self.run, inputs.ts_facts, &Learned::default())?;
+        if !prepared.lowering.classes_in_containers().is_empty() {
+            let (learned, _) = lower_agreeing(&self.run, inputs);
+            prepared = prepare_run(&self.run, inputs.ts_facts, &learned)?;
+        }
         let Prepared {
             ordered,
             lowering: predeclared,
-        } = prepare_run(&self.run, self.ts_check.facts.as_ref(), &BTreeSet::new())?;
-        let inputs = self.module_inputs();
+        } = prepared;
         let mut lowering = RecoverableLowering::new(predeclared);
         let mut diagnostics = Vec::new();
         for (source, file_id) in ordered.iter().zip(&self.run.file_ids) {

@@ -3,6 +3,11 @@
 //! A specialization artifact is the durable seam between host execution and
 //! frontend lowering. Cache hits and packaged dependency artifacts use the
 //! same validated, versioned representation.
+//!
+//! A key is the same in every checkout of a project, so an artifact spells the
+//! files of the project from its root. What else may name the directory, such as a
+//! value computed from `__file__`, is true only there: such an artifact is found
+//! by the project in that directory alone.
 
 use std::{
     fs, io,
@@ -10,6 +15,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{HostLanguage, SpecializationCacheKey, SpecializationManifest, validate_manifest};
 
@@ -20,20 +26,31 @@ pub struct SpecializationArtifact {
     pub cache_key: SpecializationCacheKey,
     /// Materialized definition-time result.
     pub manifest: SpecializationManifest,
+    /// The only project directory the result holds in, when it depends on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_in: Option<String>,
 }
+
+/// How an artifact spells the directory of its project.
+const PROJECT: &str = "<project>";
 
 /// Filesystem-backed specialization artifact store.
 #[derive(Debug, Clone)]
 pub struct SpecializationArtifactStore {
     /// Root containing language-specific artifact directories.
     root: PathBuf,
+    /// The directory of the project the artifacts are read and written for.
+    project: String,
 }
 
 impl SpecializationArtifactStore {
-    /// Creates a store rooted at `root`.
+    /// Creates a store rooted at `root`, for the project in the directory `project`.
     #[must_use]
-    pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+    pub fn new(root: impl Into<PathBuf>, project: &Path) -> Self {
+        Self {
+            root: root.into(),
+            project: project.display().to_string(),
+        }
     }
 
     /// Returns the artifact path for one language and cache key.
@@ -61,7 +78,12 @@ impl SpecializationArtifactStore {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(ArtifactError::Io(error)),
         };
-        let artifact: SpecializationArtifact = serde_json::from_slice(&bytes)?;
+        let mut json: Value = serde_json::from_slice(&bytes)?;
+        rewrite_places(&mut json, PROJECT, &self.project);
+        let artifact: SpecializationArtifact = serde_json::from_value(json)?;
+        if artifact.only_in.is_some_and(|only| only != self.project) {
+            return Ok(None);
+        }
         if &artifact.cache_key != key {
             return Err(ArtifactError::CacheKeyMismatch {
                 expected: key.as_str().to_owned(),
@@ -95,8 +117,16 @@ impl SpecializationArtifactStore {
         let artifact = SpecializationArtifact {
             cache_key: key.clone(),
             manifest: manifest.clone(),
+            only_in: None,
         };
-        let bytes = serde_json::to_vec_pretty(&artifact)?;
+        let mut json = serde_json::to_value(&artifact)?;
+        rewrite_places(&mut json, &self.project, PROJECT);
+        if names(&json, &self.project)
+            && let Value::Object(fields) = &mut json
+        {
+            fields.insert("only_in".to_owned(), self.project.clone().into());
+        }
+        let bytes = serde_json::to_vec_pretty(&json)?;
         let path = self.artifact_path(manifest.language, key);
         write_if_changed(&path, &bytes)
     }
@@ -153,7 +183,7 @@ impl SpecializationArtifactStore {
         let manifest = self
             .load(language, key)?
             .ok_or_else(|| ArtifactError::Missing(key.as_str().to_owned()))?;
-        Self::new(package_root).store(key, &manifest)
+        Self::new(package_root, Path::new(&self.project)).store(key, &manifest)
     }
 }
 
@@ -259,7 +289,48 @@ const fn language_name(language: HostLanguage) -> &'static str {
     }
 }
 
-/// Creates parent directories and preserves mtime for identical bytes.
+/// Moves the files and directories `json` places below `from` to `to`: what a
+/// manifest keeps under `path`, `file` and `read_only_roots`. No text of the program
+/// itself is under these keys: where a key is one of its names, the value is a
+/// [`ValueId`](crate::ValueId), a number.
+fn rewrite_places(json: &mut Value, from: &str, to: &str) {
+    let rewrite = |place: &mut Value| {
+        let after = place.as_str().and_then(|path| path.strip_prefix(from));
+        if let Some(below) = after.filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\'])) {
+            *place = format!("{to}{below}").into();
+        }
+    };
+    match json {
+        Value::Object(fields) => {
+            for (name, field) in fields {
+                match (name.as_str(), field) {
+                    ("path" | "file", place @ Value::String(_)) => rewrite(place),
+                    ("read_only_roots", Value::Array(roots)) => roots.iter_mut().for_each(rewrite),
+                    (_, inner) => rewrite_places(inner, from, to),
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                rewrite_places(item, from, to);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
+/// Whether a text in `json` contains `directory`.
+fn names(json: &Value, directory: &str) -> bool {
+    match json {
+        Value::String(text) => text.contains(directory),
+        Value::Array(items) => items.iter().any(|item| names(item, directory)),
+        Value::Object(fields) => fields.values().any(|field| names(field, directory)),
+        Value::Null | Value::Bool(_) | Value::Number(_) => false,
+    }
+}
+
+/// Creates parent directories and preserves mtime for identical bytes. Builds
+/// that share a cache find the whole file or none.
 fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, ArtifactError> {
     if fs::read(path).is_ok_and(|current| current == bytes) {
         return Ok(false);
@@ -267,7 +338,9 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, ArtifactError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(path, bytes)?;
+    let written = path.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&written, bytes)?;
+    fs::rename(&written, path)?;
     Ok(true)
 }
 
@@ -275,7 +348,10 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, ArtifactError> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use crate::{HashInputs, MANIFEST_SCHEMA_VERSION, SandboxPolicyRecord, ValueGraph};
+    use crate::{
+        GraphValue, GraphValueKind, HashInputs, MANIFEST_SCHEMA_VERSION, SandboxPolicyRecord,
+        StaticType, ValueGraph, ValueId,
+    };
 
     use super::*;
 
@@ -285,7 +361,7 @@ mod tests {
     #[test]
     fn artifact_round_trip_preserves_cycles_and_identity() -> TestResult {
         let temp = tempfile::tempdir()?;
-        let store = SpecializationArtifactStore::new(temp.path());
+        let store = SpecializationArtifactStore::new(temp.path(), Path::new("/project"));
         let key = key()?;
         let manifest = manifest();
         if !store.store(&key, &manifest)? {
@@ -307,16 +383,84 @@ mod tests {
     fn packaged_artifact_uses_the_cache_layout() -> TestResult {
         let cache = tempfile::tempdir()?;
         let package = tempfile::tempdir()?;
-        let store = SpecializationArtifactStore::new(cache.path());
+        let store = SpecializationArtifactStore::new(cache.path(), Path::new("/project"));
         let key = key()?;
         store.store(&key, &manifest())?;
         if !store.publish(package.path(), HostLanguage::Python, &key)? {
             return Err("package artifact was not written".into());
         }
-        let packaged =
-            SpecializationArtifactStore::new(package.path()).load(HostLanguage::Python, &key)?;
+        let packaged = SpecializationArtifactStore::new(package.path(), Path::new("/project"))
+            .load(HostLanguage::Python, &key)?;
         if packaged.is_none() {
             return Err("package artifact could not be loaded as a cache entry".into());
+        }
+        Ok(())
+    }
+
+    /// A checkout finds what another one stored, with the files where it has
+    /// them; not a result that holds the other's directory as a value.
+    #[test]
+    fn another_checkout_finds_only_what_holds_there() -> TestResult {
+        let temp = tempfile::tempdir()?;
+        let [one, other] = ["/one/project", "/other/project"]
+            .map(|project| SpecializationArtifactStore::new(temp.path(), Path::new(project)));
+        let key = key()?;
+        let in_project = |project: &str, value: &str| {
+            let mut manifest = manifest();
+            manifest.sandbox_policy.read_only_roots = vec![project.to_owned(), "/usr".to_owned()];
+            manifest.effects = vec![crate::EffectReplay::Output {
+                stderr: false,
+                text: value.to_owned(),
+                path: Some(format!("{project}/src/main.py")),
+                line: Some(1),
+            }];
+            manifest
+        };
+        one.store(&key, &in_project("/one/project", "text"))?;
+        if other.load(HostLanguage::Python, &key)? != Some(in_project("/other/project", "text")) {
+            return Err("the other checkout does not find its own files".into());
+        }
+        let located = in_project("/one/project", "/one/project/data");
+        one.store(&key, &located)?;
+        if other.load(HostLanguage::Python, &key)?.is_some() {
+            return Err("a value of one directory was used in another".into());
+        }
+        if one.load(HostLanguage::Python, &key)? != Some(located) {
+            return Err("the project lost its own result".into());
+        }
+        Ok(())
+    }
+
+    /// Text of the program under names a manifest keeps places under is not one of
+    /// its places: it stays as it is, and holds only in its own directory.
+    #[test]
+    fn a_text_of_the_program_is_no_place_of_the_manifest() -> TestResult {
+        let temp = tempfile::tempdir()?;
+        let [one, other] = ["/one/project", "/other/project"]
+            .map(|project| SpecializationArtifactStore::new(temp.path(), Path::new(project)));
+        let key = key()?;
+        let text = GraphValue {
+            id: ValueId(1),
+            ty: StaticType::String,
+            value: GraphValueKind::String("/one/project/data".to_owned()),
+        };
+        let names = ["path", "file", "read_only_roots"];
+        let settings = GraphValue {
+            id: ValueId(0),
+            ty: StaticType::Named("main.Settings".to_owned()),
+            value: GraphValueKind::Instance {
+                class: "main.Settings".to_owned(),
+                fields: names.map(|name| (name.to_owned(), ValueId(1))).into(),
+            },
+        };
+        let mut manifest = manifest();
+        manifest.values.nodes = vec![settings, text];
+        one.store(&key, &manifest)?;
+        if one.load(HostLanguage::Python, &key)?.as_ref() != Some(&manifest) {
+            return Err("a text of the program changed".into());
+        }
+        if other.load(HostLanguage::Python, &key)?.is_some() {
+            return Err("a text of one directory was used in another".into());
         }
         Ok(())
     }
@@ -328,8 +472,8 @@ mod tests {
             HostLanguage::Python,
             "test-runtime".to_owned(),
             hashes(),
-            &policy(),
-            &project,
+            Vec::new(),
+            project.portable_policy(&policy()),
         ))
     }
 

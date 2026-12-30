@@ -1,0 +1,6 @@
+x
+[<Color.RED: 'red'>] 1
+[<Color.RED: 'red'>, 'k', <Color.RED: 'red'>]
+['p', <Color.RED: 'red'>] [<Color.RED: 'red'>]
+['q', 'r'] [<Color.RED: 'red'>]
+[<Color.RED: 'red'>] 1

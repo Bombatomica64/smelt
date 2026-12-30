@@ -60,7 +60,8 @@ Artifacts use the same validated JSON envelope in both locations:
 ```
 
 The output form can be transported with a package and loaded through the same
-artifact-store interface. Identical bytes are never rewritten, preserving
+artifact-store interface: keys and artifacts name the project's files relative to
+it, so another checkout of the same text finds them. Identical bytes are never rewritten, preserving
 mtime-based incremental builds. The writable scratch root is recorded as the
 stable `<scratch>` policy identity rather than a process-specific temporary
 path.

@@ -73,17 +73,19 @@ if [ -z "${SMELT_PARITY_MANIFEST_READ:-}" ]; then
 fi
 export SMELT_PARITY_MANIFEST_READ
 log=$(mktemp)
-trap 'rm -f "$log"' EXIT
-SMELT_PARITY_KNOWN_ONLY=1 run_tests >"$log" 2>&1 || true
-if [ "$(grep -c '^test result:' "$log")" -ne "${#suites[@]}" ]; then
-  cat "$log" >&2
+trap 'rm -f "$log" "$log.err"' EXIT
+# Apart, since a message in the middle of a result line hides that result.
+SMELT_PARITY_KNOWN_ONLY=1 run_tests >"$log" 2>"$log.err" || true
+total() { grep '^test result:' "$log" | grep -o "[0-9]* $1;" | awk '{ sum += $1 } END { print sum + 0 }'; }
+mapfile -t changed < <(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log" | sort)
+count=${#changed[@]}
+if [ "$(grep -c '^test result:' "$log")" -ne "${#suites[@]}" ] || [ "$(total failed)" -ne "$count" ]; then
+  cat "$log.err" "$log" >&2
   exit 1
 fi
 # The harness's own unit tests read manifests too; only this one's message is news.
-grep -F "[parity-cache] manifest $SMELT_PARITY_MANIFEST_READ " "$log" | sort -u >&2 || true
-mapfile -t changed < <(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log" | sort -u)
-count=${#changed[@]}
-echo "$count tests with a program not known to pass; $(grep -c '^test .* \.\.\. ok$' "$log") tests with none"
+grep -F "[parity-cache] manifest $SMELT_PARITY_MANIFEST_READ " "$log.err" | sort -u >&2 || true
+echo "$count tests with a program not known to pass; $(total passed) tests with none"
 [ "$count" -gt 0 ] || exit 0
 if [ "${2:-}" = --list ]; then
   printf '%s\n' "${changed[@]}"

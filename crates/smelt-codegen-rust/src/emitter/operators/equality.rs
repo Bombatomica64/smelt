@@ -1096,8 +1096,16 @@ impl FunctionEmitter<'_> {
                 let inner = self
                     .optional_inner_ty(self.operand_ty(option)?)
                     .ok_or_else(|| EmitError::new("an optional side is not optional"))?;
-                let place = self.operand_value_place_expr(option)?.as_binary_operand();
-                let present = format!("Some({})", self.value_at_type(other, inner)?.delimited());
+                let optional = self.operand_value_place_expr(option)?;
+                let (compared, held_value) = if let Some(held) = self.held_in_place(other, inner)? {
+                    (optional.read_in_place().postfix(".as_ref()"), held)
+                } else {
+                    let value = self.value_at_type(other, inner)?;
+                    let held = RustExpr::chain(format!("Some({})", value.delimited()));
+                    (optional, held)
+                };
+                let (place, present) =
+                    (compared.as_binary_operand(), held_value.as_binary_operand());
                 RustExpr::loose(match side {
                     Side::Left => format!("{place} == {present}"),
                     Side::Right => format!("{present} == {place}"),
@@ -1105,6 +1113,24 @@ impl FunctionEmitter<'_> {
             }
             _ => return Err(EmitError::new("not a rule of an optional side")),
         })
+    }
+
+    /// `Some(&value)`, the variable or the part `operand` of type `ty` as an optional
+    /// reference to it, for a comparison that only looks at it; `None` where `operand`
+    /// is no such place, or a copy costs nothing.
+    pub(super) fn held_in_place(
+        &self,
+        operand: &Operand,
+        ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if operand.place().is_none() || self.operand_ty(operand)? != ty || self.is_copy_type(ty) {
+            return Ok(None);
+        }
+        let value = self.operand_borrow_expr(operand)?.looked_at();
+        Ok(Some(RustExpr::chain(format!(
+            "Some({})",
+            value.delimited()
+        ))))
     }
 
     /// Writes `test` of the optional `value`.

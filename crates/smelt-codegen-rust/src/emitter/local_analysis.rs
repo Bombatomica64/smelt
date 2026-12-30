@@ -219,6 +219,17 @@ impl FunctionEmitter<'_> {
         index
     }
 
+    /// Test hook: the locals written twice on some path.
+    #[cfg(test)]
+    pub(crate) fn assigned_again(&self) -> Vec<LocalId> {
+        let again = locals_assigned_again(self.function);
+        let locals = (0..self.function.locals.len()).filter_map(|id| u32::try_from(id).ok());
+        locals
+            .map(LocalId)
+            .filter(|local| again.contains(*local))
+            .collect()
+    }
+
     /// Test hook: the indexed repeat-reachable blocks next to the per-block
     /// reference predicates' answer, both sorted.
     #[cfg(test)]
@@ -663,54 +674,10 @@ impl FunctionEmitter<'_> {
         {
             return false;
         }
-        self.block_may_assign_local_after_assignment(
-            self.function.entry,
-            local,
-            assigned,
-            &mut HashSet::new(),
-        )
-    }
-
-    /// Walk one control-flow path while tracking whether `local` is initialized.
-    pub(super) fn block_may_assign_local_after_assignment(
-        &self,
-        block_id: smelt_mir::BlockId,
-        local: LocalId,
-        mut assigned: bool,
-        seen: &mut HashSet<(smelt_mir::BlockId, bool)>,
-    ) -> bool {
-        if !seen.insert((block_id, assigned)) {
-            return false;
-        }
-        let Some(block) = self.block(block_id).ok() else {
-            return true;
-        };
-        for statement in &block.statements {
-            let writes_local = match statement {
-                Statement::Assign { dest, .. } => *dest == local,
-                Statement::AssignPlace {
-                    place: Place::Local(candidate),
-                    ..
-                } => *candidate == local,
-                Statement::DictEntryUpdate { current, .. } => *current == local,
-                Statement::StorageLive(_) => false,
-                Statement::AssignPlace { .. } => false,
-            };
-            if writes_local {
-                if assigned {
-                    return true;
-                }
-                assigned = true;
-            }
-        }
-        block
-            .terminator
-            .as_ref()
-            .into_iter()
-            .flat_map(Terminator::successors)
-            .any(|successor| {
-                self.block_may_assign_local_after_assignment(successor, local, assigned, seen)
-            })
+        index
+            .assigned_again
+            .get_or_init(|| locals_assigned_again(self.function))
+            .contains(local)
     }
 
     /// Returns whether evaluating `value` mutates `local` in-place.
@@ -1007,6 +974,9 @@ pub(super) struct LocalWriteIndex {
     /// Locals an unwind edge writes: the handler local of a `Call` or `Await`
     /// terminator, which receives the thrown value.
     unwind_written: HashSet<LocalId>,
+    /// Locals some path writes with a statement after it assigned them; see
+    /// [`locals_assigned_again`].
+    assigned_again: std::cell::OnceCell<LocalSet>,
     /// Locals with a [`Statement::StorageLive`]: a binding declared in a loop
     /// that a closure captures, whose shared capture cell is replaced by a
     /// fresh one each time the declaration runs, so the cell's own Rust
@@ -1034,6 +1004,63 @@ fn repeat_reachable_blocks(function: &MirFunction) -> HashSet<smelt_mir::BlockId
         .into_iter()
         .filter_map(|index| Some(function.blocks.get(index)?.id))
         .collect()
+}
+
+/// The locals of `function` that a statement on some path writes after an
+/// earlier statement of that path, or the call (a parameter), assigned them.
+///
+/// One walk for all of them: the locals assigned on some path into each block
+/// grow until they settle, and a write of one already among them is a second.
+fn locals_assigned_again(function: &MirFunction) -> LocalSet {
+    let mut again = LocalSet::default();
+    let mut on_entry: Vec<Option<LocalSet>> = vec![None; function.blocks.len()];
+    let mut parameters = LocalSet::default();
+    for param in &function.params {
+        parameters.insert(*param);
+    }
+    if let Some(entry) = on_entry.get_mut(function.entry.index()) {
+        *entry = Some(parameters);
+    }
+    let mut pending = vec![function.entry];
+    while let Some(id) = pending.pop() {
+        let Some(block) = function.blocks.get(id.index()) else {
+            continue;
+        };
+        let Some(mut assigned) = on_entry.get(id.index()).cloned().flatten() else {
+            continue;
+        };
+        for statement in &block.statements {
+            if let Statement::Assign { dest: written, .. }
+            | Statement::AssignPlace {
+                place: Place::Local(written),
+                ..
+            }
+            | Statement::DictEntryUpdate {
+                current: written, ..
+            } = statement
+            {
+                if assigned.contains(*written) {
+                    again.insert(*written);
+                }
+                assigned.insert(*written);
+            }
+        }
+        for successor in block.terminator.iter().flat_map(Terminator::successors) {
+            let Some(entry) = on_entry.get_mut(successor.index()) else {
+                continue;
+            };
+            let grew = if let Some(known) = entry {
+                known.union(&assigned)
+            } else {
+                *entry = Some(assigned.clone());
+                true
+            };
+            if grew {
+                pending.push(successor);
+            }
+        }
+    }
+    again
 }
 
 /// Add one to `local`'s write count.

@@ -115,7 +115,7 @@ fn buckets (FuncId(3)) -> String
     switch move %14 ? bb2 : bb4
   bb2:
     %1 = copy %11[copy %12]!inb
-    %2 = tuple_index move %1, 0
+    %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
     %17 = copy %0?.[copy %2]
     %18 = move %17 != none
@@ -174,7 +174,7 @@ fn header (FuncId(6)) -> String
     %0 param this: Wrapper
     %1 temp: Float
   bb0:
-    %1 = move %0.field2 + 1.0
+    %1 = copy %0.field2 + 1.0
     %0.field2 = move %1
     return "x"
 
@@ -240,7 +240,7 @@ fn main (FuncId(7)) -> None
   bb2:
     %9 = call fn5(copy %1) -> bb3
   bb3:
-    %10 = closure_call move %0(move %9.field1)
+    %10 = closure_call move %0(copy %9.field1)
     %11 = call fn5(copy %1) -> bb4
   bb4:
     %12 = call fn6(move %11) -> bb5

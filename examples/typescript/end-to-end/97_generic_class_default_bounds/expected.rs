@@ -1068,7 +1068,7 @@ impl<T: Clone + Default + 'static> Track<T> {
     return this;
     }
     fn latest(&self) -> T {
-    let _smelt_tmp_1: Chain<T> = self.chain.clone();
+    let _smelt_tmp_1: &Chain<T> = &self.chain;
     return _smelt_tmp_1.0.borrow().value.clone();
     }
 }

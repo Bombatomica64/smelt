@@ -1,0 +1,5 @@
+[<Color.RED: 'red'>, 'plain'] 2
+{'a': [<Color.RED: 'red'>, 'x']}
+True
+False
+2 [<Color.RED: 'red'>, 'y']

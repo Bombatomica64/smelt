@@ -127,9 +127,10 @@ impl ModuleBuilder<'_> {
                 (None, Some(first)) => Some(types.into_iter().flatten().fold(first, |held, next| self.joined_store(held, next, range))),
                 (None, None) => types.into_iter().collect::<Option<Vec<_>>>().and_then(|all| all.into_iter().reduce(|held, ty| self.joined_store(held, ty, range))),
             };
-            let Some(ty) = joined else {
+            let Some(found) = joined else {
                 continue;
             };
+            let ty = self.kept_binding(range, found).unwrap_or(found);
             let optional = matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..)));
             match known.and_then(|index| fields.get_mut(index)) {
                 Some(field) => {

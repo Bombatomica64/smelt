@@ -3,8 +3,8 @@
 //!
 //! The object stays what it was where the program asks for its class. On main the slot
 //! held the text or the `float` alone, and `isinstance(color, Color)` answered
-//! `False`. The items of a container keep the text only
-//! (`docs/python-differences.md`).
+//! `False`. So do the items of a container, in every place the container goes to
+//! (`smelt_codegen_rust::parted_classes`).
 
 use super::class_methods_across_modules::verified_modules;
 use crate::common::{TestResult, ensure};
@@ -29,16 +29,96 @@ fn operations_on_a_kept_member() -> TestResult {
 fn a_member_in_a_slot_asked_for_its_class() -> TestResult {
     let program = verified_program("enum_member_asked_once")?;
     ensure(
-        program.contains("fn shout(name: String) -> String"),
+        program.contains("fn shout(name: &String) -> String"),
         "a slot that nothing asks about no longer holds the text",
     )
 }
 
-/// The recorded limit: a member is its text in a container and through a `Callable`,
-/// unless the container is declared with the class.
+/// Behaviour, against `CPython`: a member in a list, a set, a dictionary, a tuple and a
+/// `deque`, in containers inside others, and in those that no annotation declares.
 #[test]
-fn a_member_in_a_container_is_its_text() -> TestResult {
-    verified_difference("enum_member_in_a_container").map(drop)
+fn members_in_containers() -> TestResult {
+    verified_program("enum_member_in_a_container")?;
+    verified_program("enum_members_in_every_container")?;
+    verified_program("enum_members_as_keys")?;
+    verified_program("enum_members_shown_as_items")?;
+    verified_program("enum_members_in_inferred_attributes").map(drop)
+}
+
+/// Behaviour, against `CPython`: a container that goes on to another name, a field, a
+/// function, a closure, a table, a slice, an unpacking or an `Any` is still one
+/// container, and what is put in it at one place is there at the others.
+///
+/// Planted defects (2026-12-30, each restored after):
+/// 1. no check that the two ends of a flow agree: both `behind_an_alias_and_any` and
+///    `behind_an_iterated_alias` lose writes; 2. an iterator not compared by its items:
+///    `behind_an_iterated_alias`; 3. what goes into an `Any` not paired with what is read
+///    out of one: `behind_an_alias_and_any`; 4. no shared links between names: seven of
+///    these fixtures; 5. a just-made container compared as a whole: three; 6. a container
+///    made without a declaration not an origin: two; 7. a slice one level too deep:
+///    `changed_lists`; 8. fields of a record without `__init__` not items: the named tuple
+///    and shown record fixtures; 9. an `Any` read from a global not paired:
+///    `behind_an_alias_and_any`; 10. what is put in a container not followed back to its
+///    other names: `put_in_by_others`.
+#[test]
+fn one_container_in_many_places() -> TestResult {
+    verified_program("enum_members_in_a_list_of_two_names")?;
+    verified_program("enum_members_put_in_by_others")?;
+    verified_program("enum_members_in_lists_passed_on")?;
+    verified_program("enum_members_in_groups_of_lists")?;
+    verified_program("enum_members_in_lists_of_objects")?;
+    verified_program("enum_members_in_lists_read_as_any")?;
+    verified_program("enum_members_in_changed_lists").map(drop)
+}
+
+/// Behaviour, against `CPython`: containers given through functions held by others, and
+/// through functions and classes with type parameters.
+#[test]
+fn containers_through_calls() -> TestResult {
+    verified_program("enum_members_in_lists_behind_callables")?;
+    verified_program("enum_members_in_generic_containers").map(drop)
+}
+
+/// Behaviour, against `CPython`: the text of a dataclass and of a `NamedTuple` whose
+/// fields hold a member, and names that an unpacking makes.
+#[test]
+fn members_in_records_and_unpacked_names() -> TestResult {
+    verified_program("enum_members_in_shown_records")?;
+    verified_program("enum_members_in_named_tuples")?;
+    verified_program("enum_members_in_unpacked_names").map(drop)
+}
+
+/// The recorded limit: a container declared through an alias, or a field of a
+/// `TypedDict`, keeps the text. The places
+/// it goes to then disagree, so every container of the program does, and none is copied.
+#[test]
+fn a_container_behind_an_alias_keeps_the_text() -> TestResult {
+    verified_difference("enum_members_behind_an_alias")?;
+    verified_difference("enum_members_behind_an_alias_and_any")?;
+    verified_difference("enum_members_behind_an_iterated_alias")?;
+    verified_difference("enum_members_in_typed_dicts").map(drop)
+}
+
+/// The recorded limit: a container that a generic class or protocol holds, or that is
+/// unpacked, keeps the text. It is one container for all its names, so what is put in it
+/// at one is there at the others.
+///
+/// Planted defects (2026-12-30, each restored after):
+/// 1. a field read has its declared type, `list[T]`, not that of the instance:
+///    `read_from_a_generic_field`, `in_a_generic_base`, `behind_a_generic_protocol`,
+///    `in_a_generic_dictionary`; 2. the same for a field that is stored to:
+///    `stored_in_a_generic_field`; 3. the arguments a class gives its base not used:
+///    `in_a_generic_base`; 4. two types compared as wholes, not place by place:
+///    `in_a_generic_dictionary`; 5. what an operation answers not compared with where it
+///    goes: `unpacked_from_a_generic_field`.
+#[test]
+fn a_container_in_a_generic_class_keeps_the_text() -> TestResult {
+    verified_difference("enum_members_read_from_a_generic_field")?;
+    verified_difference("enum_members_stored_in_a_generic_field")?;
+    verified_difference("enum_members_in_a_generic_base")?;
+    verified_difference("enum_members_behind_a_generic_protocol")?;
+    verified_difference("enum_members_unpacked_from_a_generic_field")?;
+    verified_difference("enum_members_in_a_generic_dictionary").map(drop)
 }
 
 /// Behaviour, against `CPython`: parameters, defaults, answers, fields, properties,
@@ -50,7 +130,7 @@ fn slots_a_member_flows_into() -> TestResult {
     verified_program("enum_member_in_every_slot")?;
     let program = verified_program("number_slots_that_are_asked")?;
     ensure(
-        program.contains("fn doubled(value: SmeltPyInt) -> SmeltPyInt"),
+        program.contains("fn doubled(value: &SmeltPyInt) -> SmeltPyInt"),
         "a slot that nothing asks about no longer holds the number",
     )
 }

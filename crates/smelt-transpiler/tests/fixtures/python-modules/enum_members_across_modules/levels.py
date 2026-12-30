@@ -19,6 +19,14 @@ class Color(StrEnum):
     RED = "red"
 
 
+PAINTED: list[list[str]] = []
+
+
+def paint(names: list[str]) -> None:
+    names.append(Color.RED)
+    PAINTED.append(names)
+
+
 def told(value: int) -> str:
     if isinstance(value, Machine.State):
         return f"state {value.name}"

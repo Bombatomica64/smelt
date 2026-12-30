@@ -138,22 +138,11 @@ impl FunctionEmitter<'_> {
 
     /// Where the closure in `local` is made, and what it captures.
     fn closure_made_in(&self, local: LocalId) -> Option<(StatementPlace, &[Operand])> {
-        self.function.blocks.iter().find_map(|block| {
-            block
-                .statements
-                .iter()
-                .enumerate()
-                .find_map(|(at, statement)| match statement.value() {
-                    Some(Rvalue::Closure { captures, .. }) if statement.defs() == Some(local) => {
-                        let made = StatementPlace {
-                            block: block.id,
-                            statement: at,
-                        };
-                        Some((made, captures.as_slice()))
-                    }
-                    _ => None,
-                })
-        })
+        self.definitions_of(local)
+            .find_map(|(made, statement)| match statement.value() {
+                Some(Rvalue::Closure { captures, .. }) => Some((made, captures.as_slice())),
+                _ => None,
+            })
     }
 }
 
