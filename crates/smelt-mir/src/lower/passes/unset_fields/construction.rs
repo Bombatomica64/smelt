@@ -104,8 +104,8 @@ fn only_builds(mir: &Mir, function: &MirFunction, step: Step<'_>) -> bool {
             Callee::Static(..) | Callee::Indirect(_) | Callee::Builtin(_) => false,
         },
         // `this` is what the base constructor gives back.
-        Step::Statement(Statement::Assign {
-            dest: THIS,
+        Step::Statement(Statement::AssignPlace {
+            place: Place::Local(THIS),
             value: Rvalue::Use(given),
         }) => function.blocks.iter().any(|block| {
             matches!(
