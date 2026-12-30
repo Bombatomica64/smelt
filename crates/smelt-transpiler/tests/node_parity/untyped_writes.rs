@@ -65,6 +65,13 @@ fn a_generic_class_without_subclasses_keeps_what_any_wrote() -> TestResult {
     verify_node_parity("marked_class_without_subclass")
 }
 
+/// Rule (#706): a key no type of an instance declares is asked of the object, a literal
+/// one too, and one that only a subclass declares of its class.
+#[test]
+fn a_known_key_is_asked_of_the_instance() -> TestResult {
+    verify_node_parity("key_asked_of_an_instance")
+}
+
 /// Rule (#706): an object that was stored as a dictionary, and is then read as a
 /// record, is one object for both, whatever either is given.
 ///

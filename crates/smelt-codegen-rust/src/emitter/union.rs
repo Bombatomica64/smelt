@@ -3061,7 +3061,7 @@ impl FunctionEmitter<'_> {
     ///   `'headers' in request` over `HonoRequest | Request` was constant
     ///   `false`;
     /// * a user class answers for its fields, methods and accessors,
-    ///   including inherited ones ([`Self::mir_class_has_member`]), and an
+    ///   including inherited ones ([`crate::classes::has_member`]), and an
     ///   interface-shaped arm for its declared fields;
     /// * every object arm also has the `Object.prototype` members.
     pub(super) fn type_has_property_statically(&self, ty: TypeId, field: &str) -> bool {
@@ -3076,7 +3076,7 @@ impl FunctionEmitter<'_> {
                 {
                     return answer;
                 }
-                self.mir_class_has_member(*name, field, 0)
+                crate::classes::has_member(self.mir, *name, field)
                     || self.mir_interface_has_field(*name, field)
                     || smelt_stdlib::is_object_prototype_member(field)
             }
@@ -3084,40 +3084,25 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Return whether a named MIR class declares `member` as an instance field,
-    /// method or accessor, itself or through its base-class chain.
-    ///
-    /// `depth` bounds the base walk so a malformed (cyclic) chain terminates.
-    fn mir_class_has_member(&self, name: Symbol, member: &str, depth: usize) -> bool {
-        if depth > 64 {
-            return false;
-        }
-        let Some(class) = crate::classes::find_class(self.mir, name) else {
-            return false;
+    /// Whether `operand`, an instance of `class`, which has no member `member`, is one of a
+    /// subclass that has it. `None` when no subclass has.
+    pub(super) fn subclass_presence(
+        &self,
+        operand: &Operand,
+        class: Symbol,
+        member: &str,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        // Each test reads the operand, so none may take it.
+        let (Operand::Copy(place) | Operand::Move(place)) = operand else {
+            return Ok(None);
         };
-        // Members are compared by their JavaScript spelling: the Rust name is
-        // case-folded (`timestampIsSet` -> `timestamp_is_set`).
-        let named = |symbol: Symbol| self.symbol_source_name(symbol) == Ok(member);
-        let has_field = class.fields.iter().any(|candidate| named(candidate.name));
-        let has_accessor = class
-            .descriptors
-            .iter()
-            .any(|descriptor| !descriptor.is_static && named(descriptor.name));
-        let has_method = class.methods.iter().any(|func| {
-            usize::try_from(func.0)
-                .ok()
-                .and_then(|index| self.mir.functions.get(index))
-                .is_some_and(|function| {
-                    matches!(function.origin, HirOrigin::ClassMethod { method: method_name, .. } if named(method_name))
-                })
-        });
-        has_field
-            || has_accessor
-            || has_method
-            || class
-                .program_bases()
-                .into_iter()
-                .any(|base| self.mir_class_has_member(base, member, depth.saturating_add(1)))
+        let instance = Operand::Copy(place.clone());
+        let mut tests = Vec::new();
+        for below in crate::classes::subclasses_with(self.mir, class, member) {
+            let test = self.instance_of_expr(&instance, below)?;
+            tests.push(test.delimited().to_owned());
+        }
+        Ok((!tests.is_empty()).then(|| RustExpr::opaque(tests.join(" || "))))
     }
 
     /// How an `in` test answers for union arm `member` and the property
