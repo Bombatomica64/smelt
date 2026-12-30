@@ -164,7 +164,7 @@ impl FunctionEmitter<'_> {
                 self.registered_function_name(&RustExpr::path("smelt_bound_callee"), callee_ty)?
         {
             measured = format!(" let smelt_bound_name = {};", name.delimited());
-            recorded = "smelt_named_function(smelt_bound, smelt_bound_name)".to_owned();
+            recorded = String::from("smelt_named_function(smelt_bound, smelt_bound_name)");
         }
         if demand.has(Need::FunctionLengths) && self.static_closure_length(callee)?.is_none() {
             let implied = function_name::signature_length(function);
