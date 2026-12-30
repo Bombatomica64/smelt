@@ -841,6 +841,8 @@ impl FunctionEmitter<'_> {
             emitter
                 .by_reference_param_locals
                 .extend(by_reference_param_locals);
+            let parts = emitter.part_references();
+            emitter.by_reference_param_locals.extend(parts);
             for (index, extra_ty) in extra_param_tys.iter().enumerate() {
                 params.push(format!(
                     "_arg{index}: {}{}",
@@ -1528,25 +1530,7 @@ impl FunctionEmitter<'_> {
     /// How many statements write `local`; a value it holds is only statically
     /// known when this is at most one.
     pub(super) fn local_write_count(&self, local: LocalId) -> usize {
-        self.function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .filter(|statement| match statement {
-                Statement::Assign { dest, .. } => *dest == local,
-                Statement::AssignPlace {
-                    place: Place::Local(written),
-                    ..
-                } => *written == local,
-                Statement::DictEntryUpdate { current, .. } => *current == local,
-                // A projected write changes what the base holds, not which
-                // value the base local is.
-                Statement::AssignPlace { .. } => false,
-                // A fresh per-iteration cell holds no value until the
-                // declaration's own assignment writes it.
-                Statement::StorageLive(_) => false,
-            })
-            .count()
+        self.definitions_of(local).count()
     }
 
     /// Resolve a callback operand to a Rust closure shaped like its function type.

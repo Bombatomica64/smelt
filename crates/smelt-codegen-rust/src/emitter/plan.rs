@@ -21,7 +21,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use smelt_hir::Symbol;
-use smelt_mir::sharing::References;
+use smelt_mir::sharing::{Facts, References};
 use smelt_mir::{HirOrigin, Mir, MirFunction};
 
 use super::EmitContext;
@@ -31,7 +31,7 @@ use super::call_decision::{self, CallDecisions};
 use super::carrier_use;
 use super::generic_decision::{GenericCandidates, GenericDecision};
 use crate::list_links::{self, SettledLinks};
-use crate::prepared::{PreparedProgram, SettledProgram};
+use crate::prepared::PreparedProgram;
 use crate::runtime_demand::{self, Need, RuntimeDemand};
 use crate::startup::Startup;
 use crate::stored_shapes::StoredShapes;
@@ -74,8 +74,8 @@ pub(crate) struct RepresentationPlan {
 }
 
 impl RepresentationPlan {
-    /// Decide the plan of `settled`: once, in the order one
-    /// answer needs another.
+    /// Decide the plan of `mir`, a settled program with these `views` and
+    /// [`references`]: once, in the order one answer needs another.
     ///
     /// 1. Which type parameters are Rust generics. The context they are decided
     ///    in is made from the types and operations of the program alone, so this
@@ -87,10 +87,13 @@ impl RepresentationPlan {
     ///    through it.
     /// 4. Everything that depends on whether the program carries it: the live
     ///    views, the linked lists, how an argument crosses a call.
-    pub(crate) fn decide(settled: &SettledProgram<'_>, kind: CrateKind) -> Result<Self, EmitError> {
-        let mir = settled.mir();
-        let views = settled.planned_views();
+    pub(crate) fn decide(
+        mir: &Mir,
+        views: &PlannedViews,
+        (references, facts): (References, Facts),
+    ) -> Result<Self, EmitError> {
         let mut undecided = EmitContext::new_with(mir, RuntimeDemand::default(), views)?;
+        undecided.body_analyses = Rc::new(BodyAnalyses::with(facts));
         undecided.decide_generics(mir)?;
         let has_generics = runtime_demand::has_type_parameters(mir);
         if has_generics {
@@ -110,7 +113,7 @@ impl RepresentationPlan {
         let is_carried = context.demand.has(Need::Unknown);
         context.absences = Rc::default();
         let mut plan = Self::settle(mir, context, known, views.clone())?;
-        plan.references = Rc::new(references(mir, &views.views, kind, &plan.body_analyses));
+        plan.references = Rc::new(references);
         if has_generics && !plan.absences.agree_on_the_absent(&absences) {
             return Err(EmitError::new(
                 "internal: the settled plan gives other type parameters an absent value than the \
@@ -247,16 +250,18 @@ impl RepresentationPlan {
 /// What the cheapest answer refers to ([`smelt_mir::sharing`]). Of the parameters
 /// only those of the functions whose every call is written by
 /// [`super::FunctionEmitter::given_to`]: free ones and static methods.
-fn references(
+///
+/// With it what it was found from, which rendering asks too. That a part of a
+/// variable is moved and not copied changes none of it.
+pub(crate) fn references(
     mir: &Mir,
     views: &StructuralViews,
     kind: CrateKind,
-    analyses: &BodyAnalyses,
-) -> References {
+) -> (References, Facts) {
     let handles = crate::classify::reference_classes(mir, views);
     let library = kind == CrateKind::Library;
-    let facts = analyses.facts(mir, &handles);
-    let mut found = References::of(mir, &handles, library, facts).unwrap_or_default();
+    let facts = Facts::of(mir, &handles);
+    let mut found = References::of(mir, &handles, library, &facts).unwrap_or_default();
     found.lent.retain(|(id, _)| {
         mir.function(*id).is_some_and(|function| {
             matches!(
@@ -265,7 +270,7 @@ fn references(
             )
         })
     });
-    found
+    (found, facts)
 }
 
 /// With `SMELT_GENERIC_DECISION_TRACE` set, print one line per decision made.

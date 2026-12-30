@@ -703,7 +703,7 @@ fn a_union_field_is_stored_in_the_generic_enum() {
 fn a_union_field_at_a_function_is_the_instance_at_unknown() {
     let (source, read) = union_field("T | string", "() => number", "");
     assert!(source.contains("held: SmeltUnion"), "{source}");
-    assert!(read.contains("c: &Cell<SmeltUnknown>"), "{read}");
+    assert!(read.contains("c: Cell<SmeltUnknown>"), "{read}");
 }
 
 /// A union field that stays erased, because the program also has the record at

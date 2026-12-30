@@ -118,7 +118,7 @@ closure ClosureId(0) -> String
   bb0:
     %2 = (move %0, move %1)
     %4 = move %2
-    %6 = call fn0(copy %3, move %4[0], move %4[1]) -> bb1
+    %6 = call fn0(copy %3, copy %4[0], copy %4[1]) -> bb1
   bb1:
     return move %6
 

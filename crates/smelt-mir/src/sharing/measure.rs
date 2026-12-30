@@ -7,12 +7,13 @@ use std::time::Instant;
 use serde::Serialize;
 use smelt_hir::Symbol;
 
+use super::check::EXACT_FIELDS;
 use super::decide::{Decision, Search, decide};
 use super::facts::Facts;
-use super::runs::{Prices, copied_today, estimate, second_choice};
+use super::runs::{Prices, copied_today, estimate, rank};
 use super::search::{Cost, Method};
 use super::signatures::Taken;
-use super::table::{Handed, MOST, Position, Program, References, Witness, rows};
+use super::table::{Handed, MOST, Position, Program, References, Row, Witness, rows};
 use super::translate::{Model, Outside, Spot};
 use crate::format::{statement_text, terminator_text};
 use crate::{LocalKind, Mir};
@@ -116,6 +117,9 @@ pub struct Measured {
     pub parameters: BTreeMap<String, usize>,
     /// Each way the answer was looked for.
     pub tried: Vec<Tried>,
+    /// How many places copy only because the notes are exact up to a few fields into a
+    /// value. A deeper note would show that nothing they need is touched there.
+    pub copies_by_depth: usize,
     /// How long the answer takes that a build asks for ([`References::of`]), in
     /// milliseconds.
     pub build_milliseconds: u128,
@@ -127,7 +131,10 @@ pub struct Measured {
 pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: bool) -> Measured {
     let handles = &shared.iter().copied().collect();
     let Program {
-        model, signatures, ..
+        model,
+        signatures,
+        sizes,
+        ..
     } = Program::of(mir, handles, library, &Facts::of(mir, handles));
     let mut outside: BTreeMap<String, usize> = BTreeMap::new();
     for (_, reason) in &model.outside {
@@ -142,7 +149,8 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
     let today = copied_today(&model);
     let prices = Prices {
         runs: &runs,
-        second: &second_choice(&model, &today),
+        size: &sizes,
+        rank: &rank(&model, &today),
     };
     for (least, weight) in [
         ("sites", prices.sites_first()),
@@ -160,10 +168,32 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
         build_milliseconds: start.elapsed().as_millis(),
         sites: model.sites.len(),
         copies_now: now,
+        copies_by_depth: copies_by_depth(&model, &prices.sites_first()),
         outside,
         parameters,
         tried,
     }
+}
+
+/// Notes this deep stand for exact ones: a program would have to nest plain records
+/// further, or go down one in a loop.
+const DEEP: usize = 12;
+
+/// How many places copy that would not if the notes were exact further in.
+pub(super) fn copies_by_depth(model: &Model, weight: &[Cost]) -> usize {
+    let copies = |exact| {
+        let search = Search {
+            method: Method::BranchAndBound,
+            most: MOST,
+            weight,
+            certify: false,
+            exact,
+        };
+        decide(model, search).map_or(model.sites.len(), |found| {
+            found.answer.copies.iter().filter(|copies| **copies).count()
+        })
+    };
+    copies(EXACT_FIELDS).saturating_sub(copies(DEEP))
 }
 
 /// Counts one more `name`.
@@ -187,9 +217,13 @@ fn attempt(
             most: MOST,
             weight,
             certify: true,
+            exact: EXACT_FIELDS,
         },
     );
     let milliseconds = start.elapsed().as_millis();
+    let table = decision
+        .as_ref()
+        .map_or_else(Vec::new, |it| rows(model, it));
     let groups = decision.as_ref().map_or(&[][..], |it| &it.groups);
     let costly = groups.iter().filter(|group| group.found.cost > 0);
     let (certified, open): (Vec<_>, Vec<_>) =
@@ -247,24 +281,27 @@ fn attempt(
             .max()
             .unwrap_or(0),
         rounds: decision.as_ref().map_or(0, |it| it.rounds),
-        changes: decision.iter().flat_map(|it| changes(model, it)).fold(
-            BTreeMap::new(),
-            |mut counts, name| {
+        changes: changes(model, &table)
+            .into_iter()
+            .fold(BTreeMap::new(), |mut counts, name| {
                 count(&mut counts, &name);
                 counts
-            },
-        ),
+            }),
         kept: decision
             .iter()
-            .flat_map(|it| kept(mir, model, it, runs))
+            .flat_map(|it| kept(mir, model, (it, &table), runs))
             .collect(),
         milliseconds,
     }
 }
 
-/// The places that copy under `decision`.
-fn kept(mir: &Mir, model: &Model, decision: &Decision, runs: &[u64]) -> Vec<Kept> {
-    let table = rows(model, decision);
+/// The places that copy under `decision`, whose rows are `table`.
+fn kept(
+    mir: &Mir,
+    model: &Model,
+    (decision, table): (&Decision, &[Row]),
+    runs: &[u64],
+) -> Vec<Kept> {
     let bodies: Vec<_> = mir.bodies().collect();
     let text = |row: usize, at: Position| {
         let body = bodies.get(row)?;
@@ -366,8 +403,8 @@ fn lent_locals(model: &Model, decision: &Decision) -> usize {
         .count()
 }
 
-/// What each place does with its value now and under `decision`.
-fn changes(model: &Model, decision: &Decision) -> Vec<String> {
+/// What each place does with its value now and in `table`.
+fn changes(model: &Model, table: &[Row]) -> Vec<String> {
     let mut now = BTreeMap::new();
     for spot in model
         .sites
@@ -376,13 +413,13 @@ fn changes(model: &Model, decision: &Decision) -> Vec<String> {
     {
         now.insert((row_of(model, spot), spot.position()), spot.copies);
     }
-    let rows = rows(model, decision).into_iter().enumerate();
+    let rows = table.iter().enumerate();
     rows.flat_map(|(index, row)| {
-        let handed = row.handed.into_iter();
+        let handed = row.handed.iter();
         handed.map(move |(position, how)| (index, position, how))
     })
     .map(|(row, position, how)| {
-        let before = match now.get(&(row, position)) {
+        let before = match now.get(&(row, *position)) {
             Some(true) => "copy",
             Some(false) | None => "move",
         };

@@ -19,7 +19,7 @@
 //!
 //! * The operand is a bare [`Place::Local`]. An `Index` place keeps its `Copy`,
 //!   since Rust moves nothing out of a collection by its index; a `Field` place is
-//!   [`super::PartOnLastUse`]'s.
+//!   [`crate::sharing`]'s.
 //! * `x` is dead in the live-out set at that program point (real backward
 //!   liveness over the CFG, so loop back-edges keep loop-carried values alive).
 //! * `x` is read exactly once in the containing statement/terminator. This

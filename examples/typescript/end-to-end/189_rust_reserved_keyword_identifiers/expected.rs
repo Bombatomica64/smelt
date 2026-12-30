@@ -824,7 +824,7 @@ fn main() {
     let _smelt_tmp_9: JsString = machine.loop_();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     _smelt_tmp_11 = Fields { gen_: 9.0, dyn_: smelt_text!("d").clone(), priv_: true };
-    let _smelt_tmp_12: JsString = read_fields(&_smelt_tmp_11);
+    let _smelt_tmp_12: JsString = read_fields(_smelt_tmp_11);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
     let _smelt_tmp_14: f64 = shadowed();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_14))); };
@@ -868,10 +868,10 @@ pub(crate) fn become_(abstract_: f64, final_: f64) -> f64 {
     return virtual_;
 }
 
-pub(crate) fn read_fields(fields: &Fields) -> JsString {
+pub(crate) fn read_fields(fields: Fields) -> JsString {
     let mut _smelt_tmp_2: JsString;
     let _smelt_tmp_3: JsString;
-    let _smelt_tmp_1: JsString = fields.dyn_.clone() + &JsString::from(smelt_number_to_string(fields.gen_));
+    let _smelt_tmp_1: JsString = fields.dyn_ + &JsString::from(smelt_number_to_string(fields.gen_));
     let _smelt_tmp_2: JsString = if fields.priv_ { smelt_text!("!").clone() } else { smelt_text!("?").clone() };
     _smelt_tmp_3 = _smelt_tmp_1 + &_smelt_tmp_2;
     return _smelt_tmp_3;

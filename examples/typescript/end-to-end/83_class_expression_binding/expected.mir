@@ -10,7 +10,7 @@ fn add (FuncId(0)) -> None
     %2 temp: List<String>
     %3 temp: Float
   bb0:
-    %2 = move %0.field13
+    %2 = copy %0.field13
     %3 = list_push move %2, move %1
     return undefined
 
@@ -19,7 +19,7 @@ fn tally (FuncId(1)) -> String
     %0 param this: Counter
     %1 temp: String
   bb0:
-    %1 = string_join move %0.field13, ","
+    %1 = string_join copy %0.field13, ","
     return move %1
 
 fn new (FuncId(2)) -> Counter
@@ -83,7 +83,7 @@ fn push (FuncId(7)) -> Float
     %2 = copy %0.field8
     %3 = list_push copy %2, move %1
     %0.field8 = store_back move %2
-    %4 = len move %0.field8
+    %4 = len copy %0.field8
     return move %4
 
 fn new (FuncId(8)) -> Boxed<T>

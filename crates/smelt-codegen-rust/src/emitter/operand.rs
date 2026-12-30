@@ -121,6 +121,11 @@ impl FunctionEmitter<'_> {
         }
         match operand {
             Operand::Copy(place) => {
+                if let Place::Field { base, .. } = place
+                    && self.is_copy_type(self.place_ty(place)?)
+                {
+                    return self.number_left_in_place(*base, &self.place_expr(place)?);
+                }
                 if matches!(
                     self.mir.types.get(self.place_ty(place)?),
                     Some(Type::Function(_))
@@ -139,10 +144,6 @@ impl FunctionEmitter<'_> {
                     || self.place_type_is_copy_scalar(place)?
                 {
                     self.place_expr(place)
-                } else if let Place::Field { base, .. } = place
-                    && self.is_copy_type(self.place_ty(place)?)
-                {
-                    self.number_left_in_place(*base, &self.place_expr(place)?)
                 } else {
                     Ok(self.place_expr(place)?.cloned_value())
                 }
