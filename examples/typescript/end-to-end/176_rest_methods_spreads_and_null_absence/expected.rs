@@ -7249,7 +7249,7 @@ fn main() {
     let _smelt_tmp_47: JsString = describe(Some(smelt_text!("y").clone()));
     _smelt_tmp_48 = Entry { key: smelt_text!("c").clone(), value: None::<JsString> };
     _smelt_tmp_49 = JsString::from(smelt_json_text(&_smelt_tmp_48).expect("JSON serialization failed"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_46), SmeltFormatArg::Text(&_smelt_tmp_47), match &pending { Some(smelt_value) => SmeltFormatArg::Text(smelt_value), None => SmeltFormatArg::Null }, SmeltFormatArg::Text(&_smelt_tmp_49)]); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_46, _smelt_tmp_47, match &pending { Some(smelt_value) => format!("{}", smelt_value), None => "null".to_owned() }, _smelt_tmp_49)); };
     pending = Some(smelt_text!("done").clone());
     _smelt_tmp_51 = pending.expect("optional value was absent after narrowing");
     _smelt_tmp_52 = SmeltHeaders::new();

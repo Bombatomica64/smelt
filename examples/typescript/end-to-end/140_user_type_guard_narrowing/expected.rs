@@ -5151,6 +5151,40 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
+/// Makes an enum the text of each of its arms.
+macro_rules! smelt_variants {
+    ($name:ident { $first:ident = $first_text:tt $(, $arm:ident = $text:tt)* }) => {
+        #[allow(dead_code)]
+        impl $name {
+            /// Its text.
+            pub const fn as_str(self) -> &'static str {
+                match self { Self::$first => $first_text, $(Self::$arm => $text),* }
+            }
+            /// Whether that is the empty text.
+            pub const fn is_empty(self) -> bool { self.as_str().is_empty() }
+            /// Its text, as the program holds one.
+            fn text(self) -> JsString {
+                match self { Self::$first => smelt_text!($first_text).clone(), $(Self::$arm => smelt_text!($text).clone()),* }
+            }
+            /// The one with this text. A test of the program found it to be one of them.
+            fn of_text<T: PartialEq<str> + ?Sized>(text: &T) -> Self {
+                if *text == *$first_text { return Self::$first; }
+                $(if *text == *$text { return Self::$arm; })*
+                unreachable!("a text outside the union")
+            }
+        }
+        impl Default for $name { fn default() -> Self { Self::$first } }
+        impl ::std::fmt::Display for $name { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(self.as_str()) } }
+        impl IntoSmeltUnknown for $name {
+            fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.text()) }
+        }
+        impl SmeltFromUnknown for $name {
+            fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::of_text(&<JsString as SmeltFromUnknown>::smelt_from_unknown(value)) }
+        }
+        impl SmeltJsStrictEq for $name { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
+        impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+    };
+}
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5537,13 +5571,13 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Req {
-    kind: JsString,
+    kind: RawOrReq,
     url: JsString,
 }
 impl IntoSmeltUnknown for Req {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
-        ("kind".to_owned(), SmeltUnknown::String(self.kind.into())),
+        ("kind".to_owned(), (self.kind).into_smelt_unknown()),
         ("url".to_owned(), SmeltUnknown::String(self.url.into())),
         ])))
     }
@@ -5557,7 +5591,7 @@ impl SmeltFromUnknown for Req {
                 result.kind = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
             else {
-                smelt_throw_missing_record_field("string", "Req", "kind");
+                smelt_throw_missing_record_field("value", "Req", "kind");
             }
             if let Some(smelt_field) = smelt_erased_member(&object, "url") {
                 result.url = SmeltFromUnknown::smelt_from_unknown(smelt_field);
@@ -5575,13 +5609,13 @@ impl SmeltFromUnknown for Req {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct RawReq {
-    kind: JsString,
+    kind: RawOrReq,
     raw: f64,
 }
 impl IntoSmeltUnknown for RawReq {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
-        ("kind".to_owned(), SmeltUnknown::String(self.kind.into())),
+        ("kind".to_owned(), (self.kind).into_smelt_unknown()),
         ("raw".to_owned(), SmeltUnknown::Number(self.raw as f64)),
         ])))
     }
@@ -5595,7 +5629,7 @@ impl SmeltFromUnknown for RawReq {
                 result.kind = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
             else {
-                smelt_throw_missing_record_field("string", "RawReq", "kind");
+                smelt_throw_missing_record_field("value", "RawReq", "kind");
             }
             if let Some(smelt_field) = smelt_erased_member(&object, "raw") {
                 result.raw = SmeltFromUnknown::smelt_from_unknown(smelt_field);
@@ -5635,6 +5669,12 @@ impl SmeltFromUnknown for Checker {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RawOrReq {
+    Raw,
+    Req,
+}
+smelt_variants!(RawOrReq { Raw = "raw", Req = "req" });
 #[derive(Clone)]
 pub enum SmeltUnion3 {
     M0(Req),
@@ -5643,8 +5683,8 @@ pub enum SmeltUnion3 {
 impl IntoSmeltUnknown for SmeltUnion3 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
-            Self::M0(value) => { let smelt_object_value = value; let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("kind".to_owned(), SmeltUnknown::String(smelt_object_value.kind.into()))); smelt_object_entries.push(("url".to_owned(), SmeltUnknown::String(smelt_object_value.url.into()))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
-            Self::M1(value) => { let smelt_object_value = value; let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("kind".to_owned(), SmeltUnknown::String(smelt_object_value.kind.into()))); smelt_object_entries.push(("raw".to_owned(), SmeltUnknown::Number(smelt_object_value.raw as f64))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
+            Self::M0(value) => { let smelt_object_value = value; let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("kind".to_owned(), smelt_object_value.kind.into_smelt_unknown())); smelt_object_entries.push(("url".to_owned(), SmeltUnknown::String(smelt_object_value.url.into()))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
+            Self::M1(value) => { let smelt_object_value = value; let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("kind".to_owned(), smelt_object_value.kind.into_smelt_unknown())); smelt_object_entries.push(("raw".to_owned(), SmeltUnknown::Number(smelt_object_value.raw as f64))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) },
         }
     }
 }
@@ -5725,8 +5765,8 @@ impl Default for SmeltUnion10 {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let checker: Checker;
-    let plain_request: Req = Req { kind: smelt_text!("req").clone(), url: smelt_text!("/home").clone() };
-    let raw_request: RawReq = RawReq { kind: smelt_text!("raw").clone(), raw: 7.0 };
+    let plain_request: Req = Req { kind: RawOrReq::Req, url: smelt_text!("/home").clone() };
+    let raw_request: RawReq = RawReq { kind: RawOrReq::Raw, raw: 7.0 };
     let _smelt_tmp_5: JsString = describe(&(SmeltUnion3::M0(plain_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     let _smelt_tmp_7: JsString = describe(&(SmeltUnion3::M1(raw_request.clone())));
@@ -5770,7 +5810,7 @@ impl Checker {
     return this;
     }
     fn is_raw(&self, r: SmeltUnion3) -> bool {
-    let _smelt_tmp_2: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "raw";
+    let _smelt_tmp_2: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind } == RawOrReq::Raw;
     return _smelt_tmp_2;
     }
     fn label(&self, request: SmeltUnion3) -> JsString {
@@ -5800,11 +5840,11 @@ impl Checker {
 }
 
 fn __smelt_from_unknown_record_1(smelt_value: SmeltUnknown) -> RawReq {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; RawReq { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "RawReq", "kind"), |smelt_value| match smelt_not_null(smelt_value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), raw: smelt_erased_record_member(&smelt_record_map, "raw").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "RawReq", "raw"), |smelt_value| match smelt_seen_not_null(&smelt_value, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) } } }, smelt_other => smelt_throw_not_a_record("RawReq", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; RawReq { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("value", "RawReq", "kind"), |smelt_value| <RawOrReq as SmeltFromUnknown>::smelt_from_unknown((smelt_value).into_smelt_unknown())), raw: smelt_erased_record_member(&smelt_record_map, "raw").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "RawReq", "raw"), |smelt_value| match smelt_seen_not_null(&smelt_value, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) } } }, smelt_other => smelt_throw_not_a_record("RawReq", &smelt_other) }
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Req {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; Req { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Req", "kind"), |smelt_value| match smelt_not_null(smelt_value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), url: smelt_erased_record_member(&smelt_record_map, "url").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Req", "url"), |smelt_value| match smelt_not_null(smelt_value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }) } } }, smelt_other => smelt_throw_not_a_record("Req", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; Req { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("value", "Req", "kind"), |smelt_value| <RawOrReq as SmeltFromUnknown>::smelt_from_unknown((smelt_value).into_smelt_unknown())), url: smelt_erased_record_member(&smelt_record_map, "url").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Req", "url"), |smelt_value| match smelt_not_null(smelt_value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }) } } }, smelt_other => smelt_throw_not_a_record("Req", &smelt_other) }
 }
 
 // ==== source_main.rs
@@ -5815,7 +5855,7 @@ fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Req {
 use super::*;
 
 pub(crate) fn is_raw(r: &SmeltUnion3) -> bool {
-    let _smelt_tmp_1: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "raw";
+    let _smelt_tmp_1: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind } == RawOrReq::Raw;
     return _smelt_tmp_1;
 }
 
@@ -5938,7 +5978,7 @@ pub(crate) fn describe_local(request: &SmeltUnion3) -> JsString {
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion3| {
-    let _smelt_tmp_1: bool = (*match &closure_arg_0 { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "raw";
+    let _smelt_tmp_1: bool = match &closure_arg_0 { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind } == RawOrReq::Raw;
     _smelt_tmp_1
     });
     let local_is_raw = _smelt_tmp_2;
@@ -5955,7 +5995,7 @@ pub(crate) fn describe_local(request: &SmeltUnion3) -> JsString {
 }
 
 pub(crate) fn assert_raw(r: &SmeltUnion3) -> Result<(), Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) != "raw";
+    let _smelt_tmp_1: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind } != RawOrReq::Raw;
     if _smelt_tmp_1 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("not raw").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
     }
@@ -5972,6 +6012,6 @@ pub(crate) fn asserted(request: &SmeltUnion3) -> Result<f64, Box<dyn std::error:
 }
 
 pub(crate) fn is_req__module_main(r: &SmeltUnion3) -> bool {
-    let _smelt_tmp_1: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "req";
+    let _smelt_tmp_1: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind } == RawOrReq::Req;
     return _smelt_tmp_1;
 }
