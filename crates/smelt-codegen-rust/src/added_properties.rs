@@ -32,7 +32,7 @@
 //! What a `catch` binds, and `this` in a method that is found by its name at run time,
 //! are not joined with where they come from.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
@@ -41,7 +41,8 @@ use smelt_mir::{
 };
 
 /// The records of `mir` that code without their type may add a property to.
-pub(crate) fn records(mir: &Mir) -> HashSet<Symbol> {
+#[must_use]
+pub fn records(mir: &Mir) -> HashSet<Symbol> {
     let mut groups = Groups::of(mir);
     for body in mir.bodies() {
         for block in body.blocks {
@@ -51,12 +52,13 @@ pub(crate) fn records(mir: &Mir) -> HashSet<Symbol> {
     groups.settle_calls();
     let mut found = HashSet::new();
     for body in mir.bodies() {
-        for (index, decl) in body.locals.iter().enumerate() {
-            let object = groups.first(body.owner) + 2 * index;
-            if groups.is_written(object) {
+        let values = groups.bodies.get(&body.owner);
+        let locals = values.into_iter().flat_map(|own| &own.locals);
+        for (value, decl) in locals.zip(body.locals) {
+            if groups.sets.is_written(value.itself) {
                 found.extend(crate::prepared::object_records(&mir.types, decl.ty));
             }
-            if groups.is_written(object + 1) {
+            if groups.sets.is_written(value.held) {
                 let within = crate::untyped_records::records_within(mir, std::iter::once(decl.ty));
                 found.extend(within);
             }
@@ -65,20 +67,93 @@ pub(crate) fn records(mir: &Mir) -> HashSet<Symbol> {
     found
 }
 
-/// The groups of the values of a program. A value has the number of its group, and the
-/// next number is that of what it holds.
+/// A value of the program: a member of [`Sets`] for what it is, and one for all that it
+/// holds.
+#[derive(Clone, Copy)]
+struct Value {
+    /// The value itself.
+    itself: usize,
+    /// What it holds, at any depth.
+    held: usize,
+}
+
+/// Disjoint sets, some of them written.
+#[derive(Default)]
+struct Sets {
+    /// What each member was joined with; itself where it stands for its set.
+    joined: Vec<usize>,
+    /// The members that stand for a set something was written through.
+    written: HashSet<usize>,
+}
+
+impl Sets {
+    /// A value in two sets of its own.
+    fn value(&mut self) -> Value {
+        let [itself, held] = [(); 2].map(|()| {
+            let next = self.joined.len();
+            self.joined.push(next);
+            next
+        });
+        Value { itself, held }
+    }
+
+    /// The member that stands for the set of `member`.
+    fn find(&mut self, mut member: usize) -> usize {
+        while let Some(next) = self.joined.get(member).copied()
+            && next != member
+        {
+            let after = self.joined.get(next).copied().unwrap_or(next);
+            if let Some(short) = self.joined.get_mut(member) {
+                *short = after;
+            }
+            member = after;
+        }
+        member
+    }
+
+    /// Whether something was written through a member of the set of `member`.
+    fn is_written(&mut self, member: usize) -> bool {
+        let set = self.find(member);
+        self.written.contains(&set)
+    }
+
+    /// Mark the set of `member` as written; whether it was not.
+    fn mark(&mut self, member: usize) -> bool {
+        let set = self.find(member);
+        self.written.insert(set)
+    }
+
+    /// Make one set of those of `one` and `other`; whether they were two.
+    fn join(&mut self, one: usize, other: usize) -> bool {
+        let (from, into) = (self.find(one), self.find(other));
+        if let Some(stands) = self.joined.get_mut(from) {
+            *stands = into;
+        }
+        if self.written.contains(&from) {
+            self.written.insert(into);
+        }
+        from != into
+    }
+}
+
+/// The values of a body.
+struct BodyValues {
+    /// What it returns.
+    returned: Value,
+    /// Its locals.
+    locals: Vec<Value>,
+}
+
+/// The groups of the values of a program.
 struct Groups<'mir> {
     /// The program.
     mir: &'mir Mir,
-    /// The number of the first local of each function, then of each closure. The value a
-    /// body returns has the number before.
-    bodies: Vec<usize>,
-    /// The number of the first global.
-    globals: usize,
-    /// The group each value was joined with; its own number where it stands for one.
-    joined: Vec<usize>,
-    /// Whether something was written through a value of the group, by its number.
-    written: Vec<bool>,
+    /// The groups.
+    sets: Sets,
+    /// The values of each body.
+    bodies: HashMap<BodyOwner, BodyValues>,
+    /// Each global.
+    globals: Vec<Value>,
     /// The calls of functions of the program.
     calls: Vec<Call>,
 }
@@ -92,82 +167,44 @@ struct Call {
 impl<'mir> Groups<'mir> {
     /// Each value of `mir` in a group of its own.
     fn of(mir: &'mir Mir) -> Self {
-        let mut bodies = Vec::new();
-        let mut next = 0;
-        for body in mir.bodies() {
-            bodies.push(next + 2);
-            next += 2 + 2 * body.locals.len();
-        }
-        let globals = next;
-        let count = globals + 2 * mir.globals.len();
+        let mut sets = Sets::default();
+        let bodies = mir.bodies().map(|body| {
+            let values = BodyValues {
+                returned: sets.value(),
+                locals: body.locals.iter().map(|_| sets.value()).collect(),
+            };
+            (body.owner, values)
+        });
         Self {
             mir,
-            bodies,
-            globals,
-            joined: (0..count).collect(),
-            written: vec![false; count],
+            bodies: bodies.collect(),
+            globals: mir.globals.iter().map(|_| sets.value()).collect(),
+            sets,
             calls: Vec::new(),
         }
-    }
-
-    /// The number of the first local of the body `owner`.
-    fn first(&self, owner: BodyOwner) -> usize {
-        let index = match owner {
-            BodyOwner::Function(id) => id.index(),
-            BodyOwner::Closure(id) => self.mir.functions.len() + id.index(),
-        };
-        self.bodies[index]
-    }
-
-    /// The group of `value`.
-    fn group(&mut self, mut value: usize) -> usize {
-        while self.joined[value] != value {
-            self.joined[value] = self.joined[self.joined[value]];
-            value = self.joined[value];
-        }
-        value
-    }
-
-    /// Whether something was written through a value of the group of `value`.
-    fn is_written(&mut self, value: usize) -> bool {
-        let group = self.group(value);
-        self.written[group]
-    }
-
-    /// Put `one` and `other` in one group.
-    fn join(&mut self, one: usize, other: usize) {
-        let (one, other) = (self.group(one), self.group(other));
-        self.joined[one] = other;
-        self.written[other] |= self.written[one];
     }
 
     /// Do at each call what the function does, until no call changes what the function it
     /// is in does; then mark in each function what its callers mark.
     fn settle_calls(&mut self) {
         let calls = std::mem::take(&mut self.calls);
-        while calls
-            .iter()
-            .fold(false, |changed, call| self.settle_call(call) || changed)
-        {}
-        while calls
-            .iter()
-            .fold(false, |changed, call| self.enter_call(call) || changed)
-        {}
+        for pass in [Self::settle_call, Self::enter_call] {
+            let mut changed = true;
+            while std::mem::take(&mut changed) {
+                for call in &calls {
+                    changed |= pass(self, call);
+                }
+            }
+        }
     }
 
     /// Mark in the function of `call` what is marked at it; whether that was anything new.
     fn enter_call(&mut self, call: &Call) -> bool {
         let mut changed = false;
         for (inside, own) in &call.values {
-            changed |= self.is_written(*own) && self.mark(*inside);
+            changed |= self.sets.is_written(*own) && self.sets.mark(*inside);
         }
         changed
-    }
-
-    /// Mark the group of `value`; whether it was not.
-    fn mark(&mut self, value: usize) -> bool {
-        let group = self.group(value);
-        !std::mem::replace(&mut self.written[group], true)
     }
 
     /// Do at `call` what its function does; whether that was anything new.
@@ -176,62 +213,71 @@ impl<'mir> Groups<'mir> {
         // The first of the call's own values for each group inside.
         let mut seen: Vec<(usize, usize)> = Vec::new();
         for (inside, own) in &call.values {
-            let group = self.group(*inside);
-            changed |= self.written[group] && self.mark(*own);
-            match seen.iter().find(|(known, _)| *known == group) {
-                Some((_, first)) if self.group(*first) != self.group(*own) => {
-                    self.join(*first, *own);
-                    changed = true;
-                }
-                Some(_) => {}
-                None => seen.push((group, *own)),
+            let group = self.sets.find(*inside);
+            changed |= self.sets.is_written(group) && self.sets.mark(*own);
+            if let Some((_, first)) = seen.iter().find(|(known, _)| *known == group) {
+                changed |= self.sets.join(*first, *own);
+            } else {
+                seen.push((group, *own));
             }
         }
         changed
     }
 
     /// `one` may be the same value as `other`.
-    fn same(&mut self, one: usize, other: usize) {
-        self.join(one, other);
-        self.join(one + 1, other + 1);
+    fn same(&mut self, one: Value, other: Value) {
+        self.sets.join(one.itself, other.itself);
+        self.sets.join(one.held, other.held);
     }
 
     /// `holder` may hold `value`.
-    fn holds(&mut self, holder: usize, value: usize) {
-        self.join(holder + 1, value);
-        self.join(holder + 1, value + 1);
+    fn holds(&mut self, holder: Value, value: Value) {
+        self.sets.join(holder.held, value.itself);
+        self.sets.join(holder.held, value.held);
     }
 
-    /// The number of the global `global`.
-    const fn global(&self, global: u32) -> usize {
-        self.globals + 2 * global as usize
+    /// The global `global`.
+    fn global(&self, global: u32) -> Option<Value> {
+        self.globals.get(usize::try_from(global).ok()?).copied()
+    }
+
+    /// What the body `owner` returns.
+    fn returned(&self, owner: BodyOwner) -> Option<Value> {
+        self.bodies.get(&owner).map(|own| own.returned)
     }
 
     /// The local `local` of `body`, when an object can be in it or in what it holds.
-    fn local(&self, body: MirBody<'_>, local: LocalId) -> Option<usize> {
+    fn local(&self, body: MirBody<'_>, local: LocalId) -> Option<Value> {
         let decl = body.local_decl(local)?;
-        may_hold_object(self.mir, decl.ty).then(|| self.first(body.owner) + 2 * local.0 as usize)
+        let values = &self.bodies.get(&body.owner)?.locals;
+        let value = *values.get(local.index())?;
+        may_hold_object(self.mir, decl.ty).then_some(value)
+    }
+
+    /// The local or the global that `place` is, or is in.
+    fn root(&self, body: MirBody<'_>, place: &Place) -> Option<Value> {
+        match place {
+            Place::Local(local)
+            | Place::Field { base: local, .. }
+            | Place::Index { base: local, .. } => self.local(body, *local),
+            Place::Global { base, .. } => self.global(*base),
+        }
     }
 
     /// Join `value` with what is at `place`.
-    fn at(&mut self, body: MirBody<'_>, place: &Place, value: usize) {
-        match place {
-            Place::Local(local) => {
-                if let Some(local) = self.local(body, *local) {
-                    self.same(local, value);
-                }
-            }
-            Place::Field { base, .. } | Place::Index { base, .. } => {
-                if let Some(base) = self.local(body, *base) {
-                    self.holds(base, value);
-                }
-            }
-            Place::Global { base, .. } => self.holds(self.global(*base), value),
+    fn at(&mut self, body: MirBody<'_>, place: &Place, value: Value) {
+        let Some(root) = self.root(body, place) else {
+            return;
+        };
+        if matches!(place, Place::Local(_)) {
+            self.same(root, value);
+        } else {
+            self.holds(root, value);
         }
     }
 
     /// Join `value` with what `operand` reads.
-    fn read(&mut self, body: MirBody<'_>, operand: &Operand, value: usize) {
+    fn read(&mut self, body: MirBody<'_>, operand: &Operand, value: Value) {
         if let Some(place) = operand.place() {
             self.at(body, place, value);
         }
@@ -239,43 +285,33 @@ impl<'mir> Groups<'mir> {
 
     /// The value `operand` reads, when an object can be in it; a new one that is what is
     /// there where it is not in a local.
-    fn value_of(&mut self, body: MirBody<'_>, operand: &Operand) -> Option<usize> {
+    fn value_of(&mut self, body: MirBody<'_>, operand: &Operand) -> Option<Value> {
         let place = operand.place()?;
         if let Place::Local(local) = place {
             return self.local(body, *local);
         }
-        let value = self.joined.len();
-        self.joined.extend([value, value + 1]);
-        self.written.extend([false; 2]);
+        let value = self.sets.value();
         self.at(body, place, value);
         Some(value)
     }
 
     /// `holder` may hold what `operand` reads.
-    fn holds_read(&mut self, body: MirBody<'_>, operand: &Operand, holder: usize) {
-        self.join_read(body, operand, holder + 1);
+    fn holds_read(&mut self, body: MirBody<'_>, operand: &Operand, holder: Value) {
+        self.join_read(body, operand, holder.held);
     }
 
-    /// Put what `operand` reads, and what that holds, in the group of `value`.
-    fn join_read(&mut self, body: MirBody<'_>, operand: &Operand, value: usize) {
-        let base = match operand.place() {
-            Some(Place::Local(local)) => {
-                let Some(local) = self.local(body, *local) else {
-                    return;
-                };
-                self.join(value, local);
-                local
-            }
-            Some(Place::Field { base, .. } | Place::Index { base, .. }) => {
-                let Some(base) = self.local(body, *base) else {
-                    return;
-                };
-                base
-            }
-            Some(Place::Global { base, .. }) => self.global(*base),
-            None => return,
+    /// Put what `operand` reads, and what that holds, in the set of `member`.
+    fn join_read(&mut self, body: MirBody<'_>, operand: &Operand, member: usize) {
+        let Some(place) = operand.place() else {
+            return;
         };
-        self.join(value, base + 1);
+        let Some(root) = self.root(body, place) else {
+            return;
+        };
+        if matches!(place, Place::Local(_)) {
+            self.sets.join(member, root.itself);
+        }
+        self.sets.join(member, root.held);
     }
 
     /// Follow the values one block moves.
@@ -287,20 +323,21 @@ impl<'mir> Groups<'mir> {
             Some(Terminator::Call {
                 callee, args, dest, ..
             }) => {
-                let dest = self.local(body, *dest);
-                self.call(body, callee, args, dest);
+                self.call(body, callee, args, self.local(body, *dest));
             }
             Some(Terminator::Return(returned)) => {
-                self.read(body, returned, self.first(body.owner) - 2);
+                if let Some(result) = self.returned(body.owner) {
+                    self.read(body, returned, result);
+                }
             }
             Some(Terminator::Await {
                 future: operand,
                 dest,
                 ..
             }) => {
-                if let Some(dest) = self.local(body, *dest) {
-                    self.read(body, operand, dest);
-                    self.holds_read(body, operand, dest);
+                if let Some(settled) = self.local(body, *dest) {
+                    self.read(body, operand, settled);
+                    self.holds_read(body, operand, settled);
                 }
             }
             _ => {}
@@ -311,30 +348,24 @@ impl<'mir> Groups<'mir> {
     fn statement(&mut self, body: MirBody<'_>, statement: &Statement) {
         match statement {
             Statement::Assign { dest, value } => {
-                let dest = self.local(body, *dest);
-                self.operation(body, value, dest);
+                self.operation(body, value, self.local(body, *dest));
             }
             Statement::AssignPlace { place, value } => {
                 if let Place::Field { base, .. } | Place::Index { base, .. } = place {
                     self.write(body, *base);
                 }
-                if let Rvalue::Use(stored) | Rvalue::StoreBack(stored) = value {
-                    if let Some(local) = stored.local().and_then(|it| self.local(body, it)) {
-                        self.at(body, place, local);
-                    } else if let Place::Field { base, .. } | Place::Index { base, .. } = place
-                        && let Some(base) = self.local(body, *base)
-                    {
-                        self.holds_read(body, stored, base);
-                    }
+                let root = self.root(body, place);
+                let (Rvalue::Use(stored) | Rvalue::StoreBack(stored)) = value else {
+                    self.anything(body, value, root);
                     return;
-                }
-                let base = match place {
-                    Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. } => {
-                        self.local(body, *base)
-                    }
-                    Place::Global { base, .. } => Some(self.global(*base)),
                 };
-                self.anything(body, value, base);
+                if let Some(local) = stored.local().and_then(|own| self.local(body, own)) {
+                    self.at(body, place, local);
+                } else if let (Place::Field { .. } | Place::Index { .. }, Some(holder)) =
+                    (place, root)
+                {
+                    self.holds_read(body, stored, holder);
+                }
             }
             Statement::DictEntryUpdate {
                 base,
@@ -343,11 +374,11 @@ impl<'mir> Groups<'mir> {
                 ..
             } => {
                 self.write(body, *base);
-                let base = self.local(body, *base);
-                if let (Some(base), Some(current)) = (base, self.local(body, *current)) {
-                    self.holds(base, current);
+                let dictionary = self.local(body, *base);
+                if let (Some(holder), Some(entry)) = (dictionary, self.local(body, *current)) {
+                    self.holds(holder, entry);
                 }
-                self.anything(body, value, base);
+                self.anything(body, value, dictionary);
             }
             Statement::StorageLive(_) => {}
         }
@@ -356,24 +387,26 @@ impl<'mir> Groups<'mir> {
     /// A property of `base` is written.
     fn write(&mut self, body: MirBody<'_>, base: LocalId) {
         let is_record = |ty| matches!(self.mir.types.get(ty), Some(Type::Class { .. }));
-        if body
-            .local_decl(base)
-            .is_some_and(|decl| !is_record(decl.ty))
-        {
-            if let Some(base) = self.local(body, base) {
-                self.mark(base);
-            }
+        if body.local_decl(base).is_none_or(|decl| is_record(decl.ty)) {
+            return;
+        }
+        if let Some(changed) = self.local(body, base) {
+            self.sets.mark(changed.itself);
         }
     }
 
     /// Follow the values `value` moves; its result goes to `dest`.
-    fn operation(&mut self, body: MirBody<'_>, value: &Rvalue, dest: Option<usize>) {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an operation not named here may do anything with its operands"
+    )]
+    fn operation(&mut self, body: MirBody<'_>, value: &Rvalue, dest: Option<Value>) {
         match value {
             Rvalue::Use(operand)
             | Rvalue::StoreBack(operand)
             | Rvalue::UnknownCast { value: operand, .. } => {
-                if let Some(dest) = dest {
-                    self.read(body, operand, dest);
+                if let Some(result) = dest {
+                    self.read(body, operand, result);
                 }
             }
             Rvalue::List(_)
@@ -381,17 +414,22 @@ impl<'mir> Groups<'mir> {
             | Rvalue::Dict(_)
             | Rvalue::Tuple(_)
             | Rvalue::Struct { .. } => {
-                if let Some(dest) = dest {
-                    value.reads(|operand| self.holds_read(body, operand, dest));
+                if let Some(holder) = dest {
+                    value.reads(|operand| self.holds_read(body, operand, holder));
                 }
             }
             Rvalue::GlobalGet { global } => {
-                if let Some(dest) = dest {
-                    self.same(self.global(*global), dest);
+                if let (Some(slot), Some(result)) = (self.global(*global), dest) {
+                    self.same(slot, result);
                 }
             }
-            Rvalue::GlobalSet { global, value } => {
-                self.read(body, value, self.global(*global));
+            Rvalue::GlobalSet {
+                global,
+                value: stored,
+            } => {
+                if let Some(slot) = self.global(*global) {
+                    self.read(body, stored, slot);
+                }
             }
             Rvalue::Closure { id, captures } => {
                 let Some(closure) = self.mir.closure(*id) else {
@@ -399,35 +437,34 @@ impl<'mir> Groups<'mir> {
                 };
                 let inside = closure.as_mir_body();
                 for (capture, operand) in closure.captures.iter().zip(captures) {
-                    let target = capture.target_local.and_then(|it| self.local(inside, it));
-                    if let Some(target) = target {
-                        self.read(body, operand, target);
+                    let target = capture.target_local;
+                    if let Some(captured) = target.and_then(|own| self.local(inside, own)) {
+                        self.read(body, operand, captured);
                     }
                 }
-                if let Some(dest) = dest {
-                    for param in &closure.params {
-                        if let Some(param) = self.local(inside, *param) {
-                            self.holds(dest, param);
-                        }
+                if let Some(function) = dest {
+                    let params = closure.params.iter().map(|own| self.local(inside, *own));
+                    let parts: Vec<_> = params.chain([self.returned(inside.owner)]).collect();
+                    for part in parts.into_iter().flatten() {
+                        self.holds(function, part);
                     }
-                    self.holds(dest, self.first(inside.owner) - 2);
                 }
             }
             Rvalue::DictAssign { target, .. }
             | Rvalue::ReflectSet { target, .. }
             | Rvalue::ReflectDefine { target, .. }
             | Rvalue::DefineProperties { target, .. } => {
-                if let Some(target) = target.local() {
-                    self.write(body, target);
+                if let Some(changed) = target.local() {
+                    self.write(body, changed);
                 }
                 self.anything(body, value, dest);
             }
-            _ => self.anything(body, value, dest),
+            other => self.anything(body, other, dest),
         }
     }
 
     /// `value` may do anything with its operands and give any of them to `dest`.
-    fn anything(&mut self, body: MirBody<'_>, value: &Rvalue, dest: Option<usize>) {
+    fn anything(&mut self, body: MirBody<'_>, value: &Rvalue, dest: Option<Value>) {
         let mut operands = Vec::new();
         value.reads(|operand| operands.push(operand));
         let changes = value.mutated_receiver().is_some();
@@ -440,10 +477,10 @@ impl<'mir> Groups<'mir> {
         &mut self,
         body: MirBody<'_>,
         operands: &[&Operand],
-        dest: Option<usize>,
+        dest: Option<Value>,
         changes: bool,
     ) {
-        let locals: Vec<LocalId> = operands.iter().filter_map(|it| it.local()).collect();
+        let locals: Vec<LocalId> = operands.iter().filter_map(|own| own.local()).collect();
         let calls = locals.iter().any(|local| {
             body.local_decl(*local)
                 .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Function(_))))
@@ -455,52 +492,46 @@ impl<'mir> Groups<'mir> {
         let Some(all) = dest.or(first) else {
             return;
         };
-        self.join(all, all + 1);
+        self.sets.join(all.itself, all.held);
         for operand in operands {
-            self.join_read(body, operand, all);
+            self.join_read(body, operand, all.held);
         }
     }
 
     /// Follow the values a call moves.
-    fn call(&mut self, body: MirBody<'_>, callee: &Callee, args: &[Operand], dest: Option<usize>) {
+    fn call(&mut self, body: MirBody<'_>, callee: &Callee, args: &[Operand], dest: Option<Value>) {
         match callee {
             Callee::Static(function, _) | Callee::BaseInit(function) => {
-                let Some(called) = self.mir.function(*function) else {
+                let Some(target) = self.mir.function(*function) else {
                     return;
                 };
-                let inside = called.as_mir_body();
-                let mut values = Vec::new();
-                for (param, arg) in called.params.iter().zip(args) {
-                    if let Some(param) = self.local(inside, *param) {
-                        values.push((param, self.value_of(body, arg)));
+                let inside = target.as_mir_body();
+                let mut pairs = Vec::new();
+                for (param, arg) in target.params.iter().zip(args) {
+                    if let Some(taken) = self.local(inside, *param)
+                        && let Some(given) = self.value_of(body, arg)
+                    {
+                        pairs.push((taken, given));
                     }
                 }
-                if let Some(dest) = dest {
-                    values.push((self.first(inside.owner) - 2, Some(dest)));
-                }
-                let own = values
-                    .iter()
-                    .filter_map(|(inside, own)| Some((*inside, (*own)?)));
-                let values = own.flat_map(|(inside, own)| [(inside, own), (inside + 1, own + 1)]);
-                let values = values.collect();
+                pairs.extend(self.returned(inside.owner).zip(dest));
+                let both = |(within, own): (Value, Value)| {
+                    [(within.itself, own.itself), (within.held, own.held)]
+                };
+                let values = pairs.into_iter().flat_map(both).collect();
                 self.calls.push(Call { values });
             }
             // What is called holds its parameters and its result.
-            Callee::Indirect(called) => {
-                let place = called.place();
-                let Some(function) = place.and_then(|place| match place {
-                    Place::Local(local)
-                    | Place::Field { base: local, .. }
-                    | Place::Index { base: local, .. } => self.local(body, *local),
-                    Place::Global { base, .. } => Some(self.global(*base)),
-                }) else {
+            Callee::Indirect(value) => {
+                let place = value.place();
+                let Some(function) = place.and_then(|own| self.root(body, own)) else {
                     return;
                 };
                 for arg in args {
                     self.holds_read(body, arg, function);
                 }
-                if let Some(dest) = dest {
-                    self.holds(function, dest);
+                if let Some(result) = dest {
+                    self.holds(function, result);
                 }
             }
             Callee::Op(value, _) => self.operation(body, value, dest),

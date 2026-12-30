@@ -350,19 +350,19 @@ pub fn open_records(mir: &Mir) -> BTreeSet<String> {
                     .any(|own| crate::classify::record_field_type(mir, record, own.name).is_none())
         })
     };
-    let open: Vec<Symbol> = mir
+    let opened: Vec<Symbol> = mir
         .keyed_record_reads
         .iter()
         .flat_map(|(record, _)| object_records(&mir.types, *record))
         .filter(|record| open.contains(record) || wide(*record))
         .collect();
-    let held = open.iter().flat_map(|record| {
+    let held = opened.iter().flat_map(|record| {
         let fields = crate::classify::record_fields(mir, *record);
         fields.into_iter().map(|field| field.ty)
     });
     crate::untyped_records::records_within(mir, held)
         .into_iter()
-        .chain(open.iter().copied())
+        .chain(opened.iter().copied())
         .filter_map(|record| mir.symbols.get(record).map(str::to_owned))
         .collect()
 }
@@ -400,10 +400,7 @@ fn kept_properties(mir: &Mir) -> Option<Rc<StrayPlan>> {
 }
 
 /// The records and classes an object of type `object` is one of.
-pub(crate) fn object_records(
-    types: &TypeInterner,
-    object: TypeId,
-) -> impl Iterator<Item = Symbol> + '_ {
+pub fn object_records(types: &TypeInterner, object: TypeId) -> impl Iterator<Item = Symbol> + '_ {
     receiver_types(types, object)
         .into_iter()
         .filter_map(|ty| match types.get(ty) {

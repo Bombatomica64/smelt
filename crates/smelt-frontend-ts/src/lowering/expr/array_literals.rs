@@ -370,7 +370,7 @@ impl ModuleBuilder<'_> {
                 // infers, the type the element was asserted to have.
                 let slot = element_hint.unwrap_or_else(|| Self::expr_ty(body, item));
                 let item = self.present_at_slot(item, Some(slot), body);
-                self.absent_static_at_slot(item, Some(slot), body)?
+                self.missing_at_slot(item, element_hint, body)?
             };
             items.push(item);
         }

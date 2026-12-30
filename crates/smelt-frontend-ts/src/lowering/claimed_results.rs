@@ -195,17 +195,17 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 })
                 .collect();
-            let typed: HashMap<_, _> = reads
+            let narrowed: HashMap<_, _> = reads
                 .into_iter()
                 .map(|(held, ty)| (held, body.narrow_from(held, ty)))
                 .collect();
-            if typed.is_empty() {
+            if narrowed.is_empty() {
                 continue;
             }
             // A claim of such a read is the read.
             for claim in &mut body.exprs {
                 if let ExprKind::TypeAssert { value } = &mut claim.kind {
-                    *value = typed.get(value).copied().unwrap_or(*value);
+                    *value = narrowed.get(value).copied().unwrap_or(*value);
                 }
             }
         }

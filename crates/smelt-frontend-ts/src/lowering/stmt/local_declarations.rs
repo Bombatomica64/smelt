@@ -1415,7 +1415,7 @@ impl ModuleBuilder<'_> {
     /// result, a parameter property.
     ///
     /// An absent value throws there ([`Self::present_at_slot`]), or converts, as an
-    /// argument does ([`Self::absent_static_at_slot`]).
+    /// argument does ([`Self::missing_at_slot`]).
     pub(in crate::lowering) fn expression_at_slot(
         &mut self,
         expression: &Expression<'_>,
@@ -1427,6 +1427,21 @@ impl ModuleBuilder<'_> {
             .iterated_list_at_slot(value, slot, body)?
             .unwrap_or(value);
         let value = self.present_at_slot(value, slot, body);
+        self.missing_at_slot(value, slot, body)
+    }
+
+    /// `value`, checked by [`Self::present_at_slot`], with a missing entry converted as
+    /// an argument's is ([`Self::absent_static_at_slot`]). A read of a variable that may
+    /// not be assigned yet stays as it is: what takes the literal accepts or refuses it.
+    pub(in crate::lowering) fn missing_at_slot(
+        &mut self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if self.is_unproven_read(body, value) {
+            return Ok(value);
+        }
         self.absent_static_at_slot(value, slot, body)
     }
 
