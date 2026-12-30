@@ -27,6 +27,9 @@ impl ModuleBuilder<'_> {
         if let Expr::Lambda(lambda) = call.func.as_ref() {
             return self.immediate_lambda_call(lambda, call, body);
         }
+        if let Some(lambda) = self.operator_lambda(&call.func) {
+            return self.immediate_lambda_call(&lambda, call, body);
+        }
         if let Some(expr) = self.typed_dict_call(call, body, type_hint)? {
             return Ok(expr);
         }

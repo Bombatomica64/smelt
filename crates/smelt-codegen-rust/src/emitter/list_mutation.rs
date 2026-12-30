@@ -726,18 +726,16 @@ impl FunctionEmitter<'_> {
                 result_text = result_text.delimited()
             )));
         }
-        match self.mir.types.get(*item_ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => {
-                Ok(RustExpr::atom(format!(
-                    "{{ {list_mut}.sort(); {result_text} }}",
-                    list_mut = list_mut.tight(),
-                    result_text = result_text.delimited()
-                )))
-            }
-            _ => Err(EmitError::new(
-                "list sort supports bool, int, float, string, and erased items",
-            )),
+        if !self.is_totally_ordered(element_ty) {
+            return Err(EmitError::new(
+                "list sort supports ordered and erased items",
+            ));
         }
+        Ok(RustExpr::atom(format!(
+            "{{ {list_mut}.sort(); {result_text} }}",
+            list_mut = list_mut.tight(),
+            result_text = result_text.delimited()
+        )))
     }
 
     /// Converts a JavaScript `Array.prototype.sort` comparator closure to Rust.

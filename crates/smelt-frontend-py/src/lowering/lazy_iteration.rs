@@ -754,7 +754,7 @@ impl ModuleBuilder<'_> {
     /// `drained_iterable` instead, which is observably identical.
     #[expect(
         clippy::iter_over_hash_type,
-        reason = "each callback's defaults are cleared on their own, so order cannot show"
+        reason = "each callback and lambda is changed on its own, so order cannot show"
     )]
     pub(crate) fn generator_expression(
         &mut self,
@@ -793,7 +793,11 @@ impl ModuleBuilder<'_> {
             ));
         };
         let mut locals = HashMap::new();
-        let free = Self::generator_expression_free_names(comp);
+        let mut free = Self::generator_expression_free_names(comp);
+        // An unannotated lambda is lowered where it is called: what it reads
+        // is read here too.
+        let read_by_lambdas = free.iter().filter_map(|name| self.scope.lambda_templates.get(name)).flat_map(|template| &template.free_names).map(|(name, _)| name.clone()).collect::<Vec<_>>();
+        free.extend(read_by_lambdas);
         let captures = self.captures_of_names(
             free.iter().map(String::as_str),
             &mut locals,
@@ -804,7 +808,11 @@ impl ModuleBuilder<'_> {
         for callback in callbacks.values_mut() {
             callback.defaults.fill(None);
         }
-        let lambda_templates = self.scope.lambda_templates.clone();
+        let mut lambda_templates = self.scope.lambda_templates.clone();
+        for (_, read) in lambda_templates.values_mut().flat_map(|template| &mut template.free_names) {
+            let read_here = captures.iter().find(|capture| Some(capture.source_local) == *read).and_then(|capture| capture.body_local);
+            *read = read_here.or(*read);
+        }
         let globals = self.scope.globals.clone();
         let narrowed = self.captured_narrowings(&captures, body);
         let mut single_binding = self.scope.single_binding.clone();

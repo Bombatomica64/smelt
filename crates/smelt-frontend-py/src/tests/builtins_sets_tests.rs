@@ -733,10 +733,7 @@ def run() -> None:
 fn extrema_key_misuse_rejects() -> TestResult {
     for (call, expected) in [
         ("min(values, reverse=True)", "support only the key keyword"),
-        (
-            "min(1, 2, key=abs)",
-            "keyword arguments only with one iterable",
-        ),
+        ("min(1, 2, reverse=True)", "support only the key keyword"),
     ] {
         let source =
             format!("def run() -> None:\n    values: list[int] = [2, 1]\n    low: int = {call}\n");
@@ -754,6 +751,7 @@ def len(x: int) -> int:
 def run() -> None:
     values: list[int] = [2, 1]
     low: int = min(values, key=len)
+    lowest: int = min(2, 1, key=len)
 ");
     let mut ctx = HirCtx::new();
     lower_module(shadowed, &mut ctx)?;

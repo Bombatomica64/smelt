@@ -1,0 +1,12 @@
+made
+add 1 10
+11
+add 2 20
+22
+add 1 5
+add 2 6
+[6, 8]
+['a1True', 'b2False']
+add 1 2
+3 [8, 9] {'a': 1}
+8 ac,bd

@@ -61,42 +61,27 @@ impl FunctionEmitter<'_> {
                 list_text = list_text.cloned_value().tight()
             )));
         }
-        match self.mir.types.get(element_ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => {
-                Ok(RustExpr::atom(format!(
-                    "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort(); smelt_sorted }}",
-                    list_text = list_text.cloned_value().tight()
-                )))
-            }
-            // Python's tuples order lexicographically, as Rust's do: `Ord`
-            // when no item is a float, `PartialOrd` otherwise.
-            Some(Type::Tuple(_) | Type::Class { .. })
-                if self.tuple_is_totally_ordered(element_ty) =>
-            {
-                Ok(RustExpr::atom(format!(
-                    "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort(); smelt_sorted }}",
-                    list_text = list_text.cloned_value().tight()
-                )))
-            }
-            _ => Err(EmitError::new(
-                "sorted() supports bool, int, float, and string lists",
-            )),
+        // Python's tuples order lexicographically, as Rust's do.
+        if !self.is_totally_ordered(element_ty) {
+            return Err(EmitError::new("sorted() supports lists of ordered items"));
         }
+        Ok(RustExpr::atom(format!(
+            "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort(); smelt_sorted }}",
+            list_text = list_text.cloned_value().tight()
+        )))
     }
 
-    /// Whether a Python tuple type orders totally in Rust (`Ord`): every item a
-    /// `bool`, `int`, `str` or such a tuple, no float.
-    fn tuple_is_totally_ordered(&self, ty: TypeId) -> bool {
+    /// Whether values of a type order totally in Rust (`Ord`): a `bool`, `int`,
+    /// `str` or library class that does, or a tuple of them, no float.
+    pub(super) fn is_totally_ordered(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
-            Some(Type::Tuple(items)) => items
-                .iter()
-                .all(|item| self.tuple_is_totally_ordered(*item)),
+            Some(Type::Tuple(items)) => items.iter().all(|item| self.is_totally_ordered(*item)),
             Some(Type::Class { .. }) => {
                 self.is_ordered_library_class(ty)
                     || self
                         .py_tuple_item(ty)
-                        .is_some_and(|item| self.tuple_is_totally_ordered(item))
+                        .is_some_and(|item| self.is_totally_ordered(item))
             }
             _ => false,
         }
@@ -209,7 +194,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn list_sort_by_reversed(&self, element_ty: TypeId) -> Result<String, EmitError> {
         let totally_ordered = match self.mir.types.get(element_ty) {
             Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
-            Some(Type::Tuple(_) | Type::Class { .. }) => self.tuple_is_totally_ordered(element_ty),
+            Some(Type::Tuple(_) | Type::Class { .. }) => self.is_totally_ordered(element_ty),
             _ => false,
         };
         if !totally_ordered {

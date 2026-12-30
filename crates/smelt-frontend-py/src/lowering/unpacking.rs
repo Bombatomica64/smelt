@@ -269,7 +269,8 @@ impl ModuleBuilder<'_> {
 
     /// The `count` items of the iterable `value`, as a tuple. Any other number
     /// of them is a `ValueError`.
-    fn unpacked_items(&mut self, value: smelt_hir::ExprId, count: usize, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    fn unpacked_items(&mut self, given: smelt_hir::ExprId, count: usize, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.items_view(given, None, body);
         let span = Self::expr_span(body, value);
         let value_ty = Self::expr_ty(body, value);
         if self.is_python_value(value_ty) {
@@ -386,10 +387,45 @@ impl ModuleBuilder<'_> {
         let span = self.span(target.range());
         let held = body.push_local(self.synthetic_local("__smelt_item", item, false, span));
         let whole = body.push_pattern(HirPattern::Binding(held));
+        if Self::has_starred_target(target) {
+            let (names, stored) = self.names_stored(target, held, body)?;
+            let taken = self.binding_pattern_from_target(&names, body, Some(Self::expr_ty(body, stored)))?;
+            return Ok((whole, Some((taken, stored))));
+        }
         let read = body.push_expr(HirExpr { kind: ExprKind::Local(held), ty: item, span });
         let items = self.unpacked_as(target, read, body)?;
         let taken = self.binding_pattern_from_target(target, body, Some(Self::expr_ty(body, items)))?;
         Ok((whole, Some((taken, items))))
+    }
+
+    /// Whether `target` has a starred name at any level.
+    fn has_starred_target(target: &Expr) -> bool {
+        match target {
+            Expr::Tuple(tuple) => tuple.elts.iter().any(Self::has_starred_target),
+            Expr::List(list) => list.elts.iter().any(Self::has_starred_target),
+            _ => target.is_starred_expr(),
+        }
+    }
+
+    /// The names of `target`, and the tuple of what assigning `held` to `target`
+    /// gives each.
+    fn names_stored(&mut self, target: &Expr, held: smelt_hir::LocalId, body: &mut Body) -> Result<(Expr, smelt_hir::ExprId), SmeltError> {
+        use ruff_python_ast::visitor::Visitor as _;
+        let range = target.range();
+        let mut bound = NamesRead::default();
+        bound.visit_expr(target);
+        let written = bound.names.iter().map(|name| format!("{name},")).collect::<Vec<_>>().concat();
+        let names = synthesized_expression(&format!("({written})"), range).ok_or_else(|| SmeltError::unsupported(self.span(range), "internal error: the names of a target do not parse"))?;
+        let block = body.push_block(self.span(range));
+        let stored = self.with_block_scope(|this| {
+            for name in &bound.names {
+                this.scope.locals.remove(*name);
+            }
+            this.scope.locals.insert("__smelt_item".to_owned(), held);
+            this.assign_synthesized((target, "__smelt_item", range), body, block)?;
+            this.expression(&names, body)
+        })?;
+        Ok((names, Self::block_result(Some(block), stored, body)?))
     }
 
     /// `for_stmt` with a plain name as its target, assigned to the written one
