@@ -774,12 +774,12 @@ pub(crate) fn lower_to_emittable_mir(
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
     let mut lowered = PlannedMir::from(lower(krate)?);
     let told = facts_of(krate, &lowered);
-    let krate = told.as_ref().unwrap_or(krate);
-    if told.is_some() {
-        lowered = lower(krate)?.into();
+    if let Some(asking) = &told {
+        lowered = lower(asking)?.into();
     }
     let settled = optimize_and_settle(lowered.into_mir())?;
-    facts_of(krate, &settled.mir).map_or(Ok(settled), |asking| optimize_and_settle(lower(&asking)?))
+    facts_of(told.as_ref().unwrap_or(krate), &settled.mir)
+        .map_or(Ok(settled), |asking| optimize_and_settle(lower(&asking)?))
 }
 
 /// [`smelt_codegen_rust::with_facts_of`], timed.

@@ -30,6 +30,8 @@ const REVIEWED: &[(&str, &str)] = &[
     ("rust.rs", "&*{}"),
     // A borrowed function, whose address is the adapter's.
     ("counted_calls.rs", "&*{}).cast::<()>() as usize)"),
+    // A function given to one of Python's library functions, shared or borrowed.
+    ("py_library.rs", "&*{}"),
     // An `Rc` of a class's shared state, borrowed as the trait object.
     ("class_polymorphism.rs", "&*self.0)"),
     // An `Rc` of a record's cell, the receiver of a computed property's accessor or what
@@ -44,6 +46,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("function_name.rs", "&*{}.callback)"),
     // A boxed error or panic payload (`Box<dyn Error>`, `Box<dyn Any>`).
     ("throw.rs", "&*{error_text})"),
+    ("startup.rs", "&*smelt_error).into());"),
     ("async_op.rs", "&*smelt_error)); }} }})); () }}"),
     ("async_op.rs", "&*{payload})"),
     ("async_op.rs", "&*smelt_error)"),

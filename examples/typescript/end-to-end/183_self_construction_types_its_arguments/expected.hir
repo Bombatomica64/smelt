@@ -98,5 +98,3 @@ interned types
   t42 = Optional<fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String>
   t43 = fn(String) -> String
   t44 = fn() -> App<String>
-  t45 = fn(String, String, String) -> None
-  t46 = fn(String, String) -> List<String>

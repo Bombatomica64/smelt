@@ -118,6 +118,8 @@ pub enum ParameterKind {
     Rest(TypeId),
     /// It takes the rest of the named arguments, of this type each.
     Keywords(TypeId),
+    /// It takes the rest of the named arguments as a value of this type, which names each.
+    NamedKeywords(TypeId),
 }
 
 /// What makes two requests one instance.
@@ -209,6 +211,9 @@ impl InstanceKey {
                             ParameterKind::Rest(item) => ParameterKind::Rest(types.settled(item)),
                             ParameterKind::Keywords(value) => {
                                 ParameterKind::Keywords(types.settled(value))
+                            }
+                            ParameterKind::NamedKeywords(class) => {
+                                ParameterKind::NamedKeywords(types.settled(class))
                             }
                             kind @ (ParameterKind::Required | ParameterKind::Defaulted) => kind,
                         },

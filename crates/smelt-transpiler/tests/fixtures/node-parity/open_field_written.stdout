@@ -1,0 +1,22 @@
+88
+2 3 Bag {
+  size: 2,
+  depth: 3,
+  other: 12,
+  sizes: 11,
+  siz: 11,
+  '': 11,
+  'é': 11
+} [
+  'size',  'depth',
+  'other', 'sizes',
+  'siz',   '',
+  'é'
+]
+40 1 40
+5 6 9 [ 'size', 'depth', 'wide' ]
+41 41
+TITLE 5 { title: 'TITLE', sub: 'SUB' } [ 'TITLE', 'SUB' ]
+[ 'number', 'string', 'function', 'undefined' ]
+many
+4

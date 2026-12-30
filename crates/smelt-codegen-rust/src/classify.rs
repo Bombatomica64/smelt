@@ -98,6 +98,17 @@ pub(crate) fn reference_classes(mir: &Mir, views: &StructuralViews) -> HashSet<S
     references_with(mir, views.participants().collect())
 }
 
+/// The `TypedDict`s that a dictionary of no static type can be read as: the
+/// dictionary's other names then work on the instance.
+fn typed_dicts_read_from_dictionaries(mir: &Mir) -> impl Iterator<Item = Symbol> {
+    let has_other_names = smelt_mir::wide_stores::stores_through_a_wider_name(mir);
+    let dicts = mir
+        .classes
+        .iter()
+        .filter(move |class| has_other_names && class.dictionary_takers().next().is_some());
+    dicts.map(|class| class.name)
+}
+
 /// The records shared for a reason other than a structural view, which is what
 /// decides whether a view of a generic record can be told from a copy
 /// (`crate::structural_views`).
@@ -129,6 +140,7 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     collect_compared_instance_triggers(mir, &compared, &mut references);
     references.extend(compared);
     references.extend(crate::class_equality::identity_equal_classes(mir));
+    references.extend(typed_dicts_read_from_dictionaries(mir));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
     // An instance that can lose a field is the one object every holder reads.

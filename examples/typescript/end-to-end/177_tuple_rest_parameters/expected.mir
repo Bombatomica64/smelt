@@ -83,7 +83,7 @@ fn __smelt_get_respond (FuncId(4)) -> Respond
     %0 param this: Ctx
     %1 temp: fn(String, Optional<Float>, Optional<String>) -> String
   bb0:
-    %1 = closure ClosureId(0) [copy %0]
+    %1 = closure ClosureId(0) [move %0]
     return move %1
 
 fn new (FuncId(5)) -> Ctx

@@ -657,13 +657,8 @@ impl ModuleBuilder<'_> {
         closure_body.push_stmt(Stmt::Throw(message));
         let body_id = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: Vec::new(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: unknown_ty,
-            is_async: false,
             may_throw: true,
+            ..FunctionType::new(Vec::new(), unknown_ty)
         }));
         Ok(body.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {
@@ -826,13 +821,8 @@ impl ModuleBuilder<'_> {
             self.unknown_type(NotNewErasure::NoHint)
         };
         Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
-            rest: None,
             required_params: Some(count),
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         })))
     }
 

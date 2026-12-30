@@ -35,21 +35,22 @@ fn values_converted_by_parts() -> TestResult {
 }
 
 /// A field or a tuple item leaves its variable at its last read, although the
-/// variable is read again. It stays where the next turn, a handler or a closure
-/// reads it, and in an object other names reach, one with a destructor included.
+/// variable is read again. It stays where the next turn or a handler reads
+/// it, and in an object other names reach, one with a destructor included. A list's
+/// item is looked at where it is, and only the parts that are taken are copied.
 ///
 /// Layout, on the same source: each function with what it takes out and leaves.
 #[test]
 fn given_up_parts() -> TestResult {
     let program = verified_program("given_up_parts", &[])?;
     let layout = [
-        ("turns", "name = __smelt_for_item.0;"),
+        ("turns", "name = (*__smelt_for_item).0.clone();"),
         ("dealt", "words = one.words;"),
         ("until", "kept = pair.0;"),
         ("same_each_turn", "first = pair.0.clone();"),
         ("dealt_again", "title = one.title.clone();"),
         ("handled", "first = pair.0.clone();"),
-        ("captured", "first = pair.0.clone();"),
+        ("captured", "first = pair.0;"),
         ("captured_card", "title = one.title.clone();"),
         ("knotted", "parts = knot.0.borrow().parts.clone();"),
     ];
@@ -64,4 +65,24 @@ fn given_up_parts() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// A closure has what it captures: it takes a variable the body is done with, copies
+/// one the body or another closure still reads, and shares a cell with it for one that
+/// changes. A closure that a list operation or a replacer calls is written there, or
+/// named where a variable it captured is gone by then.
+///
+/// Layout, on the same source: the function `keeps` returns takes all four variables.
+#[test]
+fn closure_captures() -> TestResult {
+    let program = verified_program("closure_captures", &[])?;
+    let keeps = program
+        .split_once("fn keeps(name")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map_or("", |(body, _)| body);
+    let copies = ["prefix", "box_", "count"].map(|name| format!("let {name} = {name}"));
+    ensure(
+        keeps.contains("move ||") && !copies.iter().any(|copy| keeps.contains(copy.as_str())),
+        format!("the closure is the last reader of its variables:\n{keeps}"),
+    )
 }

@@ -7,7 +7,7 @@ use oxc::ast::ast::{
     ArrayExpressionElement, ClassElement, Expression, MethodDefinitionKind, MethodDefinitionType,
     ObjectPropertyKind, PropertyKey, Statement,
 };
-use smelt_hir::{Field, FunctionType, Item, MethodSig, Type};
+use smelt_hir::{Field, Item, MethodSig};
 use std::borrow::Cow;
 use std::collections::HashSet;
 
@@ -48,22 +48,7 @@ impl ModuleBuilder<'_> {
             {
                 continue;
             }
-            let params = method
-                .params
-                .iter()
-                .map(|param| param.ty)
-                .collect::<Vec<_>>();
-            let mutable_params =
-                self.mutable_params_from_returned_tuple_state(&params, method.return_ty);
-            let ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
-                rest: method.rest,
-                required_params: method.required_params,
-                mutable_params,
-                return_ty: method.return_ty,
-                is_async: method.is_async,
-                may_throw: false,
-            }));
+            let ty = self.finish_interface_call_type(method.function_type());
             fields.push(Field {
                 name: method.name,
                 ty,

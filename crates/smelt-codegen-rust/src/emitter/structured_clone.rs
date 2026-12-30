@@ -214,10 +214,7 @@ pub(crate) fn emit_structured_clone_support(
     mir: &Mir,
     context: &EmitContext,
 ) -> Result<String, EmitError> {
-    if !context
-        .demand()
-        .has(crate::runtime_demand::Need::StructuredCloneTyped)
-    {
+    if !context.demand().has(Need::StructuredCloneTyped) {
         return Ok(String::new());
     }
     let Some(function) = mir.functions.first() else {

@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use crate::common::{TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, smelt_in};
+use crate::common::{TempProject, TestResult, ensure, ensure_build_prints};
 use crate::verified_program;
 
 /// A base's `__init__` calls what the instance's own class overrides.
@@ -46,12 +46,9 @@ fn a_dataclass_inherits_the_defaults_of_another_module() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"dcmodules\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"app.py\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"dcmodules\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"limit\nSub(items=[1, 9], top=9, name='n') Sub(items=[2], top=2, name='m')\n[1, 9]\n"
-            .to_owned(),
+    ensure_build_prints(
+        root,
+        "limit\nSub(items=[1, 9], top=9, name='n') Sub(items=[2], top=2, name='m')\n[1, 9]\n",
         "the instances of the dataclass below",
     )
 }

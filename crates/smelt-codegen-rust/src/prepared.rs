@@ -355,8 +355,13 @@ fn asking_kept_properties(
     {
         return None;
     }
-    let kept = program.kept.get_or_init(|| kept_properties(&program.mir));
-    let strays = kept.as_ref()?;
+    // `program` may not be settled yet. A view of a record at a function is one at the
+    // erased value, and lowering names the reads it can make throw only once its type
+    // says so.
+    let strays = match function_arguments::settled(&program.mir) {
+        Cow::Borrowed(same) => program.kept.get_or_init(|| kept_properties(same)).clone(),
+        Cow::Owned(settled) => kept_properties(&settled),
+    }?;
     krate.asking_values(&|object, field| {
         object_records(&krate.types, object)
             .any(|record| strays.may_be_undeclared(record, field) || strays.keeps(record, field))

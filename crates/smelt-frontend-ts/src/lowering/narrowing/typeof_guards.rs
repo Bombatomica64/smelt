@@ -337,13 +337,9 @@ impl ModuleBuilder<'_> {
                             self.erase_with(ErasureReason::RuntimeNarrowing, "typeof function");
                         let rest_ty = self.ctx.krate.types.intern(Type::List(unknown_ty));
                         self.ctx.krate.types.intern(Type::Function(FunctionType {
-                            params: vec![rest_ty],
                             rest: Some(0),
                             required_params: Some(0),
-                            mutable_params: Vec::new(),
-                            return_ty: unknown_ty,
-                            is_async: false,
-                            may_throw: false,
+                            ..FunctionType::new(vec![rest_ty], unknown_ty)
                         }))
                     })
             }

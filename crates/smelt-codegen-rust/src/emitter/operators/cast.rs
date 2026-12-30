@@ -29,6 +29,8 @@ pub(in crate::emitter) enum Cast {
     Truth,
     /// `ToNumber`, or Python's `float`.
     Number(NumberOf),
+    /// `Number(x)` of a value that may hold a `bigint`.
+    NumberOfAny,
     /// Python's `int`, or a machine integer.
     Integer(IntegerOf),
     /// A Python `int`.
@@ -209,6 +211,7 @@ impl FunctionEmitter<'_> {
         Ok(match self.cast(op, operand, dest_ty)? {
             Cast::Truth => self.truth(self.operand_ty(operand)?)?.is_typed(),
             Cast::Number(rule) => rule.is_typed(),
+            Cast::NumberOfAny => false,
             Cast::Integer(_) | Cast::Text(TextOf::Date) => true,
             Cast::Itself
             | Cast::Primitive { .. }
@@ -251,7 +254,14 @@ impl FunctionEmitter<'_> {
                 })
             }
             PrimitiveCastOp::ToBool => (*dest == Type::Bool).then_some(Cast::Truth),
-            PrimitiveCastOp::ToJsNumber if *dest == Type::Float => {
+            PrimitiveCastOp::NumberOfAny
+                if *dest == Type::Float
+                    && self.context.needs_bigint()
+                    && self.may_be_untyped_bigint(ty) =>
+            {
+                Some(Cast::NumberOfAny)
+            }
+            PrimitiveCastOp::ToJsNumber | PrimitiveCastOp::NumberOfAny if *dest == Type::Float => {
                 self.js_number(ty)?.map(Cast::Number)
             }
             PrimitiveCastOp::ToFloat if *dest == Type::Float => {
@@ -283,7 +293,7 @@ impl FunctionEmitter<'_> {
                     is_view,
                 })
             }
-            PrimitiveCastOp::ToJsNumber => None,
+            PrimitiveCastOp::ToJsNumber | PrimitiveCastOp::NumberOfAny => None,
         };
         Ok(decided.unwrap_or(
             if matches!(dest, Type::Unknown | Type::Union(_) | Type::Never) {
@@ -398,6 +408,12 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// Whether a value of type `ty` is erased, or an erased one that may be absent:
+    /// nothing says that it is no `bigint`.
+    pub(in crate::emitter) fn may_be_untyped_bigint(&self, ty: TypeId) -> bool {
+        self.has_dynamic_shape(self.optional_inner_ty(ty).unwrap_or(ty))
+    }
+
     /// The reading of each arm of the union `ty`; `None` for a type that is not
     /// an enum of the declared arms, or with an arm only its tag can answer for.
     fn number_arms(&self, ty: TypeId) -> Result<Option<NumberOf>, EmitError> {
@@ -498,6 +514,13 @@ impl FunctionEmitter<'_> {
                 }
             }
             Cast::Truth => self.truthy_operand_expr(operand)?,
+            Cast::NumberOfAny => RustExpr::chain(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "smelt_number_of_any({})",
+                    self.converted_operand_expr(operand)?.looked_at().delimited()
+                ),
+            )),
             Cast::Number(rule) => self.write_operand_number(rule, operand)?,
             Cast::Integer(rule) => self.write_integer(*rule, operand)?,
             Cast::PythonInteger(rule) => {

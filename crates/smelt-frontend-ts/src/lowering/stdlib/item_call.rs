@@ -161,13 +161,10 @@ impl ModuleBuilder<'_> {
             ));
         }
         let function_ty = FunctionType {
-            params: callee.params.clone(),
             rest: rest.map(|rest| rest.index),
             required_params: callee.required_params,
-            mutable_params: Vec::new(),
-            return_ty: callee.return_ty,
             is_async: callee.is_async,
-            may_throw: false,
+            ..FunctionType::new(callee.params.clone(), callee.return_ty)
         };
         self.note_open_callbacks(call, &function_ty);
         let (mut args, dropped) =

@@ -1391,7 +1391,10 @@ impl ModuleBuilder<'_> {
         if Self::expr_ty(body, value) == target {
             return Ok(value);
         }
-        let value = self.function_behind_unknown(value, target, body);
+        let value = self.value_behind_unknown(value, target, body);
+        if Self::expr_ty(body, value) == target {
+            return Ok(value);
+        }
         if self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Unknown)
             && target != Self::expr_ty(body, value)
         {
@@ -1496,13 +1499,14 @@ impl ModuleBuilder<'_> {
         Ok(assertion)
     }
 
-    /// The function `value` asserts to `unknown`, where it is asserted on to a
-    /// callable object (`((x) => x) as unknown as Tagged`); `value` itself
+    /// What `value` asserts to `unknown`, where it is asserted on to a type that holds it:
+    /// its own (`text as unknown as Pattern<V>`, where that is `string`), or, for a
+    /// function, a callable object (`((x) => x) as unknown as Tagged`); `value` itself
     /// otherwise.
     ///
-    /// Neither assertion exists at run time, so the function becomes the object
-    /// as it does under a single one: its members are assigned later.
-    fn function_behind_unknown(
+    /// Neither assertion exists at run time, so the value stays what it is, and the function
+    /// becomes the object as it does under a single one: its members are assigned later.
+    fn value_behind_unknown(
         &mut self,
         value: smelt_hir::ExprId,
         target: smelt_hir::TypeId,
@@ -1513,17 +1517,14 @@ impl ModuleBuilder<'_> {
         else {
             return value;
         };
-        let is_function = matches!(
-            self.ctx.krate.types.get(Self::expr_ty(body, held)),
-            Some(Type::Function(_))
-        );
-        let through_unknown =
-            self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Unknown);
-        let object = matches!(self.ctx.krate.types.get(target), Some(Type::Class { .. }));
-        if is_function
-            && through_unknown
-            && object
-            && self.function_type_of_callable(target).is_some()
+        if self.ctx.krate.types.get(Self::expr_ty(body, value)) != Some(&Type::Unknown) {
+            return value;
+        }
+        let held_ty = Self::expr_ty(body, held);
+        let is_function = matches!(self.ctx.krate.types.get(held_ty), Some(Type::Function(_)));
+        let is_object = matches!(self.ctx.krate.types.get(target), Some(Type::Class { .. }));
+        if held_ty == target
+            || is_function && is_object && self.function_type_of_callable(target).is_some()
         {
             held
         } else {

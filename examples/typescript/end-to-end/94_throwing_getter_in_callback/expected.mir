@@ -71,7 +71,7 @@ fn tagged (FuncId(4)) -> List<String>
     %2 temp: fn(String, Float, List<String>) -> String
     %3 temp: List<String>
   bb0:
-    %2 = closure ClosureId(0) [copy %0]
+    %2 = closure ClosureId(0) [move %0]
     %3 = list_map move %1, move %2
     return move %3
 

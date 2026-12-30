@@ -28,10 +28,25 @@ impl ModuleBuilder<'_> {
         let receiver = self.expression(&attribute.value, body).ok()?;
         match self.ctx.krate.types.get(Self::expr_ty(body, receiver)) {
             Some(Type::Union(members)) => {
-                let classes = members.clone();
+                let every = members.clone();
+                let classes = self.held_members(receiver, every, body);
                 Some(self.store_on_union_member((stmt, attribute), (receiver, &classes), body, block))
             }
             _ => None,
+        }
+    }
+
+    /// Those of `members`, a union's, that `value` may hold after the tests before it.
+    fn held_members(&self, value: smelt_hir::ExprId, members: Vec<TypeId>, body: &Body) -> Vec<TypeId> {
+        let read = usize::try_from(value.0).ok().and_then(|index| body.exprs.get(index)).map(|expr| &expr.kind);
+        let key = match read {
+            Some(&ExprKind::Local(local)) => NarrowKey::Local(local),
+            Some(&ExprKind::GlobalGet { item }) => NarrowKey::Global(item),
+            _ => return members,
+        };
+        match self.scope.narrowed.sure(key).and_then(|proved| self.ctx.krate.types.get(proved)) {
+            Some(Type::Union(left)) if left.iter().all(|member| members.contains(member)) => left.clone(),
+            _ => members,
         }
     }
 

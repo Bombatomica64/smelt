@@ -29,6 +29,7 @@ const BUILTIN_TARGETS: &[(&str, PyInstanceTarget)] = &[
     ("list", PyInstanceTarget::List),
     ("dict", PyInstanceTarget::Dict),
     ("set", PyInstanceTarget::Set),
+    ("frozenset", PyInstanceTarget::FrozenSet),
     ("tuple", PyInstanceTarget::Tuple),
 ];
 

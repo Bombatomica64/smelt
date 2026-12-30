@@ -7,7 +7,9 @@ use crate::testing::{dump_of_f, optimized};
 use smelt_hir::{BinOp, FileId, Language, Span, SymbolInterner, Type, TypeInterner};
 
 use super::{Effects, StoredFields, is_valid_regexp};
-use crate::{Constant, LocalDecl, LocalId, LocalInit, LocalKind, Operand, Place, Rvalue};
+use crate::{
+    BodyOwner, Constant, FuncId, LocalDecl, LocalId, LocalInit, LocalKind, Operand, Place, Rvalue,
+};
 
 /// Asserts that `f` of `source` contains `text` exactly when `kept`.
 #[track_caller]
@@ -369,6 +371,7 @@ fn python_hashes_and_operators_stay() {
             fields: &fields,
             locals: &locals,
             language,
+            owner: BodyOwner::Function(FuncId(0)),
         };
         effects.none(LocalId(dest), value)
     };

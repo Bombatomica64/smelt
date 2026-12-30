@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::common::{TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, smelt_in};
+use crate::common::{TempProject, TestResult, ensure, ensure_build_prints};
 use crate::verified_program;
 
 /// The text names the class of the instance and its address: the same one each
@@ -43,12 +43,9 @@ fn the_text_of_an_instance_names_the_module_of_its_class() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"objecttext\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.py\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"objecttext\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"__main__ shop.base shop.sub.deep\n<shop.base.Wheel object at ADDR> [<shop.base.Wheel.Rim object at ADDR>]\n[<shop.sub.deep.Bolt object at ADDR>, <shop.base.Part object at ADDR>]\n<__main__.Only object at ADDR> True\n"
-            .to_owned(),
+    ensure_build_prints(
+        root,
+        "__main__ shop.base shop.sub.deep\n<shop.base.Wheel object at ADDR> [<shop.base.Wheel.Rim object at ADDR>]\n[<shop.sub.deep.Bolt object at ADDR>, <shop.base.Part object at ADDR>]\n<__main__.Only object at ADDR> True\n",
         "the names of the classes",
     )
 }

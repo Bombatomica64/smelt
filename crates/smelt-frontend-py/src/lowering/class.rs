@@ -1184,6 +1184,7 @@ impl ModuleBuilder<'_> {
         protocols.extend(self.equality_protocol(class_name_str, class_ty));
         protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
+        protocols.extend(self.typed_dict_protocol(class_sym, class_name_str));
         protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|found| ClassProtocol::PyEnum { also: found.also }));
         let class_item = Item::Class(Box::new(Class {
             name: class_sym,
@@ -1314,12 +1315,10 @@ impl ModuleBuilder<'_> {
             for param_with_default in initializer.parameters.iter_non_variadic_params().skip(1) {
                 let param = &param_with_default.parameter;
                 let param_ty = match param.annotation.as_deref() {
-                    Some(annotation) => Some(self.annotation_to_hir(annotation)?),
-                    None => self.resolved_param_ty(param),
+                    Some(annotation) => self.annotation_to_hir(annotation)?,
+                    None => self.unannotated_param_ty(param),
                 };
-                if let Some(param_ty) = param_ty {
-                    param_types.insert(param.name.as_str(), param_ty);
-                }
+                param_types.insert(param.name.as_str(), param_ty);
             }
 
             // `__init__` mutates its first parameter. `__new__` commonly
@@ -1769,15 +1768,7 @@ impl ModuleBuilder<'_> {
                             param.ty = self.intern_type(Type::Optional(param.ty, smelt_hir::Absence::Undefined));
                         }
                     }
-                    let function_ty = self.intern_type(Type::Function(FunctionType {
-                        params: sig.params.iter().map(|param| param.ty).collect(),
-                        rest: None,
-                        required_params: sig.required_params,
-                        mutable_params: Vec::new(),
-                        return_ty: sig.return_ty,
-                        is_async: sig.is_async,
-                        may_throw: false,
-                    }));
+                    let function_ty = self.intern_type(Type::Function(sig.function_type()));
                     fields.push(Field {
                         name: sig.name,
                         ty: function_ty,
@@ -2501,15 +2492,7 @@ impl ModuleBuilder<'_> {
 
                 let param_ty = match p.annotation.as_deref() {
                     Some(ann) => this.annotation_to_hir(ann)?,
-                    // No annotation: consult `ty` before erroring.
-                    None => this.resolved_param_ty(p).ok_or_else(|| {
-                        SmeltError::type_constraint(
-                            this.span(p.range),
-                            format!(
-                                "parameter '{param_name_str}' in '{class_name_str}.{method_name_str}' must have a type annotation"
-                            ),
-                        )
-                    })?,
+                    None => this.unannotated_param_ty(p),
                 };
 
                 // A parameter with a default takes `None` when the caller
@@ -2553,6 +2536,7 @@ impl ModuleBuilder<'_> {
             }
             let param_names = func.parameters.iter().map(|param| param.name().as_str()).collect::<Vec<_>>();
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
+            this.scope.named_values = Self::named_values(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;

@@ -162,6 +162,12 @@ impl ModuleBuilder<'_> {
                 ));
             }
             (value, return_ty)
+        } else if self.ctx.krate.types.get(value_ty) == Some(&Type::Unknown) {
+            // An untyped value is asked for its iterator when it runs. What
+            // that is sent and answers is untyped too.
+            let types = (outer_yield_ty, value_ty);
+            let iterator = self.untyped_iterator(value, types, outer_is_async, span, body);
+            (iterator, value_ty)
         } else if let Some(iterator) = self.delegated_union(value, span, body)? {
             let item_ty = match self.ctx.krate.types.get(Self::expr_ty(body, iterator)) {
                 Some(Type::Generator { yield_ty, .. }) => *yield_ty,
@@ -350,18 +356,16 @@ impl ModuleBuilder<'_> {
             });
             (generator, return_ty)
         };
-        if !outer_is_async
-            && let Some(Type::Generator {
-                is_async: false,
-                yield_ty,
-                return_ty: delegate_return_ty,
-                ..
-            }) = self
-                .ctx
-                .krate
-                .types
-                .get(Self::expr_ty(body, generator))
-                .cloned()
+        if let Some(Type::Generator {
+            yield_ty,
+            return_ty: delegate_return_ty,
+            ..
+        }) = self
+            .ctx
+            .krate
+            .types
+            .get(Self::expr_ty(body, generator))
+            .cloned()
         {
             return Ok(self.delegation_steps(
                 generator,
@@ -378,7 +382,8 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// `yield* generator` in a synchronous generator, as ECMA-262 states it:
+    /// `yield* generator`, as ECMA-262 states it (each step of an asynchronous
+    /// one awaited):
     /// a block expression
     ///
     /// ```text
@@ -436,17 +441,13 @@ impl ModuleBuilder<'_> {
         );
         let step = local(self, body, "__smelt_delegate_step", step_ty, true);
         let first_receiver = read(body, delegate, generator_ty);
-        let builtin = Self::builtin_iterator(first_receiver, body);
-        let first = body.push_expr(Expr {
-            kind: ExprKind::GeneratorNext {
-                generator: first_receiver,
-                value: None,
-                kind: GeneratorResumeKind::Next,
-                builtin,
-            },
-            ty: step_ty,
+        let first = self.awaited_resume(
+            first_receiver,
+            GeneratorResumeKind::Next,
+            step_ty,
             span,
-        });
+            body,
+        );
         let step_pat = body.push_pattern(Pattern::Binding(step));
         body.push_stmt_to_block(
             block,

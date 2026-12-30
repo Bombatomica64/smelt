@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -1025,7 +1026,7 @@ pub(crate) fn last_index_down(xs: &SmeltList<JsString>) -> f64 {
     loop {
     _smelt_tmp_4 = i >= 0;
     if !(_smelt_tmp_4) { break; }
-    _smelt_tmp_5 = xs.borrow()[i as usize].clone() == "stop";
+    _smelt_tmp_5 = xs.borrow()[{ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }] == "stop";
     if _smelt_tmp_5 {
     break;
     } else {
@@ -1090,10 +1091,7 @@ pub(crate) fn chars(s: &JsString) -> JsString {
 }
 
 pub(crate) fn grid(rows: &SmeltList<SmeltList<f64>>) -> f64 {
-    let mut row: SmeltList<f64>;
     let mut c: usize;
-    let mut _smelt_tmp_5: usize;
-    let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_9: usize;
     let mut _smelt_tmp_10: bool;
     let mut _smelt_tmp_12: usize;
@@ -1102,26 +1100,20 @@ pub(crate) fn grid(rows: &SmeltList<SmeltList<f64>>) -> f64 {
     let mut _smelt_tmp_18: f64;
     let mut _smelt_tmp_19: f64;
     let mut acc: f64 = 0.0;
-    let mut r: usize = 0;
-    loop {
-    _smelt_tmp_5 = rows.len();
-    _smelt_tmp_6 = r < _smelt_tmp_5;
-    if !(_smelt_tmp_6) { break; }
-    row = rows.borrow()[r].clone();
+    for (r, row) in rows.borrow().iter().enumerate() {
     c = 0;
     loop {
-    _smelt_tmp_9 = row.len();
+    _smelt_tmp_9 = (*row).len();
     _smelt_tmp_10 = c < _smelt_tmp_9;
     if !(_smelt_tmp_10) { break; }
     _smelt_tmp_12 = r + 1;
     _smelt_tmp_18 = _smelt_tmp_12 as f64;
-    _smelt_tmp_13 = row.borrow()[c] * _smelt_tmp_18;
+    _smelt_tmp_13 = (*row).borrow()[c] * _smelt_tmp_18;
     _smelt_tmp_19 = c as f64;
     _smelt_tmp_14 = _smelt_tmp_13 + _smelt_tmp_19;
     acc = acc + _smelt_tmp_14;
     c = c + 1;
     }
-    r = r + 1;
     }
     return acc;
 }
@@ -1175,7 +1167,6 @@ pub(crate) fn halve() -> f64 {
 pub(crate) fn captured(xs: &SmeltList<f64>) -> f64 {
     let mut _smelt_tmp_3: usize;
     let mut _smelt_tmp_4: bool;
-    let mut _smelt_tmp_5: ::std::rc::Rc<dyn Fn(f64, f64, &SmeltList<f64>) -> ()>;
     let mut _smelt_tmp_6: ();
     let smelt_capture_seen: ::std::rc::Rc<::std::cell::RefCell<f64>> = ::std::rc::Rc::new(::std::cell::RefCell::new(0.0));
     let mut i: usize = 0;
@@ -1183,14 +1174,6 @@ pub(crate) fn captured(xs: &SmeltList<f64>) -> f64 {
     _smelt_tmp_3 = xs.len();
     _smelt_tmp_4 = i < _smelt_tmp_3;
     if !(_smelt_tmp_4) { break; }
-    _smelt_tmp_5 = ::std::rc::Rc::new({
-    let smelt_capture_seen = smelt_capture_seen.clone();
-    move |_arg0: f64, _arg1: f64, _arg2: &SmeltList<f64>| {
-    let _smelt_tmp_2: f64 = (*smelt_capture_seen.borrow()) + 1.0;
-    (*smelt_capture_seen.borrow_mut()) = _smelt_tmp_2;
-    ()
-    }
-});
     _smelt_tmp_6 = { let smelt_callback = ::std::rc::Rc::new({
     let smelt_capture_seen = smelt_capture_seen.clone();
     move |_arg0: f64, _arg1: f64, _arg2: &SmeltList<f64>| {

@@ -21,7 +21,8 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use smelt_hir::Symbol;
-use smelt_mir::{FuncId, HirOrigin, LocalId, Mir, MirFunction, sharing};
+use smelt_mir::sharing::References;
+use smelt_mir::{HirOrigin, Mir, MirFunction};
 
 use super::EmitContext;
 use super::absence_policy::AbsencePolicies;
@@ -63,8 +64,9 @@ pub(crate) struct RepresentationPlan {
     candidates: GenericCandidates,
     /// What was worked out about the program's bodies.
     body_analyses: Rc<BodyAnalyses>,
-    /// The parameters taken as a `&T`.
-    lent_parameters: Rc<HashSet<(FuncId, LocalId)>>,
+    /// The parameters taken as a `&T`, and the locals that are views of an
+    /// element.
+    references: Rc<References>,
     /// What each call decided under that set.
     calls: Rc<CallDecisions>,
     /// The type parameters told which absent value their `None` is.
@@ -108,7 +110,7 @@ impl RepresentationPlan {
         let is_carried = context.demand.has(Need::Unknown);
         context.absences = Rc::default();
         let mut plan = Self::settle(mir, context, known, views.clone())?;
-        plan.lent_parameters = Rc::new(lent_parameters(mir, &views.views, kind));
+        plan.references = Rc::new(references(mir, &views.views, kind, &plan.body_analyses));
         if has_generics && !plan.absences.agree_on_the_absent(&absences) {
             return Err(EmitError::new(
                 "internal: the settled plan gives other type parameters an absent value than the \
@@ -208,7 +210,7 @@ impl RepresentationPlan {
             adopts_arguments,
             stored_shapes,
             body_analyses: context.body_analyses,
-            lent_parameters: Rc::default(),
+            references: Rc::default(),
         })
     }
 
@@ -242,18 +244,20 @@ impl RepresentationPlan {
     }
 }
 
-/// The parameters the cheapest answer lends ([`smelt_mir::sharing`]), of the
-/// functions whose every call is written by [`super::FunctionEmitter::given_to`]: free
-/// ones and static methods.
-fn lent_parameters(
+/// What the cheapest answer refers to ([`smelt_mir::sharing`]). Of the parameters
+/// only those of the functions whose every call is written by
+/// [`super::FunctionEmitter::given_to`]: free ones and static methods.
+fn references(
     mir: &Mir,
     views: &StructuralViews,
     kind: CrateKind,
-) -> HashSet<(FuncId, LocalId)> {
+    analyses: &BodyAnalyses,
+) -> References {
     let handles = crate::classify::reference_classes(mir, views);
-    let mut lent =
-        sharing::lent_parameters(mir, &handles, kind == CrateKind::Library).unwrap_or_default();
-    lent.retain(|(id, _)| {
+    let library = kind == CrateKind::Library;
+    let facts = analyses.facts(mir, &handles);
+    let mut found = References::of(mir, &handles, library, facts).unwrap_or_default();
+    found.lent.retain(|(id, _)| {
         mir.function(*id).is_some_and(|function| {
             matches!(
                 function.origin,
@@ -261,7 +265,7 @@ fn lent_parameters(
             )
         })
     });
-    lent
+    found
 }
 
 /// With `SMELT_GENERIC_DECISION_TRACE` set, print one line per decision made.
@@ -320,7 +324,7 @@ impl PlannedContext {
         context.generics.get_mut().clone_from(&plan.generics);
         context.generic_candidates = Rc::clone(&plan.candidates);
         context.body_analyses = Rc::clone(&plan.body_analyses);
-        context.lent_parameters = Rc::clone(&plan.lent_parameters);
+        context.references = Rc::clone(&plan.references);
         context.demand = context.demand.union(plan.settled_needs());
         context
             .linked_functions

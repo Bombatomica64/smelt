@@ -458,31 +458,16 @@ impl ModuleBuilder<'_> {
             output_ty
         };
         let resolve_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![resolve_value_ty],
-            rest: None,
             required_params: Some(0),
-            mutable_params: Vec::new(),
-            return_ty: none_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(vec![resolve_value_ty], none_ty)
         }));
         let reject_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![unknown_ty],
-            rest: None,
             required_params: Some(0),
-            mutable_params: Vec::new(),
-            return_ty: none_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(vec![unknown_ty], none_ty)
         }));
         self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![resolve_ty, reject_ty],
-            rest: None,
             required_params: Some(2),
-            mutable_params: Vec::new(),
-            return_ty: none_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(vec![resolve_ty, reject_ty], none_ty)
         }))
     }
 
@@ -703,13 +688,8 @@ impl ModuleBuilder<'_> {
         };
         let callback_required = callback_params.len();
         let callback_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: callback_params,
-            rest: None,
             required_params: Some(callback_required),
-            mutable_params: Vec::new(),
-            return_ty: callback_return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(callback_params, callback_return_ty)
         }));
         let callback = self.argument_with_hint(callback_arg, body, Some(callback_ty))?;
         let declared_callback_result = body
@@ -742,15 +722,13 @@ impl ModuleBuilder<'_> {
         {
             let reason_ty = self.erase_with(ErasureReason::ExternalType, "rejection reason");
             let rejected_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params: vec![reason_ty],
-                rest: None,
                 required_params: Some(1),
-                mutable_params: Vec::new(),
-                return_ty: asserted_tuple
-                    .filter(|_| returns_array_literals(rejected_arg))
-                    .unwrap_or(unknown_ty),
-                is_async: false,
-                may_throw: false,
+                ..FunctionType::new(
+                    vec![reason_ty],
+                    asserted_tuple
+                        .filter(|_| returns_array_literals(rejected_arg))
+                        .unwrap_or(unknown_ty),
+                )
             }));
             let rejected = self.argument_with_hint(rejected_arg, body, Some(rejected_ty))?;
             let rejected_return = body

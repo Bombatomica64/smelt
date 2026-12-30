@@ -1,0 +1,5 @@
+{'content-type': 'text', 'from': 'me', 'items': 3, 'class': 1} text 3 [('content-type', 'text'), ('from', 'me'), ('items', 3), ('class', 1)]
+{'name': 'Alien', 'year': 1979} 1980
+[3.0, 4.0] [{'kind': 'circle', 'radius': 1.0}, {'kind': 'square', 'side': 2.0}]
+{'name': 'b', 'year': 2} c 6
+{'year': 0, 'name': 'z'} none q w

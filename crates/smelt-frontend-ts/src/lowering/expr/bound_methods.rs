@@ -155,15 +155,11 @@ impl ModuleBuilder<'_> {
                 .intern(Type::None(smelt_hir::Absence::Undefined));
             (vec![value_ty], nothing)
         };
-        let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let function_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(params, return_ty)));
         Some((function.as_ref(), field, function_ty))
     }
 

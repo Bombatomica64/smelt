@@ -100,11 +100,11 @@ pub(super) fn objects(mir: &Mir) -> Objects {
 }
 
 /// The members of one record, each with whether an object may not lack it.
-type Members = HashMap<Symbol, bool>;
+pub(super) type Members = HashMap<Symbol, bool>;
 
 /// The members of each class and interface, inherited ones included, and
 /// whether an object may not lack them.
-fn members(mir: &Mir) -> HashMap<Symbol, Members> {
+pub(super) fn members(mir: &Mir) -> HashMap<Symbol, Members> {
     let mut found: HashMap<Symbol, Members> = HashMap::new();
     let mut parents: Vec<(Symbol, Symbol)> = Vec::new();
     let required = |field: &MirField| {

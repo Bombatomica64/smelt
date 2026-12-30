@@ -122,66 +122,20 @@ values: list[int] = json.loads(text)
 }
 
 #[test]
-fn re_module_calls_lower_to_regex_matches() -> TestResult {
-    let source = py!(r#"
-import re
-text: str = "abc123"
-pattern: str = "\\d+"
-found: bool = re.search(pattern, text)
-starts: bool = re.match(pattern, text)
-full: bool = re.fullmatch(pattern, text)
-"#);
+fn a_number_is_no_regular_expression() -> TestResult {
     let mut ctx = HirCtx::new();
-    let module_id = lower_module(source, &mut ctx)?;
-    let module = module(&ctx, module_id)?;
-    let code = module_code(&ctx, module)?;
-
-    for expected in [
-        RegexMatchOp::Search,
-        RegexMatchOp::Match,
-        RegexMatchOp::FullMatch,
-    ] {
-        ensure(
-            code.exprs().any(
-                |expr| matches!(expr.kind, ExprKind::RegexIsMatch { op, .. } if op == expected),
-            ),
-            "expected re module regex lowering",
-        )?;
-    }
-    Ok(())
-}
-
-#[test]
-fn unsupported_re_module_forms_reject() -> TestResult {
-    let mut ctx = HirCtx::new();
-    let keyword = lower_errors(
+    let number = lower_errors(
         py!(r#"
 import re
 text: str = "abc123"
-found: bool = re.search("\\d+", text, flags=0)
+found = re.search(1, text) is not None
 "#),
         &mut ctx,
     )?;
     ensure(
-        first_error(&keyword)?
+        first_error(&number)?
             .message
-            .contains("pattern and text arguments only"),
-        "expected re keyword diagnostic",
-    )?;
-
-    let mut ctx = HirCtx::new();
-    let non_string = lower_errors(
-        py!(r#"
-import re
-text: str = "abc123"
-found: bool = re.search(1, text)
-"#),
-        &mut ctx,
-    )?;
-    ensure(
-        first_error(&non_string)?
-            .message
-            .contains("string pattern and text"),
+            .contains("must be a `str` or an `re.Pattern`"),
         "expected re type diagnostic",
     )
 }
@@ -204,22 +158,6 @@ text: str = json.dumps(values, sort_keys=True)
             .message
             .contains("the `indent` keyword"),
         "expected json.dumps keyword diagnostic",
-    )?;
-
-    let mut ctx = HirCtx::new();
-    let unsupported_key = lower_errors(
-        py!(r#"
-import json
-values: dict[float, str] = {1.5: "a"}
-text: str = json.dumps(values)
-"#),
-        &mut ctx,
-    )?;
-    ensure(
-        first_error(&unsupported_key)?
-            .message
-            .contains("JSON-serializable"),
-        "expected json.dumps type diagnostic",
     )
 }
 

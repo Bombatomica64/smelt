@@ -244,3 +244,11 @@ fn absences_of_a_union_with_object() -> TestResult {
 fn absences_of_wider_unions() -> TestResult {
     verified_program("absences_of_wider_unions", &[]).map(drop)
 }
+
+/// Behaviour, against Node: two values of which each may be `undefined`, `null`,
+/// either or neither compare as JavaScript compares them under `===`, `==` and
+/// `Object.is`, for numbers, text and objects.
+#[test]
+fn absences_compared() -> TestResult {
+    verified_program("absences_compared", &[]).map(drop)
+}

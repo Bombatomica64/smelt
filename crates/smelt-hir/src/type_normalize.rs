@@ -242,12 +242,8 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
             let return_ty = normalize_type(types, function.return_ty, options);
             types.intern(Type::Function(FunctionType {
                 params,
-                rest: function.rest,
-                required_params: function.required_params,
-                mutable_params: function.mutable_params,
                 return_ty,
-                is_async: function.is_async,
-                may_throw: function.may_throw,
+                ..function
             }))
         }
         Type::Mapped(base) => {
@@ -595,15 +591,10 @@ mod tests {
         let nested_param = types.intern(Type::Optional(optional_float, Absence::Undefined));
         let optional_string = types.intern(Type::Optional(string, Absence::Undefined));
         let nested_return = types.intern(Type::Optional(optional_string, Absence::Undefined));
-        let function = types.intern(Type::Function(FunctionType {
-            params: vec![nested_param],
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: nested_return,
-            is_async: false,
-            may_throw: false,
-        }));
+        let function = types.intern(Type::Function(FunctionType::new(
+            vec![nested_param],
+            nested_return,
+        )));
 
         let normalized = normalize_type(&mut types, function, NormalizeOptions::default());
 

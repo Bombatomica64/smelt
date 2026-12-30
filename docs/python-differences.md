@@ -67,6 +67,27 @@ container differ (`['red']`, not `[<Color.RED: 'red'>]`), and `isinstance(name, 
 with the class, `list[Color]` or `list[str | Color]`, keeps the members. A member of an `IntEnum` is not affected: an
 `int` keeps it everywhere.
 
+### A dictionary with no static type that is also a `TypedDict`
+
+Listed on 2026-12-29. Fixture: `typed_dict_raises_early`; `typed_dict_same_dictionary` for what agrees.
+
+```python
+raw: Any = json.loads('{"id": 1}')
+row: Row = raw         # CPython accepts anything here
+row["id"] = 2
+print(raw["id"])       # 2 in both: one dictionary under two names
+raw["id"] = "text"     # CPython: stored    generated: TypeError
+```
+
+A `TypedDict` is a struct with a field for each key, so its entries have the declared types at all times. A dictionary
+read at the type is the same object, as in CPython, but what does not fit raises earlier:
+
+- a required key that is missing raises `KeyError` with the key where the dictionary is read at the type, not at the
+  first use of the key. A value of another type raises `TypeError` there. CPython raises nothing, or something else later;
+- while a name of the type holds the dictionary, storing a value of another type for a declared key, removing a required
+  key and `clear()` raise `TypeError` through any other name. The dictionary is left as it was;
+- a dictionary that one name holds as a `Row` cannot be read as a second `TypedDict`: that raises `TypeError`, which names both.
+
 ### A file in an object that no name holds
 
 Listed on 2026-12-28.
@@ -91,6 +112,19 @@ is written at once in both.
 ### Values of the library
 
 Listed on 2026-12-28. `Path.parents` prints as a tuple, not as `<PosixPath.parents>`, and a file name that is not UTF-8 has
-each wrong byte replaced. An `OSError` the program makes keeps its arguments as
-their texts: `e.filename` of `OSError(2, "gone", Path("f"))` is a `str`, and `e.errno` of `OSError("a", "b")`, which is no
-number, is `None`.
+each wrong byte replaced. The `filename` of an error that `shutil.rmtree(path)` raises, or that the program makes with a
+`Path` (`OSError(2, "gone", Path("f"))`), is a `str`, where CPython gives back the `Path`. `e.errno` of `OSError("a", "b")`,
+which is no number, is `None`.
+
+A positional argument of `argparse` with `nargs="*"`, `type=int` and a text as its default (`default="6"`) holds `6` when
+the command line gives it no word. CPython runs `type` on a default that is a text everywhere but there, and leaves `'6'`.
+
+`stdout` or `stderr` of a finished process (`subprocess.run`) that the call did not capture raises a `TypeError` when the
+program reads it. CPython answers `None`.
+
+A pattern of `re` that names a character (`\N{EM DASH}`) does not run: Smelt says so where the program writes the pattern, and
+raises a `re.PatternError` for one made at run time. One pattern may not refer to groups in either case both with `re.ASCII`
+and without it (`(?i)(a)(?a:\1)`). Where a part that can be empty is repeated without a limit, a group may tell the last text it
+took and not the empty one after it (`(x*)*`), and a lazy part may take more (`(?:.??)*b` on `abab` ends at 4, in CPython at 2).
+
+A flag of `re` held in an `int` (`def f(flags: int)`) prints as its number, `2`. CPython prints `re.IGNORECASE`.

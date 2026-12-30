@@ -1,0 +1,69 @@
+false 1
+got sent
+false 2
+inner fin
+value end
+outer fin
+true end
+true undefined
+false 1
+inner fin
+outer fin
+true early
+true undefined
+false 1
+caught in
+false 9
+inner fin
+value end
+outer fin
+true end
+1
+b
+value undefined
+outer fin
+h
+😀
+value undefined
+outer fin
+k 1
+value undefined
+outer fin
+1
+outer fin
+6
+false 1
+outer fin
+true list
+next undefined
+false 0
+next y
+false 1
+next z
+value 2
+outer fin
+true 2
+next undefined
+false 0
+outer fin
+true none
+next undefined
+outer fin
+true The iterator does not provide a 'throw' method.
+closing v
+outer fin
+true Rv
+closing undefined
+outer fin
+true
+outer fin
+true
+outer fin
+true
+outer fin
+true
+outer fin
+true
+guard TypeError 1
+outer fin
+true

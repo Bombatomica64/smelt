@@ -694,13 +694,9 @@ impl ModuleBuilder<'_> {
                     || declares_erased_return)
                     .then(|| {
                         self.ctx.krate.types.intern(Type::Function(FunctionType {
-                            params: param_tys.to_vec(),
-                            rest: None,
                             required_params: Some(Self::required_parameter_count(&function.params)),
-                            mutable_params: Vec::new(),
-                            return_ty,
                             is_async: function.r#async,
-                            may_throw: false,
+                            ..FunctionType::new(param_tys.to_vec(), return_ty)
                         }))
                     });
                 self.self_named_closure(id.name.as_str(), function, hint, outer_body, lower)
@@ -1246,13 +1242,11 @@ impl ModuleBuilder<'_> {
             .filter(|_| tuple_rest.is_none())
             .map(|_| params.items.len());
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: param_tys.to_vec(),
             rest: rest_index,
             required_params,
-            mutable_params: Vec::new(),
-            return_ty: actual_return_ty,
             is_async,
             may_throw,
+            ..FunctionType::new(param_tys.to_vec(), actual_return_ty)
         }));
         Ok(outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {

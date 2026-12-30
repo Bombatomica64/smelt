@@ -184,18 +184,17 @@ impl FunctionEmitter<'_> {
         let answered = self.substitute_type_params_late(function.return_ty, &instance);
         let is_promise = function.is_async && !function.is_generator;
         let written = smelt_hir::FunctionType {
-            params,
             // The method's own counts the receiver, the argument list does not.
             rest: function.rest.and_then(|rest| rest.checked_sub(1)),
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: if is_promise {
-                self.type_id(Type::Future(answered))?
-            } else {
-                answered
-            },
-            is_async: false,
             may_throw: function.can_throw && !function.is_generator && !is_promise,
+            ..smelt_hir::FunctionType::new(
+                params,
+                if is_promise {
+                    self.type_id(Type::Future(answered))?
+                } else {
+                    answered
+                },
+            )
         };
         Ok(Some(InstanceMethod {
             class,

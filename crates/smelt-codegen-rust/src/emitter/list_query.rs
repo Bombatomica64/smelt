@@ -986,7 +986,7 @@ impl FunctionEmitter<'_> {
                 "Array.from mapper destination must be a list of callback results",
             ));
         }
-        let closure_expr = self.closure_operand_expr_for_declared_type(callback)?;
+        let closure_expr = self.called_callback_expr(callback)?;
         let unknown_ty = self.type_id(Type::Unknown)?;
         let mut call_args = Vec::new();
         if let Some(item_param_ty) = function_ty.params.first().copied() {

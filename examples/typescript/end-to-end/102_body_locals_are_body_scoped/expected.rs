@@ -371,6 +371,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -845,7 +846,7 @@ fn main() {
     let _smelt_tmp_2 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: f64| -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0 = closure_arg_0;
     move |closure_arg_0: f64| {
     let _smelt_tmp_2: f64 = closure_arg_0 + smelt_captured_closure_arg_0;
     _smelt_tmp_2
@@ -873,7 +874,7 @@ fn main() {
     _smelt_tmp_5 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: f64| -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0 = closure_arg_0;
     move |closure_arg_0: f64| {
     let _smelt_tmp_2: f64 = closure_arg_0 + smelt_captured_closure_arg_0;
     _smelt_tmp_2
