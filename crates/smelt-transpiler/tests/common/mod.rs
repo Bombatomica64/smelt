@@ -70,6 +70,16 @@ pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
 /// directory — so a test that wants to prove the two are not confused has to
 /// choose the working directory itself.
 pub(crate) fn smelt_in(dir: &Path, args: &[&str]) -> TestResult<String> {
+    let built = match args {
+        ["build"] => Some(dir.to_path_buf()),
+        ["--manifest-path", manifest, "build"] => {
+            dir.join(manifest).parent().map(Path::to_path_buf)
+        }
+        _ => None,
+    };
+    if let Some(project) = built {
+        parity_cache::stores().share_evaluations(&project)?;
+    }
     let ran = smelt_server::run(smelt_bin::smelt_bin()?, dir, args)?;
     if !ran.success {
         return Err(io::Error::other(format!(
