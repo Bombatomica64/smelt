@@ -4,21 +4,27 @@
 //! is done with every value it hands on: a borrow, a move, or a copy. A copy has
 //! a [`Witness`]: what is in the way of doing without it, and where.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::BuildHasher;
 
 use serde::Serialize;
 use smelt_hir::Symbol;
 
-use super::clauses::{Choice, Judged};
+#[cfg(test)]
+use super::Step;
+use super::check::{EXACT_FIELDS, leaving};
+use super::clauses::{Choice, Judged, Points};
 use super::decide::{Decision, Search, decide};
 use super::facts::Facts;
-use super::runs::{Prices, copied_today, estimate, second_choice};
+use super::runs::{Prices, copied_today, estimate, rank};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
+use super::size::sizes;
 use super::translate::{Model, Outside, Source, Spot};
 use super::views::{self, Views};
-use super::{Body, Name, Site};
+use super::{Answer, Body, Name, Site};
+use crate::stored_fields::StoredFields;
 use crate::written_parameters::Parameter;
 use crate::{BlockId, BodyOwner, LocalId, Mir};
 
@@ -141,6 +147,8 @@ pub struct References {
     pub lent: HashSet<Parameter>,
     /// The locals that refer to an element of a list.
     pub views: Views,
+    /// The reads of a part of a variable that take it out ([`super::moves`]).
+    pub(super) moved: Vec<(BodyOwner, Position)>,
 }
 
 impl References {
@@ -166,8 +174,19 @@ impl References {
             });
             lent.extend(params.map(|param| (function.id, *param)));
         }
-        Some(Self { lent, views })
+        Some(Self {
+            lent,
+            views,
+            moved: parts_moved(&program.model, &decision.answer),
+        })
     }
+}
+
+/// The reads that take a part out of its variable under `answer`.
+fn parts_moved(model: &Model, answer: &Answer) -> Vec<(BodyOwner, Position)> {
+    let sites = leaving(&model.program, answer, model.uses()).into_iter();
+    let spots = sites.filter_map(|site| model.sites.get(site));
+    spots.map(|spot| (spot.owner, spot.position())).collect()
 }
 
 /// A program as the model sees it, and what the model does not say of it.
@@ -178,6 +197,8 @@ pub(super) struct Program<'a> {
     pub signatures: Signatures,
     /// What other analyses say of it.
     facts: &'a Facts,
+    /// How much a copy at each site copies.
+    pub sizes: Vec<u64>,
 }
 
 impl<'a> Program<'a> {
@@ -200,8 +221,10 @@ impl<'a> Program<'a> {
             shared: handles,
             signatures: &signatures,
             facts,
+            stored: &StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
         });
         Self {
+            sizes: sizes(mir, handles, &model),
             model,
             signatures,
             facts,
@@ -211,10 +234,11 @@ impl<'a> Program<'a> {
     /// The cheapest answer in which every view gives its list back in time, with
     /// the views. A local whose view cannot is settled to own what it is given.
     fn decided(&mut self, mir: &Mir, runs: &[u64], least: Least) -> Option<(Decision, Views)> {
-        let second = second_choice(&self.model, &copied_today(&self.model));
+        let rank = rank(&self.model, &copied_today(&self.model));
         let prices = Prices {
             runs,
-            second: &second,
+            size: &self.sizes,
+            rank: &rank,
         };
         let weight = match least {
             Least::Sites => prices.sites_first(),
@@ -225,6 +249,7 @@ impl<'a> Program<'a> {
             most: MOST,
             weight: &weight,
             certify: false,
+            exact: EXACT_FIELDS,
         };
         loop {
             let decision = decide(&self.model, search)?;
@@ -308,6 +333,7 @@ impl Table {
 /// The rows of the bodies of `model`.
 pub(super) fn rows(model: &Model, decision: &Decision) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::with_capacity(model.program.len());
+    let owned = &decision.owned_kinds(model);
     for (function, names) in model.names.iter().enumerate() {
         let lent = names
             .iter()
@@ -317,6 +343,7 @@ pub(super) fn rows(model: &Model, decision: &Decision) -> Vec<Row> {
         let body = Decided {
             model,
             decision,
+            owned,
             function,
         };
         rows.push(Row {
@@ -350,6 +377,8 @@ struct Decided<'a> {
     model: &'a Model,
     /// What is decided for it.
     decision: &'a Decision,
+    /// Whether the names of each kind own.
+    owned: &'a [bool],
     /// The body.
     function: usize,
 }
@@ -358,11 +387,20 @@ impl Decided<'_> {
     /// What is done with every value the body hands on.
     fn handed(self) -> BTreeMap<Position, Handed> {
         let answer = &self.decision.answer;
-        let Some(body) = self.model.program.get(self.function) else {
+        let (Some(body), Some(uses)) = (
+            self.model.program.get(self.function),
+            self.model.uses().get(self.function),
+        ) else {
             return BTreeMap::new();
         };
         let mut handed = BTreeMap::new();
-        for step in body.blocks.iter().flat_map(|block| &block.steps) {
+        let Some(judged) = self.judged(&answer.copies) else {
+            return handed;
+        };
+        let starts = OnceCell::new();
+        let blocks = body.blocks.iter().enumerate();
+        let steps = blocks.flat_map(|(home, block)| block.steps.iter().map(move |it| (home, it)));
+        for (home, step) in steps {
             let Some((site, to, _)) = step.hands() else {
                 continue;
             };
@@ -370,7 +408,9 @@ impl Decided<'_> {
                 continue;
             };
             let how = if answer.copies(site) {
-                Handed::Copy(self.witness(body, site).unwrap_or_else(|| Witness {
+                let known = starts.get_or_init(|| judged.starts(body, uses));
+                let found = self.witness((body, site), (home, known));
+                Handed::Copy(found.unwrap_or_else(|| Witness {
                     obstacle: Obstacle::Referred,
                     at: spot.position(),
                 }))
@@ -384,19 +424,31 @@ impl Decided<'_> {
         handed
     }
 
+    /// The body under the answer, but for which sites copy.
+    fn judged<'b>(self, copies: &'b [bool]) -> Option<Judged<'b>>
+    where
+        Self: 'b,
+    {
+        Some(Judged {
+            kind: self.model.kind.get(self.function)?,
+            owns: self.owned,
+            copies,
+            kinds: &self.model.kind,
+            exact: EXACT_FIELDS,
+        })
+    }
+
     /// What goes wrong when `site` alone does without its copy. The answer has the
     /// fewest copies, so something does.
-    fn witness(self, body: &Body, site: Site) -> Option<Witness> {
+    ///
+    /// `known` is where the references point at the start of each block under the
+    /// answer, with the block of `site`.
+    fn witness(self, (body, site): (&Body, Site), known: (usize, &[Points])) -> Option<Witness> {
         let uses = self.model.uses().get(self.function)?;
         let mut copies = self.decision.answer.copies.clone();
         *copies.get_mut(site)? = false;
-        let judged = Judged {
-            kind: self.model.kind.get(self.function)?,
-            owns: &self.decision.owned_kinds(self.model),
-            copies: &copies,
-            kinds: &self.model.kind,
-        };
-        let clash = judged.clashes(body, uses).into_iter().next()?;
+        let judged = self.judged(&copies)?;
+        let clash = judged.clashes_from(body, uses, known).into_iter().next()?;
         let is_settled = |(choice, _): &(Choice, bool)| match choice {
             Choice::Owns(kind) => {
                 *kind < self.model.parameters
@@ -429,10 +481,9 @@ impl Decided<'_> {
                 continue;
             };
             let mut steps = block.steps.iter().enumerate().skip(from);
-            let met =
-                steps.find(|(_, step)| step.uses().contains(&name) || step.fills() == Some(name));
+            let met = steps.find(|(_, step)| step.is_use_of(name) || step.fills() == Some(name));
             match met {
-                Some((position, step)) if step.uses().contains(&name) => {
+                Some((position, step)) if step.is_use_of(name) => {
                     return Some(places.get(index)?.get(position)?.position());
                 }
                 Some(_) => {}
@@ -473,15 +524,22 @@ impl Outside {
 /// What is in the way of doing without the copy at `site`.
 #[cfg(test)]
 pub(super) fn witness_of(model: &Model, decision: &Decision, site: Site) -> Option<Witness> {
-    (0..model.program.len()).find_map(|function| {
-        let body = model.program.get(function)?;
-        let mut steps = body.blocks.iter().flat_map(|block| &block.steps);
-        let is_here = steps.any(|step| step.hands().is_some_and(|(other, ..)| other == site));
+    let owned = &decision.owned_kinds(model);
+    let mut bodies = model.program.iter().zip(model.uses()).enumerate();
+    bodies.find_map(|(function, (body, uses))| {
+        let has_site = |step: &Step| step.hands().is_some_and(|(other, ..)| other == site);
+        let blocks = body.blocks.iter();
+        let home = blocks
+            .take_while(|block| !block.steps.iter().any(has_site))
+            .count();
+        body.blocks.get(home)?;
         let decided = Decided {
             model,
             decision,
+            owned,
             function,
         };
-        is_here.then(|| decided.witness(body, site)).flatten()
+        let starts = decided.judged(&decision.answer.copies)?.starts(body, uses);
+        decided.witness((body, site), (home, &starts))
     })
 }

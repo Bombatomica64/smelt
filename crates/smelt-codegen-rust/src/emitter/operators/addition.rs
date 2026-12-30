@@ -241,6 +241,7 @@ impl FunctionEmitter<'_> {
                         | Type::Int
                         | Type::FixedInt(_)
                         | Type::BigInt
+                        | Type::Variants(_)
                         | Type::String
                         | Type::Bool
                 )

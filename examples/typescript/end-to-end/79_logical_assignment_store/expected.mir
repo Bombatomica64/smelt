@@ -173,7 +173,7 @@ fn main (FuncId(1)) -> None
     %40 = primitive_cast_string move %3
     %41 = "field: " + move %40
     %42 = move %41 + " "
-    %43 = primitive_cast_string move %2.field2
+    %43 = primitive_cast_string copy %2.field2
     %44 = move %42 + move %43
     %45 = call @console_log(move %44) -> bb2
   bb2:
@@ -236,7 +236,7 @@ fn main (FuncId(1)) -> None
     %75 = primitive_cast_string move %13
     %76 = "or field: " + move %75
     %77 = move %76 + " "
-    %78 = primitive_cast_string move %10.field2
+    %78 = primitive_cast_string copy %10.field2
     %79 = move %77 + move %78
     %80 = call @console_log(move %79) -> bb11
   bb11:
@@ -256,7 +256,7 @@ fn main (FuncId(1)) -> None
     goto bb15
   bb15:
     %17 = move %15
-    %85 = "or element: " + move %17.field1
+    %85 = "or element: " + copy %17.field1
     %86 = move %85 + " "
     %87 = dict_keys copy %14
     %88 = string_join move %87, ","
@@ -278,7 +278,7 @@ fn main (FuncId(1)) -> None
     goto bb20
   bb20:
     %20 = move %18
-    %94 = "or element again: " + move %20.field1
+    %94 = "or element again: " + copy %20.field1
     %95 = move %94 + " "
     %96 = dict_keys move %14
     %97 = string_join move %96, ","
@@ -352,7 +352,7 @@ fn main (FuncId(1)) -> None
     %29.field2 = move %30
     goto bb35
   bb35:
-    %132 = primitive_cast_string move %29.field2
+    %132 = primitive_cast_string copy %29.field2
     %133 = "nullish field: " + move %132
     %134 = call @console_log(move %133) -> bb36
   bb36:

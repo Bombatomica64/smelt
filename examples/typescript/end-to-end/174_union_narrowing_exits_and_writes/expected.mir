@@ -19,7 +19,7 @@ fn describe (FuncId(0)) -> String
     switch move %1 ? bb1 : bb2
   bb1:
     %2 = unknown_cast move %0 as t1
-    %3 = "circle " + move %2.field1
+    %3 = "circle " + copy %2.field1
     return move %3
   bb2:
     %4 = unknown_cast copy %0 as t15
@@ -27,7 +27,7 @@ fn describe (FuncId(0)) -> String
     switch move %5 ? bb3 : bb4
   bb3:
     %6 = unknown_cast move %0 as t2
-    %7 = "square " + move %6.field3
+    %7 = "square " + copy %6.field3
     return move %7
   bb4:
     %8 = unknown_cast move %0 as t3
@@ -58,10 +58,10 @@ fn area (FuncId(1)) -> Float
   bb1:
     %2 = copy %0
     %3 = unknown_cast move %2 as t1
-    %4 = 3.0 * move %3.field1
+    %4 = 3.0 * copy %3.field1
     %5 = move %0
     %6 = unknown_cast move %5 as t1
-    %7 = move %4 * move %6.field1
+    %7 = move %4 * copy %6.field1
     return move %7
   bb2:
     %8 = copy %0 == undefined
@@ -74,7 +74,7 @@ fn area (FuncId(1)) -> Float
     %11 = unknown_cast move %10 as t2
     %12 = move %0
     %13 = unknown_cast move %12 as t2
-    %9 = move %11.field3 * move %13.field3
+    %9 = copy %11.field3 * copy %13.field3
     goto bb5
   bb5:
     return move %9

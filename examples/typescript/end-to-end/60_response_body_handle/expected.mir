@@ -123,12 +123,12 @@ fn get_response (FuncId(2)) -> Response
   bb1:
     %3 = copy %0.field2
     %4 = response_body move %3
-    %5 = move %0.field2
+    %5 = copy %0.field2
     %6 = response_headers move %5
-    %1 = response_new body=move %4 status=move %0.field3 headers=move %6
+    %1 = response_new body=move %4 status=copy %0.field3 headers=move %6
     return move %1
   bb2:
-    %8 = response_new body=move %0.field4 status=move %0.field3
+    %8 = response_new body=copy %0.field4 status=copy %0.field3
     return move %8
 
 async fn main (FuncId(3)) -> None throws

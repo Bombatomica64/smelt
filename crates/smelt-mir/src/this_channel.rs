@@ -357,6 +357,7 @@ impl ThisChannelPlan {
             | Type::FixedInt(_)
             | Type::BigInt
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr
             | Type::Symbol
             | Type::PropKey

@@ -444,22 +444,9 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
-    /// What `local = value` binds: a view of the slot for an element that is read
-    /// in place, and the value for any other local.
-    pub(super) fn bound_value(
-        &self,
-        local: LocalId,
-        value: &Rvalue,
-    ) -> Result<RustExpr, EmitError> {
-        match self.element_view_definition(local, value)? {
-            Some(view) => Ok(view),
-            None => self.local_value_expr(local, value, self.local_decl(local)?.ty),
-        }
-    }
-
     /// The value an element view binding is assigned by `local = xs[i]`: the view
     /// of the slot. `None` for any other local.
-    fn element_view_definition(
+    pub(super) fn element_view_definition(
         &self,
         local: LocalId,
         value: &Rvalue,
@@ -494,7 +481,7 @@ impl FunctionEmitter<'_> {
 
     /// What the cheapest answer refers to in this body. None in a body whose views
     /// could not be given back in time ([`Self::check_given_back`]).
-    fn body_views(&self) -> Option<&smelt_mir::sharing::BodyViews> {
+    pub(super) fn body_views(&self) -> Option<&smelt_mir::sharing::BodyViews> {
         let body = self.list_body?;
         if self.context.copies_elements(body) {
             return None;
@@ -549,18 +536,12 @@ impl FunctionEmitter<'_> {
     /// Whether some element read that defines `local` answers a missing value
     /// where there is no element: it is not proven in bounds, and does not throw.
     fn element_read_answers_missing(&self, local: LocalId) -> bool {
-        self.function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .filter(|statement| statement.defs() == Some(local))
-            .filter_map(Statement::value)
-            .any(|value| {
-                matches!(value, Rvalue::Use(read) if matches!(
-                    read.place(),
-                    Some(Place::Index { bounds: IndexBounds::Total, .. })
-                ))
-            })
+        self.assigned_to(local).any(|value| {
+            matches!(value, Rvalue::Use(read) if matches!(
+                read.place(),
+                Some(Place::Index { bounds: IndexBounds::Total, .. })
+            ))
+        })
     }
 
     /// The Rust-side conditions on binding `local` as a view of `list`'s slot
@@ -582,62 +563,89 @@ impl FunctionEmitter<'_> {
         {
             return Ok(false);
         }
-        let list_outlives_view = self.function.params.contains(&list)
-            || !self.predeclared_locals.contains(&local)
-            || (self.predeclared_locals.contains(&list) && list.0 < local.0);
-        Ok(list_outlives_view && !self.lends_mutably(local))
+        Ok(self.outlives(list, local) && !self.lends_mutably(local))
+    }
+
+    /// Whether the variable of `base` is there wherever that of `local` is, a
+    /// reference to what it holds. A view gives its list back when it is dropped, so
+    /// it has to be dropped first.
+    pub(super) fn outlives(&self, base: LocalId, local: LocalId) -> bool {
+        if self.function.params.contains(&base) || !self.predeclared_locals.contains(&local) {
+            return true;
+        }
+        let is_view = self
+            .body_views()
+            .is_some_and(|body| body.views.contains_key(&local));
+        if self.predeclared_locals.contains(&base) {
+            return !is_view || base.0 < local.0;
+        }
+        let mut definitions = self.definitions_of(base);
+        !is_view && definitions.any(|(place, _)| place.block == self.function.entry)
     }
 
     /// Whether some call of this body may take `local` by `&mut`: a static
     /// callee whose parameter needs the mutable-reference ABI, a class member
     /// (its receiver may be `&mut self`), a builtin, or a function value whose
     /// type marks the parameter mutable or is not known.
-    fn lends_mutably(&self, local: LocalId) -> bool {
-        let names = |operand: &Operand| operand.local() == Some(local);
-        let lends_to_value = |value: &Operand, args: &[Operand]| {
-            let value_type = value
-                .local()
-                .and_then(|value_local| self.local_decl(value_local).ok())
-                .and_then(|decl| {
-                    if let Some(Type::Function(function)) = self.mir.types.get(decl.ty) {
-                        Some(function)
-                    } else {
-                        None
-                    }
-                });
-            args.iter().enumerate().any(|(index, arg)| {
-                names(arg)
-                    && value_type
-                        .is_none_or(|function| self.param_passed_by_mut_ref(function, index))
-            })
-        };
-        self.function.blocks.iter().any(|block| {
-            let statement_lends = block.statements.iter().any(|statement| {
-                matches!(
-                    statement.value(),
-                    Some(Rvalue::ClosureCall { callee, args }) if lends_to_value(callee, args)
-                )
-            });
-            let terminator_lends = match &block.terminator {
-                Some(Terminator::Call { callee, args, .. }) => match callee {
-                    Callee::Static(func, _) => args.iter().enumerate().any(|(index, arg)| {
-                        names(arg)
-                            && self.function_by_id(*func).is_none_or(|target| {
-                                !matches!(target.origin, HirOrigin::Body(_))
-                                    || target.params.get(index).is_none_or(|param| {
-                                        self.parameter_needs_mutable_reference_in(target, *param)
-                                    })
-                            })
-                    }),
-                    Callee::Indirect(value) => lends_to_value(value, args),
-                    Callee::Builtin(_) | Callee::Op(..) | Callee::BaseInit(_) => {
-                        args.iter().any(names)
-                    }
-                },
-                _ => false,
-            };
-            statement_lends || terminator_lends
-        })
+    pub(super) fn lends_mutably(&self, local: LocalId) -> bool {
+        let found = self.caches.mutably_lent.get_or_init(|| {
+            let blocks = self.function.blocks.iter();
+            blocks
+                .flat_map(|block| self.lent_mutably_in(block))
+                .collect()
+        });
+        found.contains(&local)
+    }
+
+    /// The locals that some call in `block` may take by `&mut`.
+    fn lent_mutably_in(&self, block: &BasicBlock) -> Vec<LocalId> {
+        let by_value = |(callee, args)| self.lent_to_value(callee, args);
+        let calls = block.statements.iter().filter_map(|it| match it.value() {
+            Some(Rvalue::ClosureCall { callee, args }) => Some((callee, args.as_slice())),
+            _ => None,
+        });
+        let mut lent: Vec<LocalId> = calls.flat_map(by_value).collect();
+        if let Some(Terminator::Call { callee, args, .. }) = &block.terminator {
+            match callee {
+                Callee::Static(func, _) => {
+                    let target = self.function_by_id(*func);
+                    let writes = |index: usize| {
+                        target.is_none_or(|it| {
+                            !matches!(it.origin, HirOrigin::Body(_))
+                                || it.params.get(index).is_none_or(|param| {
+                                    self.parameter_needs_mutable_reference_in(it, *param)
+                                })
+                        })
+                    };
+                    let given = args.iter().enumerate();
+                    lent.extend(
+                        given
+                            .filter(|(index, _)| writes(*index))
+                            .filter_map(|(_, arg)| arg.local()),
+                    );
+                }
+                Callee::Indirect(value) => lent.extend(self.lent_to_value(value, args)),
+                Callee::Builtin(_) | Callee::Op(..) | Callee::BaseInit(_) => {
+                    lent.extend(args.iter().filter_map(Operand::local));
+                }
+            }
+        }
+        lent
+    }
+
+    /// The locals among `args` that the function value `callee` may take by `&mut`.
+    fn lent_to_value(&self, callee: &Operand, args: &[Operand]) -> Vec<LocalId> {
+        let decl = callee.local().and_then(|local| self.local_decl(local).ok());
+        let signature = decl.and_then(|it| match self.mir.types.get(it.ty) {
+            Some(Type::Function(function)) => Some(function),
+            _ => None,
+        });
+        let writes = |index| signature.is_none_or(|it| self.param_passed_by_mut_ref(it, index));
+        let given = args.iter().enumerate();
+        given
+            .filter(|(index, _)| writes(*index))
+            .filter_map(|(_, arg)| arg.local())
+            .collect()
     }
 
     /// Whether a view that replaces the copy of a value of type `ty` saves work.
@@ -646,7 +654,7 @@ impl FunctionEmitter<'_> {
     /// its count twice and leaves a drop behind. A number, a boolean or an
     /// absence is copied for less than a guard costs. A type parameter may be
     /// instantiated at a record.
-    fn copy_costs(&self, ty: TypeId) -> bool {
+    pub(super) fn copy_costs(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { .. }) => true,
             Some(

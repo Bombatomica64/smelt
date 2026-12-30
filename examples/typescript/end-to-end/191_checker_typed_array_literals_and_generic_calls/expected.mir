@@ -41,7 +41,7 @@ fn swap (FuncId(1)) -> (B, A)
     %2 temp: A
     %3 temp: (B, A)
   bb0:
-    %1 = tuple_index move %0, 1
+    %1 = tuple_index copy %0, 1
     %2 = tuple_index move %0, 0
     %3 = (move %1, move %2)
     return move %3
@@ -157,7 +157,7 @@ fn main (FuncId(3)) -> None
     %18 = (7.0, "seven")
     %19 = call fn1<#4 = type 0, #5 = type 3>(move %18) -> bb5
   bb5:
-    %2 = tuple_index move %19, 0
+    %2 = tuple_index copy %19, 0
     %3 = tuple_index move %19, 1
     %22 = string_upper move %2
     %23 = move %3 + 1.0

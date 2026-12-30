@@ -488,6 +488,7 @@ mod host_override_tests;
 mod host_resolution_guard_tests;
 mod identity_slot_tests;
 mod int32_tests;
+mod literal_text_tests;
 mod lower_builtin_calls_tests;
 mod lower_calls_packing_tests;
 mod lower_classes_async_tests;

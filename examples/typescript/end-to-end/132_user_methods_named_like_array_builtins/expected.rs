@@ -1286,7 +1286,7 @@ impl Bag {
     let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_9: f64;
     let mut acc: f64 = init;
-    let _smelt_tmp_5: SmeltList<f64> = self.items.clone();
+    let _smelt_tmp_5: &SmeltList<f64> = &self.items;
     let mut _smelt_tmp_6: usize = 0;
     loop {
     _smelt_tmp_7 = _smelt_tmp_5.len();

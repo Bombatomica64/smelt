@@ -1139,6 +1139,7 @@ const fn is_scalar(kind: &Type) -> bool {
             | Type::FixedInt(_)
             | Type::BigInt
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr
             | Type::Symbol
             | Type::PropKey

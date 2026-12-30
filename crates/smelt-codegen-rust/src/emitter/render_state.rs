@@ -258,6 +258,10 @@ pub(super) struct AnalysisCaches {
     /// (see `local_analysis::LocalWriteIndex`), so per-local mutability queries
     /// do not each rescan every block.
     pub(super) local_write_index: std::cell::OnceCell<local_analysis::LocalWriteIndex>,
+    /// The statements that define each local, and what is read out of each.
+    pub(super) definitions: std::cell::OnceCell<super::definitions::Definitions>,
+    /// The locals some call may take by `&mut` (`FunctionEmitter::lends_mutably`).
+    pub(super) mutably_lent: std::cell::OnceCell<std::collections::HashSet<smelt_mir::LocalId>>,
     /// Immediate post-dominator of every block of this function CFG over the
     /// paths that do not `throw`, per set of `try` bodies being emitted,
     /// computed on first use (see `post_dominance`).

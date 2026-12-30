@@ -100,6 +100,7 @@ mod derive_impls;
 pub(crate) mod destination_instances;
 pub(crate) mod dict_adoption;
 mod emitter;
+mod enum_writer;
 mod erased_list_alias;
 mod error;
 mod function_arguments;
@@ -128,6 +129,7 @@ mod module_map;
 pub(crate) mod names;
 mod object_text;
 mod options;
+pub(crate) mod other_names;
 mod packed_calls;
 pub(crate) mod param_scopes;
 pub(crate) mod place_types;
@@ -169,6 +171,7 @@ pub(crate) mod union_storage;
 pub(crate) mod untyped_builds;
 pub(crate) mod untyped_fields;
 pub(crate) mod untyped_records;
+mod variant_enums;
 pub(crate) mod view_retarget;
 mod viewed_handles;
 
@@ -256,7 +259,11 @@ pub fn vec_list_locals(
     EmitError,
 > {
     let settled = SettledProgram::of(mir)?;
-    Ok(emitter::vec_list_locals_by_function(settled.mir()))
+    let has_strays = settled.planned_views().views.has_wider_names();
+    Ok(emitter::vec_list_locals_by_function(
+        settled.mir(),
+        has_strays,
+    ))
 }
 
 /// The classes whose instances the Rust backend emits as handles: every holder of
