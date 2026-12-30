@@ -400,7 +400,14 @@ fn kept_properties(mir: &Mir) -> Option<Rc<StrayPlan>> {
 }
 
 /// The records and classes an object of type `object` is one of.
-pub fn object_records(types: &TypeInterner, object: TypeId) -> impl Iterator<Item = Symbol> + '_ {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the search for added properties names records the same way"
+)]
+pub(crate) fn object_records(
+    types: &TypeInterner,
+    object: TypeId,
+) -> impl Iterator<Item = Symbol> + '_ {
     receiver_types(types, object)
         .into_iter()
         .filter_map(|ty| match types.get(ty) {

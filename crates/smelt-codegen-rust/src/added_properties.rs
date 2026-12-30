@@ -31,6 +31,10 @@
 //!
 //! What a `catch` binds, and `this` in a method that is found by its name at run time,
 //! are not joined with where they come from.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the records it finds are read by the preparation of the program"
+)]
 
 use std::collections::{HashMap, HashSet};
 
@@ -41,8 +45,7 @@ use smelt_mir::{
 };
 
 /// The records of `mir` that code without their type may add a property to.
-#[must_use]
-pub fn records(mir: &Mir) -> HashSet<Symbol> {
+pub(crate) fn records(mir: &Mir) -> HashSet<Symbol> {
     let mut groups = Groups::of(mir);
     for body in mir.bodies() {
         for block in body.blocks {
@@ -443,10 +446,13 @@ impl<'mir> Groups<'mir> {
                     }
                 }
                 if let Some(function) = dest {
-                    let params = closure.params.iter().map(|own| self.local(inside, *own));
-                    let parts: Vec<_> = params.chain([self.returned(inside.owner)]).collect();
-                    for part in parts.into_iter().flatten() {
-                        self.holds(function, part);
+                    for param in &closure.params {
+                        if let Some(part) = self.local(inside, *param) {
+                            self.holds(function, part);
+                        }
+                    }
+                    if let Some(result) = self.returned(inside.owner) {
+                        self.holds(function, result);
                     }
                 }
             }
