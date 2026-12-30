@@ -43,8 +43,8 @@ fn latest (FuncId(3)) -> T
     %0 param this: Track<T>
     %1 temp: Chain<T>
   bb0:
-    %1 = move %0.field8
-    return move %1.field1
+    %1 = copy %0.field8
+    return copy %1.field1
 
 fn main (FuncId(4)) -> None throws
   locals
@@ -83,7 +83,7 @@ fn main (FuncId(4)) -> None throws
     %7 = call @console_log(move %6) -> bb5
   bb5:
     %9 = closure_call copy %0.field3()
-    %10 = call @console_log(move %9.field1) -> bb6
+    %10 = call @console_log(copy %9.field1) -> bb6
   bb6:
     %11 = call fn0<#5 = type 10>("a") -> bb7
   bb7:
@@ -96,9 +96,9 @@ fn main (FuncId(4)) -> None throws
   bb10:
     %16 = call @console_log(move %15) -> bb11
   bb11:
-    %17 = move %1.field8
+    %17 = copy %1.field8
     %19 = closure_call copy %17.field3()
-    %20 = call @console_log(move %19.field1) -> bb12
+    %20 = call @console_log(copy %19.field1) -> bb12
   bb12:
     return undefined
 

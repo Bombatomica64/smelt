@@ -1509,10 +1509,10 @@ fn main() {
     let leaves: SmeltRecord<JsString, Leaf>;
     let mut __smelt_logical_15: Leaf;
     let __smelt_logical_value_16: Leaf;
-    let leaf: Leaf;
+    let leaf: &Leaf;
     let mut __smelt_logical_18: Leaf;
     let __smelt_logical_value_19: Leaf;
-    let kept: Leaf;
+    let kept: &Leaf;
     let nullish: SmeltRecord<JsString, f64>;
     let __smelt_logical_value_22: f64;
     let conjunction: SmeltRecord<JsString, f64>;
@@ -1690,7 +1690,7 @@ fn main() {
     } else {
     __smelt_logical_15 = leaves.get(smelt_text!("a")).unwrap_or(Default::default());
     }
-    leaf = __smelt_logical_15;
+    leaf = &__smelt_logical_15;
     _smelt_tmp_85 = smelt_text!("or element: ").clone() + &leaf.tag;
     _smelt_tmp_86 = _smelt_tmp_85 + smelt_text!(" ");
     _smelt_tmp_87 = Into::<SmeltList<_>>::into(leaves.keys().collect::<Vec<_>>());
@@ -1707,7 +1707,7 @@ fn main() {
     } else {
     __smelt_logical_18 = leaves.get(smelt_text!("a")).unwrap_or(Default::default());
     }
-    kept = __smelt_logical_18;
+    kept = &__smelt_logical_18;
     _smelt_tmp_94 = smelt_text!("or element again: ").clone() + &kept.tag;
     _smelt_tmp_95 = _smelt_tmp_94 + smelt_text!(" ");
     _smelt_tmp_96 = Into::<SmeltList<_>>::into(leaves.keys().collect::<Vec<_>>());

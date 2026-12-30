@@ -139,12 +139,12 @@ fn main_ (FuncId(4)) -> None
     %1 = {"top": 1.0, "left": 2.0}
     %26 = call fn0(copy %1) -> bb11
   bb11:
-    %27 = call @console_log(move %1.field4, move %1.field5) -> bb12
+    %27 = call @console_log(copy %1.field4, copy %1.field5) -> bb12
   bb12:
     %2 = {"width": 1.0, "height": 1.0}
     %29 = call fn0(copy %2) -> bb13
   bb13:
-    %30 = call @console_log(move %2, move %0.field1) -> bb14
+    %30 = call @console_log(move %2, copy %0.field1) -> bb14
   bb14:
     return undefined
 

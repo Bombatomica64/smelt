@@ -1156,8 +1156,8 @@ fn main() {
     let _smelt_tmp_29: JsString;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64, closure_arg_2: bool| {
     let args: (JsString, f64, bool) = (closure_arg_0, closure_arg_1, closure_arg_2);
-    let _smelt_tmp_5: JsString = args.0;
-    let _smelt_tmp_6: JsString = smelt_text!("").clone() + &_smelt_tmp_5;
+    let _smelt_tmp_5: &JsString = &args.0;
+    let _smelt_tmp_6: JsString = smelt_text!("").clone() + _smelt_tmp_5;
     let _smelt_tmp_7: f64 = args.1;
     let _smelt_tmp_8: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
     let _smelt_tmp_9: bool = args.2;
@@ -1177,8 +1177,8 @@ fn main() {
     let _smelt_tmp_4: f64 = 2 as f64;
     let _smelt_tmp_5: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + smelt_text!(":");
-    let _smelt_tmp_7: JsString = args.0;
-    let _smelt_tmp_8: JsString = _smelt_tmp_6 + &_smelt_tmp_7;
+    let _smelt_tmp_7: &JsString = &args.0;
+    let _smelt_tmp_8: JsString = _smelt_tmp_6 + _smelt_tmp_7;
     _smelt_tmp_8
     });
     let forward = { let _smelt_adapted_callback = _smelt_tmp_8; ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64| (_smelt_adapted_callback)(smelt_arg0, smelt_arg1)) };
@@ -1262,15 +1262,15 @@ impl Ctx {
 use super::*;
 
 pub(crate) fn pair(args__0: JsString, args__1: Option<f64>) -> JsString {
-    let _smelt_tmp_7: JsString;
+    let _smelt_tmp_7: &JsString;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: Option<f64>;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: JsString;
     let args: (JsString, Option<f64>) = (args__0, args__1);
-    _smelt_tmp_7 = args.0;
-    _smelt_tmp_8 = smelt_text!("").clone() + &_smelt_tmp_7;
+    _smelt_tmp_7 = &args.0;
+    _smelt_tmp_8 = smelt_text!("").clone() + _smelt_tmp_7;
     _smelt_tmp_9 = _smelt_tmp_8 + smelt_text!(":");
     _smelt_tmp_10 = args.1;
     _smelt_tmp_11 = _smelt_tmp_10.unwrap_or(0.0);

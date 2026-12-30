@@ -127,6 +127,16 @@ fn a_text_that_is_added_to_is_taken() {
     assert_eq!(owned_parameters(joined), [true, false]);
 }
 
+/// The members given to a function are converted with it, so the record they come
+/// from is taken as the function is.
+#[test]
+fn the_members_given_to_a_function_are_taken() {
+    let given = "function named(call: () => number, members: Record<string, number>): unknown {
+        return Object.assign(call, members);
+    }";
+    assert_eq!(owned_parameters(given), [true, true]);
+}
+
 /// A value of a type parameter answers whether it is `null` where it is, and so is
 /// lent to a function that only asks that.
 #[test]

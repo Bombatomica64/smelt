@@ -18,7 +18,7 @@ fn main (FuncId(1)) -> None
     %1 = call fn0("ok") -> bb1
   bb1:
     %0 = move %1
-    %2 = call @console_log(move %0.field1) -> bb2
+    %2 = call @console_log(copy %0.field1) -> bb2
   bb2:
     return undefined
 

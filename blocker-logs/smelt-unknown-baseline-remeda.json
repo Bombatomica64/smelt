@@ -5182,13 +5182,6 @@
       "example": "target/compat-repos/remeda/dist-smelt/src/funnel_lodash_debounce_test.rs:111"
     },
     {
-      "category": "avoidable-erasure",
-      "shape": "let mut value: SmeltUnknown;",
-      "occurrences": 17,
-      "files": 15,
-      "example": "target/compat-repos/remeda/dist-smelt/src/difference.rs:16"
-    },
-    {
       "category": "runtime-prelude",
       "shape": "fn smelt_key_symbol_value_text(key: &str) -> Option<SmeltUnknown> { if let Some(description) = key.strip_prefix(\"S\") { return Some(SmeltUnknown::Symbol(description.into())); } if let Some(spelling) = smelt_folded_symbol_key_spelling(key) { return Some(SmeltUnknown::Symbol(spelling.into())); } match key { \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), \"S\" => Some(SmeltUnknown::Symbol(\"S\".into())), _ => None } }",
       "occurrences": 16,
@@ -5397,6 +5390,13 @@
       "occurrences": 16,
       "files": 4,
       "example": "target/compat-repos/remeda/dist-smelt/src/entries.rs:14"
+    },
+    {
+      "category": "avoidable-erasure",
+      "shape": "let mut value: SmeltUnknown;",
+      "occurrences": 16,
+      "files": 15,
+      "example": "target/compat-repos/remeda/dist-smelt/src/difference.rs:16"
     },
     {
       "category": "runtime-prelude",
@@ -16096,13 +16096,6 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let mut key: SmeltUnknown;",
-      "occurrences": 3,
-      "files": 3,
-      "example": "target/compat-repos/remeda/dist-smelt/src/isDeepEqual.rs:227"
-    },
-    {
-      "category": "avoidable-erasure",
       "shape": "let one: SmeltErasedFunction;",
       "occurrences": 3,
       "files": 1,
@@ -22820,6 +22813,13 @@
       "occurrences": 2,
       "files": 2,
       "example": "target/compat-repos/remeda/dist-smelt/src/groupBy.rs:18"
+    },
+    {
+      "category": "avoidable-erasure",
+      "shape": "let mut key: &SmeltUnknown;",
+      "occurrences": 2,
+      "files": 2,
+      "example": "target/compat-repos/remeda/dist-smelt/src/isDeepEqual.rs:227"
     },
     {
       "category": "avoidable-erasure",
@@ -37383,7 +37383,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let lazy_args: SmeltList<SmeltUnknown> = func.lazy_args.clone();",
+      "shape": "let lazy_args: SmeltList<SmeltUnknown> = func.lazy_args;",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/pipe.rs:243"
@@ -37621,6 +37621,13 @@
     },
     {
       "category": "avoidable-erasure",
+      "shape": "let mut key: SmeltUnknown;",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/remeda/dist-smelt/src/pick.rs:16"
+    },
+    {
+      "category": "avoidable-erasure",
       "shape": "let mut last_separator_N: SmeltUnknown;",
       "occurrences": 1,
       "files": 1,
@@ -37723,6 +37730,13 @@
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/clone.rs:86"
+    },
+    {
+      "category": "avoidable-erasure",
+      "shape": "let mut value: &SmeltUnknown;",
+      "occurrences": 1,
+      "files": 1,
+      "example": "target/compat-repos/remeda/dist-smelt/src/isShallowEqual.rs:120"
     },
     {
       "category": "avoidable-erasure",
@@ -37845,7 +37859,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "let remaining: SmeltPropKeyRecord<SmeltUnknown>;",
+      "shape": "let remaining: &SmeltPropKeyRecord<SmeltUnknown>;",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/setPath.rs:18"
@@ -38216,7 +38230,7 @@
     },
     {
       "category": "avoidable-erasure",
-      "shape": "pub(crate) fn debounce_N(func: SmeltUnknown, __paramN: &SmeltRecordeNdeNbNeac) -> Result<Debouncer_N, Box<dyn std::error::Error>> {",
+      "shape": "pub(crate) fn debounce_N(func: SmeltUnknown, __paramN: SmeltRecordeNdeNbNeac) -> Result<Debouncer_N, Box<dyn std::error::Error>> {",
       "occurrences": 1,
       "files": 1,
       "example": "target/compat-repos/remeda/dist-smelt/src/debounce.rs:7"
