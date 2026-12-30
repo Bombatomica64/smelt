@@ -194,8 +194,10 @@ impl ModuleBuilder<'_> {
             func_span,
             format!("function '{name_str}' must have an explicit return type annotation"),
         );
+        // Skip bodies that cannot supply a result even if no manager
+        // suppresses exceptions. Check actual suppression after lowering.
         if declared.is_none() && (func.returns.is_some() || self.defer_bodies == BodyLowering::Deferred
-            || !Self::always_leaves(&func.body)) {
+            || !Self::leaves_with(&func.body, &|_| true)) {
             return Err(missing_result());
         }
 
@@ -323,6 +325,9 @@ impl ModuleBuilder<'_> {
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;
+            if declared.is_none() && !Self::leaves_with(&func.body, &|range| this.scope.leaving_managers.contains(&range)) {
+                return Err(missing_result());
+            }
             Ok((fn_body, params, variadics, deferred, this.scope.generator))
         })?;
 

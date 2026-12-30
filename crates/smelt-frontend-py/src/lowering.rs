@@ -377,6 +377,8 @@ impl FnKind {
 /// panicked indexing the module body.
 #[derive(Debug, Clone, Default)]
 struct FnScope {
+    /// Lowered context managers with neither normal nor suppressed continuation.
+    leaving_managers: HashSet<TextRange>,
     /// The qualified library class named by a single-class except clause.
     caught_library_classes: HashMap<smelt_hir::LocalId, String>,
     /// In-scope locals by source name.

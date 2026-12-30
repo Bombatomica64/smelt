@@ -1,6 +1,10 @@
 {
   "_format": "docs/antt-proofs.md, 'Shared cases'",
   "cases": [
+    {"name": "with_return", "body": true, "suppression": false, "answer": true},
+    {"name": "with_suppression", "body": true, "suppression": true, "answer": false},
+    {"name": "with_fallthrough", "body": false, "suppression": false, "answer": false},
+    {"name": "with_both", "body": false, "suppression": true, "answer": false},
     {"name": "returns", "body": true, "otherwise": false, "handlers": true, "answer": true},
     {"name": "else_returns", "body": false, "otherwise": true, "handlers": true, "answer": true},
     {"name": "handler_continues", "body": true, "otherwise": false, "handlers": false, "answer": false},

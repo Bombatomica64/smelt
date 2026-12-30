@@ -100,7 +100,8 @@
     "dashboard/accesso.py": {
       "checker": {},
       "lowering": {
-        "type-constraint: function 'X' must have an explicit return type annotation": 3,
+        "type-constraint: function 'X' must have an explicit return type annotation": 2,
+        "unsupported-lowering: parameter 'X' admits None and defaults to something else; Smelt cannot tell an omitted argument from None there": 1,
         "unsupported-lowering: pow() with a modulus needs three ints": 1
       }
     },

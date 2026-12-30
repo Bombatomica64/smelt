@@ -22,3 +22,21 @@ def normal(x, fail):
         return x
     else:
         return x + x
+
+
+class Manager:
+    def __enter__(self) -> int:
+        return 2
+
+    def __exit__(self, *exc: object) -> None:
+        print("closed")
+
+
+def managed(x, fail):
+    try:
+        with Manager() as count:
+            if fail:
+                raise ValueError()
+            return x * count
+    except ValueError:
+        return x

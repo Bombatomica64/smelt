@@ -391,6 +391,11 @@ impl ModuleBuilder<'_> {
         }
         let functions: Vec<_> = match expr {
             Expr::BytesLiteral(_) => return Some(self.library_class_type(smelt_stdlib::PyLibraryClass::Bytes.row())),
+            // The JSON encoder accepts heterogeneous inputs, but its result
+            // is always text, including when a method is chained directly.
+            Expr::Call(call) if self.stdlib_call_rule(call) == Some(smelt_stdlib::RuleId::PyJsonDumps) => {
+                return Some(self.intern_type(Type::PyStr));
+            }
             Expr::Call(call) => {
                 if let Some(name) = self.library_function_name(&call.func) {
                     smelt_stdlib::py_library_functions(&name).collect()

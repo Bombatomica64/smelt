@@ -24,6 +24,23 @@ sound false false false (caught false false) = refl
 sound false true true continuation = elim continuation [ ]
 sound true e true continuation = elim continuation [ ]
 
+-- Each enclosing manager joins the end of its suite with the possible
+-- suppression path. An exit method returning None rules out that path.
+unfoldable pub managed : Bool → Bool → Bool
+managed true false = true
+managed true true = false
+managed false _ = false
+
+pub data Resumes : Bool → Bool → Type 0 where
+  fallthrough : (s : Bool) → Resumes false s
+  suppressed : (b : Bool) → Resumes b true
+
+pub managed_sound : (b s : Bool) → Resumes b s → managed b s ≡ false
+unfolding managed
+managed_sound false s _ = refl
+managed_sound true true _ = refl
+managed_sound true false continuation = elim continuation [ ]
+
 unfoldable pub runs : Unit {0}
-unfolding leaves
+unfolding leaves managed
 runs = tt

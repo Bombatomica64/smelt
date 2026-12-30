@@ -1954,18 +1954,26 @@ impl ModuleBuilder<'_> {
     /// Whether a block that ends with `stmts` never falls through to the
     /// statement after it.
     fn always_leaves(stmts: &[Stmt]) -> bool {
+        Self::leaves_with(stmts, &|_| false)
+    }
+
+    /// Query each managed suite for its exit behavior. Before lowering,
+    /// the caller can only check whether an exit is syntactically possible.
+    fn leaves_with(stmts: &[Stmt], managed: &dyn Fn(TextRange) -> bool) -> bool {
+        let leaves = |suite: &[Stmt]| Self::leaves_with(suite, managed);
         match stmts.last() {
             Some(Stmt::Return(_) | Stmt::Raise(_) | Stmt::Continue(_) | Stmt::Break(_)) => true,
+            Some(Stmt::With(last)) => managed(last.range) && leaves(&last.body),
             Some(Stmt::If(last)) => {
                 let has_else = last.elif_else_clauses.last().is_some_and(|clause| clause.test.is_none());
-                has_else && Self::always_leaves(&last.body) && last.elif_else_clauses.iter().all(|clause| Self::always_leaves(&clause.body))
+                has_else && leaves(&last.body) && last.elif_else_clauses.iter().all(|clause| leaves(&clause.body))
             }
             Some(Stmt::Try(last)) => {
                 // Normal completion goes through else. A caught exception
                 // skips else, so every handler must independently leave.
                 // A finally can replace an exit with another exit.
-                (Self::always_leaves(&last.body) || Self::always_leaves(&last.orelse))
-                    && last.handlers.iter().all(|ExceptHandler::ExceptHandler(handler)| Self::always_leaves(&handler.body))
+                (leaves(&last.body) || leaves(&last.orelse))
+                    && last.handlers.iter().all(|ExceptHandler::ExceptHandler(handler)| leaves(&handler.body))
             }
             _ => false,
         }

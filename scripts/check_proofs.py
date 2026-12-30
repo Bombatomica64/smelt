@@ -805,13 +805,15 @@ def presence_test(test):
 
 
 def render_python_exits(case):
-    """Whether a Python try statement leaves on every path."""
-    keys = ("body", "otherwise", "handlers")
+    """Whether a Python try or with statement leaves on every path."""
+    managed = "suppression" in case
+    keys = ("body", "suppression") if managed else ("body", "otherwise", "handlers")
     only_keys(case, ("name", *keys, "answer"))
     if any(type(case[key]) is not bool for key in (*keys, "answer")):
         raise CaseError("expected boolean exit facts")
     values = " ".join(str(case[key]).lower() for key in keys)
-    return f"Exits.leaves {values} ≡ {str(case['answer']).lower()}"
+    rule = "managed" if managed else "leaves"
+    return f"Exits.{rule} {values} ≡ {str(case['answer']).lower()}"
 
 
 def render_python_presence(case):

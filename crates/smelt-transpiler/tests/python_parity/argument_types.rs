@@ -237,8 +237,26 @@ fn inferred_return_paths() -> TestResult {
     verified_modules("return_paths")
 }
 
+/// Keep a value return even on the fallthrough cases. A function with
+/// no value returns already has the result type None.
+fn managed_return_source(leaves: bool, suppresses: bool) -> String {
+    let exit = if suppresses {
+        "bool:\n        return True"
+    } else {
+        "None:\n        pass"
+    };
+    let body = if leaves {
+        "return x"
+    } else {
+        "if x:\n            return x"
+    };
+    format!(
+        "class Manager:\n    def __enter__(self) -> int:\n        return 1\n    def __exit__(self, *exc: object) -> {exit}\n\ndef f(x):\n    with Manager():\n        {body}\nprint(f(42))\n"
+    )
+}
+
 /// A handler can resume after the try even if the body always returns.
-/// A normal path can also resume when only the handlers return.
+/// A context manager can resume after suppressing an exception.
 #[test]
 fn try_return_paths() -> TestResult {
     let document: serde_json::Value =
@@ -255,11 +273,12 @@ fn try_return_paths() -> TestResult {
                 "pass"
             }
         };
-        let source = format!(
-            "def f(x):\n    try:\n        {}\n    except ValueError:\n        return x\n    except TypeError:\n        {}\n    else:\n        {}\nprint(f(42))\n",
-            suite("body"),
-            suite("handlers"),
-            suite("otherwise")
+        let source = case["suppression"].as_bool().map_or_else(
+            || format!(
+                "def f(x):\n    try:\n        {}\n    except ValueError:\n        return x\n    except TypeError:\n        {}\n    else:\n        {}\nprint(f(42))\n",
+                suite("body"), suite("handlers"), suite("otherwise")
+            ),
+            |suppresses| managed_return_source(case["body"] == true, suppresses),
         );
         let project = TempProject::new()?;
         let root = project.path();
