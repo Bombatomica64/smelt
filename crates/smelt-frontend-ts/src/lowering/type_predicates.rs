@@ -612,7 +612,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether `ty` is the global `Function` type.
-    fn type_is_global_function(&self, ty: TypeId) -> bool {
+    pub(in crate::lowering) fn type_is_global_function(&self, ty: TypeId) -> bool {
         self.type_is_global_class(ty, "Function")
     }
 

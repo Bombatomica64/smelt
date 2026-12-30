@@ -971,6 +971,7 @@ impl ModuleBuilder<'_> {
             // `type_matches_typeof` answers "may be" (`object` or `undefined`),
             // which is not a fold.
             Some(Type::None(_)) => Some(expected == "undefined"),
+            Some(_) if self.type_is_global_function(resolved_ty) => Some(expected == "function"),
             // An object or a class, which is a function: the value says which.
             Some(_)
                 if matches!(expected, "object" | "function")
@@ -1001,6 +1002,9 @@ impl ModuleBuilder<'_> {
         if let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(ty)
             && self.ctx.krate.symbols.get(*name) == Some(smelt_stdlib::HOST_CONSTRUCTOR_CLASS_NAME)
         {
+            return Some("function");
+        }
+        if self.type_is_global_function(ty) {
             return Some("function");
         }
         if self.may_be_a_class(ty) {
