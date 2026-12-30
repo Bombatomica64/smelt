@@ -37,7 +37,7 @@ fn a_missing_item_is_put_in_a_list_by_a_call() -> TestResult {
 /// takes it for a value of any type and it stays a plain struct.
 #[test]
 fn one_signature_is_one_type() -> TestResult {
-    for name in ["own_items", "own_methods", "own_returned"] {
+    for name in ["own_items", "own_methods", "own_returned", "own_unions"] {
         verified_program(name, &[])?;
     }
     let program = verified_program("own_results", &[])?;

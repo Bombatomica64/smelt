@@ -156,7 +156,8 @@ impl FunctionEmitter<'_> {
         Ok(params)
     }
 
-    /// Walk one union member type and retain each free parameter once.
+    /// Walk one union member type and retain each free parameter once. One of a
+    /// function value's own signature is an erased value, not a parameter of the enum.
     fn collect_union_type_params(
         &self,
         ty: TypeId,
@@ -166,7 +167,7 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("union member references an unknown type"));
         };
         if let Type::TypeParam { name } = kind {
-            if !params.contains(name) {
+            if !name.is_own_param() && !params.contains(name) {
                 params.push(*name);
             }
         } else {
