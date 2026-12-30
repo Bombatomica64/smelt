@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 107156,
+      "concrete": 107264,
       "generic": 2871,
-      "erased": 7513
+      "erased": 7522
     },
     "reads": {
-      "concrete": 9064,
+      "concrete": 9087,
       "generic": 466,
       "erased": 530
     },
     "calls": {
-      "concrete": 25427,
+      "concrete": 25435,
       "generic": 444,
       "erased": 1719
     }
@@ -1953,6 +1953,40 @@
       },
       "calls": {
         "concrete": 23,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/descriptor_instances.py": {
+      "values": {
+        "concrete": 75,
+        "generic": 0,
+        "erased": 8
+      },
+      "reads": {
+        "concrete": 16,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 5,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/descriptor_state.py": {
+      "values": {
+        "concrete": 33,
+        "generic": 0,
+        "erased": 1
+      },
+      "reads": {
+        "concrete": 7,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 3,
         "generic": 0,
         "erased": 0
       }
