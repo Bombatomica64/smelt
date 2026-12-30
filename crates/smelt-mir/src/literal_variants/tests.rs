@@ -505,6 +505,26 @@ export function f(): void { const car = new Car(); console.log(car.mode); car.mo
     assert_eq!(property_enums(unset, "mode"), ["string"]);
 }
 
+#[test]
+fn methods_that_other_classes_override_keep_their_unions() {
+    let source = "abstract class Shape {
+  abstract kind(key: Mode): Mode;
+  both(own: Mode): Mode[] { return [this.kind(own)]; }
+}
+class Square extends Shape { kind(key: Mode): Mode { return key === 'fast' ? 'slow' : 'fast'; } }
+export function f(): void { const all = new Square().both('fast'); console.log(all); }
+";
+    check(source, "key", "fast|slow");
+    check(source, "kind", "fast|slow");
+    check(source, "all", "[fast|slow]");
+    // What a method gives says nothing of what it is given: code outside may call it.
+    let source = "export class Named { list(word: string): Mode[] { return ['fast']; } }
+export class Other extends Named { list(word: string): Mode[] { return ['slow']; } }
+export function f(named: Named): void { console.log(named.list('fast')); }
+";
+    check(source, "word", "string");
+}
+
 /// Where a definition of `variants.json` takes its text from; `None` is elsewhere.
 type Source = Option<Named>;
 

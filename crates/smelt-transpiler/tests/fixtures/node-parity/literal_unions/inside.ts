@@ -23,6 +23,6 @@ function pickAll<T>(xs: T[], f: (x: T) => boolean): T[] { const out: T[] = []; f
 console.log(pickAll(o.modes, (m) => m !== "slow"), pickAll<Mode>(["fast", "slow"], (m) => m === "slow"));
 async function all(ms: Mode[]): Promise<Mode[]> { const out: Mode[] = []; for (const m of ms) out.push(await one(m)); return out; }
 async function one(m: Mode): Promise<Mode> { return flip(m); }
-export const done: Promise<void> = all(["fast", "slow"]).then((r) => { console.log(r); return Promise.all(r.map(one)); }).then((r) => console.log(r, r[0]));
+export const run = (): Promise<void> => all(["fast", "slow"]).then((r) => { console.log(r); return Promise.all(r.map(one)); }).then((r) => console.log(r, r[0]));
 const counts = new Map<Key, Mode[]>(); for (const k of ["a", "b", "a"] as Key[]) { const l = counts.get(k); if (l) l.push("slow"); else counts.set(k, ["fast"]); } console.log(counts);
 let maybe: Mode[] | undefined; console.log(maybe?.length, maybe?.[0]); maybe = ["slow"]; console.log(maybe[0], maybe.every((m) => m === "slow"), maybe.some((m) => m === "fast"));

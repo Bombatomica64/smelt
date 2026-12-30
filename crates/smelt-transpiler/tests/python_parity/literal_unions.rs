@@ -33,7 +33,7 @@ fn literal_unions() -> TestResult {
             "fn maybe(n: &SmeltPyInt) -> Option<Mode> {",
             "fn checked(word: String) -> Mode {",
             // It is called through a variable of type `Callable`.
-            "fn held(mode: String) -> String {",
+            "fn held(mode: Mode) -> Mode {",
         ],
     )
 }
@@ -54,4 +54,14 @@ fn literal_union_values() -> TestResult {
             "struct ToldInner {\n    mode: String,",
         ],
     )
+}
+
+/// Behaviour, against `CPython`: literal unions inside lists, dictionaries, sets, tuples,
+/// callables, generic classes, generators and coroutines, and in overridden methods.
+///
+/// Layout, on the same source: each holds the enum, but for a list that an `Any` is
+/// added to.
+#[test]
+fn literal_unions_inside() -> TestResult {
+    verified_layout("literal_unions_inside", &[LINES])
 }

@@ -398,12 +398,20 @@ impl<'mir> Definitions<'mir> {
     }
 }
 
-/// Every property a record of `mir` declares, with that record.
+/// Every property a record of `mir` declares, with that record. One that is a method with
+/// a body is declared there.
 fn fields(mir: &Mir) -> impl Iterator<Item = (Symbol, &crate::MirField)> {
+    let is_method = |record, name| {
+        let class = mir.class_named(record).into_iter();
+        let mut methods = class.flat_map(|own| &own.methods);
+        methods.any(|method| mir.function(*method).and_then(method_name) == Some(name))
+    };
     let of_interfaces = mir.interfaces.iter().map(|own| (own.name, &own.fields));
     let of_classes = mir.classes.iter().map(|own| (own.name, &own.fields));
     let records = of_interfaces.chain(of_classes);
-    records.flat_map(|(record, own)| own.iter().map(move |field| (record, field)))
+    records
+        .flat_map(|(record, own)| own.iter().map(move |field| (record, field)))
+        .filter(move |(record, field)| !is_method(*record, field.name))
 }
 
 /// The types of a method without a body: its parameters, then what it returns.

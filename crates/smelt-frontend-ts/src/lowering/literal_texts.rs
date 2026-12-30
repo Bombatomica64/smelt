@@ -7,9 +7,9 @@
 //! one text.
 
 use oxc::ast::ast::{
-    ArrowFunctionExpression, BindingPattern, FormalParameter, Function, MethodDefinition, Program,
-    PropertyDefinition, TSMethodSignature, TSPropertySignature, TSTypeAnnotation,
-    VariableDeclarator,
+    ArrowFunctionExpression, BindingPattern, FormalParameter, FormalParameters, Function,
+    MethodDefinition, MethodDefinitionKind, MethodDefinitionType, Program, PropertyDefinition,
+    TSMethodSignature, TSPropertySignature, TSTypeAnnotation, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
@@ -57,8 +57,8 @@ impl ModuleBuilder<'_> {
 struct Declared {
     /// Those found so far.
     found: Vec<(Span, Span)>,
-    /// The method signatures of the interfaces, each with the annotations of its
-    /// parameters and its result: the parts of a function type.
+    /// The methods without a body, of interfaces and abstract classes, each with the
+    /// annotations of its parameters and its result: the parts of a function type.
     methods: Vec<(Span, Vec<Option<Span>>)>,
 }
 
@@ -67,6 +67,25 @@ impl Declared {
     fn add(&mut self, span: Span, annotation: Option<&TSTypeAnnotation<'_>>) {
         let written = annotation.map(|written| (span, written.type_annotation.span()));
         self.found.extend(written);
+    }
+
+    /// Adds the method at `span`, which has no body.
+    fn add_signature(
+        &mut self,
+        span: Span,
+        params: &FormalParameters<'_>,
+        gives: Option<&TSTypeAnnotation<'_>>,
+    ) {
+        let written = |annotation: Option<&TSTypeAnnotation<'_>>| {
+            annotation.map(|written| written.type_annotation.span())
+        };
+        let parameters = params.items.iter();
+        let rest = params.rest.iter();
+        let parts = parameters
+            .map(|parameter| written(parameter.type_annotation.as_deref()))
+            .chain(rest.map(|parameter| written(parameter.type_annotation.as_deref())))
+            .chain([written(gives)]);
+        self.methods.push((span, parts.collect()));
     }
 
     /// Adds the variable that `pattern` is the name of.
@@ -102,16 +121,7 @@ impl<'a> Visit<'a> for Declared {
     }
 
     fn visit_ts_method_signature(&mut self, method: &TSMethodSignature<'a>) {
-        let written = |annotation: Option<&TSTypeAnnotation<'_>>| {
-            annotation.map(|written| written.type_annotation.span())
-        };
-        let parameters = method.params.items.iter();
-        let rest = method.params.rest.iter();
-        let parts = parameters
-            .map(|parameter| written(parameter.type_annotation.as_deref()))
-            .chain(rest.map(|parameter| written(parameter.type_annotation.as_deref())))
-            .chain([written(method.return_type.as_deref())]);
-        self.methods.push((method.span, parts.collect()));
+        self.add_signature(method.span, &method.params, method.return_type.as_deref());
         walk::walk_ts_method_signature(self, method);
     }
 
@@ -126,7 +136,14 @@ impl<'a> Visit<'a> for Declared {
     }
 
     fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
-        self.add(method.span, method.value.return_type.as_deref());
+        let gives = method.value.return_type.as_deref();
+        if method.r#type == MethodDefinitionType::TSAbstractMethodDefinition
+            && method.kind == MethodDefinitionKind::Method
+        {
+            self.add_signature(method.span, &method.value.params, gives);
+        } else {
+            self.add(method.span, gives);
+        }
         walk::walk_method_definition(self, method);
     }
 
