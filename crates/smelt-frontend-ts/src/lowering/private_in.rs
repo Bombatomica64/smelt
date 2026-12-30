@@ -488,7 +488,18 @@ impl ModuleBuilder<'_> {
         if !is_this {
             return converted;
         }
-        // The call may have installed an instance of the class itself.
+        self.called_on_instance(class_ty, converted, span, body)
+    }
+
+    /// The instance of `class_ty` the call installed as `this`, or `otherwise`
+    /// when it installed something else.
+    pub(in crate::lowering) fn called_on_instance(
+        &mut self,
+        class_ty: smelt_hir::TypeId,
+        otherwise: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
         let maybe_ty = self
             .ctx
             .krate
@@ -502,7 +513,7 @@ impl ModuleBuilder<'_> {
         body.push_expr(Expr {
             kind: ExprKind::OptionalCoalesce {
                 optional,
-                fallback: converted,
+                fallback: otherwise,
             },
             ty: class_ty,
             span,
