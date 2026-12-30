@@ -1,0 +1,13 @@
+eval 1
+{'name': 'a', 'id': 1} {'name': 'a', 'id': 2} {'name': 'a', 'id': 1, 'tag': 't'} {'name': 'a', 'id': 9}
+{'name': 'a', 'id': 5, 'tag': 'u'}
+{'name': 'a', 'id': 6, 'tag': 'u'} {'name': 'a', 'id': 2, 'tag': 't'}
+{'name': 'z', 'id': 6, 'tag': 'u'} z
+{'name': 'a', 'id': 2, 'tag': 'q'}
+name a
+id 6
+tag u
+['name', 'id', 'tag'] ['a', 6, 'u'] ['id', 'name', 'tag'] {'name': 'a', 'id': 6, 'tag': 'u'}
+{'id': 1, 'name': 'f'} {'id': 1, 'name': 'f'} {'id': 1, 'name': 'h'} True True False
+{'id': 2, 'name': 'x'}
+{'name': 'a', 'id': 6, 'tag': 'u'} {'name': 'a', 'id': 6, 'tag': 'u'} {'name': 'a', 'id': 6, 'tag': 'u'}

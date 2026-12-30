@@ -398,7 +398,15 @@ impl LoweringCtx<'_> {
                 let returned = self.lower_expr(*expr)?;
                 let info = self.hir_expr(*expr)?;
                 let (from, return_span) = (info.ty, info.span);
-                let to = self.function.return_ty;
+                // `return x` in a generator completes it with `x`.
+                let to = match self.krate.types.get(self.function.return_ty) {
+                    Some(smelt_hir::Type::Generator { return_ty, .. })
+                        if self.function.is_generator =>
+                    {
+                        *return_ty
+                    }
+                    _ => self.function.return_ty,
+                };
                 let lowered_operand =
                     self.erased_conversion_in_try(returned, from, to, return_span)?;
                 // A finalizer runs *after* the return expression is evaluated but

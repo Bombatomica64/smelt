@@ -1184,6 +1184,7 @@ impl ModuleBuilder<'_> {
         protocols.extend(self.equality_protocol(class_name_str, class_ty));
         protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
+        protocols.extend(self.typed_dict_protocol(class_sym, class_name_str));
         protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|found| ClassProtocol::PyEnum { also: found.also }));
         let class_item = Item::Class(Box::new(Class {
             name: class_sym,
@@ -1767,15 +1768,7 @@ impl ModuleBuilder<'_> {
                             param.ty = self.intern_type(Type::Optional(param.ty, smelt_hir::Absence::Undefined));
                         }
                     }
-                    let function_ty = self.intern_type(Type::Function(FunctionType {
-                        params: sig.params.iter().map(|param| param.ty).collect(),
-                        rest: None,
-                        required_params: sig.required_params,
-                        mutable_params: Vec::new(),
-                        return_ty: sig.return_ty,
-                        is_async: sig.is_async,
-                        may_throw: false,
-                    }));
+                    let function_ty = self.intern_type(Type::Function(sig.function_type()));
                     fields.push(Field {
                         name: sig.name,
                         ty: function_ty,

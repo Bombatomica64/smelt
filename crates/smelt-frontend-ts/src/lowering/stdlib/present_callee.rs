@@ -65,10 +65,17 @@ pub(in crate::lowering) fn callee_text(callee: &Expression<'_>, source: &str) ->
         }
         Expression::ComputedMemberExpression(member) => {
             let object = callee_text(&member.object, source);
+            let (named, bracketed) = if member.optional {
+                ("?.", "?.")
+            } else {
+                (".", "")
+            };
             match &member.expression {
-                Expression::StringLiteral(key) => format!("{object}.{}", js_str_text(key.value)),
-                Expression::NumericLiteral(key) => format!("{object}[{}]", key.value),
-                key => format!("{object}[{}]", callee_text(key, source)),
+                Expression::StringLiteral(key) => {
+                    format!("{object}{named}{}", js_str_text(key.value))
+                }
+                Expression::NumericLiteral(key) => format!("{object}{bracketed}[{}]", key.value),
+                key => format!("{object}{bracketed}[{}]", callee_text(key, source)),
             }
         }
         Expression::CallExpression(call) => format!("{}(...)", callee_text(&call.callee, source)),

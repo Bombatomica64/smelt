@@ -24,10 +24,11 @@ fn py_reference_class_names(py: &str) -> Vec<String> {
 fn classified_names(krate: &smelt_hir::Crate) -> Vec<String> {
     let mut mir = smelt_mir::lower_hir(krate).expect("MIR lowering");
     smelt_mir::opt::optimize(&mut mir);
-    let mut names: Vec<String> = classify::reference_classes(&mir)
-        .into_iter()
-        .map(|symbol| mir.symbols.get(symbol).unwrap_or("?").to_owned())
-        .collect();
+    let mut names: Vec<String> =
+        classify::reference_classes(&mir, &structural_views::StructuralViews::plan(&mir))
+            .into_iter()
+            .map(|symbol| mir.symbols.get(symbol).unwrap_or("?").to_owned())
+            .collect();
     names.sort();
     names
 }

@@ -161,9 +161,11 @@ impl ModuleBuilder<'_> {
         }
         if let Some(kwarg) = &parameters.kwarg {
             let text = kwarg.name.as_str();
-            let value_ty = self.packed_annotation(kwarg)?;
-            let string_ty = self.intern_type(Type::PyStr);
-            let dict_ty = self.intern_type(Type::Dict(string_ty, value_ty));
+            let (value_ty, is_typed_dict) = match self.unpacked_typed_dict(kwarg)? {
+                Some(class) => (class, true),
+                None => (self.packed_annotation(kwarg)?, false),
+            };
+            let dict_ty = self.keyword_dictionary(value_ty, is_typed_dict);
             let param_name = self.intern_name(text);
             let local = fn_body.push_local(LocalDecl {
                 name: Some(param_name),
@@ -180,9 +182,27 @@ impl ModuleBuilder<'_> {
                 ty: dict_ty,
                 span: self.span(kwarg.range),
             });
-            variadics.kwarg = Some(KwArgParam { index, value_ty });
+            variadics.kwarg = Some(KwArgParam { index, value_ty, is_typed_dict });
         }
         Ok(variadics)
+    }
+
+    /// The type of the `TypedDict` that `kwarg`, a `**kwargs`, is (`**kwargs: Unpack[Row]`).
+    fn unpacked_typed_dict(&mut self, kwarg: &ruff_python_ast::Parameter) -> Result<Option<TypeId>, SmeltError> {
+        let Some(row) = kwarg.annotation.as_deref().and_then(unpacked) else {
+            return Ok(None);
+        };
+        let ty = self.annotation_to_hir(row)?;
+        Ok(self.typed_dict_at(ty).is_some().then_some(ty))
+    }
+
+    /// The type of the dictionary of a `**kwargs` whose annotation gives `value_ty`.
+    fn keyword_dictionary(&mut self, value_ty: TypeId, is_typed_dict: bool) -> TypeId {
+        if is_typed_dict {
+            return value_ty;
+        }
+        let string_ty = self.intern_type(Type::PyStr);
+        self.intern_type(Type::Dict(string_ty, value_ty))
     }
 
     /// Lower the arguments `given` to a `*args` parameter. `callable` is the type of

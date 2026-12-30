@@ -690,13 +690,9 @@ impl ModuleBuilder<'_> {
         let body = self.ctx.krate.push_body(closure_body);
         let required_params = (required < N).then_some(required);
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: params.iter().map(|&(_, ty)| ty).collect(),
             rest,
             required_params,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(params.iter().map(|&(_, ty)| ty).collect(), return_ty)
         }));
         outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {

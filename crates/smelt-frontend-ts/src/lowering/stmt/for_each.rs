@@ -222,13 +222,8 @@ impl ModuleBuilder<'_> {
             return (present, function);
         }
         let function = smelt_hir::FunctionType {
-            params: param_tys.to_vec(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
             may_throw: true,
+            ..smelt_hir::FunctionType::new(param_tys.to_vec(), return_ty)
         };
         let ty = self
             .ctx

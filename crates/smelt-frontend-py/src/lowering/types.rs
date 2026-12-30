@@ -808,15 +808,7 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let return_ty = self.annotation_to_hir(return_expr)?;
-                Ok(self.intern_type(Type::Function(FunctionType {
-                    params,
-                    rest: None,
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty,
-                    is_async: false,
-                    may_throw: false,
-                })))
+                Ok(self.intern_type(Type::Function(FunctionType::new(params, return_ty))))
             }
             // A generator: its yield type, nothing sent in, nothing returned.
             "Iterator" | "Generator" => self.generator_annotation(sub, type_name, span),

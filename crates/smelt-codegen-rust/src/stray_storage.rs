@@ -65,10 +65,13 @@
 pub(crate) mod records;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
-use smelt_mir::stray_properties::{PropertyKey, StrayProperties, only_absence, property_writes};
+use smelt_mir::stray_properties::{
+    OpenKeys, PropertyKey, StrayProperties, only_absence, property_writes,
+};
 use smelt_mir::{Callee, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator};
 
 use crate::{
@@ -253,6 +256,31 @@ fn at_arguments(mir: &Mir, ty: TypeId, params: &[Symbol], args: &[TypeId]) -> Op
         bindings.state(*param, *arg);
     }
     substituted_type_id_interning(mir, ty, &bindings)
+}
+
+/// Which records of a program are seen as others, and what that leaves in their
+/// properties: planned once and shared by everything that asks about one program.
+#[derive(Clone)]
+pub(crate) struct PlannedViews {
+    /// Which records are seen as which others.
+    pub(crate) views: Rc<StructuralViews>,
+    /// The properties that may hold a value their type does not have.
+    pub(crate) strays: Rc<StrayPlan>,
+}
+
+impl PlannedViews {
+    /// The views of the records of `mir`.
+    pub(crate) fn of(mir: &Mir) -> Self {
+        Self::with(mir, StructuralViews::plan(mir))
+    }
+
+    /// [`Self::of`], where `views` is the plan of `mir`.
+    pub(crate) fn with(mir: &Mir, views: StructuralViews) -> Self {
+        Self {
+            strays: Rc::new(StrayPlan::of(mir, &views)),
+            views: Rc::new(views),
+        }
+    }
 }
 
 /// The stray-capable properties of a program.
@@ -527,16 +555,25 @@ impl StrayPlan {
         }
     }
 
-    /// Add the named properties of every record with an index signature: a
-    /// key the program computes may be the name of one, and is written and
-    /// deleted at the type the signature states.
+    /// Add the named properties of every record with an index signature that a key the
+    /// program computes may leave without a value of their type.
     fn find_in_open_records(&mut self, mir: &Mir) {
+        let keys = OpenKeys::of(mir);
         for record in crate::classify::open_records(mir) {
+            let Some(Type::Dict(_, value)) = mir
+                .index_dictionary(record)
+                .and_then(|index| mir.types.get(index))
+            else {
+                continue;
+            };
             let named = crate::classify::record_fields(mir, record);
             self.stored.extend(
                 named
                     .iter()
-                    .filter(|field| field.visibility.is_own_property())
+                    .filter(|field| {
+                        field.visibility.is_own_property()
+                            && keys.leave_stray(field.name, field.ty, *value)
+                    })
                     .map(|field| (record.0, field.name.0)),
             );
         }
@@ -958,7 +995,7 @@ impl Crossing<'_> {
         value: &str,
     ) -> Result<String, EmitError> {
         if !matches!(self.mir.types.get(ty), Some(Type::Optional(..)))
-            && let Some(record) = records::Held::of(self.mir, self.context, (ty, text))
+            && let Some(record) = records::Held::of(self.mir, self.context, (ty, text))?
         {
             return Ok(record.taken(value));
         }
@@ -1083,7 +1120,7 @@ impl StrayField<'_> {
     /// object kept in its place ([`records`]). `None` when it holds no record.
     pub(crate) fn lent_or_stand_in(&self, read: &str) -> Result<Option<String>, EmitError> {
         let Crossing { mir, context, .. } = *self.crossing;
-        if records::Held::of(mir, context, self.wanted).is_none() {
+        if records::Held::of(mir, context, self.wanted)?.is_none() {
             return Ok(None);
         }
         let (own, key) = (address(self.cell.place), key_text(mir, self.name));

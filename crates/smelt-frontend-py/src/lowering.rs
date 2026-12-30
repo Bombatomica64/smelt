@@ -8,6 +8,7 @@ mod stdlib;
 mod stdlib_dispatch;
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::path::Path;
 
 use indexmap::IndexMap;
@@ -30,7 +31,8 @@ use smelt_hir::{
     NumericUnaryFuncOp, Param, ParamSig, Pattern as HirPattern, PrimitiveCastOp, PropertyLookup,
     PyInstanceTarget, PyNumericOp, PythonDivisionOp, SetProjectionOp, SourceFile, Span,
     Stmt as HirStmt, StringAffixOp, StringCaseOp, StringPredicateOp, StringReplaceOp,
-    StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, UnaryOp, Visibility,
+    StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, TypedDictMethods, UnaryOp,
+    Visibility,
 };
 use smelt_runtime::python_pattern::PatternGroups;
 use smelt_stdlib::RuleId;
@@ -289,6 +291,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// User exception classes of this module, each with its chain: its own
     /// name, then each base up to `BaseException`.
     exception_classes: HashMap<String, Vec<String>>,
+    /// The `TypedDict`s of the program.
+    typed_dicts: std::rc::Rc<TypedDicts>,
     /// The `typing.NamedTuple` classes of this module, each with its field
     /// names in declaration order (see `lowering/named_tuple.rs`).
     named_tuple_fields: HashMap<String, Vec<String>>,
@@ -531,6 +535,9 @@ pub(crate) struct KwArgParam {
     index: usize,
     /// Value type accepted by each source-language keyword argument.
     value_ty: TypeId,
+    /// Whether `value_ty` is the type of the dictionary itself, a `TypedDict` that says the
+    /// type of each keyword (`**kwargs: Unpack[Row]`).
+    is_typed_dict: bool,
 }
 
 /// Python top-level function variadic parameters represented after lowering.
@@ -712,6 +719,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             resolved_types: analysis.resolved_types,
             bindings: analysis.bindings,
             exception_classes: HashMap::new(),
+            typed_dicts: std::rc::Rc::default(),
             named_tuple_fields: HashMap::new(),
             exception_constructors: HashMap::new(),
             exception_args_getters: HashMap::new(),
@@ -778,7 +786,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
         let running = without_checker_blocks(parsed);
-        let checked = running.as_ref().unwrap_or(parsed);
+        let imported = running.as_ref().unwrap_or(parsed);
+        let structured = self.with_typed_dicts_written(imported);
+        let checked = structured.as_ref().unwrap_or(imported);
         let aliased = with_methods_written(checked);
         let methodical = aliased.as_ref().unwrap_or(checked);
         let declining = self.with_declining_methods(methodical);
@@ -1198,6 +1208,9 @@ include!("lowering/let_go.rs");
 include!("lowering/library_patterns.rs");
 // `typing.NamedTuple` classes: tuple indexing, unpacking, `_replace`, `_asdict`.
 include!("lowering/named_tuple.rs");
+// `typing.TypedDict` classes, written as classes with a field per key.
+include!("lowering/typed_dicts.rs");
+include!("lowering/typed_dict_uses.rs");
 // Member access and constant import lowering helpers.
 include!("lowering/member.rs");
 

@@ -135,7 +135,7 @@ impl ModuleBuilder<'_> {
     fn any_lambda_type(&mut self, lambda: &ruff_python_ast::ExprLambda) -> TypeId {
         let any = self.intern_type(Type::PyValue);
         let params = vec![any; lambda.parameters.as_deref().map_or(0, |parameters| parameters.iter().count())];
-        self.intern_type(Type::Function(FunctionType { params, return_ty: any, is_async: false, may_throw: false, rest: None, required_params: None, mutable_params: Vec::new() }))
+        self.intern_type(Type::Function(FunctionType::new(params, any)))
     }
 
     /// `argument` for a slot that takes any value. A lambda is a function of

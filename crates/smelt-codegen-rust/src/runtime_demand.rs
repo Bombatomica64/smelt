@@ -421,6 +421,8 @@ declare_needs! {
     /// The methods of a `SmeltPyValue`, its items and its iteration
     /// (`py_value_methods.rs`).
     PyValueMethods,
+    /// A `TypedDict` in a slot of no static type is a `dict` (`py_value.rs`).
+    PyTypedDict,
     /// A container can be given a value its static type does not have, through
     /// a name of a wider type, and keeps it (`py_wide.rs`).
     PyWide,
@@ -830,6 +832,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyTypedParams, &[Need::PyValue]),
+    (Need::PyTypedDict, &[Need::PyValueMethods, Need::Record]),
     // A container raises Python's lookup errors (`smelt_py_key_error` is the
     // checked dict read's), counts in `int`s, prints through `repr`, and hands
     // out its contents as identity-bearing lists.
@@ -1507,7 +1510,8 @@ impl RuntimeDemand {
         mir: &Mir,
         reference_classes: &std::collections::HashSet<smelt_hir::Symbol>,
     ) -> Self {
-        Self::of_with(mir, reference_classes, Self::default())
+        let planned = crate::stray_storage::PlannedViews::of(mir);
+        Self::of_with(mir, reference_classes, &planned, Self::default())
     }
 
     /// [`Self::of`], with what is `known` to be needed beside what the scan
@@ -1516,6 +1520,7 @@ impl RuntimeDemand {
     pub(crate) fn of_with(
         mir: &Mir,
         reference_classes: &std::collections::HashSet<smelt_hir::Symbol>,
+        crate::stray_storage::PlannedViews { views, strays }: &crate::stray_storage::PlannedViews,
         known: Self,
     ) -> Self {
         let mut demand = known;
@@ -1526,7 +1531,6 @@ impl RuntimeDemand {
         // object's field cannot hold, which goes through the erased carrier's
         // checked extraction (`smelt_view_store`). One that asks a getter, a method
         // or a nested record does not.
-        let views = crate::structural_views::StructuralViews::plan(mir);
         let unnamed = views
             .participants()
             .any(|name| views.holds_unnamed_cells(mir, name));
@@ -1536,7 +1540,6 @@ impl RuntimeDemand {
         if !views.untyped_sides().is_empty() {
             demand.add(Need::ClassSides);
         }
-        let strays = crate::stray_storage::StrayPlan::of(mir, &views);
         if !strays.is_empty() {
             demand.add(Need::Strays);
             if strays.sides_keep() {
@@ -1551,7 +1554,7 @@ impl RuntimeDemand {
         }) {
             demand.add(Need::LiveDicts);
         }
-        if converts_int32_values(mir, &views, &demand) {
+        if converts_int32_values(mir, views, &demand) {
             demand.add(Need::Int32Values);
         }
         // A typed list handed to an `unknown[]` slot shares its elements
@@ -1779,6 +1782,14 @@ impl RuntimeDemand {
             demand.add(Need::DeepEq);
         }
         demand.close();
+        let is_typed_dict = |class: &smelt_mir::MirClass| {
+            let mut protocols = class.protocols.iter();
+            protocols
+                .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyTypedDict { .. }))
+        };
+        if demand.has(Need::PyValue) && mir.classes.iter().any(is_typed_dict) {
+            demand.add(Need::PyTypedDict);
+        }
         // Only a program that names `SystemExit` ends with a status of its own.
         let names_exit = mir.symbols.lookup_rendered("SystemExit", "SystemExit");
         if demand.has(Need::PyException) && names_exit.is_some() {
@@ -2559,7 +2570,7 @@ impl RuntimeDemand {
         // The number of an object is that of its text, which the program may
         // hold nowhere else.
         if let Rvalue::PrimitiveCast {
-            op: smelt_hir::PrimitiveCastOp::ToJsNumber,
+            op: smelt_hir::PrimitiveCastOp::ToJsNumber | smelt_hir::PrimitiveCastOp::NumberOfAny,
             operand,
         } = value
             && crate::place_types::operand_ty(mir, locals, operand)

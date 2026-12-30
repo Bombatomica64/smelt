@@ -138,7 +138,7 @@ impl ModuleBuilder<'_> {
         let value_ty = Self::expr_ty(body, given);
         // Of any other type, what the value holds is asked when it is written: a
         // key or a part that JSON has no text for raises `TypeError` there.
-        let value = if self.is_json_serializable_type(value_ty) {
+        let value = if self.is_json_serializable_type(value_ty) && !self.holds_typed_dict(value_ty) {
             given
         } else {
             let any = self.python_value(smelt_hir::ErasureReason::SourceUnknown, self.span(call.arguments.args[0].range()), "json.dumps");
@@ -218,7 +218,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         // A type that JSON text does not say how to read is read from the value.
-        let ty = if self.is_json_serializable_type(asked) && !self.holds_write_only_json(asked) { asked } else { self.intern_type(Type::PyValue) };
+        let ty = if self.is_json_serializable_type(asked) && !self.holds_write_only_json(asked) && !self.holds_typed_dict(asked) { asked } else { self.intern_type(Type::PyValue) };
         // What stands at `Any` is made of these two, which a typed name of a
         // part then reads.
         let any = self.intern_type(Type::PyValue);

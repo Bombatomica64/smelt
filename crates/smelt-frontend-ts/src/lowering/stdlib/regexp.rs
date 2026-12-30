@@ -171,15 +171,10 @@ impl ModuleBuilder<'_> {
         // not a new erasure: "no return hint", so the replacer keeps the type its
         // body answers and the replacement applies `ToString` to it.
         let return_ty = self.unknown_type(NotNewErasure::NoHint);
-        self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }))
+        self.ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(params, return_ty)))
     }
 
     /// The initializer of a local that is never assigned again.

@@ -288,7 +288,7 @@ impl ModuleBuilder<'_> {
                 {
                     let params = taken.elts.iter().map(|param| self.library_type(param)).collect::<Option<Vec<_>>>()?;
                     let return_ty = self.library_type(returned)?;
-                    return Some(self.intern_type(Type::Function(FunctionType { params, return_ty, is_async: false, may_throw: false, rest: None, required_params: None, mutable_params: Vec::new() })));
+                    return Some(self.intern_type(Type::Function(FunctionType::new(params, return_ty))));
                 }
                 let parts: Vec<&Expr> = match sub.slice.as_ref() {
                     Expr::Tuple(tuple) => tuple.elts.iter().collect(),

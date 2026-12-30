@@ -238,13 +238,8 @@ impl ModuleBuilder<'_> {
         }
         let call_body = self.ctx.krate.push_body(call_body);
         let forwarding_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: given.params.clone(),
-            rest: None,
             required_params: given.required_params,
-            mutable_params: Vec::new(),
-            return_ty: iterable_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(given.params.clone(), iterable_ty)
         }));
         // The adapter: `(callback) => forwarding`, called at once on the value,
         // so the callback is evaluated once, where the slot is.
@@ -284,13 +279,8 @@ impl ModuleBuilder<'_> {
         }
         let adapter_body = self.ctx.krate.push_body(adapter);
         let adapter_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![value_ty],
-            rest: None,
             required_params: Some(1),
-            mutable_params: Vec::new(),
-            return_ty: forwarding_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(vec![value_ty], forwarding_ty)
         }));
         let adapter_closure = body.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {
@@ -789,13 +779,8 @@ impl ModuleBuilder<'_> {
         }
         let adapter_body = self.ctx.krate.push_body(adapter);
         let adapter_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![value_ty],
-            rest: None,
             required_params: Some(1),
-            mutable_params: Vec::new(),
-            return_ty: thunk_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(vec![value_ty], thunk_ty)
         }));
         let adapter_closure = body.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {

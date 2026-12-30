@@ -342,6 +342,7 @@ mod sweep_round3_tests;
 #[cfg(feature = "ty")]
 mod ty_resolution_tests;
 mod type_bindings_tests;
+mod typed_dict_tests;
 // Attributes an instance may be left without.
 mod method_init_tests;
 mod unset_attribute_tests;

@@ -133,7 +133,8 @@ pub use item::{
     Class, ClassKind, ClassProtocol, ConstItem, Descriptor, DescriptorValueField, Field,
     FieldDecodeFacts, Function, FunctionOwner, InheritedStaticAccess, Interface, InterfaceHeritage,
     Item, MethodSig, MutableGlobalInit, MutableGlobalItem, OwnMethod, ParamSig, PyEnumData,
-    StaticField, TypeAlias, TypeDecodeFacts, TypeParamDef, Visibility,
+    StaticField, TypeAlias, TypeDecodeFacts, TypeParamDef, TypedDictMethods, Visibility,
+    is_typed_dict_member,
 };
 pub use krate::{
     ADD_PROTOTYPE_MEMBER_SYMBOL, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_FORMAT_SYMBOL,

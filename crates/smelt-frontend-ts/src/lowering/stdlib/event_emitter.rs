@@ -150,16 +150,12 @@ impl ModuleBuilder<'_> {
                 .krate
                 .types
                 .intern(Type::Function(smelt_hir::FunctionType {
-                    params: vec![string_ty; params],
-                    rest: None,
                     required_params: Some(params),
-                    mutable_params: Vec::new(),
-                    return_ty: none_ty,
-                    is_async: false,
                     // A listener that throws leaves through the emitting call,
                     // which is what `statement_can_throw` already reports for
                     // `emit`; the signature has to agree with that.
                     may_throw: true,
+                    ..smelt_hir::FunctionType::new(vec![string_ty; params], none_ty)
                 })),
         )
     }

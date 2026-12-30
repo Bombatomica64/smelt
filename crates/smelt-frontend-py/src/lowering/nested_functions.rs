@@ -254,14 +254,9 @@ impl ModuleBuilder<'_> {
     /// The type of the closure a nested `def` becomes.
     fn nested_type(&mut self, signature: &NestedSignature<'_>, result: &NestedResult) -> TypeId {
         self.intern_type(Type::Function(FunctionType {
-            params: signature.params.clone(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: result.answered,
-            is_async: result.is_async,
-            may_throw: false,
-        }))
+is_async: result.is_async,
+..FunctionType::new(signature.params.clone(), result.answered)
+}))
     }
 
     /// The parameters of a nested `def`, without the values of its defaults.
@@ -279,10 +274,12 @@ impl ModuleBuilder<'_> {
             signature.names.push(Some(vararg.name.as_str()));
         }
         if let Some(kwarg) = &func.parameters.kwarg {
-            let value_ty = self.nested_param_ty(kwarg)?;
-            let key_ty = self.intern_type(Type::PyStr);
-            signature.callback.kwarg = Some(KwArgParam { index: signature.params.len(), value_ty });
-            signature.params.push(self.intern_type(Type::Dict(key_ty, value_ty)));
+            let (value_ty, is_typed_dict) = match self.unpacked_typed_dict(kwarg)? {
+                Some(class) => (class, true),
+                None => (self.nested_param_ty(kwarg)?, false),
+            };
+            signature.callback.kwarg = Some(KwArgParam { index: signature.params.len(), value_ty, is_typed_dict });
+            signature.params.push(self.keyword_dictionary(value_ty, is_typed_dict));
             signature.names.push(Some(kwarg.name.as_str()));
         }
         signature.callback.shape = Some(call_shape((self.module_name(), self.qualified_here(func.name.as_str())), &func.parameters));

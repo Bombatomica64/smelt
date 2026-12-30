@@ -332,7 +332,8 @@ impl ModuleBuilder<'_> {
         if let Some(listed) = self.py_collection_iteration_list(given, span, body) {
             return Ok(Some(listed));
         }
-        let source = self.member_text(given, body);
+        let entries = self.one_of_typed_dicts(given, body);
+        let source = self.member_text(entries, body);
         let source_ty = Self::expr_ty(body, source);
         if self.ctx.krate.types.get(source_ty) == Some(&Type::PyStr) {
             return Ok(Some(self.iterable_as_list(source, body)));
@@ -1116,14 +1117,9 @@ impl ModuleBuilder<'_> {
         closure_body.blocks[0].tail = Some(call);
         let body_id = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.intern_type(Type::Function(FunctionType {
-            params: own_tys.to_vec(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: function.may_throw,
-        }));
+may_throw: function.may_throw,
+..FunctionType::new(own_tys.to_vec(), return_ty)
+}));
         let name = declared_name.map(|written| self.intern_name(written_function_name(&written)));
         let closure = body.push_expr(HirExpr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {

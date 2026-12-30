@@ -343,6 +343,10 @@ impl ModuleBuilder<'_> {
         &self,
         name: &str,
     ) -> Option<&smelt_specialize::ClassDefinition> {
+        // A `TypedDict` is lowered as another class than the one `CPython` makes.
+        if self.typed_dicts.classes.contains_key(name) {
+            return None;
+        }
         let written = self.program_classes.distinct_classes().written_name(name);
         let source_name = written.as_deref().unwrap_or(name);
         self.specialization
@@ -1213,19 +1217,16 @@ impl ModuleBuilder<'_> {
                     return_ty = self.future_type(return_ty);
                 }
                 Type::Function(FunctionType {
-                    params,
-                    rest: signature.parameters.iter().position(|parameter| {
+rest: signature.parameters.iter().position(|parameter| {
                         matches!(
                             parameter.kind,
                             smelt_specialize::ParameterKind::VariadicPositional
                         )
                     }),
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty,
-                    is_async: signature.is_async,
-                    may_throw: signature.throws,
-                })
+is_async: signature.is_async,
+may_throw: signature.throws,
+..FunctionType::new(params, return_ty)
+})
             }
             smelt_specialize::StaticType::DynamicMetadata => {
                 // A specialized signature carries no source span; the record

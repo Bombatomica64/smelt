@@ -116,6 +116,7 @@ impl PrimitiveCastOp {
             Self::FromCharCodes => "from_char_codes",
             Self::FromCodePoints => "from_code_points",
             Self::ToJsNumber => "js_number",
+            Self::NumberOfAny => "number_of_any",
             Self::ToString => "string",
             Self::ToPrimitive => "primitive",
             Self::ToNumericPrimitive => "numeric_primitive",

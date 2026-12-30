@@ -584,6 +584,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_memo" => Need::PyMemo,
         "module_state" => Need::ModuleState,
         "py_value" => Need::PyValue,
+        "py_typed_dict" => Need::PyTypedDict,
         "py_typed_params" => Need::PyTypedParams,
         "py_value_ops" => Need::PyValueOps,
         "py_value_methods" => Need::PyValueMethods,

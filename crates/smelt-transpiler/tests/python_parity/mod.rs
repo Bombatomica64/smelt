@@ -85,6 +85,7 @@ mod tuple_keys;
 mod tuple_loops;
 mod type_parameter_text;
 mod type_var_tuples;
+mod typed_dicts;
 mod union_equality;
 mod union_operands;
 mod union_type_arguments;

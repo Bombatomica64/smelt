@@ -116,8 +116,12 @@ pub enum PrimitiveCastOp {
     BoolBesideInt,
     /// Parse a JavaScript-coerced string as a floating-point number.
     ParseFloat,
-    /// Convert with JavaScript `Number(...)` and unary-plus semantics.
+    /// JavaScript's `ToNumber`, which an operand of arithmetic and an argument of
+    /// `Math` go through. It throws for a `bigint`.
     ToJsNumber,
+    /// `Number(x)`, and the key of a list slot: [`Self::ToJsNumber`], for which a
+    /// `bigint` is a number too.
+    NumberOfAny,
     /// Convert to string.
     ToString,
     /// JavaScript `ToPrimitive` of an erased value under the `default` hint, as
@@ -138,6 +142,12 @@ pub enum PrimitiveCastOp {
 }
 
 impl PrimitiveCastOp {
+    /// Whether the cast gives JavaScript's number of a value.
+    #[must_use]
+    pub const fn gives_js_number(self) -> bool {
+        matches!(self, Self::ToJsNumber | Self::NumberOfAny)
+    }
+
     /// Whether the cast only asks an object for its primitive, and leaves every
     /// other value unchanged.
     #[must_use]

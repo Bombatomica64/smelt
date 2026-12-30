@@ -18,7 +18,7 @@ pub(super) fn with_fixture_binary(
 ) -> TestResult {
     let project = TempProject::new()?;
     build_python_fixture(name, project.path())?;
-    with_generated_binary(&project.path().join("dist/Cargo.toml"), check)
+    with_generated_binary(project.path(), check)
 }
 
 /// [`with_fixture_binary`] with the flusher thread held back and `edit` made to
@@ -33,7 +33,7 @@ fn with_held_binary(
     let dist = project.path().join("dist");
     hold_print_flusher_back(&dist)?;
     edit(&dist)?;
-    with_generated_binary(&dist.join("Cargo.toml"), check)
+    with_generated_binary(project.path(), check)
 }
 
 /// Bursts of `print` around a computation, the last one up to the end of the

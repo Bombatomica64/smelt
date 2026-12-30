@@ -1,0 +1,20 @@
+a
+a {'name': 'a', 'age': 2}
+3 {'name': 'a', 'age': 3}
+[{'kind': 'cat', 'lives': 8}, {'kind': 'dog', 'tricks': ['sit']}]
+{'item': 4} {'item': 4}
+5
+{'name': 'p', 'age': 50}
+2 {'name': 'p', 'age': 60}
+True True True True q q
+name q
+age 60
+name q
+age 60
+['age', 'name'] True None {'name': 'q', 'age': 60, 'z': 1} ['q', 60]
+{"name": "q", "age": 60}
+61
+{'name': 'q', 'age': 62, 'tags': ['t', 'u']} {'name': 'q', 'age': 62, 'tags': ['t', 'u']} 3
+['t', 'u'] None {'name': 'q', 'age': 62}
+{'members': [{'name': 'x', 'age': 10}, {'name': 'y', 'age': 20}], 'by_name': {'z': {'name': 'z', 'age': 30}}, 'lead': {'name': 'y', 'age': 20}} {'members': [{'name': 'x', 'age': 10}, {'name': 'y', 'age': 20}], 'by_name': {'z': {'name': 'z', 'age': 30}}, 'lead': {'name': 'y', 'age': 20}} 30
+3 w True

@@ -2,8 +2,17 @@
 # The edit loop of the parity suites: rebuild `smelt`, then run a suite against it.
 #
 #   scripts/parity.sh <suite> [test name filter or libtest option...]
+#   scripts/parity.sh changed [--list | --all]
 #
-#   suite  node_parity_tests, python_parity_tests or import_binding_tests
+#   suite    node_parity_tests, python_parity_tests or import_binding_tests
+#   changed  what did my edit change? Generates the program of every test of the three
+#            suites and looks it up among those that passed, on main or on this
+#            machine. Then runs the tests whose program is not there. Of more than
+#            SMELT_PARITY_SAMPLE (24) it runs that many, spread over the list, and
+#            exits with status 3: the rest is not checked. Run it again for the next
+#            ones, or with --all for all of them. --list only prints the tests.
+#            An edit to a runtime file changes every program that includes it: run the
+#            tests of what you edited by name first, as in the first form.
 #
 # The suites build from `smelt-parity-tests`, which does not depend on the compiler,
 # so an edit to it rebuilds `smelt` alone. `cargo test -p smelt-transpiler`, which
@@ -17,17 +26,74 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 read -ra cargo <<<"${SMELT_CARGO:-cargo}"
+suites=(node_parity_tests python_parity_tests import_binding_tests)
+usage() { sed -n '2,/^set -/{/^set -/d;s/^# \{0,1\}//p}' "$0" >&2; exit 2; }
 case "${1:-}" in
-  node_parity_tests | python_parity_tests | import_binding_tests) ;;
-  *) sed -n '2,/^set -/{/^set -/d;s/^# \{0,1\}//p}' "$0" >&2; exit 2 ;;
+  node_parity_tests | python_parity_tests | import_binding_tests) suites=("$1") ;;
+  changed) case "${2:-}" in "" | --list | --all) ;; *) usage ;; esac ;;
+  *) usage ;;
 esac
-suite=$1
-shift
 
 if [ -z "${SMELT_BIN:-}" ]; then
-  "${cargo[@]}" build -p smelt-transpiler --bin smelt
+  # Barely optimized, `smelt` rebuilds as fast and runs four times faster.
+  "${cargo[@]}" build --config profile.dev.opt-level=1 -p smelt-transpiler --bin smelt
   SMELT_BIN=${CARGO_TARGET_DIR:-target}/debug/smelt
 fi
 SMELT_BIN=$(realpath "$SMELT_BIN")
 export SMELT_BIN
-"${cargo[@]}" test -p smelt-parity-tests --features standalone --test "$suite" -- "$@"
+run_tests() {
+  "${cargo[@]}" test -p smelt-parity-tests --features standalone --no-fail-fast "${suites[@]/#/--test=}" -- "$@"
+}
+if [ "$1" != changed ]; then
+  shift
+  run_tests "$@"
+  exit
+fi
+
+# What passed on main, as its last CI run that this checkout contains recorded it.
+known_on_main() {
+  local run sha dir=$PWD/target/parity
+  while read -r run sha; do
+    git merge-base --is-ancestor "$sha" HEAD 2>/dev/null || continue
+    if [ ! -f "$dir/$sha.txt" ]; then
+      gh run download "$run" -p 'parity-keys-*' -D "$dir/$sha" >&2 || return 0
+      python3 scripts/parity_manifest.py merge --out "$dir/$sha.txt" "$dir/$sha"/*/*.txt >&2
+    fi
+    echo "$dir/$sha.txt"
+    return
+  done < <(gh run list --workflow ci.yml --branch main --event push --status success \
+    --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+}
+
+if [ -z "${SMELT_PARITY_MANIFEST_READ:-}" ]; then
+  SMELT_PARITY_MANIFEST_READ=$(known_on_main) || true
+fi
+export SMELT_PARITY_MANIFEST_READ
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+SMELT_PARITY_KNOWN_ONLY=1 run_tests >"$log" 2>&1 || true
+if [ "$(grep -c '^test result:' "$log")" -ne "${#suites[@]}" ]; then
+  cat "$log" >&2
+  exit 1
+fi
+grep '^\[parity-cache\] manifest' "$log" | sort -u >&2 || true
+mapfile -t changed < <(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log" | sort -u)
+count=${#changed[@]}
+echo "$count tests with a program not known to pass; $(grep -c '^test .* \.\.\. ok$' "$log") tests with none"
+[ "$count" -gt 0 ] || exit 0
+if [ "${2:-}" = --list ]; then
+  printf '%s\n' "${changed[@]}"
+  exit
+fi
+
+sample=${SMELT_PARITY_SAMPLE:-24}
+if [ "${2:-}" = --all ] || [ "$count" -lt "$sample" ]; then sample=$count; fi
+picked=()
+for ((i = 0; i < sample; i++)); do picked+=("${changed[i * count / sample]}"); done
+status=0
+run_tests --exact "${picked[@]}" || status=$?
+if [ "$sample" -lt "$count" ]; then
+  echo "NOT A FULL PASS: $((count - sample)) changed tests not run; run again for more, or with --all" >&2
+  [ "$status" -ne 0 ] || status=3
+fi
+exit "$status"

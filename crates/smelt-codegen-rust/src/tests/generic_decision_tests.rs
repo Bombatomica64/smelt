@@ -29,12 +29,11 @@ impl Decided {
         let Ok(settled) = SettledProgram::of(&mir) else {
             panic!("settling failed: {source}");
         };
-        let settled_mir = settled.mir().clone();
-        let Ok(plan) = RepresentationPlan::decide(&settled_mir, CrateKind::Library) else {
+        let Ok(plan) = RepresentationPlan::decide(&settled, CrateKind::Library) else {
             panic!("planning failed: {source}");
         };
         Self {
-            mir: settled_mir,
+            mir: settled.mir().clone(),
             plan,
         }
     }

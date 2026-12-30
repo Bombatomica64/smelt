@@ -163,13 +163,10 @@ let _smelt_tmp_10: ::std::rc::Rc<dyn Fn() -> ::std::rc::Rc<dyn Fn(JsString) -> f
 let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
 let _smelt_tmp_4 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 10.0;
-let _smelt_tmp_1 = ::std::rc::Rc::new({
-let offset = offset.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
-}
 });
 _smelt_tmp_1
 });
@@ -181,13 +178,10 @@ let _smelt_tmp_7: bool = !(_smelt_tmp_6);
 if _smelt_tmp_7 {
 _smelt_tmp_8 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 20.0;
-let _smelt_tmp_1 = ::std::rc::Rc::new({
-let offset = offset.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
-}
 });
 _smelt_tmp_1
 });
@@ -197,13 +191,10 @@ via_or_assign = Some(__smelt_logical_value_2);
 }
 _smelt_tmp_10 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 let offset: f64 = 30.0;
-let _smelt_tmp_1 = ::std::rc::Rc::new({
-let offset = offset.clone();
-move |closure_arg_0: JsString| {
+let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
 let _smelt_tmp_2: f64 = closure_arg_0.len() as f64;
 let _smelt_tmp_3: f64 = _smelt_tmp_2 + offset;
 _smelt_tmp_3
-}
 });
 _smelt_tmp_1
 });
@@ -1332,25 +1323,16 @@ export function joinTruthy(parts: (string | undefined)[]): string {
     assert_eq!(
         rust_items(&source, &["fn join_truthy"]),
         r#"fn join_truthy(parts: SmeltList<Option<JsString>>) -> JsString {
-let mut part: Option<JsString>;
-let mut _smelt_tmp_4: usize;
-let mut _smelt_tmp_5: bool;
 let mut _smelt_tmp_6: bool;
 let mut _smelt_tmp_7: JsString;
 let mut out: JsString = smelt_text!("").clone();
-let mut _smelt_tmp_3: usize = 0;
-loop {
-_smelt_tmp_4 = parts.len();
-_smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
-if !(_smelt_tmp_5) { break; }
-part = parts.borrow()[_smelt_tmp_3].clone();
-_smelt_tmp_6 = part.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
+for (_smelt_tmp_3, part) in parts.borrow().iter().enumerate() {
+_smelt_tmp_6 = (*part).as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
 if _smelt_tmp_6 {
-_smelt_tmp_7 = part.expect("optional value was absent after narrowing");
+_smelt_tmp_7 = (*part).clone().expect("optional value was absent after narrowing");
 out = out + &_smelt_tmp_7;
 } else {
 }
-_smelt_tmp_3 = _smelt_tmp_3 + 1;
 continue;
 }
 return out;

@@ -816,6 +816,11 @@ impl<'a> MirBody<'a> {
         }
     }
 
+    /// The position of each block.
+    pub(crate) fn positions(self) -> HashMap<BlockId, usize> {
+        self.blocks.iter().map(|block| block.id).zip(0..).collect()
+    }
+
     /// The declaration of `local`, if the index is in range.
     #[must_use]
     pub fn local_decl(self, local: LocalId) -> Option<&'a LocalDecl> {

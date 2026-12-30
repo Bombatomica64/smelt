@@ -117,7 +117,7 @@ pub const fn operand_base(operand: &Operand) -> Option<LocalId> {
 /// Every name, in every body, of the variables some closure writes: the local
 /// of the body that declares the variable and the local of each closure that
 /// captures it.
-fn written_captures(mir: &Mir) -> HashSet<(BodyKey, LocalId)> {
+pub(super) fn written_captures(mir: &Mir) -> HashSet<(BodyKey, LocalId)> {
     let mut written: HashSet<(BodyKey, LocalId)> = HashSet::new();
     for closure in &mir.closures {
         let targets: HashSet<LocalId> = closure

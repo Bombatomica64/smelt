@@ -13,6 +13,7 @@ impl FunctionEmitter<'_> {
         dest: LocalId,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        self.give_back_before(callee, out)?;
         let _reads = self.enter_statement(Some(dest));
         let local = self.local_decl(dest)?;
         let name = self.local_name(dest)?;

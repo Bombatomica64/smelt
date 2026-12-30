@@ -604,7 +604,9 @@ impl ModuleBuilder<'_> {
         let required = function.required_params.unwrap_or(function.params.len());
         let kind_of = |index: usize| match variadics {
             Some(FunctionVariadics { vararg: Some(rest), .. }) if rest.index == index => ParameterKind::Rest(rest.item_ty),
-            Some(FunctionVariadics { kwarg: Some(rest), .. }) if rest.index == index => ParameterKind::Keywords(rest.value_ty),
+            Some(FunctionVariadics { kwarg: Some(rest), .. }) if rest.index == index => {
+                if rest.is_typed_dict { ParameterKind::NamedKeywords(rest.value_ty) } else { ParameterKind::Keywords(rest.value_ty) }
+            }
             _ if index >= required => ParameterKind::Defaulted,
             _ => ParameterKind::Required,
         };
@@ -900,6 +902,7 @@ impl ModuleBuilder<'_> {
             ParameterKind::Defaulted => (ty.clone(), "", " = None"),
             ParameterKind::Rest(item) => (self.type_named(item), "*", ""),
             ParameterKind::Keywords(value) => (self.type_named(value), "**", ""),
+            ParameterKind::NamedKeywords(class) => (format!("Unpack[{}]", self.type_named(class)), "**", ""),
         };
         InstanceParameter { name: packed_name(packed.name.as_deref(), position), ty, annotation, stars, default }
     }
