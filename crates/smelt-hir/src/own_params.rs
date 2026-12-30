@@ -217,7 +217,54 @@ impl<'a, T: Table> Stated<'a, T> {
     }
 }
 
+/// Adds the parameters that `ty` mentions and no signature in it lists to `found`; `listed`
+/// are those of the signatures around it.
+fn free(
+    types: &TypeInterner,
+    ty: TypeId,
+    listed: &[Symbol],
+    (found, seen): (&mut Vec<Symbol>, &mut HashSet<TypeId>),
+) {
+    if !seen.insert(ty) {
+        return;
+    }
+    match types.get(ty) {
+        Some(Type::TypeParam { name }) => {
+            if name.is_own_param() && !listed.contains(name) && !found.contains(name) {
+                found.push(*name);
+            }
+        }
+        Some(Type::Function(inner)) if !inner.type_params.is_empty() => {
+            let around = [listed, &inner.type_params].concat();
+            let mut seen_there = HashSet::new();
+            for part in inner.params.iter().chain([&inner.return_ty]) {
+                free(types, *part, &around, (found, &mut seen_there));
+            }
+        }
+        Some(other) => {
+            for part in other.children() {
+                free(types, part, listed, (found, seen));
+            }
+        }
+        None => {}
+    }
+}
+
 impl TypeInterner {
+    /// `ty`, a part of a signature read outside it, with an erased value for each parameter
+    /// of the signature: nothing there says what it is.
+    #[must_use]
+    pub fn outside_its_signature(&mut self, ty: TypeId) -> TypeId {
+        let (mut found, mut seen) = (Vec::new(), HashSet::new());
+        free(self, ty, &[], (&mut found, &mut seen));
+        if found.is_empty() {
+            return ty;
+        }
+        let unknown = self.intern(Type::Unknown);
+        let given = found.into_iter().map(|own| (own, unknown)).collect();
+        Stated::new(&mut Growing(self), &given).of(ty).unwrap_or(ty)
+    }
+
     /// The signature `function` is where its own type parameters are `given`, in the order
     /// it lists them: what a call of it takes and answers, or a body written for it has.
     #[must_use]

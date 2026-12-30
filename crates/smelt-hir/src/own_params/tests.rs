@@ -113,3 +113,20 @@ fn an_opened_signature_has_what_is_given_for_its_own_parameters_alone() {
     let expected = FunctionType::new(vec![inner, string], strings);
     assert_eq!(types.opened(&function, &[string]), expected);
 }
+
+#[test]
+fn a_part_read_outside_its_signature_mentions_none_of_its_parameters() {
+    let mut types = TypeInterner::default();
+    let nested = same(&mut types, 1);
+    let own = param(&mut types, 1);
+    // What `<T>(x: T) => [T, <U>(x: U) => U]` answers.
+    let pair = types.intern(Type::Tuple(vec![own, nested]));
+    let whole = types.intern(signature(&[1], &[own], pair));
+    let Some(Type::Function(function)) = types.get(whole).cloned() else {
+        panic!("a function type");
+    };
+    let unknown = types.intern(Type::Unknown);
+    let expected = types.intern(Type::Tuple(vec![unknown, nested]));
+    assert_eq!(types.outside_its_signature(function.return_ty), expected);
+    assert_eq!(types.outside_its_signature(whole), whole);
+}

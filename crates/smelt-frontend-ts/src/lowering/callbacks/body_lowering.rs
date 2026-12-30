@@ -1459,7 +1459,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let own_type_params =
+        let mut own_type_params =
             self.push_closure_type_parameter_scope(arrow.type_parameters.as_deref())?;
         let result = (|| {
             let contextual_function = type_hint.and_then(|hint| {
@@ -1470,12 +1470,16 @@ impl ModuleBuilder<'_> {
                     None
                 }
             });
+            let declared_type_params = own_type_params.clone();
+            let span = self.span(arrow.span.start, arrow.span.end);
+            let contextual_function = contextual_function
+                .map(|function| self.context_in_body(function, span, &mut own_type_params));
             if let (Some(declared), Some(function)) = (
                 arrow.type_parameters.as_deref(),
                 contextual_function.as_ref(),
             ) {
                 self.instantiate_closure_type_params_at(
-                    (declared, &own_type_params),
+                    (declared, &declared_type_params),
                     &arrow.params,
                     function,
                 )?;

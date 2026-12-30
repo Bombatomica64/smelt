@@ -317,6 +317,56 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// `context`, the signature expected of the closure at `span`, as the closure's body has
+    /// it: the parameters it lists are declared for the body, in the scope of the closure's
+    /// `own`, and join those.
+    pub(in crate::lowering) fn context_in_body(
+        &mut self,
+        context: FunctionType,
+        span: Span,
+        own: &mut Vec<TypeParamDef>,
+    ) -> FunctionType {
+        let mut declared = Vec::new();
+        for position in 0..context.type_params.len() {
+            let key = format!(
+                "T{position}\u{1f}tp{}:@{}",
+                self.module_key.as_str(),
+                span.start
+            );
+            let symbols = &mut self.ctx.krate.symbols;
+            let name = symbols.intern_rendered(&key, &format!("T{position}"));
+            let param = self.ctx.krate.types.intern(Type::TypeParam { name });
+            self.types
+                .rebind_innermost(&format!("\u{1f}expected:{}", name.0), param);
+            declared.push(param);
+            own.push(TypeParamDef {
+                name,
+                constraint: None,
+                default: None,
+                span,
+                implicit_param: None,
+                callable_view: None,
+            });
+        }
+        if declared.is_empty() {
+            context
+        } else {
+            self.ctx.krate.types.opened(&context, &declared)
+        }
+    }
+
+    /// Reads `answer`, what a call answers, outside the signature called.
+    pub(in crate::lowering) fn open_answer(
+        &mut self,
+        answer: smelt_hir::ExprId,
+        body: &mut smelt_hir::Body,
+    ) {
+        let index = usize::try_from(answer.0).ok();
+        if let Some(answer) = index.and_then(|index| body.exprs.get_mut(index)) {
+            answer.ty = self.ctx.krate.types.outside_its_signature(answer.ty);
+        }
+    }
+
     /// Gives `closure`, lowered in the scope of the type parameters `declared`, the type a
     /// value of it has outside.
     pub(in crate::lowering) fn close_signature(

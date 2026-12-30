@@ -384,17 +384,31 @@ impl ModuleBuilder<'_> {
         // Its own type parameters are in scope as an arrow's are, at the types
         // the contextual signature gives them.
         let declared = function.type_parameters.as_deref();
-        let own = self.push_closure_type_parameter_scope(declared)?;
+        let mut own = self.push_closure_type_parameter_scope(declared)?;
+        let declared_params = own.clone();
+        let mut type_hint = type_hint;
         let contextual = type_hint
             .map(|hint| self.contextual_function_member_type(hint).unwrap_or(hint))
             .and_then(|hint| match self.ctx.krate.types.get(hint) {
                 Some(Type::Function(contextual)) => Some(contextual.clone()),
                 _ => None,
             });
-        let instantiated = match (declared, contextual) {
-            (Some(params), Some(at)) => {
-                self.instantiate_closure_type_params_at((params, &own), &function.params, &at)
+        let contextual = contextual.map(|context| {
+            if context.type_params.is_empty() {
+                return context;
             }
+            let at = self.span(span.start, span.end);
+            let context = self.context_in_body(context, at, &mut own);
+            let expected = Type::Function(context.clone());
+            type_hint = Some(self.ctx.krate.types.intern(expected));
+            context
+        });
+        let instantiated = match (declared, contextual) {
+            (Some(params), Some(at)) => self.instantiate_closure_type_params_at(
+                (params, &declared_params),
+                &function.params,
+                &at,
+            ),
             _ => Ok(()),
         };
         let value = instantiated.and_then(|()| {
