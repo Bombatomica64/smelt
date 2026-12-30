@@ -35,6 +35,7 @@ pub mod Plain
 pub mod Presence
 pub mod Point
 pub mod Promised
+pub mod Receiver
 pub mod Requests
 pub mod Seen
 pub mod Settled

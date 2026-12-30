@@ -83,12 +83,13 @@ fn smelt_push_this_lazy<T: Clone + 'static>(instance: T, erase: impl Fn(T) -> Sm
 
 //~ A FRAME takes its receiver at entry. JavaScript passes `this` to a call
 //~ like a hidden argument: a member call, `.call`/`.apply`/`.bind` supply
-//~ one, a plain call supplies `undefined`. The channel models that by being
-//~ non-`undefined` only between the install at a call and the callee's
-//~ entry: every generated function and closure body takes (or discards) the
-//~ receiver as its first act and leaves `undefined` behind, so any call its
-//~ body makes without installing a receiver -- a plain `f()`, a callback a
-//~ helper invokes -- sees `undefined`, typed or erased.
+//~ one, a plain call supplies `undefined`. A function that such a call can
+//~ enter takes the receiver, or clears the channel before it calls code that
+//~ could read it (`smelt_mir::this_channel` says which must): a call that
+//~ installs nothing -- a plain `f()`, a callback a helper invokes -- then
+//~ finds `undefined`. The same holds for a function of the runtime that
+//~ resumes a body past its entry, as a generator's untyped `next` does: it
+//~ clears the channel first.
 /// Take the receiver installed for this frame, leaving `undefined` for the calls its body makes.
 fn smelt_take_this() -> SmeltThisBinding {
     SMELT_THIS.with(|slot| slot.replace(SmeltThisBinding::Value(SmeltUnknown::Undefined)))

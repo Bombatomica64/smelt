@@ -15,8 +15,12 @@ use crate::list_escape::rvalue_called_operands;
 use crate::{Operand, Rvalue};
 
 /// The program code an operation may run.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
+)]
 #[derive(Debug)]
-pub(super) enum Runs<'v> {
+pub(crate) enum Runs<'v> {
     /// None.
     Nothing,
     /// This function, with these arguments when they are listed.
@@ -41,7 +45,7 @@ impl<'v> Runs<'v> {
         clippy::too_many_lines,
         reason = "one arm for each answer; every operation is named in one"
     )]
-    pub(super) fn by(operation: &'v Rvalue) -> Self {
+    pub(crate) fn by(operation: &'v Rvalue) -> Self {
         match operation {
             Rvalue::ClosureCall { callee, args } => Self::Invokes(callee, Some(args)),
             Rvalue::ClosureCallSpread { callee, .. } | Rvalue::ClosureCallRest { callee, .. } => {
