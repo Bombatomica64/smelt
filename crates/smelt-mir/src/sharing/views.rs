@@ -9,9 +9,11 @@
 //! that time, the view is given back after its last use.
 //!
 //! It can be given back where a statement stands to do it at, and where every way
-//! there holds it. Past any other end of its use, the view counts as used further
-//! on ([`Range::ends`]). If a write comes then, the local owns a copy after all,
-//! and the answer is looked for again with that settled ([`Refused`]).
+//! there holds it. A view that a loop fills may not be there after the loop, which
+//! may not have run, though a name that can refer to it is still used. Past any
+//! other end of its use, the view counts as used further on ([`Range::ends`]). If a
+//! write comes then, the local owns a copy after all, and the answer is looked for
+//! again with that settled ([`Refused`]).
 //!
 //! A view of an element of a view borrows both lists, and the outer view stays for
 //! as long as the inner one is held.
@@ -547,6 +549,15 @@ impl Range<'_> {
             return Some((self.kept, Vec::new()));
         }
         let ways = &self.flow.ways;
+        let assigns: Vec<bool> = self.points.iter().map(|point| point.reads).collect();
+        // Where the local may not have been assigned yet: there is nothing to give back.
+        let unfilled = if is_set(&assigns, 0) {
+            vec![false; assigns.len()]
+        } else {
+            let mut found = self.flow.reached(0, &assigns);
+            *found.first_mut()? = true;
+            found
+        };
         let (live, ends) = loop {
             let live = loan::live(&self.points, &self.flow.ways);
             let mut ends = Vec::new();
@@ -556,8 +567,10 @@ impl Range<'_> {
                 if !point.reads && !is_set(&live, index) {
                     continue;
                 }
+                let is_filled = point.reads || !is_set(&unfilled, index);
                 for next in following.iter().filter(|next| !is_set(&live, **next)) {
-                    match self.end_between(index, *next, &live) {
+                    let given_back = is_filled.then(|| self.end_between(index, *next, &live));
+                    match given_back.flatten() {
                         Some(end) if ends.contains(&end) => {}
                         Some(end) => ends.push(end),
                         None => held_on.push(*next),
