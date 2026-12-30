@@ -237,6 +237,18 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether `value` reads the variable of `local`, by its name or through a
+    /// reference to it or to a part of it.
+    pub(super) fn reads_variable(&self, value: &Rvalue, local: LocalId) -> bool {
+        let mut read = HashSet::new();
+        value.read_locals(|it| {
+            read.insert(it);
+        });
+        read.contains(&local)
+            || read.iter().any(|it| self.refers_to_a_part(*it))
+                && !self.referring_through(local).is_disjoint(&read)
+    }
+
     /// The locals given a part of `root`, or of another of them, that `is_reference`
     /// holds for.
     fn reached_through(

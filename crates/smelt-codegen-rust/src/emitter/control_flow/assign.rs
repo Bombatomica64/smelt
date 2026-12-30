@@ -161,11 +161,12 @@ impl FunctionEmitter<'_> {
         let assignment = target.text();
         // The target's guard is taken after the value is evaluated, so a value
         // that holds its own guard on the same cell has to finish first. A
-        // value that reads the very local it is stored into finishes first too:
-        // a borrow it takes (`values.borrow().iter()..` in
-        // `values = values.slice(1)`) lives to the end of its statement, and
-        // the store would conflict with it (E0506). Bound by a `let`, the
-        // value's temporaries are dropped before the store.
+        // value that reads the very local it is stored into, also through a
+        // reference to it, finishes first too: a borrow it takes
+        // (`values.borrow().iter()..` in `values = values.slice(1)`) lives to
+        // the end of its statement, and the store would conflict with it
+        // (E0506). Bound by a `let`, the value's temporaries are dropped before
+        // the store.
         // A scalar (`i = i + 1`) is read by copy and a string is consumed by
         // value (`out = out + &part`): neither holds a borrow of the target,
         // unless the target is itself a guarded cell (a shared capture), whose
@@ -183,9 +184,7 @@ impl FunctionEmitter<'_> {
                             | Type::PyStr
                     )
                 );
-                let mut reads = false;
-                value.reads(|operand| reads |= operand.reads_local(*local));
-                reads && (!scalar || target.guarded_cell().is_some())
+                (!scalar || target.guarded_cell().is_some()) && self.reads_variable(value, *local)
             }
             // Only a field store reaches this tail among the projected
             // targets (an index or global store is emitted above); it stores
@@ -198,9 +197,7 @@ impl FunctionEmitter<'_> {
             // panics "already borrowed".
             Place::Field { base, .. } => {
                 let base_ty = self.local_decl(*base)?.ty;
-                let mut reads = false;
-                value.reads(|operand| reads |= operand.reads_local(*base));
-                reads && self.is_reference_class_type(base_ty)
+                self.is_reference_class_type(base_ty) && self.reads_variable(value, *base)
             }
             Place::Index { .. } | Place::Global { .. } => false,
         };

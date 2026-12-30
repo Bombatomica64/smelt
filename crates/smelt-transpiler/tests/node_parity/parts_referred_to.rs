@@ -63,3 +63,11 @@ fn a_part_is_compared_with_an_optional_in_place() -> TestResult {
 fn a_part_stays_what_it_was_when_it_is_written_through_any() -> TestResult {
     verified_program("parts_written_through_any", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a variable gets a value made from a reference to it. The
+/// record is a handle, so what is read of it is borrowed until the value is made, and
+/// no longer: the store comes after.
+#[test]
+fn a_variable_is_assigned_from_a_reference_to_it() -> TestResult {
+    verified_program("assigned_from_a_reference", &[]).map(drop)
+}
