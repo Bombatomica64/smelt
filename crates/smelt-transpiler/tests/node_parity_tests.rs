@@ -4576,13 +4576,11 @@ fn list_element_callback_mutation() -> TestResult {
     Ok(())
 }
 
-/// A frame discards the receiver its call was given only when a call it makes
-/// without supplying one may reach a reader of `this`
-/// (`smelt_mir::this_channel`): a plain call of a function that reads `this`,
-/// a function value it calls or hands to an array operation, a generic
-/// callable. A frame whose calls all reach frames that discard for themselves
-/// (`viaRelay`), and a leaf, start with no prologue, and every reader still
-/// sees `undefined` from a plain call.
+/// A frame clears the receiver its call was given only when such a call can
+/// enter it and a call it makes without supplying one may reach a reader of
+/// `this` (`smelt_mir::this_channel`). A frame whose calls all reach frames
+/// that clear for themselves (`viaRelay`), and a leaf, start with no prologue,
+/// and every reader still sees `undefined` from a plain call.
 #[test]
 fn receiver_channel_elision() -> TestResult {
     let name = "receiver_channel_elision";
@@ -6754,4 +6752,49 @@ fn arguments_taken_once() -> TestResult {
 #[test]
 fn pair_evaluated_once() -> TestResult {
     verify_node_parity("pair_evaluated_once")
+}
+
+/// A field several arms of a union have, each at its own type, is written where the
+/// value is known to be one of them.
+#[test]
+fn union_field_written() -> TestResult {
+    verified_program("union_field_written", &[]).map(drop)
+}
+
+/// What a test of a union said is known where it is kept in a `const`, and after a
+/// branch that leaves.
+#[test]
+fn union_test_kept() -> TestResult {
+    verified_program("union_test_kept", &[]).map(drop)
+}
+
+/// A conditional whose two sides are different arms of a union answers the union.
+#[test]
+fn union_in_conditional() -> TestResult {
+    verified_program("union_in_conditional", &[]).map(drop)
+}
+
+/// An element that a variable refers to in its list is thrown.
+#[test]
+fn held_element_thrown() -> TestResult {
+    verified_program("held_element_thrown", &[]).map(drop)
+}
+
+/// A list that a closure captures is replaced right after a write that may throw.
+#[test]
+fn list_replaced_after_checked_write() -> TestResult {
+    verified_program("list_replaced_after_checked_write", &[]).map(drop)
+}
+
+/// A write by index through an `unknown` that is an array reaches the array.
+#[test]
+fn erased_list_written() -> TestResult {
+    verified_program("erased_list_written", &[]).map(drop)
+}
+
+/// A variable that a closure sets to `undefined` after the checker narrowed it is
+/// read as it is where a use takes the absence.
+#[test]
+fn variable_cleared_by_closure() -> TestResult {
+    verified_program("variable_cleared_by_closure", &[]).map(drop)
 }

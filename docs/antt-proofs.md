@@ -80,6 +80,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
 | `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
+| `Receiver` | `Graph::clearing` in `this_channel/entered.rs`: which frames clear the channel that carries `this` to a call | `takes_its_own`: a function that reads `this` finds what the call that entered it supplied, a receiver (its own frame's, handed on, too) or none, whatever calls came before and however they ended. The sets the rule reads are not trusted: the theorem holds for any that `settled` accepts |
 | `Requests` | `grows_from` and `embeds` in `instances.rs`: a body that asks for its own function at a type one asked for before is embedded in does not get it | `asking_ends`: every way of asking ends, whatever the bodies ask for. `taken_sound`: what the check takes is what the theorem calls taken |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
@@ -206,6 +207,13 @@ The proofs do not show that the Rust is correct. Trusted are:
   every conversion of a record. The set of a member asks for no order and no class, so nothing is trusted about either.
   A store that a runtime function makes on its own counts as one without a type. That a captured local gets one value is
   `SharedLocals` and `single_write`: a second write that they miss would give the older function;
+- for `Receiver`, the facts: that `BodyReader` exposes every value it puts where a call with a receiver could find it, that
+  the operations of `called_plainly` install none and keep nothing, that `Runs::by` names every operation that runs code, and
+  that a guard puts back what the channel held. A function of the runtime which resumes a body that is past its entry
+  clears the channel itself; the untyped `next`, `return` and `throw` of a generator are the only ones. A function that the
+  runtime keeps and calls later (a listener, a timer, a mock) was a value when it was given, so it takes or clears for itself,
+  and an `async` body goes on from a frame that awaits, which clears, or from the event loop. A mistake there gives a function the `this` of
+  an earlier call: a **wrong value**;
 - for `Open`: that every write by a computed key, and every view, goes through the methods `live_view.rs` writes for the
   record (`smelt_field_set`), that `removed_keys` sees every operation that takes a property out of an object and
   `untyped_writes` every one that writes through a value of no static type, that
@@ -1068,3 +1076,20 @@ Planted defects in `Loan` (2026-12-29, each restored after):
 | `live` not checked | `at_point` | 0 |
 | always `place` | `place_sound` | 12 |
 | a use not counted | `came_live` | 12 |
+
+Planted defects in `Receiver` (2026-12-30, each restored after). The last two are in the Rust:
+
+| Planted | Refused at |
+| --- | --- |
+| what enters a wrapper does not enter its item | `after_wrapper` |
+| what enters a place does not enter what was stored there | `means` |
+| what is stored hands nothing on to the place | `means` |
+| what is exposed is not entered | `means` |
+| a frame that calls unknown code hands nothing on | `after_asks` |
+| a frame that calls a reader hands nothing on | `after_calls` |
+| a function that takes the receiver hands nothing on | `takes_its_own` |
+| a wrapper counts as a frame that clears | `not_entered` |
+| a frame that calls unknown code need not clear | `after_asks` |
+| a frame that calls a known reader need not clear | `after_calls` |
+| no frame clears | `receiver_left_over` |
+| the untyped `next()` of a generator does not clear | `receiver_left_over` |

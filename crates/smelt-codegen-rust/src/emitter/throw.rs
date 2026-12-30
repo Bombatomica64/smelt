@@ -7,9 +7,11 @@
 //! error channel as a `SmeltUnknown`.
 
 use super::*;
+use crate::emitter::local_declaration::predeclared_locals_for_function;
 use crate::rust::RustExpr;
 use crate::thrown;
 use smelt_mir::ClosureId;
+use smelt_mir::sharing::LoanEnd;
 
 impl FunctionEmitter<'_> {
     /// Renders the `return Err(..)` statement for a `Terminator::Throw`.
@@ -117,6 +119,39 @@ impl FunctionEmitter<'_> {
     /// because the value is rendered at the throw site instead.
     pub(super) fn is_folded_throw_payload(&self, local: LocalId) -> bool {
         self.folded_throw_payloads.contains(&local)
+    }
+
+    /// Keeps in their own statements the parts of a `throw` that are the last to use
+    /// a view of a list element (`throw new Error(names[at])`): the view is given back
+    /// right after the statement ([`Self::give_back_after`]), and the `throw` that
+    /// would read it follows.
+    pub(super) fn stage_last_uses_of_views(&mut self) {
+        let Some(views) = self
+            .body_views()
+            .filter(|_| !self.folded_throw_payloads.is_empty())
+        else {
+            return;
+        };
+        let last_uses = views.ends.iter().filter_map(|(_, end)| {
+            let LoanEnd::After(position, at) = end else {
+                return None;
+            };
+            let block = self.function.blocks.get(*position)?;
+            block.statements.get(*at)?.defs()
+        });
+        let staged: Vec<LocalId> = last_uses
+            .filter(|local| self.folded_throw_payloads.contains(local))
+            .collect();
+        if staged.is_empty() {
+            return;
+        }
+        let predeclared = predeclared_locals_for_function(self.mir, self.function);
+        for local in staged {
+            self.folded_throw_payloads.remove(&local);
+            if predeclared.contains(&local) {
+                self.predeclared_locals.insert(local);
+            }
+        }
     }
 
     /// Renders a folded throw-payload local as the expression it was assigned.

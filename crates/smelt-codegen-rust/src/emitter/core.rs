@@ -63,6 +63,7 @@ impl<'mir> FunctionEmitter<'mir> {
         emitter.predeclare_viewed_lists();
         let parts = emitter.part_references();
         emitter.by_reference_param_locals.extend(parts);
+        emitter.stage_last_uses_of_views();
         Ok(emitter)
     }
 

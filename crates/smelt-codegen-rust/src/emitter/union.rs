@@ -6,6 +6,7 @@
 
 use super::render_scope::UnionReturn;
 use super::*;
+use crate::emitter::counted_calls::can_hold;
 use crate::enum_writer::{ArmValue, EnumArm, EnumDecl};
 use crate::rust::RustExpr;
 use crate::rust::RustType;
@@ -1896,6 +1897,11 @@ impl FunctionEmitter<'_> {
     /// member's typed struct-field assignment — the value is rendered at that
     /// arm's declared field type, so nothing is erased on the way in.
     ///
+    /// The checker lets the value in at every arm the receiver can still be of. An
+    /// arm whose property can hold no value of that type
+    /// ([`Self::property_can_take`]) is therefore one a narrowing ruled out, and a
+    /// value in it is a `TypeError`, as where an arm is read.
+    ///
     /// TypeScript accepts a write to a property only some arms declare after
     /// narrowing the receiver to those, so a value in one of them is written in
     /// place. The tag cannot reproduce a narrowing the MIR did not record: any
@@ -1922,9 +1928,27 @@ impl FunctionEmitter<'_> {
                     |(_, descriptor)| descriptor.setter.is_some(),
                 )
         };
-        let written: Vec<TypeId> = members.iter().copied().filter(is_written).collect();
-        if written.is_empty() {
+        let declaring: Vec<TypeId> = members.iter().copied().filter(is_written).collect();
+        if declaring.is_empty() {
             return Ok(None);
+        }
+        let value_ty = if let Rvalue::Use(operand) = value {
+            Some(self.operand_ty(operand)?)
+        } else {
+            None
+        };
+        let takes_it = |member: &TypeId| {
+            let stored = match self.shared_dictionary_arm(*member) {
+                Some((_, item)) => Some(item),
+                None => self.union_arm_field_ty(*member, field),
+            };
+            stored
+                .zip(value_ty)
+                .is_none_or(|(field_ty, given)| self.property_can_take(field_ty, given))
+        };
+        let mut written: Vec<TypeId> = declaring.iter().copied().filter(takes_it).collect();
+        if written.is_empty() {
+            written.clone_from(&declaring);
         }
         let union_enum_name = self.union_name(base_ty);
         let arm = RustExpr::path("smelt_union_arm");
@@ -1953,17 +1977,69 @@ impl FunctionEmitter<'_> {
                 "{union_enum_name}::M{index}(smelt_union_arm) => {{ {write} }}"
             ));
         }
-        if written.len() < members.len() {
-            arms.push(format!(
-                "_ => {}",
+        let excluded = if declaring.len() < members.len() {
+            format!(
+                ", _ => {}",
                 self.erased_union_field_write(base, field, value)?
-            ));
-        }
+            )
+        } else {
+            let is_covered =
+                |index: usize| members.get(index).is_some_and(|it| written.contains(it));
+            self.excluded_union_arms(base_ty, members, is_covered, base_ty)?
+        };
         Ok(Some(RustExpr::atom(format!(
-            "match {} {{ {} }}",
+            "match {} {{ {}{excluded} }}",
             self.union_written_receiver(base, &written)?,
             arms.join(", ")
         ))))
+    }
+
+    /// Whether a property of type `stored` can take some value of type `value`, as
+    /// TypeScript assigns: an optional one takes the absent value, a record one an
+    /// object with every property it requires.
+    fn property_can_take(&self, stored: TypeId, value: TypeId) -> bool {
+        if stored == value {
+            return true;
+        }
+        let types = &self.mir.types;
+        match (types.get(stored), types.get(value)) {
+            (Some(Type::Optional(..)), Some(Type::None(_))) => true,
+            (Some(Type::Union(arms)), _) => {
+                arms.iter().any(|arm| self.property_can_take(*arm, value))
+            }
+            (_, Some(Type::Union(arms))) => {
+                arms.iter().any(|arm| self.property_can_take(stored, *arm))
+            }
+            (Some(Type::Optional(present, _)), _) => self.property_can_take(*present, value),
+            (_, Some(Type::Optional(present, _))) => self.property_can_take(stored, *present),
+            (
+                Some(Type::Class { .. }),
+                Some(
+                    Type::Class { .. }
+                    | Type::List(_)
+                    | Type::Tuple(_)
+                    | Type::Float
+                    | Type::Int
+                    | Type::FixedInt(_)
+                    | Type::Bool
+                    | Type::String,
+                ),
+            ) => {
+                let required = self.structural_record_fields(stored).unwrap_or_default();
+                required
+                    .iter()
+                    .filter(|field| !matches!(types.get(field.ty), Some(Type::Optional(..))))
+                    .all(|field| {
+                        self.symbol_source_name(field.name)
+                            .is_ok_and(|name| self.type_has_property_statically(value, name))
+                    })
+            }
+            (
+                Some(Type::Float | Type::Int | Type::FixedInt(_)),
+                Some(Type::Class { .. } | Type::Dict(..)),
+            ) => false,
+            _ => can_hold(self.mir, value, stored),
+        }
     }
 
     /// The block that writes `base.field = value` for a union `base` stored in an

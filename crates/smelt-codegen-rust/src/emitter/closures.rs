@@ -691,6 +691,7 @@ impl FunctionEmitter<'_> {
             // carry into its body: see `child_for_closure`.
             let mut emitter = self.child_for_closure(&function, closure)?;
             emitter.list_body = Some(smelt_mir::BodyKey::Closure(id));
+            emitter.stage_last_uses_of_views();
             for (index, param) in closure.params.iter().enumerate() {
                 emitter
                     .bindings

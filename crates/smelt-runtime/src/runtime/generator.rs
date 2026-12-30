@@ -257,6 +257,7 @@ impl<Y, R: Clone + Default, N: Default> SmeltGenerator<Y, R, N> {
 #[allow(dead_code)]
 fn smelt_erased_protocol_call(iterator: &SmeltUnknown, name: &str, args: Vec<SmeltUnknown>) -> Result<Option<SmeltUnknown>, Box<dyn ::std::error::Error>> {
     let SmeltUnknown::Object(object) = iterator else { return Ok(None) };
+    /*@if this_channel*/let _smelt_this_guard = smelt_push_this(iterator.clone());/*@end*/
     match object.get(name).or_else(|| object.get(&format!("__smelt_method:{name}"))) { Some(SmeltUnknown::Function(method)) => method(args).map(Some), _ => Ok(None) }
 }
 /// The error of iterating a value that is no iterator.
@@ -379,6 +380,9 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
         let given = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltUnknown::Undefined));
         let handed = given.clone();
         let step: ::std::rc::Rc<dyn Fn(SmeltGeneratorCommand<N, R>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |command| {
+            //~ The call `iterator.next()` names the iterator, which is no receiver of
+            //~ what the body calls.
+            /*@if this_channel*/smelt_reset_this();/*@end*/
             let returning = matches!(command, SmeltGeneratorCommand::Return(_));
             let (value, done) = match generator.try_resume(command)? {
                 SmeltGeneratorResult::Yielded(value) => (yielded(value), false),
@@ -426,6 +430,7 @@ impl<Y: Clone + 'static, R: Clone + 'static, N: 'static> SmeltAsyncGenerator<Y, 
         let (yielded, returned_out) = (::std::rc::Rc::new(yielded), ::std::rc::Rc::new(returned_out));
         let generator = self;
         let step: ::std::rc::Rc<dyn Fn(SmeltGeneratorCommand<N, R>) -> SmeltUnknown> = ::std::rc::Rc::new(move |command| {
+            /*@if this_channel*/smelt_reset_this();/*@end*/
             let (yielded, returned_out) = (yielded.clone(), returned_out.clone());
             let future = generator.resume(command);
             SmeltUnknown::Promise(SmeltPromise::from_future(Box::pin(async move {
