@@ -2,3 +2,9 @@ found [ 1, 2 ]
 found TypeError
 popped refused
 popped TypeError
+placed [ 1, 2 ]
+placed TypeError
+keyed [ 1, 2 ]
+keyed TypeError
+shifted [ 1, 2 ]
+shifted TypeError

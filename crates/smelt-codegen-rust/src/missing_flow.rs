@@ -32,8 +32,8 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId, TypeParamDef};
 use smelt_mir::{
-    BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Read, Rvalue, Statement, Terminator,
-    rvalue_mints_fresh_list,
+    BasicBlock, BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Read, Rvalue, Statement,
+    Terminator, rvalue_mints_fresh_list,
 };
 
 use crate::{
@@ -82,11 +82,7 @@ pub(crate) enum Through {
 impl MissingFlow {
     /// Add what `body`, whose closures are made in it, passes.
     pub(crate) fn add_body(&mut self, kinds: &StoredKinds<'_>, body: MirBody<'_>) {
-        let walk = Walk {
-            mir: kinds.mir,
-            kinds,
-            body,
-        };
+        let walk = Walk::new(kinds, body);
         walk.variables(self);
         for block in body.blocks {
             for statement in &block.statements {
@@ -331,9 +327,26 @@ struct Walk<'mir> {
     kinds: &'mir StoredKinds<'mir>,
     /// The body.
     body: MirBody<'mir>,
+    /// The type of each of its locals, when it mentions a type parameter or can hold
+    /// a function that takes one, as an erased value can.
+    mentioned: Vec<Option<TypeId>>,
 }
 
-impl Walk<'_> {
+impl<'mir> Walk<'mir> {
+    /// Walk `body`, asking once what the type of each local mentions.
+    fn new(kinds: &'mir StoredKinds<'mir>, body: MirBody<'mir>) -> Self {
+        let mir = kinds.mir;
+        let mentions =
+            |ty: &TypeId| visit_type_params(mir, *ty, &mut |_| true) || may_hold_function(mir, *ty);
+        let types = body.locals.iter().map(|decl| decl.ty);
+        Self {
+            mir,
+            kinds,
+            body,
+            mentioned: types.map(|ty| Some(ty).filter(mentions)).collect(),
+        }
+    }
+
     /// Record what the types of the body's locals say of them.
     fn variables(&self, flow: &mut MissingFlow) {
         for index in 0..self.body.locals.len() {
@@ -359,15 +372,10 @@ impl Walk<'_> {
         self.mentioned_type(local).map(|_| (self.body.owner, local))
     }
 
-    /// The type of `local`, when it mentions a type parameter or can hold a
-    /// function that takes one, as an erased value can.
+    /// The type of `local`, when it is one of those [`Self::mentioned`] has.
     fn mentioned_type(&self, local: LocalId) -> Option<TypeId> {
-        self.body
-            .local_decl(local)
-            .map(|decl| decl.ty)
-            .filter(|ty| {
-                visit_type_params(self.mir, *ty, &mut |_| true) || may_hold_function(self.mir, *ty)
-            })
+        let index = usize::try_from(local.0).ok()?;
+        self.mentioned.get(index).copied().flatten()
     }
 
     /// Whether `local` may hold a value it is given later: a container, or a
@@ -416,15 +424,7 @@ impl Walk<'_> {
 
     /// Record what `terminator` passes.
     fn terminator(&self, flow: &mut MissingFlow, terminator: &Terminator) {
-        let made = if let Terminator::Call {
-            callee: Callee::Op(value, _),
-            ..
-        } = terminator
-        {
-            Some(value.as_ref())
-        } else {
-            None
-        };
+        let made = called_operation(terminator);
         let mut read = Vec::new();
         terminator.reads(|operand| read_locals(operand, &mut read));
         self.join(flow, &read, terminator.defs(), made);
@@ -493,11 +493,7 @@ impl Walk<'_> {
         let Some(closure) = self.mir.closure(*id) else {
             return;
         };
-        let inner = Walk {
-            mir: self.mir,
-            kinds: self.kinds,
-            body: closure.as_mir_body(),
-        };
+        let inner = Walk::new(self.kinds, closure.as_mir_body());
         for capture in &closure.captures {
             let outside = self.variable(capture.source_local);
             let inside = capture.target_local.and_then(|local| inner.variable(local));
@@ -515,21 +511,56 @@ impl Walk<'_> {
                 flow.pass(held, given);
             }
         }
-        for block in inner.body.blocks {
-            if let Some(Terminator::Return(operand)) = &block.terminator {
-                let mut answered = Vec::new();
-                read_locals(operand, &mut answered);
-                for local in answered {
-                    let Some(answer) = inner.variable(local) else {
-                        continue;
-                    };
-                    flow.pass(answer, held);
-                    if inner.is_holder(local) {
-                        flow.answered.push((held, answer));
-                    }
+        for operand in handed_out(inner.body.blocks) {
+            let mut answered = Vec::new();
+            read_locals(operand, &mut answered);
+            for local in answered {
+                let Some(answer) = inner.variable(local) else {
+                    continue;
+                };
+                flow.pass(answer, held);
+                if inner.is_holder(local) {
+                    flow.answered.push((held, answer));
                 }
             }
         }
+    }
+}
+
+/// What a body of these `blocks` gives its caller: what it returns, and what it yields.
+pub(crate) fn handed_out(blocks: &[BasicBlock]) -> impl Iterator<Item = &Operand> {
+    blocks.iter().flat_map(|block| {
+        let ends = block.terminator.as_ref().and_then(|end| {
+            if let Terminator::Return(operand) = end {
+                Some(operand)
+            } else {
+                called_operation(end).and_then(yielded)
+            }
+        });
+        let runs = block.statements.iter().filter_map(Statement::value);
+        runs.filter_map(yielded).chain(ends)
+    })
+}
+
+/// The operation `terminator` runs, when it is one that may throw.
+fn called_operation(terminator: &Terminator) -> Option<&Rvalue> {
+    if let Terminator::Call {
+        callee: Callee::Op(value, _),
+        ..
+    } = terminator
+    {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+/// What `value` gives the caller of the generator it is in.
+const fn yielded(value: &Rvalue) -> Option<&Operand> {
+    if let Rvalue::GeneratorYield { value: given, .. } = value {
+        Some(given)
+    } else {
+        None
     }
 }
 

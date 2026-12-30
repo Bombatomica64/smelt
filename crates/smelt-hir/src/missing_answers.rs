@@ -16,25 +16,28 @@
 //! may reach is known, and none of them returns a value that may be a missing
 //! element. Such a value is one read out of a list or a dictionary, one that is
 //! optional in the body and that no test found there, a variable no path
-//! assigned, or what another such call answers. Any other call is reported, one of
+//! assigned, or what another such call answers. A value of a kind that is not known
+//! to be there counts as missing. Any other call is reported, one of
 //! a parameter or of a method included: the answer costs a body its types and is
 //! never a wrong one. A read that a loop's own condition proves counts as one
 //! that may miss too.
 //!
-//! What a parameter or a field holds is there: whoever gave it stood where the
-//! type asks for a value.
+//! What a parameter holds is there, and so is what a field or a tuple of it does:
+//! whoever gave it stood where the type asks for a value. A record or a tuple the
+//! program made on the way (`{ got: items[at] }`) may have a missing one in it.
 
 #![expect(
     clippy::wildcard_enum_match_arm,
     reason = "each catch-all is what no other expression kind changes: a value that is no \
-              function known here, and one that no read made"
+              function known here, and one that may be missing"
 )]
 
 use std::collections::{HashMap, HashSet};
 
 use crate::static_calls::{closures_of, returned_values, stored_values};
 use crate::{
-    Body, BodyId, ClosureExpr, Crate, ExprId, ExprKind, Item, Literal, LocalId, Span, Type, TypeId,
+    BinOp, Body, BodyId, ClosureExpr, Crate, ExprId, ExprKind, Item, Literal, LocalId, Span, Stmt,
+    Type, TypeId,
 };
 
 /// Whether a call in `body`, or in a closure it makes, may answer a missing
@@ -53,9 +56,16 @@ pub fn asks_a_missing_answer(
     answers.enter(body).into_iter().any(|id| {
         body_of(krate, id).is_some_and(|made| {
             made.exprs.iter().any(|node| {
-                is_call(&node.kind)
-                    && asks(node.span, node.ty)
-                    && answers.call_misses(id, &node.kind)
+                // What an awaited call answers is of the type the `await` gives.
+                let call = match &node.kind {
+                    ExprKind::Await(value) => made.exprs.get(value.0 as usize),
+                    _ => Some(node),
+                };
+                call.is_some_and(|call| {
+                    is_call(&call.kind)
+                        && asks(call.span, node.ty)
+                        && answers.call_misses(id, &call.kind)
+                })
             })
         })
     })
@@ -109,6 +119,20 @@ fn is_assigned_by_closures(krate: &Crate, body: &Body, local: LocalId) -> bool {
     })
 }
 
+/// Whether `body`, or a closure it makes, assigns a part of a value: a field, an
+/// item of a tuple or a list.
+fn stores_part(krate: &Crate, body: &Body) -> bool {
+    let assigns = body.stmts.iter().any(|stmt| {
+        matches!(stmt, Stmt::Assign { target, .. }
+            if !matches!(kind(body, *target), Some(ExprKind::Local(_))))
+    });
+    assigns
+        || body.exprs.iter().any(|node| {
+            matches!(&node.kind, ExprKind::Closure(closure)
+                if body_of(krate, closure.body).is_none_or(|inner| stores_part(krate, inner)))
+        })
+}
+
 /// The values a variable may hold, each with the body that stores it; `None`
 /// where something else may be in it.
 type Stored = Option<Vec<(BodyId, ExprId)>>;
@@ -122,6 +146,19 @@ enum Returned {
     Missing,
     /// It is what one of these functions answers; a value that is there is none.
     AnswerOf(Vec<BodyId>),
+}
+
+impl Returned {
+    /// What a value says that is this one or `other`.
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::AnswerOf(mut functions), Self::AnswerOf(more)) => {
+                functions.extend(more);
+                Self::AnswerOf(functions)
+            }
+            (Self::Missing, _) | (_, Self::Missing) => Self::Missing,
+        }
+    }
 }
 
 /// What the calls of a program answer.
@@ -164,10 +201,7 @@ impl Answers<'_> {
     /// stores it; `None` where something else may be in it: a parameter, or a
     /// variable that a closure assigns.
     fn stored(&self, body: BodyId, local: LocalId) -> Stored {
-        let (mut owner, mut own) = (body, local);
-        while let Some(outer) = self.captured(owner, own) {
-            (owner, own) = outer;
-        }
+        let (owner, own) = self.owner_of(body, local);
         let held = body_of(self.krate, owner)?;
         if is_assigned_by_closures(self.krate, held, own) || held.params.contains(&own) {
             return None;
@@ -271,7 +305,10 @@ impl Answers<'_> {
             return Returned::Missing;
         }
         match &node.kind {
-            ExprKind::Index { receiver, .. } => says(self.reads_past(body, *receiver)),
+            ExprKind::Index { receiver, .. } if self.reads_past(body, *receiver) => says(true),
+            ExprKind::Index { receiver, .. } | ExprKind::Field { receiver, .. } => {
+                says(!self.is_part_given(id, *receiver))
+            }
             // A test before this read found the value there.
             ExprKind::Local(local) if self.is_optional(body, *local) => says(false),
             ExprKind::TypeAssert { .. } if body.flow_narrowed(value).is_some() => says(false),
@@ -283,8 +320,72 @@ impl Answers<'_> {
             call if is_call(call) => self
                 .called(id, call)
                 .map_or(Returned::Missing, Returned::AnswerOf),
-            _ => says(false),
+            ExprKind::Await(answered) => self.returned(id, *answered, through),
+            ExprKind::BinOp {
+                op: BinOp::And | BinOp::Or,
+                lhs,
+                rhs,
+            } => {
+                let (left, right) = (
+                    self.returned(id, *lhs, through),
+                    self.returned(id, *rhs, through),
+                );
+                left.or(right)
+            }
+            ExprKind::Conditional {
+                then_expr,
+                else_expr,
+                ..
+            } => {
+                let taken = self.returned(id, *then_expr, through);
+                taken.or(self.returned(id, *else_expr, through))
+            }
+            // Each makes a value of its own, or throws where there is none (`xs.pop()!`).
+            ExprKind::PresentValue { .. }
+            | ExprKind::Item(..)
+            | ExprKind::Closure(_)
+            | ExprKind::ListLit(_)
+            | ExprKind::SetLit(_)
+            | ExprKind::DictLit(_)
+            | ExprKind::TupleLit(_)
+            | ExprKind::New { .. }
+            | ExprKind::BinOp { .. }
+            | ExprKind::UnaryOp { .. } => says(false),
+            _ => says(true),
         }
+    }
+
+    /// Whether `holder` of the body `id` is a parameter no one assigns, or a part of
+    /// one, none of whose parts the function that has it assigns.
+    fn is_part_given(&self, id: BodyId, holder: ExprId) -> bool {
+        let Some(body) = body_of(self.krate, id) else {
+            return false;
+        };
+        match kind(body, holder) {
+            Some(ExprKind::Field { receiver, .. } | ExprKind::Index { receiver, .. }) => {
+                self.is_part_given(id, *receiver)
+            }
+            Some(ExprKind::TypeAssert { value }) => self.is_part_given(id, *value),
+            Some(ExprKind::Local(local)) => {
+                let (owner, own) = self.owner_of(id, *local);
+                body_of(self.krate, owner).is_some_and(|held| {
+                    held.params.contains(&own)
+                        && !stored_values(held).iter().any(|(target, _)| *target == own)
+                        && !is_assigned_by_closures(self.krate, held, own)
+                        && !stores_part(self.krate, held)
+                })
+            }
+            _ => false,
+        }
+    }
+
+    /// The variable that `local` of `body` is, in the function that declares it.
+    fn owner_of(&self, body: BodyId, local: LocalId) -> (BodyId, LocalId) {
+        let (mut owner, mut own) = (body, local);
+        while let Some(outer) = self.captured(owner, own) {
+            (owner, own) = outer;
+        }
+        (owner, own)
     }
 
     /// Whether the variable `local` of `body` spells an absence in its type.
@@ -313,10 +414,7 @@ impl Answers<'_> {
         local: LocalId,
         through: &mut HashSet<(BodyId, LocalId)>,
     ) -> Returned {
-        let (mut owner, mut own) = (body, local);
-        while let Some(outer) = self.captured(owner, own) {
-            (owner, own) = outer;
-        }
+        let (owner, own) = self.owner_of(body, local);
         if !through.insert((owner, own)) {
             return Returned::AnswerOf(Vec::new());
         }

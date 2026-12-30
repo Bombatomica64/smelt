@@ -46,7 +46,7 @@ use crate::{
     classify::SlotOwner,
     generic_bindings::visit_type_params,
     id_index,
-    missing_flow::{MissingFlow, Through, Variable},
+    missing_flow::{MissingFlow, Through, Variable, handed_out},
     stored_params::StoredKinds,
     type_param_uses::UseReason,
 };
@@ -197,6 +197,16 @@ pub(crate) fn may_be_of_param(mir: &Mir, ty: TypeId) -> bool {
         Some(Type::Optional(payload, _)) => may_be_of_param(mir, *payload),
         Some(Type::Union(arms)) => arms.iter().any(|arm| may_be_of_param(mir, *arm)),
         _ => false,
+    }
+}
+
+/// The type of what a body that returns a `return_ty` hands out: a `T` for a
+/// `Promise<T>` and for a generator of them.
+fn answered_type(mir: &Mir, return_ty: TypeId) -> TypeId {
+    match mir.types.get(return_ty) {
+        Some(Type::Future(answer)) => *answer,
+        Some(Type::Generator { yield_ty, .. }) => *yield_ty,
+        _ => return_ty,
     }
 }
 
@@ -466,15 +476,13 @@ impl<'mir> Search<'mir> {
             search.flow.add_bounds(kinds, &class.type_params);
         }
         search.body(body, function.return_ty, &HashSet::new());
-        for block in body.blocks {
-            if let Some(Terminator::Return(operand)) = &block.terminator {
-                let base = crate::type_param_uses::base_local(operand);
-                search
-                    .returned
-                    .extend(base.map(|local| (body.owner, local)));
-                search.returns_missing |= search.loses_absence(body, operand, function.return_ty);
-            }
+        for operand in handed_out(body.blocks) {
+            let base = crate::type_param_uses::base_local(operand);
+            search
+                .returned
+                .extend(base.map(|local| (body.owner, local)));
         }
+        search.returns_missing |= search.returns_absence(body, function.return_ty);
         search.returns_missing |= search.returns_element(function.return_ty, body.blocks);
         search.flow.settle();
         search
@@ -868,20 +876,16 @@ impl<'mir> Search<'mir> {
     /// type that holds no absence. One that a presence test found there is read
     /// at its present type first.
     fn returns_absence(&self, body: MirBody<'_>, return_ty: TypeId) -> bool {
-        body.blocks.iter().any(|block| {
-            matches!(&block.terminator, Some(Terminator::Return(operand))
-                if self.loses_absence(body, operand, return_ty))
-        })
+        let answered = answered_type(self.mir, return_ty);
+        handed_out(body.blocks).any(|operand| self.loses_absence(body, operand, answered))
     }
 
     /// Whether a body with these `blocks`, which returns a `return_ty`, returns
     /// an element of a type parameter as it reads it.
     fn returns_element(&self, return_ty: TypeId, blocks: &[BasicBlock]) -> bool {
-        may_be_of_param(self.mir, return_ty)
-            && blocks.iter().any(|block| {
-                matches!(&block.terminator, Some(Terminator::Return(operand))
-                    if matches!(operand.place(), Some(Place::Index { .. })))
-            })
+        may_be_of_param(self.mir, answered_type(self.mir, return_ty))
+            && handed_out(blocks)
+                .any(|operand| matches!(operand.place(), Some(Place::Index { .. })))
     }
 
     /// Record a call of code not known here, given the containers `given` and

@@ -483,10 +483,12 @@ fn value_spans(expression: &Expression<'_>) -> Vec<(u32, u32)> {
     }
 }
 
-/// The span of the call that `expression` is the answer of, whatever asserts it.
+/// The span of the call that `expression` is the answer of, awaited or not, whatever
+/// asserts it.
 fn answering_call(expression: &Expression<'_>) -> Option<(u32, u32)> {
     match peel(expression, Wrappers::Transparent) {
         Expression::CallExpression(call) => Some((call.span.start, call.span.end)),
+        Expression::AwaitExpression(awaited) => answering_call(&awaited.argument),
         _ => None,
     }
 }

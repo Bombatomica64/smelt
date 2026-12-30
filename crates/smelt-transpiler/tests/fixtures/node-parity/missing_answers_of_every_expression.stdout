@@ -1,0 +1,32 @@
+plain [ 1, 2 ]
+plain none
+bang [ 1, 2 ]
+bang none
+andOther [ 1, 2 ]
+andOther none
+andFirst [ 1, 2 ]
+andFirst none
+comma [ 1, 2 ]
+comma none
+field [ 1, 2 ]
+field none
+fieldBang [ 1, 2 ]
+fieldBang none
+orOther [ 1, 2 ]
+orOther none
+chosen [ 1, 2 ]
+chosen none
+tuple [ 1, 2 ]
+tuple none
+spread [ 1, 2 ]
+spread none
+casted [ 1, 2 ]
+casted none
+fieldVar [ 1, 2 ]
+fieldVar none
+fieldSet [ 1, 2 ]
+fieldSet none
+destructured [ 1, 2 ]
+destructured none
+reduced [ 1, 2 ]
+reduced none

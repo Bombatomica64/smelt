@@ -640,6 +640,23 @@ fn a_missing_answer_is_undefined_whatever_function_the_call_finds() -> TestResul
     Ok(())
 }
 
+/// Behaviour, against Node: a tested answer is `undefined` for an element that is not
+/// there whatever expression hands it on: a choice, `&&`, an assignment, a field or an
+/// item of something made on the way.
+#[test]
+fn a_missing_answer_is_undefined_whatever_expression_hands_it_on() -> TestResult {
+    verified_program("missing_answers_of_every_expression", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: so it is where the answer is awaited, yielded by a
+/// generator, or read from a field of a record or of a class.
+#[test]
+fn a_missing_answer_is_undefined_awaited_and_yielded() -> TestResult {
+    verified_program("missing_answers_awaited_and_yielded", &[])?;
+    Ok(())
+}
+
 /// Behaviour that differs from Node on purpose (the decision of 24 December in
 /// `docs/null-and-undefined.md`): a function that returns `xs.find(f)!` or
 /// `xs.pop()!` throws a `TypeError` where there is none, also at a test of its

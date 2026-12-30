@@ -200,6 +200,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   containers it read, a new list or tuple too unless those are lists of bare values of a type parameter (`apart_sound`); a function whose body is not known as answering a
   missing value and leaving one in each container it is given, and an expression `gives_typed` does not name as one that may
   give one. A mistake there takes a branch for a value that is not there: a **wrong value**;
+- for `MissingAnswers`: which expressions `returned` counts as there (one that makes a value, a comparison, a check that throws, a part of
+  what the function was given and assigns no part of), any other counting as missing; and that `handed_out` has all a body gives its
+  caller, what a generator yields included. A mistake is a **wrong value**, as for `HeldValues`;
 - for `StoredParams`: that a record's declared fields are all an object of it has at that type, unless a class extends it; and that a
   function made in the body, or in a function it calls (`MissingFlow::receive`), is found in every variable it can be in, as one of those is not stopped at: what
   the function is called with is a definition of its parameter; and that the steps `W` of `ways_sound` are all there are: a bound, both
