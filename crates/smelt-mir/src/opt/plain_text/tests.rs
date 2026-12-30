@@ -126,6 +126,27 @@ fn a_function_another_module_can_call_is_given_any_text() {
     )));
 }
 
+/// Code that is not followed calls the methods of an object it has. It gives them any
+/// text, and changes none that they give.
+#[test]
+fn what_a_method_gives_is_its_own_wherever_it_is_called() {
+    let program = |given: &str| {
+        format!(
+            "class Dog {{
+  tag(): string {{ return 'dog'; }}
+  same(name: string): string {{ return name; }}
+}}
+const dog = new Dog();
+const erased: any = dog;
+erased.same(erased.tag());
+console.log({given}, 1);
+"
+        )
+    };
+    assert!(is_printed(&program("dog.tag()")));
+    assert!(!is_printed(&program("dog.same('a')")));
+}
+
 /// A text of `plain.json`.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]

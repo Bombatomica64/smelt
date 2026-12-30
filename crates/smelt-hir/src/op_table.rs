@@ -2751,6 +2751,7 @@ macro_rules! op_group_transcribed {
                 /// Which level.
                 op: [$crate::IntegrityOp],
             }
+                moves(Some(Moves::new(&[T], T)))
                 // The level is state every later test and guard reads.
                 side_effect(true)
                 => (format!("object_integrity_set_{op:?} {object}"));
@@ -2761,6 +2762,7 @@ macro_rules! op_group_transcribed {
                 /// Which test.
                 op: [$crate::IntegrityOp],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("object_integrity_test_{op:?} {object}"));
             /// Check that an object admits a change of its properties before it is
             /// made; throws the strict-mode `TypeError` when the object's integrity
@@ -3007,6 +3009,7 @@ macro_rules! op_group_transcribed {
                 /// crate's `HostGlobalWrite`s, which may sit in another module.
                 rebound: [bool],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 fallible(*rebound)
                 call("@instanceof_rebound".to_owned())
                 => (format!(
@@ -3098,6 +3101,7 @@ macro_rules! op_group_transcribed {
                 /// The member types that pass.
                 arms: [Vec<$crate::TypeId>],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("union_arm_test {value} {arms:?}"));
             /// Return the JavaScript `typeof` string for a runtime-erased value.
             TypeofValue {
@@ -3434,6 +3438,7 @@ macro_rules! op_group_transcribed {
                 /// The list, a place without an index.
                 list: one @READ,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 fallible(true)
                 call("@list_check".to_owned())
                 => (format!("list_check {list}"));
@@ -3449,6 +3454,7 @@ macro_rules! op_group_transcribed {
                 /// The member's key.
                 key: one @READ,
             }
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 fallible(true)
                 call("@property_write_check".to_owned())
                 => (format!("property_write_check {receiver}, {key}"));
@@ -3463,6 +3469,7 @@ macro_rules! op_group_transcribed {
                 /// The property read.
                 read: one @READ,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 fallible(true)
                 call("@property_read_check".to_owned())
                 => (format!("property_read_check {read}"));
@@ -3479,6 +3486,7 @@ macro_rules! op_group_transcribed {
                 /// The property.
                 field: (sym "field"),
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("property_kept {object}, {field}"));
             /// The value an object holds under a property, at a type wider than the
             /// property's own. A value that type does not have either throws a
@@ -3512,6 +3520,7 @@ macro_rules! op_group_transcribed {
                 /// The call's callee, as the `TypeError` names it.
                 callee: [String],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("method_check {receiver}.{method} ({callee})"));
             /// Python's `d[k]` read, which raises `KeyError` on a missing key.
             PythonDictRead {
@@ -3520,6 +3529,7 @@ macro_rules! op_group_transcribed {
                 /// The key.
                 key: one,
             }
+                moves(Some(Moves::new(&[MAP, T], U)))
                 fallible(true)
                 call("@python_dict_read".to_owned())
                 => (format!("python_dict_read {dict}, {key}"));
@@ -3961,6 +3971,7 @@ macro_rules! op_group_transcribed {
                 /// item to the comparable value.
                 key: opt @CALLED,
             }
+                moves(Some(Moves::new(&[LIST, KEY], T)))
                 fallible(true)
                 call("@python_list_extrema".to_owned())
                 => (
@@ -4326,6 +4337,7 @@ macro_rules! op_group_custom {
                 /// Source end index, or omitted for collection length.
                 end: opt,
             }
+                moves(Some(Moves::new(&[LIST, READ, READ, READ], LIST)))
                 mutates(Some(list))
                 => (format!("list_copy_within {}, {}, {}, {}", list, target, start, opt(&end)));
             /// Python's `del xs[start:end:step]`: removes, in place, the items
@@ -4341,6 +4353,7 @@ macro_rules! op_group_custom {
                 /// Optional step.
                 step: opt,
             }
+                moves(Some(Moves::new(&[LIST, READ, READ, READ], READ)))
                 mutates(Some(list))
                 fallible(true)
                 call("@python_slice_delete".to_owned())
@@ -4362,6 +4375,7 @@ macro_rules! op_group_custom {
                 /// The replacement items (a list, evaluated before the target).
                 items: one,
             }
+                moves(Some(Moves::new(&[LIST, READ, READ, READ, LIST], READ)))
                 mutates(Some(list))
                 fallible(true)
                 call("@python_slice_assign".to_owned())

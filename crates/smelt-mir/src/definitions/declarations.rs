@@ -345,8 +345,21 @@ impl<'mir> Definitions<'mir> {
                 .iter()
                 .flat_map(|own| [own.getter, own.setter]);
             let protocols = class.protocols.iter().flat_map(protocol_methods);
-            for function in halves.chain(protocols).flatten() {
+            for function in halves.flatten() {
                 self.places.open_function(function);
+            }
+            for own in protocols
+                .flatten()
+                .filter_map(|method| mir.function(method))
+            {
+                // It runs on an object of the class, whose texts are what they are.
+                for position in 1..own.params.len() {
+                    if let Some(place) = self.parameter_of(own, position) {
+                        self.places.open(place);
+                    }
+                }
+                let answer = self.answer_of(own);
+                self.places.open_answer(answer);
             }
         }
         let statics = mir.classes.iter().flat_map(|class| &class.static_fields);

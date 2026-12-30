@@ -827,7 +827,16 @@ impl<'mir> Places<'mir> {
             }
         }
         let answer = self.slot(Slot::Answer(owner), own.return_ty);
-        self.open(answer);
+        self.open_answer(answer);
+    }
+
+    /// Opens what a function gives to code that is not followed. That code can change an
+    /// object it is given, but no text: the characters stay those the function gives.
+    /// Its type is another matter, since that code takes any text.
+    pub(crate) fn open_answer(&mut self, answer: PlaceId) {
+        if self.follow == Follow::Whole || !self.is_primitive(&answer.into()) {
+            self.open(answer);
+        }
     }
 
     /// An object of the record in `from` is seen as one of that in `to`: what both
@@ -996,7 +1005,7 @@ impl<'mir> Places<'mir> {
                 }
             }
             let gives = self.slot(Slot::Answer(body.owner), answer.ty);
-            self.open(gives);
+            self.open_answer(gives);
             return self.open_seen(value);
         };
         for (position, param) in body.params.iter().skip(answer.skipped).enumerate() {
