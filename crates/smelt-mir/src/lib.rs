@@ -65,6 +65,8 @@ pub mod literal_variants;
 pub mod loan;
 /// HIR-to-MIR lowering pipeline.
 mod lower;
+/// How each operation moves its values.
+mod moves;
 /// Which reads of an optional value a presence test proves.
 pub mod narrowing;
 /// MIR optimization passes.
@@ -72,6 +74,8 @@ pub mod opt;
 
 pub mod int_bools;
 pub mod json_extras;
+/// Where values stand, and which places hold the same ones.
+mod places;
 pub mod presence;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
@@ -85,8 +89,6 @@ pub mod sharing;
 /// Properties that may hold a value their declared type does not have.
 pub mod stray_properties;
 pub mod strong_components;
-/// Which text properties of records are followed as variables.
-pub mod text_fields;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.

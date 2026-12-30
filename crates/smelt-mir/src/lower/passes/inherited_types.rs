@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Intern every type an inherited method or base-constructor copy is emitted
 /// at, for every class that extends a generic base.
-pub(in crate::lower) fn intern_inherited_member_types(mir: &mut Mir) {
+pub(crate) fn intern_inherited_member_types(mir: &mut Mir) {
     let interned_before = mir.types.all().len();
     for class_index in 0..mir.classes.len() {
         for AncestorMembers {

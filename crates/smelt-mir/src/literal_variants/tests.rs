@@ -3,13 +3,12 @@
 use std::collections::BTreeMap;
 
 use smelt_frontend_ts::{FrontendOptions, HirCtx, to_hir_with_options};
-use smelt_hir::FileId;
+use smelt_hir::{FileId, Type, TypeId};
 use smelt_ts_types::{SourceInput, analyze};
 
-use super::LiteralVariants;
+use super::settle_literal_variants;
 use crate::testing::fail;
-use crate::text_fields::{OtherNames, TextFields};
-use crate::{LocalId, LocalKind, Mir, lower_hir, opt};
+use crate::{LocalKind, Mir, lower_hir, opt};
 
 /// What every program starts with.
 const MODE: &str = "type Mode = 'fast' | 'slow';\n";
@@ -32,19 +31,43 @@ fn program(body: &str) -> Mir {
     mir
 }
 
-/// An enum of `texts`, put together with a `|`, or `string`.
-fn spelled(texts: Option<&[String]>) -> String {
-    texts.map_or_else(|| "string".to_owned(), |own| own.join("|"))
+/// `ty` with each enum as its texts put together with a `|`, and the parts of any other
+/// type between brackets.
+fn spelled(mir: &Mir, ty: TypeId) -> String {
+    let Some(kind) = mir.types.get(ty) else { return "?".to_owned() };
+    match kind {
+        Type::Optional(inner, _) => spelled(mir, *inner),
+        Type::Variants(union) => {
+            let index = usize::try_from(*union).unwrap_or(usize::MAX);
+            mir.variants.get(index).map_or_default(|own| own.texts().join("|"))
+        }
+        Type::String => "string".to_owned(),
+        Type::Function(function) => {
+            let takes: Vec<_> = function.params.iter().map(|own| spelled(mir, *own)).collect();
+            format!("({}) => {}", takes.join(", "), spelled(mir, function.return_ty))
+        }
+        _ => {
+            let parts: Vec<_> = kind.children().map(|part| spelled(mir, part)).collect();
+            format!("[{}]", parts.join(", "))
+        }
+    }
 }
 
-/// The enums of every variable named `name`, each its texts put together with a `|`,
-/// or `string`.
+/// `mir` with its literal unions as enums.
+fn settled(mir: &Mir) -> Mir {
+    let mut settled = mir.clone();
+    settle_literal_variants(&mut settled);
+    let errors = crate::validate(&settled);
+    assert!(errors.is_ok(), "{errors:?}");
+    settled
+}
+
+/// The types of every variable and function named `name`, as [`spelled`] has them.
 fn answers(mir: &Mir, name: &str) -> Vec<String> {
-    let fields = TextFields::of(mir, &OtherNames::default());
-    let variants = LiteralVariants::of(mir, &fields);
+    let mir = settled(mir);
     let mut found = Vec::new();
     for body in mir.bodies() {
-        for (local, index) in body.locals.iter().zip(0_u32..) {
+        for local in body.locals {
             let (LocalKind::UserBinding(symbol)
             | LocalKind::Param {
                 symbol: Some(symbol),
@@ -53,13 +76,13 @@ fn answers(mir: &Mir, name: &str) -> Vec<String> {
                 continue;
             };
             if mir.symbols.get(symbol) == Some(name) {
-                found.push(spelled(variants.of_local(body.owner, LocalId(index))));
+                found.push(spelled(&mir, local.ty));
             }
         }
     }
     for function in &mir.functions {
         if mir.symbols.get(function.name) == Some(name) {
-            found.push(spelled(variants.of_answer(function.id)));
+            found.push(spelled(&mir, function.return_ty));
         }
     }
     found
@@ -167,12 +190,8 @@ export function f(mode: Mode, also: Also): boolean { return mode === also; }
 ",
     );
     assert_eq!(answers(&mir, "mode"), answers(&mir, "also"));
-    let texts = ["fast".to_owned(), "slow".to_owned()];
-    let fields = TextFields::default();
-    assert_eq!(
-        LiteralVariants::of(&mir, &fields).name(&texts),
-        Some("Also")
-    );
+    let names: Vec<_> = settled(&mir).variants.into_iter().map(|own| own.name).collect();
+    assert_eq!(names, [Some("Also".to_owned())]);
 }
 
 /// Any text may come in, and one that passed the tests is one of the union.
@@ -302,38 +321,15 @@ fn a_fallback_goes_into_the_enum() {
     check(&source.replace("'slow'", "text as Mode"), "mode", "string");
 }
 
-/// The enum of the property `name` of each record that `source` declares it in, as
-/// [`answers`] spells one. An object of the first of each of `views` goes to the second.
-fn property_enums(source: &str, name: &str, views: &[(&str, &str)]) -> Vec<String> {
-    let mir = program(source);
-    let named = |record: &str| {
-        let records = mir.interfaces.iter().map(|own| own.name);
-        let mut named = records.filter(|own| mir.symbols.get(*own) == Some(record));
-        named
-            .next()
-            .unwrap_or_else(|| fail(format!("no record {record}")))
-    };
-    let seen = views.iter().map(|(from, to)| (named(from), named(to)));
-    let other = OtherNames {
-        views: seen.collect(),
-        ..OtherNames::default()
-    };
-    let fields = TextFields::of(&mir, &other);
-    let variants = LiteralVariants::of(&mir, &fields);
-    let classes = mir.classes.iter().map(|own| (own.name, &own.fields));
-    let interfaces = mir.interfaces.iter().map(|own| (own.name, &own.fields));
-    let mut found = Vec::new();
-    for (record, own) in classes.chain(interfaces) {
-        for field in own {
-            if mir.symbols.get(field.name) == Some(name) {
-                let texts = fields
-                    .variable(record, field.name)
-                    .and_then(|variable| variants.of_field(variable));
-                found.push(spelled(texts));
-            }
-        }
-    }
-    found
+/// The type of the property `name` of each record that `source` declares it in, as
+/// [`spelled`] has it.
+fn property_enums(source: &str, name: &str) -> Vec<String> {
+    let mir = settled(&program(source));
+    let classes = mir.classes.iter().map(|own| &own.fields);
+    let interfaces = mir.interfaces.iter().map(|own| &own.fields);
+    let fields = classes.chain(interfaces).flatten();
+    let named = fields.filter(|field| mir.symbols.get(field.name) == Some(name));
+    named.map(|field| spelled(&mir, field.ty)).collect()
 }
 
 /// A `mode` of a record, and what each way to write it makes of it.
@@ -343,7 +339,7 @@ fn a_property_is_an_enum_when_every_write_fits() {
 export function make(mode: Mode): Car { return { mode, n: 1 }; }
 export function turn(car: Car): Car { car.mode = 'slow'; return { ...car, mode: 'fast' }; }
 ";
-    assert_eq!(property_enums(car, "mode", &[]), ["fast|slow"]);
+    assert_eq!(property_enums(car, "mode"), ["fast|slow"]);
     for write in [
         "export function f(car: Car, v: string): void { car.mode = v as Mode; }",
         "export function f(car: Car, k: 'mode', v: string): void { car[k] = v as Mode; }",
@@ -351,7 +347,7 @@ export function turn(car: Car): Car { car.mode = 'slow'; return { ...car, mode: 
         "export function f(car: Car, v: string): Car { return { ...car, mode: v as Mode }; }",
     ] {
         let source = format!("{car}{write}");
-        let found = property_enums(&source, "mode", &[]);
+        let found = property_enums(&source, "mode");
         assert!(!found.is_empty(), "no `mode` in\n{source}");
         assert!(
             found.iter().all(|own| own == "string"),
@@ -368,14 +364,14 @@ interface Named { n: number }
 interface Any { mode: string }
 export function g(it: Any): void { it.mode = 'other'; }
 export function f(car: Car, named: Named): void { console.log(car, named); }
-";
-    let found = |views: &[(&str, &str)]| property_enums(source, "mode", views);
-    assert_eq!(found(&[]), ["fast|slow", "string"]);
-    assert_eq!(found(&[("Car", "Named")]), ["fast|slow", "string"]);
-    assert_eq!(found(&[("Car", "Any")]), ["string"; 2]);
+export function h(car: Car, named: Named): void { ";
+    let found = |body: &str| property_enums(&format!("{source}{body} }}"), "mode");
+    assert_eq!(found(""), ["fast|slow", "string"]);
+    assert_eq!(found("f(car, car);"), ["fast|slow", "string"]);
+    assert_eq!(found("g(car);"), ["string"; 2]);
     // As one that does not say it has a `mode`, on the way.
-    let on_the_way = [("Car", "Named"), ("Named", "Any")];
-    assert_eq!(found(&on_the_way), ["string"; 2]);
+    assert_eq!(found("f(car, car); g(named as unknown as Any);"), ["string"; 2]);
+    assert_eq!(found("f(car, car); g(named as Named & Any);"), ["string"; 2]);
 }
 
 /// Two records of one shape are two names of one object, and the arms of a union are
@@ -386,15 +382,12 @@ fn properties_that_are_one_variable_are_one_enum() {
 interface Square { kind: 'square'; side: number }
 export function name(shape: Circle | Square): string { return shape.kind; }
 ";
-    assert_eq!(property_enums(shapes, "kind", &[]), ["circle|square"; 2]);
+    assert_eq!(property_enums(shapes, "kind"), ["circle|square"; 2]);
     let twins = "interface A { mode: 'fast'; n: number }
 interface B { mode: Mode; n: number }
 export function f(a: A): B { return a; }
 ";
-    assert_eq!(
-        property_enums(twins, "mode", &[("A", "B")]),
-        ["fast|slow"; 2]
-    );
+    assert_eq!(property_enums(twins, "mode"), ["fast|slow"; 2]);
 }
 
 /// What a generic function answers is an enum only where it is what it was given.
@@ -474,7 +467,7 @@ fn a_property_a_constructor_sets_is_an_enum() {
         let class = "class Car { constructor(public mode: Mode) {} }
 export function f(mode: Mode): void { const car = new Car(mode); console.log(car.mode, car); }
 ";
-        property_enums(&format!("{class}{rest}"), "mode", &[])
+        property_enums(&format!("{class}{rest}"), "mode")
     };
     assert_eq!(found(""), ["fast|slow"]);
     let cast = "export function g(v: string): Car { return new Car(v as Mode); }";
@@ -491,7 +484,7 @@ export function g(): Car { return new Bus(); }";
     let unset = "class Car { mode!: Mode; n = 1; }
 export function f(): void { const car = new Car(); console.log(car.mode); car.mode = 'slow'; }
 ";
-    assert_eq!(property_enums(unset, "mode", &[]), ["string"]);
+    assert_eq!(property_enums(unset, "mode"), ["string"]);
 }
 
 /// Where a definition of `variants.json` takes its text from; `None` is elsewhere.
@@ -551,7 +544,7 @@ fn written(case: &Case) -> String {
         let union = format!("'{}'", texts.join("' | '"));
         if let Some((record, field)) = name.split_once('.') {
             before.extend([format!(
-                "interface R{record} {{ {field}?: {union}; {record}: number }}\n"
+                "interface R{record} {{ {field}?: {union}; {record}?: number }}\n"
             )]);
             lines.extend([format!(
                 "  const {record}: R{record} = {{ {record}: n }};\n"
@@ -559,6 +552,9 @@ fn written(case: &Case) -> String {
         } else {
             lines.extend([format!("  let {name}: {union} | undefined;\n")]);
         }
+    }
+    for (from, to) in &case.views {
+        lines.extend([format!("  const {from}_{to} = {from} as R{to}; console.log({from}_{to});\n")]);
     }
     lines += "  for (const next of order) {\n";
     for (index, (name, source)) in case.definitions.iter().enumerate() {
@@ -617,15 +613,9 @@ fn the_enums_are_those_of_the_shared_cases() {
     for case in &file.cases {
         let source = written(case);
         let found = if let Some((record, field)) = case.asked.split_once('.') {
-            let named = |(from, to): &(String, String)| (format!("R{from}"), format!("R{to}"));
-            let pairs: Vec<_> = case.views.iter().map(named).collect();
-            let views: Vec<_> = pairs
-                .iter()
-                .map(|(a, b)| (a.as_str(), b.as_str()))
-                .collect();
             let records = case.unions.keys().filter_map(|name| name.split_once('.'));
             let at = records.into_iter().position(|(own, _)| own == record);
-            let mut all = property_enums(&source, field, &views);
+            let mut all = property_enums(&source, field);
             vec![all.swap_remove(at.unwrap_or_default())]
         } else {
             answers(&program(&source), &case.asked)

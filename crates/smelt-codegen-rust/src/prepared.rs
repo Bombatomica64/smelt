@@ -235,9 +235,8 @@ fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
         return settled;
     }
     let mut copy = settled.into_owned();
-    let names = crate::other_names::of(&copy);
     forget_planned_types(&mut copy);
-    smelt_mir::literal_variants::settle_literal_variants(&mut copy, &names);
+    smelt_mir::literal_variants::settle_literal_variants(&mut copy);
     Cow::Owned(copy)
 }
 
