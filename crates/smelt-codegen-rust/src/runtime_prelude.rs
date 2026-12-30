@@ -301,6 +301,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The error of a typed read that its value does not fit.
         "refuses_held_values" => Some(
             demand.has(Need::Strays)
+                || demand.has(Need::ClaimedRead)
                 || demand.has(Need::MixedEntries)
                 || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
         ),
@@ -585,6 +586,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,
         "py_json_indent" => Need::PyJsonIndent,
+        "claimed_read" => Need::ClaimedRead,
         "list_check" => Need::ListCheck,
         "builtin_record" => Need::BuiltinRecord,
         "binding" => Need::Binding,

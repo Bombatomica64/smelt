@@ -282,7 +282,7 @@ fn trace(source: &Source<'_>, packages: &[ResolvedPackage]) -> CliResult<(Intake
     let mut erasures = krate.erasures.clone();
     erasures.extend(emittable.settled);
     let measured = intake::guarded(|| {
-        let settled = smelt_codegen_rust::SettledProgram::of(&emittable.mir)?;
+        let settled = smelt_codegen_rust::SettledProgram::of_planned(&emittable.mir)?;
         let prepared = settled.prepare()?;
         let view = prepared.trace_erasure(&Lowered {
             krate,
@@ -297,7 +297,7 @@ fn trace(source: &Source<'_>, packages: &[ResolvedPackage]) -> CliResult<(Intake
     reconcile(&view, &counted)?;
     let written = intake::guarded(|| {
         Ok(smelt_codegen_rust::emit_program_source(
-            &emittable.mir,
+            emittable.mir.mir(),
             krate,
         )?)
     });

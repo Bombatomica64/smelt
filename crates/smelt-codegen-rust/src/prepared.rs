@@ -36,6 +36,7 @@
 //! ```
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
@@ -53,6 +54,39 @@ use crate::{
     function_arguments, implicit_generics, settle_class_getter_slots, settle_declared_values,
     settle_destination_instances, settle_function_arguments,
 };
+
+/// The [`kept_properties`] of a program, once someone asked.
+type KeptProperties = OnceCell<Option<Rc<StrayPlan>>>;
+
+/// A program with the plan of its kept properties, made at the first question and
+/// good for as long as the program stays as it is: no one can change it in here.
+pub struct PlannedMir {
+    /// The program.
+    mir: Mir,
+    /// Its [`kept_properties`].
+    kept: KeptProperties,
+}
+
+impl PlannedMir {
+    /// The program.
+    #[must_use]
+    pub const fn mir(&self) -> &Mir {
+        &self.mir
+    }
+
+    /// The program without its plan, to be changed.
+    #[must_use]
+    pub fn into_mir(self) -> Mir {
+        self.mir
+    }
+}
+
+impl From<Mir> for PlannedMir {
+    fn from(mir: Mir) -> Self {
+        let kept = OnceCell::new();
+        Self { mir, kept }
+    }
+}
 
 /// A program whose types are settled for emission.
 ///
@@ -81,6 +115,20 @@ impl<'mir> SettledProgram<'mir> {
     ///
     /// Propagates an [`EmitError`] from the argument-list settle pass.
     pub fn of(mir: &'mir Mir) -> Result<Self, EmitError> {
+        Self::settle(mir, &OnceCell::new())
+    }
+
+    /// [`Self::of`], with the plan `program` may already have.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::of`].
+    pub fn of_planned(program: &'mir PlannedMir) -> Result<Self, EmitError> {
+        Self::settle(&program.mir, &program.kept)
+    }
+
+    /// [`Self::of`], where `kept` is where the [`kept_properties`] of `mir` go.
+    fn settle(mir: &'mir Mir, kept: &KeptProperties) -> Result<Self, EmitError> {
         let arguments = match implicit_generics::settled(mir)? {
             Cow::Borrowed(implicit) => function_arguments::settled(implicit),
             Cow::Owned(mut copy) => {
@@ -109,8 +157,12 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let kept = crate::record_storage::settled(Self::with_kept_reads(declared)?);
-        let complete = Self::with_untyped_builds(kept);
+        let strays = match &declared {
+            Cow::Borrowed(same) => kept.get_or_init(|| kept_properties(same)).clone(),
+            Cow::Owned(changed) => kept_properties(changed),
+        };
+        let asked = crate::record_storage::settled(Self::with_kept_reads(declared, strays)?);
+        let complete = Self::with_untyped_builds(asked);
         let views = StructuralViews::plan(&complete);
         let keyed = crate::structural_views::presence_of_sources(&complete, &views);
         if keyed.is_empty() {
@@ -133,8 +185,12 @@ impl<'mir> SettledProgram<'mir> {
 
     /// `settled` with each property that may hold a value its type does not have
     /// read as it is held where the use takes one ([`smelt_mir::read_kept_values`]).
-    fn with_kept_reads(settled: Cow<'mir, Mir>) -> Result<Cow<'mir, Mir>, EmitError> {
-        let Some(strays) = kept_properties(&settled) else {
+    /// `kept` are those properties.
+    fn with_kept_reads(
+        settled: Cow<'mir, Mir>,
+        kept: Option<Rc<StrayPlan>>,
+    ) -> Result<Cow<'mir, Mir>, EmitError> {
+        let Some(strays) = kept else {
             return Ok(settled);
         };
         let throws = StrayProperties::of(&settled);
@@ -217,8 +273,8 @@ impl<'mir> SettledProgram<'mir> {
     }
 }
 
-/// `krate` with what only `mir`, the program lowered from it, tells, so that it is
-/// lowered again. `None` where `mir` tells nothing new, which is most programs.
+/// `krate` with what only `program`, the program lowered from it, tells, so that it is
+/// lowered again. `None` where it tells nothing new, which is most programs.
 ///
 /// - A property of a record that an object without a static type may have a getter for
 ///   is one with a getter ([`smelt_hir::Crate::accessor_fields`]), so a read of it runs
@@ -227,9 +283,9 @@ impl<'mir> SettledProgram<'mir> {
 ///   instead, where the program may leave one there that the type does not have
 ///   ([`smelt_hir::Crate::asking_values`]).
 #[must_use]
-pub fn with_facts_of(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::Crate> {
-    let getters = crate::untyped_builds::getters_of_untyped(mir);
-    let asking = asking_kept_properties(krate, mir);
+pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<smelt_hir::Crate> {
+    let getters = crate::untyped_builds::getters_of_untyped(&program.mir);
+    let asking = asking_kept_properties(krate, program);
     if getters.is_empty() {
         return asking;
     }
@@ -238,8 +294,11 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::C
     Some(told)
 }
 
-/// `krate` asking the properties of `mir` what they hold, where that is anything new.
-fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::Crate> {
+/// `krate` asking the properties of `program` what they hold, where that is anything new.
+fn asking_kept_properties(
+    krate: &smelt_hir::Crate,
+    program: &PlannedMir,
+) -> Option<smelt_hir::Crate> {
     if krate
         .bodies
         .iter()
@@ -247,10 +306,13 @@ fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_h
     {
         return None;
     }
-    // `mir` may not be settled yet. A view of a record at a function is one at the
-    // erased value, and lowering names the reads it can make throw only once its type
-    // says so.
-    let strays = kept_properties(&function_arguments::settled(mir))?;
+    // The program may not be settled yet. A view of a record at a function is one at
+    // the erased value, and lowering names the reads it can make throw only once its
+    // type says so.
+    let kept = program
+        .kept
+        .get_or_init(|| kept_properties(&function_arguments::settled(&program.mir)));
+    let strays = kept.as_ref()?;
     krate.asking_values(&|object, field| {
         object_records(&krate.types, object)
             .any(|record| strays.may_be_undeclared(record, field) || strays.keeps(record, field))

@@ -93,6 +93,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             open_callback_arguments: HashSet::new(),
             function_names: HashMap::new(),
             required_members: crate::lowering::assertion_views::RequiredMembers::default(),
+            optional_receivers: HashSet::new(),
             test_counts_assertions: false,
             test_plan: crate::lowering::testing::TestPlanBuilder::default(),
             defining_local_functions: Vec::new(),

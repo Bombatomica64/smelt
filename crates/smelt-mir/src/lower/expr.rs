@@ -10,7 +10,9 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
+use smelt_hir::{
+    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId, type_normalize::is_checked_at_once,
+};
 
 use crate::{
     BuiltinFn, Callee, ConsoleArgs, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement,
@@ -399,7 +401,8 @@ impl LoweringCtx<'_> {
             }
             // The optional it unwraps may be absent whatever the source asserts.
             ExprKind::TypeAssert { value }
-                if let Some(message) = self.body.required_elements.get(&expr_id.0).cloned() =>
+                if self.body.flow_narrowed(expr_id).is_none()
+                    && let Some(message) = self.body.required_elements.get(&expr_id.0).cloned() =>
             {
                 let present = self.lower_expr(*value)?;
                 self.place_callback_op(
@@ -419,23 +422,36 @@ impl LoweringCtx<'_> {
                 // So does one of an erased value to a list, which runs its
                 // iterator.
                 let drops_arm = self.union_drops_arm(source_ty, expr.ty);
-                let iterates = self.krate.types.get(source_ty) == Some(&Type::Unknown)
-                    && matches!(self.krate.types.get(expr.ty), Some(Type::List(_)));
-                let narrowed =
-                    if self.current_exception_handler().is_some() && (drops_arm || iterates) {
-                        self.place_source_call_op(
-                            expr.ty,
-                            expr.span,
-                            Rvalue::UnknownCast {
-                                value: lowered_value,
-                                target: expr.ty,
-                            },
-                        )?
-                    } else {
-                        self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
-                    };
-                if drops_arm
+                let erased = self.krate.types.get(source_ty) == Some(&Type::Unknown);
+                let iterates =
+                    erased && matches!(self.krate.types.get(expr.ty), Some(Type::List(_)));
+                // So does one that nobody wrote, of an erased value to a primitive.
+                let claimed = erased
                     && self.body.flow_narrowed(expr_id).is_some()
+                    && is_checked_at_once(&self.krate.types, expr.ty);
+                let read = if claimed {
+                    Rvalue::ClaimedRead {
+                        value: lowered_value,
+                        target: expr.ty,
+                        missing: self.body.required_elements.get(&expr_id.0).cloned(),
+                        adds: false,
+                    }
+                } else if self.current_exception_handler().is_some() && (drops_arm || iterates) {
+                    Rvalue::UnknownCast {
+                        value: lowered_value,
+                        target: expr.ty,
+                    }
+                } else {
+                    Rvalue::Use(lowered_value)
+                };
+                let narrowed = if self.current_exception_handler().is_some()
+                    && !matches!(read, Rvalue::Use(_))
+                {
+                    self.place_source_call_op(expr.ty, expr.span, read)?
+                } else {
+                    self.assign_temp(expr.ty, expr.span, read)?
+                };
+                if (claimed || (drops_arm && self.body.flow_narrowed(expr_id).is_some()))
                     && let Some(temp) = narrowed.local()
                 {
                     self.reads.narrowed.push((temp, source_ty));

@@ -9,6 +9,7 @@ mod assertion_views;
 mod bigint;
 mod body_arena;
 mod checker_types;
+mod claimed_results;
 mod compound_operators;
 mod conditional_base;
 mod container_classes;
@@ -2001,6 +2002,8 @@ struct ModuleBuilder<'ctx> {
     function_names: HashMap<u32, String>,
     /// What the types this module declares require; see `assertion_views`.
     required_members: assertion_views::RequiredMembers,
+    /// Where the objects of the `?.` reads are; see `claimed_results`.
+    optional_receivers: HashSet<(u32, u32)>,
     /// Names of the local `function` declarations whose OWN body is currently
     /// being lowered, innermost last.
     ///

@@ -582,6 +582,9 @@ declare_needs! {
     NullishTest,
     /// `IntoSmeltUnknown::smelt_is_null`: which of the two it is, for `===`.
     NullTest,
+    /// The error of a call's answer that is not what the checker says
+    /// (`smelt_refuse_claim`, `Rvalue::ClaimedRead`).
+    ClaimedRead,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -983,6 +986,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
+    (Need::ClaimedRead, &[Need::Unknown]),
     // The error of a module is a thrown value, caught across an unwind too.
     (Need::ModuleState, &[Need::Timers, Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),

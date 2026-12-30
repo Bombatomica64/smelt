@@ -15,6 +15,9 @@
 //! A getter of the object runs at each read of the record's property, which is stored
 //! as an accessor for it ([`getter_slots`]).
 //!
+//! A record with type parameters is not here: one read at another type argument is
+//! built again, which moves the properties of a struct and would copy those of a cell.
+//!
 //! What `JSON.parse` builds at a declared type is not here: its decoder keeps what
 //! the type does not declare itself (`crate::json_extras`).
 #![expect(
@@ -65,8 +68,9 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
     let targets = slots.into_iter().map(TypeId).collect::<Vec<_>>();
     let mut records = smelt_mir::json_extras::records_built_as(mir, &targets);
     records.retain(|name| {
-        mir.interface_named(*name)
-            .is_some_and(|interface| !crate::classify::is_callable_shape(mir, interface))
+        mir.interface_named(*name).is_some_and(|interface| {
+            interface.type_params.is_empty() && !crate::classify::is_callable_shape(mir, interface)
+        })
     });
     records
 }
