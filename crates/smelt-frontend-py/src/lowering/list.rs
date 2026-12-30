@@ -836,7 +836,7 @@ impl ModuleBuilder<'_> {
         } else {
             let written = self.expression(&generator.iter, body)?;
             let raw_iter = self.stepped_through(written, generator.iter.range(), body)?;
-            self.walked_iterable(&generator.iter, raw_iter, body)
+            self.walked_iterable(raw_iter, body)
         };
         let iter_ty = Self::expr_ty(body, iter);
         let Some(item_ty) = self.iter_item_type(iter_ty, self.span(generator.iter.range()))? else {
@@ -1269,7 +1269,9 @@ may_throw: function.may_throw,
         // Drained at once: a generator expression is its list comprehension,
         // a generator object is collected (`drained_iterable`).
         let drained = self.drained_iterable(arg, body)?;
-        if self.whole_tuple(drained, body) != drained || matches!(self.ctx.krate.types.get(Self::expr_ty(body, drained)), Some(Type::Tuple(_))) {
+        // A tuple is immutable: the tuple of one is that one.
+        let whole = self.whole_tuple(drained, body);
+        if self.any_length_item(Self::expr_ty(body, whole)).is_some() || matches!(self.ctx.krate.types.get(Self::expr_ty(body, drained)), Some(Type::Tuple(_))) {
             return Ok(Some(drained));
         }
         let written = type_hint.filter(|hint| matches!(self.ctx.krate.types.get(*hint), Some(Type::Tuple(_))));

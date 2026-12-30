@@ -23,6 +23,7 @@ mod context_managers;
 mod control_flow;
 mod dict_key_type_parameters;
 mod dict_keys;
+mod dict_views;
 mod dynamic_values;
 mod early_references;
 mod empty_displays;

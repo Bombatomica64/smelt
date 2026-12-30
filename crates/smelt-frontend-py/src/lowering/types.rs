@@ -283,6 +283,9 @@ impl ModuleBuilder<'_> {
         if let Some(container) = self.bare_py_collection_annotation(annotation) {
             return Ok(container);
         }
+        if let Some(view) = self.view_annotation(annotation)? {
+            return Ok(view);
+        }
         if let Some(container) = self.abstract_collection_annotation(annotation)? {
             return Ok(container);
         }

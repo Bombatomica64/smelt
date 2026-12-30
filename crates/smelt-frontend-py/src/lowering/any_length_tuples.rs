@@ -30,33 +30,40 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type an expression of type `ty` is read at: a tuple of any length as
-    /// the list of its items, a frozen set as the set of them.
+    /// the list of its items, a frozen set as the set of them, a view of a
+    /// dictionary as the list of what it shows.
     fn viewed_type(&mut self, ty: TypeId) -> TypeId {
-        let list = self.any_length_item(ty).map(|item| self.intern_type(Type::List(item)));
+        let item = self.any_length_item(ty).or_else(|| self.view_of(ty).map(|(_, item)| item));
+        let list = item.map(|held| self.intern_type(Type::List(held)));
         list.or_else(|| self.frozen_members(ty)).unwrap_or(ty)
     }
 
-    /// `value` as an operand: a tuple of any length as the list of its items and a
-    /// frozen set as the set of them, unless `hint` asks for the container itself.
+    /// Whether an operand of type `ty` is read as its items ([`Self::viewed_type`]).
+    fn is_read_as_items(&self, ty: TypeId) -> bool {
+        self.is_immutable_container(ty) || self.view_of(ty).is_some()
+    }
+
+    /// `value` as an operand: at its [`Self::viewed_type`], unless `hint` asks for
+    /// the container itself.
     fn items_view(&mut self, value: smelt_hir::ExprId, hint: Option<TypeId>, body: &mut Body) -> smelt_hir::ExprId {
         let ty = Self::expr_ty(body, value);
-        if !self.is_immutable_container(ty) || hint == Some(ty) {
+        if !self.is_read_as_items(ty) || hint == Some(ty) {
             return value;
         }
         let viewed = self.viewed_type(ty);
         Self::py_collection_op(smelt_hir::PyCollectionMethod::Items, value, Vec::new(), viewed, Self::expr_span(body, value), body)
     }
 
-    /// The tuple or frozen set `value` is the items of ([`Self::items_view`]); any
-    /// other value is itself.
+    /// The tuple, frozen set or view `value` is the items of
+    /// ([`Self::items_view`]); any other value is itself.
     fn whole_tuple(&self, value: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
         match Self::expr_kind(body, value) {
             Some(&ExprKind::PyCollectionOp { method: smelt_hir::PyCollectionMethod::Items, receiver, .. })
-                if self.is_immutable_container(Self::expr_ty(body, receiver)) =>
+                if self.is_read_as_items(Self::expr_ty(body, receiver)) =>
             {
                 receiver
             }
-            _ => value,
+            _ => Self::written_view(value, body).unwrap_or(value),
         }
     }
 
@@ -82,11 +89,11 @@ impl ModuleBuilder<'_> {
         body.push_expr(HirExpr { kind, ty, span })
     }
 
-    /// Whether a slot of type `slot` may hold a tuple or a frozen set as itself:
+    /// Whether a slot of type `slot` may hold a tuple, a frozen set or a view as itself:
     /// one of its type, of no static type, or of a type the program's caller
     /// chooses.
     fn slot_holds_tuple(&self, slot: TypeId) -> bool {
-        self.is_immutable_container(slot)
+        self.is_read_as_items(slot)
             || match self.ctx.krate.types.get(slot) {
                 Some(Type::PyValue | Type::TypeParam { .. }) => true,
                 Some(Type::Optional(inner, _)) => self.slot_holds_tuple(*inner),

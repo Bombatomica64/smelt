@@ -380,6 +380,8 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && demand.has(Need::Unknown),
         ),
         "write_through" => Some(facts.erased_view_write_through && facts.reference_classes),
+        // Which part of a dictionary a view shows, typed or not.
+        "dict_views" => Some(demand.has(Need::PyDictView) || demand.has(Need::PyValueMethods)),
         // A live record's map-shaped views read and write the record itself
         // (`emitter::live_view`, `smelt-runtime/src/runtime/live_view.rs`).
         // A typed dictionary's erased views use the same link (`SmeltLiveDict`).
@@ -588,6 +590,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "list_order" => Need::ListOrder,
         "py_tuple" => Need::PyTuple,
         "py_frozen_set" => Need::PyFrozenSet,
+        "py_dict_view" => Need::PyDictView,
         "py_memo" => Need::PyMemo,
         "module_state" => Need::ModuleState,
         "py_value" => Need::PyValue,
