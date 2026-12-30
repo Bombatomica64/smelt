@@ -67,3 +67,13 @@ fn a_parsed_record_that_nobody_writes_is_plain() -> TestResult {
 fn a_property_holds_what_assign_and_delete_left() -> TestResult {
     verify_node_parity("assigned_through_any")
 }
+
+/// Rule: a record the program shares is one object also where it is read from a value
+/// of the runtime.
+///
+/// Behaviour, against Node: a `Response` read as a `ResponseInit` that is compared by
+/// identity, given to another `Response`, and written through `any`.
+#[test]
+fn a_shared_record_is_read_from_a_response() -> TestResult {
+    verify_node_parity("response_as_shared_init")
+}
