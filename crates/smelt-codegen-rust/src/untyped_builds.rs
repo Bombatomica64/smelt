@@ -103,7 +103,7 @@ fn answered_by_type_parameters(mir: &Mir) -> Vec<TypeId> {
             handing.push(function);
         }
     }
-    let answers = |making: &HashSet<FuncId>, body: MirBody<'_>| -> Vec<TypeId> {
+    let answers = |makers: &HashSet<FuncId>, body: MirBody<'_>| -> Vec<TypeId> {
         let made = body.blocks.iter().filter_map(|block| {
             let Some(Terminator::Call {
                 callee: Callee::Static(called, _),
@@ -113,7 +113,7 @@ fn answered_by_type_parameters(mir: &Mir) -> Vec<TypeId> {
             else {
                 return None;
             };
-            making.contains(called).then_some(*dest)
+            makers.contains(called).then_some(*dest)
         });
         made.filter_map(|dest| Some(body.local_decl(dest)?.ty))
             .collect()
