@@ -320,7 +320,7 @@ pub(crate) fn marker(entry: &str) -> String {
 /// One TypeScript file running `programs` in order, each after its
 /// [`marker`] and with its uncaught errors reported.
 pub(crate) fn file(programs: &[&Rendered]) -> String {
-    let mut out = String::from(PRELUDE);
+    let mut out = String::new();
     for program in programs {
         out.push_str(&program.declarations);
     }
@@ -335,7 +335,21 @@ pub(crate) fn file(programs: &[&Rendered]) -> String {
         );
     }
     out.push_str("console.log(\"#end\");\n");
-    out
+    with_prelude(out)
+}
+
+/// `text` after the declarations of [`PRELUDE`] it needs: each one names only
+/// those above it.
+fn with_prelude(mut text: String) -> String {
+    let mut lines: Vec<&str> = PRELUDE.split_inclusive('\n').collect();
+    while let Some(start) = lines.iter().rposition(|line| !line.starts_with([' ', '}'])) {
+        let declaration = lines.split_off(start).concat();
+        let mut words = declaration.split(|ch: char| !ch.is_ascii_alphanumeric());
+        if words.nth(1).is_some_and(|name| text.contains(name)) {
+            text.insert_str(0, &declaration);
+        }
+    }
+    text
 }
 
 /// Renders `program`, naming its functions after `entry`.

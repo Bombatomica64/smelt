@@ -111,12 +111,31 @@ impl Zone {
                 .is_some_and(|most| self.implies(ZERO, len, most))
     }
 
+    /// The bounds of `var - y` for each `y`.
+    fn row(&self, var: Var) -> &[Bound] {
+        self.bounds.chunks(self.size).nth(var).unwrap_or_default()
+    }
+
     /// Adds the bounds that go through `pivot` (the model's `relax`).
     fn relax(&mut self, pivot: Var) {
-        *self = Self::table(self.size, |left, right| {
-            let through = plus(self.bound(left, pivot), self.bound(pivot, right));
-            meet(self.bound(left, right), through)
-        });
+        // As they were: a row reads both bounds before it is written.
+        let onwards: Vec<(Var, Bound)> = self
+            .row(pivot)
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, bound)| bound.is_some())
+            .collect();
+        for row in self.bounds.chunks_mut(self.size) {
+            let Some(first @ Some(_)) = row.get(pivot).copied() else {
+                continue;
+            };
+            for (right, second) in &onwards {
+                if let Some(known) = row.get_mut(*right) {
+                    *known = meet(*known, plus(first, *second));
+                }
+            }
+        }
     }
 
     /// Closes over `pivots`, and finds out whether a state is left: a variable
@@ -140,7 +159,7 @@ impl Zone {
         if bound.is_none_or(|most| self.implies(left, right, most)) {
             return Ok(());
         }
-        *self = self.with(added);
+        self.insert(added);
         self.settle([left, right])
     }
 
@@ -163,30 +182,25 @@ impl Zone {
         Ok(())
     }
 
-    /// The table with `added` in it, not closed (the model's `insert`).
-    pub(super) fn with(&self, added: Fact) -> Self {
-        Self::table(self.size, |left, right| {
-            let known = self.bound(left, right);
-            if (left, right) == (added.left, added.right) {
-                meet(known, added.bound)
-            } else {
-                known
-            }
-        })
+    /// Puts `added` into the table without closing it (the model's `insert`).
+    pub(super) fn insert(&mut self, added: Fact) {
+        let row = self.bounds.chunks_mut(self.size).nth(added.left);
+        if let Some(known) = row.and_then(|row| row.get_mut(added.right)) {
+            *known = meet(*known, added.bound);
+        }
     }
 
     /// `var` now has some unknown value (the model's `forget`). The table is
     /// closed, so what `var` said about the others stays.
     pub(super) fn forget(&mut self, var: Var) {
-        *self = Self::table(self.size, |left, right| {
-            if left == right {
-                Some(0)
-            } else if left == var || right == var {
-                None
-            } else {
-                self.bound(left, right)
+        for (left, row) in self.bounds.chunks_mut(self.size).enumerate() {
+            if left == var {
+                row.fill(None);
             }
-        });
+            if let Some(known) = row.get_mut(var) {
+                *known = (left == var).then_some(0);
+            }
+        }
     }
 
     /// `var = from + d` for some `d` with `d <= most` and `-d <= least` (the

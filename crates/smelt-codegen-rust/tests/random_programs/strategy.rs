@@ -28,14 +28,14 @@ pub(crate) struct Profile {
 impl Profile {
     /// The profile of `seed`: of every 20 consecutive seeds, one is the numeric
     /// core alone, eight add one feature each, seven mix a random half of
-    /// them, and two each take held elements and unions with a random half of the
-    /// others: what those two are drawn for needs a closure, a loop or a throw
-    /// beside them. A subset reaches combinations that a program using everything
+    /// them, and two each add held elements and unions to such a half: what those
+    /// two are drawn for needs a closure, a loop or a throw beside them. The seven
+    /// go without the two, whose programs are the longest. A subset reaches combinations that a program using everything
     /// is too busy to build (swarm testing).
     pub(crate) const fn of_seed(seed: u64) -> Self {
         // Any fixed mixing will do; this is the 64-bit golden ratio.
         let bytes = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).to_be_bytes();
-        let mixed = u16::from_be_bytes([bytes[0], bytes[1]]) >> 6_u32;
+        let mixed = u16::from_be_bytes([0, bytes[0]]);
         let features = match seed % 20 {
             0 => 0,
             slot @ 1..=8 => 1_u16 << slot.saturating_sub(1),
