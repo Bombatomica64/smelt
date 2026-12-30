@@ -6,7 +6,8 @@ use super::table::{Handed, Least, Obstacle, Program, Table};
 use super::translate::Outside;
 use crate::sharing::Facts;
 use crate::testing::{fail, optimized};
-use crate::{BodyOwner, LocalId, LocalKind, Mir, Operand, Statement};
+use crate::{BodyOwner, Constant, LocalId, LocalKind, Mir, Operand, Rvalue, Statement};
+use smelt_hir::BinOp;
 
 /// The answer for `mir`, an application.
 fn table_of(mir: &Mir) -> Table {
@@ -50,6 +51,25 @@ fn owned_parameters(source: &str) -> Vec<bool> {
             params.map(|param| !row.lent.contains(param))
         })
         .collect()
+}
+
+/// Whether the variable `wanted` of a function of `mir` is a reference.
+fn is_lent(mir: &Mir, wanted: &str) -> bool {
+    let named = |kind: &LocalKind| matches!(kind, LocalKind::UserBinding(symbol) if mir.symbols.get(*symbol) == Some(wanted));
+    let table = table_of(mir);
+    let found = mir.functions.iter().find_map(|function| {
+        let row = table.row(BodyOwner::Function(function.id))?;
+        let mut locals = function.locals.iter().zip(0..);
+        let (_, index) = locals.find(|(decl, _)| named(&decl.kind))?;
+        Some(row.lent.contains(&LocalId(index)))
+    });
+    found.unwrap_or_else(|| fail(format!("no `{wanted}`")))
+}
+
+/// Every statement of the functions of `mir`.
+fn statements(mir: &mut Mir) -> impl Iterator<Item = &mut Statement> {
+    let blocks = mir.functions.iter_mut().flat_map(|it| &mut it.blocks);
+    blocks.flat_map(|block| &mut block.statements)
 }
 
 /// An operation that writes into a value and gives it back takes it: the variable
@@ -247,14 +267,13 @@ fn a_field_is_there_for_the_value_stored_into_it() {
     );
     let mut mir = optimized(&source);
     assert_eq!(obstacles_in(&mir), []);
-    let blocks = mir.functions.iter_mut().flat_map(|it| &mut it.blocks);
-    for statement in blocks.flat_map(|block| &mut block.statements) {
+    for statement in statements(&mut mir) {
         if let Statement::AssignPlace { place, value } = statement {
-            value.reads_mut(|operand| {
-                if operand.place().is_some() {
-                    *operand = Operand::Copy(place.clone());
-                }
-            });
+            *value = Rvalue::Binary {
+                op: BinOp::Add,
+                lhs: Operand::Const(Constant::Float(1.0)),
+                rhs: Operand::Copy(place.clone()),
+            };
         }
     }
     assert_eq!(obstacles_in(&mir), [Obstacle::UsedAgain]);
@@ -344,14 +363,30 @@ fn a_copy_is_made_where_the_value_is_kept() {
         "export function f(into: string[], pairs: [string, string][], last: string): void {
         for (const pair of pairs) { const name = pair[0]; into.push(name + last); }
     }";
-    let mir = optimized(source);
-    let table = table_of(&mir);
-    let name = mir.functions.iter().find_map(|it| {
-        let named = |kind: &LocalKind| matches!(kind, LocalKind::UserBinding(symbol) if mir.symbols.get(*symbol) == Some("name"));
-        let local = it.locals.iter().position(|decl| named(&decl.kind))?;
-        Some((it.id, LocalId(u32::try_from(local).ok()?)))
-    });
-    let (function, name) = name.unwrap_or_else(|| fail("no `name`".to_owned()));
-    let row = table.row(BodyOwner::Function(function));
-    assert!(row.is_some_and(|it| it.lent.contains(&name)));
+    assert!(is_lent(&optimized(source), "name"));
+}
+
+/// A name owns what the program moves to it. Where it copies, the name refers to the
+/// variable instead: a copy that no one counts would be made.
+#[test]
+fn a_name_that_the_program_copies_to_is_lent() {
+    let source = "type Pair = { left: string; right: string };
+        function made(left: string): Pair { return { left, right: left }; }
+        export function f(text: string): number {
+            const p = made(text);
+            return p.left.length + p.left.length + p.right.length;
+        }";
+    let mut mir = optimized(source);
+    assert!(!is_lent(&mir, "p"));
+    for statement in statements(&mut mir) {
+        if let Statement::Assign {
+            value: Rvalue::Use(read),
+            ..
+        } = statement
+            && let Operand::Move(place) = read
+        {
+            *read = Operand::Copy(place.clone());
+        }
+    }
+    assert!(is_lent(&mir, "p"));
 }
