@@ -2777,6 +2777,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(true)
                 call("@object_integrity_guard".to_owned())
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 => (format!("object_integrity_guard_{change:?} {object} [{}]", args.join(", ")));
             /// A freshly constructed `Map`/`Set` (a `JsMap`/`Set` value) made a
             /// `WeakMap`/`WeakSet`: the same keyed store, but an instance of the weak
@@ -3427,6 +3428,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(true)
                 call(format!("@binding_check_{}", unbound.name()))
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("binding_check {binding} or {}", unbound.name()));
             /// A check, before a use of a typed list inside a `try`, that the
             /// list holds no value its element cannot: an erased view of it
@@ -3683,6 +3685,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(true)
                 call("@python_unpack".to_owned())
+                moves(Some(Moves::new(&[LIST], Moved::Each(&T))))
                 => (format!("python_unpack {items} into {count}{}", if *counted { " counted" } else { "" }));
             /// A Python exception instance: an instance of the class whose own
             /// name and bases up to `BaseException` are `classes`, built from
@@ -3955,6 +3958,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(true)
                 call("@python_sequence_read".to_owned())
+                moves(Some(Moves::new(&[SEEN_LIST, READ], T)))
                 => (format!("python_sequence_read {sequence}, {index}"));
             /// Python's `min(iterable)` / `max(iterable)` over a list (a set or
             /// other iterable is projected to one first): the FIRST item no

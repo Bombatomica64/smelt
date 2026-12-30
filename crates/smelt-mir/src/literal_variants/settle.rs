@@ -556,10 +556,13 @@ impl Rewriter<'_> {
                 self.text(tuple, before);
                 return self.union_of(object.and_then(|ty| part_type(self.mir, ty, *index)));
             }
-            // Whether it is the empty text, or absent.
+            // Whether it is the empty text, absent, or not assigned yet.
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,
                 operand,
+            }
+            | Rvalue::BindingCheck {
+                binding: operand, ..
             } => {
                 let union = self.operand_union(operand);
                 self.given(operand, union, before);

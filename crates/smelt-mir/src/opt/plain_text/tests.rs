@@ -147,6 +147,29 @@ console.log({given}, 1);
     assert!(!is_printed(&program("dog.same('a')")));
 }
 
+/// A variable of type `unknown` holds what the program puts there, and an object that
+/// is there may have any text as its own.
+#[test]
+fn a_value_of_unknown_type_is_followed() {
+    let program = |given: &str| {
+        format!(
+            "function show(value: unknown): string {{ return String(value); }}
+function same(value: unknown): unknown {{ return value; }}
+const many: unknown[] = ['a', 1];
+console.log(show(same({given})), show(many[0]));
+"
+        )
+    };
+    for plain in ["1", "'text'", "null", "many[1]"] {
+        assert!(is_printed(&program(plain)), "{plain}");
+    }
+    for other in ["'100%'", "{ toString() { return '%d'; } }", "['%s']"] {
+        assert!(!is_printed(&program(other)), "{other}");
+    }
+    let outside = "export function log(value: unknown): void { console.log(value, 1); }\n";
+    assert!(!is_printed(outside));
+}
+
 /// A text of `plain.json`.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -379,6 +379,18 @@ impl<'mir> Places<'mir> {
         self.kind(place).is_some_and(Type::is_text)
     }
 
+    /// Whether a value of type `ty` is followed by itself, not by its parts: a text, and
+    /// where its characters are asked for any value whose type is not known. An object
+    /// that gets into one of those opens it, and is open from there on.
+    pub(crate) fn is_followed(&self, ty: &Type) -> bool {
+        ty.is_text() || self.follow == Follow::Characters && matches!(ty, Type::Unknown)
+    }
+
+    /// [`Self::is_followed`] for the values in `place`.
+    pub(crate) fn holds_followed(&self, place: PlaceId) -> bool {
+        self.kind(place).is_some_and(|ty| self.is_followed(ty))
+    }
+
     /// Whether no text can be in `place`, which holds only primitive values.
     pub(crate) fn holds_no_text(&self, place: PlaceId) -> bool {
         self.is_empty(self.kind(place))
@@ -386,7 +398,8 @@ impl<'mir> Places<'mir> {
 
     /// Whether only primitive values are in `seen`.
     pub(crate) fn is_primitive(&self, seen: &Seen) -> bool {
-        let is_one = |ty: Option<&Type>| ty.is_some_and(Type::is_text) || self.is_empty(ty);
+        let is_one =
+            |ty: Option<&Type>| ty.is_some_and(|own| self.is_followed(own)) || self.is_empty(ty);
         match self.kind_of(seen) {
             Some(Type::Union(arms)) => arms
                 .iter()
@@ -400,10 +413,10 @@ impl<'mir> Places<'mir> {
         self.node(self.root(place)).open
     }
 
-    /// Every open place of texts.
+    /// Every open place of values that are followed.
     pub(crate) fn open_texts(&self) -> impl Iterator<Item = PlaceId> + '_ {
         let all = (0..self.graph.nodes.len()).map(PlaceId);
-        all.filter(|place| self.is_text(*place) && self.is_open(*place))
+        all.filter(|place| self.holds_followed(*place) && self.is_open(*place))
     }
 
     /// The part of `place` at `position`, if its type has one there.
@@ -624,10 +637,16 @@ impl<'mir> Places<'mir> {
             return;
         }
         match (held, wanted) {
-            _ if held.is_text() && wanted.is_text() => match way {
-                Way::Given => self.given.push((from.place, to.place)),
-                Way::One => self.unite(source, target),
-            },
+            _ if self.is_followed(held) && self.is_followed(wanted) => {
+                if way == Way::One && held.is_text() == wanted.is_text() {
+                    self.unite(source, target);
+                } else {
+                    self.given.push((from.place, to.place));
+                    if way == Way::One {
+                        self.given.push((to.place, from.place));
+                    }
+                }
+            }
             (Type::Union(_), Type::Union(_)) if !is_bound && held == wanted => {
                 self.unite(source, target);
             }

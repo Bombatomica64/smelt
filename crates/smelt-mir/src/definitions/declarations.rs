@@ -386,7 +386,7 @@ impl<'mir> Definitions<'mir> {
         }
         let answer = self.answer_of(function);
         // A text it is given is its own.
-        if !self.places.is_text(answer) {
+        if !self.places.holds_followed(answer) {
             let own = (answer, function.return_ty);
             self.expose(mir, own, notes.answer(function.id));
         }
@@ -400,7 +400,7 @@ impl<'mir> Definitions<'mir> {
         (place, ty): (PlaceId, TypeId),
         noted: Option<&'mir LiteralTexts>,
     ) {
-        if self.places.is_text(place) {
+        if self.places.holds_followed(place) {
             self.outside
                 .push((place, noted.and_then(|own| own.own.as_ref())));
         }

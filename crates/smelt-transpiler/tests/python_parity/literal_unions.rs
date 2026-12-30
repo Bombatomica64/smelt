@@ -63,5 +63,16 @@ fn literal_union_values() -> TestResult {
 /// added to.
 #[test]
 fn literal_unions_inside() -> TestResult {
-    verified_layout("literal_unions_inside", &[LINES])
+    verified_layout(
+        "literal_unions_inside",
+        &[
+            "    modes: SmeltList<Mode>,\n    by: SmeltRecord<String, Mode>,\n    pair: (Mode, Key),",
+            // The method has a body only in the derived class.
+            "fn kind(&self, key: Key) -> Mode {",
+            "fn both(&self, key: Key) -> Result<SmeltList<Mode>, ",
+            "::std::rc::Rc<dyn Fn(Mode) -> Mode>",
+            // One of them is an `Any`.
+            "struct ToldInner {\n    modes: SmeltList<String>,",
+        ],
+    )
 }

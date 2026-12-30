@@ -503,6 +503,11 @@ export function g(): Car { return new Bus(); }";
 export function f(): void { const car = new Car(); console.log(car.mode); car.mode = 'slow'; }
 ";
     assert_eq!(property_enums(unset, "mode"), ["string"]);
+    // Each write is checked first, those of the constructor too.
+    let frozen = "class Car { mode: Mode = 'slow'; }
+export function f(): void { const car = Object.freeze(new Car()); console.log(car.mode, car); }
+";
+    assert_eq!(property_enums(frozen, "mode"), ["fast|slow"]);
 }
 
 /// All that a value from outside has in it can hold any text, however deep.

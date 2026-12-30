@@ -52,17 +52,37 @@ struct Construction {
 /// A class and the fields its constructor settles.
 type SettledClass = (Symbol, HashSet<Symbol>);
 
+/// Whether a terminator that names `this` is no use of it.
+type NoUse = fn(&Terminator) -> bool;
+
 /// The class `function` constructs and the fields its constructor settles;
 /// `None` for a function that is no constructor.
+pub(super) fn settled_fields(mir: &Mir, function: &MirFunction) -> Option<SettledClass> {
+    settled_before(mir, function, |_| false)
+}
+
+/// [`settled_fields`] of the finished program, where a check whether the object may be
+/// changed stands before each store: it says nothing of what is in the object.
 #[expect(
     clippy::redundant_pub_crate,
-    reason = "shared with an analysis of the finished program, and with no other crate"
+    reason = "for an analysis of the finished program, and for no other crate"
 )]
-pub(crate) fn settled_fields(mir: &Mir, function: &MirFunction) -> Option<SettledClass> {
+pub(crate) fn fields_set_before_a_read(mir: &Mir, function: &MirFunction) -> Option<SettledClass> {
+    settled_before(mir, function, |terminator| {
+        matches!(
+            terminator,
+            Terminator::Call { callee: Callee::Op(value, _), .. }
+                if matches!(**value, Rvalue::ObjectIntegrityGuard { .. })
+        )
+    })
+}
+
+/// The fields that `function` stores before the first use of `this`.
+fn settled_before(mir: &Mir, function: &MirFunction, is_no_use: NoUse) -> Option<SettledClass> {
     let HirOrigin::ClassConstructor { class, .. } = function.origin else {
         return None;
     };
-    let known = construction(mir, class, function);
+    let known = construction(mir, class, function, is_no_use);
     Some((class, known.map_or_default(|found| found.settled)))
 }
 
@@ -100,7 +120,7 @@ pub(super) fn settle_literals(
             .iter()
             .map(|field| (field.name, field.ty))
             .collect();
-        let Some(found) = construction(mir, class, function) else {
+        let Some(found) = construction(mir, class, function, |_| false) else {
             continue;
         };
         let whole = found
@@ -208,7 +228,12 @@ fn keep_stores_in(
 /// Finds the first use of `this` in the constructor `function` of `class` that is
 /// no store of a field, and what is stored before it. `None` when `this` is not
 /// made by an empty literal on entry.
-fn construction(mir: &Mir, class: Symbol, function: &MirFunction) -> Option<Construction> {
+fn construction(
+    mir: &Mir,
+    class: Symbol,
+    function: &MirFunction,
+    is_no_use: NoUse,
+) -> Option<Construction> {
     let entry = function.entry.index();
     let made = function.blocks.get(entry)?.statements.iter().position(|s| {
         matches!(s, Statement::Assign { dest: THIS, value: Rvalue::Struct { fields, .. } } if fields.is_empty())
@@ -233,7 +258,9 @@ fn construction(mir: &Mir, class: Symbol, function: &MirFunction) -> Option<Cons
             }
         }
         let end = found.terminator.as_ref();
-        if end.is_some_and(|last| last.reads_local(THIS) || last.defs() == Some(THIS)) {
+        if end.is_some_and(|last| {
+            !is_no_use(last) && (last.reads_local(THIS) || last.defs() == Some(THIS))
+        }) {
             uses.push((block, found.statements.len()));
         }
     }

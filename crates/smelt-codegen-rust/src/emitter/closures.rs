@@ -1688,6 +1688,7 @@ impl FunctionEmitter<'_> {
                 | Type::BigInt
                 | Type::String
                 | Type::PyStr
+                | Type::Variants(_)
                 | Type::Symbol
                 | Type::None(_)
                 | Type::Never,

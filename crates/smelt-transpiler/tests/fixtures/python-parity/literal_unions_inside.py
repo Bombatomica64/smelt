@@ -1,6 +1,7 @@
 """Unions of string literals inside other types: lists, dicts, sets, tuples, callables, generics and methods."""
 
 import asyncio
+import json
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -65,6 +66,24 @@ def parse(word: str) -> Optional[Mode]:
     return word if word == "fast" or word == "slow" else None
 
 
+def at(modes: list[Mode], places: list[int]) -> Mode:
+    for place in places:
+        found = modes[place]
+    return found
+
+
+def two(modes: list[Mode]) -> str:
+    first, second = modes
+    return first + "-" + second
+
+
+def compared(options: Options, words: list[str], others: list[Literal["slow", "none"]]) -> None:
+    """Containers of the union, beside those of texts and of another union."""
+    print(options.modes == words, words == options.modes, options.modes != ["slow"], options.modes == others)
+    print(options.pair == ("slow", "c"), options.pair < ("slow", "d"), max([("slow", "a"), options.pair]))
+    print(options.by == {"x": "slow"}, options.picks == {"a"}, {mode for mode in options.modes} == {other for other in others})
+
+
 def spill(told: Told, value: Any) -> None:
     told.modes.append(value)
 
@@ -106,6 +125,15 @@ def main() -> None:
     words.push("any")
     print(stack.last() == "fast", stack.items, words.last())
     print(list(turns()), [parse(word) for word in ("fast", "no")], [mode for mode in turns() if mode != "fast"])
+    options.modes[1:1] = ["slow"]
+    print(at(options.modes, [0, -1]), two(["slow", "fast"]), max(options.modes, key=len))
+    try:
+        print(at(options.modes, []))
+    except UnboundLocalError as error:
+        print("unbound", error)
+    compared(Options(["slow"], {"x": "slow"}, picks={"a"}), ["slow"] * 1, ["slow"])
+    compared(options, ["slow", "none"], ["none"])
+    print(json.dumps(options.modes), json.dumps({"by": options.by, "none": None}), json.dumps([options.pair]))
     told = Told(["fast"])
     spill(told, "wrong")
     print(told, told.modes[1])

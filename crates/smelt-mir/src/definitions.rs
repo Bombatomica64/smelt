@@ -134,11 +134,13 @@ impl<'mir> Definitions<'mir> {
                 }
             }
             Value::Text(text) => match self.places.kind_of(to) {
-                Some(held) if held.is_text() => self.texts.push((self.places.place_of(to), text)),
+                Some(held) if self.places.is_followed(held) => {
+                    self.texts.push((self.places.place_of(to), text));
+                }
                 Some(Type::Union(arms)) => {
                     for position in 0..arms.len() {
                         if let Some(arm) = self.places.part_of(to, position)
-                            && self.places.kind_of(&arm).is_some_and(Type::is_text)
+                            && self.places.holds_followed(self.places.place_of(&arm))
                         {
                             self.give(Value::Text(text), &arm);
                         }
@@ -159,7 +161,7 @@ impl<'mir> Definitions<'mir> {
     /// Hands `value` to something that may do anything with it. A text is only read.
     fn leak(&mut self, value: &Value<'mir>) {
         match value {
-            Value::At(seen) if !self.places.kind_of(seen).is_some_and(Type::is_text) => {
+            Value::At(seen) if !self.places.holds_followed(self.places.place_of(seen)) => {
                 self.places.open_seen(seen);
             }
             Value::Any(several) => {

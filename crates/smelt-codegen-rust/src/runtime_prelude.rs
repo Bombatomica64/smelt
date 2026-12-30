@@ -585,6 +585,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_wide" => Need::PyWide,
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,
+        "py_json_dumps" => Need::PyJsonDumps,
         "py_json_indent" => Need::PyJsonIndent,
         "list_check" => Need::ListCheck,
         "builtin_record" => Need::BuiltinRecord,

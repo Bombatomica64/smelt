@@ -51,6 +51,9 @@ macro_rules! smelt_variants {
             fn py_str(&self) -> String { self.as_str().to_owned() }
         }
         // @smelt:end
+        // @smelt:if py_json_dumps
+        impl SmeltPyJson for $name { fn py_json(&self, out: &mut SmeltPyJsonText) { smelt_py_json_string(self.as_str(), out); } }
+        // @smelt:end
         // @smelt:if py_value
         impl SmeltPyTyped for $name {
             fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }

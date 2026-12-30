@@ -74,6 +74,8 @@ pub const V: Moved = Moved::Is(2);
 pub const READ: Moved = Moved::Read;
 /// A list or a set.
 pub const LIST: Moved = Moved::Of(&[T]);
+/// [`LIST`] where a value of another type may be too, a text say, that is only read.
+pub const SEEN_LIST: Moved = Moved::SeenOf(&[T]);
 /// Another list, of what a callback gives.
 pub const OTHER_LIST: Moved = Moved::Of(&[U]);
 /// A map or a dictionary.

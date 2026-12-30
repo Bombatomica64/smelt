@@ -3,11 +3,11 @@
 //! something. One that is in neither may do anything with what it is given.
 
 use smelt_hir::moves::Moved;
-use smelt_hir::{AsyncOp, Symbol, Type};
+use smelt_hir::{AsyncOp, BinOp, Symbol, Type};
 
 use super::{Follow, Reader, Value};
 use crate::int_bools::declared_field;
-use crate::lower::settled_fields;
+use crate::lower::fields_set_before_a_read;
 use crate::places::{Answer, Seen, Slot, Way};
 use crate::stray_properties::PropertyKey;
 use crate::{BodyOwner, LocalId, Operand, Rvalue};
@@ -196,7 +196,13 @@ impl<'mir> Reader<'_, 'mir> {
                 self.give(lhs, to);
                 self.give(rhs, to);
             }
-            Rvalue::Binary { .. } | Rvalue::Unary { .. } => self.made(value, to),
+            Rvalue::Binary { op, lhs, rhs } => {
+                if matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte) {
+                    self.order(lhs, rhs);
+                }
+                self.made(value, to);
+            }
+            Rvalue::Unary { .. } => self.made(value, to),
             // The methods of the bound run on what is none of its objects.
             Rvalue::BoundMethod { bound, .. } | Rvalue::BoundField { bound, .. } => {
                 self.found.places.open_record(*bound);
@@ -251,6 +257,20 @@ impl<'mir> Reader<'_, 'mir> {
         own.map_or(Value::Unknown, |all| {
             Value::Any(all.into_iter().map(Value::At).collect())
         })
+    }
+
+    /// Two containers that are put in order are of one type in Rust, so what is in them
+    /// is too.
+    fn order(&mut self, lhs: &'mir Operand, rhs: &'mir Operand) {
+        let (Value::At(left), Value::At(right)) = (self.operand(lhs), self.operand(rhs)) else {
+            return;
+        };
+        let places = &mut self.found.places;
+        let is_container =
+            |seen: &Seen| matches!(places.kind_of(seen), Some(Type::List(_) | Type::Tuple(_)));
+        if is_container(&left) && is_container(&right) {
+            places.meet(Way::One, &left, &right);
+        }
     }
 
     /// Opens what the constructor and the static methods of `class` take and give, and
@@ -365,7 +385,7 @@ impl<'mir> Reader<'_, 'mir> {
             BodyOwner::Closure(_) => None,
         };
         let settled = function
-            .and_then(|constructor| settled_fields(self.mir, constructor))
+            .and_then(|constructor| fields_set_before_a_read(self.mir, constructor))
             .filter(|(own, _)| *own == class)
             .map(|(_, stored)| stored);
         let own = self.mir.class_named(class).map(|found| &found.fields);

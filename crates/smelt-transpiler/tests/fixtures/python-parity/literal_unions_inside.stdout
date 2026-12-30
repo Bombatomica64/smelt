@@ -9,6 +9,15 @@ slow c ('slow', 'c') True {'a'} False
 None
 True ['fast'] any
 ['fast', 'slow'] ['fast', None] ['slow']
+fast slow-fast slow
+unbound cannot access local variable 'found' where it is not associated with a value
+True True False True
+True True ('slow', 'c')
+True True True
+False False True False
+True True ('slow', 'c')
+True True False
+["slow", "slow", "slow", "slow", "fast"] {"by": {"x": "slow"}, "none": null} [["slow", "c"]]
 Told(modes=['fast', 'wrong']) wrong
 [['fast'], ['slow']] ['fast', 'slow'] [('slow', ['fast']), ('slow', ['slow'])] [(0, 'fast')]
 slow ['slow', 'fast']

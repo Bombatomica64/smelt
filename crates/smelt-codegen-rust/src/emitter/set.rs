@@ -412,12 +412,16 @@ impl FunctionEmitter<'_> {
                                 | Type::Float
                                 | Type::Bool
                                 | Type::PyStr
+                                | Type::Variants(_)
                                 | Type::Class { .. }
                         )
                     )
                 };
                 let is_python = |arm: &TypeId| {
-                    matches!(self.mir.types.get(*arm), Some(Type::PyInt | Type::PyStr))
+                    matches!(
+                        self.mir.types.get(*arm),
+                        Some(Type::PyInt | Type::PyStr | Type::Variants(_))
+                    )
                 };
                 arms.iter().any(is_python) && arms.iter().filter(is_number).count() > 1
             }
