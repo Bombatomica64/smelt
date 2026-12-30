@@ -820,9 +820,9 @@ pub fn item_enabled(name: &str, flags: &dyn Fn(&str) -> bool) -> bool {
 /// One step of a rendered item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum RenderedLine<'a> {
-    /// A line of text, without its newline. It borrows the item's text unless a
-    /// span was resolved in it.
+pub enum RenderedPart<'a> {
+    /// One or more whole lines of text, without the last one's newline. They
+    /// borrow the item's text unless a span was resolved in them.
     Text(std::borrow::Cow<'a, str>),
     /// The emitter supplies the lines of this slot here.
     Slot(&'a str),
@@ -1008,15 +1008,28 @@ pub fn check_markup() -> Result<(), MarkupError> {
 pub fn render_item(
     name: &str,
     flags: &dyn Fn(&str) -> bool,
-) -> Result<Vec<RenderedLine<'static>>, MarkupError> {
+) -> Result<Vec<RenderedPart<'static>>, MarkupError> {
     check_markup()?;
     let region = regions()
         .get(name)
         .ok_or_else(|| MarkupError::UnknownItem(name.to_owned()))?;
-    let mut lines = Vec::new();
+    let mut parts = Vec::new();
     // One entry per open `if`: whether its current arm is the live one.
     let mut arms: Vec<bool> = Vec::new();
-    for line in region.text.lines() {
+    // Where the lines start that are emitted as they stand, up to this one: most
+    // of the runtime is such lines, so they are copied together.
+    let mut plain: Option<usize> = None;
+    let mut end = 0_usize;
+    for line in region.text.split_inclusive('\n') {
+        let start = end;
+        end = end.saturating_add(line.len());
+        let is_live = arms.iter().all(|arm| *arm);
+        if is_live && is_plain(line) {
+            plain.get_or_insert(start);
+            continue;
+        }
+        parts.extend(plain_part(region.text, plain.take(), start));
+        let line = line.trim_end_matches('\n');
         let trimmed = line.trim_start();
         if let Some(expr) = trimmed.strip_prefix(IF) {
             arms.push(holds(expr, flags));
@@ -1026,17 +1039,35 @@ pub fn render_item(
             }
         } else if trimmed == END {
             arms.pop();
-        } else if !arms.iter().all(|arm| *arm) || trimmed.starts_with(NOTE) {
+        } else if !is_live || trimmed.starts_with(NOTE) {
             // A dead arm, or a note.
         } else if let Some(slot) = trimmed.strip_prefix(SLOT) {
-            lines.push(RenderedLine::Slot(slot.trim()));
-        } else if let Some(text) = line.strip_prefix(ALTERNATE) {
-            lines.push(RenderedLine::Text(resolve_spans(text, flags)));
+            parts.push(RenderedPart::Slot(slot.trim()));
         } else {
-            lines.push(RenderedLine::Text(resolve_spans(line, flags)));
+            let text = line.strip_prefix(ALTERNATE).unwrap_or(line);
+            parts.push(RenderedPart::Text(resolve_spans(text, flags)));
         }
     }
-    Ok(lines)
+    parts.extend(plain_part(region.text, plain, end));
+    Ok(parts)
+}
+
+/// Whether a live `line` is emitted as it stands.
+fn is_plain(line: &str) -> bool {
+    !line.contains(MARK)
+        && !line.starts_with(ALTERNATE)
+        && !line.trim_ascii_start().starts_with(NOTE)
+}
+
+/// The lines of `text` from `start`, if there are any, up to `end`.
+fn plain_part(
+    text: &'static str,
+    start: Option<usize>,
+    end: usize,
+) -> Option<RenderedPart<'static>> {
+    let lines = text.get(start?..end)?;
+    let lines = lines.strip_suffix('\n').unwrap_or(lines);
+    Some(RenderedPart::Text(std::borrow::Cow::Borrowed(lines)))
 }
 
 /// Resolves the inline spans of one line.
@@ -1071,7 +1102,7 @@ fn resolve_spans(
 #[cfg(test)]
 mod tests {
     use super::{
-        ITEM_END, ITEM_START, RenderedLine, holds, item_enabled, item_names, item_source, modules,
+        ITEM_END, ITEM_START, RenderedPart, holds, item_enabled, item_names, item_source, modules,
         render_item,
     };
 
@@ -1321,12 +1352,13 @@ mod tests {
     #[test]
     fn item_text_has_no_module_relative_paths() {
         for name in item_names() {
-            let lines = render_item(name, &|_| true).expect("indexed item must resolve");
+            let parts = render_item(name, &|_| true).expect("indexed item must resolve");
             let mut opened_module = false;
-            for line in lines {
-                let RenderedLine::Text(line) = line else {
-                    continue;
-                };
+            let texts = parts.iter().filter_map(|part| match part {
+                RenderedPart::Text(text) => Some(text.lines()),
+                RenderedPart::Slot(_) => None,
+            });
+            for line in texts.flatten() {
                 if line.trim_start().starts_with("//") {
                     continue;
                 }

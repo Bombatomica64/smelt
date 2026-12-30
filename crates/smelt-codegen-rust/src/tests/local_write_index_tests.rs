@@ -6,6 +6,8 @@
 //! emitted `mut`, so the CFG half is checked block by block here and the
 //! emitted text of the whole example corpus is checked by its goldens.
 
+use std::collections::HashSet;
+
 use super::*;
 use crate::emitter::{EmitContext, FunctionEmitter};
 
@@ -54,8 +56,8 @@ export function straight(a: number): number {
 }
 ";
 
-#[test]
-fn repeat_reachable_matches_per_block_reference() {
+/// The optimized MIR of [`SHAPES`].
+fn shapes() -> Mir {
     let mut ctx = HirCtx::new();
     if let Err(error) = to_hir(SHAPES, FileId(0), &mut ctx) {
         panic!("HIR: {error:?}");
@@ -64,6 +66,79 @@ fn repeat_reachable_matches_per_block_reference() {
         panic!("MIR lowering failed");
     };
     smelt_mir::opt::optimize(&mut mir);
+    mir
+}
+
+/// Whether a path from `block` writes `local` when it is `assigned`: every path
+/// of `function` walked for one local.
+fn writes_again(
+    function: &smelt_mir::MirFunction,
+    local: smelt_mir::LocalId,
+    block: smelt_mir::BlockId,
+    mut assigned: bool,
+    seen: &mut HashSet<(smelt_mir::BlockId, bool)>,
+) -> bool {
+    let Some(body) = function.blocks.get(block.index()) else {
+        panic!("no block {block:?}");
+    };
+    if !seen.insert((block, assigned)) {
+        return false;
+    }
+    for statement in &body.statements {
+        let written = match statement {
+            smelt_mir::Statement::Assign { dest, .. } => Some(*dest),
+            smelt_mir::Statement::AssignPlace {
+                place: smelt_mir::Place::Local(written),
+                ..
+            } => Some(*written),
+            smelt_mir::Statement::DictEntryUpdate { current, .. } => Some(*current),
+            smelt_mir::Statement::AssignPlace { .. } | smelt_mir::Statement::StorageLive(_) => None,
+        };
+        if written == Some(local) {
+            if assigned {
+                return true;
+            }
+            assigned = true;
+        }
+    }
+    body.terminator
+        .iter()
+        .flat_map(smelt_mir::Terminator::successors)
+        .any(|next| writes_again(function, local, next, assigned, seen))
+}
+
+#[test]
+fn the_locals_assigned_again_are_those_a_walk_of_every_path_finds() {
+    let mir = shapes();
+    let Ok(context) = EmitContext::new(&mir) else {
+        panic!("emit context");
+    };
+    let mut again = 0_usize;
+    let mut once = 0_usize;
+    for function in &mir.functions {
+        let Ok(emitter) = FunctionEmitter::new(&mir, &context, function) else {
+            panic!("function emitter");
+        };
+        let found = emitter.assigned_again();
+        for id in 0..function.locals.len() {
+            let local = smelt_mir::LocalId(u32::try_from(id).unwrap_or(u32::MAX));
+            let is_param = function.params.contains(&local);
+            let mut seen = HashSet::new();
+            let expected = writes_again(function, local, function.entry, is_param, &mut seen);
+            assert_eq!(found.contains(&local), expected, "{local:?}");
+            if expected {
+                again += 1_usize;
+            } else {
+                once += 1_usize;
+            }
+        }
+    }
+    assert!(again > 0_usize && once > 0_usize, "{again} and {once}");
+}
+
+#[test]
+fn repeat_reachable_matches_per_block_reference() {
+    let mir = shapes();
     let Ok(context) = EmitContext::new(&mir) else {
         panic!("emit context");
     };

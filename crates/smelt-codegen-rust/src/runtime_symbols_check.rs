@@ -44,18 +44,19 @@ pub(crate) fn undefined_runtime_symbols<'a>(
     let mut defined = BTreeSet::new();
     let mut used = BTreeSet::new();
     for source in sources {
-        let tokens = tokenize(source);
-        for (index, token) in tokens.iter().enumerate() {
-            let Token::Ident(name) = *token else {
+        let mut tokens = Tokens::of(source);
+        let mut before = None;
+        while let Some(token) = tokens.next() {
+            let previous = before.replace(token);
+            let Token::Ident(name) = token else {
                 continue;
             };
             if !is_runtime_symbol(name) {
                 continue;
             }
-            let previous = index.checked_sub(1).and_then(|at| tokens.get(at)).copied();
-            let next = tokens.get(index.saturating_add(1)).copied();
-            let after_next = tokens.get(index.saturating_add(2)).copied();
-            if binds_a_name(previous, next, after_next) {
+            let mut ahead = tokens.clone();
+            let next = ahead.next();
+            if binds_a_name(previous, next, ahead.next()) {
                 defined.insert(name);
             } else if is_a_use(name, previous, next) {
                 used.insert(name);
@@ -79,10 +80,10 @@ pub(crate) fn undefined_runtime_symbols<'a>(
 #[must_use]
 pub(crate) fn names_the_carrier<'a>(sources: impl IntoIterator<Item = &'a str>) -> bool {
     sources.into_iter().any(|source| {
-        tokenize(source).iter().any(|token| {
+        Tokens::of(source).any(|token| {
             matches!(token, Token::Ident(name) if name.contains("SmeltUnknown")
                 || name.contains("smelt_unknown")
-                || matches!(*name, "SmeltFromUnknown" | "smelt_from_unknown"))
+                || matches!(name, "SmeltFromUnknown" | "smelt_from_unknown"))
         })
     })
 }
@@ -96,7 +97,10 @@ pub(crate) fn names_the_carrier<'a>(sources: impl IntoIterator<Item = &'a str>) 
 /// string, its borrowed slice, and the bare `null` value. The name allocator
 /// keeps every source name off them (`tests::reserved_name_tests`), so a use of either is the runtime's too.
 fn is_runtime_symbol(name: &str) -> bool {
-    crate::names::reserved::has_emitter_prefix(name) || UNPREFIXED_RUNTIME_TYPES.contains(&name)
+    // Most names of a crate start with none of these.
+    name.starts_with(['_', 's', 'S', 'J'])
+        && (crate::names::reserved::has_emitter_prefix(name)
+            || UNPREFIXED_RUNTIME_TYPES.contains(&name))
 }
 
 /// The runtime types whose names carry no emitter prefix.
@@ -144,56 +148,70 @@ fn is_a_use(name: &str, previous: Option<Token<'_>>, next: Option<Token<'_>>) ->
         || next == Some(Token::Punct('('))
 }
 
-/// Splits Rust text into identifiers and punctuation, dropping comments and
+/// The identifiers and punctuation of Rust text, without its comments and its
 /// string, raw string, byte string and character literals.
-fn tokenize(source: &str) -> Vec<Token<'_>> {
-    let bytes = source.as_bytes();
-    let mut tokens = Vec::new();
-    let mut at = 0_usize;
-    while let Some(&byte) = bytes.get(at) {
-        match byte {
-            b'/' if bytes.get(at + 1) == Some(&b'/') => at = skip_line(bytes, at),
-            b'/' if bytes.get(at + 1) == Some(&b'*') => at = skip_block_comment(bytes, at),
-            b'"' => at = skip_string(bytes, at),
-            b'\'' => at = skip_char_or_lifetime(bytes, at),
-            b'r' | b'b' if raw_string_hashes(bytes, at).is_some() => {
-                at = skip_raw_string(bytes, at);
-            }
-            _ if byte == b'_' || byte.is_ascii_alphabetic() => {
-                let end = bytes
-                    .iter()
-                    .skip(at)
-                    .position(|next| *next != b'_' && !next.is_ascii_alphanumeric())
-                    .map_or(bytes.len(), |length| at + length);
-                if let Some(ident) = source.get(at..end) {
-                    tokens.push(Token::Ident(ident));
-                }
-                at = end;
-            }
-            _ if byte.is_ascii_digit() => {
-                at = bytes
-                    .iter()
-                    .skip(at)
-                    .position(|next| *next != b'_' && !next.is_ascii_alphanumeric())
-                    .map_or(bytes.len(), |length| at + length);
-            }
-            _ if byte.is_ascii_whitespace() => at += 1,
-            _ => {
-                tokens.push(Token::Punct(char::from(byte)));
-                at += 1;
-            }
-        }
-    }
-    tokens
+#[derive(Clone)]
+struct Tokens<'a> {
+    /// The text.
+    source: &'a str,
+    /// How far it was read.
+    at: usize,
 }
 
-/// Returns the offset just past the line that starts at `at`.
-fn skip_line(bytes: &[u8], at: usize) -> usize {
+impl<'a> Tokens<'a> {
+    /// The tokens of `source`.
+    const fn of(source: &'a str) -> Self {
+        Self { source, at: 0 }
+    }
+}
+
+impl<'a> Iterator for Tokens<'a> {
+    type Item = Token<'a>;
+
+    fn next(&mut self) -> Option<Token<'a>> {
+        let bytes = self.source.as_bytes();
+        while let Some(&byte) = bytes.get(self.at) {
+            let at = self.at;
+            self.at = match byte {
+                b' ' | b'\n' => at + 1,
+                b'/' if bytes.get(at + 1) == Some(&b'/') => skip_line(self.source, at),
+                b'/' if bytes.get(at + 1) == Some(&b'*') => skip_block_comment(bytes, at),
+                b'"' => skip_string(bytes, at),
+                b'\'' => skip_char_or_lifetime(bytes, at),
+                b'r' | b'b' if raw_string_hashes(bytes, at).is_some() => skip_raw_string(bytes, at),
+                b'0'..=b'9' => word_end(bytes, at),
+                b'_' | b'a'..=b'z' | b'A'..=b'Z' => {
+                    self.at = word_end(bytes, at);
+                    return self.source.get(at..self.at).map(Token::Ident);
+                }
+                _ if byte.is_ascii_whitespace() => at + 1,
+                _ => {
+                    self.at = at + 1;
+                    return Some(Token::Punct(char::from(byte)));
+                }
+            };
+        }
+        None
+    }
+}
+
+/// Returns the offset just past the identifier or number that starts at `at`.
+fn word_end(bytes: &[u8], at: usize) -> usize {
     bytes
-        .iter()
-        .skip(at)
-        .position(|byte| *byte == b'\n')
-        .map_or(bytes.len(), |length| at + length + 1)
+        .get(at..)
+        .and_then(|rest| {
+            rest.iter()
+                .position(|next| *next != b'_' && !next.is_ascii_alphanumeric())
+        })
+        .map_or(bytes.len(), |length| at + length)
+}
+
+/// Returns the offset just past the line comment that starts at `at`.
+fn skip_line(source: &str, at: usize) -> usize {
+    source
+        .get(at..)
+        .and_then(|rest| rest.find('\n'))
+        .map_or(source.len(), |length| at + length + 1)
 }
 
 /// Returns the offset just past the (possibly nested) block comment at `at`.

@@ -95,6 +95,10 @@ pub trait Pass {
 /// future pair of mutually inverting passes from a compiler hang into an error.
 pub const MAX_OPTIMIZE_ROUNDS: usize = 64;
 
+/// What [`OptimizeError::InvalidAfterPass`] names when the MIR was valid after
+/// the last pass that said it changed it.
+const UNREPORTED_CHANGE: &str = "a pass that reported no change";
+
 /// Why [`try_optimize`] stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -104,10 +108,11 @@ pub enum OptimizeError {
         /// The passes that changed the MIR in the last round.
         changing: Vec<&'static str>,
     },
-    /// A pass left MIR that fails validation (checked after every pass in
-    /// debug and test builds).
+    /// A pass left MIR that fails validation (checked after every pass that
+    /// changed it, in debug and test builds).
     InvalidAfterPass {
-        /// The pass that ran last, or `"lowering"` for the input itself.
+        /// The pass that ran last, `"lowering"` for the input itself, or
+        /// [`UNREPORTED_CHANGE`].
         pass: &'static str,
         /// What the validator reported.
         errors: Vec<crate::ValidationError>,
@@ -203,8 +208,9 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// their construction sites (a pass may rewrite a captured operand; see
 /// [`crate::sync_capture_sources`]) and the name/call index is dropped, so no
 /// pass reads facts another pass made stale. In debug and test builds the MIR
-/// is also validated after every pass, so a pass that breaks an invariant is
-/// named instead of surfacing passes later.
+/// is also validated after every pass that changed it, so a pass that breaks an
+/// invariant is named instead of surfacing passes later, and once at the end,
+/// for a pass that changed it without saying so.
 ///
 /// # Errors
 ///
@@ -302,8 +308,8 @@ fn run_checked(
     let changed = pass(mir);
     if changed {
         after_pass(mir);
+        check_after(mir, name)?;
     }
-    check_after(mir, name)?;
     Ok(changed)
 }
 
@@ -328,7 +334,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &PartOnLastUse)?;
     budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
     budget.run_pass(mir, &EmptyTests)?;
-    Ok(())
+    check_after(mir, UNREPORTED_CHANGE)
 }
 
 /// Run `passes` in order, over and over, until each has run without a change
