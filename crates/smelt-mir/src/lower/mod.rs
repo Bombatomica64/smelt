@@ -732,7 +732,7 @@ fn lower_type_tables(
     let mut flattening = InterfaceFlattening::default();
     for hir_item in &krate.items {
         match hir_item {
-            smelt_hir::Item::Class(class) => lower_class_table_entry(mir, class, item_functions, global_ids),
+            smelt_hir::Item::Class(class) => lower_class_table_entry(krate, mir, class, item_functions, global_ids),
             smelt_hir::Item::Interface(interface) => {
                 lower_interface_table_entry(krate, mir, interface, &mut flattening);
             }
@@ -751,6 +751,7 @@ fn lower_type_tables(
 /// setters, the constructor, and methods are resolved from `item_functions` to
 /// the [`FuncId`]s [`assign_function_ids`] allocated for them.
 fn lower_class_table_entry(
+    krate: &smelt_hir::Crate,
     mir: &mut Mir,
     class: &smelt_hir::Class,
     item_functions: &FunctionIds,
@@ -810,7 +811,15 @@ fn lower_class_table_entry(
                     .and_then(|item| item_functions.get(&item).copied()),
                 data_descriptor: descriptor.data_descriptor,
                 is_static: descriptor.is_static,
-                value_fields: descriptor.value_fields.clone(),
+                value_fields: descriptor
+                    .value_fields
+                    .iter()
+                    .map(|field| {
+                        let ty = krate.types.get(field.ty);
+                        (field.name, lower_literal_as(&field.value, ty))
+                    })
+                    .filter(|(_, value)| !matches!(value, Constant::Undefined | Constant::None))
+                    .collect(),
             })
             .collect(),
         constructor: class

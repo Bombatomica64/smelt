@@ -537,11 +537,12 @@ impl<'mir> FunctionEmitter<'mir> {
         let fields = descriptor
             .value_fields
             .iter()
-            .map(|field| {
+            .map(|(name, value)| {
                 Ok(format!(
                     "{}: {}",
-                    self.context.names().field_text(self.mir, field.name),
-                    descriptor_literal_expr(&field.value).delimited()
+                    self.context.names().field_text(self.mir, *name),
+                    self.operand_expr(&Operand::Const(value.clone()))?
+                        .delimited()
                 ))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
@@ -1590,31 +1591,6 @@ impl<'mir> FunctionEmitter<'mir> {
             key_value = key_value.delimited(),
             element_read = element_read.delimited()
         ))))
-    }
-}
-
-/// Converts a statically materialized descriptor literal to Rust source.
-fn descriptor_literal_expr(literal: &smelt_hir::Literal) -> RustExpr {
-    match literal {
-        smelt_hir::Literal::Bool(boolean) => RustExpr::path(boolean.to_string()),
-        smelt_hir::Literal::Int(integer) => RustExpr::opaque(integer.to_string()),
-        smelt_hir::Literal::BigInt(digits) => crate::bigint_prelude::literal_expr(digits),
-        smelt_hir::Literal::Float(number) => {
-            if number.is_nan() {
-                RustExpr::atom("f64::NAN")
-            } else if number.is_infinite() && number.is_sign_positive() {
-                RustExpr::atom("f64::INFINITY")
-            } else if number.is_infinite() {
-                RustExpr::atom("f64::NEG_INFINITY")
-            } else {
-                RustExpr::chain(format!("{number:?}"))
-            }
-        }
-        smelt_hir::Literal::String(text) => RustExpr::string_literal(text),
-        smelt_hir::Literal::StringUnits(units) => RustExpr::js_string_units_literal(units),
-        smelt_hir::Literal::Symbol(_)
-        | smelt_hir::Literal::Undefined
-        | smelt_hir::Literal::None => RustExpr::atom("Default::default()"),
     }
 }
 
