@@ -21,6 +21,7 @@ fn new (FuncId(1)) -> Conn
     %2 temp: EventEmitter
     %3 temp: fn() -> None
     %4 temp: EventEmitter
+    %5 temp: EventEmitter
   bb0:
     %0 = struct0 {}
     %2 = event_emitter_new
@@ -28,7 +29,8 @@ fn new (FuncId(1)) -> Conn
     %0.field2 = 0.0
     %0.field3 = move %1
     %3 = closure ClosureId(0) [copy %0]
-    %4 = emitter_on copy %0.field1 "data" move %3
+    %5 = copy %0.field1
+    %4 = emitter_on move %5 "data" move %3
     return move %0
 
 fn pump (FuncId(2)) -> Float throws

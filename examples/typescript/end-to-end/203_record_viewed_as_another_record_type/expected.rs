@@ -7752,19 +7752,10 @@ pub(crate) fn through_named(target: Named) -> Named {
 }
 
 pub(crate) fn shout(all: &SmeltList<Named>) -> () {
-    let mut each: Named;
-    let mut _smelt_tmp_3: usize;
-    let mut _smelt_tmp_4: bool;
     let mut _smelt_tmp_5: JsString;
-    let mut _smelt_tmp_2: usize = 0;
-    loop {
-    _smelt_tmp_3 = all.len();
-    _smelt_tmp_4 = _smelt_tmp_2 < _smelt_tmp_3;
-    if !(_smelt_tmp_4) { break; }
-    each = all.borrow()[_smelt_tmp_2].clone();
-    _smelt_tmp_5 = (*each.0.label()).clone().to_upper_case();
-    (*each.0.label_mut()) = _smelt_tmp_5;
-    _smelt_tmp_2 = _smelt_tmp_2 + 1;
+    for (_smelt_tmp_2, each) in all.borrow().iter().enumerate() {
+    _smelt_tmp_5 = (*(*each).0.label()).clone().to_upper_case();
+    (*(*each).0.label_mut()) = _smelt_tmp_5;
     }
     return;
 }
@@ -7830,8 +7821,8 @@ pub(crate) fn main__10() -> () {
     let _smelt_tmp_56: Point;
     let _smelt_tmp_57: SmeltList<JsString>;
     let _smelt_tmp_58: Point;
-    let _smelt_tmp_61: Point;
-    let _smelt_tmp_62: Point;
+    let _smelt_tmp_61: ::std::cell::Ref<'_, Point>;
+    let _smelt_tmp_62: ::std::cell::Ref<'_, Point>;
     let _smelt_tmp_67: SmeltList<Named>;
     let _smelt_tmp_70: SmeltList<Named>;
     let _smelt_tmp_71: Option<Named>;
@@ -7900,9 +7891,11 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_58 = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 2.0, label: smelt_text!("q").clone(), tags: _smelt_tmp_57 })));
     points = SmeltList::from({ let smelt_list_items: Vec<Point> = vec![_smelt_tmp_56, _smelt_tmp_58]; smelt_list_items });
     let _ = shout(&{ let smelt_l: SmeltList<_> = points.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| Named(NamedSmeltView::Point(smelt_value.0))).collect::<Vec<_>>()) });
-    _smelt_tmp_61 = points.borrow().get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')"));
-    _smelt_tmp_62 = points.borrow().get(1).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_61.0.borrow().label.clone()), SmeltFormatArg::Text(&_smelt_tmp_62.0.borrow().label.clone())]); };
+    _smelt_tmp_61 = ::std::cell::Ref::map(points.borrow(), |smelt_list| smelt_list.get(0).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')")));
+    _smelt_tmp_62 = ::std::cell::Ref::map(points.borrow(), |smelt_list| smelt_list.get(1).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')")));
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&(*_smelt_tmp_61).0.borrow().label.clone()), SmeltFormatArg::Text(&(*_smelt_tmp_62).0.borrow().label.clone())]); };
+    drop(_smelt_tmp_61);
+    drop(_smelt_tmp_62);
     let _smelt_tmp_64: f64 = enroll(Named(NamedSmeltView::Point(point.0.clone())));
     let _smelt_tmp_65: f64 = enroll(Named(NamedSmeltView::Point(points.borrow().get(0).cloned().unwrap_or_else(|| Default::default()).0)));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_64), smelt_console_number(_smelt_tmp_65))); };

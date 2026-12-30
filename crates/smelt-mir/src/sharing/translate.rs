@@ -6,6 +6,11 @@
 //!
 //! # What stays outside
 //!
+//! An element of a list is a part of what the list's variable holds, and reading
+//! one is a [`Step::Part`]: the local it goes to, or the parameter, can refer to
+//! the element where it is. What writes the list ends that ([`Step::Ends`],
+//! [`crate::list_borrow::ListWrites`]).
+//!
 //! The model knows a function's own variables. A value read from anywhere else is
 //! a copy the answer does not decide, and [`Outside`] says from where. So is one
 //! read from a variable that something else can write while the function runs: a
@@ -14,15 +19,19 @@
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
 
 use super::check::Uses;
+use super::facts::Facts;
 use super::signatures::{Signatures, Taken, is_handle};
-use super::uses::{Held, converts_a_parameter};
-use super::{Block, Body, Name, Site, Step};
+use super::uses::{Held, converts_a_parameter, takes_contents};
+use super::{Block, Body, Key, Name, Site, Step};
 use crate::absent_locals::{Absent, absent_only_locals, operand_absence};
+use crate::arm_fields::BodyArmFields;
+use crate::borrow_region::BodyNames;
 use crate::definite_assignment::yield_edges;
 use crate::flow_graph::liveness::private_locals;
 use crate::int_bools::place_ty;
@@ -61,6 +70,9 @@ pub(super) struct Spot {
     pub local: Option<LocalId>,
     /// Whether the program copies there now: nothing has made it a move.
     pub copies: bool,
+    /// Whether the place may only look at the value: an argument of a function
+    /// value, or an operation that makes its result of what the value holds.
+    pub asks: bool,
 }
 
 /// Where the steps of a body are: by block, as the steps are.
@@ -104,6 +116,8 @@ pub(super) struct Source<'mir> {
     pub shared: &'mir HashSet<Symbol>,
     /// How its parameters are taken.
     pub signatures: &'mir Signatures,
+    /// What other analyses say of it.
+    pub facts: &'mir Facts,
 }
 
 impl Model {
@@ -116,6 +130,7 @@ impl Model {
     pub(super) fn of(source: Source<'_>) -> Self {
         let mut model = Self::default();
         let bodies: Vec<_> = source.mir.bodies().collect();
+        let mut outside = Vec::with_capacity(bodies.len());
         for (row, body) in bodies.iter().enumerate() {
             let taken = source.signatures.parameters(row);
             let first = model.settled.len();
@@ -141,13 +156,14 @@ impl Model {
             model
                 .names
                 .push(body.params.iter().copied().zip(0..).collect());
+            outside.push(closed);
         }
         model.parameters = model.settled.len();
         let counts: Vec<usize> = bodies.iter().map(|body| body.params.len()).collect();
         let mut made = 0;
-        for (row, body) in bodies.into_iter().enumerate() {
+        for (row, (body, closed)) in bodies.into_iter().zip(outside).enumerate() {
             let (translated, places) =
-                Translation::of(source, &mut model, &mut made, row, body).run();
+                Translation::of(source, &mut model, &mut made, (row, body), closed).run();
             model.program.push(translated);
             model.places.push(places);
         }
@@ -202,6 +218,10 @@ enum Content {
     Copy(Outside),
 }
 
+/// A [`Step::Ends`], by its block and its position there, with the lists that are
+/// written.
+type Ended<'mir> = (usize, usize, &'mir [LocalId]);
+
 /// The translation of one body.
 struct Translation<'mir, 'model> {
     /// The program.
@@ -216,6 +236,10 @@ struct Translation<'mir, 'model> {
     body: MirBody<'mir>,
     /// What reading each local gives, where the body does not decide it.
     closed: Vec<Option<Outside>>,
+    /// The position of each block of the body.
+    positions: HashMap<BlockId, usize>,
+    /// The position of the one that is read.
+    position: usize,
     /// Its temporaries that stand for `null` or `undefined`.
     absent: HashMap<LocalId, Absent>,
     /// The blocks made so far.
@@ -226,20 +250,45 @@ struct Translation<'mir, 'model> {
     at: usize,
     /// Where the program is.
     spot: Spot,
+    /// The locals that only ever name an element of a list.
+    guards: HashSet<LocalId>,
+    /// The temporaries that only name a field.
+    fields: Option<&'mir BodyNames>,
+    /// The temporaries that hold one field of an arm, and not the arm.
+    arms: Option<&'mir BodyArmFields>,
+    /// The lists that no name of the model holds, each with the name that stands
+    /// for it.
+    captured: HashMap<LocalId, Name>,
+    /// The parts taken so far, each with the list.
+    parts: Vec<(Site, LocalId)>,
+    /// Every [`Step::Ends`], with the lists that are written there.
+    ended: Vec<Ended<'mir>>,
 }
 
+/// The parts that end where each set of lists is written.
+type EndedByLists<'mir> = HashMap<&'mir [LocalId], Rc<[Site]>>;
+
 impl<'mir, 'model> Translation<'mir, 'model> {
-    /// The translation of `body`, the one at `row`.
+    /// The translation of `body`, the one at `row`. `closed` says why each of its
+    /// locals is outside the model, where it is.
     fn of(
         source: Source<'mir>,
         model: &'model mut Model,
         made: &'model mut usize,
-        row: usize,
-        body: MirBody<'mir>,
+        (row, body): (usize, MirBody<'mir>),
+        closed: Vec<Option<Outside>>,
     ) -> Self {
         Self {
+            guards: guards(source, body, &closed),
+            positions: body.positions(),
+            position: 0,
+            fields: source.facts.names.of(body.owner),
+            arms: source.facts.arms.of(body.owner),
+            captured: HashMap::new(),
+            parts: Vec::new(),
+            ended: Vec::new(),
             absent: absent_only_locals(body.locals, body.blocks),
-            closed: closed_locals(source, row, body),
+            closed,
             blocks: vec![Block::default(); body.blocks.len().saturating_add(1)],
             places: Vec::new(),
             spot: Spot {
@@ -249,6 +298,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 operand: 0,
                 local: None,
                 copies: false,
+                asks: false,
             },
             source,
             model,
@@ -264,18 +314,34 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     fn run(mut self) -> (Body, Places) {
         let entry = self.block(self.body.entry);
         self.leads_to(entry);
-        for block in self.body.blocks {
-            self.at = self.block(block.id);
+        for (position, block) in self.body.blocks.iter().enumerate() {
+            self.position = position;
+            self.at = position.saturating_add(1);
             self.spot.block = block.id;
             for (index, statement) in block.statements.iter().enumerate() {
                 self.spot.statement = Some(index);
                 self.spot.operand = 0;
+                self.ends();
                 self.statement(statement);
             }
             self.spot.statement = None;
             self.spot.operand = 0;
             if let Some(terminator) = &block.terminator {
+                self.ends();
                 self.terminator(terminator);
+            }
+        }
+        // Many statements write the same lists.
+        let mut taken = EndedByLists::new();
+        for (block, position, lists) in std::mem::take(&mut self.ended) {
+            let found = self.blocks.get_mut(block);
+            if let Some(Step::Ends(sites)) = found.and_then(|it| it.steps.get_mut(position)) {
+                let of_lists = taken.entry(lists).or_insert_with(|| {
+                    let parts = self.parts.iter();
+                    let written = parts.filter(|(_, list)| lists.contains(list));
+                    written.map(|(site, _)| *site).collect()
+                });
+                *sites = Rc::clone(of_lists);
             }
         }
         self.places.resize_with(self.blocks.len(), Vec::new);
@@ -287,11 +353,8 @@ impl<'mir, 'model> Translation<'mir, 'model> {
 
     /// The model's block of a block.
     fn block(&self, id: BlockId) -> usize {
-        self.body
-            .blocks
-            .iter()
-            .position(|block| block.id == id)
-            .map_or(0, |index| index.saturating_add(1))
+        let position = self.positions.get(&id);
+        position.map_or(0, |index| index.saturating_add(1))
     }
 
     /// Adds a step to the block that is written.
@@ -368,7 +431,8 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         Content::Name(known.unwrap_or_else(|| {
             // A local that would be a reference where the program makes a value
             // for it needs a second variable to hold that value.
-            let kind = self.choice(Some(true));
+            let only_names = self.guards.contains(&local);
+            let kind = self.choice((!only_names).then_some(true));
             let name = self.name(kind);
             if let Some(names) = self.model.names.get_mut(self.row) {
                 names.insert(local, name);
@@ -399,6 +463,93 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         self.step(Step::Site { site, to, from });
     }
 
+    /// Whether `place` is an element of a list that can be read where it is: its
+    /// list.
+    fn list_of(&self, place: &Place) -> Option<LocalId> {
+        element_list(self.source, self.body, place).filter(|list| {
+            match self.closed.get(list.index()).copied().flatten() {
+                None => true,
+                // The variable holds the same list for as long as the closure runs.
+                Some(Outside::Captured) => {
+                    !self.source.facts.writes.is_rebound(self.body.owner, *list)
+                }
+                // The caller's variable. What puts another list in it ends the use
+                // of the elements ([`crate::list_borrow::ListWrites`]).
+                Some(Outside::Written) => true,
+                Some(Outside::Container | Outside::Global | Outside::Unbound) => false,
+            }
+        })
+    }
+
+    /// `to` is given the element of `list` that `operand` reads.
+    fn part(&mut self, to: Name, list: LocalId, operand: &Operand) {
+        self.reads(operand);
+        let from = self.named(list).unwrap_or_else(|| {
+            if let Some(known) = self.captured.get(&list) {
+                return *known;
+            }
+            // Someone else has it, for longer than the body runs.
+            let kind = self.choice(Some(false));
+            let name = self.name(kind);
+            self.captured.insert(list, name);
+            name
+        });
+        let site: Site = self.model.sites.len();
+        self.model.sites.push(self.spot);
+        self.parts.push((site, list));
+        self.step(Step::Part {
+            site,
+            to,
+            from,
+            path: vec![Key::Behind],
+        });
+    }
+
+    /// What the statement writes ends the use of the elements it may write.
+    ///
+    /// It is said twice for each statement: before anything it reads, because the
+    /// generated code can hold an operand while the statement writes, and before
+    /// it looks at what it still needs after the write.
+    fn ends(&mut self) {
+        let Ok(position) = u32::try_from(self.position) else {
+            return;
+        };
+        let statement = self
+            .spot
+            .statement
+            .map_or(u32::MAX, |index| u32::try_from(index).unwrap_or(u32::MAX));
+        let site = (position, statement);
+        let lists = self.source.facts.writes.at(self.body.owner, site);
+        if lists.is_empty() {
+            return;
+        }
+        self.step(Step::Ends(Rc::default()));
+        let step = self.blocks.get(self.at).map_or(0, |it| it.steps.len());
+        self.ended.push((self.at, step.saturating_sub(1), lists));
+    }
+
+    /// The guards that the generated code reads where it uses `local`, a
+    /// temporary that only names a field.
+    fn reads_through(&mut self, local: LocalId, looks: &mut Vec<Name>) {
+        let mut at = local;
+        while let Some((root, _)) = self.fields.and_then(|names| names.get(&at)) {
+            at = *root;
+            if self.guards.contains(&at) {
+                looks.extend(self.named(at));
+            }
+        }
+    }
+
+    /// Looks at every local that reading `place` reads.
+    fn reads_place(&mut self, place: &Place, looks: &mut Vec<Name>) {
+        let mut through = Vec::new();
+        place.read_locals(&mut |local| through.push(local));
+        for local in through {
+            self.reads_through(local, looks);
+            looks.extend(self.named(local));
+        }
+    }
+
     /// The value of `from` goes to a place that keeps it.
     fn keep(&mut self, from: Name) {
         let kind = self.choice(Some(true));
@@ -425,6 +576,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             return;
         };
         if let Place::Local(local) = place {
+            self.reads_through(*local, looks);
             match self.read(*local) {
                 Content::Plain => {}
                 Content::Name(name) if held => self.keep(name),
@@ -434,11 +586,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             }
             return;
         }
-        let mut through = Vec::new();
-        place.read_locals(&mut |local| through.push(local));
-        for local in through {
-            looks.extend(self.named(local));
-        }
+        self.reads_place(place, looks);
         let is_plain = place_ty(self.source.mir, self.body, place)
             .is_some_and(|ty| is_plain(self.source.mir, ty));
         if held && !is_plain {
@@ -457,6 +605,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         let written = Self::written(value).filter(|operand| operand.local().is_some());
         let mut given_back = None;
         let converts = converts_a_parameter(value) && !self.asks_absence(value);
+        self.spot.asks = matches!(value, Rvalue::ClosureCall { .. }) || takes_contents(value);
         value.reads(|operand| {
             let is_written = written.is_some_and(|other| std::ptr::eq(other, operand));
             if is_written
@@ -471,6 +620,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 self.operand(operand, takes, looks);
             }
         });
+        self.spot.asks = false;
         given_back
     }
 
@@ -549,13 +699,14 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         if is_shared {
             looks.push(name);
         } else {
-            self.step(Step::Change(name));
+            self.step(Step::Change(name, Vec::new()));
         }
     }
 
     /// Does `value`, and gives `into` what it gives.
     fn operation(&mut self, value: &Rvalue, mut looks: Vec<Name>) {
         let given_back = self.operands(value, &mut looks);
+        self.ends();
         if let Some(place) = Self::written(value).and_then(Operand::place)
             && let Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. } =
                 place
@@ -575,7 +726,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     /// at while it writes.
     fn look(&mut self, names: Vec<Name>) {
         for name in names {
-            self.step(Step::Look(name));
+            self.step(Step::Look(name, Vec::new()));
         }
     }
 
@@ -584,8 +735,10 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         match statement {
             Statement::StorageLive(_) => {}
             Statement::Assign { dest, value } => {
-                if !self.names_again(*dest, value) {
-                    self.operation(value, Vec::new());
+                if !self.names_again(*dest, value) && !self.names_element(*dest, value) {
+                    if !self.reads_an_arm(*dest, value) {
+                        self.operation(value, Vec::new());
+                    }
                     if let Some(name) = self.named(*dest) {
                         self.fresh(name);
                     }
@@ -608,6 +761,19 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         self.at = rest;
     }
 
+    /// Whether `dest = value` narrows a union to read a field of it. The union is
+    /// looked at where it is, and the field is a value of its own.
+    fn reads_an_arm(&mut self, dest: LocalId, value: &Rvalue) -> bool {
+        if !self.arms.is_some_and(|arms| arms.contains_key(&dest)) {
+            return false;
+        }
+        let mut looks = Vec::new();
+        value.reads(|operand| self.operand(operand, false, &mut looks));
+        self.ends();
+        self.look(looks);
+        true
+    }
+
     /// Whether `dest = value` names the value of another local, of the same type.
     /// Then it is a site.
     fn names_again(&mut self, dest: LocalId, value: &Rvalue) -> bool {
@@ -624,7 +790,29 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             return false;
         };
         self.reads(operand);
+        let mut looks = Vec::new();
+        self.reads_through(source, &mut looks);
+        self.look(looks);
         self.site(to, from);
+        true
+    }
+
+    /// Whether `dest = value` reads an element of a list, of the type of `dest`.
+    fn names_element(&mut self, dest: LocalId, value: &Rvalue) -> bool {
+        let Some((operand, list)) = named_element(self.source, self.body, dest, value)
+            .filter(|(operand, _)| operand.place().is_some_and(|it| self.list_of(it).is_some()))
+        else {
+            return false;
+        };
+        let Some(to) = self.named(dest) else {
+            return false;
+        };
+        let mut looks = Vec::new();
+        if let Some(place) = operand.place() {
+            self.reads_place(place, &mut looks);
+        }
+        self.look(looks);
+        self.part(to, list, operand);
         true
     }
 
@@ -663,6 +851,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             self.operand(key, true, &mut looks);
         }
         let given_back = value.and_then(|stored| self.operands(stored, &mut looks));
+        self.ends();
         for base in bases {
             self.write_through(base, &mut looks);
         }
@@ -697,6 +886,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             | Terminator::Throw(operand) => self.operand(operand, true, &mut looks),
             Terminator::Call { callee, args, .. } => self.call(callee, args, &mut looks),
         }
+        self.ends();
         self.look(looks);
         for edge in &terminator.edges() {
             self.leaves(edge);
@@ -729,9 +919,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 BuiltinFn::ErasedListWriteBack | BuiltinFn::AddPrototypeMember => true,
             },
         };
+        self.spot.asks = matches!(callee, Callee::Indirect(_));
         for arg in args {
             self.operand(arg, holds, looks);
         }
+        self.spot.asks = false;
     }
 
     /// Calls a function of the program. Each parameter has an argument, one that
@@ -762,8 +954,24 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 .and_then(Operand::local)
                 .filter(|local| self.is_parameter_type(callee, index, *local))
                 .and_then(|local| Some((local, self.named(local)?)));
-            if let (Some(_), Some(read)) = (direct, arg) {
+            if let (Some((local, _)), Some(read)) = (direct, arg) {
                 self.reads(read);
+                self.reads_through(local, looks);
+            }
+            let element = arg
+                .filter(|_| *how != Taken::Written)
+                .and_then(|read| Some((read, read.place()?)))
+                .filter(|(_, place)| {
+                    let ty = place_ty(self.source.mir, self.body, place);
+                    ty.is_some_and(|it| self.takes_type(callee, index, it))
+                })
+                .and_then(|(read, place)| Some((read, self.list_of(place)?)));
+            if let Some((read, list)) = element {
+                if let Some(place) = read.place() {
+                    self.reads_place(place, looks);
+                }
+                self.part(name, list, read);
+                continue;
             }
             match (direct, arg) {
                 (Some((_, from)), _) if *how != Taken::Written => {
@@ -780,6 +988,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 (None, None) => self.fresh(name),
             }
         }
+        self.ends();
         for local in written {
             self.write_through(local, looks);
         }
@@ -794,18 +1003,22 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     /// have one type, once the type parameters of `callee` are what the call makes
     /// them. A union given for a bare type parameter is erased on the way.
     fn is_parameter_type(&self, callee: FuncId, index: usize, local: LocalId) -> bool {
+        let argument = self.body.local_decl(local);
+        argument.is_some_and(|decl| self.takes_type(callee, index, decl.ty))
+    }
+
+    /// Whether the parameter of `callee` at `index` holds a value of the type
+    /// `given` as it is.
+    fn takes_type(&self, callee: FuncId, index: usize, given: TypeId) -> bool {
         let mir = self.source.mir;
         let Some(function) = mir.function(callee) else {
             return false;
         };
         let taken = function.params.get(index);
-        let (Some(parameter), Some(argument)) = (
-            taken.and_then(|own| function.as_mir_body().local_decl(*own)),
-            self.body.local_decl(local),
-        ) else {
+        let Some(parameter) = taken.and_then(|own| function.as_mir_body().local_decl(*own)) else {
             return false;
         };
-        let (wanted, given) = (parameter.ty, argument.ty);
+        let wanted = parameter.ty;
         if wanted == given {
             return true;
         }
@@ -818,6 +1031,69 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             .collect();
         !is_erased && mir.types.unify(wanted, given, &own, &mut HashMap::new())
     }
+}
+
+/// The list whose element `place` is, where a reference to the element is one to a
+/// value of its type.
+fn element_list(source: Source<'_>, body: MirBody<'_>, place: &Place) -> Option<LocalId> {
+    let Place::Index { base, .. } = place else {
+        return None;
+    };
+    let types = &source.mir.types;
+    let Some(Type::List(item)) = types.get(body.local_decl(*base)?.ty) else {
+        return None;
+    };
+    (!is_plain(source.mir, *item)).then_some(*base)
+}
+
+/// The operand and the list, where `dest = value` reads an element that has the
+/// type of `dest`.
+fn named_element<'mir>(
+    source: Source<'_>,
+    body: MirBody<'_>,
+    dest: LocalId,
+    value: &'mir Rvalue,
+) -> Option<(&'mir Operand, LocalId)> {
+    let Rvalue::Use(operand) = value else {
+        return None;
+    };
+    let place = operand.place()?;
+    let list = element_list(source, body, place)?;
+    (place_ty(source.mir, body, place) == Some(body.local_decl(dest)?.ty))
+        .then_some((operand, list))
+}
+
+/// The locals of `body` that every assignment gives an element of a list, and
+/// that are in the model: `closed` says which are not.
+fn guards(source: Source<'_>, body: MirBody<'_>, closed: &[Option<Outside>]) -> HashSet<LocalId> {
+    let mut found = HashSet::new();
+    let mut others: HashSet<LocalId> = body.params.iter().copied().collect();
+    for block in body.blocks {
+        for statement in &block.statements {
+            match statement {
+                Statement::Assign { dest, value }
+                    if named_element(source, body, *dest, value).is_some() =>
+                {
+                    found.insert(*dest);
+                }
+                Statement::Assign { .. }
+                | Statement::AssignPlace { .. }
+                | Statement::DictEntryUpdate { .. }
+                | Statement::StorageLive(_) => others.extend(statement.defs()),
+            }
+            others.extend(
+                yield_edges(statement)
+                    .iter()
+                    .filter_map(|edge| edge.defines),
+            );
+        }
+        let edges = block.terminator.iter().flat_map(Terminator::edges);
+        others.extend(edges.filter_map(|edge| edge.defines));
+    }
+    found.retain(|local| {
+        !others.contains(local) && closed.get(local.index()).is_some_and(Option::is_none)
+    });
+    found
 }
 
 /// Why each local of `body` is outside the model, where it is.

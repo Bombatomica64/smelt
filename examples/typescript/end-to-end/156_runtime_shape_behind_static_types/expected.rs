@@ -5795,15 +5795,12 @@ pub(crate) fn defer(task: &dyn Fn() -> ()) -> () {
 
 pub(crate) fn later() -> SmeltFuture<Reply> {
     let _smelt_tmp_0 = ::std::rc::Rc::new(|closure_arg_0: ::std::rc::Rc<dyn Fn(Reply) -> ()>| {
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let closure_arg_0 = closure_arg_0.clone();
-    move || {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move || {
     let _smelt_tmp_2: ();
     let _smelt_tmp_1: Reply = Reply::new(smelt_text!("late reply").clone());
     _smelt_tmp_2 = (closure_arg_0)(_smelt_tmp_1);
     ()
-    }
-});
+    });
     let _smelt_tmp_2: () = defer(&*_smelt_tmp_1);
     ()
     });
@@ -5812,9 +5809,7 @@ pub(crate) fn later() -> SmeltFuture<Reply> {
 }
 
 pub(crate) fn counted(flag: bool) -> SmeltFuture<f64> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let flag = flag.clone();
-    move |closure_arg_0: ::std::rc::Rc<dyn Fn(f64) -> ()>| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: ::std::rc::Rc<dyn Fn(f64) -> ()>| {
     let _smelt_tmp_2: ();
     let _smelt_tmp_3: ();
     if flag {
@@ -5823,21 +5818,17 @@ pub(crate) fn counted(flag: bool) -> SmeltFuture<f64> {
     _smelt_tmp_3 = (closure_arg_0)(4.0);
     }
     ()
-    }
-});
+    });
     let _smelt_tmp_2: SmeltFuture<f64> = { let (smelt_promise, smelt_settle) = SmeltFuture::<f64>::with_resolvers(); let smelt_resolve_result = smelt_settle.clone(); let smelt_reject_result = smelt_settle; let smelt_resolve: ::std::rc::Rc<dyn Fn(f64) -> ()> = ::std::rc::Rc::new(move |smelt_value: f64| { smelt_resolve_result.smelt_settle(Ok(smelt_value)); }); let smelt_reject: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_error: &SmeltUnknown| { smelt_reject_result.smelt_settle_result(Err(smelt_throw(smelt_error.clone()))); }); let _ = &smelt_reject; (_smelt_tmp_1)(smelt_resolve); smelt_promise };
     return _smelt_tmp_2;
 }
 
 pub(crate) fn maybe(flag: bool) -> SmeltFuture<Option<f64>> {
-    let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let flag = flag.clone();
-    move |closure_arg_0: ::std::rc::Rc<dyn Fn(Option<f64>) -> ()>| {
+    let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: ::std::rc::Rc<dyn Fn(Option<f64>) -> ()>| {
     let mut _smelt_tmp_2: ();
     let _smelt_tmp_2: () = if flag { (closure_arg_0)(Some(1.0)) } else { (closure_arg_0)(None) };
     ()
-    }
-});
+    });
     let _smelt_tmp_2: SmeltFuture<Option<f64>> = { let (smelt_promise, smelt_settle) = SmeltFuture::<Option<f64>>::with_resolvers(); let smelt_resolve_result = smelt_settle.clone(); let smelt_reject_result = smelt_settle; let smelt_resolve: ::std::rc::Rc<dyn Fn(Option<f64>) -> ()> = ::std::rc::Rc::new(move |smelt_value: Option<f64>| { smelt_resolve_result.smelt_settle(Ok(smelt_value)); }); let smelt_reject: ::std::rc::Rc<dyn Fn(&SmeltUnknown) -> ()> = ::std::rc::Rc::new(move |smelt_error: &SmeltUnknown| { smelt_reject_result.smelt_settle_result(Err(smelt_throw(smelt_error.clone()))); }); let _ = &smelt_reject; (_smelt_tmp_1)(smelt_resolve); smelt_promise };
     return _smelt_tmp_2;
 }

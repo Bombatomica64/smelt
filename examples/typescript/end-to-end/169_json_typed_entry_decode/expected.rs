@@ -7581,7 +7581,6 @@ smelt_local.block_on(&smelt_runtime, async move {
     let pair: (JsString, bool);
     let counts: SmeltList<f64>;
     let _smelt_tmp_9: bool;
-    let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(Option<Option<SmeltUnion4>>) -> f64>;
     let _smelt_tmp_12: SmeltList<f64>;
     let _smelt_tmp_13: JsString;
     let _smelt_tmp_15: SmeltList<JsString>;
@@ -7607,7 +7606,6 @@ smelt_local.block_on(&smelt_runtime, async move {
     order = _smelt_tmp_8;
     _smelt_tmp_9 = order.note.is_none();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(order.id), order.priority, _smelt_tmp_9)); };
-    _smelt_tmp_11 = __smelt_fn_typed_12_0();
     _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
@@ -7651,20 +7649,6 @@ smelt_local.block_on(&smelt_runtime, async move {
 })
 }
 
-fn __smelt_fn_identity_12() -> SmeltFunctionIdentity {
-    thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::constructor().named("area"); }
-    SMELT_FN_IDENTITY.with(Clone::clone)
-}
-
-type SmeltFnTyped12_0 = ::std::rc::Rc<dyn Fn(Option<Option<SmeltUnion4>>) -> f64>;
-fn __smelt_fn_typed_12_0() -> SmeltFnTyped12_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped12_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped12_0 = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
-    let _smelt_tmp_1: f64 = area(closure_arg_0);
-    _smelt_tmp_1
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_12()); smelt_function }).clone())
-}
-
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Circle {
     match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; Circle { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Circle", "kind"), |smelt_value| match smelt_not_null(smelt_value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), radius: smelt_erased_record_member(&smelt_record_map, "radius").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Circle", "radius"), |smelt_value| match smelt_seen_not_null(&smelt_value, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }), _smelt_json_extras: SmeltJsonExtras::from_entries(smelt_record_map.iter(), &["kind", "radius"]) } } }, smelt_other => smelt_throw_not_a_record("Circle", &smelt_other) }
 }
@@ -7686,7 +7670,7 @@ pub(crate) fn area(shape: Option<Option<SmeltUnion4>>) -> f64 {
     let _smelt_tmp_7: f64;
     let _smelt_tmp_10: f64;
     let _smelt_tmp_1: SmeltUnion4 = shape.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'kind')")).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of null (reading 'kind')"));
-    let _smelt_tmp_2: bool = match &_smelt_tmp_1 { SmeltUnion4::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion4::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "circle";
+    let _smelt_tmp_2: bool = (*match &_smelt_tmp_1 { SmeltUnion4::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion4::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "circle";
     if _smelt_tmp_2 {
     _smelt_tmp_4 = 3.141592653589793 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));
     _smelt_tmp_6 = _smelt_tmp_4 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));

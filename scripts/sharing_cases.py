@@ -1,6 +1,6 @@
 """The cases of proofs/cases/sharing.json as equations of the AnTT modules Settled and Fewest."""
 
-STEPS = ("fresh", "change", "look", "site", "call")
+STEPS = ("fresh", "change", "look", "site", "call", "part", "ends")
 ANSWERS = {"valid": "true", "clash": "false"}
 
 
@@ -25,8 +25,18 @@ class Body:
         """The number of a name."""
         return self.names.setdefault(text, len(self.names))
 
+    def site(self, text):
+        """The number of a new site."""
+        if text in self.sites:
+            raise ValueError(f"two sites are called `{text}`")
+        self.sites[text] = len(self.sites)
+        return self.sites[text]
+
     def step(self, entry):
-        """A step as (kind, the place it fills, the name it fills, the names it uses, the function it calls)."""
+        """A step as (kind, the place it fills, the name it fills, the names it uses, what else it says).
+
+        That is the function a call calls, and the sites whose parts `ends` says may be written.
+        """
         kind = entry[0]
         if kind == "fresh":
             [_, name] = entry
@@ -38,10 +48,14 @@ class Body:
             return kind, None, None, [self.name(name)], None
         if kind == "site":
             [_, site, filled, used] = entry
-            if site in self.sites:
-                raise ValueError(f"two sites are called `{site}`")
-            self.sites[site] = len(self.sites)
-            return kind, self.sites[site], self.name(filled), [self.name(used)], None
+            return kind, self.site(site), self.name(filled), [self.name(used)], None
+        if kind == "part":
+            [_, site, filled, used] = entry
+            return kind, self.site(site), self.name(filled), [self.name(used)], None
+        if kind == "ends":
+            [_, sites] = entry
+            # A step may come before the sites it names, in a loop.
+            return kind, None, None, [], sites
         if kind == "call":
             [_, function, arguments] = entry
             return kind, None, None, [self.name(name) for name in arguments], function
@@ -84,16 +98,42 @@ class Body:
             cells = {("slot", used[0])}
         else:
             cells = {cell for name, cell in points if name == used[0]}
+        if kind == "part" and place not in copies:
+            # What the caller lent is one cell here, whichever it is. A guard that
+            # would be reached through itself has a clash, and no further cell.
+            cells |= set() if used[0] in self.owns else {("outer", 0)}
+            cells = {("kept", filled, place, cell) for cell in cells if not self.rests(cell, filled)}
         return {(name, cell) for name, cell in points if name != filled} | {(filled, cell) for cell in cells}
+
+    @staticmethod
+    def rests(cell, name):
+        """Whether what is read in the cell needs the variable of the name."""
+        while cell[0] == "kept":
+            if cell[1] == name:
+                return True
+            cell = cell[3]
+        return cell == ("slot", name)
+
+    @staticmethod
+    def cell(entry):
+        """A cell, as AnTT writes it."""
+        kind, *numbers = entry
+        if kind == "kept":
+            [guard, site, inner] = numbers
+            return f"(Sharing.kept {guard} {site} {Body.cell(inner)})"
+        return f"(Sharing.{kind} {numbers[0]})"
 
     def render(self):
         """The body as an AnTT list of blocks."""
         def step(entry):
-            kind, place, filled, used, function = entry
+            kind, place, filled, used, other = entry
             if kind == "call":
-                return f"Sharing.call {function} {listed(list(map(str, used)))}"
+                return f"Sharing.call {other} {listed(list(map(str, used)))}"
+            if kind == "ends":
+                return f"Sharing.ends {listed([str(self.sites[site]) for site in other])}"
             numbers = [number for number in (place, filled, *used) if number is not None]
-            return " ".join([f"Sharing.{kind}", *map(str, numbers)])
+            path = {"change": ["[]"], "look": ["[]"], "part": ["[ Sharing.behind ]"]}.get(kind, [])
+            return " ".join([f"Sharing.{kind}", *map(str, numbers), *path])
         return listed([f"({listed([step(entry) for entry in steps])}, {listed(list(map(str, following)))})"
                        for steps, following in self.blocks])
 
@@ -106,7 +146,7 @@ def render(case):
     program = listed([body.render() for body in bodies])
     owners = listed([listed([str(name) for name in sorted(body.owns)]) for body in bodies])
     live = listed([listed([listed(list(map(str, sorted(names)))) for names in body.live()]) for body in bodies])
-    may = listed([listed([listed([f"({name}, Sharing.{cell} {number})" for name, (cell, number) in sorted(points)])
+    may = listed([listed([listed([f"({name}, {Body.cell(cell)})" for name, cell in sorted(points, key=repr)])
                           for points in body.may(copies)]) for body in bodies])
     answer = f"(Settled.answer {owners} {listed(list(map(str, sorted(copies))))})"
     checked = f"(Settled.settled {program} {answer} (Settled.notes {live} {may}) ≡ {ANSWERS[case['answer']]})"

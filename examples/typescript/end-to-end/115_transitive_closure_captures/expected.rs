@@ -887,7 +887,7 @@ fn main() {
     move |closure_arg_0: JsString| {
     let smelt_capture_walk: ::std::rc::Rc<::std::cell::RefCell<SmeltBinding<::std::rc::Rc<dyn Fn(f64) -> JsString>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltBinding::unbound()));
     let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0_0 = closure_arg_0;
     let smelt_captured_closure_arg_0 = smelt_captured_closure_arg_0.clone();
     let smelt_capture_walk = ::std::rc::Rc::downgrade(&smelt_capture_walk);
     move |closure_arg_0: f64| {
@@ -921,7 +921,6 @@ fn main() {
     let smelt_captured_closure_arg_0 = closure_arg_0.clone();
     move |closure_arg_0: JsString| {
     let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let closure_arg_0 = closure_arg_0.clone();
     let smelt_captured_closure_arg_0 = smelt_captured_closure_arg_0.clone();
     move || {
     let mut part: JsString;
@@ -961,11 +960,11 @@ fn main() {
     let make_joiner = _smelt_tmp_5;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString| -> ::std::rc::Rc<dyn Fn(JsString) -> ::std::rc::Rc<dyn Fn(JsString) -> JsString>> {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0 = closure_arg_0;
     move |closure_arg_0: JsString| -> ::std::rc::Rc<dyn Fn(JsString) -> JsString> {
     let _smelt_tmp_2 = ::std::rc::Rc::new({
     let smelt_captured_closure_arg_0 = smelt_captured_closure_arg_0.clone();
-    let smelt_captured_closure_arg_0_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0_0 = closure_arg_0;
     move |closure_arg_0: JsString| {
     let _smelt_tmp_3: JsString = smelt_captured_closure_arg_0.clone() + &closure_arg_0;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &smelt_captured_closure_arg_0_0;
@@ -981,8 +980,7 @@ fn main() {
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: f64| -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
     let step: f64 = 2.0;
     let _smelt_tmp_2 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0 = closure_arg_0.clone();
-    let step = step.clone();
+    let smelt_captured_closure_arg_0 = closure_arg_0;
     move |closure_arg_0: f64| {
     let mut _smelt_tmp_5: bool;
     let mut total: f64 = smelt_captured_closure_arg_0;

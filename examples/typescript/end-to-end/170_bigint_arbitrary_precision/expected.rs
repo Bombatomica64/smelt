@@ -6402,8 +6402,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_153: bool;
     let _smelt_tmp_155: ::num_bigint::BigInt;
     let mut _smelt_tmp_156: SmeltList<::num_bigint::BigInt>;
-    let _smelt_tmp_157: ::std::rc::Rc<dyn Fn(::num_bigint::BigInt, ::num_bigint::BigInt) -> f64>;
-    let _smelt_tmp_159: ::std::rc::Rc<dyn Fn(::num_bigint::BigInt, ::num_bigint::BigInt, f64, &SmeltList<::num_bigint::BigInt>) -> ::num_bigint::BigInt>;
     let _smelt_tmp_160: ::num_bigint::BigInt;
     let _smelt_tmp_162: bool;
     let _smelt_tmp_163: ::num_bigint::BigInt;

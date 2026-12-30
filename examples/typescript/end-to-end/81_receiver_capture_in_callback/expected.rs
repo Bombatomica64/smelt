@@ -1518,14 +1518,6 @@ impl Index {
     return;
     }
     fn keep(&self, keys: SmeltList<JsString>) -> SmeltList<JsString> {
-    let _smelt_tmp_2 = ::std::rc::Rc::new({
-    let smelt_self = self.clone();
-    move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_2: Option<bool> = smelt_self.0.borrow()._known.clone().get(&closure_arg_0);
-    let _smelt_tmp_3: bool = _smelt_tmp_2 == Some(true);
-    _smelt_tmp_3
-    }
-});
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
@@ -1537,19 +1529,7 @@ impl Index {
     return _smelt_tmp_3;
     }
     fn label(&self, keys: SmeltList<JsString>, suffix: JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let suffix = suffix.clone();
-    let smelt_self = self.clone();
-    move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let mut _smelt_tmp_5: JsString;
-    let _smelt_tmp_3: Option<bool> = smelt_self.0.borrow()._known.clone().get(&closure_arg_0);
-    let _smelt_tmp_4: bool = _smelt_tmp_3 == Some(true);
-    let _smelt_tmp_5: JsString = if _smelt_tmp_4 { closure_arg_0 + &suffix } else { closure_arg_0 };
-    _smelt_tmp_5
-    }
-});
     let _smelt_tmp_4: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
-    let suffix = suffix.clone();
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let mut _smelt_tmp_5: JsString;

@@ -5702,17 +5702,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let checker: Checker;
     let plain_request: Req = Req { kind: smelt_text!("req").clone(), url: smelt_text!("/home").clone() };
     let raw_request: RawReq = RawReq { kind: smelt_text!("raw").clone(), raw: 7.0 };
-    let _smelt_tmp_5: JsString = describe(SmeltUnion3::M0(plain_request.clone()));
+    let _smelt_tmp_5: JsString = describe(&(SmeltUnion3::M0(plain_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    let _smelt_tmp_7: JsString = describe(SmeltUnion3::M1(raw_request.clone()));
+    let _smelt_tmp_7: JsString = describe(&(SmeltUnion3::M1(raw_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
-    let _smelt_tmp_9: JsString = describe_arrow(SmeltUnion3::M0(plain_request.clone()));
+    let _smelt_tmp_9: JsString = describe_arrow(&(SmeltUnion3::M0(plain_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
-    let _smelt_tmp_11: JsString = describe_arrow(SmeltUnion3::M1(raw_request.clone()));
+    let _smelt_tmp_11: JsString = describe_arrow(&(SmeltUnion3::M1(raw_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
-    let _smelt_tmp_13: JsString = early_return(SmeltUnion3::M0(plain_request.clone()));
+    let _smelt_tmp_13: JsString = early_return(&(SmeltUnion3::M0(plain_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
-    let _smelt_tmp_15: JsString = early_return(SmeltUnion3::M1(raw_request.clone()));
+    let _smelt_tmp_15: JsString = early_return(&(SmeltUnion3::M1(raw_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     let _smelt_tmp_17: f64 = length_or(SmeltUnion10::M0(smelt_text!("hello").clone()), true);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_17))); };
@@ -5722,19 +5722,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_21))); };
     let _smelt_tmp_23: Checker = Checker::new();
     checker = _smelt_tmp_23;
-    let _smelt_tmp_24: JsString = describe_method(&checker, SmeltUnion3::M0(plain_request.clone()));
+    let _smelt_tmp_24: JsString = describe_method(&checker, &(SmeltUnion3::M0(plain_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
-    let _smelt_tmp_26: JsString = describe_method(&checker, SmeltUnion3::M1(raw_request.clone()));
+    let _smelt_tmp_26: JsString = describe_method(&checker, &(SmeltUnion3::M1(raw_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_26)); };
     let _smelt_tmp_28: JsString = checker.label(SmeltUnion3::M0(plain_request.clone()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
     let _smelt_tmp_30: JsString = checker.label(SmeltUnion3::M1(raw_request.clone()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_30)); };
-    let _smelt_tmp_32: JsString = describe_local(SmeltUnion3::M0(plain_request));
+    let _smelt_tmp_32: JsString = describe_local(&(SmeltUnion3::M0(plain_request)));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_32)); };
-    let _smelt_tmp_34: JsString = describe_local(SmeltUnion3::M1(raw_request.clone()));
+    let _smelt_tmp_34: JsString = describe_local(&(SmeltUnion3::M1(raw_request.clone())));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_34)); };
-    let _smelt_tmp_36: f64 = asserted(SmeltUnion3::M1(raw_request))?;
+    let _smelt_tmp_36: f64 = asserted(&(SmeltUnion3::M1(raw_request)))?;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_36))); };
     return Ok(());
 }
@@ -5745,7 +5745,7 @@ impl Checker {
     return this;
     }
     fn is_raw(&self, r: SmeltUnion3) -> bool {
-    let _smelt_tmp_2: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "raw";
+    let _smelt_tmp_2: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "raw";
     return _smelt_tmp_2;
     }
     fn label(&self, request: SmeltUnion3) -> JsString {
@@ -5790,60 +5790,60 @@ fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Req {
 use super::*;
 
 pub(crate) fn is_raw(r: &SmeltUnion3) -> bool {
-    let _smelt_tmp_1: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "raw";
+    let _smelt_tmp_1: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "raw";
     return _smelt_tmp_1;
 }
 
-pub(crate) fn describe(request: SmeltUnion3) -> JsString {
-    let _smelt_tmp_2: RawReq;
+pub(crate) fn describe(request: &SmeltUnion3) -> JsString {
+    let _smelt_tmp_2: f64;
     let _smelt_tmp_3: JsString;
-    let _smelt_tmp_4: Req;
-    let _smelt_tmp_5: JsString;
-    let _smelt_tmp_1: bool = is_raw(&request);
-    if _smelt_tmp_1 {
-    _smelt_tmp_2 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
-    _smelt_tmp_3 = smelt_text!("raw ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2.raw));
-    return _smelt_tmp_3;
-    } else {
-    _smelt_tmp_4 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
-    _smelt_tmp_5 = smelt_text!("req ").clone() + &_smelt_tmp_4.url;
-    return _smelt_tmp_5;
-    }
-}
-
-pub(crate) fn describe_arrow(request: SmeltUnion3) -> JsString {
-    let _smelt_tmp_2: Req;
-    let _smelt_tmp_3: JsString;
-    let _smelt_tmp_4: RawReq;
-    let _smelt_tmp_5: JsString;
-    let _smelt_tmp_1: bool = is_req__module_main(&request);
-    if _smelt_tmp_1 {
-    _smelt_tmp_2 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
-    _smelt_tmp_3 = smelt_text!("req ").clone() + &_smelt_tmp_2.url;
-    return _smelt_tmp_3;
-    } else {
-    _smelt_tmp_4 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
-    _smelt_tmp_5 = smelt_text!("raw ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_4.raw));
-    return _smelt_tmp_5;
-    }
-}
-
-pub(crate) fn early_return(request: SmeltUnion3) -> JsString {
-    let _smelt_tmp_2: bool;
-    let _smelt_tmp_3: Req;
     let _smelt_tmp_4: JsString;
-    let _smelt_tmp_5: RawReq;
+    let _smelt_tmp_5: JsString;
+    let _smelt_tmp_1: bool = is_raw(request);
+    if _smelt_tmp_1 {
+    _smelt_tmp_2 = match &request { SmeltUnion3::M1(value) => value.raw, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
+    _smelt_tmp_3 = smelt_text!("raw ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
+    return _smelt_tmp_3;
+    } else {
+    _smelt_tmp_4 = match &request { SmeltUnion3::M0(value) => value.url.clone(), SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
+    _smelt_tmp_5 = smelt_text!("req ").clone() + &_smelt_tmp_4;
+    return _smelt_tmp_5;
+    }
+}
+
+pub(crate) fn describe_arrow(request: &SmeltUnion3) -> JsString {
+    let _smelt_tmp_2: JsString;
+    let _smelt_tmp_3: JsString;
+    let _smelt_tmp_4: f64;
+    let _smelt_tmp_5: JsString;
+    let _smelt_tmp_1: bool = is_req__module_main(request);
+    if _smelt_tmp_1 {
+    _smelt_tmp_2 = match &request { SmeltUnion3::M0(value) => value.url.clone(), SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
+    _smelt_tmp_3 = smelt_text!("req ").clone() + &_smelt_tmp_2;
+    return _smelt_tmp_3;
+    } else {
+    _smelt_tmp_4 = match &request { SmeltUnion3::M1(value) => value.raw, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
+    _smelt_tmp_5 = smelt_text!("raw ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
+    return _smelt_tmp_5;
+    }
+}
+
+pub(crate) fn early_return(request: &SmeltUnion3) -> JsString {
+    let _smelt_tmp_2: bool;
+    let _smelt_tmp_3: JsString;
+    let _smelt_tmp_4: JsString;
+    let _smelt_tmp_5: f64;
     let _smelt_tmp_6: f64;
     let _smelt_tmp_7: JsString;
-    let _smelt_tmp_1: bool = is_raw(&request);
+    let _smelt_tmp_1: bool = is_raw(request);
     _smelt_tmp_2 = !(_smelt_tmp_1);
     if _smelt_tmp_2 {
-    _smelt_tmp_3 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
-    _smelt_tmp_4 = smelt_text!("req ").clone() + &_smelt_tmp_3.url;
+    _smelt_tmp_3 = match &request { SmeltUnion3::M0(value) => value.url.clone(), SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
+    _smelt_tmp_4 = smelt_text!("req ").clone() + &_smelt_tmp_3;
     return _smelt_tmp_4;
     } else {
-    _smelt_tmp_5 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
-    _smelt_tmp_6 = _smelt_tmp_5.raw + 1.0;
+    _smelt_tmp_5 = match &request { SmeltUnion3::M1(value) => value.raw, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
+    _smelt_tmp_6 = _smelt_tmp_5 + 1.0;
     _smelt_tmp_7 = smelt_text!("raw ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
     return _smelt_tmp_7;
     }
@@ -5890,63 +5890,63 @@ pub(crate) fn length_or(value: SmeltUnion10, big: bool) -> f64 {
     }
 }
 
-pub(crate) fn describe_method(checker: &Checker, request: SmeltUnion3) -> JsString {
-    let _smelt_tmp_3: RawReq;
+pub(crate) fn describe_method(checker: &Checker, request: &SmeltUnion3) -> JsString {
+    let _smelt_tmp_3: f64;
     let _smelt_tmp_4: JsString;
-    let _smelt_tmp_5: Req;
+    let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_2: bool = checker.is_raw(request.clone());
     if _smelt_tmp_2 {
-    _smelt_tmp_3 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
-    _smelt_tmp_4 = smelt_text!("m-raw ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_3.raw));
+    _smelt_tmp_3 = match &request { SmeltUnion3::M1(value) => value.raw, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
+    _smelt_tmp_4 = smelt_text!("m-raw ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_3));
     return _smelt_tmp_4;
     } else {
-    _smelt_tmp_5 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
-    _smelt_tmp_6 = smelt_text!("m-req ").clone() + &_smelt_tmp_5.url;
+    _smelt_tmp_5 = match &request { SmeltUnion3::M0(value) => value.url.clone(), SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
+    _smelt_tmp_6 = smelt_text!("m-req ").clone() + &_smelt_tmp_5;
     return _smelt_tmp_6;
     }
 }
 
-pub(crate) fn describe_local(request: SmeltUnion3) -> JsString {
-    let _smelt_tmp_4: RawReq;
+pub(crate) fn describe_local(request: &SmeltUnion3) -> JsString {
+    let _smelt_tmp_4: f64;
     let _smelt_tmp_5: JsString;
-    let _smelt_tmp_6: Req;
+    let _smelt_tmp_6: JsString;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion3| {
-    let _smelt_tmp_1: bool = match &closure_arg_0 { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "raw";
+    let _smelt_tmp_1: bool = (*match &closure_arg_0 { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "raw";
     _smelt_tmp_1
     });
     let local_is_raw = _smelt_tmp_2;
     let _smelt_tmp_3: bool = (local_is_raw)(request.clone());
     if _smelt_tmp_3 {
-    _smelt_tmp_4 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
-    _smelt_tmp_5 = smelt_text!("l-raw ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_4.raw));
+    _smelt_tmp_4 = match &request { SmeltUnion3::M1(value) => value.raw, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
+    _smelt_tmp_5 = smelt_text!("l-raw ").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
     return _smelt_tmp_5;
     } else {
-    _smelt_tmp_6 = match request { SmeltUnion3::M0(value) => value, SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
-    _smelt_tmp_7 = smelt_text!("l-req ").clone() + &_smelt_tmp_6.url;
+    _smelt_tmp_6 = match &request { SmeltUnion3::M0(value) => value.url.clone(), SmeltUnion3::M1(_) => smelt_throw_union_arm("Req", "RawReq") };
+    _smelt_tmp_7 = smelt_text!("l-req ").clone() + &_smelt_tmp_6;
     return _smelt_tmp_7;
     }
 }
 
 pub(crate) fn assert_raw(r: &SmeltUnion3) -> Result<(), Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } != "raw";
+    let _smelt_tmp_1: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) != "raw";
     if _smelt_tmp_1 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("not raw").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
     }
     return Ok(());
 }
 
-pub(crate) fn asserted(request: SmeltUnion3) -> Result<f64, Box<dyn std::error::Error>> {
-    let _smelt_tmp_2: RawReq;
+pub(crate) fn asserted(request: &SmeltUnion3) -> Result<f64, Box<dyn std::error::Error>> {
+    let _smelt_tmp_2: f64;
     let _smelt_tmp_3: f64;
-    let _ = assert_raw(&request)?;
-    _smelt_tmp_2 = match request { SmeltUnion3::M1(value) => value, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
-    _smelt_tmp_3 = _smelt_tmp_2.raw * 2.0;
+    let _ = assert_raw(request)?;
+    _smelt_tmp_2 = match &request { SmeltUnion3::M1(value) => value.raw, SmeltUnion3::M0(_) => smelt_throw_union_arm("RawReq", "Req") };
+    _smelt_tmp_3 = _smelt_tmp_2 * 2.0;
     return Ok(_smelt_tmp_3);
 }
 
 pub(crate) fn is_req__module_main(r: &SmeltUnion3) -> bool {
-    let _smelt_tmp_1: bool = match &r { SmeltUnion3::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion3::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "req";
+    let _smelt_tmp_1: bool = (*match &r { SmeltUnion3::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion3::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "req";
     return _smelt_tmp_1;
 }

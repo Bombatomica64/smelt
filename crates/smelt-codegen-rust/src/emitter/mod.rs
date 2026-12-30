@@ -261,6 +261,7 @@ mod string_units;
 mod strings;
 mod strings_io;
 mod structural_view;
+mod taken_captures;
 mod text_codec;
 mod this_frame;
 mod throw;
@@ -427,9 +428,10 @@ pub(crate) struct EmitContext {
     /// The analyses of the program's bodies, shared by every context that
     /// reads the same prepared program (see [`body_analyses`]).
     body_analyses: std::rc::Rc<body_analyses::BodyAnalyses>,
-    /// The parameters taken as a `&T`; empty until the representation plan is
-    /// made ([`smelt_mir::sharing`]).
-    lent_parameters: std::rc::Rc<HashSet<(FuncId, LocalId)>>,
+    /// The parameters taken as a `&T` and the locals that are views of an
+    /// element; empty until the representation plan is made
+    /// ([`smelt_mir::sharing`]).
+    references: std::rc::Rc<smelt_mir::sharing::References>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
@@ -805,7 +807,7 @@ impl EmitContext {
             generic_candidates: std::rc::Rc::default(),
             map_key_bounds: map_key_bounds::plan(mir),
             body_analyses: std::rc::Rc::default(),
-            lent_parameters: std::rc::Rc::default(),
+            references: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
             weak_receivers,
@@ -1177,7 +1179,12 @@ impl EmitContext {
 
     /// Whether `function` takes `param` as a `&T`.
     pub(crate) fn is_lent(&self, function: FuncId, param: LocalId) -> bool {
-        self.lent_parameters.contains(&(function, param))
+        self.references.lent.contains(&(function, param))
+    }
+
+    /// The locals of `body` that may be views of a list element.
+    pub(crate) fn views(&self, body: BodyOwner) -> Option<&smelt_mir::sharing::BodyViews> {
+        self.references.views.get(&body)
     }
 
     /// The parameters taken as a `&mut T`, worked out once per crate.
@@ -1202,13 +1209,41 @@ impl EmitContext {
     /// Which list element reads may hold their list's borrow across their
     /// statement (see [`smelt_mir::list_borrow`]), analysed once per crate.
     pub(crate) fn list_borrow_facts(&self, mir: &Mir) -> &smelt_mir::list_borrow::ListBorrowFacts {
-        self.body_analyses.list_borrow_facts(mir)
+        &self.facts(mir).borrows
+    }
+
+    /// Whether the element locals of `body` are copies whatever the analysis
+    /// says ([`Self::copy_elements_of`]).
+    pub(crate) fn copies_elements(&self, body: smelt_mir::BodyKey) -> bool {
+        self.body_analyses.copies_elements(body)
+    }
+
+    /// Has the element locals of `body` copied the next time the program is
+    /// written: one of its views could not be given back in time.
+    pub(crate) fn copy_elements_of(&self, body: smelt_mir::BodyKey) {
+        self.body_analyses.copy_elements_of(body);
+    }
+
+    /// How many bodies [`Self::copy_elements_of`] was asked for.
+    pub(crate) fn bodies_copying_elements(&self) -> usize {
+        self.body_analyses.bodies_copying_elements()
     }
 
     /// Which temporaries only name a field for the operation after them (see
     /// [`smelt_mir::borrow_region`]), analysed once per crate.
     pub(crate) fn field_names(&self, mir: &Mir) -> &smelt_mir::borrow_region::FieldNames {
-        self.body_analyses.field_names(mir)
+        &self.facts(mir).names
+    }
+
+    /// Which narrowings of a union only serve to read a field (see
+    /// [`smelt_mir::arm_fields`]), analysed once per crate.
+    pub(crate) fn arm_fields(&self, mir: &Mir) -> &smelt_mir::arm_fields::ArmFields {
+        &self.facts(mir).arms
+    }
+
+    /// What the sharing model is made from, analysed once per crate.
+    fn facts(&self, mir: &Mir) -> &smelt_mir::sharing::Facts {
+        self.body_analyses.facts(mir, &self.reference_classes)
     }
 
     /// Whether some read of the optional `local` of `owner` at its payload type
@@ -2338,9 +2373,12 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// The statement being rendered; see [`Self::read_is_released`].
     statement: std::cell::Cell<element_ref::RenderedStatement>,
     /// The element locals of this body bound as views of their list's slot
-    /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
-    /// its list; computed on first use (see `element_ref`).
-    element_views: ::std::cell::OnceCell<HashMap<LocalId, LocalId>>,
+    /// (`let item: Ref<'_, T> = Ref::map(xs.borrow(), ..)`); computed on first
+    /// use (see `element_ref`).
+    element_views: ::std::cell::OnceCell<HashMap<LocalId, element_ref::ElementView>>,
+    /// The statements at which some of them are given back; computed on first
+    /// use (see `element_ref`).
+    given_back: ::std::cell::OnceCell<HashMap<*const (), element_ref::GivenBack>>,
     /// The list temporaries of this body that are only compared
     /// ([`smelt_mir::lists_only_compared`]); computed on first use.
     compared_lists: ::std::cell::OnceCell<HashSet<LocalId>>,

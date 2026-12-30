@@ -2550,6 +2550,12 @@ fn discriminated_union_narrowing() -> TestResult {
             format!("erased read in a narrowed branch: {line}"),
         )?;
     }
+    // A parameter that is only narrowed to read a field is lent, and the arm is matched
+    // through the reference: the union is never copied for it.
+    ensure(
+        program.contains("fn area(s: &SmeltUnion") && !program.contains("match s.clone()"),
+        "`area` copies the union it only reads".to_owned(),
+    )?;
     Ok(())
 }
 
@@ -4542,7 +4548,7 @@ fn generated_fn_body<'a>(program: &'a str, name: &str) -> Result<&'a str, String
 /// Types and forms: a loop some caller hands a writing callback copies its
 /// element in a block that ends the borrow first (`let smelt_element`); a loop
 /// every caller hands a non-writing callback looks at the element in place
-/// (`element_ref`), the `&T` its generic callback takes, with no copy.
+/// (`&items.borrow()[i]`), the `&T` its generic callback takes, with no copy.
 #[test]
 fn list_element_callback_mutation() -> TestResult {
     let name = "list_element_callback_mutation";
@@ -4557,7 +4563,7 @@ fn list_element_callback_mutation() -> TestResult {
     }
     let pure = generated_fn_body(&program, "sum_pure")?;
     ensure(
-        pure.contains(".element_ref(") && !pure.contains(".cloned()"),
+        pure.contains("(&items.borrow()[i]") && !pure.contains(".clone"),
         format!("`sum_pure` copies its element instead of borrowing it:\n{pure}"),
     )?;
     Ok(())
@@ -4611,11 +4617,11 @@ fn receiver_channel_elision() -> TestResult {
 /// local keeps naming the element it read.
 ///
 /// Types and forms: a local every use of which only looks at the value, over
-/// a list nothing writes while it lives, is a `SmeltElementRef<'_, T>` view of
+/// a list nothing writes while it lives, is a `Ref<'_, T>` view of
 /// the slot (`countBy`, `weightedTotal`: no element copy); a local whose list a
 /// callback pushes to (`labelAll`) or whose own slot is overwritten
-/// (`rotateNames`) while it lives, or that is kept (`keepPositive`), keeps its
-/// copy.
+/// (`rotateNames`) while it lives keeps its copy; one that is kept on some paths
+/// only (`keepPositive`) is copied where it is kept.
 #[test]
 fn list_element_local_view() -> TestResult {
     let name = "list_element_local_view";
@@ -4634,16 +4640,27 @@ fn list_element_local_view() -> TestResult {
     for viewed in ["count_suffix", "weighted_suffix"] {
         let body = generated_fn_body(&program, viewed)?;
         ensure(
-            body.contains("SmeltElementRef<'_,")
-                && body.contains(".element_ref(")
+            body.contains("item: ::std::cell::Ref<'_,")
+                && body.contains("::std::cell::Ref::map(")
                 && !body.contains(".cloned()"),
             format!("`{viewed}` copies its element local instead of viewing it:\n{body}"),
         )?;
     }
-    for copied in ["label_all", "rotate_names", "keep_positive"] {
+    let kept = generated_fn_body(&program, "keep_positive")?;
+    ensure(
+        kept.contains("in items.borrow().iter().enumerate()")
+            && kept.matches(".clone()").count() == 1
+            && kept
+                .lines()
+                .any(|line| line.contains("push") && line.contains(".clone()")),
+        format!("only the push should copy an item:\n{kept}"),
+    )?;
+    for copied in ["label_all", "rotate_names"] {
         let body = generated_fn_body(&program, copied)?;
         ensure(
-            !body.contains("SmeltElementRef") && !body.contains(".iter().enumerate()"),
+            !body.contains("SmeltElementRef")
+                && !body.contains("item: ::std::cell::Ref<")
+                && !body.contains(".iter().enumerate()"),
             format!("`{copied}` views an element its list may lose meanwhile:\n{body}"),
         )?;
     }

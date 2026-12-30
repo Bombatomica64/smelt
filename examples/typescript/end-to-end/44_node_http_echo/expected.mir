@@ -113,8 +113,8 @@ closure ClosureId(0) -> None
     %2 = ""
     %3 = closure ClosureId(1) [copy %2]
     %4 = emitter_on copy %0 "data" move %3
-    %5 = closure ClosureId(2) [copy %2, copy %0, copy %1]
-    %6 = emitter_on copy %0 "end" move %5
+    %5 = closure ClosureId(2) [move %2, copy %0, move %1]
+    %6 = emitter_on move %0 "end" move %5
     return undefined
 
 closure ClosureId(1) -> None

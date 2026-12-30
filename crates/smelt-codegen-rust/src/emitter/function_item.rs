@@ -399,6 +399,7 @@ impl FunctionEmitter<'_> {
                 || self.is_local_declared(local)
                 || self.enumeration().is_some_and(|plan| plan.replaces(local))
                 || self.discarded_map_result(local)?
+                || (self.holds_one_closure(local) && !self.closure_binding_is_read(local)?)
             {
                 continue;
             }
@@ -663,6 +664,7 @@ impl FunctionEmitter<'_> {
             self.binding_uses.reset_self_owned();
             self.emit_shared_parameter_preludes(&mut body)?;
             self.emit_block(self.entry_block()?, &mut body)?;
+            self.check_given_back()?;
             if self.binding_uses.self_owned_used() {
                 out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
             }
@@ -683,6 +685,7 @@ impl FunctionEmitter<'_> {
             }
             self.emit_mutable_local_preludes(out)?;
             self.emit_block(self.entry_block()?, out)?;
+            self.check_given_back()?;
         }
         out.push_str("    }\n");
         Ok(())
@@ -796,6 +799,7 @@ impl FunctionEmitter<'_> {
         self.binding_uses.reset_self_owned();
         self.emit_shared_parameter_preludes(&mut body)?;
         self.emit_block(self.entry_block()?, &mut body)?;
+        self.check_given_back()?;
         if self.binding_uses.self_owned_used() {
             out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
         }
