@@ -365,7 +365,7 @@ impl Rewriter<'_> {
                 self.property(place).map(|own| own.ty)
             }
         };
-        ty.is_some_and(|ty| matches!(self.types.get(ty), Some(Type::Optional(..))))
+        ty.is_some_and(|own| matches!(self.types.get(own), Some(Type::Optional(..))))
     }
 
     /// The property at `place`, if that is an enum.

@@ -116,15 +116,15 @@ pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow<'mir>) -> Definitions<
     let mut found = Definitions::default();
     // A test compares whole texts.
     let shared = matches!(follow, Follow::Whole(_)).then(|| SharedLocals::of(mir));
-    let classes = classes_as_values(mir);
+    let follows_constructors = !constructs_unnamed_class(mir);
     let called: HashSet<FuncId> = mir
         .functions
         .iter()
         .filter(|function| {
-            let constructs = |class| classes.as_ref().is_some_and(|all| !all.contains(class));
             calls_are_direct(function)
-                || function.language == Language::TypeScript
-                    && matches!(&function.origin, HirOrigin::ClassConstructor { class, .. } if constructs(class))
+                || follows_constructors
+                    && function.language == Language::TypeScript
+                    && matches!(function.origin, HirOrigin::ClassConstructor { .. })
         })
         .map(|function| function.id)
         .collect();
@@ -182,28 +182,20 @@ pub(crate) fn calls_are_direct(function: &MirFunction) -> bool {
         && !function.is_test
 }
 
-/// The classes the program has as values, which code that does not know the class can
-/// construct. `None` when it reads one that is not known here.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "two operations give a class; every other one gives something else"
-)]
-fn classes_as_values(mir: &Mir) -> Option<HashSet<Symbol>> {
-    let mut found = HashSet::new();
+/// Whether the program constructs a class it does not name: `new this(..)` in a static
+/// method. A class used as a value is constructed by a closure that calls its
+/// constructor.
+fn constructs_unnamed_class(mir: &Mir) -> bool {
     let blocks = mir.bodies().flat_map(|body| body.blocks);
-    for value in blocks.flat_map(crate::BasicBlock::values) {
-        match value {
-            Rvalue::ClassValue { class, .. } => {
-                found.insert(*class);
-            }
+    blocks.flat_map(crate::BasicBlock::values).any(|value| {
+        matches!(
+            value,
             Rvalue::StaticDispatch {
-                member: StaticMember::ClassValue | StaticMember::Construct,
+                member: StaticMember::Construct,
                 ..
-            } => return None,
-            _ => {}
-        }
-    }
-    Some(found)
+            }
+        )
+    })
 }
 
 /// A value whose text is that of `slot`.

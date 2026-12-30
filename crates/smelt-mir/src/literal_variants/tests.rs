@@ -421,6 +421,19 @@ export function f(mode: Mode, other: unknown): void {{
     }
 }
 
+/// Code that does not name the class it constructs gives it anything.
+#[test]
+fn a_class_constructed_by_another_name_is_given_any_text() {
+    let class = "class Car { constructor(given: Mode) { console.log(given, 1); } }
+export function f(mode: Mode): Car { return new Car(mode); }
+";
+    check(class, "given", "fast|slow");
+    let value = "export function g(): any { return Car; }";
+    check(&format!("{class}{value}"), "given", "string");
+    let own = "static make(text: string): Car { return new this(text as Mode); } constructor(";
+    check(&class.replace("constructor(", own), "given", "string");
+}
+
 /// What a constructor is given and what it leaves unset.
 #[test]
 fn a_property_a_constructor_sets_is_an_enum() {

@@ -703,9 +703,9 @@ The same rule in Rust, with one mistake at a time (2026-12-30). Each was caught 
 | any text is dropped where a variable is read | 11 |
 | a tested text brings in nothing | 2 |
 | the records an object goes between are not joined | 3 |
-| a class used as a value is not seen | PLANT4 |
+| a class constructed as `new this(..)` is not seen | 1 |
 | a property left unset is not seen | 1 |
-| what a generic function answers is not looked at | PLANT6 |
+| what a generic function answers is not looked at | 3 |
 
 In `Requests` (2026-12-27). What `embeds` says is not what the theorem is about, so only the cases see the first five:
 
