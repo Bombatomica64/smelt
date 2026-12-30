@@ -399,15 +399,16 @@ label.
 | `smelt-frontend-py` | 94.01% | 90.89% | 81.94% |
 | `smelt-frontend-ts` | 95.10% | 90.79% | 80.85% |
 | `smelt-hir` | 91.67% | 87.03% | 79.40% |
-| `smelt-mir` | 96.47% | 95.61% | 86.51% |
+| `smelt-mir` | 96.49% | 95.62% | 86.54% |
 | `smelt-py-types` | 89.91% | 96.53% | 89.68% |
 | `smelt-runtime` | 29.15% | 34.78% | 40.99% |
-| `smelt-specialize` | 73.13% | 80.31% | 61.95% |
+| `smelt-specialize` | 72.73% | 80.15% | 61.78% |
 | `smelt-stdlib` | 83.96% | 83.09% | 94.76% |
 | `smelt-transpiler` | 85.52% | 83.25% | 73.73% |
 | `smelt-ts-model` | 97.01% | 95.44% | 84.62% |
 | `smelt-ts-types` | 95.17% | 95.91% | 91.37% |
 <!-- COVERAGE:END -->
+
 
 
 
