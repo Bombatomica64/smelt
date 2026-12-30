@@ -575,7 +575,8 @@ impl ModuleBuilder<'_> {
             };
             let held_ty = self.ctx.krate.types.intern(held);
             let given_ty = Self::expr_ty(body, given);
-            if given_ty == held_ty || !self.primitive_cast_accepts_operand(op, given_ty) {
+            let is_held = given_ty == held_ty && self.claimed_answer(given, body).is_none();
+            if is_held || !self.primitive_cast_accepts_operand(op, given_ty) {
                 given
             } else {
                 body.push_expr(Expr {

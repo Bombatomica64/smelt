@@ -41,9 +41,10 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    Absence, BinOp, PrimitiveCastOp, Symbol, Type, TypeArgumentValue, TypeId,
+    Absence, AsyncOp, BinOp, PrimitiveCastOp, Symbol, Type, TypeArgumentValue, TypeId,
     type_normalize::{is_checked_at_once, peel_optional},
 };
+use smelt_stdlib::is_typed_array_class_name;
 
 use crate::{
     BasicBlock, BlockId, BodyOwner, BuiltinFn, Callee, GlobalProjection, LocalDecl, LocalId,
@@ -51,6 +52,7 @@ use crate::{
 };
 
 use super::super::LoweringFacts;
+use crate::sharing::Held;
 
 /// Per temporary that holds a narrowed read, a wider type of the place: the
 /// declared one, or that without its absences.
@@ -71,6 +73,14 @@ pub(in crate::lower) fn keep_declared_types(mir: &mut Mir, facts: &LoweringFacts
         read_as(mir, facts, (Asks::Value, whole), |uses, _, narrowed| {
             wide_types(uses, narrowed, whole)
         });
+    }
+    let is_erased = |own: &(LocalId, TypeId)| mir.types.get(own.1) == Some(&Type::Unknown);
+    if !facts
+        .reads
+        .values()
+        .any(|reads| reads.narrowed.iter().any(is_erased))
+    {
+        return;
     }
     // `const x: number | undefined = get(o, k)`, where the checker says `number`, takes
     // the `undefined` of an absent key: an erased value that is still narrow is read at
@@ -695,11 +705,11 @@ impl Uses<'_> {
         refused: &mut HashSet<LocalId>,
     ) {
         let indexes = slots.iter().filter_map(|(own, _)| {
-            if let Place::Index { index, .. } = own.place()? {
-                Some((&**index, &Slot::Number))
-            } else {
-                None
-            }
+            let Place::Index { base, index, .. } = own.place()? else {
+                return None;
+            };
+            let named = self.names_a_property(self.local_type(*base)?);
+            Some((&**index, if named { &Slot::Any } else { &Slot::Number }))
         });
         for (operand, slot) in slots.iter().map(|(own, slot)| (*own, slot)).chain(indexes) {
             if let Some((local, declared)) = self.read(operand)
@@ -940,24 +950,55 @@ impl Uses<'_> {
             | Rvalue::ListFill {
                 list, value: item, ..
             }
-            | Rvalue::ListContains { list, item }
-            | Rvalue::ListSearch { list, item, .. }
             | Rvalue::SetAdd { set: list, item }
-            | Rvalue::SetContains { set: list, item }
             | Rvalue::DictSet {
                 dict: list,
                 value: item,
                 ..
-            } => self.element_slots(self.operand_type(list), vec![item]),
-            Rvalue::ListUnshift { list, items } | Rvalue::ListSplice { list, items, .. } => self
-                .element_slots(
-                    self.operand_type(list),
-                    items
-                        .iter()
-                        .filter(|item| !item.spread)
-                        .map(|item| &item.value)
-                        .collect(),
-                ),
+            } => Self::and_converted(
+                computed,
+                self.element_slots(self.operand_type(list), vec![item]),
+            ),
+            Rvalue::ListContains { list, item }
+            | Rvalue::ListSearch { list, item, .. }
+            | Rvalue::SetContains { set: list, item }
+            | Rvalue::SetRemove {
+                set: list, item, ..
+            }
+            | Rvalue::DictContainsKey {
+                dict: list,
+                key: item,
+                ..
+            }
+            | Rvalue::DictRemoveKey {
+                dict: list,
+                key: item,
+            }
+            | Rvalue::DictGet {
+                dict: list,
+                key: item,
+                default: None,
+            } => {
+                let sought = self.sought_slot(list, item).map(|slot| (item, slot));
+                Self::and_converted(computed, sought.into_iter().collect())
+            }
+            Rvalue::OptionalIndex {
+                receiver, index, ..
+            } if self.is_held(index)
+                && self
+                    .operand_type(receiver)
+                    .is_some_and(|ty| self.names_a_property(ty)) =>
+            {
+                vec![(index, Slot::Any)]
+            }
+            Rvalue::ListUnshift { list, items } | Rvalue::ListSplice { list, items, .. } => {
+                let single = items.iter().filter(|item| !item.spread);
+                let stored = single.map(|item| &item.value).collect();
+                Self::and_converted(
+                    computed,
+                    self.element_slots(self.operand_type(list), stored),
+                )
+            }
             Rvalue::GlobalSet { global, value } => self
                 .mir
                 .global(*global)
@@ -1045,13 +1086,60 @@ impl Uses<'_> {
             }
             Rvalue::NumericToStringRadix { radix, .. } => vec![(radix, Slot::Number)],
             Rvalue::NumberToLocaleString { .. } => Vec::new(),
-            // Any other operation converts what it computes a number with.
-            _ => {
-                let mut converted = Vec::new();
-                computed.reads(|operand| converted.push((operand, Slot::Number)));
-                converted
-            }
+            _ => Self::and_converted(computed, Vec::new()),
         }
+    }
+
+    /// `slots`, and one of [`Slot::Number`] for each other operand that `computed`
+    /// computes with. One that it holds on to ([`Held`]) is not converted: it is
+    /// needed at the type it has, except where the operation makes a number of it first.
+    fn and_converted<'use_>(
+        computed: &'use_ Rvalue,
+        mut slots: Vec<(&'use_ Operand, Slot)>,
+    ) -> Vec<(&'use_ Operand, Slot)> {
+        let held = Held::by(computed);
+        let makes_numbers = matches!(
+            computed,
+            Rvalue::TypedArrayNew { .. }
+                | Rvalue::ByteArrayOp { .. }
+                | Rvalue::AsyncOp {
+                    op: AsyncOp::Sleep | AsyncOp::SetTimeout | AsyncOp::SetInterval,
+                    ..
+                }
+        );
+        computed.reads(|operand| {
+            let is_named = slots.iter().any(|(own, _)| std::ptr::eq(*own, operand));
+            if !is_named && (makes_numbers || !held.holds(operand)) {
+                slots.push((operand, Slot::Number));
+            }
+        });
+        slots
+    }
+
+    /// Whether the text of any value names an entry of the collection type `collection`.
+    fn names_a_property(&self, collection: TypeId) -> bool {
+        let types = &self.mir.types;
+        matches!(types.get(self.present(collection)), Some(Type::Dict(key, _))
+            if types.get(*key) == Some(&Type::String))
+    }
+
+    /// The slot of `sought`, which an operation looks for among the items or the keys of
+    /// `collection`. Like `===`, it takes any value: one of no type they have is not found.
+    fn sought_slot(&self, collection: &Operand, sought: &Operand) -> Option<Slot> {
+        let held = self.present(self.operand_type(collection)?);
+        let (Type::List(own) | Type::Set(own) | Type::Dict(own, _) | Type::JsMap(own, _)) =
+            self.mir.types.get(held)?
+        else {
+            // The text of any value names a property.
+            return self.is_held(sought).then_some(Slot::Any);
+        };
+        Some(
+            if self.is_held(sought) && is_checked_at_once(&self.mir.types, *own) {
+                Slot::Any
+            } else {
+                self.slot(*own, None)
+            },
+        )
     }
 
     /// The slots of `optional ?? fallback`, which answers a `dest`: either is the
@@ -1290,6 +1378,17 @@ impl Uses<'_> {
     /// The slot `collection[index]` is.
     fn index_slot(&self, collection: TypeId, index: &Operand) -> Option<Slot> {
         let held = self.present(collection);
+        // An item of a typed array is a number of its kind, whatever is stored.
+        if let Some(Type::Class { name, .. }) = self.mir.types.get(held)
+            && !self.records.0.contains_key(name)
+            && self
+                .mir
+                .symbols
+                .source(*name)
+                .is_some_and(is_typed_array_class_name)
+        {
+            return Some(Slot::Number);
+        }
         let Some(Type::Tuple(items)) = self.mir.types.get(held) else {
             return self.element_slot(held);
         };

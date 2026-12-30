@@ -5,6 +5,10 @@
 //! the claimed type (`Slot::Any` answers no in `wide_reads`), seen by all six programs;
 //! a use that needs the value takes the default instead of throwing, seen by all but
 //! `claimed_item_types`.
+//!
+//! And on 2026-12-30: a resolved promise taken for a use that makes a number, seen by
+//! `claimed_values_kept`; an erased value converted to the type of the items before it is
+//! looked for, seen by `claimed_lookups` and `lookups_of_an_erased_value`.
 
 use crate::common::{TestResult, ensure};
 use crate::{verified_program, verify_decided_difference};
@@ -68,4 +72,32 @@ fn claimed_numbers() -> TestResult {
 #[test]
 fn claimed_values_handed_on() -> TestResult {
     verify_decided_difference("claimed_values_handed_on")
+}
+
+/// Rule: an operation that only compares takes a missing value as it is. It is found in
+/// no list, set or map whose items or keys have no room for it: not as the `NaN` of
+/// `[NaN]`, the `""` of `[""]` or the `false` of `[false]`.
+///
+/// The same for a value of type `any`, on one program each.
+#[test]
+fn claimed_lookups() -> TestResult {
+    verified_program("claimed_lookups", &[]).map(drop)?;
+    verified_program("lookups_of_an_erased_value", &[]).map(drop)
+}
+
+/// Rule: a position, a count or a size that is missing converts as JavaScript converts
+/// it, an item stored in a typed array too, and the text of a missing key names no
+/// property.
+#[test]
+fn claimed_operands() -> TestResult {
+    verified_program("claimed_operands", &[]).map(drop)
+}
+
+/// Rule: an operation that keeps its operand (`Held`) needs it at its type, so a
+/// missing one throws there instead of being kept as `NaN`.
+///
+/// Node keeps the `undefined`.
+#[test]
+fn claimed_values_kept() -> TestResult {
+    verify_decided_difference("claimed_values_kept")
 }

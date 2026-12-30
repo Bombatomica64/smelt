@@ -971,7 +971,8 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(&text, bool_ty, dest_ty, &self.render_scope())
             }
             Rvalue::SetContains { set, item } => {
-                let text = self.set_contains_expr(set, item)?;
+                let found = self.set_contains_expr(set, item)?;
+                let text = self.where_sought(set, item, found, &RustExpr::path("false"))?;
                 let bool_ty = self.type_id(Type::Bool)?;
                 self.rendered_at_type(&text, bool_ty, dest_ty, &self.render_scope())
             }
@@ -1170,16 +1171,31 @@ impl FunctionEmitter<'_> {
                 self.tuple_slice_expr(tuple, *start, *end, dest_ty)
             }
             Rvalue::DictContainsKey { dict, key, lookup } => {
-                self.dict_contains_key_expr(dict, key, *lookup)
+                let found = self.dict_contains_key_expr(dict, key, *lookup)?;
+                self.where_sought(dict, key, found, &RustExpr::path("false"))
             }
             Rvalue::DictSet {
                 dict,
                 key,
                 value: dict_value,
             } => self.dict_set_expr(dict, key, dict_value, dest_ty),
-            Rvalue::DictRemoveKey { dict, key } => self.dict_remove_key_expr(dict, key, dest_ty),
+            Rvalue::DictRemoveKey { dict, key } => {
+                let removed = self.dict_remove_key_expr(dict, key, dest_ty)?;
+                // `delete` answers `true` for a key the object never had.
+                let is_map = matches!(
+                    self.mir.types.get(self.operand_ty(dict)?),
+                    Some(Type::JsMap(..))
+                );
+                let absent = RustExpr::path(if is_map { "false" } else { "true" });
+                self.where_sought(dict, key, removed, &absent)
+            }
             Rvalue::DictGet { dict, key, default } => {
-                self.dict_get_expr(dict, key, default.as_ref(), dest_ty)
+                let found = self.dict_get_expr(dict, key, default.as_ref(), dest_ty)?;
+                let absent = match default {
+                    Some(given) => self.value_at_type(given, dest_ty)?,
+                    None => self.absent_value_at(dest_ty, smelt_hir::Absence::Undefined)?,
+                };
+                self.where_sought(dict, key, found, &absent)
             }
             Rvalue::DictSetDefault { dict, key, default } => {
                 self.dict_setdefault_expr(dict, key, default, dest_ty)

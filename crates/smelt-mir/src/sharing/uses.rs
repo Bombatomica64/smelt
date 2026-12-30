@@ -6,9 +6,13 @@
 //! operand a reference does.
 //!
 //! The match names every operation. There is no `_` arm: one added later does not
-//! compile until it is given an answer. A wrong answer changes no result. A value
+//! compile until it is given an answer. For copies a wrong answer changes no result: a value
 //! taken for looked at that is held on to is cloned by the emitter where it is
 //! used, and one taken for held on to is copied without need.
+//!
+//! The reads of a claimed number ask here too (`lower/passes/wide_reads.rs`): an
+//! operand that is held on to is never the number JavaScript converts a missing value
+//! to. There an operand taken for looked at stores that `NaN` instead of throwing.
 
 use smelt_hir::{BinOp, DictProjectionOp, PrimitiveCastOp, SetProjectionOp};
 
@@ -16,7 +20,7 @@ use crate::{Operand, Rvalue};
 
 /// The operands an operation holds on to.
 #[derive(Clone, Debug)]
-pub(super) enum Held<'mir> {
+pub enum Held<'mir> {
     /// None: it only looks at them.
     None,
     /// Every one.
@@ -27,7 +31,8 @@ pub(super) enum Held<'mir> {
 
 impl<'mir> Held<'mir> {
     /// Whether `operand`, one of the operation's, is held on to.
-    pub(super) fn holds(&self, operand: &Operand) -> bool {
+    #[must_use]
+    pub fn holds(&self, operand: &Operand) -> bool {
         match self {
             Self::None => false,
             Self::All => true,
@@ -40,7 +45,8 @@ impl<'mir> Held<'mir> {
         clippy::too_many_lines,
         reason = "one arm for each answer; every operation is named in one"
     )]
-    pub(super) fn by(operation: &'mir Rvalue) -> Self {
+    #[must_use]
+    pub fn by(operation: &'mir Rvalue) -> Self {
         match operation {
             // It stores them, hands them on, or its result is one of them.
             Rvalue::Use(_)

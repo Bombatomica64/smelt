@@ -74,8 +74,12 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   the call as a primitive (or a union of them), the generated code keeps what the function answered, and the use decides:
   - One that takes any value reads what is there, as in JavaScript: printing, a test, `===`, `??`, `typeof`, a template,
     or a place whose type has room for it (`string | undefined`, `unknown`, a `T`).
+  - One that looks for it (`includes`, `indexOf`, `Set.has`, `Map.get`, `delete`) finds a missing value in no list, set
+    or map whose items or keys have no room for it, as in JavaScript. So does a value of type `any`.
   - One that converts to a number converts: `undefined + 1` is `NaN`, `null + 1` is 1, `"21" * 2` is 42. A text or an
     object in a `+` between two numbers throws, because JavaScript answers a text there.
+  - An operation that keeps the value is a place that requires it: `Promise.resolve(get(o, k))`, `list.fill(..)`,
+    `set.add(..)` (`Held` in `crates/smelt-mir/src/sharing/uses.rs` names what each one keeps).
   - A place that requires the value throws the `TypeError` of the rule above, by the same decision:
     `get(user, "name") is undefined where a value is required`. So `[get(user, "name")].length` throws, where JavaScript
     answers 1: it never looks at the element.

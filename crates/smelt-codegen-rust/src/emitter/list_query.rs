@@ -1595,7 +1595,8 @@ impl FunctionEmitter<'_> {
         from_index: Option<&Operand>,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let text = self.list_search_expr(op, list, item, from_index)?;
+        let found = self.list_search_expr(op, list, item, from_index)?;
+        let text = self.where_sought(list, item, found, &RustExpr::atom("-1.0"))?;
         let float_ty = self.type_id(Type::Float)?;
         self.rendered_at_type(&text, float_ty, dest_ty, &self.render_scope())
     }
