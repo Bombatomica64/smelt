@@ -446,9 +446,20 @@ impl ModuleBuilder<'_> {
         self.type_mentions_type_param_where(ty, &|_| true)
     }
 
-    /// Return whether a type mentions a type parameter that is not in scope
-    /// here (`type_param_is_out_of_scope`): a callee's parameter its call has
-    /// not resolved, as opposed to the enclosing declaration's own.
+    /// Whether `ty` names a type parameter no enclosing declaration of the
+    /// code being lowered declares (`type_param_is_out_of_scope`).
+    ///
+    /// A callback's contextual signature comes from its callee's declaration:
+    /// `mapValue<A, B>(r: R<A>, f: (a: A) => B)` hands `(n) => n * 2` the
+    /// parameter type `A`, which is `mapValue`'s own parameter, uninstantiated.
+    /// At the call site `A` is `number` (TypeScript inferred it from `r`), but
+    /// the lowered closure kept the bare `A`: a name nothing in its scope
+    /// binds, so the backend erased it, and the erased callback then poisoned
+    /// the call's binding of `A` (`F0: Fn(&A) -> B` met `Fn(&SmeltUnknown)`,
+    /// E0631). Such a type is the callee's signature, not a fact about this
+    /// binding, so the checker's instantiated type for the binding answers.
+    /// A parameter of an enclosing generic (`function outer<T>() { f((x: T)
+    /// => ..) }`) is in scope and stays.
     pub(in crate::lowering) fn type_mentions_out_of_scope_type_param(
         &self,
         ty: smelt_hir::TypeId,
@@ -463,37 +474,12 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
         selected: &dyn Fn(smelt_hir::TypeId) -> bool,
     ) -> bool {
-        let mentions =
-            |inner: smelt_hir::TypeId| self.type_mentions_type_param_where(inner, selected);
         match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { .. } | Type::Mapped(_)) => selected(ty),
-            Some(
-                Type::List(inner)
-                | Type::Set(inner)
-                | Type::Optional(inner, _)
-                | Type::Future(inner),
-            ) => mentions(*inner),
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                mentions(*key) || mentions(*value)
-            }
-            Some(Type::Tuple(items) | Type::Union(items) | Type::Class { args: items, .. }) => {
-                items.iter().any(|item| mentions(*item))
-            }
-            Some(Type::Function(signature)) => {
-                mentions(signature.return_ty)
-                    || signature.params.iter().any(|param| mentions(*param))
-            }
-            Some(Type::Generator {
-                yield_ty,
-                return_ty,
-                next_ty,
-                ..
-            }) => mentions(*yield_ty) || mentions(*return_ty) || mentions(*next_ty),
-            Some(Type::GeneratorResult {
-                yield_ty,
-                return_ty,
-            }) => mentions(*yield_ty) || mentions(*return_ty),
-            _ => false,
+            Some(Type::TypeParam { .. }) => selected(ty),
+            Some(other) => other
+                .children()
+                .any(|child| self.type_mentions_type_param_where(child, selected)),
+            None => false,
         }
     }
 }

@@ -675,14 +675,13 @@ impl<'mir> Search<'mir> {
             value.reads(|operand| given.extend(self.container(body, operand)));
             self.unknown_code(body, given, dest);
         }
+        if let Rvalue::ClosureCall { args, .. } = value {
+            self.gives_element(body, args);
+        }
         // An element put into a container as it is read (`held.push(items[i])`).
         let puts_element = smelt_mir::list_escape::rvalue_stored_operands(value)
             .into_iter()
-            .any(|operand| {
-                matches!(operand.place(), Some(Place::Index { base, .. })
-                    if self.held_type(body, *base)
-                        .is_none_or(|held| may_be_of_param(self.mir, held)))
-            });
+            .any(|operand| self.is_element(body, operand));
         if puts_element
             || self.stores_absence(body, value, dest)
             || self.literal_loses_absence(body, value, dest)
@@ -711,6 +710,28 @@ impl<'mir> Search<'mir> {
         self.leaves_gap |= widened.is_some();
         if let Some(list) = widened {
             self.leave(body, list, true);
+        }
+    }
+
+    /// Whether `operand` reads an element that may be of a type parameter.
+    fn is_element(&self, body: MirBody<'_>, operand: &Operand) -> bool {
+        matches!(operand.place(), Some(Place::Index { base, .. })
+            if self.held_type(body, *base)
+                .is_none_or(|held| may_be_of_param(self.mir, held)))
+    }
+
+    /// Record a call given `args`: an element given as it is read
+    /// (`put(held, items[i])`) may end up in every container given with it, as
+    /// one read into a variable first does ([`MissingFlow`]).
+    fn gives_element(&mut self, body: MirBody<'_>, args: &[Operand]) {
+        if args.iter().any(|operand| self.is_element(body, operand)) {
+            let held: Vec<LocalId> = args
+                .iter()
+                .filter(|operand| !self.is_element(body, operand))
+                .filter_map(|operand| self.container(body, operand))
+                .collect();
+            self.left_in
+                .extend(held.into_iter().map(|local| (body.owner, local)));
         }
     }
 
@@ -745,6 +766,7 @@ impl<'mir> Search<'mir> {
         else {
             return;
         };
+        self.gives_element(body, args);
         let answers = self.local_mentions(body, *dest);
         match callee {
             Callee::Static(function, _) | Callee::BaseInit(function) => {

@@ -71,7 +71,7 @@ impl ModuleBuilder<'_> {
             rest,
             required_params: Some(required_params),
             is_async: matches!(self.ctx.krate.types.get(return_ty), Some(Type::Future(_))),
-            type_params: Self::own_params(&own),
+            type_params: smelt_hir::own_params::listed(&own),
             ..FunctionType::new(params, return_ty)
         })
     }

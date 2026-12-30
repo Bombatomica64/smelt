@@ -698,16 +698,11 @@ impl ModuleBuilder<'_> {
     /// any type built out of it is unrelatable to the values it describes.
     /// Callers use this to reject such a type rather than propagate it.
     pub(in crate::lowering) fn type_param_is_out_of_scope(&self, ty: smelt_hir::TypeId) -> bool {
-        let Some(Type::TypeParam { name }) = self.ctx.krate.types.get(ty) else {
-            return false;
-        };
-        let Some(spelling) = source_spelling(&self.ctx.krate, *name) else {
-            return true;
-        };
-        // In scope means THIS parameter is what its spelling resolves to here:
-        // a same-named parameter of another declaration (`sumBy`'s `T` seen
-        // inside `meanBy<T>`) is a different type and is out of scope.
-        self.types.param_type(spelling) != Some(ty)
+        // A same-named parameter of another declaration (`sumBy`'s `T` seen inside
+        // `meanBy<T>`) is a different type and is out of scope, and one a signature
+        // lists as its own is no name of the callee's.
+        matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { name })
+            if !name.is_own_param() && !self.types.any_scope_holds(ty))
     }
 
     /// Whether union arm `item` is a plain interface (no heritage) that

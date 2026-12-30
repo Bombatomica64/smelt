@@ -1460,13 +1460,16 @@ fn throw_channel_adapts(declared: &FunctionType, actual: &FunctionType) -> bool 
 
 /// Calls `visit` on each type parameter occurring anywhere inside `ty`, stopping
 /// at the first one it answers `true` for.
+///
+/// One a function type inside `ty` lists as its own
+/// ([`smelt_hir::own_params`]) is no parameter of the code that holds the value.
 pub(crate) fn visit_type_params(
     mir: &Mir,
     ty: TypeId,
     visit: &mut dyn FnMut(Symbol) -> bool,
 ) -> bool {
     match mir.types.get(ty) {
-        Some(Type::TypeParam { name }) => visit(*name),
+        Some(Type::TypeParam { name }) => !name.is_own_param() && visit(*name),
         Some(other) => other
             .children()
             .any(|child| visit_type_params(mir, child, visit)),

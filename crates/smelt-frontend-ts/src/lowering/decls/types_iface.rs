@@ -1129,7 +1129,7 @@ impl ModuleBuilder<'_> {
                                     self.ctx.krate.types.get(return_ty),
                                     Some(Type::Future(_))
                                 ),
-                                type_params: Self::own_params(&own),
+                                type_params: smelt_hir::own_params::listed(&own),
                                 ..FunctionType::new(param_tys, return_ty)
                             }));
                         // An optional method may be absent, exactly as an
@@ -1157,6 +1157,7 @@ impl ModuleBuilder<'_> {
                     }
                     methods.push(MethodSig {
                         name: self.property_key_symbol(&method.key)?,
+                        type_params: smelt_hir::own_params::listed(&own),
                         params,
                         rest: rest_index,
                         required_params: Some(required_params),
@@ -1209,7 +1210,7 @@ impl ModuleBuilder<'_> {
                     construct_signatures.push(FunctionType {
                         mutable_params: self
                             .mutable_params_from_returned_tuple_state(&params, return_ty),
-                        type_params: Self::own_params(&own),
+                        type_params: smelt_hir::own_params::listed(&own),
                         ..FunctionType::new(params, return_ty)
                     });
                 }

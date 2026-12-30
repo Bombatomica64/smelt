@@ -5,8 +5,8 @@
 //! well-formed twin it accepts. The audit id is in each test's doc comment.
 
 use smelt_hir::{
-    BodyId, CaptureMode, FileId, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeId,
-    TypeInterner,
+    BodyId, CaptureMode, FileId, FunctionType, OriginalNameTable, Span, Symbol, SymbolInterner,
+    Type, TypeId, TypeInterner,
 };
 
 use crate::{
@@ -778,4 +778,36 @@ fn a_call_states_the_type_arguments_its_callee_declares() {
         errors_at(TypeArguments::Each(vec![float, unknown, float])),
         1
     );
+}
+
+/// A parameter a signature lists as its own names nothing outside that
+/// signature: a local of the signature's type is accepted, one of the type of
+/// its parameter alone is rejected.
+#[test]
+fn a_listed_type_parameter_stays_inside_its_signature() {
+    let holding = |part: bool| {
+        let mut mir = program();
+        let name = Symbol(1);
+        let param = mir.types.intern(Type::TypeParam { name });
+        let same = mir.types.intern(Type::Function(FunctionType {
+            type_params: vec![name],
+            ..FunctionType::new(vec![param], param)
+        }));
+        let Some(Type::Function(same_type)) = mir.types.get(same) else {
+            return mir;
+        };
+        let ty = if part { same_type.return_ty } else { same };
+        mir.push_function(function(
+            vec![local(ty, LocalKind::Temp)],
+            vec![block(
+                0,
+                Vec::new(),
+                Terminator::Return(Operand::Const(Constant::Float(0.0))),
+            )],
+        ));
+        mir
+    };
+    let needle = "outside the signature that lists it";
+    assert!(!reports(&holding(false), needle));
+    assert!(reports(&holding(true), needle));
 }

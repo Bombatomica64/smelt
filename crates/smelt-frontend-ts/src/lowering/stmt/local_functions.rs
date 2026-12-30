@@ -28,13 +28,16 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        self.push_closure_function_type_parameter_scope(
+        let mut own = self.push_closure_function_type_parameter_scope(
             arrow.type_parameters.as_deref(),
             crate::lowering::ty::element_params::FunctionSignature::of_arrow(arrow),
         )?;
         let saved_outer_locals = self.scope.snapshot_bindings();
         let result = (|| {
-            let contextual_function = self.contextual_function_type(type_hint);
+            let at = self.span(arrow.span.start, arrow.span.end);
+            let contextual_function = self
+                .contextual_function_type(type_hint)
+                .map(|context| self.context_in_body(context, at, &mut own));
             let mut params =
                 self.arrow_callback_param_types_with_hint(arrow, contextual_function.as_ref())?;
             for (param, ty) in arrow.params.items.iter().zip(params.iter_mut()) {
@@ -88,12 +91,14 @@ impl ModuleBuilder<'_> {
             }
             let symbol = self.intern_source_name(name);
             let fn_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+                type_params: smelt_hir::own_params::listed(&own),
                 rest: rest.map(|rest| rest.index),
                 required_params: Some(required_params),
                 is_async: arrow.r#async,
                 ..FunctionType::new(params.clone(), return_ty)
             }));
             let value = self.arrow_closure_body_expr(arrow, &params, return_ty, body)?;
+            self.close_signature(value, &own, body);
             if no_return_hint {
                 self.record_unhinted_closure_return(value, arrow.span, body);
             }
@@ -202,8 +207,13 @@ impl ModuleBuilder<'_> {
         if value_ty.return_ty == declared_ty.return_ty {
             return declared;
         }
-        let mut inferred = declared_ty;
-        inferred.return_ty = value_ty.return_ty;
+        // The value's return names the type parameters as the value lists them.
+        let inferred = FunctionType {
+            type_params: value_ty.type_params,
+            params: value_ty.params,
+            return_ty: value_ty.return_ty,
+            ..declared_ty
+        };
         self.ctx.krate.types.intern(Type::Function(inferred))
     }
 
@@ -299,7 +309,7 @@ impl ModuleBuilder<'_> {
         let Some(function_body) = &function.body else {
             return Ok(());
         };
-        self.push_closure_function_type_parameter_scope(
+        let own = self.push_closure_function_type_parameter_scope(
             function.type_parameters.as_deref(),
             crate::lowering::ty::element_params::FunctionSignature::of_function(function),
         )?;
@@ -491,6 +501,7 @@ impl ModuleBuilder<'_> {
             let provisional_return_ty = declared_return_ty
                 .unwrap_or_else(|| this.unknown_type(NotNewErasure::ErasedUpstream));
             let provisional_fn_ty = this.ctx.krate.types.intern(Type::Function(FunctionType {
+                type_params: smelt_hir::own_params::listed(&own),
                 rest: rest_index,
                 required_params: source_required_params,
                 is_async: function.r#async,
@@ -624,6 +635,7 @@ impl ModuleBuilder<'_> {
             }
             let body_id = this.ctx.krate.push_body(closure_body);
             let fn_ty = this.ctx.krate.types.intern(Type::Function(FunctionType {
+                type_params: smelt_hir::own_params::listed(&own),
                 rest: rest_index,
                 required_params: source_required_params,
                 is_async: function.r#async,

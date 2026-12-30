@@ -24,6 +24,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ids::{Symbol, TypeId};
+use crate::item::TypeParamDef;
 use crate::ty::{FunctionType, Growing, Type, TypeInterner};
 
 /// The mark of a symbol that stands for a signature's own type parameter.
@@ -250,13 +251,32 @@ fn free(
     }
 }
 
+/// The type parameters of a declaration with `declared` that a value of its
+/// type lists as its own ([`Symbol::own_param`]): one with a constraint is that
+/// constraint there, and one the source does not write is the erased value.
+#[must_use]
+pub fn listed(declared: &[TypeParamDef]) -> Vec<Symbol> {
+    let own = declared
+        .iter()
+        .filter(|param| param.constraint.is_none() && param.implicit_param.is_none());
+    own.map(|param| param.name).collect()
+}
+
 impl TypeInterner {
+    /// The parameters `ty` mentions that no signature inside it lists: a value has a type
+    /// with none, since the parameters of its own signature are given at each call.
+    #[must_use]
+    pub fn unlisted_own_params(&self, ty: TypeId) -> Vec<Symbol> {
+        let (mut found, mut seen) = (Vec::new(), HashSet::new());
+        free(self, ty, &[], (&mut found, &mut seen));
+        found
+    }
+
     /// `ty`, a part of a signature read outside it, with an erased value for each parameter
     /// of the signature: nothing there says what it is.
     #[must_use]
     pub fn outside_its_signature(&mut self, ty: TypeId) -> TypeId {
-        let (mut found, mut seen) = (Vec::new(), HashSet::new());
-        free(self, ty, &[], (&mut found, &mut seen));
+        let found = self.unlisted_own_params(ty);
         if found.is_empty() {
             return ty;
         }

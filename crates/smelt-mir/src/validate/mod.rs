@@ -51,11 +51,17 @@ pub fn validate(mir: &Mir) -> Vec<ValidationError> {
     for body in mir.bodies() {
         structure::validate_body(mir, body, &captures, &mut errors);
     }
-    mir.visit_types(&mut |ty| validate_type(mir, ty, &mut errors));
+    let mut seen = std::collections::HashSet::new();
+    mir.visit_types(&mut |ty| {
+        if seen.insert(ty) {
+            validate_type(mir, ty, &mut errors);
+        }
+    });
     errors
 }
 
-/// Ensure a type ID points to an existing MIR type entry.
+/// Ensure a type ID points to an existing MIR type entry, and that the type
+/// mentions no parameter of a signature outside that signature.
 fn validate_type(mir: &Mir, ty: TypeId, errors: &mut Vec<ValidationError>) {
     if mir.types.get(ty).is_none() {
         errors.push(error(format!("MIR references unknown type {ty:?}")));
@@ -63,6 +69,11 @@ fn validate_type(mir: &Mir, ty: TypeId, errors: &mut Vec<ValidationError>) {
     if smelt_hir::TypeInterner::is_mentioned(ty) {
         errors.push(error(format!(
             "MIR holds a value of type {ty:?}, which only a type argument names"
+        )));
+    }
+    if !mir.types.unlisted_own_params(ty).is_empty() {
+        errors.push(error(format!(
+            "MIR holds a value of type {ty:?}, which names a type parameter outside the signature that lists it"
         )));
     }
 }
