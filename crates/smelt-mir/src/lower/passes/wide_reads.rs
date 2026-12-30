@@ -1,4 +1,4 @@
-//! Reads of a union place that a test narrowed, used where any arm will do.
+//! Reads of a place that a test narrowed, used where any arm will do.
 //!
 //! ```ts
 //! function f(o: { v: number | string }, k: { v: number }): string {
@@ -37,6 +37,9 @@
 //! A use that needs the narrow type is not left to convert the wide value where
 //! it takes it. The check belongs to the read: there a `try` around the use
 //! catches it, and a record handed on stays the object it is.
+//!
+//! A variable that a closure writes is such a place, and what a test excluded may be
+//! an absence alone: `v = 2; clear(); show(v)`, where `clear` sets `v` to `undefined`.
 //!
 //! Only reads lowering marked as narrowed by flow analysis are looked at
 //! ([`smelt_hir::Body::push_flow_narrowing`]): `o.v as string` is what the source
@@ -267,9 +270,12 @@ fn wide_types(uses: &Uses<'_>, reads: &[(LocalId, TypeId)], whole: bool) -> Decl
             let held = uses.local_type(*local)?;
             let without = uses.present(*declared);
             let wide = if whole { *declared } else { without };
-            let is_narrow = uses.present(held) != without;
-            (is_narrow && (whole || (wide != *declared && uses.present(held) == held)))
-                .then_some((*local, wide))
+            let is_narrow = if whole {
+                held != *declared
+            } else {
+                wide != *declared && held != without && uses.present(held) == held
+            };
+            is_narrow.then_some((*local, wide))
         })
         .collect()
 }
@@ -1536,12 +1542,9 @@ impl Uses<'_> {
             .or_else(|| self.local_type(operand.local().filter(|_| self.is_held(operand))?));
         narrow.is_some_and(|ty| self.has_own_text(ty))
             || self.is_dynamic(operand)
-            || self.read(operand).is_some_and(|(_, declared)| {
-                matches!(
-                    self.mir.types.get(self.present(declared)),
-                    Some(Type::Union(arms)) if arms.iter().all(|arm| self.has_own_text(*arm))
-                )
-            })
+            || self
+                .read(operand)
+                .is_some_and(|(_, declared)| self.has_own_text(declared))
     }
 
     /// Whether `ty` is a primitive with a text that `+` gives it too.

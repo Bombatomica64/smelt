@@ -210,7 +210,7 @@ impl CountingFunction {
 
 /// Whether some value can have both types: they are of one kind, or one of
 /// them says nothing about its values. What is inside them is not compared.
-fn can_hold(mir: &Mir, handed: TypeId, taken: TypeId) -> bool {
+pub(super) fn can_hold(mir: &Mir, handed: TypeId, taken: TypeId) -> bool {
     let present = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
     let (left, right) = (present(handed), present(taken));
     if left == right {

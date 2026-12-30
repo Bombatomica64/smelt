@@ -5,7 +5,7 @@
 //! other, so a whole batch of them is judged by one compilation.
 
 use crate::program::{
-    Cond, Field, Head, Index, Item, List, Maybe, Num, Program, Stmt, Text, Value,
+    Cond, Field, Head, Index, Item, List, Many, Maybe, Num, One, Program, Shape, Stmt, Text, Value,
 };
 
 /// Every variant of `program` one step smaller, the biggest cuts first.
@@ -22,6 +22,7 @@ pub(crate) fn variants(program: &Program) -> Vec<Program> {
             ..program.clone()
         });
     }
+    simplify_union(program, &mut out);
     cut_statements(program, &mut out);
     simplify_expressions(program, &mut out);
     for bit in (0_u32..32).filter(|bit| program.tail >> bit & 1_u32 == 1) {
@@ -31,6 +32,30 @@ pub(crate) fn variants(program: &Program) -> Vec<Program> {
         });
     }
     out
+}
+
+/// Variants with an arm less in the union type, or a field less in an arm.
+fn simplify_union(program: &Program, out: &mut Vec<Program>) {
+    let mut push = |union: Vec<Vec<u8>>| {
+        out.push(Program {
+            union,
+            ..program.clone()
+        });
+    };
+    for (index, arm) in program.union.iter().enumerate() {
+        if program.union.len() > 2 {
+            let mut fewer = program.union.clone();
+            fewer.remove(index);
+            push(fewer);
+        }
+        if !arm.is_empty() {
+            let mut shorter = program.union.clone();
+            if let Some(arm) = shorter.get_mut(index) {
+                arm.pop();
+            }
+            push(shorter);
+        }
+    }
 }
 
 /// Variants with a run of statements gone, halves before single ones, or with
@@ -63,6 +88,15 @@ fn cut_statements(program: &Program, out: &mut Vec<Program>) {
                 drop(block.splice(at..at, std::mem::take(&mut inner)));
             });
             if nested {
+                out.push(variant);
+            }
+            let mut had = false;
+            let variant = with_block(program, target, |block| {
+                if let Some(Stmt::Hold(held, _)) = block.get_mut(at) {
+                    had = held.written.take().is_some();
+                }
+            });
+            if had {
                 out.push(variant);
             }
         }
@@ -103,7 +137,7 @@ fn each_block(program: &mut Program, visit: &mut dyn FnMut(&mut Vec<Stmt>)) {
 /// Visits the blocks directly inside a statement.
 fn inner_blocks(statement: &mut Stmt, visit: &mut dyn FnMut(&mut Vec<Stmt>)) {
     match statement {
-        Stmt::If(_, then, other) => {
+        Stmt::If(_, then, other) | Stmt::Narrow(_, _, _, then, other) => {
             visit(then);
             visit(other);
         }
@@ -114,7 +148,11 @@ fn inner_blocks(statement: &mut Stmt, visit: &mut dyn FnMut(&mut Vec<Stmt>)) {
                 visit(last);
             }
         }
-        Stmt::IfPresent(_, body) | Stmt::Loop(_, _, body) | Stmt::Closure(_, body, _) => {
+        Stmt::IfPresent(_, body)
+        | Stmt::Loop(_, _, body)
+        | Stmt::Closure(_, body, _)
+        | Stmt::Hold(_, body)
+        | Stmt::Last(_, body) => {
             visit(body);
         }
         _ => {}
@@ -135,6 +173,8 @@ enum Slot<'tree> {
     Item(&'tree mut Item),
     /// `number | undefined`.
     Maybe(&'tree mut Maybe),
+    /// A list of strings, items or unions.
+    Many(&'tree mut Many),
 }
 
 impl Slot<'_> {
@@ -194,6 +234,18 @@ impl Slot<'_> {
                         Text::Const(0),
                         List::Literal(Vec::new()),
                     )],
+                };
+                put(slot, forms, choice)
+            }
+            Self::Many(slot) => {
+                let forms = match slot {
+                    Many::Literal(kind, items) if !items.is_empty() => {
+                        let mut shorter = items.clone();
+                        shorter.pop();
+                        vec![Many::Literal(*kind, shorter)]
+                    }
+                    Many::Copy(list) => vec![Many::Var(*list)],
+                    Many::Literal(..) | Many::Var(_) => Vec::new(),
                 };
                 put(slot, forms, choice)
             }
@@ -283,6 +335,7 @@ fn in_statement(statement: &mut Stmt, visit: Visit<'_>) {
         | Stmt::Group(_, _, _, number)
         | Stmt::Return(number)
         | Stmt::Closure(_, _, number)
+        | Stmt::Give(_, number)
         | Stmt::Run(_, number) => in_num(number, visit),
         Stmt::SetField(_, field) => match field {
             Field::Number(number) => in_num(number, visit),
@@ -294,8 +347,17 @@ fn in_statement(statement: &mut Stmt, visit: Visit<'_>) {
             in_cond(test, visit);
         }
         Stmt::Throw(text) => in_text(text, visit),
+        Stmt::Hold(held, _) => {
+            if let Some((_, test)) = &mut held.written {
+                in_cond(test, visit);
+            }
+        }
+        Stmt::SetOne(_, _, one) | Stmt::AddOne(_, one) => in_one(one, visit),
+        Stmt::Last(walked, _) => in_one(&mut walked.new, visit),
         Stmt::Step(..)
         | Stmt::Reverse(_)
+        | Stmt::Cut(..)
+        | Stmt::Narrow(..)
         | Stmt::IfPresent(..)
         | Stmt::Loop(..)
         | Stmt::Break(_)
@@ -311,22 +373,61 @@ fn in_value(value: &mut Value, visit: Visit<'_>) {
         Value::Cond(cond) => in_cond(cond, visit),
         Value::Text(text) => in_text(text, visit),
         Value::List(list) => in_list(list, visit),
-        Value::Item(item) => {
-            if visit(Slot::Item(item)) {
-                match item {
-                    Item::Literal(number, text, list) => {
-                        in_num(number, visit);
-                        in_text(text, visit);
-                        in_list(list, visit);
-                    }
-                    Item::Spread(_, number) => in_num(number, visit),
-                    Item::Var(_) => {}
+        Value::Item(item) => in_item(item, visit),
+        Value::Maybe(maybe) => in_maybe(maybe, visit),
+        Value::Shape(shape) => in_shape(shape, visit),
+        Value::Many(many) => {
+            if visit(Slot::Many(many))
+                && let Many::Literal(_, items) = many
+            {
+                for one in items {
+                    in_one(one, visit);
                 }
             }
         }
-        Value::Maybe(maybe) => in_maybe(maybe, visit),
-        Value::Counts | Value::Groups => {}
+        Value::Field(_) | Value::Counts | Value::Groups => {}
     }
+}
+
+/// Visits an `Item` expression and what it holds.
+fn in_item(item: &mut Item, visit: Visit<'_>) {
+    if !visit(Slot::Item(item)) {
+        return;
+    }
+    match item {
+        Item::Literal(number, text, list) => {
+            in_num(number, visit);
+            in_text(text, visit);
+            in_list(list, visit);
+        }
+        Item::Spread(_, number) => in_num(number, visit),
+        Item::Var(_) => {}
+    }
+}
+
+/// Visits what a union's record holds.
+fn in_shape(shape: &mut Shape, visit: Visit<'_>) {
+    match shape {
+        Shape::Var(_) => {}
+        Shape::Literal(_, fields) => {
+            in_num(&mut fields.number, visit);
+            in_text(&mut fields.text, visit);
+            in_list(&mut fields.list, visit);
+            in_maybe(&mut fields.maybe, visit);
+        }
+        Shape::Choose(test, then, other) => {
+            in_cond(test, visit);
+            in_shape(then, visit);
+            in_shape(other, visit);
+        }
+    }
+}
+
+/// Visits an element at each of its types.
+fn in_one(one: &mut One, visit: Visit<'_>) {
+    in_text(&mut one.text, visit);
+    in_item(&mut one.item, visit);
+    in_shape(&mut one.shape, visit);
 }
 
 /// Visits a `number` expression and what it holds.
