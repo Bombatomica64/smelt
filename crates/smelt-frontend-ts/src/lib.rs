@@ -95,7 +95,7 @@ pub use lowering::{
     ConstCollection, ConstLiteral, DeclaredTypeName, EnumFacts, FrontendOptions,
     InterfaceHeritageRef, LoadedModule, ProgramRun, RestParam, ScannedTypeNames, SourceTrust,
     ambient_test_globals, analyze_program, declare_early_bindings, modeled_module_declarations,
-    predeclare_program_types, predeclare_type_declarations_with_facts,
+    names_decorator_context, predeclare_program_types, predeclare_type_declarations_with_facts,
     predeclare_type_declarations_with_path, record_loaded_modules, record_module_declarations,
     record_module_references, record_prototype_members, scan_declared_type_names,
     scan_makes_iterators, scan_sets_integrity_levels, scan_written_host_globals, to_hir,

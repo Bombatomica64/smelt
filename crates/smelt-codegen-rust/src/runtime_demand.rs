@@ -1786,6 +1786,12 @@ impl RuntimeDemand {
             demand.add(Need::DeepEq);
         }
         demand.close();
+        // A method taken as a value runs on the receiver its call names, where
+        // some call, a closure's included, names one.
+        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
+        {
+            demand.add(Need::MethodReceivers);
+        }
         let is_typed_dict = |class: &smelt_mir::MirClass| {
             let mut protocols = class.protocols.iter();
             protocols
@@ -1798,12 +1804,6 @@ impl RuntimeDemand {
         let names_exit = mir.symbols.lookup_rendered("SystemExit", "SystemExit");
         if demand.has(Need::PyException) && names_exit.is_some() {
             demand.add(Need::PyExit);
-        }
-        // A method taken as a value runs on the receiver its call names, where
-        // some call, a closure's included, names one.
-        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
-        {
-            demand.add(Need::MethodReceivers);
         }
         // A class converts itself under a directive by its own methods. What
         // its own type cannot draw or convert is erased, which only a program

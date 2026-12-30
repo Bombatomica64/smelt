@@ -45,6 +45,7 @@ mod control_flow;
 mod copied_records;
 mod declarations;
 mod declared_types;
+mod decorated_methods;
 mod deleted_list_slots;
 mod destination_instances;
 mod destructured_assignments;

@@ -47,7 +47,10 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 pub use module_edges::ModuleEdge;
-pub use project::{CheckProgram, SourceInput, custom_conditions, declares_module};
+pub use project::{
+    CheckProgram, SourceInput, custom_conditions, declares_module, decorator_declarations,
+    is_library_file,
+};
 pub use smelt_ts_model::{
     Absences, BuiltInSignatures, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic,
     TsDiagnosticCategory, TsType, TsTypeFacts, TsTypeId, TsTypeKind, TsTypeTable, model,

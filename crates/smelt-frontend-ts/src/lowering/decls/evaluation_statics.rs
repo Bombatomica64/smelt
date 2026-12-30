@@ -507,7 +507,9 @@ impl ModuleBuilder<'_> {
                     let key_span = property.key.span();
                     let ty = if let Some(annotation) = &property.type_annotation {
                         self.ts_type_to_hir(&annotation.type_annotation)?
-                    } else if let Some(ty) = self.checker_binding_type(key_span.start, key_span.end)
+                    } else if let Some(ty) = self
+                        .decorated_slot_type(&property.key)
+                        .or_else(|| self.checker_binding_type(key_span.start, key_span.end))
                     {
                         ty
                     } else {
