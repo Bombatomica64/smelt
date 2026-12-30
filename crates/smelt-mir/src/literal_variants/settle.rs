@@ -40,6 +40,7 @@ pub fn settle_literal_variants(mir: &mut Mir) -> bool {
         return false;
     }
     mir.variants = std::mem::take(&mut found.unions);
+    let known = mir.types.all().len();
     retype(mir, &found);
     let owners: Vec<_> = mir.bodies().map(|body| body.owner).collect();
     for owner in owners {
@@ -47,6 +48,9 @@ pub fn settle_literal_variants(mir: &mut Mir) -> bool {
         Rewriter { mir, owner }.rewrite(&mut blocks);
         *blocks_of(mir, owner) = blocks;
     }
+    // Those of a call are asked for with its type arguments, and most say nothing new.
+    let named = mir.named_types();
+    mir.types.forget_added(known, |ty| named.contains(&ty));
     crate::lower::intern_inherited_member_types(mir);
     // The default of a match that names every text is reached no more.
     crate::reachability::remove_unreachable_blocks(mir);

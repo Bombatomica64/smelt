@@ -589,6 +589,31 @@ export function make(): Base {{ return new Car('fast'); }}
     }
 }
 
+/// The rewrite asks what a call takes at its type arguments. A type that nothing holds
+/// is no type of the program, where each union would be written as an enum.
+#[test]
+fn a_type_that_is_only_asked_about_is_not_kept() {
+    let before = program(
+        "function kind<T>(one: T | string, mode: Mode): string { return mode === 'fast' ? typeof one : mode; }
+export function all<R>(held: R[]): string { let found = ''; for (const one of held) found += kind(one, 'slow') + kind<R[]>('a', 'fast'); return found; }
+",
+    );
+    let mir = settled(&before);
+    let mut copy = mir.clone();
+    let named = copy.named_types();
+    let unnamed = |all: &Mir| -> Vec<String> {
+        let kinds = all.types.all().iter().zip(0_u32..);
+        kinds
+            .skip(before.types.all().len())
+            .filter(|(kind, id)| {
+                matches!(kind, Type::Union(_)) && !named.contains(&smelt_hir::TypeId(*id))
+            })
+            .map(|(_, id)| spelled(all, smelt_hir::TypeId(id)))
+            .collect()
+    };
+    assert_eq!(unnamed(&mir), Vec::<String>::new());
+}
+
 /// The type arguments of a class do not matter for what its objects are told apart by.
 #[test]
 fn the_objects_of_a_generic_class_keep_their_own_properties() {
