@@ -699,7 +699,7 @@ impl FunctionEmitter<'_> {
     /// declared property (`delete (r as any).label`) or added one the type does
     /// not declare, and JavaScript's `in` sees both. `None` when `ty` is not a
     /// live record, or for an undeclared key an object answers from its
-    /// prototype (`toString`), which no view changes.
+    /// prototype (`toString`, a method), which no view changes.
     pub(in crate::emitter) fn live_record_presence(
         &self,
         operand: &Operand,
@@ -713,9 +713,7 @@ impl FunctionEmitter<'_> {
         // methods and accessors stay with the class.
         let instance =
             self.context.is_live_class(*name) && self.context.erased_view_write_through();
-        if !instance && !self.is_live_record_type(ty) {
-            return Ok(None);
-        }
+        let live = instance || self.is_live_record_type(ty);
         let mut declared = false;
         for own in self
             .class_or_interface_fields(*name)
@@ -724,13 +722,28 @@ impl FunctionEmitter<'_> {
         {
             declared |= self.symbol_source_name(own.name)? == field;
         }
-        if !declared && (instance || smelt_stdlib::is_object_prototype_member(field)) {
+        // Whether the class has a method of the name is known without the object.
+        let inherited = if self.is_live_record_type(ty) {
+            smelt_stdlib::is_object_prototype_member(field)
+        } else {
+            self.type_has_property_statically(ty, field)
+        };
+        if !declared && inherited {
             return Ok(None);
         }
+        let held = if declared {
+            None
+        } else {
+            self.subclass_presence(operand, *name, field)?
+        };
+        if !live {
+            return Ok(held);
+        }
+        let held = held.map_or_else(|| declared.to_string(), |test| test.delimited().to_owned());
         let receiver = self.operand_borrow_expr(operand)?;
         Ok(Some(RustExpr::chain(format!(
-            "smelt_live_has(&{}, {field:?}, {declared})",
-            cases::shared_cell(self.context, *name, receiver.delimited())
+            "smelt_live_has({}, {field:?}, {held})",
+            self.object_address(&receiver.tight(), ty, *name)
         ))))
     }
 
@@ -1046,8 +1059,13 @@ impl FunctionEmitter<'_> {
             }
             // A value of another type than the field's is handed back, not
             // coerced: the runtime keeps it on the object, shadowing the field.
-            let guard = if stray.iter().any(|own| own == key) {
-                erased_value_is(self.mir, "value", field.ty)
+            let guard = if is_stray {
+                let held_text = self.rendered_type(field.ty)?;
+                Some(crate::stray_storage::kind_fits_text(
+                    self.mir,
+                    "value",
+                    (field.ty, held_text.as_str()),
+                ))
             } else {
                 erased_value_fits(self.mir, "value", field.ty)
             }

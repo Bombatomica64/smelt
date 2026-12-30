@@ -101,7 +101,7 @@ impl ModuleBuilder<'_> {
             }
         }
         let scrutinee_ty = Self::expr_ty(body, scrutinee);
-        let scrutinee_name = self.intern_source_name("__switch_value");
+        let scrutinee_name = self.intern_synthesized_name("__switch_value");
         let scrutinee_local = body.push_local(LocalDecl {
             name: Some(scrutinee_name),
             ty: scrutinee_ty,
@@ -118,7 +118,7 @@ impl ModuleBuilder<'_> {
             },
         );
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let matched_name = self.intern_source_name("__switch_matched");
+        let matched_name = self.intern_synthesized_name("__switch_matched");
         let matched_local = body.push_local(LocalDecl {
             name: Some(matched_name),
             ty: bool_ty,
