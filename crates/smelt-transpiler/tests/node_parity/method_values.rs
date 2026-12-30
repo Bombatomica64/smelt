@@ -63,3 +63,13 @@ fn a_method_value_runs_on_the_receiver_of_its_call() -> TestResult {
         format!("a method value is erased in:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: an arrow keeps the `this` of where it is written,
+/// in a class field and in an object literal, sync and async, when it is read
+/// as a value and stored in another object, called with `call`, `apply` or
+/// `bind`, handed on, or erased. Near misses on the same source: a method takes
+/// the receiver of its call, and `bind` fixes it for good.
+#[test]
+fn an_arrow_read_as_a_value_keeps_its_this() -> TestResult {
+    verify_node_parity("arrows_keep_their_this")
+}

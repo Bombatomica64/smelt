@@ -814,9 +814,10 @@ impl FunctionEmitter<'_> {
             SlotReceiver::WeakSelf { .. } => {
                 let own = "Self(smelt_virtual_receiver.upgrade().expect(\"a virtual method slot outlived its instance\"))";
                 if self.context.program_reads_this()
+                    && !smelt_mir::this_channel::is_arrow_field(self.mir, source_function)
                     && record_coercion::type_round_trips_unknown(self.mir, self.context, target)
                 {
-                    Cow::Owned(format!("smelt_called_on(|| {own})"))
+                    Cow::Owned(format!("smelt_called_on().unwrap_or_else(|| {own})"))
                 } else {
                     Cow::Borrowed(own)
                 }

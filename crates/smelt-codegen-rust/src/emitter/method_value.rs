@@ -27,9 +27,10 @@ struct InstanceMethod<'mir> {
     function: Cow<'mir, MirFunction>,
     /// The function a call of it is, with the types the instance gives it.
     written: smelt_hir::FunctionType,
-    /// Whether an instance comes back from its erasure, as a receiver a call
-    /// installs does.
-    recoverable: bool,
+    /// Whether a call can name another instance for it to run on: it is no
+    /// arrow, and an instance comes back from its erasure, as the receiver a
+    /// call installs does.
+    takes_receiver: bool,
 }
 
 /// The statements that make a method's closure one function with every other
@@ -203,11 +204,8 @@ impl FunctionEmitter<'_> {
             class,
             function,
             written,
-            recoverable: record_coercion::type_round_trips_unknown(
-                self.mir,
-                self.context,
-                receiver_ty,
-            ),
+            takes_receiver: !smelt_mir::this_channel::is_arrow_field(self.mir, declared)
+                && record_coercion::type_round_trips_unknown(self.mir, self.context, receiver_ty),
         }))
     }
 
@@ -224,8 +222,8 @@ impl FunctionEmitter<'_> {
         let turbofish = self.absence_turbofish(function, &[], function.params.len())?;
         let args = self.passed_to_method(function, &found.written.params, owned)?;
         // Taken before the arguments convert, which may call something.
-        let receiver = if self.context.program_reads_this() && found.recoverable {
-            format!("smelt_called_on(|| {RECEIVER}.clone())")
+        let receiver = if self.context.program_reads_this() && found.takes_receiver {
+            format!("smelt_called_on().as_ref().unwrap_or(&{RECEIVER})")
         } else {
             RECEIVER.to_owned()
         };

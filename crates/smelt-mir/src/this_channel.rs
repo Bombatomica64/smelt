@@ -49,7 +49,8 @@ use smelt_hir::{ClosureThis, Symbol, Type, TypeId};
 
 use crate::traversal::MirBody;
 use crate::{
-    BasicBlock, Callee, HirOrigin, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, Callee, HirOrigin, LocalDecl, Mir, MirFunction, Operand, Place, Rvalue, Statement,
+    Terminator,
 };
 
 /// Whether `blocks` read the `this` of the frame they belong to.
@@ -139,13 +140,24 @@ pub fn program_reads_receiver(mir: &Mir) -> bool {
     read_in_a_body || takes_a_method_as_a_value(mir)
 }
 
+/// Whether `function` is an arrow in a class field: its `this` is the instance
+/// that holds it, whatever a call names.
+#[must_use]
+pub fn is_arrow_field(mir: &Mir, function: &MirFunction) -> bool {
+    let HirOrigin::ClassMethod { class, method, .. } = function.origin else {
+        return false;
+    };
+    mir.class_named(class)
+        .is_some_and(|item| item.own_methods.iter().any(|own| own.name == method))
+}
+
 /// Whether a body reads a method off an instance without calling it.
 fn takes_a_method_as_a_value(mir: &Mir) -> bool {
     let methods = mir
         .functions
         .iter()
         .filter_map(|function| match function.origin {
-            HirOrigin::ClassMethod { method, .. } => Some(method),
+            HirOrigin::ClassMethod { method, .. } if !is_arrow_field(mir, function) => Some(method),
             _ => None,
         })
         .collect::<HashSet<_>>();
