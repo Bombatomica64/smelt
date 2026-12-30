@@ -7,8 +7,12 @@ use crate::verified_program;
 /// receiver somewhere below a call that had one, finds `undefined`. The calls go
 /// by name, through a record, a list, a union and `any`, by operations on lists,
 /// by `call`, `apply` and `bind`, from arrows, methods, getters, `toString`,
-/// `toJSON` and constructors, after a throw, and in generators and async
-/// functions that run later.
+/// `toJSON` and constructors, after a throw, in generators and async functions
+/// that run later, by every operation that steps an iterator, and from what the
+/// runtime keeps: listeners, a timer and promise callbacks. An iterator without
+/// a type is the `this` of its own `next()` and `return()`. The functions stand in
+/// slots of classes, literals and interfaces too, are methods taken as values, and
+/// throw out of a call that named a receiver.
 ///
 /// The generated code: a function that is only called by name leaves the channel
 /// to its caller, one that is also a value clears it (`smelt_mir::this_channel`).

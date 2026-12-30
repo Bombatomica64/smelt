@@ -208,8 +208,10 @@ The proofs do not show that the Rust is correct. Trusted are:
   `SharedLocals` and `single_write`: a second write that they miss would give the older function;
 - for `Receiver`, the facts: that `BodyReader` exposes every value it puts where a call with a receiver could find it, that
   the operations of `called_plainly` install none and keep nothing, that `Runs::by` names every operation that runs code, and
-  that a guard puts back what the channel held. A function of the runtime which runs program code that it was not given for
-  this call clears the channel itself; a generator's `next` is the only one. A mistake there gives a function the `this` of
+  that a guard puts back what the channel held. A function of the runtime which resumes a body that is past its entry
+  clears the channel itself; the untyped `next`, `return` and `throw` of a generator are the only ones. A function that the
+  runtime keeps and calls later (a listener, a timer, a mock) was a value when it was given, so it takes or clears for itself,
+  and an `async` body goes on from a frame that awaits, which clears, or from the event loop. A mistake there gives a function the `this` of
   an earlier call: a **wrong value**;
 - for `Open`: that every write by a computed key, and every view, goes through the methods `live_view.rs` writes for the
   record (`smelt_field_set`), that `removed_keys` sees every operation that takes a property out of an object and

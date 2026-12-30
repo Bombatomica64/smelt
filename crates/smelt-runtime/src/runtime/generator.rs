@@ -257,6 +257,7 @@ impl<Y, R: Clone + Default, N: Default> SmeltGenerator<Y, R, N> {
 #[allow(dead_code)]
 fn smelt_erased_protocol_call(iterator: &SmeltUnknown, name: &str, args: Vec<SmeltUnknown>) -> Result<Option<SmeltUnknown>, Box<dyn ::std::error::Error>> {
     let SmeltUnknown::Object(object) = iterator else { return Ok(None) };
+    /*@if this_channel*/let _smelt_this_guard = smelt_push_this(iterator.clone());/*@end*/
     match object.get(name).or_else(|| object.get(&format!("__smelt_method:{name}"))) { Some(SmeltUnknown::Function(method)) => method(args).map(Some), _ => Ok(None) }
 }
 /// The error of iterating a value that is no iterator.

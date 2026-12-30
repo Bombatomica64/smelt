@@ -1,4 +1,6 @@
 "use strict";
+import { EventEmitter } from "node:events";
+
 // A call that names a receiver enters a frame that does not read `this`; that frame,
 // or one further down, calls a function that does, and names no receiver. The reader
 // finds `undefined`, never the receiver of the earlier call. `seen` is that reader;
@@ -204,6 +206,228 @@ const listed: any = [1, 2];
 listed.name = "listed";
 console.log("untyped list", listed.map(() => plain(seen as () => string)).join(","), listed.map(seen).join(","));
 
+// A function in a slot takes its receiver from its call: in a slot that may be empty,
+// a static one, one a base class declares, a literal's and an interface's own `this`.
+// Each function here reads no `this`, or only its own, and calls one that does.
+interface Named { name: string }
+interface Asked extends Named { ask(this: Named): string }
+const asks = function (this: Named): string {
+  return this.name + " " + plain(seen as () => string);
+};
+const asksNothing = (): string => plain(seen as () => string);
+function byItem(): string {
+  return plain(seen as () => string);
+}
+class Slots {
+  name = "slots";
+  maybe?: (this: Named) => string;
+  bare?: () => string;
+  held: () => string = byItem;
+  static run: () => string;
+  static item: () => string = byItem;
+}
+class MoreSlots extends Slots {
+  name = "more";
+  all(): string {
+    return [this.maybe?.(), this.bare?.(), this.held(), plain(this.held)].join(",");
+  }
+}
+const slots = new MoreSlots();
+console.log("empty slots", slots.maybe?.(), slots.bare?.(), slots.all());
+slots.maybe = asks;
+slots.bare = asksNothing;
+Slots.run = function (): string { return byItem(); };
+console.log("slots", slots.maybe(), slots.maybe?.(), slots.bare(), slots.bare?.(), slots.held(), slots.all());
+slots.bare = byItem;
+console.log("items in slots", slots.bare(), slots.bare?.(), slots.all(), Slots.run(), Slots.item());
+const asked: Asked = { name: "asked", ask(this: Named) { return this.name + " " + byItem(); } };
+console.log("own this", asked.ask(), asked.ask.call({ name: "other" }), asks.call(asked));
+
+// A method taken as a value runs on the object its call names, or its own.
+class Teller {
+  constructor(public name: string) {}
+  tell(): string { return this.name + " " + plain(seen as () => string); }
+  silent(): string { return byItem(); }
+}
+const teller = new Teller("teller");
+const tell = teller.tell;
+const silent = teller.silent;
+const told: any = { name: "told", silent };
+console.log("method values", tell.call(new Teller("second")), silent.call(new Teller("third")), told.silent(), plain(silent.bind(teller)));
+
+// What a function on a receiver throws leaves by the call that named it.
+const refuses = function (this: Named): string {
+  throw new Error(this.name + " " + plain(seen as () => string));
+};
+const refusing: any = {
+  name: "refusing",
+  refuses,
+  held: { name: "held", refuses } as { name: string; refuses?: (this: Named) => string },
+  run(): string {
+    const all: string[] = [];
+    for (const turn of [() => refuses.call({ name: "called" }), () => this.refuses(), () => this.held.refuses(), refuses.bind({ name: "bound" })]) {
+      try {
+        all.push(turn());
+      } catch (error) {
+        all.push((error as Error).message + " " + plain(seen as () => string));
+      }
+    }
+    return all.join(",");
+  },
+};
+console.log("refused", refusing.run(), plain(seen as () => string));
+
+// A generator whose body is past its entry when a method resumes it: the method's own
+// receiver is no longer cleared by the body, whichever operation steps it.
+function* texts(): Generator<string> {
+  yield plain(seen as () => string);
+  yield plain(seen as () => string) + "1";
+  yield plain(seen as () => string) + "2";
+}
+function* pairs(): Generator<[string, string]> {
+  yield ["a", plain(seen as () => string)];
+  yield ["b", plain(seen as () => string)];
+}
+function* numbers(): Generator<number> {
+  yield plain(seen as () => string) === "none" ? 1 : 100;
+  yield plain(seen as () => string) === "none" ? 2 : 200;
+}
+function started<T>(made: Generator<T>): Generator<T> {
+  made.next();
+  return made;
+}
+const toSet = started(texts());
+const toMap = started(pairs());
+const toList = started(texts());
+const toMapped = started(texts());
+const toSpread = started(texts());
+const toPattern = started(texts());
+const toExtreme = started(numbers());
+const toRecord = started(pairs());
+const toLoop = started(texts());
+const toDelegate = started(texts());
+const toPush = started(texts());
+const toRest = started(texts());
+const looseSpread: any = started(texts());
+const looseSet: any = started(texts());
+const looseLoop: any = started(texts());
+const looseList: any = started(texts());
+const looseMap: any = started(pairs());
+function joined(...all: string[]): string {
+  return all.join(",");
+}
+
+// Iterators that the program wrote, typed and not. Each finds itself, or none.
+class Words {
+  name = "words";
+  *[Symbol.iterator](): Generator<string> {
+    yield plain(seen as () => string);
+    yield plain(seen as () => string) + "1";
+  }
+}
+class Steps {
+  [Symbol.iterator](): Iterator<string> {
+    let at = 0;
+    return {
+      next(): IteratorResult<string> {
+        at += 1;
+        return at > 2 ? { done: true, value: undefined } : { done: false, value: plain(seen as () => string) + at };
+      },
+    };
+  }
+}
+const words = new Words();
+const looseWords: any = new Words();
+const steps = new Steps();
+const cursor: any = {
+  name: "list",
+  [Symbol.iterator](): any {
+    const owner = this.name;
+    let at = 0;
+    return {
+      name: "cursor",
+      next(): any {
+        at += 1;
+        return at > 2 ? { done: true, value: undefined } : { done: false, value: owner + " " + this.name + " " + plain(seen as () => string) };
+      },
+      return(): any {
+        console.log("closed", this.name);
+        return {};
+      },
+    };
+  },
+};
+function* stepsOf(source: any): Generator<string> {
+  yield* source;
+}
+const cursorSteps = stepsOf(cursor);
+
+const resumer: any = {
+  name: "resumer",
+  set() { return new Set(toSet); },
+  map() { return new Map(toMap).values(); },
+  list() { return Array.from(toList); },
+  mapped() { return Array.from(toMapped, text => text + "!"); },
+  spread() { return [...toSpread]; },
+  pattern() { const [first, second] = toPattern; return first + "," + second; },
+  extreme() { return String(Math.max(...toExtreme)); },
+  record() { return JSON.stringify(Object.fromEntries(toRecord)); },
+  loop() { for (const text of toLoop) return text; return "empty"; },
+  *delegate(): Generator<string> { yield* toDelegate; },
+  push() { const list: string[] = []; list.push(...toPush); return list; },
+  rest() { return joined(...toRest); },
+  looseSpread() { return [...looseSpread]; },
+  looseSet() { return new Set(looseSet); },
+  looseLoop() { for (const text of looseLoop) return text; return "empty"; },
+  looseList() { return Array.from(looseList); },
+  looseMap() { return new Map(looseMap).values(); },
+  words() { return [...words]; },
+  wordSet() { return new Set(words); },
+  wordLoop() { for (const text of words) return text; return "empty"; },
+  looseWords() { return [...looseWords]; },
+  steps() { return [...steps]; },
+  stepLoop() { for (const text of steps) return text; return "empty"; },
+  cursor() { return [...cursor]; },
+  cursorPattern() { const [first] = cursor; return first; },
+  cursorLoop() { for (const text of cursor) return text; return "empty"; },
+  cursorSteps() { return [...cursorSteps]; },
+};
+for (const name of Object.keys(resumer)) {
+  if (name === "name") continue;
+  const found: any = resumer[name]();
+  console.log("resumed by", name, typeof found === "string" ? found : [...found].join(","));
+}
+
+// Functions that the runtime keeps and calls later, from a method.
+const kept: string[] = [];
+const emitter = new EventEmitter();
+emitter.on("go", () => { kept.push("emitted " + plain(seen as () => string)); });
+const controller = new AbortController();
+controller.signal.addEventListener("abort", () => { kept.push("aborted " + plain(seen as () => string)); });
+let settle: (value: string) => void = () => {};
+const pending = new Promise<string>(resolve => { settle = resolve; });
+const chained = pending.then(value => value + " " + plain(seen as () => string));
+function keeper(slow: AsyncGenerator<string>): any {
+  return {
+    name: "keeper",
+    emit() { emitter.emit("go"); },
+    abort() { controller.abort(); },
+    settle,
+    timer(done: () => void) { setTimeout(() => { kept.push("timer " + plain(seen as () => string)); done(); }, 1); },
+    next() { return slow.next(); },
+    async loop(): Promise<string> {
+      const all: string[] = [];
+      for await (const text of slow) all.push(text);
+      return all.join(",");
+    },
+  };
+}
+async function* slowly(): AsyncGenerator<string> {
+  yield plain(seen as () => string);
+  yield plain(seen as () => string) + "1";
+  yield plain(seen as () => string) + "2";
+}
+
 async function later(run: Reader): Promise<string> {
   const before = plain(run as () => string);
   await null;
@@ -235,5 +459,14 @@ async function main(): Promise<void> {
   console.log("both", both.join(" "));
   const settled = await Promise.resolve(1).then(() => plain(seen as () => string));
   console.log("then", settled);
+  const keeps = keeper(slowly());
+  keeps.emit();
+  keeps.abort();
+  keeps.settle("settled");
+  await new Promise<void>(resolve => { keeps.timer(resolve); });
+  kept.push(await chained);
+  const step: any = await keeps.next();
+  kept.push("slow " + step.value + " " + (await keeps.loop()));
+  console.log("kept", kept.join("; "));
 }
 void main();
