@@ -357,7 +357,7 @@ impl ModuleBuilder<'_> {
     ///   accepted only when the right-hand side is itself a type expression
     ///   (`Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` or a PEP 604 `|` chain), so an ordinary
     ///   value assignment is never mistaken for an alias.
-    fn type_alias_parts(stmt: &Stmt) -> Option<(&str, &Expr)> {
+    pub(crate) fn type_alias_parts(stmt: &Stmt) -> Option<(&str, &Expr)> {
         /// Whether an annotation names PEP 613's `TypeAlias`.
         fn is_type_alias_marker(annotation: &Expr) -> bool {
             match annotation {

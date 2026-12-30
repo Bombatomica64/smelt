@@ -44,6 +44,8 @@ use ruff_python_ast::{CmpOp, Expr, ModModule, Parameters, Pattern, Stmt};
 use ruff_text_size::Ranged;
 use ruff_text_size::TextRange;
 
+use crate::lowering::ModuleBuilder;
+
 /// The class of a value that is an `int` and in a slot for a `float`.
 const INT: &str = "int";
 
@@ -119,6 +121,8 @@ enum Slot {
     Local(usize, String),
     /// A variable of a module.
     Global(String),
+    /// What the type alias with this name stands for: one type wherever it is named.
+    Alias(String),
 }
 
 /// How an argument is given that no one parameter is named for.
@@ -199,9 +203,11 @@ struct Declared {
     classes: Vec<String>,
     /// How many containers it nests: 2 for `dict[str, list[int]]`.
     depth: i8,
-    /// Whether it may be a container of more than it says: `Any`, a type parameter, an
-    /// alias.
+    /// Whether it may be a container of more than it says: `Any`, a type parameter.
     is_open: bool,
+    /// The other names in it, which may be those of aliases, each with the containers
+    /// around it.
+    named: Vec<(String, i8)>,
 }
 
 /// The slots of a program and what happens to them.
@@ -431,10 +437,20 @@ impl Slot {
             Self::Param(_, name)
             | Self::Attribute(name)
             | Self::Local(_, name)
-            | Self::Global(name) => Some(name),
+            | Self::Global(name)
+            | Self::Alias(name) => Some(name),
             Self::Position(..) | Self::Return(_) | Self::Given(..) => None,
         }
     }
+}
+
+/// The parameters and the answer of what is called by `name`, with those of `function`,
+/// each from where a value comes to where it goes.
+fn called_links(name: &str, function: &str) -> Vec<(Slot, Slot)> {
+    let place = |of: &str, index| Slot::Position(of.to_owned(), index);
+    let given = (0..CALLED_THROUGH).map(|index| (place(name, index), place(function, index)));
+    let answer = [function, name].map(|of| Slot::Return(of.to_owned()));
+    given.chain([answer.into()]).collect()
 }
 
 /// The names of `Outer.Color`, the outermost first.
@@ -530,6 +546,19 @@ impl Slots {
         }
     }
 
+    /// Each slot declared by the name of an alias, with that of the alias and the
+    /// containers around it.
+    fn aliased(&self) -> Vec<(Slot, Slot, i8)> {
+        let declared = self.declared.iter();
+        let written = declared.flat_map(|(slot, each)| each.iter().map(move |one| (slot, one)));
+        let named = written.flat_map(|(slot, one)| one.named.iter().map(move |name| (slot, name)));
+        let aliases =
+            named.map(|(slot, (name, around))| (slot.clone(), Slot::Alias(name.clone()), *around));
+        aliases
+            .filter(|(_, alias, _)| self.declared.contains_key(alias))
+            .collect()
+    }
+
     /// Find how many containers each slot nests: as its annotation says, or as many as
     /// what is put in one whose annotation does not say.
     fn measure(&mut self) {
@@ -538,8 +567,17 @@ impl Slots {
             (slot.clone(), depths.max().unwrap_or(0))
         });
         self.depths = written.filter(|(_, depth)| *depth > 0).collect();
+        let aliased = self.aliased();
         loop {
             let mut changed = false;
+            for (slot, alias, around) in &aliased {
+                let held = self.depths.get(alias).copied().unwrap_or(0);
+                let depth = held.saturating_add(*around).min(DEEPEST);
+                if depth > self.depths.get(slot).copied().unwrap_or(0) {
+                    self.depths.insert(slot.clone(), depth);
+                    changed = true;
+                }
+            }
             for (origin, slot) in &self.flows {
                 let mut declared = self.declared.get(slot).into_iter().flatten();
                 if declared.any(|each| !each.is_open) {
@@ -656,15 +694,21 @@ impl Slots {
                 continue;
             };
             for function in functions.into_iter().filter(|function| *function != name) {
-                links.extend((0..CALLED_THROUGH).map(|index| {
-                    let place = |of: &str| Slot::Position(of.to_owned(), index);
-                    (place(name), place(function))
-                }));
-                links.push((
-                    Slot::Return(function.to_owned()),
-                    Slot::Return(name.to_owned()),
-                ));
+                links.extend(called_links(name, function));
             }
+        }
+        links
+    }
+
+    /// The slots that have one type with that of an alias: each that names it, and what
+    /// the functions held by the two take and answer.
+    fn alias_links(&self) -> Vec<(Slot, Slot)> {
+        let mut links = Vec::new();
+        for (slot, alias, _) in self.aliased() {
+            if let (Some(name), Some(other)) = (slot.called_as(), alias.called_as()) {
+                links.extend(called_links(name, other));
+            }
+            links.push((slot, alias));
         }
         links
     }
@@ -819,13 +863,14 @@ impl Slots {
         left_out: &BTreeSet<String>,
     ) -> (Vec<(usize, TextRange, Vec<String>)>, BTreeSet<String>) {
         self.measure();
-        let links = self.links();
+        let mut links = self.links();
         self.flows.extend(
             links
                 .iter()
                 .map(|(from, to)| (Source::Slot(from.clone()).into(), to.clone())),
         );
         self.measure();
+        links.extend(self.alias_links());
         let mut found = Vec::new();
         let mut contained = BTreeSet::new();
         for (slot, mut classes) in self.kept_by_slot(&links) {
@@ -955,6 +1000,7 @@ impl Reader<'_> {
             classes: Vec::new(),
             depth: 0,
             is_open: false,
+            named: Vec::new(),
         };
         let mut pending = vec![(annotation, 0_i8)];
         while let Some((expr, around)) = pending.pop() {
@@ -967,6 +1013,8 @@ impl Reader<'_> {
                         matches!(last_name(&subscript.value), Some("Optional" | "Union"));
                     let depth = around.saturating_add(i8::from(!is_choice));
                     declared.depth = declared.depth.max(depth.min(DEEPEST));
+                    let named = self.declared_name(&subscript.value).map(str::to_owned);
+                    declared.named.extend(named.map(|name| (name, around)));
                     // A callable's own parameters are no items of it.
                     if last_name(&subscript.value) != Some("Callable") {
                         pending.push((&subscript.slice, depth));
@@ -982,13 +1030,29 @@ impl Reader<'_> {
                     pending.extend(tuple.elts.iter().map(|each| (each, around)));
                 }
                 other => {
-                    let named = last_name(other);
-                    declared.is_open |= named.is_some_and(|name| !SCALARS.contains(&name));
+                    let named = self.declared_name(other).map(str::to_owned);
+                    let class = named.filter(|name| !SCALARS.contains(&name.as_str()));
+                    declared.is_open |= class.is_some();
+                    declared.named.extend(class.map(|name| (name, around)));
                 }
             }
             declared.classes.extend(self.enums_named(expr));
         }
         declared
+    }
+
+    /// `Rows = Table[int]`, where `Table` is an alias.
+    fn alias_of_alias<'a>(&self, stmt: &'a Stmt) -> Option<(&'a str, &'a Expr)> {
+        let assign = stmt.as_assign_stmt()?;
+        let [Expr::Name(target)] = assign.targets.as_slice() else {
+            return None;
+        };
+        let base = self.declared_name(&assign.value.as_subscript_expr()?.value)?;
+        let is_alias = self
+            .slots
+            .declared
+            .contains_key(&Slot::Alias(base.to_owned()));
+        is_alias.then(|| (target.id.as_str(), assign.value.as_ref()))
     }
 
     /// The slot the name `name` reads.
@@ -1677,6 +1741,13 @@ fn bound_names(parameters: &Parameters, body: &[Stmt]) -> HashSet<String> {
 
 impl<'a> Visitor<'a> for Reader<'_> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        let is_outermost = self.scopes.is_empty() && self.classes.is_empty();
+        if let Some((name, value)) = ModuleBuilder::type_alias_parts(stmt)
+            .or_else(|| self.alias_of_alias(stmt))
+            .filter(|_| is_outermost)
+        {
+            self.declare(Slot::Alias(name.to_owned()), value);
+        }
         match stmt {
             Stmt::ClassDef(class) => {
                 let bases = class

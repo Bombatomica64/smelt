@@ -88,15 +88,20 @@ fn members_in_records_and_unpacked_names() -> TestResult {
     verified_program("enum_members_in_unpacked_names").map(drop)
 }
 
-/// The recorded limit: a container declared through an alias, or a field of a
-/// `TypedDict`, keeps the text. The places
-/// it goes to then disagree, so every container of the program does, and none is copied.
+/// The recorded limit: a field of a `TypedDict` keeps the text.
 #[test]
-fn a_container_behind_an_alias_keeps_the_text() -> TestResult {
-    verified_difference("enum_members_behind_an_alias")?;
-    verified_difference("enum_members_behind_an_alias_and_any")?;
-    verified_difference("enum_members_behind_an_iterated_alias")?;
+fn a_typed_dict_keeps_the_text() -> TestResult {
     verified_difference("enum_members_in_typed_dicts").map(drop)
+}
+
+/// Behaviour, against `CPython`: a type alias in each of its spellings, of a text, a
+/// container, a union and a `Callable`, keeps what the places that name it keep.
+#[test]
+fn members_behind_aliases() -> TestResult {
+    verified_program("enum_members_in_aliases")?;
+    verified_program("enum_members_behind_an_alias")?;
+    verified_program("enum_members_behind_an_alias_and_any")?;
+    verified_program("enum_members_behind_an_iterated_alias").map(drop)
 }
 
 /// Behaviour, against `CPython`: parameters, defaults, answers, fields, properties,
