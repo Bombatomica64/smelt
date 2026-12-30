@@ -1551,11 +1551,13 @@ impl Renderer {
         self.line(&format!("let {name}: {annotation} = [];"));
         self.line(&format!("if ({test}) {{ {name} = {list}; }}"));
         self.declare(&name, Ty::Many(elem), Writers::Anyone, Effects::default());
-        if how & 1 == 0 {
-            return self.cut(&name, elem, how / 2);
+        // One of the three ways of `cut`, or a closure that does it in place.
+        let (way, rest) = (how % 4, how % 64 / 4 * 3);
+        let cut = self.cut(&name, elem, way.min(2) + rest);
+        if way < 3 {
+            return cut;
         }
         let closure = self.fresh("f");
-        let cut = self.cut(&name, elem, how / 2);
         self.line(&format!("const {closure} = (): void => {{ {cut} }};"));
         format!("{closure}();")
     }
@@ -1570,14 +1572,14 @@ impl Renderer {
             "reverse()",
             "splice(0, 1)",
         ];
-        let cut = constant(&CUTS, how / 8);
-        match how % 8 {
-            0 | 1 => match elem {
+        let cut = constant(&CUTS, how / 3);
+        match how % 3 {
+            0 => match elem {
                 Elem::Text => format!("cutTexts({list});"),
                 Elem::Item => format!("cutItems({list});"),
                 Elem::Shape => format!("{}cut({list});", self.entry),
             },
-            2 => format!("[1, 2].forEach(() => {{ {list}.{cut}; }});"),
+            1 => format!("[1, 2].forEach(() => {{ {list}.{cut}; }});"),
             _ => format!("{list}.{cut};"),
         }
     }
