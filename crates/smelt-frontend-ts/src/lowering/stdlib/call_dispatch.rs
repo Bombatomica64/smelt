@@ -212,6 +212,16 @@ impl<'builder> ModuleBuilder<'builder> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.answered_call(call, body)?;
+        Ok(self.claimed_result(call.span, value, body))
+    }
+
+    /// [`Self::call_expression`], as the callee answers it.
+    fn answered_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Some(installed) = self.installed_member_call(call, body) {
             return Ok(installed);
         }

@@ -45,7 +45,8 @@ impl ModuleBuilder<'_> {
         let awaited_hint = type_hint.map(|hint| self.ctx.krate.types.intern(Type::Future(hint)));
         let awaited = self.expression_with_hint(&await_expr.argument, body, awaited_hint)?;
         let span = self.span(await_expr.span.start, await_expr.span.end);
-        self.awaited_value(awaited, type_hint, span, body)
+        let value = self.awaited_value(awaited, type_hint, span, body)?;
+        Ok(self.claimed_result(await_expr.span, value, body))
     }
 
     /// `await awaited`, for an operand already lowered (see

@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use smelt_hir::{
     Item, ItemId, ParameterList, Span, Symbol, Type, TypeArgument, TypeArgumentValue,
-    TypeArguments, TypeId, UnresolvedTypeArgument,
+    TypeArguments, TypeId, UnresolvedTypeArgument, type_normalize::is_checked_at_once,
 };
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
@@ -24,6 +24,53 @@ impl ModuleBuilder<'_> {
     /// The type arguments of the call or `new` at `span`.
     pub(in crate::lowering) fn source_type_args(&mut self, span: oxc::span::Span) -> TypeArguments {
         self.type_args_at(span, false)
+    }
+
+    /// The type arguments of `call`; see [`Self::state_claims`].
+    pub(in crate::lowering) fn source_call_type_args(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> TypeArguments {
+        let mut stated = self.type_args_at(call.span, false);
+        self.state_claims(call, &mut stated);
+        stated
+    }
+
+    /// States the arguments of `call` that are a claim about its answer
+    /// ([`Self::is_claimed_by_caller`]) as the untyped value that it answers.
+    fn state_claims(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        stated: &mut TypeArguments,
+    ) {
+        let TypeArguments::Each(arguments) = stated else {
+            return;
+        };
+        let Some(names) = self.checker_callee_parameters_name(call) else {
+            return;
+        };
+        for argument in arguments {
+            if let TypeArgumentValue::Resolved(ty) = argument.value
+                && self.is_claimed_by_caller(argument.param, ty, &names)
+            {
+                argument.value =
+                    TypeArgumentValue::Resolved(self.unknown_type(NotNewErasure::TypeArgument));
+            }
+        }
+    }
+
+    /// Whether a call that gives the type parameter `param` the type `given` only claims
+    /// that its answer is one: no parameter of the function, of which `names` tells, is of
+    /// type `param`, so nothing it was given is (`get<T>(key: string): T`). The answer is
+    /// then read as `super::claimed_results` says.
+    pub(in crate::lowering) fn is_claimed_by_caller(
+        &self,
+        param: Symbol,
+        given: TypeId,
+        names: impl Fn(&str) -> bool,
+    ) -> bool {
+        is_checked_at_once(&self.ctx.krate.types, given)
+            && support::source_spelling(&self.ctx.krate, param).is_some_and(|name| !names(name))
     }
 
     /// [`Self::source_type_args`]. An overload's arguments are those of its own
@@ -61,6 +108,7 @@ impl ModuleBuilder<'_> {
         own_body: bool,
     ) -> TypeArguments {
         let mut stated = self.type_args_at(call.span, own_body);
+        self.state_claims(call, &mut stated);
         let (TypeArguments::Each(arguments), Item::Function(function)) =
             (&mut stated, self.item_ref(item))
         else {

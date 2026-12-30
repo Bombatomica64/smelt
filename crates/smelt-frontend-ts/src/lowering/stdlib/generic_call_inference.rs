@@ -2,7 +2,7 @@
 //! types and instantiating the declared return with those bindings.
 
 use crate::SmeltError;
-use crate::lowering::ModuleBuilder;
+use crate::lowering::{ModuleBuilder, erasure::NotNewErasure};
 use smelt_hir::{Body, FunctionType, Type, TypeParamDef};
 use std::collections::HashMap;
 
@@ -202,6 +202,13 @@ impl ModuleBuilder<'_> {
             });
         }
         self.complete_callee_type_substitution(type_params, &mut substitutions);
+        if let Some(names) = &source_parameters_name {
+            for (name, bound) in &mut substitutions {
+                if self.is_claimed_by_caller(*name, *bound, names) {
+                    *bound = self.unknown_type(NotNewErasure::TypeArgument);
+                }
+            }
+        }
         let substituted = self.substitute_type_params(return_ty, &substitutions);
         if self.renders_as_erased_function(substituted) {
             return Ok(self.argument_lists_at_bound(type_params, return_ty));

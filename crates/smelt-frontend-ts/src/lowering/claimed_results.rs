@@ -9,14 +9,18 @@
 //! call answers a `string`. Its body does not check that: the key may not be
 //! there, and `return x as T[K]` says whatever its author believed.
 //!
+//! So it is where the source names the type at the call alone (`get<string>(o, k)` of a
+//! `get<T>(o: object, k: string): T`, [`ModuleBuilder::is_claimed_by_caller`]), and where
+//! such an answer is awaited.
+//!
 //! So the result is a *claim*: the erased value, read at the type the checker
 //! gives it as a place is at the type a test left there
 //! ([`Body::push_flow_narrowing`]). A use that takes any value (`??`, a test,
 //! `===`, printing) reads what is there, as in JavaScript, and one that needs the
 //! `string` checks it and throws a `TypeError`.
 //!
-//! A variable declared without a type that names a claim holds the erased value too, and its reads are
-//! claims.
+//! A variable that starts with a claim holds the erased value too, unless it is declared as
+//! anything else, and its reads are claims.
 //!
 //! Only primitives are claimed: their check looks at one value. That of a list or
 //! an object would walk it at each call.
@@ -24,7 +28,7 @@
 use std::collections::HashMap;
 
 use oxc::ast::ast::{
-    BindingPattern, CallExpression, ChainElement, Expression, MemberExpression, VariableDeclarator,
+    BindingPattern, ChainElement, Expression, MemberExpression, VariableDeclarator,
 };
 use oxc::span::GetSpan;
 use smelt_hir::{
@@ -103,8 +107,8 @@ impl ModuleBuilder<'_> {
         object
     }
 
-    /// The value a variable without an annotation starts with when `value` is a claim:
-    /// what the call answered. The binding is a view of it at the claimed type
+    /// The value a variable starts with when `value` is a claim: what the call answered,
+    /// unless the variable is declared as anything else (`annotated_ty`). The binding is a view of it at the claimed type
     /// (`super::assertion_views`), and each read makes the claim again.
     ///
     /// A binding whose claimed type has room for `undefined` holds that type: a missing
@@ -112,7 +116,7 @@ impl ModuleBuilder<'_> {
     /// ([`Self::open_record_read`]), so what was read is held.
     pub(in crate::lowering) fn claim_held_by_binding(
         &mut self,
-        declarator: &VariableDeclarator<'_>,
+        (declarator, annotated_ty): (&VariableDeclarator<'_>, Option<TypeId>),
         value: smelt_hir::ExprId,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
@@ -121,7 +125,7 @@ impl ModuleBuilder<'_> {
         };
         let claimed = Self::expr_ty(body, value);
         match self.claimed_answer(value, body) {
-            Some(_) if declarator.type_annotation.is_some() => value,
+            Some(_) if annotated_ty.is_some() => value,
             Some(answer) if !self.is_held_as_answered(answer, claimed, body) => {
                 body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: answer },
@@ -150,9 +154,8 @@ impl ModuleBuilder<'_> {
                 .is_some_and(|read| matches!(read.kind, ExprKind::Index { .. }))
     }
 
-    /// The value that the slot `item` of a module `const` without an annotation starts
-    /// with, where [`Self::view_claim_in_slot`] made it a view of a claim on `init`:
-    /// the erased one, as a local holds it ([`Self::claim_held_by_binding`]).
+    /// The value that the slot `item` of a module `const` starts with, where
+    /// [`Self::view_claim_in_slot`] made it a view of a claim on `init`: the erased one, as a local holds it ([`Self::claim_held_by_binding`]).
     ///
     /// `init` may call a generic function whose instance was not lowered when the
     /// slot was declared, and answers what it claimed. The slot is no view then: it has
@@ -241,6 +244,9 @@ impl ModuleBuilder<'_> {
             .and_then(|value| {
                 let claimed = Self::expr_ty(&probe, value);
                 let answer = self.claimed_answer(value, &probe)?;
+                let types = &self.ctx.krate.types;
+                (recorded == claimed || types.get(recorded) == Some(&Type::Unknown))
+                    .then_some(())?;
                 self.is_held_as_answered(answer, claimed, &probe)
                     .then(|| (Self::expr_ty(&probe, answer), claimed))
             });
@@ -251,10 +257,11 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// `value`, the result of `call`, as the claim it is, if it is one.
-    pub(in crate::lowering) fn claimed_call_result(
+    /// `value`, the result of the call or the `await` at `at`, as the claim it is, if it is
+    /// one.
+    pub(in crate::lowering) fn claimed_result(
         &mut self,
-        call: &CallExpression<'_>,
+        at: oxc::span::Span,
         value: smelt_hir::ExprId,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
@@ -262,10 +269,10 @@ impl ModuleBuilder<'_> {
         if self.ctx.krate.types.get(answered) != Some(&Type::Unknown) {
             return value;
         }
-        match self.checker_primitive_call_type(call.span.start, call.span.end) {
+        match self.checker_primitive_call_type(at.start, at.end) {
             Some(claimed) if self.is_claim(answered, claimed) => {
-                let claimed = self.claim_at((call.span.start, call.span.end), claimed);
-                let span = self.span(call.span.start, call.span.end);
+                let claimed = self.claim_at((at.start, at.end), claimed);
+                let span = self.span(at.start, at.end);
                 self.claim(value, claimed, span, body)
             }
             _ => value,

@@ -1,0 +1,4 @@
+text string [ 'text' ]
+5 number
+[ undefined ] null null
+{ n: 'text' }

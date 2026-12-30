@@ -30,8 +30,9 @@
 //! wide as the reads it collects, if its own uses allow it ([`Carriers`]). So is a
 //! list or an object written around what a generic call answered
 //! (`console.log({ name: get(o, k) })`), whose items nobody gave a type: where each use
-//! of it takes any value, it holds what was answered. A write into it is no use of what
-//! it holds, and an entry read out of it (`o.name.length`) is one at the narrow type.
+//! of it takes any value, it holds what was answered. A write into it and its `length`
+//! are no use of what it holds, and an entry read out of it (`o.name.length`) is one at
+//! the narrow type.
 //!
 //! A use that needs the narrow type is not left to convert the wide value where
 //! it takes it. The check belongs to the read: there a `try` around the use
@@ -323,7 +324,7 @@ fn taken_reads(mut uses: Uses<'_>, blocks: &[BasicBlock], answers: HashSet<Local
     for block in blocks {
         for statement in &block.statements {
             if !carriers.is_step(statement, &uses) {
-                uses.refuse_in_statement(statement, carriers.written_into(statement), &mut refused);
+                uses.refuse_in_statement(statement, carriers.no_use_of(statement), &mut refused);
             }
         }
         if let Some(terminator) = &block.terminator {
@@ -536,16 +537,20 @@ impl Carriers {
         )
     }
 
-    /// The literal of these that `statement` writes an entry of.
-    fn written_into(&self, statement: &Statement) -> Option<LocalId> {
-        let Statement::AssignPlace {
-            place: Place::Field { base, .. } | Place::Index { base, .. },
-            ..
-        } = statement
-        else {
-            return None;
+    /// The literal of these that `statement` writes an entry of, or counts the entries of.
+    fn no_use_of(&self, statement: &Statement) -> Option<LocalId> {
+        let literal = match statement {
+            Statement::AssignPlace {
+                place: Place::Field { base, .. } | Place::Index { base, .. },
+                ..
+            } => *base,
+            Statement::Assign {
+                value: Rvalue::Len { operand },
+                ..
+            } => operand.local()?,
+            _ => return None,
         };
-        self.literals.contains(base).then_some(*base)
+        self.literals.contains(&literal).then_some(literal)
     }
 
     /// Refuses the reads whose carrier is refused, and the carriers left with

@@ -466,7 +466,12 @@ impl FunctionEmitter<'_> {
                 .into_iter()
                 .filter(|name| type_params.contains(name))
                 .collect();
-        if let (false, Some(destination)) = (return_only.is_empty(), call.dest) {
+        // A call of an async function gives a promise of what it returns.
+        let answered = call.dest.map(|dest| match self.mir.types.get(dest) {
+            Some(Type::Future(settled)) if function.is_async => *settled,
+            _ => dest,
+        });
+        if let (false, Some(destination)) = (return_only.is_empty(), answered) {
             from_arguments.observe_all(&crate::generic_lifting::return_only_bindings(
                 self.mir,
                 function,
