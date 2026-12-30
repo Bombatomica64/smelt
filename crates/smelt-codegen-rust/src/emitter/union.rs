@@ -2155,53 +2155,91 @@ impl FunctionEmitter<'_> {
         base: LocalId,
         field: Symbol,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let base_ty = self.local_decl(base)?.ty;
-        let Some((read_ty, wrapped)) = self.concrete_union_field_read_ty(base_ty, field) else {
+        self.matched_field_read(&self.whole_union(base)?, field)
+    }
+
+    /// The local `base` with every arm of its type.
+    pub(super) fn whole_union(&self, base: LocalId) -> Result<MatchedUnion, EmitError> {
+        let ty = self.local_decl(base)?.ty;
+        let count = self.concrete_union_members(ty).map_or(0, <[TypeId]>::len);
+        Ok(MatchedUnion {
+            value: self.local_value(base)?.tight().to_string(),
+            source: ty,
+            ty,
+            variants: (0..count).collect(),
+        })
+    }
+
+    /// The read of [`Self::concrete_union_field_read_expr`] from the arms of `of`,
+    /// each in the variant that holds it there.
+    pub(super) fn matched_field_read(
+        &self,
+        of: &MatchedUnion,
+        field: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some((read_ty, wrapped)) = self.concrete_union_field_read_ty(of.ty, field) else {
             return Ok(None);
         };
-        let Some(members) = self.concrete_union_members(base_ty) else {
+        let Some(members) = self.concrete_union_members(of.ty) else {
             return Ok(None);
         };
-        let union_enum_name = self.union_name(base_ty);
+        let union_enum_name = self.union_name(of.source);
         let arms = members
             .iter()
+            .zip(&of.variants)
             .enumerate()
-            .map(|(index, member)| {
+            .map(|(position, (member, index))| {
                 let stored = self.union_arm_stored_read(*member, field)?;
                 let read = stored.delimited();
-                Ok(match wrapped.get(index).copied().unwrap_or(ArmReadWrap::Plain) {
-                    ArmReadWrap::Plain => {
-                        format!("{union_enum_name}::M{index}(smelt_union_arm) => {read}")
-                    }
-                    ArmReadWrap::Some => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => Some({read})"
-                    ),
-                    ArmReadWrap::Absent => format!("{union_enum_name}::M{index}(_) => None"),
-                    ArmReadWrap::Null => {
-                        format!("{union_enum_name}::M{index}(_) => Some(None)")
-                    }
-                    ArmReadWrap::PresentInBoth => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => Some(Some({read}))"
-                    ),
-                    ArmReadWrap::PresentUnderNull => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => {}.map(Some)",
-                        stored.tight()
-                    ),
-                    ArmReadWrap::Variant(variant) => format!(
-                        "{union_enum_name}::M{index}(smelt_union_arm) => {read_union}::M{variant}({read})",
-                        read_union = self.union_name(read_ty)
-                    ),
-                })
+                Ok(
+                    match wrapped.get(position).copied().unwrap_or(ArmReadWrap::Plain) {
+                        ArmReadWrap::Plain => {
+                            format!("{union_enum_name}::M{index}(smelt_union_arm) => {read}")
+                        }
+                        ArmReadWrap::Some => {
+                            format!("{union_enum_name}::M{index}(smelt_union_arm) => Some({read})")
+                        }
+                        ArmReadWrap::Absent => format!("{union_enum_name}::M{index}(_) => None"),
+                        ArmReadWrap::Null => {
+                            format!("{union_enum_name}::M{index}(_) => Some(None)")
+                        }
+                        ArmReadWrap::PresentInBoth => format!(
+                            "{union_enum_name}::M{index}(smelt_union_arm) => Some(Some({read}))"
+                        ),
+                        ArmReadWrap::PresentUnderNull => format!(
+                            "{union_enum_name}::M{index}(smelt_union_arm) => {}.map(Some)",
+                            stored.tight()
+                        ),
+                        ArmReadWrap::Among(own) => {
+                            let scope = self.render_scope();
+                            let among = self.rendered_at_type(&stored, own, read_ty, &scope)?;
+                            format!(
+                                "{union_enum_name}::M{index}(smelt_union_arm) => {}",
+                                among.delimited()
+                            )
+                        }
+                    },
+                )
             })
-            .collect::<Result<Vec<_>, EmitError>>()?
-            .join(", ");
-        Ok(Some(
-            RustExpr::atom(format!(
-                "match &{} {{ {arms} }}",
-                self.local_value(base)?.tight()
-            ))
-            .owned(),
-        ))
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        Ok(Some(self.arms_matched(of, &arms)?.owned()))
+    }
+
+    /// The `match` on the union of `of` with the text of each of its arms. A value in
+    /// an arm that `of` leaves out is a `TypeError`.
+    pub(super) fn arms_matched(
+        &self,
+        of: &MatchedUnion,
+        arms: &[String],
+    ) -> Result<RustExpr, EmitError> {
+        let members = self.concrete_union_members(of.source).unwrap_or_default();
+        let is_read = |index: usize| of.variants.contains(&index);
+        let excluded = self.excluded_union_arms(of.source, members, is_read, of.ty)?;
+        Ok(RustExpr::atom(format!(
+            "match &{} {{ {}{excluded} }}",
+            of.value,
+            arms.join(", ")
+        )))
     }
 
     /// The field `field` of the union `base` where its arm stores it, or `None`
@@ -2256,7 +2294,11 @@ impl FunctionEmitter<'_> {
 
     /// The value of the field `field` that the matched arm `smelt_union_arm`, of
     /// type `member`, stores.
-    fn union_arm_stored_read(&self, member: TypeId, field: Symbol) -> Result<RustExpr, EmitError> {
+    pub(super) fn union_arm_stored_read(
+        &self,
+        member: TypeId,
+        field: Symbol,
+    ) -> Result<RustExpr, EmitError> {
         // A reference class keeps its fields in its shared cell.
         let place = RustExpr::chain(if self.is_reference_class_type(member) {
             self.reference_field_read_place("smelt_union_arm", member, field)?
@@ -2302,18 +2344,27 @@ impl FunctionEmitter<'_> {
         base: LocalId,
         field: Symbol,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let base_ty = self.local_decl(base)?.ty;
-        let Some(members) = self.concrete_union_members(base_ty) else {
+        self.matched_erased_read(&self.whole_union(base)?, field)
+    }
+
+    /// The read of [`Self::concrete_union_plain_field_read_expr`] from the arms of
+    /// `of`.
+    pub(super) fn matched_erased_read(
+        &self,
+        of: &MatchedUnion,
+        field: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(members) = self.concrete_union_members(of.ty) else {
             return Ok(None);
         };
         let field_name = self.symbol_source_name(field)?;
-        let union_enum_name = self.union_name(base_ty);
+        let union_enum_name = self.union_name(of.source);
         //~ The receiver an accessor sees is the union value itself, erased:
         //~ the same object the arm is, spelled without the union's type
         //~ arguments, which a generic union's arm constructor cannot infer.
-        let base_value = self.local_value(base)?.tight().to_string();
+        let base_value = &of.value;
         let mut arms = Vec::with_capacity(members.len());
-        for (index, member) in members.iter().enumerate() {
+        for (index, member) in of.variants.iter().zip(members) {
             let Some(Type::Class { name, .. }) = self.mir.types.get(*member) else {
                 return Ok(None);
             };
@@ -2340,11 +2391,7 @@ impl FunctionEmitter<'_> {
                 "{union_enum_name}::M{index}(smelt_union_arm) => {{ let smelt_object_value = smelt_union_arm.clone(); let mut smelt_object_entries = Vec::<(String, SmeltUnknown)>::with_capacity(1); {statement} smelt_plain_object_field(smelt_object_entries.pop().map(|(_, smelt_value)| smelt_value), {field_name:?}, || {base_value}.clone().into_smelt_unknown()) }}"
             )));
         }
-        Ok(Some(RustExpr::atom(format!(
-            "match &{} {{ {} }}",
-            self.local_value(base)?.tight(),
-            arms.join(", ")
-        ))))
+        self.arms_matched(of, &arms).map(Some)
     }
 
     /// `value.length` on a concrete union whose every arm has a length: each
@@ -2786,8 +2833,8 @@ impl FunctionEmitter<'_> {
     /// value goes under the layers it lacks. Otherwise, when the arms store different types that are
     /// together the members of a generated union the program declares (`{
     /// value: number } | { value: string }` reads `number | string`, the type
-    /// the frontend gives the read), the read is that union and each arm wraps
-    /// its value in its member's variant. Writes keep the one-type rule
+    /// the frontend gives the read), the read is that union and each arm gives
+    /// its value as one of it. Writes keep the one-type rule
     /// (TypeScript writes such a property at the intersection of the arms'
     /// types).
     pub(super) fn concrete_union_field_read_ty(
@@ -2883,14 +2930,20 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The generated union whose members are exactly the distinct
-    /// `field_tys` (in any order), with the variant each field type takes in
-    /// it; `None` when the program declares no such concrete union.
+    /// The generated union whose members are exactly the distinct `field_tys` (in any
+    /// order), a union among them by its own members, as TypeScript joins them. `None`
+    /// when the program declares no such concrete union.
     fn field_read_union(&self, field_tys: &[TypeId]) -> Option<(TypeId, Vec<ArmReadWrap>)> {
         let mut distinct: Vec<TypeId> = Vec::new();
         for ty in field_tys {
-            if !distinct.contains(ty) {
-                distinct.push(*ty);
+            let members = match self.mir.types.get(*ty) {
+                Some(Type::Union(items)) => items.as_slice(),
+                _ => std::slice::from_ref(ty),
+            };
+            for member in members {
+                if !distinct.contains(member) {
+                    distinct.push(*member);
+                }
             }
         }
         let read_ty = self
@@ -2906,17 +2959,14 @@ impl FunctionEmitter<'_> {
                     .flatten()
             })
             .find(|candidate| self.concrete_union_members(*candidate).is_some())?;
-        let members = self.concrete_union_members(read_ty)?;
-        let wraps = field_tys
-            .iter()
-            .map(|ty| {
-                members
-                    .iter()
-                    .position(|member| member == ty)
-                    .map(ArmReadWrap::Variant)
-            })
-            .collect::<Option<Vec<_>>>()?;
-        Some((read_ty, wraps))
+        let wraps = field_tys.iter().map(|ty| {
+            if *ty == read_ty {
+                ArmReadWrap::Plain
+            } else {
+                ArmReadWrap::Among(*ty)
+            }
+        });
+        Some((read_ty, wraps.collect()))
     }
 
     /// Resolve the one type every arm of a concrete union gives a named field.
@@ -3555,6 +3605,18 @@ enum ArmFieldPresence {
     Optional(String),
 }
 
+/// A union in a `match` that reads a field, and the arms it is read from.
+pub(super) struct MatchedUnion {
+    /// The text of the value.
+    pub(super) value: String,
+    /// Its type.
+    pub(super) source: TypeId,
+    /// The type whose arms are read: its own, or what it is narrowed to.
+    pub(super) ty: TypeId,
+    /// The variant of the enum that holds each of those arms.
+    pub(super) variants: Vec<usize>,
+}
+
 /// How one generated-union arm's field value reaches the type of a read of
 /// that field through the union (`FunctionEmitter::concrete_union_field_read_ty`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3571,7 +3633,7 @@ pub(super) enum ArmReadWrap {
     PresentInBoth,
     /// The arm stores `T | undefined` and the read is `Option<Option<T>>`.
     PresentUnderNull,
-    /// The read is a generated union and the arm's value is its member at
-    /// this variant index.
-    Variant(usize),
+    /// The read is a generated union, and the arm stores this other type: a member of
+    /// it, or a union of some of them.
+    Among(TypeId),
 }
