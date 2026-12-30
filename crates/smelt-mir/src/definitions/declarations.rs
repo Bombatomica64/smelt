@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 
 use smelt_hir::literal_texts::LiteralTexts;
-use smelt_hir::{Span, Symbol, Type};
+use smelt_hir::type_normalize::peel_optional;
+use smelt_hir::{Span, Symbol, Type, TypeId};
 
 use super::{Definitions, Follow, of_constant};
 use crate::places::{PlaceId, Seen, Slot, Way};
@@ -81,12 +82,16 @@ impl<'mir> Definitions<'mir> {
         // Code outside calls what it can name, and makes objects of any record.
         for function in &mir.functions {
             if !mir.private_functions.contains(&function.id) {
-                self.offer(function, &notes);
+                self.offer(mir, function, &notes);
             }
         }
         for (record, field) in fields(mir) {
             let place = self.places.slot(Slot::Field(record, field.name), field.ty);
-            self.expose(place, notes.spans.get(&field.span).copied());
+            self.expose(
+                mir,
+                (place, field.ty),
+                notes.spans.get(&field.span).copied(),
+            );
         }
     }
 
@@ -358,33 +363,38 @@ impl<'mir> Definitions<'mir> {
     }
 
     /// Code outside calls `function`, and keeps what that gives it.
-    fn offer(&mut self, function: &MirFunction, notes: &Notes<'mir>) {
+    fn offer(&mut self, mir: &'mir Mir, function: &MirFunction, notes: &Notes<'mir>) {
         for (position, param) in function.params.iter().enumerate() {
-            if let Some(place) = self.parameter_of(function, position) {
-                self.expose(place, notes.parameter(function, *param));
+            if let Some(place) = self.parameter_of(function, position)
+                && let Some(local) = function.locals.get(param.index())
+            {
+                self.expose(mir, (place, local.ty), notes.parameter(function, *param));
             }
         }
         let answer = self.answer_of(function);
         // A text it is given is its own.
         if !self.places.is_text(answer) {
-            self.expose(answer, notes.answer(function.id));
+            let own = (answer, function.return_ty);
+            self.expose(mir, own, notes.answer(function.id));
         }
     }
 
     /// Code outside puts values of the declared type in `place`, which `noted` is said
-    /// of.
-    fn expose(&mut self, place: PlaceId, noted: Option<&'mir LiteralTexts>) {
+    /// of. The walk is over the type: a place can be a part of itself.
+    fn expose(
+        &mut self,
+        mir: &'mir Mir,
+        (place, ty): (PlaceId, TypeId),
+        noted: Option<&'mir LiteralTexts>,
+    ) {
         if self.places.is_text(place) {
             self.outside
                 .push((place, noted.and_then(|own| own.own.as_ref())));
         }
-        let parts = self
-            .places
-            .kind(place)
-            .map_or(0, |kind| kind.children().count());
-        for position in 0..parts {
+        let held = mir.types.get(peel_optional(&mir.types, ty).0);
+        for (position, inside) in held.into_iter().flat_map(Type::children).enumerate() {
             if let Some(part) = self.places.part(place, position) {
-                self.expose(part, part_note(noted, position));
+                self.expose(mir, (part, inside), part_note(noted, position));
             }
         }
     }

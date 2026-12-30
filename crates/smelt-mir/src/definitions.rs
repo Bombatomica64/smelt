@@ -88,7 +88,7 @@ impl<'mir> Definitions<'mir> {
     /// Those of `mir`, with texts followed as `follow` says.
     pub(crate) fn of(mir: &'mir Mir, follow: Follow) -> Self {
         let mut found = Self {
-            places: Places::new(mir),
+            places: Places::new(mir, follow),
             texts: Vec::new(),
             tested: Vec::new(),
             declared: Vec::new(),
@@ -135,8 +135,15 @@ impl<'mir> Definitions<'mir> {
             }
             Value::Text(text) => match self.places.kind_of(to) {
                 Some(held) if held.is_text() => self.texts.push((self.places.place_of(to), text)),
-                // A text beside other values is not followed.
-                Some(Type::Union(_)) => {}
+                Some(Type::Union(arms)) => {
+                    for position in 0..arms.len() {
+                        if let Some(arm) = self.places.part_of(to, position)
+                            && self.places.kind_of(&arm).is_some_and(Type::is_text)
+                        {
+                            self.give(Value::Text(text), &arm);
+                        }
+                    }
+                }
                 _ => self.places.open_seen(to),
             },
             Value::Any(several) => {
@@ -749,7 +756,7 @@ impl<'run, 'mir> Reader<'run, 'mir> {
             operand,
         } = value
         {
-            return self.operand(operand);
+            return self.written(operand);
         }
         if let Rvalue::Binary { lhs, rhs, .. }
         | Rvalue::StringPad {
@@ -766,7 +773,7 @@ impl<'run, 'mir> Reader<'run, 'mir> {
             return self.all([lhs, rhs]);
         }
         if let Rvalue::StringJoin { items, separator } = value {
-            return Value::Any(vec![self.items(items), self.operand(separator)]);
+            return Value::Any(vec![self.items(items), self.written(separator)]);
         }
         // `resolve` and `relative` read the working directory.
         if let Rvalue::HostModuleCall {
@@ -791,9 +798,30 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         Value::Any(
             operands
                 .into_iter()
-                .map(|operand| self.operand(operand))
+                .map(|operand| self.written(operand))
                 .collect(),
         )
+    }
+
+    /// What `operand` is when it is written as a text.
+    fn written(&mut self, operand: &'mir Operand) -> Value<'mir> {
+        let value = self.operand(operand);
+        self.as_text(value)
+    }
+
+    /// `value` written as a text. What an object writes is its own affair.
+    fn as_text(&mut self, value: Value<'mir>) -> Value<'mir> {
+        match value {
+            Value::At(seen) if !self.found.places.is_primitive(&seen) => Value::Unknown,
+            Value::Any(several) => {
+                Value::Any(several.into_iter().map(|one| self.as_text(one)).collect())
+            }
+            other @ (Value::At(_)
+            | Value::Tested(..)
+            | Value::Text(_)
+            | Value::Nothing
+            | Value::Unknown) => other,
+        }
     }
 
     /// What the texts in the list `items` are made of.
@@ -801,15 +829,13 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         if let Some(Rvalue::StringSplit { haystack, .. } | Rvalue::StringChars { haystack, .. }) =
             items.local().and_then(|local| self.temps.get(&local))
         {
-            return self.operand(haystack);
+            return self.written(haystack);
         }
         let Value::At(list) = self.operand(items) else {
             return Value::Unknown;
         };
-        self.found
-            .places
-            .part_of(&list, 0)
-            .map_or(Value::Unknown, Value::At)
+        let item = self.found.places.part_of(&list, 0);
+        self.as_text(item.map_or(Value::Unknown, Value::At))
     }
 
     /// Whether `value` is a text whose alphabet has no `%`, whatever it is made from.

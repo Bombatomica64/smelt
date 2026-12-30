@@ -524,6 +524,22 @@ export function f(text: string): void { const all = JSON.parse(text) as (Job | n
     assert_eq!(property_enums(kept, "mode"), ["string"]);
 }
 
+/// A list can be an item of itself, as far as the places tell.
+#[test]
+fn a_place_that_is_a_part_of_itself_is_walked_once() {
+    let source = "export function deep(items: number[][], mode: Mode): number[][] {
+  let all = items;
+  all = items[0] as unknown as number[][];
+  while (mode === 'fast') all = all[0] as any;
+  return all;
+}
+export function wrap<T>(items: T[], n: number): T[] {
+  return n > 0 ? wrap([items], n - 1)[0] : items;
+}
+";
+    check(source, "mode", "fast|slow");
+}
+
 #[test]
 fn methods_that_other_classes_override_keep_their_unions() {
     let source = "abstract class Shape {

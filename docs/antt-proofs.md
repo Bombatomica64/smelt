@@ -719,6 +719,12 @@ In `Variants` (2026-12-30):
 | a write under another name of the object, not counted | `written_fine` | 0: the rounds find it |
 | an object handed on without its new name | `handed_fine` | 0: the rounds find it |
 | an answer that is always `variants` | `variants_sound` | 11 |
+| a hidden property that is asked for, and the slot before it is not | `viewed_follows` | 0 |
+| two slots an object goes between that are not one group | `viewed_follows` | 0 |
+| a line that stores its values at its first place only | `line_covers` | 0 |
+| a line that leaves out what stands at the letter | `in_stored` | 0 |
+| a hidden property that is seen nowhere | `viewed_follows` | 2 |
+| groups that are found and not used | `grouped_sound` | 4 |
 
 The same rule in Rust, with one mistake at a time (2026-12-30). Each was caught by the unit tests of
 `literal_variants`, not by a proof, which is about the model:

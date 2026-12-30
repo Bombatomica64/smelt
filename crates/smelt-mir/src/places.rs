@@ -35,6 +35,7 @@ use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId, TypeParamDef};
 
 use crate::closure_sites::SiteLookup;
+use crate::definitions::Follow;
 use crate::{BlockId, BodyOwner, ClosureId, FuncId, HirOrigin, LocalId, Mir, MirBody, MirFunction};
 
 /// The type of a value nobody typed.
@@ -81,6 +82,9 @@ pub(crate) struct PlaceId(usize);
 
 /// What the type parameters of a declaration are where it is used.
 pub(crate) type Bound = Rc<Vec<(Symbol, Seen)>>;
+
+/// Which place, and which type arguments, a use is of.
+type Use = (PlaceId, Option<*const Vec<(Symbol, Seen)>>);
 
 /// A place as one use of its declaration sees it: the `value: T` of a `Box<Mode>`.
 #[derive(Debug, Clone)]
@@ -168,6 +172,12 @@ impl Graph {
         place
     }
 
+    /// The parts of `place` that anything asked for.
+    pub(crate) fn parts(&self, place: PlaceId) -> impl Iterator<Item = PlaceId> + '_ {
+        let parts = self.node(self.root(place)).parts.iter();
+        parts.map(|(_, part)| *part)
+    }
+
     /// The part of `place` at `position`, if anything asked for it before.
     pub(crate) fn known_part(&self, place: PlaceId, position: usize) -> Option<PlaceId> {
         let parts = self.node(self.root(place)).parts.iter();
@@ -182,6 +192,8 @@ impl Graph {
 pub(crate) struct Places<'mir> {
     /// The program.
     mir: &'mir Mir,
+    /// How far a text is followed.
+    follow: Follow,
     /// The places found so far.
     pub(crate) graph: Graph,
     /// Each place a text is copied from, with the one that is given it.
@@ -198,13 +210,15 @@ pub(crate) struct Places<'mir> {
     /// Each type parameter's place, with what it is at one use. If the first is open,
     /// the declaration may hand on a value that was given it nowhere.
     instances: Vec<(PlaceId, PlaceId)>,
+    /// Each two uses that are being put together.
+    meeting: HashSet<(Use, Use)>,
     /// The function each closure is written in.
     around: HashMap<ClosureId, FuncId>,
 }
 
 impl<'mir> Places<'mir> {
     /// The places of `mir`. None is known yet.
-    pub(crate) fn new(mir: &'mir Mir) -> Self {
+    pub(crate) fn new(mir: &'mir Mir, follow: Follow) -> Self {
         let sites = mir.closure_sites();
         let around = mir.closures.iter().filter_map(|closure| {
             let mut own = closure.id;
@@ -222,6 +236,7 @@ impl<'mir> Places<'mir> {
         });
         Self {
             mir,
+            follow,
             graph: Graph::default(),
             given: Vec::new(),
             open_records: HashSet::new(),
@@ -229,6 +244,7 @@ impl<'mir> Places<'mir> {
             origins: HashMap::new(),
             unsaid: HashSet::new(),
             instances: Vec::new(),
+            meeting: HashSet::new(),
             around: around.collect(),
         }
     }
@@ -368,6 +384,17 @@ impl<'mir> Places<'mir> {
         self.is_empty(self.kind(place))
     }
 
+    /// Whether only primitive values are in `seen`.
+    pub(crate) fn is_primitive(&self, seen: &Seen) -> bool {
+        let is_one = |ty: Option<&Type>| ty.is_some_and(Type::is_text) || self.is_empty(ty);
+        match self.kind_of(seen) {
+            Some(Type::Union(arms)) => arms
+                .iter()
+                .all(|arm| is_one(self.mir.types.get(peel_optional(&self.mir.types, *arm).0))),
+            other => is_one(other),
+        }
+    }
+
     /// Whether `place` is open.
     pub(crate) fn is_open(&self, place: PlaceId) -> bool {
         self.node(self.root(place)).open
@@ -394,10 +421,10 @@ impl<'mir> Places<'mir> {
         let made = self.add(ty, scope);
         self.graph.nodes[root.0].parts.push((position, made));
         // The keys of an object are strings to all that lists them, and a text beside
-        // other values stays one.
+        // other values is no enum.
         let stays_text = match kind {
             Type::Dict(..) => position == 0,
-            Type::Union(_) => self.is_text(made),
+            Type::Union(_) => self.follow == Follow::Whole && self.is_text(made),
             _ => false,
         };
         if stays_text || self.node(root).open {
@@ -571,7 +598,12 @@ impl<'mir> Places<'mir> {
         })
     }
 
-    /// Relates `from` and `to` by `way`.
+    /// `seen`, to be compared with others.
+    fn use_of(&self, seen: &Seen) -> Use {
+        (self.root(seen.place), seen.bound.as_ref().map(Rc::as_ptr))
+    }
+
+    /// Relates `given` and `taking` by `way`.
     pub(crate) fn meet(&mut self, way: Way, given: &Seen, taking: &Seen) {
         let (from, to) = (self.stands(given.clone()), self.stands(taking.clone()));
         let (source, target) = (self.root(from.place), self.root(to.place));
@@ -586,6 +618,11 @@ impl<'mir> Places<'mir> {
             return;
         }
         let is_bound = from.bound.is_some() || to.bound.is_some();
+        // Two that are not made one are met again where they are parts of themselves.
+        let both = (self.use_of(&from), self.use_of(&to));
+        if is_bound && !self.meeting.insert(both) {
+            return;
+        }
         match (held, wanted) {
             _ if held.is_text() && wanted.is_text() => match way {
                 Way::Given => self.given.push((from.place, to.place)),
@@ -639,6 +676,9 @@ impl<'mir> Places<'mir> {
                 }
             }
             _ => self.lose(way, source, target),
+        }
+        if is_bound {
+            self.meeting.remove(&both);
         }
     }
 
@@ -726,7 +766,16 @@ impl<'mir> Places<'mir> {
 
     /// Opens what the use `seen` of a place holds.
     pub(crate) fn open_seen(&mut self, seen: &Seen) {
+        self.open_parts(seen, &mut HashSet::new());
+    }
+
+    /// [`Self::open_seen`] for what is not in `walked` yet: a place can be a part of
+    /// itself.
+    fn open_parts(&mut self, seen: &Seen, walked: &mut HashSet<Use>) {
         let own = self.stands(seen.clone());
+        if !walked.insert(self.use_of(&own)) {
+            return;
+        }
         self.open(own.place);
         let parts = self
             .kind(own.place)
@@ -734,7 +783,7 @@ impl<'mir> Places<'mir> {
         if own.bound.is_some() {
             for position in 0..parts {
                 if let Some(part) = self.part_of(&own, position) {
-                    self.open_seen(&part);
+                    self.open_parts(&part, walked);
                 }
             }
         }

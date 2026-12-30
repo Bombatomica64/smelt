@@ -32,7 +32,11 @@ fn is_plain(value: &Value<'_>, found: &Definitions<'_>, marked: &HashSet<PlaceId
     match value {
         Value::At(seen) => {
             let place = places.root(places.place_of(seen));
-            places.holds_no_text(place) || places.is_text(place) && !marked.contains(&place)
+            // A text beside other values is in a part. Without one nothing gave it any.
+            let mut parts = places.graph.parts(place);
+            places.is_primitive(seen)
+                && !marked.contains(&place)
+                && !parts.any(|part| marked.contains(&places.root(part)))
         }
         Value::Text(text) => !text.contains('%'),
         Value::Any(several) => several.iter().all(|one| is_plain(one, found, marked)),

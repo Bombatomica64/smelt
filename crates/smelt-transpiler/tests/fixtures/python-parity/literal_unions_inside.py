@@ -112,7 +112,7 @@ def main() -> None:
     nested: list[list[Mode]] = [["fast"], []]
     nested[1].append("slow")
     print(nested, [mode for row in nested for mode in row], list(zip(options.modes, nested)), list(enumerate(nested[0])))
-    asyncio.run(run())
 
 
 main()
+asyncio.run(run())
