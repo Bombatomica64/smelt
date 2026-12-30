@@ -626,8 +626,8 @@ pub struct MirDescriptor {
     pub data_descriptor: bool,
     /// Whether the descriptor is bound on the constructor.
     pub is_static: bool,
-    /// Concrete descriptor instance state.
-    pub value_fields: Vec<smelt_hir::DescriptorValueField>,
+    /// What the descriptor's own fields hold. One left out has its default.
+    pub value_fields: Vec<(Symbol, Constant)>,
 }
 
 /// MIR representation of an interface definition.
