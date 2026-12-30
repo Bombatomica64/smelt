@@ -669,7 +669,8 @@ impl Slots {
         links
     }
 
-    /// The slots each class of values can reach.
+    /// The slots each class of values can reach. What is put in a container is in it at
+    /// every slot the container came from too: `fill(names)` puts items in `names`.
     fn reached(&self) -> BTreeMap<&Slot, BTreeSet<&str>> {
         let mut reached: BTreeMap<&Slot, BTreeSet<&str>> = BTreeMap::new();
         for (slot, declared) in &self.declared {
@@ -694,6 +695,15 @@ impl Slots {
                 let held = reached.entry(slot).or_default();
                 for class in given {
                     changed |= held.insert(class);
+                }
+                let shared = self
+                    .source(origin)
+                    .filter(|from| self.is_shared(from, slot));
+                if let Some(from) = shared {
+                    let put_in = held.clone();
+                    let before = reached.entry(from).or_default();
+                    changed |= !put_in.is_subset(before);
+                    before.extend(put_in);
                 }
             }
             if !changed {
@@ -741,6 +751,12 @@ impl Slots {
         self.depths.contains_key(slot)
     }
 
+    /// Whether what goes from one slot to the other is a container, which is shared, not
+    /// copied.
+    fn is_shared(&self, from: &Slot, to: &Slot) -> bool {
+        self.is_container(from) && self.is_container(to)
+    }
+
     /// The classes each slot keeps the instances of.
     fn kept_by_slot<'slots>(
         &'slots self,
@@ -769,11 +785,10 @@ impl Slots {
                 kept.insert(slot, found);
             }
         }
-        // A container is shared, not copied, where it goes on to another slot, and a
-        // function has one type whatever it is called by.
+        // A function has one type whatever it is called by.
         let containers = self.flows.iter().filter_map(|(origin, to)| {
             let from = self.source(origin)?;
-            (self.is_container(from) && self.is_container(to)).then_some((from, to))
+            self.is_shared(from, to).then_some((from, to))
         });
         let shared = containers
             .chain(links.iter().map(|(from, to)| (from, to)))
@@ -824,8 +839,8 @@ impl Slots {
             }
             // Two classes may share the name of an attribute, or of a method, that one of
             // them declares.
-            let is_shared = matches!(slot, Slot::Attribute(_) | Slot::Return(_));
-            if is_shared || !self.declared.contains_key(slot) {
+            let has_namesakes = matches!(slot, Slot::Attribute(_) | Slot::Return(_));
+            if has_namesakes || !self.declared.contains_key(slot) {
                 let names = self.stores.get(slot).into_iter().flatten();
                 let every = classes
                     .iter()

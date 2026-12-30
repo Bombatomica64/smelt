@@ -58,10 +58,12 @@ fn members_in_containers() -> TestResult {
 ///    made without a declaration not an origin: two; 7. a slice one level too deep:
 ///    `changed_lists`; 8. fields of a record without `__init__` not items: the named tuple
 ///    and shown record fixtures; 9. an `Any` read from a global not paired:
-///    `behind_an_alias_and_any`.
+///    `behind_an_alias_and_any`; 10. what is put in a container not followed back to its
+///    other names: `put_in_by_others`.
 #[test]
 fn one_container_in_many_places() -> TestResult {
     verified_program("enum_members_in_a_list_of_two_names")?;
+    verified_program("enum_members_put_in_by_others")?;
     verified_program("enum_members_in_lists_passed_on")?;
     verified_program("enum_members_in_groups_of_lists")?;
     verified_program("enum_members_in_lists_of_objects")?;
