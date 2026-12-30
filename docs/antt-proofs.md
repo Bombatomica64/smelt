@@ -787,6 +787,11 @@ The part of it that follows texts inside other types (`places.rs`, `definitions/
 | an overriding method is not joined to the one it overrides | 1, added for it |
 | an open type parameter leaves its uses as they were | 2 |
 | tuples that `<` compares are not of one type | none in `literal_variants`; the program of `literal_unions_inside.py` does not compile |
+| an object of a union may be taken as each of the others | 2 |
+| an object of a union is taken as no other, also where it fits | 1 |
+| a property with literal types does not tell the objects of a union apart | 1 |
+| what a subclass adds is taken to be known in every object that is seen as it | 2 |
+| a base constructor is taken to show the object to nobody (`only_stores`) | 1 |
 
 In `Requests` (2026-12-27). What `embeds` says is not what the theorem is about, so only the cases see the first five:
 

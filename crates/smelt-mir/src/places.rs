@@ -736,7 +736,7 @@ impl<'mir> Places<'mir> {
     /// Whether a value in the arm at `position` of the union `arms` is never taken as
     /// `target`, which is some of those arms: it is narrowed away, and taking it throws.
     /// What the objects of a record are told apart by does not depend on its type
-    /// arguments. An arm that is a type parameter can be any object.
+    /// arguments.
     fn is_left_out(&self, arms: &[TypeId], position: usize, target: TypeId) -> bool {
         let types = &self.mir.types;
         let kept = match types.get(target) {
@@ -753,10 +753,8 @@ impl<'mir> Places<'mir> {
             all.iter()
                 .any(|own| *own == wanted || self.is_same_record(*own, wanted))
         };
-        let is_any = |own: &TypeId| matches!(types.get(*own), Some(Type::TypeParam { .. }));
         kept.len() < arms.len()
             && !is_one_of(kept, *arm)
-            && !arms.iter().any(is_any)
             && kept.iter().all(|other| {
                 is_one_of(arms, *other)
                     && match types.get(*other) {
