@@ -810,8 +810,8 @@ impl ModuleBuilder<'_> {
         }
         let mut lambda_templates = self.scope.lambda_templates.clone();
         for (_, read) in lambda_templates.values_mut().flat_map(|template| &mut template.free_names) {
-            let captured = captures.iter().find(|capture| Some(capture.source_local) == *read).and_then(|capture| capture.body_local);
-            *read = captured.or(*read);
+            let read_here = captures.iter().find(|capture| Some(capture.source_local) == *read).and_then(|capture| capture.body_local);
+            *read = read_here.or(*read);
         }
         let globals = self.scope.globals.clone();
         let narrowed = self.captured_narrowings(&captures, body);
