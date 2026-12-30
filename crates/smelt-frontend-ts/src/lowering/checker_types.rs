@@ -2102,11 +2102,11 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
-    /// Whether `call` answers a value of a type parameter that no parameter of its callee
-    /// names, by its source name: `None` without facts or a signature to read. The answer
-    /// is that value, a promise of it, or it is an arm of a union (`T | undefined`). A list
-    /// of such values (`emptyOf<T>(): T[]`) and a function of them have the types the call
-    /// gives them.
+    /// Whether `call` only claims what a type parameter of its callee is, by its source
+    /// name: `None` without facts or a signature to read. Nothing the call is given says
+    /// it: no parameter of the callee names it, and none of a function it answers
+    /// (`<T>() => (value: T) => T[]`). The callee answers some value all the same:
+    /// `emptyOf<T>(): T[]` that returns `[]` answers none.
     pub(in crate::lowering) fn checker_callee_claims(
         &self,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -2116,28 +2116,17 @@ impl ModuleBuilder<'_> {
         let facts = self.ts_facts?;
         let callee = call.callee.span();
         let callee = facts.type_id_at(&self.path, callee.start, callee.end)?;
-        let signatures = callee_signatures(facts, callee, false, 0)?;
-        let mut pending: Vec<_> = signatures.iter().map(|own| own.return_type).collect();
-        let mut seen = std::collections::HashSet::new();
-        let mut answered = std::collections::HashSet::new();
-        while let Some(id) = pending.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            match facts.types.get(id).map(|ty| &ty.kind) {
-                Some(TsTypeKind::TypeParameter { name, .. }) => {
-                    answered.insert(name.clone());
-                }
-                Some(TsTypeKind::Union { members, .. }) => pending.extend(members),
-                Some(TsTypeKind::Named {
-                    symbol,
-                    type_arguments,
-                    ..
-                }) if symbol.name == "Promise" => pending.extend(type_arguments),
-                _ => {}
+        let mut taken = TypeParameterNames::default();
+        for signature in callee_signatures(facts, callee, false, 0)? {
+            let answered = callee_signatures(facts, signature.return_type, false, 0);
+            for parameter in answered.iter().flatten().flat_map(|own| &own.parameters) {
+                collect_type_parameter_names(facts, parameter.ty, &mut taken, 0);
             }
         }
-        Some(move |name: &str| answered.contains(name) && !names(name))
+        let answers_nothing = facts
+            .instantiation(&self.path, call.span.start, call.span.end)
+            .is_some_and(|instance| instance.answers_nothing);
+        Some(move |name: &str| !answers_nothing && !names(name) && !taken.found.contains(name))
     }
 
     /// Whether the checker leaves part of the type written at `start..end` open

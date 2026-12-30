@@ -78,9 +78,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a call that gives the type parameter `param` the type `given` only claims
-    /// that its answer is one: the answer is a value of type `param`, of which `claims`
-    /// tells ([`Self::checker_callee_claims`]), and nothing the call was given is
-    /// (`get<T>(key: string): T`). It is then read as `super::claimed_results` says.
+    /// that its answer is one, of which `claims` tells ([`Self::checker_callee_claims`]):
+    /// nothing the call was given is (`get<T>(key: string): T`). The answer is then read as
+    /// `super::claimed_results` says.
     pub(in crate::lowering) fn is_claimed_by_caller(
         &self,
         param: Symbol,

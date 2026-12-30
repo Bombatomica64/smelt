@@ -441,6 +441,7 @@ pub(crate) fn collect_instantiations(
             Instantiation {
                 arguments,
                 overload: signature.declaration().is_some_and(is_overload),
+                answers_nothing: signature.declaration().is_some_and(answers_nothing),
             },
         );
     }
@@ -611,6 +612,27 @@ fn generic_value_slot(converter: &mut Converter<'_>, node: P<Node>) -> Option<cr
         [only] if only.type_parameters().is_empty() => Some(converter.convert_root(slot)),
         _ => None,
     }
+}
+
+/// Whether every value the function `declaration` returns is a new empty array; not
+/// where its body is not there to read, or returns nothing.
+fn answers_nothing(declaration: P<Node>) -> bool {
+    let is_empty = |value: P<Node>| {
+        let value = ast::skip_parentheses(value);
+        value.kind() == Kind::ArrayLiteralExpression && value.elements().is_empty()
+    };
+    let Some(body) = declaration.body() else {
+        return false;
+    };
+    if body.kind() != Kind::Block {
+        return is_empty(body);
+    }
+    let mut returned = false;
+    let holds_any = ast::for_each_return_statement(body, |statement| {
+        returned = true;
+        !statement.expression().is_some_and(is_empty)
+    });
+    returned && !holds_any
 }
 
 /// Whether `declaration` is one overload signature of several declarations.
