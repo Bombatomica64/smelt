@@ -309,10 +309,10 @@ pub(crate) struct SlotFunctions {
 }
 
 impl SlotFunctions {
-    /// Scan every function and closure body of `mir`.
-    pub(crate) fn of(mir: &Mir) -> Self {
+    /// Scan every function and closure body of `mir`; `views` are its views.
+    pub(crate) fn of(mir: &Mir, views: &crate::structural_views::StructuralViews) -> Self {
         let mut slots = Self {
-            untyped: UntypedFields::of(mir),
+            untyped: UntypedFields::of(mir, views.untyped_records(mir).clone()),
             ..Self::default()
         };
         let properties = properties_by_name(mir);
