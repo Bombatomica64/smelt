@@ -819,7 +819,7 @@ impl<'mir> Search<'mir> {
             // The function called is not given to itself.
             let mut given = Vec::new();
             value.reads(|operand| {
-                if !called.iter().any(|callee| std::ptr::eq(*callee, operand)) {
+                if !crate::item_use::is_callee(value, operand) {
                     given.extend(self.container(body, operand));
                 }
             });

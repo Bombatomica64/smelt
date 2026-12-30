@@ -830,3 +830,17 @@ fn a_value_of_a_kept_parameter_is_read_with() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a function given as a value puts an item, or a missing one,
+/// in a list it is called with, which is the caller's own.
+///
+/// Type preservation: `folded` keeps its parameter, though the function it calls takes
+/// an argument of no type beside one.
+#[test]
+fn a_function_given_as_a_value_fills_the_lists_it_is_called_with() -> TestResult {
+    let program = verified_program("lists_an_unknown_function_fills", &[])?;
+    ensure(
+        program.contains("fn folded<T: "),
+        format!("`folded` is not generic in:\n{program}"),
+    )
+}

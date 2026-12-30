@@ -637,3 +637,12 @@ impl<'mir> ItemUse<'mir> {
         }
     }
 }
+
+/// Whether `operand` is the function `value` calls.
+pub(crate) fn is_callee(value: &Rvalue, operand: &Operand) -> bool {
+    matches!(value,
+        Rvalue::ClosureCall { callee, .. }
+        | Rvalue::ClosureCallSpread { callee, .. }
+        | Rvalue::ClosureCallRest { callee, .. }
+        if std::ptr::eq(callee, operand))
+}

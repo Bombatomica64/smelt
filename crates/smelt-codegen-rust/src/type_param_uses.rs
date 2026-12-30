@@ -709,10 +709,16 @@ impl BodyWalk<'_> {
     /// of an erased function, which takes each of them erased.
     fn lost_in_erased_call(&self, value: &Rvalue) -> Option<LocalId> {
         let called = smelt_mir::list_escape::rvalue_called_operands(value);
+        // Where the function is a value, it says what it takes, and not what is given to it.
+        let is_value = called
+            .iter()
+            .any(|operand| crate::item_use::is_callee(value, operand));
         // What an erased object has under a name has no type of its own.
-        let is_erased = called.iter().any(|callee| {
-            crate::place_types::operand_ty(self.mir, self.locals, callee)
-                .is_none_or(|ty| matches!(self.mir.types.get(ty), Some(Type::Unknown)))
+        let is_erased = called.iter().any(|operand| {
+            operand.place().is_some()
+                && (!is_value || crate::item_use::is_callee(value, operand))
+                && crate::place_types::operand_ty(self.mir, self.locals, operand)
+                    .is_none_or(|ty| matches!(self.mir.types.get(ty), Some(Type::Unknown)))
         });
         if !is_erased {
             return None;
