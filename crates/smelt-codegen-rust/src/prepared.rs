@@ -66,6 +66,8 @@ pub struct PlannedMir {
     mir: Mir,
     /// Its [`kept_properties`].
     kept: KeptProperties,
+    /// How many late types it had before anyone asked.
+    spelled: usize,
 }
 
 impl PlannedMir {
@@ -77,15 +79,19 @@ impl PlannedMir {
 
     /// The program without its plan, to be changed.
     #[must_use]
-    pub fn into_mir(self) -> Mir {
+    pub fn into_mir(mut self) -> Mir {
+        forget_planned_types(&mut self.mir, self.spelled);
         self.mir
     }
 }
 
 impl From<Mir> for PlannedMir {
     fn from(mir: Mir) -> Self {
-        let kept = OnceCell::new();
-        Self { mir, kept }
+        Self {
+            spelled: mir.types.late_count(),
+            kept: OnceCell::new(),
+            mir,
+        }
     }
 }
 
@@ -117,7 +123,7 @@ impl<'mir> SettledProgram<'mir> {
     ///
     /// Propagates an [`EmitError`] from the argument-list settle pass.
     pub fn of(mir: &'mir Mir) -> Result<Self, EmitError> {
-        Self::settle(mir, &OnceCell::new())
+        Self::settle(mir, (&OnceCell::new(), mir.types.late_count()))
     }
 
     /// [`Self::of`], with the plan `program` may already have.
@@ -126,11 +132,15 @@ impl<'mir> SettledProgram<'mir> {
     ///
     /// As [`Self::of`].
     pub fn of_planned(program: &'mir PlannedMir) -> Result<Self, EmitError> {
-        Self::settle(&program.mir, &program.kept)
+        Self::settle(&program.mir, (&program.kept, program.spelled))
     }
 
-    /// [`Self::of`], where `kept` is where the [`kept_properties`] of `mir` go.
-    fn settle(mir: &'mir Mir, kept: &KeptProperties) -> Result<Self, EmitError> {
+    /// [`Self::of`], where `kept` is where the [`kept_properties`] of `mir` go, and
+    /// `spelled` is how many late types it had before they were looked for.
+    fn settle(
+        mir: &'mir Mir,
+        (kept, spelled): (&KeptProperties, usize),
+    ) -> Result<Self, EmitError> {
         let arguments = match implicit_generics::settled(mir)? {
             Cow::Borrowed(implicit) => function_arguments::settled(implicit),
             Cow::Owned(mut copy) => {
@@ -159,11 +169,12 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let strays = match &declared {
-            Cow::Borrowed(same) => kept.get_or_init(|| kept_properties(same)).clone(),
-            Cow::Owned(changed) => kept_properties(changed),
+        let (spelled, strays) = match &declared {
+            Cow::Borrowed(same) => (spelled, kept.get_or_init(|| kept_properties(same)).clone()),
+            Cow::Owned(changed) => (changed.types.late_count(), kept_properties(changed)),
         };
-        let asked = crate::record_storage::settled(Self::with_kept_reads(declared, strays)?);
+        let asked =
+            crate::record_storage::settled(Self::with_kept_reads(declared, (strays, spelled))?);
         let complete = with_variants(Self::with_untyped_builds(asked));
         let views = StructuralViews::plan(&complete);
         let keyed = crate::structural_views::presence_of_sources(&complete, &views);
@@ -187,10 +198,11 @@ impl<'mir> SettledProgram<'mir> {
 
     /// `settled` with each property that may hold a value its type does not have
     /// read as it is held where the use takes one ([`smelt_mir::read_kept_values`]).
-    /// `kept` are those properties.
+    /// `kept` are those properties, and `spelled` is how many late types `settled` had
+    /// before they were looked for.
     fn with_kept_reads(
         settled: Cow<'mir, Mir>,
-        kept: Option<Rc<StrayPlan>>,
+        (kept, spelled): (Option<Rc<StrayPlan>>, usize),
     ) -> Result<Cow<'mir, Mir>, EmitError> {
         let Some(strays) = kept else {
             return Ok(settled);
@@ -198,7 +210,7 @@ impl<'mir> SettledProgram<'mir> {
         let throws = StrayProperties::of(&settled);
         let types = settled.types.clone();
         let mut copy = settled.into_owned();
-        forget_planned_types(&mut copy);
+        forget_planned_types(&mut copy, spelled);
         smelt_mir::read_kept_values(&mut copy, &|object, field| {
             object_records(&types, object).any(|record| {
                 strays.may_be_undeclared(record, field)
@@ -277,10 +289,11 @@ impl<'mir> SettledProgram<'mir> {
     }
 }
 
-/// Drops the types that planning asked about and `mir` does not spell. A variable that
-/// had one would be of whichever type is made next.
-fn forget_planned_types(mir: &mut Mir) {
-    mir.types.forget_late();
+/// Drops the types that planning asked about and `mir` does not spell: those late ones
+/// after the first `spelled`. A variable that had one would be of whichever type is made
+/// next.
+fn forget_planned_types(mir: &mut Mir, spelled: usize) {
+    mir.types.forget_late_after(spelled);
     debug_assert!(
         mir.bodies()
             .flat_map(|body| body.locals)
@@ -294,9 +307,10 @@ fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
     if settled.literal_texts.is_empty() {
         return settled;
     }
+    let spelled = settled.types.late_count();
     let mut copy = settled.into_owned();
     let names = crate::other_names::of(&copy);
-    forget_planned_types(&mut copy);
+    forget_planned_types(&mut copy, spelled);
     smelt_mir::literal_variants::settle_literal_variants(&mut copy, &names);
     Cow::Owned(copy)
 }

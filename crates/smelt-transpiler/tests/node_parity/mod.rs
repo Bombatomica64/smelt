@@ -176,5 +176,6 @@ mod unset_fields;
 mod untyped_boundaries;
 mod untyped_builds;
 mod untyped_objects;
+mod untyped_writes;
 mod widened_views;
 mod written_parameters;

@@ -157,6 +157,17 @@ impl FunctionEmitter<'_> {
             .unwrap_or_else(|| crate::stray_storage::typed_cell(self.mir, &cell, &own, write)))
     }
 
+    /// The address of the object `handle`, of the record `record` and of type `ty`, is a
+    /// handle of. A view of a generic class (`crate::class_widening`) has a cell of its
+    /// own, which is not where the object keeps its values.
+    fn object_address(&self, handle: &str, ty: TypeId, record: Symbol) -> String {
+        if crate::class_widening::handle_may_be_view(self.mir, self.context, ty) {
+            format!("{handle}.smelt_identity() as usize")
+        } else {
+            cases::address_text(self.context, record, handle)
+        }
+    }
+
     /// Whether `object`, which may be absent, holds its property `field` otherwise
     /// than in the field of the record its handle is of
     /// ([`smelt_mir::Rvalue::PropertyKept`]). `true` where nothing tells.
@@ -184,7 +195,7 @@ impl FunctionEmitter<'_> {
         };
         let mut kept = format!(
             "smelt_property_kept({}, {})",
-            cases::address_text(self.context, *name, &handle),
+            self.object_address(&handle, record, *name),
             crate::stray_storage::key_text(self.mir, field)
         );
         if self.is_view_target_type(record) || self.context.is_polymorphic_class(*name) {
@@ -273,8 +284,8 @@ impl FunctionEmitter<'_> {
             .find(|own| self.symbol_source_name(own.name) == Ok(key))?;
         self.stray_field(base_ty, field.name)?;
         Some(RustExpr::atom(format!(
-            "smelt_stray_get(::std::rc::Rc::as_ptr(&{}.0).cast::<()>() as usize, {key:?}).is_none_or(|smelt_kept| smelt_kept.is_some())",
-            base.tight()
+            "smelt_stray_get({}, {key:?}).is_none_or(|smelt_kept| smelt_kept.is_some())",
+            self.object_address(&base.tight(), base_ty, *name)
         )))
     }
 
@@ -290,18 +301,27 @@ impl FunctionEmitter<'_> {
         if self.is_view_target_type(base_ty) || self.stray_field(base_ty, field).is_none() {
             return Ok(None);
         }
-        let place = format!(
-            "smelt_own.0.borrow().{}",
-            self.context.names().field_text(self.mir, field)
-        );
+        let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty) else {
+            return Ok(None);
+        };
+        let stored = self.context.names().field_text(self.mir, field);
+        let place = if crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty) {
+            format!(
+                "smelt_own.{}()",
+                crate::class_widening::read_accessor(&stored)
+            )
+        } else {
+            format!("smelt_own.0.borrow().{stored}")
+        };
         let test = if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             "is_present"
         } else {
             "is_some"
         };
         Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_own = &{}; smelt_stray_get(::std::rc::Rc::as_ptr(&smelt_own.0).cast::<()>() as usize, {:?}).map_or_else(|| {place}.{test}(), |smelt_kept| smelt_kept.is_some()) }}",
+            "{{ let smelt_own = &{}; smelt_stray_get({}, {:?}).map_or_else(|| {place}.{test}(), |smelt_kept| smelt_kept.is_some()) }}",
             base.delimited(),
+            self.object_address("smelt_own", base_ty, *name),
             self.symbol_source_name(field)?
         ))))
     }
@@ -401,7 +421,10 @@ impl FunctionEmitter<'_> {
                 write,
             )?));
         }
-        if self.stray_field(base_ty, field).is_some() {
+        let may_be_view =
+            crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty)
+                && local.is_none_or(|held| self.field_goes_through_accessors(held, base_ty));
+        if !may_be_view && self.stray_field(base_ty, field).is_some() {
             let cell = self.field_cell(&base.tight(), base_ty, field, write)?;
             let borrow = if write { "borrow_mut" } else { "borrow" };
             return Ok(RustExpr::chain(format!(
@@ -409,9 +432,7 @@ impl FunctionEmitter<'_> {
                 self.context.names().field_text(self.mir, field)
             )));
         }
-        if crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty)
-            && local.is_none_or(|held| self.field_goes_through_accessors(held, base_ty))
-        {
+        if may_be_view {
             let name = self.context.names().field_text(self.mir, field);
             let guard = if write {
                 crate::class_widening::write_accessor(&name)
@@ -540,7 +561,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<String, EmitError> {
-        if self.reads_through_place(base_ty, field) {
+        if self.local_reads_through_place(local, base_ty, field) {
             return self.reference_field_read_place(base_text, base_ty, field);
         }
         let place = format!(
@@ -564,7 +585,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<RustExpr, EmitError> {
-        if self.reads_through_place(base_ty, field) {
+        if self.local_reads_through_place(local, base_ty, field) {
             return self.reference_field_read_expr(base, base_ty, field);
         }
         let place = base.postfix(self.reference_field_read_suffix(local, base_ty, field));
@@ -582,7 +603,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<String, EmitError> {
-        if self.reads_through_place(base_ty, field) {
+        if self.local_reads_through_place(local, base_ty, field) {
             return self.reference_field_write_place(base_text, base_ty, field);
         }
         let place = self.reference_field_write_text(base_text, local, base_ty, field);
@@ -602,6 +623,37 @@ impl FunctionEmitter<'_> {
         self.is_view_target_type(base_ty)
             || self.field_view_accessors(base_ty, field).is_some()
             || self.stray_field(base_ty, field).is_some()
+    }
+
+    /// [`Self::reads_through_place`] for the handle `local`. Where that may be a view
+    /// of a generic class (`crate::class_widening`), its accessor asks for the kept
+    /// value, of the object that has it.
+    pub(super) fn local_reads_through_place(
+        &self,
+        local: LocalId,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> bool {
+        self.is_view_target_type(base_ty)
+            || self.field_view_accessors(base_ty, field).is_some()
+            || (self.stray_field(base_ty, field).is_some()
+                && !self.field_goes_through_accessors(local, base_ty))
+    }
+
+    /// Whether the property `field` of a record of type `base_ty` is read from
+    /// another place than the record's own field: through a view of it, or from
+    /// a stand-in for the object kept there.
+    pub(super) fn reads_through_view(
+        &self,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> Result<bool, EmitError> {
+        Ok(self.is_view_target_type(base_ty)
+            || self.field_view_accessors(base_ty, field).is_some()
+            || match self.stray_field(base_ty, field) {
+                Some(own) => self.stand_in_cell("", base_ty, &own)?.is_some(),
+                None => false,
+            })
     }
 
     /// The two distinct object shapes of a record-to-record conversion.

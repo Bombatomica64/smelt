@@ -78,7 +78,7 @@ impl FunctionEmitter<'_> {
         owner: TypeId,
         field: Symbol,
     ) -> RustExpr {
-        let is_guard = !self.reads_through_place(owner, field)
+        let is_guard = !self.local_reads_through_place(base, owner, field)
             && self.field_goes_through_accessors(base, owner);
         if is_guard {
             place.cloned_value()
