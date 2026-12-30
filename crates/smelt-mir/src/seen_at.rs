@@ -62,8 +62,10 @@ pub struct Written<'mir> {
 }
 
 /// The methods of Python's containers that store an argument, by the name a
-/// call on a dynamic value has ([`Rvalue::PyValueMethod`]).
-const STORING_METHODS: [&str; 8] = [
+/// call on a dynamic value has ([`Rvalue::PyValueMethod`]), and the call of a
+/// function, which may do any of it.
+const STORING_METHODS: [&str; 9] = [
+    "__call__",
     "__setitem__",
     "add",
     "append",
