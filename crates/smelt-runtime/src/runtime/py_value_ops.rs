@@ -364,7 +364,7 @@ fn smelt_py_change_set<T: SmeltPyTyped + Eq + ::std::hash::Hash>(set: &SmeltPrim
 }
 // @smelt:end
 // @smelt:if js_keyed
-fn smelt_py_change_js_set<T: SmeltPyTyped + SmeltJsMember>(set: &SmeltJsSet<T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
+fn smelt_py_change_js_set<T: SmeltPyTyped + SmeltKey>(set: &SmeltJsSet<T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
     let kept = smelt_py_members_kept(set.iter(), op, right)?;
     let mut set = set.clone();
     set.clear();

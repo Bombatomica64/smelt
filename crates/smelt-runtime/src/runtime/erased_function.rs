@@ -83,7 +83,7 @@ impl SmeltErasedFunction {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         //~ Erasing the SAME callback twice must yield `SmeltUnknown::Function`
         //~ values that share one OUTER `Rc`, because reference identity
-        //~ (`Rc::ptr_eq` in `same_js_key`/`smelt_unknown_structural_eq`) compares
+        //~ (`Rc::ptr_eq` in `same_key`/`smelt_unknown_structural_eq`) compares
         //~ that outer `Rc`. A nullary function-item constant (`doNothing()`)
         //~ routes through one cached `SmeltErasedFunction`, so two calls share
         //~ the inner callback `Rc`; keep a `Weak` to the outer value in its entry so

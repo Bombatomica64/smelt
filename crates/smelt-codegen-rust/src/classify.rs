@@ -143,7 +143,7 @@ fn references_with(
     references.extend(crate::rewritten_elements::rewritten_records(mir));
     let mut compared = crate::record_identity::identity_compared_records(mir);
     compared.extend(identity_keyed_classes(mir));
-    compared.extend(crate::class_keys::keyed_classes(mir));
+    compared.extend(crate::class_keys::keyed(mir).classes);
     collect_compared_instance_triggers(mir, &compared, &mut references);
     references.extend(compared);
     references.extend(crate::class_equality::identity_equal_classes(mir));
@@ -2143,9 +2143,9 @@ pub(crate) fn has_accessor_fields(mir: &Mir, interface: &smelt_mir::MirInterface
 /// Those collections compare an object key by identity (`SameValueZero`), so
 /// `map.get(n)` finds the entry set with that same object and no other, even
 /// one with equal fields. A by-value struct has no identity to compare (its
-/// map did not even compile: `Node: SmeltJsKeyEq` was unsatisfied), so each
+/// map did not even compile: `Node: SmeltKey` was unsatisfied), so each
 /// such class is a reference class, and its handle implements
-/// `SmeltJsKeyEq` by `Rc` identity (`reference_storage`).
+/// `SmeltKey` by `Rc` identity (`reference_storage`).
 pub(crate) fn identity_keyed_classes(mir: &Mir) -> HashSet<Symbol> {
     let class_of = |ty: smelt_hir::TypeId| -> Option<Symbol> {
         let payload = match mir.types.get(ty) {

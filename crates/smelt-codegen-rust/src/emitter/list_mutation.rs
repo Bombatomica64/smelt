@@ -589,9 +589,13 @@ impl FunctionEmitter<'_> {
                     list_mut = list_mut.tight()
                 )));
             }
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_needle = {item_text}; let smelt_remove_index = {list_read}.iter().position(|smelt_item| smelt_item.same_js_key(&smelt_needle)); match smelt_remove_index {{ Some(smelt_found) => {{ {list_mut}.remove(smelt_found); Ok(()) }} None => Err(smelt_py_value_error(\"list.remove(x): x not in list\")) }} }}", item_text = item_text.delimited(), list_read = list_read.tight(), list_mut = list_mut.tight()
-            ))));
+            let is_needle = self.is_same_item(*item_ty, "smelt_item", "&smelt_needle")?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {item_text}; let smelt_remove_index = {list_read}.iter().position(|smelt_item| {is_needle}); match smelt_remove_index {{ Some(smelt_found) => {{ {list_mut}.remove(smelt_found); Ok(()) }} None => Err(smelt_py_value_error(\"list.remove(x): x not in list\")) }} }}",
+                item_text = item_text.delimited(),
+                list_read = list_read.tight(),
+                list_mut = list_mut.tight()
+            )));
         }
         Ok(RustExpr::atom(format!(
             "{{ let smelt_needle = {item_text}; let smelt_remove_index = {list_read}.iter().position(|smelt_item| smelt_item == &smelt_needle); match smelt_remove_index {{ Some(smelt_found) => {{ {list_mut}.remove(smelt_found); Ok(()) }} None => Err(smelt_py_value_error(\"list.remove(x): x not in list\")) }} }}",

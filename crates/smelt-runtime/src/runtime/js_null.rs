@@ -17,6 +17,10 @@ pub struct JsNull;
 // @smelt:item-end
 
 // @smelt:item impl_IntoSmeltUnknown_for_JsNull when js_null & unknown
+impl SmeltKey for JsNull {
+    fn same_key(&self, _other: &Self) -> bool { true }
+    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+}
 impl IntoSmeltUnknown for JsNull {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Null

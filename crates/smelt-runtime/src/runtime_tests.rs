@@ -455,26 +455,6 @@ mod map_and_set_family {
         assert_eq!(members, ["b", "a"], "members stay in insertion order");
     }
 
-    /// A number compares itself in place as a `Set` member, and agrees with
-    /// the erased comparison on every pair: `NaN` is one member, `+0` and `-0`
-    /// are one member, a hole is `undefined`, distinct from every number.
-    #[test]
-    fn number_members_compare_in_place_as_their_erasures_do() {
-        let samples = [1.0, 2.0, 0.0, -0.0, f64::NAN, -f64::NAN, f64::INFINITY, smelt_number_hole()];
-        for left in samples {
-            assert_eq!(left.smelt_member_hash_key(), smelt_js_member_hash_key(&left.into_smelt_unknown()), "{left:?} hashes as its erasure");
-            for right in samples {
-                let erased = left.into_smelt_unknown().same_js_key(&right.into_smelt_unknown());
-                assert_eq!(left.smelt_same_member(&right), erased, "{left:?} vs {right:?} compares as the erasures do");
-            }
-        }
-        let mut set: SmeltJsSet<f64> = SmeltJsSet::new();
-        for member in [f64::NAN, 0.0, smelt_number_hole(), -0.0, f64::NAN, smelt_number_hole(), 1.0] {
-            set.insert(member);
-        }
-        assert_eq!(set.len(), 4, "NaN, zero, the hole and one");
-    }
-
     /// A `SmeltJsSet` is shared by its handles and copied only by
     /// `fresh_copy`, like `SmeltPrimSet` (see its test).
     #[test]
@@ -1804,6 +1784,7 @@ mod live_view_family {
         object.keys().iter().map(SmeltJsText::to_string_lossy).collect()
     }
 
+    smelt_key_by_erasure!(Point);
     impl IntoSmeltUnknown for Point {
         fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Object(view(&self)) }
     }
@@ -3173,4 +3154,179 @@ fn printed_text_waits_only_where_it_may() {
     assert!(buffer(SmeltPrintMode::Lines, 5).must_write("line\n"));
     assert!(!buffer(SmeltPrintMode::Lines, 5).must_write("part"));
     assert!(buffer(SmeltPrintMode::Unbuffered, 5).must_write("part"));
+}
+
+/// What `SmeltKey` promises, for every type that has a rule of its own.
+mod key_family {
+    use super::*;
+
+    /// Checks the law on `kinds`: the values of one kind are one key, and those
+    /// of two kinds are two.
+    fn keep_the_law<K: SmeltKey + ::std::fmt::Debug>(kinds: &[&[K]]) {
+        for (kind, lefts) in kinds.iter().enumerate() {
+            for (other_kind, rights) in kinds.iter().enumerate() {
+                for (left, right) in lefts.iter().flat_map(|left| rights.iter().map(move |right| (left, right))) {
+                    let is_one = kind == other_kind;
+                    assert_eq!(left.same_key(right), is_one, "{left:?} and {right:?}");
+                    if is_one {
+                        assert_eq!(left.key_hash(), right.key_hash(), "the hashes of {left:?} and {right:?}");
+                        assert_eq!(left.checked_hash(), right.checked_hash(), "the checked hashes of {left:?} and {right:?}");
+                        assert_eq!(left.integer_key(), right.integer_key(), "the integers of {left:?} and {right:?}");
+                    } else if let Some(integer) = left.integer_key() {
+                        assert_ne!(Some(integer), right.integer_key(), "{left:?} and {right:?} share an integer");
+                    }
+                }
+            }
+        }
+    }
+
+    fn python(value: SmeltPyValue) -> SmeltUnknown {
+        SmeltUnknown::Python(::std::rc::Rc::new(value))
+    }
+
+    /// The zeros are one number, every `NaN` is one, and a hole is neither.
+    #[test]
+    fn numbers_are_keys_by_same_value_zero() {
+        keep_the_law(&[
+            &[0.0, -0.0],
+            &[f64::NAN, -f64::NAN],
+            &[smelt_number_hole(), smelt_number_hole()],
+            &[1.0],
+            &[-1.0],
+            &[0.5],
+            &[f64::INFINITY],
+            &[f64::from(i32::MAX)],
+            &[f64::from(i32::MIN)],
+            &[f64::from(i32::MAX) + 1.0],
+            &[f64::from(i32::MIN) - 1.0],
+        ]);
+    }
+
+    /// Python's `1`, `1.0` and `True` are one key, whatever holds them, and an
+    /// `int` past 2^53 is not the `float` it rounds to.
+    #[test]
+    fn python_numbers_are_keys_by_value() {
+        let past = SmeltPyInt::from(9_007_199_254_740_993_i64);
+        keep_the_law(&[&[SmeltPyInt::from(1_i64), SmeltPyInt::Bool(true)], &[SmeltPyInt::from(0_i64), SmeltPyInt::Bool(false)], &[past.clone()]]);
+        let kinds = [
+            vec![SmeltPyValue::Int(SmeltPyInt::from(1_i64)), SmeltPyValue::Float(1.0), SmeltPyValue::Bool(true)],
+            vec![SmeltPyValue::Int(SmeltPyInt::from(0_i64)), SmeltPyValue::Float(-0.0), SmeltPyValue::Float(0.0), SmeltPyValue::Bool(false)],
+            vec![SmeltPyValue::Float(f64::NAN), SmeltPyValue::Float(-f64::NAN)],
+            vec![SmeltPyValue::Int(past)],
+            vec![SmeltPyValue::Float(9_007_199_254_740_992.0)],
+            vec![SmeltPyValue::Str("1".to_owned())],
+            vec![SmeltPyValue::None],
+        ];
+        keep_the_law(&kinds.each_ref().map(Vec::as_slice));
+        let erased = kinds.map(|kind| kind.into_iter().map(python).collect::<Vec<_>>());
+        keep_the_law(&erased.each_ref().map(Vec::as_slice));
+    }
+
+    /// An erased value is a key by JavaScript's rule: a number is no boolean, and
+    /// a Python value carried whole is none of JavaScript's.
+    #[test]
+    fn erased_values_are_keys_by_value_or_by_object() {
+        let list = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0)].into());
+        let twin = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0)].into());
+        let record = SmeltUnknown::Object(object(&[]));
+        keep_the_law(&[
+            &[SmeltUnknown::Number(0.0), SmeltUnknown::Number(-0.0)],
+            &[SmeltUnknown::Number(f64::NAN), SmeltUnknown::Number(-f64::NAN)],
+            &[SmeltUnknown::Number(1.0)],
+            &[SmeltUnknown::Bool(true)],
+            &[text("1"), text("1")],
+            &[SmeltUnknown::Null],
+            &[SmeltUnknown::Undefined],
+            &[list.clone(), list],
+            &[twin],
+            &[record.clone(), record],
+            &[python(SmeltPyValue::Int(SmeltPyInt::from(1_i64))), python(SmeltPyValue::Bool(true))],
+            &[python(SmeltPyValue::Str("1".to_owned()))],
+        ]);
+    }
+
+    /// A Python tuple is its items, each by its own rule.
+    #[test]
+    fn python_tuples_are_keys_by_their_items() {
+        let one = SmeltPyInt::from(1_i64);
+        keep_the_law(&[
+            &[(one.clone(), 0.0), (SmeltPyInt::Bool(true), -0.0)],
+            &[(one.clone(), f64::NAN), (one.clone(), -f64::NAN)],
+            &[(one.clone(), 1.0)],
+            &[(SmeltPyInt::from(2_i64), 1.0)],
+        ]);
+        let sized = |items: &[f64]| SmeltPyTuple::new(SmeltList::new(items.to_vec()));
+        keep_the_law(&[&[sized(&[0.0, 1.0]), sized(&[-0.0, 1.0])], &[sized(&[0.0])], &[sized(&[])]]);
+        let frozen = |items: &[f64]| SmeltPyFrozenSet::new(items.iter().copied().collect::<SmeltJsSet<f64>>());
+        keep_the_law(&[&[frozen(&[0.0, 1.0]), frozen(&[1.0, -0.0])], &[frozen(&[0.0])], &[frozen(&[])]]);
+    }
+
+    /// An absence is one key, `undefined` held by a value included, and `null`
+    /// another.
+    #[test]
+    fn absences_are_keys_of_their_own() {
+        keep_the_law(&[&[None, None], &[Some(0.0), Some(-0.0)], &[Some(f64::NAN)]]);
+        keep_the_law(&[&[None, Some(SmeltUnknown::Undefined)], &[Some(SmeltUnknown::Null)], &[Some(SmeltUnknown::Number(0.0))]]);
+        keep_the_law(&[&[None, Some(Some(SmeltUnknown::Undefined))], &[Some(None)], &[Some(Some(SmeltUnknown::Null))]]);
+        keep_the_law(&[&[None, Some(())]]);
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    enum Mode {
+        Fast,
+        Slow,
+        Off,
+    }
+    smelt_variants!(Mode { Fast = "fast", Slow = "slow", Off = "off" });
+
+    /// A union of texts is a key by its arm, which a set holds in a bitmap.
+    #[test]
+    fn texts_of_a_union_are_keys_by_their_arm() {
+        keep_the_law(&[&[Mode::Fast, Mode::Fast], &[Mode::Slow], &[Mode::Off]]);
+        let modes: SmeltJsSet<Mode> = SmeltJsSet::from_slice(&[Mode::Off, Mode::Fast, Mode::Off]);
+        assert_eq!(modes.iter().collect::<Vec<_>>(), [Mode::Off, Mode::Fast], "in the order of insertion");
+        assert!(!modes.contains(&Mode::Slow), "the arm between is no member");
+        assert!(modes.insert(Mode::Slow), "it is a new one");
+        assert!(modes.remove(&Mode::Off), "a member goes");
+        assert!(!modes.contains(&Mode::Off) && modes.contains(&Mode::Fast), "and only that one");
+        assert!(modes.insert(Mode::Off), "it comes back");
+        assert_eq!(modes.iter().collect::<Vec<_>>(), [Mode::Fast, Mode::Slow, Mode::Off], "last");
+    }
+
+    /// A bitmap answers as the hashed index does, before and after it becomes one.
+    #[test]
+    fn a_set_answers_the_same_by_bitmap_and_by_hash() {
+        let numbers = [3.0, 5.0, -0.0, 3.0, 1.0, 0.0, 130.0, f64::NAN, 2.5, 4.0];
+        let dense: SmeltJsSet<f64> = SmeltJsSet::from_slice(&[3.0, 1.0, 2.0, -0.0, 0.0, 3.0]);
+        let hashed: SmeltJsSet<Option<f64>> = [3.0, 1.0, 2.0, -0.0, 0.0, 3.0].into_iter().map(Some).collect();
+        for number in numbers {
+            assert_eq!(dense.contains(&number), hashed.contains(&Some(number)), "{number} at first");
+            assert_eq!(dense.insert(number), hashed.insert(Some(number)), "{number} inserted");
+            assert_eq!(dense.remove(&1.0), hashed.remove(&Some(1.0)), "1 removed");
+        }
+        assert!(dense.iter().map(Some).map(|member| member.key_hash()).eq(hashed.iter().map(|member| member.key_hash())), "the same members in one order");
+    }
+
+    /// A list, a record, a map and a set are the objects they are, whatever they
+    /// hold. Where Python asks for the hash of one, it has none.
+    #[test]
+    fn containers_are_keys_by_the_object_they_are() {
+        fn one_object<K: SmeltKey + Clone + ::std::fmt::Debug>(of: impl Fn() -> K, name: &'static str) {
+            let (held, twin) = (of(), of());
+            keep_the_law(&[&[held.clone(), held.clone()], &[twin]]);
+            assert_eq!(held.checked_hash(), Err([name, name]));
+        }
+        one_object(|| SmeltList::new(vec![1.0]), "list");
+        one_object(SmeltRecord::<String, f64>::new, "dict");
+        one_object(|| SmeltJsMap::<f64, f64>::from([(1.0, 1.0)]), "dict");
+        one_object(|| SmeltJsSet::from_slice(&[1.0]), "set");
+        one_object(|| ["a"].into_iter().collect::<SmeltPrimSet<&str>>(), "set");
+    }
+
+    /// A JavaScript object no value names is found by nothing, itself included.
+    #[test]
+    fn a_value_without_identity_is_never_found() {
+        let key = vec![1.0];
+        assert!(!key.same_key(&key), "each look at it is another array");
+    }
 }

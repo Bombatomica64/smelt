@@ -37,6 +37,10 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
     decode_facts: &[smelt_hir::FieldDecodeFacts],
     identity: Option<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
+    writer.line(
+        crate::class_keys::key_by_erasure(impl_generics, &format!("{name}{type_args}"), "")
+            .trim_end(),
+    );
     if let Some(class) = identity
         && let Some(erased) = error_instance_erasure(mir, context, scoped_type_params, class)?
     {

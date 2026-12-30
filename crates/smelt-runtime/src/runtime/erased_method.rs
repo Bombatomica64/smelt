@@ -415,7 +415,7 @@ fn smelt_array_prototype_apply(receiver: &SmeltArray, name: &str, args: Vec<Smel
             for index in indices { accumulator = smelt_erased_invoke(&function, vec![accumulator, item(index), SmeltUnknown::Number(index as f64), array()]); }
             accumulator
         }
-        "includes" => { let needle = arg(0); let start = smelt_erased_relative_position(args.get(1), len, 0); SmeltUnknown::Bool((start..len).any(|index| item(index).same_js_key(&needle))) }
+        "includes" => { let needle = arg(0); let start = smelt_erased_relative_position(args.get(1), len, 0); SmeltUnknown::Bool((start..len).any(|index| item(index).same_key(&needle))) }
         "indexOf" => { let needle = arg(0); let start = smelt_erased_relative_position(args.get(1), len, 0); SmeltUnknown::Number((start..len).find(|index| item(*index).js_strict_eq(&needle)).map_or(-1.0, |index| index as f64)) }
         "lastIndexOf" => {
             let needle = arg(0);

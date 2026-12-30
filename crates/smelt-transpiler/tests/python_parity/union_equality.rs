@@ -76,3 +76,17 @@ fn objects_of_two_types_are_compared_by_their_classes() -> TestResult {
 fn a_written_equality_answers_for_another_type() -> TestResult {
     verified_program("written_equality_of_two_types").map(drop)
 }
+
+/// Behaviour, against `CPython`: two lists, or named tuples, of one union hold objects of
+/// two classes, of which one writes an `__eq__` that takes the other for equal.
+#[test]
+fn the_objects_inside_two_arms_are_compared() -> TestResult {
+    verified_program("union_arms_that_hold_objects").map(drop)
+}
+
+/// Behaviour, against `CPython`: `index`, `count` and `remove` find a `TypedDict` with the
+/// same entries in another order.
+#[test]
+fn typed_dicts_are_found_in_a_list() -> TestResult {
+    verified_program("typed_dicts_found_in_a_list").map(drop)
+}

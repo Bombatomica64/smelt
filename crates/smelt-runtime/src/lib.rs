@@ -93,6 +93,8 @@ pub mod source;
     reason = "`SmeltPresence::value` lends the field's `Option<T>` place, which every generated read of a presence field derefs (`*field.value()`); an `Option<&T>` is no place"
 )]
 mod runtime {
+    // Its macros make the types of the other files keys.
+    include!("runtime/key_eq.rs");
     include!("runtime/abort.rs");
     include!("runtime/accessor.rs");
     include!("runtime/presence.rs");
@@ -143,7 +145,6 @@ mod runtime {
     include!("runtime/absence.rs");
     include!("runtime/json_indent.rs");
     include!("runtime/json_serde.rs");
-    include!("runtime/key_eq.rs");
     include!("runtime/list.rs");
     include!("runtime/live_view.rs");
     include!("runtime/keyed_record.rs");

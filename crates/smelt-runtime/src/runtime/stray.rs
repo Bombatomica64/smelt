@@ -293,7 +293,7 @@ fn smelt_stray_fits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown
     if !T::smelt_admits(value) { return false; }
     // @smelt:end
     if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { return matches!(T::smelt_from_unknown(value.clone()).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined); }
-    T::HOLDS_RECORD || matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) || T::smelt_from_unknown(value.clone()).into_smelt_unknown().same_js_key(value)
+    T::HOLDS_RECORD || matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) || T::smelt_from_unknown(value.clone()).into_smelt_unknown().same_key(value)
 }
 /// `entries`, the fields of the object at `address`, as the object has them.
 #[allow(dead_code)]
@@ -319,7 +319,7 @@ impl<K, V> SmeltLiveLink<K, V> {
         if let Some(fits) = &self.fits { return fits(value); }
         let back = (self.unwrap)(&(self.wrap)(value.clone()));
         match value {
-            SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => back.same_js_key(value),
+            SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => back.same_key(value),
             _ => ::std::mem::discriminant(&back) == ::std::mem::discriminant(value),
         }
     }

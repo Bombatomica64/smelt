@@ -184,6 +184,7 @@ mod slot_function_names;
 mod url;
 pub(crate) use function_item::static_method_rust_name;
 mod abort_signal;
+mod code_unit_locals;
 mod crypto;
 pub(crate) mod deep_equality;
 mod form_data;
@@ -276,8 +277,6 @@ mod tuple;
 mod type_facts;
 mod type_param_seams;
 mod typed_array;
-pub(crate) use type_facts::js_map_key_is_typed;
-mod code_unit_locals;
 mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
@@ -481,8 +480,8 @@ pub(crate) struct EmitContext {
     /// [`crate::class_polymorphism::polymorphic_classes`].
     polymorphic_classes: HashSet<Symbol>,
     /// The Python classes whose instances are keys, or in one
-    /// ([`crate::class_keys::keyed_classes`]).
-    keyed_classes: HashSet<Symbol>,
+    /// ([`crate::class_keys::keyed`]).
+    keyed: crate::class_keys::Keyed,
     /// The widened generic classes ([`crate::class_widening`]).
     widened_classes: HashSet<Symbol>,
     /// Their types at known arguments whose handles may be views
@@ -844,7 +843,7 @@ impl EmitContext {
                 })
                 .collect(),
             polymorphic_classes,
-            keyed_classes: crate::class_keys::keyed_classes(mir),
+            keyed: crate::class_keys::keyed(mir),
             widened_classes,
             viewed_handles,
             built_handles,
@@ -1115,7 +1114,17 @@ impl EmitContext {
     /// Whether instances of the Python class `class` are the keys of a dict, the
     /// members of a set, or in one.
     pub(crate) fn is_keyed_class(&self, class: Symbol) -> bool {
-        self.keyed_classes.contains(&class)
+        self.keyed.classes.contains(&class)
+    }
+
+    /// Whether a value of the union that the enum of `union` stores is found by
+    /// its key.
+    pub(crate) fn is_keyed_union(&self, mir: &Mir, union: TypeId) -> bool {
+        self.keyed.types.contains(&union)
+            || self.keyed.types.iter().any(|ty| {
+                self.union_instance(mir, *ty)
+                    .is_some_and(|instance| instance.generic == union)
+            })
     }
 
     /// The widened generic classes ([`crate::class_widening`]).

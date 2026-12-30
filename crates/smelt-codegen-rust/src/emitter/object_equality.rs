@@ -178,6 +178,13 @@ impl Held {
         self.kinds.iter().all(|(_, own)| is_plain(*own))
     }
 
+    /// Whether each value is held by handle and an `__eq__` the program writes may
+    /// say of one that it is not equal to itself.
+    fn may_differ_from_itself(&self) -> bool {
+        let is_told = |own| matches!(own, OwnEquality::Written | OwnEquality::Relatives);
+        self.is_handle && self.kinds.iter().any(|(_, own)| is_told(*own))
+    }
+
     /// How a value of one slot compares with one of another.
     fn compared_with(&self, other: &Self) -> ObjectEquality {
         let pairs = self
@@ -226,6 +233,16 @@ pub(crate) fn object_equality(
         (Some(one), Some(other)) => one.compared_with(&other),
         _ => ObjectEquality::Asks,
     }
+}
+
+/// Whether an object of type `kind`, held by handle, may be unequal to itself.
+/// Python finds such a one in a container all the same.
+pub(crate) fn may_differ_from_itself(
+    mir: &Mir,
+    is_handle: impl Fn(Symbol) -> bool,
+    kind: &Type,
+) -> bool {
+    Held::at(mir, is_handle, kind).is_some_and(|held| held.may_differ_from_itself())
 }
 
 /// The fields of `kind`, in order, when each value of it is a named tuple and

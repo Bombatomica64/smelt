@@ -387,7 +387,73 @@ inside_sound never one b h = (grind_qf (h.0, h.1), h.1)
 inside_sound object one b h = grind_qf h
 inside_sound asks one b h = tt
 
+-- the `__eq__`s that may say of an object that it is not equal to itself
+unfoldable pub tells : Own → Bool
+tells silent = false
+tells fields = false
+tells relatives = true
+tells (value k) = false
+tells written = true
+
+unfoldable pub some_tells : (ℕ → Own) → List ℕ → Bool
+some_tells own [] = false
+some_tells own (c ∷ cs) = tells (own c) || some_tells own cs
+
+-- `may_differ_from_itself` in object_equality.rs
+unfoldable pub may_differ : (ℕ → List ℕ) → (ℕ → Option Own) → (ℕ → Bool) → List ℕ → ℕ → Bool
+may_differ chain says handle classes j =
+    handle j && some_tells (λ c. first says (chain c)) (below chain classes j)
+
+-- The fields and the contents of an object are equal to themselves: Python compares them as items, of which one object
+-- is always equal to itself.
+unfoldable pub Whole : World → Type 0
+Whole (world f c r n) = ((x : ℕ) → f x x ≡ true) × ((x : ℕ) → c x x ≡ true)
+
+ask_itself : (w : World) → Whole w → (o : Own) → tells o ≡ false → (x : ℕ) → ask w o o true true x x ≡ some true
+unfolding ask tells is_value Whole
+ask_itself w h silent t x = refl
+ask_itself (world f c r n) h fields t x = subst (λ b. some b ≡ some true) (sym (h.0 x)) refl
+ask_itself w h relatives t x = absurd (grind_qf t)
+ask_itself (world f c r n) h (value k) t x =
+    subst (λ b. cond b (some (c x x)) none ≡ some true) (sym ((eqb-eq-true_iff k k).1 refl))
+      (subst (λ b. some b ≡ some true) (sym (h.1 x)) refl)
+ask_itself w h written t x = absurd (grind_qf t)
+
+itself : (w : World) → Whole w → (o : Own) → tells o ≡ false → (class one swaps : Bool) (x : ℕ) → class ≡ true → one ≡ true
+    → either_way w o o class class one one swaps x x ≡ true
+unfolding either_way settle
+itself w h o t true true swaps x e f =
+    subst (λ a. cond swaps (settle a a true) (settle a a true) ≡ true) (sym (ask_itself w h o t x)) (go swaps)
+  where
+    go : (s : Bool) → cond s (settle (some true) (some true) true) (settle (some true) (some true) true) ≡ true
+    go true = refl
+    go false = refl
+itself w h o t false one swaps x e f = absurd (grind_qf e)
+itself w h o t true false swaps x e f = absurd (grind_qf f)
+
+none_tells : (own : ℕ → Own) (c : ℕ) (cs : List ℕ) → In c cs → some_tells own cs ≡ false → tells (own c) ≡ false
+unfolding some_tells
+none_tells own c [] i e = absurd i
+none_tells own c (d ∷ cs) (inl q) e =
+    subst (λ z. tells (own z) ≡ false) q (neither (tells (own d)) (some_tells own cs) e).0
+none_tells own c (d ∷ cs) (inr i) e = none_tells own c cs i (neither (tells (own d)) (some_tells own cs) e).1
+
+-- An object held by handle in a slot of class `j` is equal to itself, unless the answer is that it may differ: `==`
+-- alone finds it in a list.
+pub itself_sound : (w : World) → Whole w → (chain : ℕ → List ℕ) (says : ℕ → Option Own) (handle : ℕ → Bool)
+    (classes : List ℕ) (class : ℕ → ℕ) (swaps : Bool) (j x : ℕ)
+    → In (class x) classes → mem j (chain (class x)) ≡ true → handle j ≡ true
+    → may_differ chain says handle classes j ≡ false
+    → equal w class (λ c. first says (chain c)) swaps x x ≡ true
+unfolding may_differ equal either_way
+itself_sound w h chain says handle classes class swaps j x i m held e =
+    let own : ℕ → Own = λ c. first says (chain c) in
+    itself w h (own (class x))
+      (none_tells own (class x) (below chain classes j) (below_has chain classes j (class x) i m)
+        (subst (λ b. b && some_tells own (below chain classes j) ≡ false) held e))
+      (eqb (class x) (class x)) (eqb x x) swaps x ((eqb-eq-true_iff (class x) (class x)).1 refl) ((eqb-eq-true_iff x x).1 refl)
+
 -- to unfold this is to unfold the operations
 unfoldable pub runs : Unit {0}
-unfolding speaks is_silent is_relatives is_value alike pair both or_else first below against across told decide mem
+unfolding speaks is_silent is_relatives is_value alike pair both or_else first below against across told decide tells some_tells may_differ mem
 runs = tt

@@ -7,7 +7,9 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{ClassProtocol, Item, ItemId, PyNumericOp, Span, Symbol, Type, TypeId};
+use smelt_hir::{
+    ClassProtocol, Field, Item, ItemId, Language, PyNumericOp, Span, Symbol, Type, TypeId,
+};
 
 use super::{LowerError, LoweringCtx};
 use crate::{GlobalProjection, Operand, Place, Rvalue};
@@ -21,7 +23,7 @@ impl LoweringCtx<'_> {
         span: Span,
         value: Rvalue,
     ) -> Result<Operand, LowerError> {
-        if self.asks_equality_method(&value) {
+        if self.asks_equality_method(&value, ty) {
             self.place_source_call_op(ty, span, value)
         } else {
             self.assign_temp(ty, span, value)
@@ -63,6 +65,7 @@ impl LoweringCtx<'_> {
             return Ok(false);
         };
         if !self.may_be_typed_dict(key_ty)
+            && !self.may_have_no_hash(key_ty, &mut HashSet::new())
             && !self.compares_one_of(key_ty, &self.asked_classes(), &mut HashSet::new())
         {
             return Ok(false);
@@ -109,10 +112,10 @@ impl LoweringCtx<'_> {
             })
     }
 
-    /// Whether `value` compares instances whose class answers with a method, or
-    /// hashes a value that may have no hash, where an enclosing `try` takes
-    /// what it raises.
-    pub(super) fn asks_equality_method(&self, value: &Rvalue) -> bool {
+    /// Whether `value`, of type `ty`, compares instances whose class answers with a
+    /// method, or hashes a value that may have no hash, where an enclosing `try`
+    /// takes what it raises.
+    pub(super) fn asks_equality_method(&self, value: &Rvalue, ty: TypeId) -> bool {
         if self.current_exception_handler().is_none() || !compares_values(value) {
             return false;
         }
@@ -122,7 +125,9 @@ impl LoweringCtx<'_> {
         if asked.is_empty() && !hashes_values(value) {
             return false;
         }
-        let mut is_asked = false;
+        let hashes = hashes_values(value);
+        // A new set or dict of such keys, whatever it is made of.
+        let mut is_asked = hashes && self.keys_may_have_no_hash(ty);
         value.reads(|operand| {
             is_asked |= match operand.place() {
                 Some(
@@ -130,7 +135,10 @@ impl LoweringCtx<'_> {
                 ) => usize::try_from(base.0)
                     .ok()
                     .and_then(|index| self.function.locals.get(index))
-                    .is_some_and(|decl| self.compares_one_of(decl.ty, &asked, &mut HashSet::new())),
+                    .is_some_and(|decl| {
+                        hashes && self.keys_may_have_no_hash(decl.ty)
+                            || self.compares_one_of(decl.ty, &asked, &mut HashSet::new())
+                    }),
                 Some(Place::Global { .. }) => true,
                 None => false,
             };
@@ -167,6 +175,48 @@ impl LoweringCtx<'_> {
             .collect()
     }
 
+    /// Whether a key of a dict or a set of type `ty` may be, or hold, a Python
+    /// container, which has no hash.
+    fn keys_may_have_no_hash(&self, ty: TypeId) -> bool {
+        matches!(self.krate.types.get(ty), Some(Type::Dict(key, _) | Type::Set(key))
+            if self.may_have_no_hash(*key, &mut HashSet::new()))
+    }
+
+    /// Whether a value of type `ty` may be, or hold, a Python container. A
+    /// frozen set counts as one, by the set it is stored as.
+    fn may_have_no_hash(&self, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+        if self.function.language != Language::Python || !seen.insert(ty) {
+            return false;
+        }
+        match self.krate.types.get(ty) {
+            Some(Type::List(_) | Type::Dict(..) | Type::Set(_)) => true,
+            Some(Type::Optional(inner, _)) => self.may_have_no_hash(*inner, seen),
+            Some(Type::Tuple(items) | Type::Union(items)) => {
+                items.iter().any(|item| self.may_have_no_hash(*item, seen))
+            }
+            Some(Type::Class { name, args }) => {
+                args.iter().any(|item| self.may_have_no_hash(*item, seen))
+                    || self
+                        .fields_of(*name)
+                        .iter()
+                        .any(|field| self.may_have_no_hash(field.ty, seen))
+            }
+            _ => false,
+        }
+    }
+
+    /// The fields that the class of the program named `class` declares.
+    fn fields_of(&self, class: Symbol) -> &[Field] {
+        self.krate
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Class(found) if found.name == class => Some(found.fields.as_slice()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     /// Whether comparing two values of type `ty` may compare instances of a
     /// class in `asked`: they are some, or hold some.
     fn compares_one_of(
@@ -188,15 +238,9 @@ impl LoweringCtx<'_> {
             if asked.contains(name) {
                 return true;
             }
-            let fields = self.krate.items.iter().find_map(|item| {
-                let Item::Class(class) = item else {
-                    return None;
-                };
-                (class.name == *name).then_some(&class.fields)
-            });
-            if fields
-                .into_iter()
-                .flatten()
+            if self
+                .fields_of(*name)
+                .iter()
                 .any(|field| self.compares_one_of(field.ty, asked, seen))
             {
                 return true;

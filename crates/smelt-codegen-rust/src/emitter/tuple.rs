@@ -80,7 +80,7 @@ impl FunctionEmitter<'_> {
                             Ok(self.carrier_format(
                                 self.carrier()?,
                                 format_args!(
-                                    "({erased}).same_js_key(&smelt_needle)",
+                                    "({erased}).same_key(&smelt_needle)",
                                     erased = erased.delimited()
                                 ),
                             ))

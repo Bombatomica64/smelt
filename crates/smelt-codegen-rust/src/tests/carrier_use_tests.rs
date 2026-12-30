@@ -767,6 +767,210 @@ def same(one: Any | Stone, other: Any | Stone) -> bool:
 print(same(Stone(), Any()))
 ",
     ),
+    // So does only the class of a part of an arm.
+    (
+        Source::Py,
+        r"
+class Metre:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Foot)
+
+
+class Foot:
+    pass
+
+
+def same(one: list[Metre] | list[Foot], other: list[Metre] | list[Foot]) -> bool:
+    return one == other
+
+
+print(same([Metre()], [Foot()]))
+",
+    ),
+    (
+        Source::Py,
+        r"
+class Metre:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Foot)
+
+
+class Foot:
+    pass
+
+
+def same(
+    one: list[Metre | None] | list[Foot | None],
+    other: list[Metre | None] | list[Foot | None],
+) -> bool:
+    return one == other
+
+
+print(same([Metre()], [Foot()]))
+",
+    ),
+    (
+        Source::Py,
+        r"
+from typing import NamedTuple
+
+
+class Metre:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Foot)
+
+
+class Foot:
+    pass
+
+
+class Tall(NamedTuple):
+    height: Metre
+
+
+class Wide(NamedTuple):
+    width: Foot
+
+
+def same(one: Tall | Wide, other: Tall | Wide) -> bool:
+    return one == other
+
+
+print(same(Tall(Metre()), Wide(Foot())))
+",
+    ),
+    // Nothing prints a tuple of so many items.
+    (
+        Source::Py,
+        r"
+def show(value: tuple[int, int, int, int, int, int, int] | int) -> None:
+    print(value)
+
+
+show((1, 2, 3, 4, 5, 6, 7))
+",
+    ),
+    // A generic class has no rule by which it is a key, and so has nothing that holds one.
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+box = Box(1)
+print(box in {box})
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+held: dict[Box[int], int] = {Box(1): 2}
+print(len(held))
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+box = Box(1)
+held: set[Box[int] | None] = {box, None}
+print(None in held)
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+box = Box(1)
+print((box, 1) in {(box, 1)})
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+row: tuple[Box[int], ...] = (Box(1), Box(2))
+print(row in {row})
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+@dataclass(frozen=True)
+class Job:
+    place: Box[int]
+
+
+job = Job(Box(1))
+print(job in {job})
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+class Job:
+    pass
+
+
+@dataclass(frozen=True)
+class Placed(Job):
+    place: Box[int]
+
+
+held: set[Job] = {Placed(Box(1)), Job()}
+print(len(held))
+",
+    ),
 ];
 
 /// The optimized MIR of `program`.

@@ -181,8 +181,9 @@ impl FunctionEmitter<'_> {
     /// The overrides a union with an arm that can be absent has of
     /// `IntoSmeltUnknown`'s tests of an absent value (`smelt_is_nullish`): each
     /// such arm is asked, and every other one is present. Empty for a union
-    /// without such an arm, and in a program that asks none.
-    fn union_absence_tests(&self, members: &[TypeId]) -> Result<String, EmitError> {
+    /// without such an arm, and in a program that asks none. `of_key` for the one
+    /// that `SmeltKey` has.
+    fn union_absence_tests(&self, members: &[TypeId], of_key: bool) -> Result<String, EmitError> {
         let mut asked = Vec::new();
         for (index, member) in members.iter().enumerate() {
             let is_type_param = matches!(self.mir.types.get(*member), Some(Type::TypeParam { .. }));
@@ -201,7 +202,10 @@ impl FunctionEmitter<'_> {
             (Need::NullishTest, "smelt_is_nullish"),
             (Need::NullTest, "smelt_is_null"),
             (Need::NestedAbsence, "smelt_is_undefined"),
-        ] {
+        ]
+        .into_iter()
+        .filter(|(need, _)| (*need == Need::NestedAbsence) == of_key)
+        {
             if asked.is_empty() || !demand.has(need) {
                 continue;
             }
@@ -3482,12 +3486,7 @@ pub(crate) fn emit_union_definitions(
                 ));
             }
             output.push_str("        }\n    }\n");
-            if context.demand().has(Need::PyDictOrder) {
-                output.push_str(&python_value::python_union_member_text(
-                    mir, context, members,
-                ));
-            }
-            output.push_str(&emitter.union_absence_tests(members)?);
+            output.push_str(&emitter.union_absence_tests(members, false)?);
             output.push_str(&emitter.union_integrity_id_method(members)?);
             output.push_str("}\n");
             output.push_str(&format!("impl{impl_generics} {target} {{\n"));
@@ -3587,30 +3586,19 @@ pub(crate) fn emit_union_definitions(
             "    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }\n",
         );
             output.push_str("}\n");
-            // A union used as a map key needs JavaScript key equality. Both halves
-            // route through the erased `SmeltUnknown` view, exactly like the
-            // `PartialEq` impl above, so the union agrees with `SmeltUnknown` on key
-            // identity — which matters because the same map is often compared
-            // against an erased one.
-            output.push_str(&format!(
-                "impl{impl_generics} SmeltJsKeyEq for {target} {{\n"
-            ));
+        }
+        // In Python the enum says which member another is, by the values the two
+        // hold; in JavaScript its erasure does, as in the map of an erased key.
+        if context.demand().has(Need::JsKeyed)
+            && (is_erasable || context.is_keyed_union(mir, type_id))
+        {
+            let absence = emitter.union_absence_tests(members, true)?;
             output.push_str(&if context.demand().has(Need::PyDictOrder) {
-            // A Python union says which member another is, with no erased view.
-            // A search of a list asks for one that is the same or equal.
-            let or_equal = if crate::stdlib::is_python(mir) {
-                " || self == other"
+                let methods = python_value::python_union_key_text(mir, context, members);
+                format!("impl{impl_generics} SmeltKey for {target} {{\n{methods}{absence}}}\n")
             } else {
-                ""
-            };
-            format!(
-                "    fn same_js_key(&self, other: &Self) -> bool {{ self.smelt_same_member(other){or_equal} }}\n    fn js_key_hash(&self) -> Option<u64> {{ self.{}() }}\n",
-                crate::class_keys::key_hash_method(context)
-            )
-        } else {
-            "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n".to_owned()
-        });
-            output.push_str("}\n");
+                crate::class_keys::key_by_erasure(&impl_generics, target.as_str(), &absence)
+            });
         }
         if !key_params.is_empty()
             && members.iter().all(|member| match mir.types.get(*member) {

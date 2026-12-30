@@ -78,3 +78,11 @@ fn unhashable_keys() -> TestResult {
 fn keys_of_another_type() -> TestResult {
     verified_program("keys_of_another_type").map(|_| ())
 }
+
+/// Behaviour, against `CPython`: a list, a dict or a set that a union or a tuple
+/// used as a key holds is refused when it is there, and a union that is no key of
+/// the program needs no hash.
+#[test]
+fn containers_in_keys() -> TestResult {
+    verified_program("containers_in_keys").map(|_| ())
+}

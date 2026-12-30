@@ -416,6 +416,7 @@ fn smelt_sent_value<T: 'static>(value: SmeltUnknown) -> T {
     let sent: Box<dyn ::std::any::Any> = Box::new(value);
     *sent.downcast::<T>().or_else(|_| held.downcast::<T>()).or_else(|_| nothing.downcast::<T>()).unwrap_or_else(|_| smelt_throw_builtin_error("TypeError", "a value sent to a generator is not of the type the generator receives".to_owned()))
 }
+smelt_key_of_no_identity!({ Y, R, N } SmeltGenerator<Y, R, N>);
 impl<Y: IntoSmeltUnknown + 'static, R: IntoSmeltUnknown + Clone + Default + 'static, N: Default + 'static> IntoSmeltUnknown for SmeltGenerator<Y, R, N> {
     fn into_smelt_unknown(self) -> SmeltUnknown { self.into_erased(smelt_sent_value, smelt_sent_value, IntoSmeltUnknown::into_smelt_unknown, IntoSmeltUnknown::into_smelt_unknown) }
 }
@@ -451,6 +452,7 @@ impl<Y: Clone + 'static, R: Clone + 'static, N: 'static> SmeltAsyncGenerator<Y, 
         SmeltUnknown::Object(object)
     }
 }
+smelt_key_of_no_identity!({ Y, R, N } SmeltAsyncGenerator<Y, R, N>);
 impl<Y: IntoSmeltUnknown + Clone + 'static, R: IntoSmeltUnknown + Clone + 'static, N: Default + 'static> IntoSmeltUnknown for SmeltAsyncGenerator<Y, R, N> {
     fn into_smelt_unknown(self) -> SmeltUnknown { self.into_erased(smelt_sent_value, smelt_sent_value, IntoSmeltUnknown::into_smelt_unknown, IntoSmeltUnknown::into_smelt_unknown) }
 }

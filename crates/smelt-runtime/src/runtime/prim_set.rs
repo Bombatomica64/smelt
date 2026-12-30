@@ -123,6 +123,11 @@ impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> PartialEq for SmeltPrimSet<T
 
 // @smelt:item-end
 
+// @smelt:item impl_SmeltKey_for_SmeltPrimSet when prim_set & js_keyed
+//~ As a member of another set, or a key, a set is the object it is.
+impl<T> SmeltKey for SmeltPrimSet<T> { fn same_key(&self, other: &Self) -> bool { self.id == other.id } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["set", "set"]) } /*@end*/}
+// @smelt:item-end
+
 // @smelt:item impl_SmeltFromUnknown_for_SmeltPrimSet_T when prim_set & unknown
 //~ A Set erases to the same `__smelt_set` marker as `SmeltJsSet`: an erased value
 //~ must still be a Set to `instanceof`, `toString`, inspection and snapshots.

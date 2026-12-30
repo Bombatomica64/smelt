@@ -34,7 +34,9 @@ MODES = [MODE, {**MODE, "name": "b", "answer": "variants"}]
 RECEIVER = {"name": "a", "facts": [["exposed", "relay"], ["calls", "relay", "reader"], ["takes", "reader"]], "clears": ["relay"]}
 COMPARED = {"name": "a", "classes": {"A": [], "B": ["A"]}, "says": {"A": "relatives"}, "by_value": ["B"], "pair": ["A", "B"],
             "answer": "asks"}
-OBJECTS = [COMPARED, {**COMPARED, "name": "b", "answer": "never"}, {**COMPARED, "name": "c", "answer": "object"}]
+ITSELF = {key: value for key, value in COMPARED.items() if key != "pair"} | {"slot": "A"}
+OBJECTS = [COMPARED, {**COMPARED, "name": "b", "answer": "never"}, {**COMPARED, "name": "c", "answer": "object"},
+           {**ITSELF, "name": "d", "answer": "differs"}, {**ITSELF, "name": "e", "answer": "itself"}]
 CAST = {"name": "a", "types": {"any": "erased", "rows": {"list": "n"}, "Row": {"record": ["rows"]}}, "casts": [["any", "Row"]],
         "ask": "n", "answer": "linked"}
 CASTS = [CAST, {**CAST, "name": "b", "answer": "copied"}]
@@ -372,6 +374,7 @@ class Render(unittest.TestCase):
                  "some (Objects.value 1), some (Objects.value 2), some Objects.relatives, none ] c none) "
                  "(λ c. get_or [ false, false, false, true, false ] c false) [ 0, 1, 2, 3, 4 ]")
         self.assertEqual(check_proofs.render_objects(COMPARED), f"Objects.decide {table} 3 4 ≡ Objects.asks")
+        self.assertEqual(check_proofs.render_objects({**ITSELF, "answer": "differs"}), f"Objects.may_differ {table} 3 ≡ true")
         for change in ({"answer": "itself"}, {"says": {"A": "other"}}, {"by_value": ["C"]}, {"pair": ["A", "C"]}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
                 check_proofs.render_objects({**COMPARED, **change})

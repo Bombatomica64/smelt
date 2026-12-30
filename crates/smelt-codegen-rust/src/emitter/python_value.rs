@@ -1178,11 +1178,11 @@ pub(super) fn union_takes_back_carried_text(demand: &RuntimeDemand, generic: boo
     }
 }
 
-/// The `IntoSmeltUnknown` methods by which a Python union is a set member or a
-/// dict key: two values of one arm compare as that arm's type does, and two
+/// The methods of `SmeltKey` by which a Python union is a set member or a dict
+/// key: two values of one arm compare as that arm's type does, and two
 /// numbers, or two texts, of different arms by value (`1 == 1.0 == True`, `Level.LOW
 /// == 1`, `Color.RED == "red"`).
-pub(crate) fn python_union_member_text(
+pub(crate) fn python_union_key_text(
     mir: &Mir,
     context: &EmitContext,
     members: &[TypeId],
@@ -1195,11 +1195,7 @@ pub(crate) fn python_union_member_text(
             format!("Some({hash})")
         }
     };
-    let of_member = if can_fail {
-        "py_member_hash"
-    } else {
-        "smelt_member_hash_key"
-    };
+    let of_member = if can_fail { "checked_hash" } else { "key_hash" };
     let data = |member: TypeId| crate::int_enums::member_data(mir, member);
     let arms_with = |wanted: PyEnumData| -> Vec<(usize, TypeId)> {
         let arms = members.iter().copied().enumerate();
@@ -1214,8 +1210,11 @@ pub(crate) fn python_union_member_text(
     let mut same = String::new();
     let mut hash = String::new();
     for (index, member) in members.iter().enumerate() {
-        // A function is the object it is.
-        if matches!(mir.types.get(*member), Some(Type::Function(_))) {
+        // A function is the object it is. Where unions of functions are keys, the
+        // registry says so (`impl SmeltKey for Rc`).
+        if matches!(mir.types.get(*member), Some(Type::Function(_)))
+            && !context.demand().has(Need::FunctionIdentity)
+        {
             same.push_str(&format!(
                 "            (Self::M{index}(left), Self::M{index}(right)) => ::std::rc::Rc::ptr_eq(left, right),\n"
             ));
@@ -1235,7 +1234,7 @@ pub(crate) fn python_union_member_text(
             "right".to_owned()
         };
         same.push_str(&format!(
-            "            (Self::M{index}(left), Self::M{index}(right)) => {one}.smelt_same_member({other}),\n"
+            "            (Self::M{index}(left), Self::M{index}(right)) => {one}.same_key({other}),\n"
         ));
         let beside = data(*member).map(|kind| (kind, arms_with(kind)));
         if let Some((kind, arms)) = beside.filter(|(_, arms)| arms.len() > 1 || is_value) {
@@ -1272,7 +1271,7 @@ pub(crate) fn python_union_member_text(
     }
     let hashes = crate::class_keys::hash_methods(context, &format!("match self {{ {hash} }}"));
     format!(
-        "    fn smelt_same_member(&self, other: &Self) -> bool {{\n        match (self, other) {{\n{same}        }}\n    }}\n{hashes}"
+        "    fn same_key(&self, other: &Self) -> bool {{\n        match (self, other) {{\n{same}        }}\n    }}\n{hashes}"
     )
 }
 

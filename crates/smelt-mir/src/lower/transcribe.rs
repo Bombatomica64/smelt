@@ -218,7 +218,7 @@ impl LoweringCtx<'_> {
     ) -> Result<Operand, LowerError> {
         if !self.takes_function(&value)
             && !self.converts_to_record(&value)
-            && !self.asks_equality_method(&value)
+            && !self.asks_equality_method(&value, ty)
             && !self.iterates_erased(&value)
             && !matches!(
                 value,
@@ -317,7 +317,7 @@ impl LoweringCtx<'_> {
 
     /// Whether converting a value of `from` to `to` can find it in an arm `to`
     /// excludes: `from` is a union, optional or not, and `to` is neither
-    /// the carrier nor a union holding each of its arms. Only such a conversion
+    /// the carrier, nor Python's `object`, nor a union holding each of its arms. Only such a conversion
     /// can throw.
     pub(super) fn union_drops_arm(&self, from: TypeId, to: TypeId) -> bool {
         let (held_by, ..) = peel_optional(&self.krate.types, from);
@@ -327,7 +327,7 @@ impl LoweringCtx<'_> {
         };
         held_by != asked
             && match self.krate.types.get(asked) {
-                Some(Type::Unknown) => false,
+                Some(Type::Unknown | Type::PyValue) => false,
                 Some(Type::Union(held)) => !arms.iter().all(|arm| held.contains(arm)),
                 _ => true,
             }

@@ -9,7 +9,7 @@ macro_rules! smelt_py_handle {
         impl PartialEq for $file { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.0, &other.0) } }
         impl Eq for $file {}
         // @smelt:if js_keyed
-        impl SmeltJsKeyEq for $file { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+        impl SmeltKey for $file { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
         // @smelt:end
         impl ::std::hash::Hash for $file { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::rc::Rc::as_ptr(&self.0).hash(state); } }
         impl ::std::fmt::Debug for $file { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) } }

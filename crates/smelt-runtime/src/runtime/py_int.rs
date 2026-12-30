@@ -1099,10 +1099,10 @@ impl SmeltPyInt {
 // @smelt:end
 
 // @smelt:if js_keyed
-//~ A key of `dict[int | None, V]`; a dict keyed by `int` is a `SmeltRecord`.
-impl SmeltJsKeyEq for SmeltPyInt {
-    fn same_js_key(&self, other: &Self) -> bool { self == other }
-    fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+//~ By its exact value, where its erasure rounds past 2^53.
+impl SmeltKey for SmeltPyInt {
+    fn same_key(&self, other: &Self) -> bool { self == other }
+    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
 }
 // @smelt:end
 // @smelt:if unknown
@@ -1118,9 +1118,6 @@ impl IntoSmeltUnknown for SmeltPyInt {
         // @smelt:end
         SmeltUnknown::Number(self.to_f64_lossy())
     }
-    //~ By its exact value: the erased number above rounds past 2^53.
-    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
 }
 // @smelt:end
 // @smelt:if py_number_key

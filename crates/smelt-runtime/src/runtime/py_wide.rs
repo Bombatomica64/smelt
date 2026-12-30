@@ -529,7 +529,7 @@ type SmeltPyDynamicDict = SmeltJsMap<SmeltPyValue, SmeltPyValue>;
 #[allow(dead_code)]
 fn smelt_py_dynamic_dict(id: usize, entries: SmeltSlots<(SmeltPyValue, SmeltPyValue)>) -> SmeltPyDynamicDict {
     let mut index = SmeltJsSlotIndex::new();
-    for slot in 0..entries.slot_count() { if let Some((key, _)) = entries.get(slot) { index.remember(slot, key.js_key_hash()); } }
+    for slot in 0..entries.slot_count() { if let Some((key, _)) = entries.get(slot) { index.remember(slot, key.key_hash()); } }
     let dict = SmeltJsMap { id, ..SmeltJsMap::new() };
     drop(dict.store.store.replace(SmeltJsMapStore { entries, index: SmeltMapIndex::General(index) }));
     dict
@@ -587,7 +587,7 @@ impl<K, V> SmeltJsMap<K, V> {
     }
 }
 #[allow(dead_code)]
-impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltJsMap<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltJsMap<K, V> {
     fn widen_dict(&self, how: SmeltPyWiden) -> Option<SmeltPyValue> {
         if how == SmeltPyWiden::Held { return self.store.widened(); }
         //~ A dictionary of dynamic values is its own.
@@ -601,7 +601,7 @@ impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltJsMap<K, V> {
         })
     }
 }
-impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyShare for SmeltJsMap<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyShare for SmeltJsMap<K, V> {
     type Wide = SmeltPyDynamicDict;
     fn fits(wide: &Self::Wide) -> bool { wide.iter().all(|(key, value)| K::from_py_value(&key).is_some() && V::from_py_value(&value).is_some()) }
     fn over(wide: Self::Wide) -> Self {
@@ -668,5 +668,5 @@ macro_rules! smelt_py_wide_set {
     };
 }
 smelt_py_wide_set!(SmeltPrimSet, SmeltPrimSetStore, Eq + ::std::hash::Hash);
-smelt_py_wide_set!(SmeltJsSet, SmeltJsSetStore, SmeltJsMember);
+smelt_py_wide_set!(SmeltJsSet, SmeltJsSetStore, SmeltKey);
 // @smelt:item-end

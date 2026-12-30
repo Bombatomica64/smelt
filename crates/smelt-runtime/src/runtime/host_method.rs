@@ -57,7 +57,7 @@ fn smelt_collection_steps(value: &SmeltUnknown) -> Option<impl FnMut(usize) -> O
         let key_of = |item: &SmeltUnknown| match item { SmeltUnknown::Array(entry) if map => entry.get(0).unwrap_or(SmeltUnknown::Undefined), item => item.clone() };
         let mut at = 0;
         while let Some(last) = given.last() {
-            if let Some(held) = (0..from.min(store.len())).rev().find(|at| store.get(*at).is_some_and(|item| key_of(&item).same_js_key(last))) { at = held.saturating_add(1); break; }
+            if let Some(held) = (0..from.min(store.len())).rev().find(|at| store.get(*at).is_some_and(|item| key_of(&item).same_key(last))) { at = held.saturating_add(1); break; }
             given.pop();
         }
         let item = store.get(at)?;

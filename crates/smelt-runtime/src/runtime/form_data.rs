@@ -326,6 +326,7 @@ fn smelt_form_data_from_body(content_type: Option<String>, bytes: Vec<u8>) -> Re
 // the name and the bytes.
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltFormData when form_data & unknown
 /// Erase a form for a dynamic boundary.
+smelt_key_by_erasure!(SmeltFormData);
 impl IntoSmeltUnknown for SmeltFormData {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         //~ Retain the live form under the record's id, so an erased view is

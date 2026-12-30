@@ -24,6 +24,8 @@ use smelt_hir::{BinOp, Type, TypeId};
 use smelt_mir::{Constant, HirOrigin, Operand};
 
 use super::super::FunctionEmitter;
+use super::super::object_equality::may_differ_from_itself;
+use super::super::python_equality::same_object_text;
 use super::Operation;
 use super::identity::Identity;
 use crate::EmitError;
@@ -687,14 +689,47 @@ impl FunctionEmitter<'_> {
         left: &RustExpr,
         right: &str,
     ) -> Result<String, EmitError> {
-        let carrier = self.carrier()?;
         if !self.is_lifted_type_param(ty) || self.has_key_equality(ty) {
-            return Ok(self.carrier_format(
-                carrier,
-                format_args!("{}.same_js_key({right})", left.parenthesized_if_needed()),
-            ));
+            let left = left.parenthesized_if_needed();
+            return self.is_same_item(ty, &left.to_string(), right);
         }
-        self.meet_erased(ty, left, right, "same_js_key")
+        self.meet_erased(ty, left, right, "same_key")
+    }
+
+    /// The test that `left` and `right`, references to two values of `ty`, are one
+    /// item of a list. In Python they are equal or the same object, which a union
+    /// is asked by the member it holds; its `==` takes a `nan` for itself.
+    pub(in crate::emitter) fn is_same_item(
+        &self,
+        ty: TypeId,
+        left: &str,
+        right: &str,
+    ) -> Result<String, EmitError> {
+        let members = crate::stdlib::is_python(self.mir)
+            .then(|| self.concrete_union_members(ty))
+            .flatten();
+        let Some(members) = members else {
+            return self.keyed_text(ty, format_args!("{left}.same_key({right})"));
+        };
+        let is_handle = |name| self.context.is_reference_class(name);
+        let union = self.union_name(ty);
+        let arms: String = members
+            .iter()
+            .enumerate()
+            .filter(|(_, member)| {
+                let kind = self.mir.types.get(**member);
+                kind.is_some_and(|kind| may_differ_from_itself(self.mir, is_handle, kind))
+            })
+            .map(|(at, _)| {
+                let same = same_object_text(LEFT, RIGHT);
+                format!("({union}::M{at}({LEFT}), {union}::M{at}({RIGHT})) => {same}, ")
+            })
+            .collect();
+        Ok(if arms.is_empty() {
+            format!("{left} == {right}")
+        } else {
+            format!("{left} == {right} || match ({left}, {right}) {{ {arms}_ => false }}")
+        })
     }
 
     /// The test a search for `smelt_needle` applies to each item of type `ty`,
@@ -730,7 +765,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether the type parameter `ty` is one the class of this method keeps a
-    /// map by, whose `impl` bounds it by `SmeltJsKeyEq`.
+    /// map by, whose `impl` bounds it by `SmeltKey`.
     fn has_key_equality(&self, ty: TypeId) -> bool {
         let Some(&Type::TypeParam { name }) = self.mir.types.get(ty) else {
             return false;

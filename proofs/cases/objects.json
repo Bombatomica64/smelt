@@ -43,6 +43,17 @@
     {"name": "a_typed_dict_and_a_number", "classes": {"T": []}, "says": {"T": "dict"}, "pair": ["T", "int"],
      "answer": "never"},
     {"name": "a_typed_dict_and_an_object", "classes": {"T": [], "A": []}, "says": {"T": "dict"}, "pair": ["T", "A"],
-     "answer": "never"}
+     "answer": "never"},
+    {"name": "an_object", "classes": {"A": []}, "slot": "A", "answer": "itself"},
+    {"name": "a_dataclass", "classes": {"A": []}, "says": {"A": "fields"}, "slot": "A", "answer": "itself"},
+    {"name": "a_named_tuple", "classes": {"P": []}, "says": {"P": "tuple"}, "slot": "P", "answer": "itself"},
+    {"name": "one_that_writes", "classes": {"A": []}, "says": {"A": "written"}, "slot": "A", "answer": "differs"},
+    {"name": "one_that_compares_its_relatives", "classes": {"A": []}, "says": {"A": "relatives"}, "slot": "A",
+     "answer": "differs"},
+    {"name": "one_below_writes", "classes": {"A": [], "B": ["A"]}, "says": {"B": "written"}, "slot": "A",
+     "answer": "differs"},
+    {"name": "one_above_writes", "classes": {"A": [], "B": ["A"]}, "says": {"A": "relatives"}, "slot": "B",
+     "answer": "differs"},
+    {"name": "one_beside_writes", "classes": {"A": [], "B": []}, "says": {"B": "written"}, "slot": "A", "answer": "itself"}
   ]
 }

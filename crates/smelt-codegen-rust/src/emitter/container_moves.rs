@@ -388,6 +388,11 @@ impl FunctionEmitter<'_> {
                 .entry_of(ty(dict)?)
                 .map(|(own, _)| Ok::<_, EmitError>(vec![(ty(key)?, own)]))
                 .transpose()?,
+            // Its answer is the dictionary, of the one type.
+            Rvalue::DictSet { dict, key, value } => match self.entry_of(ty(dict)?) {
+                Some((own, held)) => Some(vec![(ty(key)?, own), (ty(value)?, held)]),
+                None => None,
+            },
             Rvalue::DictGet { dict, key, default } | Rvalue::DictPop { dict, key, default } => {
                 match self.entry_of(ty(dict)?) {
                     Some((own, held)) => {

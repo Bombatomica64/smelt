@@ -105,6 +105,7 @@ impl DateLike for SmeltUnknown {
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltDate when date & unknown
 /// Erase a date for a dynamic boundary: its marker record, with the live
 /// handle kept in the origin slot.
+smelt_key_by_erasure!(SmeltDate);
 impl IntoSmeltUnknown for SmeltDate {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let smelt_host_origin = self.clone();

@@ -1,31 +1,8 @@
 // `IntoSmeltUnknown`, `SmeltFromUnknown` and the extension traits over them.
 
 // @smelt:item IntoSmeltUnknown when unknown
-pub trait IntoSmeltUnknown {
+pub trait IntoSmeltUnknown: SmeltKey {
     fn into_smelt_unknown(self) -> SmeltUnknown;
-    //~ SameValueZero between two values of this type: the equality a `Set`
-    //~ tests membership with. The default compares the erasures, ALWAYS
-    //~ correct; a type that can compare itself in place overrides it, so a
-    //~ member test neither clones nor erases either side.
-    fn smelt_same_member(&self, other: &Self) -> bool where Self: Clone + Sized {
-        self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown())
-    }
-    //~ The `Set` hash-index key of this value: `smelt_js_member_hash_key` of
-    //~ its erasure, overridden on the same terms as `smelt_same_member`.
-    fn smelt_member_hash_key(&self) -> Option<u64> where Self: Clone + Sized {
-        smelt_js_member_hash_key(&self.clone().into_smelt_unknown())
-    }
-// @smelt:if py_unhashable
-    //~ The same of a Python value, or the names of its type and of the one that
-    //~ keeps it from being hashed.
-    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> where Self: Clone + Sized { Ok(self.smelt_member_hash_key()) }
-    //~ The hash of this value as a dictionary's key, or its `TypeError`.
-    fn py_key_hash(&self) -> Option<u64> where Self: Clone + Sized { self.py_member_hash().unwrap_or_else(|[name, part]| smelt_panic_throw(smelt_py_unusable(name, "a dict key", part))) }
-// @smelt:end
-    //~ A lossless integer key for Set membership, only for representations
-    //~ where equal keys imply SameValueZero and no other value equals one.
-    //~ Opt out by default: discovering keys must never invoke user code.
-    fn smelt_integer_key(&self) -> Option<i32> { None }
 // @smelt:if object_integrity
     //~ The identity of the object this value is, for the integrity table: the id it
     //~ has once erased. The types that hold one answer without erasing it.
@@ -56,11 +33,6 @@ pub trait IntoSmeltUnknown {
     fn smelt_is_null(&self) -> bool { false }
     fn smelt_is_undefined_tag(&self) -> bool { self.smelt_is_nullish() && !self.smelt_is_null() }
 // @smelt:end
-// @smelt:if nested_absence
-    //~ Whether this value is `undefined`, the `None` of an `Option` around it,
-    //~ on the same terms.
-    fn smelt_is_undefined(&self) -> bool { false }
-// @smelt:end
 // @smelt:if json_typed
     //~ `SerializeJSONProperty` for this value (the `JSON.stringify` text it
     //~ contributes as the property `key`), appended to `out`: `Ok(false)`, with
@@ -85,7 +57,7 @@ pub trait IntoSmeltUnknown {
 //~ rather than an owned value. Erasing a borrowed value clones it, which the
 //~ erasure would have done anyway when it built the `SmeltArray`; the saving
 //~ is on the ARGUMENT, which does not deep-copy the list per element.
-impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() }/*@if nullish_test*/ fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) }/*@end*//*@if null_test*/ fn smelt_is_null(&self) -> bool { SmeltUnknown::smelt_is_null(self) }/*@end*//*@if nested_absence*/ fn smelt_is_undefined(&self) -> bool { SmeltUnknown::smelt_is_undefined(self) }/*@end*/ }
+impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() }/*@if nullish_test*/ fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) }/*@end*//*@if null_test*/ fn smelt_is_null(&self) -> bool { SmeltUnknown::smelt_is_null(self) }/*@end*/ }
 
 impl IntoSmeltUnknown for SmeltUnknown {
 // @smelt:if object_integrity
@@ -100,14 +72,6 @@ impl IntoSmeltUnknown for SmeltUnknown {
 // @smelt:if null_test
     fn smelt_is_null(&self) -> bool { matches!(self, Self::Null) }
 // @smelt:end
-// @smelt:if nested_absence
-    fn smelt_is_undefined(&self) -> bool { matches!(self, Self::Undefined) }
-// @smelt:end
-    fn smelt_same_member(&self, other: &Self) -> bool { self.same_js_key(other) }
-    fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
-    fn smelt_integer_key(&self) -> Option<i32> {
-        if let Self::Number(number) = self { number.smelt_integer_key() } else { None }
-    }
 // @smelt:if json_typed
     fn smelt_json_write(&self, key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         smelt_json_write_erased(key, self.clone(), out)
@@ -143,19 +107,6 @@ impl IntoSmeltUnknown for f64 {
 // @smelt:if nullish_test
     fn smelt_is_nullish(&self) -> bool { smelt_is_number_hole(*self) }
 // @smelt:end
-    //~ A hole is `undefined`, equal only to another hole; any other number
-    //~ compares as SameValueZero (`NaN` equals `NaN`, `+0` equals `-0`).
-    fn smelt_same_member(&self, other: &Self) -> bool {
-        match (smelt_is_number_hole(*self), smelt_is_number_hole(*other)) { (false, false) => self.same_js_key(other), (left, right) => left == right }
-    }
-    fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(&self.into_smelt_unknown()) }
-    #[expect(clippy::cast_possible_truncation, clippy::float_cmp, reason = "the exact round trip rejects every lossy cast and accepts both zeros")]
-    fn smelt_integer_key(&self) -> Option<i32> {
-        //~ Round-tripping rejects fractions, infinities, NaNs (including a
-        //~ hole) and out-of-range values. The two zeros share one key.
-        let key = *self as i32;
-        (Self::from(key) == *self).then_some(key)
-    }
 // @smelt:if json_typed
     //~ A hole is the `undefined` it erases to: no JSON text.
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
@@ -206,10 +157,6 @@ impl IntoSmeltUnknown for String {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::String(self.into())
     }
-// @smelt:if py_tuple_keys
-    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
-// @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         smelt_json_quote_str(self, out);
@@ -246,9 +193,6 @@ impl IntoSmeltUnknown for () {
     }
 // @smelt:if nullish_test
     fn smelt_is_nullish(&self) -> bool { true }
-// @smelt:end
-// @smelt:if nested_absence
-    fn smelt_is_undefined(&self) -> bool { true }
 // @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, _out: &mut String) -> Result<bool, &'static str> {
@@ -577,7 +521,7 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
 //~ internally" tolerance — and any other value yields an empty map. A live
 //~ view of a map of exactly this type (`smelt_live_container`) is that map:
 //~ the same handle comes back, so writes through it reach every alias.
-impl<K: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> {
+impl<K: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ SmeltKey + Clone + 'static, V: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> {
     // @smelt:if live_containers
     // @smelt:if nested_containers
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
@@ -602,7 +546,7 @@ impl<K: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
 //~ or a genuine dynamic-interop array coerced to a `Set`) still decodes as
 //~ set members via SameValueZero insert. Any other value yields an empty set.
 impl<T: SmeltFromUnknown/*@if nested_containers*/ + 'static/*@end*/> SmeltFromUnknown for Option<T> { /*@if nested_containers*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) } fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown { match (self, erasure.held::<SmeltErasure<T>>()) { (Some(value), Some(held)) => value.smelt_share(held), (value, _) => (erasure.value)(value) } } /*@end*//*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; /*@if int32_values*/fn smelt_from_property(value: SmeltUnknown, key: &str) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_property(other, key)) } } fn smelt_admits(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || T::smelt_admits(value) } /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
-impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ SmeltJsMember + 'static> SmeltFromUnknown for SmeltJsSet<T> {
+impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ SmeltKey + Clone + 'static> SmeltFromUnknown for SmeltJsSet<T> {
     // @smelt:if live_containers
     // @smelt:if nested_containers
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
@@ -678,38 +622,6 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
 // @smelt:if null_test
     fn smelt_is_null(&self) -> bool { self.as_ref().is_some_and(T::smelt_is_null) }
 // @smelt:end
-// @smelt:if optional_members
-    //~ `T | null | undefined` is `Option<Option<T>>`: the outer `None` is
-    //~ `undefined`, the inner one `null`, and a `Set` holds both. Both erase to
-    //~ `undefined` here, so the layers are compared and not the erasures. The
-    //~ hash key stays the erasure's: the two share a bucket, never a slot.
-    fn smelt_same_member(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Some(left), Some(right)) => left.smelt_same_member(right),
-            (None, None) => true,
-// @smelt:if nested_absence
-            (Some(value), None) | (None, Some(value)) => value.smelt_is_undefined(),
-// @smelt:else
-//=             _ => false,
-// @smelt:end
-        }
-    }
-// @smelt:end
-// @smelt:if py_tuple_keys
-    //~ The erasure's key for `None`, the value's own for a present one: a tuple
-    //~ in an `Optional` is still a member by value.
-    fn smelt_member_hash_key(&self) -> Option<u64> {
-        self.as_ref().map_or_else(|| smelt_js_member_hash_key(&SmeltUnknown::Undefined), T::smelt_member_hash_key)
-    }
-// @smelt:if py_unhashable
-    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { self.as_ref().map_or_else(|| Ok(self.smelt_member_hash_key()), T::py_member_hash) }
-// @smelt:end
-// @smelt:end
-// @smelt:if nested_absence
-    fn smelt_is_undefined(&self) -> bool {
-        self.as_ref().is_some_and(T::smelt_is_undefined)
-    }
-// @smelt:end
 // @smelt:if json_typed
     //~ `None` is the `undefined` it erases to. A `T | null` position that
     //~ writes `null` instead says so where it knows its type (a record field,
@@ -720,12 +632,14 @@ impl<T: IntoSmeltUnknown/*@if optional_clones*/ + Clone/*@end*/> IntoSmeltUnknow
 // @smelt:end
 }
 
+smelt_key_of_no_identity!({ T } Vec<T>);
 impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Vec<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(self.into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect())
     }
 }
 
+smelt_key_of_no_identity!({ T } ::std::collections::HashSet<T>);
 impl<T: IntoSmeltUnknown + Eq + ::std::hash::Hash> IntoSmeltUnknown for ::std::collections::HashSet<T> {
     //~ Erase JavaScript Set values as iterable array-like values.
     fn into_smelt_unknown(self) -> SmeltUnknown {
@@ -772,22 +686,12 @@ impl SmeltUnitExt for () {
     }
 }
 
-//~ A Python tuple is a set member and a dict key by value: two are one member
-//~ when each pair of their items is, at the items' own types. A JavaScript
-//~ tuple is an array, a member by identity, and keeps the erased comparison.
 impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/> IntoSmeltUnknown for (A,) {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Array(vec![self.0.into_smelt_unknown()].into())
     }
 // @smelt:if nested_containers
     fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(SmeltErasure<A>,)>>() { *slot = Some((SmeltErasure::of(),)); } }
-// @smelt:end
-// @smelt:if py_tuple_keys
-    fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?])) }
-// @smelt:if py_unhashable
-    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { smelt_py_tuple_member_hash([self.0.py_member_hash()]) }
-// @smelt:end
 // @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
@@ -806,13 +710,6 @@ impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/, B: IntoSmelt
 // @smelt:if nested_containers
     fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(SmeltErasure<A>, SmeltErasure<B>)>>() { *slot = Some((SmeltErasure::of(), SmeltErasure::of())); } }
 // @smelt:end
-// @smelt:if py_tuple_keys
-    fn smelt_same_member(&self, other: &Self) -> bool { self.0.smelt_same_member(&other.0) && self.1.smelt_same_member(&other.1) }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&[self.0.smelt_member_hash_key()?, self.1.smelt_member_hash_key()?])) }
-// @smelt:if py_unhashable
-    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { smelt_py_tuple_member_hash([self.0.py_member_hash(), self.1.py_member_hash()]) }
-// @smelt:end
-// @smelt:end
 // @smelt:if json_typed
     fn smelt_json_write(&self, _key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         out.push('[');
@@ -825,6 +722,7 @@ impl<A: IntoSmeltUnknown/*@if cloned_tuple_items*/ + Clone/*@end*/, B: IntoSmelt
 // @smelt:end
 }
 
+smelt_key_of_no_identity!({ K, T } ::std::collections::HashMap<K, T>);
 impl<K, T> IntoSmeltUnknown for ::std::collections::HashMap<K, T> where K: IntoSmeltUnknown + Eq + ::std::hash::Hash, T: IntoSmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(self.into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), /*@if bigint*/SmeltUnknown::BigInt(value) => value.to_string(), /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_string(), /*@end*/SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }; (key, value.into_smelt_unknown()) }).collect()))
@@ -832,6 +730,7 @@ impl<K, T> IntoSmeltUnknown for ::std::collections::HashMap<K, T> where K: IntoS
 }
 
 // @smelt:if dep_indexmap
+smelt_key_of_no_identity!({ K, T } ::indexmap::IndexMap<K, T>);
 impl<K, T> IntoSmeltUnknown for ::indexmap::IndexMap<K, T> where K: IntoSmeltUnknown + Eq + ::std::hash::Hash, T: IntoSmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(self.into_iter().map(|(key, value)| { let key = match key.into_smelt_unknown() { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), /*@if bigint*/SmeltUnknown::BigInt(value) => value.to_string(), /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_string(), /*@end*/SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }; (key, value.into_smelt_unknown()) }).collect()))
@@ -877,24 +776,13 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
 //~ type parameter (`class A` in es-toolkit, E0530).
 macro_rules! smelt_unknown_tuple {
     ($($name:ident $value:ident/*@if tuple_positions*/ $index:tt/*@end*/),+) => {
-        impl<$($name: IntoSmeltUnknown/*@if py_tuple_keys*/ + Clone/*@end*/),+> IntoSmeltUnknown for ($($name,)+) {
+        impl<$($name: IntoSmeltUnknown),+> IntoSmeltUnknown for ($($name,)+) {
             fn into_smelt_unknown(self) -> SmeltUnknown {
                 let ($($value,)+) = self;
                 SmeltUnknown::Array(vec![$($value.into_smelt_unknown()),+].into())
             }
             // @smelt:if nested_containers
             fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<($(SmeltErasure<$name>,)+)>>() { *slot = Some(($(SmeltErasure::<$name>::of(),)+)); } }
-            // @smelt:end
-            // @smelt:if py_tuple_keys
-            fn smelt_same_member(&self, other: &Self) -> bool {
-                $(self.$index.smelt_same_member(&other.$index))&&+
-            }
-            fn smelt_member_hash_key(&self) -> Option<u64> {
-                Some(smelt_js_hash_one(&[$(self.$index.smelt_member_hash_key()?),+]))
-            }
-            // @smelt:if py_unhashable
-            fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { smelt_py_tuple_member_hash([$(self.$index.py_member_hash()),+]) }
-            // @smelt:end
             // @smelt:end
         }
         impl<$($name: SmeltFromUnknown/*@if py_value*/ + Clone + 'static/*@end*//*@if nested_containers*/ + 'static/*@end*/),+> SmeltFromUnknown for ($($name,)+) {

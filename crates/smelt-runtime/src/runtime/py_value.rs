@@ -526,12 +526,11 @@ pub enum SmeltPyHashed {
 }
 // @smelt:end
 // @smelt:if js_keyed
-impl SmeltJsKeyEq for SmeltPyValue {
-    fn same_js_key(&self, other: &Self) -> bool { self == other }
+impl SmeltKey for SmeltPyValue {
+    fn same_key(&self, other: &Self) -> bool { self == other }
+    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
     // @smelt:if py_object_hash
-    fn js_key_hash(&self) -> Option<u64> { self.hash_key::<SmeltFieldHasher>().map_or_else(|part| smelt_panic_throw(smelt_py_unusable(self.type_name(), "a dict key", part)), Some) }
-    // @smelt:else
-//=     fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+    fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { self.hash_key::<SmeltFieldHasher>().map(Some).map_err(|part| [self.type_name(), part]) }
     // @smelt:end
 }
 // @smelt:end
@@ -1038,7 +1037,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
 
 //~ The set and the dict of members a Rust hash set cannot hold: a `float`.
 // @smelt:if js_keyed
-impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyTyped for SmeltJsSet<T> {
+impl<T: SmeltPyTyped + SmeltKey> SmeltPyTyped for SmeltJsSet<T> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Set) }
     fn py_type_name() -> &'static str { "set" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -1062,7 +1061,7 @@ impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyTyped for SmeltJsSet<T> {
         value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) /*@if py_frozen_set*/if !value.is_frozen_set() /*@end*/=> items.iter().map(T::from_py_value).collect(), _ => None })
     }
 }
-impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMap<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMap<K, V> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Dict) }
     fn py_type_name() -> &'static str { "dict" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -1662,12 +1661,6 @@ fn smelt_py_carried<T: Clone + 'static>(value: SmeltUnknown) -> Result<T, SmeltU
 
 impl IntoSmeltUnknown for SmeltPyValue {
     fn into_smelt_unknown(self) -> SmeltUnknown { smelt_py_value_into_erased(self) }
-    //~ A set member by Python's rule, not JavaScript's: a tuple by its items.
-    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
-// @smelt:if py_object_hash
-    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { self.hash_key::<SmeltFieldHasher>().map(Some).map_err(|part| [self.type_name(), part]) }
-// @smelt:end
 // @smelt:if nullish_test
     fn smelt_is_nullish(&self) -> bool { matches!(self, Self::None) }
 // @smelt:end

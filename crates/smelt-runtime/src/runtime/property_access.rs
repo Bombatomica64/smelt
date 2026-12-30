@@ -241,7 +241,7 @@ fn smelt_concat_spread(value: SmeltUnknown) -> Vec<SmeltUnknown> { match value {
 /// Whether an erased Map entry (a `[key, value]` pair) is keyed by `key`.
 fn smelt_map_entry_key_is(entry: &SmeltUnknown, key: &SmeltUnknown) -> bool {
     let SmeltUnknown::Array(pair) = entry else { return false };
-    pair.get(0).is_some_and(|entry_key| entry_key.same_js_key(key))
+    pair.get(0).is_some_and(|entry_key| entry_key.same_key(key))
 }
 
 //~ A property missing from a record's own entries, read through the
@@ -547,7 +547,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ compared EQUAL.
     //~
     //~ Entries are read from the `{ __smelt_map: [[k, v], ...] }` marker array.
-    //~ `get`/`has` apply SameValueZero (`same_js_key`) and take the FIRST
+    //~ `get`/`has` apply SameValueZero (`same_key`) and take the FIRST
     //~ matching pair, which is the only one a Map can hold. `forEach` invokes
     //~ the callback with `(value, key, map)` per JS semantics — note the
     //~ argument order is the reverse of the stored pair. As in the erased-Set
@@ -566,7 +566,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ never memoized. The marker array is the map's own shared storage
     //~ (`SmeltArray` is an `Rc<RefCell<..>>` handle), so an insert, a delete
     //~ and a clear all land in the same entries every later read walks. Key
-    //~ identity is SameValueZero (`same_js_key`) and the return values are
+    //~ identity is SameValueZero (`same_key`) and the return values are
     //~ JavaScript's: `set` answers the map, `delete` a boolean, `clear`
     //~ `undefined`.
     //~ An erased `WeakMap` (`{ __smelt_weakmap: [..] }`) has the same store
@@ -601,7 +601,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ membership walk) sees the members instead of `undefined`. Each returns a
     //~ fresh closure over a clone of the member array. `values`/`keys` yield the
     //~ member array (Set keys equal values); `entries` yields `[value, value]`
-    //~ pairs; `has` applies SameValueZero (`same_js_key`); `forEach` invokes the
+    //~ pairs; `has` applies SameValueZero (`same_key`); `forEach` invokes the
     //~ callback with `(value, value, set)` per JS semantics.
     //~ An erased `WeakSet` has only `add`/`has`/`delete` (see `WeakMap` above).
     let weak_set = map.contains_key("__smelt_weakset");
@@ -611,7 +611,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
         let member_store = members.clone();
         match field {
             "values" | "keys" | "entries" => { let view = SmeltUnknown::Object(map.clone()); let pairs = field == "entries"; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, move |member| if pairs { SmeltUnknown::Array(SmeltArray::new(::std::vec![member.clone(), member])) } else { member })))); }
-            "has" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(SmeltUnknown::Bool(store.iter().any(|member| member.same_js_key(&needle)))) })); }
+            "has" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(SmeltUnknown::Bool(store.iter().any(|member| member.same_key(&needle)))) })); }
             //~ The mutators write the marker's own member array in place, so every
             //~ alias of the erased set sees them (`new (Cache || Set)()`).
             //~ A live view instead writes the typed set it was erased from and
@@ -619,8 +619,8 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
 // @smelt:if live_containers
             "add" | "delete" | "clear" if smelt_live_hook(map).is_some() => { let view = map.clone(); let receiver = SmeltUnknown::Object(map.clone()); let op = field.to_owned(); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let answer = smelt_live_container_call(&view, &op, args).unwrap_or(SmeltUnknown::Undefined); smelt_live_container_refresh(&view); Ok(if op == "add" { receiver.clone() } else { answer }) })); }
 // @smelt:end
-            "add" => { let store = member_store; let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let value = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); if !store.iter().any(|member| member.same_js_key(&value)) { store.push(value); } Ok(receiver.clone()) })); }
-            "delete" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); let kept = store.iter().filter(|member| !member.same_js_key(&needle)).collect::<Vec<_>>(); let removed = kept.len() != store.len(); store.replace_all(kept); Ok(SmeltUnknown::Bool(removed)) })); }
+            "add" => { let store = member_store; let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let value = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); if !store.iter().any(|member| member.same_key(&value)) { store.push(value); } Ok(receiver.clone()) })); }
+            "delete" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); let kept = store.iter().filter(|member| !member.same_key(&needle)).collect::<Vec<_>>(); let removed = kept.len() != store.len(); store.replace_all(kept); Ok(SmeltUnknown::Bool(removed)) })); }
             "clear" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { store.replace_all(Vec::new()); Ok(SmeltUnknown::Undefined) })); }
             "forEach" => { let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() && let Some(mut next_item) = smelt_collection_steps(&receiver) { let mut from = 0_usize; while let Some((at, member)) = next_item(from) { from = at.saturating_add(1); callback(vec![member.clone(), member, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
             _ => {}

@@ -129,7 +129,7 @@ fn smelt_reflected_construct(kind: &'static str, args: Vec<SmeltUnknown>) -> Sme
         //~ (the fallback below).
         "map" | "set" if !matches!(args.first(), Some(SmeltUnknown::Object(_))) => {
             let marker = if kind == "map" { "__smelt_map" } else { "__smelt_set" };
-            let same_value_zero = |left: &SmeltUnknown, right: &SmeltUnknown| left.same_js_key(right);
+            let same_value_zero = |left: &SmeltUnknown, right: &SmeltUnknown| left.same_key(right);
             let key_of = |item: &SmeltUnknown| match item { SmeltUnknown::Array(pair) if kind == "map" => pair.clone().into_vec().first().map_or(SmeltUnknown::Undefined, Clone::clone), other => other.clone() };
             let mut items: Vec<SmeltUnknown> = Vec::new();
             if let Some(SmeltUnknown::Array(source)) = args.first() {
@@ -213,6 +213,7 @@ impl SmeltHostConstructor {
 
 impl SmeltJsStrictEq for SmeltHostConstructor { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 
+impl SmeltKey for SmeltHostConstructor { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl IntoSmeltUnknown for SmeltHostConstructor { fn into_smelt_unknown(self) -> SmeltUnknown { smelt_builtin_namespace(self.0) } }
 
 //~ Recovering one from an erased value reads the interned constructor

@@ -12,7 +12,7 @@
 //!   E0277 in `repeat`/`range`).
 //! * An `Object.is` / SameValueZero comparison whose operand is a CONCRETE
 //!   union must project the union to `SmeltUnknown` (`into_smelt_unknown()`)
-//!   before `same_js_key`, since the tagged enum has no such method (was E0599
+//!   before `same_key`, since the tagged enum has no such method (was E0599
 //!   in `decimalAdjust`).
 
 use super::*;
@@ -64,7 +64,7 @@ function repeatish(n?: any): boolean {
 #[test]
 fn object_is_on_concrete_union_projects_to_unknown() {
     // `x` is a concrete union (`SmeltUnion…`); `Object.is` lowers to
-    // `same_js_key`, which only exists on `SmeltUnknown`, so the union must be
+    // `same_key`, which only exists on `SmeltUnknown`, so the union must be
     // projected via `into_smelt_unknown()` first.
     let source = source_for(
         r"
@@ -74,8 +74,8 @@ function sameZero(x: number | string): boolean {
 ",
     );
     assert!(
-        source.contains(".into_smelt_unknown().same_js_key(")
-            || source.contains("into_smelt_unknown()") && source.contains(".same_js_key("),
-        "expected concrete union to be erased before same_js_key, got:\n{source}"
+        source.contains(".into_smelt_unknown().same_key(")
+            || source.contains("into_smelt_unknown()") && source.contains(".same_key("),
+        "expected concrete union to be erased before same_key, got:\n{source}"
     );
 }

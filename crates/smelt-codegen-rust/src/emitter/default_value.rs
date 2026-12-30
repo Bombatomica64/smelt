@@ -105,7 +105,7 @@ impl FunctionEmitter<'_> {
                 &RustExpr::atom("SmeltPropKeyRecord::new()"),
             )),
             Type::Dict(key, _) if self.dict_uses_js_key_map(*key) => Ok(RustExpr::atom(
-                self.js_map_dict_text(*key, format_args!("SmeltJsMap::new()"))?,
+                self.keyed_text(*key, format_args!("SmeltJsMap::new()"))?,
             )),
             Type::Dict(_, _) => Ok(RustExpr::loose("::indexmap::IndexMap::new()")),
             Type::JsMap(_, _) => {

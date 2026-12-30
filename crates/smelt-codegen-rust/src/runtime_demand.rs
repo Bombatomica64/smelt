@@ -343,6 +343,8 @@ declare_needs! {
     PyObjectHash,
     /// A Python dict key or set member may be of a type that cannot be hashed.
     PyUnhashable,
+    /// The type of such a key has a builtin container in it, which is refused.
+    PyUnhashableContainers,
     /// A Python program stores to an item of a list.
     PyListStore,
     /// A Python exception class is nested in another class.
@@ -794,6 +796,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::PyObjectHash, &[Need::PyInt, Need::PyUnhashable]),
     (Need::PyUnhashable, &[Need::PyException, Need::PanicRoute]),
+    (Need::PyUnhashableContainers, &[Need::PyUnhashable]),
     (Need::PyListStore, &[Need::PyException]),
     (
         Need::PyStrMethods,
@@ -1739,6 +1742,9 @@ impl RuntimeDemand {
         if crate::class_keys::hashing_can_raise(mir) {
             demand.add(Need::PyUnhashable);
         }
+        if crate::class_keys::refuses_container_keys(mir) {
+            demand.add(Need::PyUnhashableContainers);
+        }
         if crate::class_identity::nests_an_exception(mir) {
             demand.add(Need::PyNestedException);
         }
@@ -2326,13 +2332,16 @@ impl RuntimeDemand {
                     // An erased Set is a live view of the typed one.
                     self.add(Need::LiveContainers);
                     // A `Set` of non-primitives is `SmeltJsSet`, whose membership
-                    // projects elements through `IntoSmeltUnknown`.
-                    // A function is its own identity and is not erased.
+                    // asks each one's `SmeltKey`. In JavaScript only a
+                    // function has one that its erasure does not decide.
                     if !one_set_storage && module_hash_set_key_safe(mir, *item) {
                         self.add(Need::PrimSet);
-                    } else if matches!(mir.types.get(*item), Some(Type::Function(_))) {
+                    } else if matches!(mir.types.get(*item), Some(Type::Function(_)))
+                        || crate::stdlib::is_python(mir)
+                            && crate::class_keys::key_is_typed(mir, *item)
+                    {
                         self.add(Need::JsKeyed);
-                        self.add(Need::FunctionIdentity);
+                        self.function_keys(mir, *item);
                     } else {
                         self.add(Need::Unknown);
                     }
@@ -2370,17 +2379,12 @@ impl RuntimeDemand {
                 // A dict keyed by identity or SameValueZero is a `SmeltJsMap`
                 // of typed keys and values.
                 Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_js_key_map(&mir.types, *key) => {
-                    self.add(if crate::emitter::js_map_key_is_typed(mir, *key) {
+                    self.add(if crate::class_keys::key_is_typed(mir, *key) {
                         Need::JsKeyed
                     } else {
                         Need::Unknown
                     });
-                    if matches!(
-                        mir.types.get(mir.types.stored(*key)),
-                        Some(Type::Function(_))
-                    ) {
-                        self.add(Need::FunctionIdentity);
-                    }
+                    self.function_keys(mir, *key);
                 }
                 Type::Generator { is_async, .. } => self.add(if *is_async {
                     Need::Generator
@@ -2432,6 +2436,20 @@ impl RuntimeDemand {
                 | Type::None(smelt_hir::Absence::Undefined)
                 | Type::Dict(..)
                 | Type::Tuple(_) => {}
+            }
+        }
+    }
+
+    /// Records what a key of type `ty` is found by where it is, or holds, a
+    /// function: which one it is.
+    fn function_keys(&mut self, mir: &Mir, ty: smelt_hir::TypeId) {
+        let kind = mir.types.get(mir.types.stored(ty));
+        if matches!(kind, Some(Type::Function(_))) {
+            self.add(Need::FunctionIdentity);
+        }
+        if let Some(Type::Optional(..) | Type::Tuple(_) | Type::Union(_)) = kind {
+            for child in kind.into_iter().flat_map(Type::children) {
+                self.function_keys(mir, child);
             }
         }
     }

@@ -1,0 +1,272 @@
+in True False
+not_in True
+index 0
+count 1 0
+remove 1
+append 3
+insert 3
+extend 3
+pop False 1
+reverse 1
+slice 1 True
+add 3
+mul 4
+eq True False False
+item_eq False True True
+copy True True
+comp 1
+any True
+enum [0]
+zip [True, True]
+rev [False, True]
+isinst [True, False]
+is_none [False, False]
+is True
+truth 2
+setitem 2
+delitem 1
+aug 3
+clear 0
+t_in True False
+t_index 0
+t_count 1
+t_eq True False
+t_add 4
+p_eq True False
+p_in True False
+e_get True False True
+e_values True 2
+e_eq True False
+e_items ['k']
+e_pop True 1
+e_setdefault True
+e_update 3
+e_or 3
+dq True False 1
+in True False
+not_in True
+index 0
+count 1 0
+remove 1
+append 3
+insert 3
+extend 3
+pop False 1
+reverse 1
+slice 1 True
+add 3
+mul 4
+eq True False False
+item_eq False True True
+copy True True
+comp 1
+any True
+enum [0]
+zip [True, True]
+rev [False, True]
+isinst [False, False]
+is_none [False, False]
+is True
+truth 2
+setitem 2
+delitem 1
+aug 3
+clear 0
+t_in True False
+t_index 0
+t_count 1
+t_eq True False
+t_add 4
+p_eq True False
+p_in True False
+e_get True False True
+e_values True 2
+e_eq True False
+e_items ['k']
+e_pop True 1
+e_setdefault True
+e_update 3
+e_or 3
+dq True False 1
+in True False
+not_in True
+index 0
+count 1 0
+remove 1
+append 3
+insert 3
+extend 3
+pop False 1
+reverse 1
+slice 1 True
+add 3
+mul 4
+eq True False False
+item_eq False True True
+copy True True
+comp 1
+any True
+enum [0]
+zip [True, True]
+rev [False, True]
+isinst [True, False]
+is_none [False, False]
+is True
+truth 2
+setitem 2
+delitem 1
+aug 3
+clear 0
+t_in True False
+t_index 0
+t_count 1
+t_eq True False
+t_add 4
+p_eq True False
+p_in True False
+e_get True False True
+e_values True 2
+e_eq True False
+e_items ['k']
+e_pop True 1
+e_setdefault True
+e_update 3
+e_or 3
+dq True False 1
+in True False
+not_in True
+index 0
+count 1 0
+remove 1
+append 3
+insert 3
+extend 3
+pop False 1
+reverse 1
+slice 1 True
+add 3
+mul 4
+eq True False False
+item_eq False True True
+copy True True
+comp 1
+any True
+enum [0]
+zip [True, True]
+rev [False, True]
+isinst [False, True]
+is_none [False, False]
+is True
+truth 2
+setitem 2
+delitem 1
+aug 3
+clear 0
+t_in True False
+t_index 0
+t_count 1
+t_eq True False
+t_add 4
+p_in True False
+e_get True False True
+e_values True 2
+e_eq True False
+e_items ['k']
+e_pop True 1
+e_setdefault True
+e_update 3
+e_or 3
+dq True False 1
+s_in True False
+s_add 3
+s_discard 1
+s_remove 1
+s_eq True False
+s_or 2 1 1 1
+s_le True False True False True True
+s_of_list 2 2
+s_comp 2
+s_frozen True 2
+s_key 1
+s_iter 1
+s_copy True
+s_ior 2
+d_get 1 1 None 0
+d_in True False
+d_set 3 5
+d_del 1
+d_pop 1 0 1
+d_setdefault 7 2
+d_eq False False
+d_keys False 2 False 2
+d_items [] 9
+d_update 2
+d_or 3
+d_comp 2
+d_aug 6
+p_key 4 False
+p_set 2 True
+t_key 4 False
+hash True
+s_in True False
+s_add 3
+s_discard 1
+s_remove 1
+s_eq True False
+s_or 2 1 1 1
+s_le True False True False True True
+s_of_list 2 2
+s_comp 2
+s_frozen True 2
+s_key 1
+s_iter 1
+s_copy True
+s_ior 2
+d_get 1 1 None 0
+d_in True False
+d_set 3 5
+d_del 1
+d_pop 1 0 1
+d_setdefault 7 2
+d_eq False False
+d_keys False 2 False 2
+d_items [] 9
+d_update 2
+d_or 3
+d_comp 2
+d_aug 6
+p_key 4 False
+p_set 2 True
+t_key 4 False
+hash True
+s_in True False
+s_add 3
+s_discard 1
+s_remove 1
+s_eq True False
+s_or 2 1 1 1
+s_le True False True False True True
+s_of_list 2 2
+s_comp 2
+s_frozen True 2
+s_key 1
+s_iter 1
+s_copy True
+s_ior 2
+d_get 1 1 None 0
+d_in True False
+d_set 3 5
+d_del 1
+d_pop 1 0 1
+d_setdefault 7 2
+d_eq False False
+d_keys False 2 False 2
+d_items [] 9
+d_update 2
+d_or 3
+d_comp 2
+d_aug 6
+p_key 4 False
+p_set 2 True
+t_key 4 False
+hash True

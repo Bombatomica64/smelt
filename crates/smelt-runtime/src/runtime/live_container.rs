@@ -52,7 +52,7 @@ thread_local! {
 }
 
 /// The typed key an erased one names, when it round-trips to the same JavaScript key.
-fn smelt_live_key<K: SmeltFromUnknown + Clone>(key: &SmeltUnknown, erase: impl Fn(K) -> SmeltUnknown) -> Option<K> { let typed = K::smelt_from_unknown(key.clone()); erase(typed.clone()).same_js_key(key).then_some(typed) }
+fn smelt_live_key<K: SmeltFromUnknown + Clone>(key: &SmeltUnknown, erase: impl Fn(K) -> SmeltUnknown) -> Option<K> { let typed = K::smelt_from_unknown(key.clone()); erase(typed.clone()).same_key(key).then_some(typed) }
 
 /// The operation name and the first two operands of one live-hook call.
 fn smelt_live_args(args: Vec<SmeltUnknown>) -> (String, SmeltUnknown, SmeltUnknown) { let mut args = args.into_iter(); let op = match args.next() { Some(SmeltUnknown::String(op)) => op.to_string(), _ => String::new() }; let first = args.next().unwrap_or(SmeltUnknown::Undefined); let second = args.next().unwrap_or(SmeltUnknown::Undefined); (op, first, second) }
@@ -95,7 +95,7 @@ fn smelt_live_container_take<T: 'static>(object: &SmeltObject) -> Option<T> { sm
 /// What the live hook of `object` parks for the operation `op`, when it is a `T`.
 fn smelt_live_container_parked<T: 'static>(object: &SmeltObject, op: &str) -> Option<T> { smelt_live_container_call(object, op, Vec::new())?; SMELT_LIVE_HANDOFF.with(|slot| slot.borrow_mut().take()).and_then(|parked| parked.downcast::<T>().ok()).map(|parked| *parked) }
 
-impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltJsMap<K, V> {
+impl<K: SmeltFromUnknown + SmeltKey + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltJsMap<K, V> {
     //~ Erase this map to a LIVE view: the `__smelt_map` marker object, plus the
     //~ hook through which erased reads and writes reach this very store.
     // @smelt:if nested_containers
@@ -131,7 +131,7 @@ impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown +
     }
 }
 
-impl<T: SmeltJsMember + SmeltFromUnknown + 'static> SmeltJsSet<T> {
+impl<T: SmeltKey + SmeltFromUnknown + Clone + 'static> SmeltJsSet<T> {
     //~ Erase this set to a LIVE view (see `SmeltJsMap::into_live_smelt_unknown`).
     // @smelt:if nested_containers
     fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(T::smelt_into_shared_unknown) }

@@ -30,7 +30,7 @@ use crate::{EmitError, emitter::EmitContext, generic_bindings};
 /// waiting on the first field whose type is another generated class.
 ///
 /// Bounds that belong to ONE parameter's use rather than to all of them are
-/// appended by the caller, not added here: `SmeltJsKeyEq` for a parameter used
+/// appended by the caller, not added here: `SmeltKey` for a parameter used
 /// as a map key (see [`map_key_bounds`]) and the generated
 /// `F{n}: Fn(..) + ?Sized` callback bounds are both of that kind.
 const GENERATED_TYPE_PARAM_BOUNDS: &str =
@@ -216,9 +216,9 @@ pub(crate) fn class_type_args_text(
 /// ([`crate::map_key_params`]).
 ///
 /// A `SmeltJsMap<K, V>`'s methods (`get`, `insert`, `contains_key`, `remove`,
-/// `len`, `clear`) require `K: SmeltJsKeyEq + Clone` because keys are compared
+/// `len`, `clear`) require `K: SmeltKey + Clone` because keys are compared
 /// through the erased JS key-equality projection. The impl block that calls
-/// those methods must carry the `SmeltJsKeyEq` bound on `K` or the generated
+/// those methods must carry the `SmeltKey` bound on `K` or the generated
 /// code fails to type-check (`E0599`/`E0277` "trait bounds were not
 /// satisfied"). One that stands only for record keys has the bounds of those
 /// instead ([`crate::record_keys`]).
@@ -226,11 +226,11 @@ fn map_key_bounds(context: &EmitContext, keys_a_map: bool, name: Symbol) -> Opti
     if context.record_keys().contains(name) {
         return Some(crate::record_keys::KEY_BOUNDS);
     }
-    keys_a_map.then_some("SmeltJsKeyEq")
+    keys_a_map.then_some("SmeltKey")
 }
 
 /// Whether the type parameter `name` of `class` keys a map compared by
-/// `SmeltJsKeyEq`.
+/// `SmeltKey`.
 pub(crate) fn keys_js_map(
     mir: &Mir,
     context: &EmitContext,
@@ -287,7 +287,7 @@ pub(crate) fn default_impl_generics_text(
 /// The helper is intentionally separate from struct rendering because impl
 /// blocks are the first place bounds may be introduced as class codegen grows.
 /// A type parameter used as a map key in any field additionally gains the
-/// `SmeltJsKeyEq` bound the map methods require (see
+/// `SmeltKey` bound the map methods require (see
 /// [`map_key_bounds`]).
 pub(crate) fn class_impl_generics_text(
     mir: &Mir,

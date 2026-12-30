@@ -468,9 +468,12 @@ impl FunctionEmitter<'_> {
                     list_text = list_text.tight()
                 )));
             }
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_needle = {item_text}; {list_text}.iter().position(|smelt_item| smelt_item.same_js_key(&smelt_needle)).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\")) }}", item_text = item_text.delimited(), list_text = list_text.tight()
-            ))));
+            let is_needle = self.is_same_item(*item_ty, "smelt_item", "&smelt_needle")?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_needle = {item_text}; {list_text}.iter().position(|smelt_item| {is_needle}).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\")) }}",
+                item_text = item_text.delimited(),
+                list_text = list_text.tight()
+            )));
         }
         let (binding, needle) = search_needle(&item_text);
         Ok(in_block(

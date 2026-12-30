@@ -310,6 +310,7 @@ pub(crate) use smelt_regex;
 //~ `lastIndex` to 0. The object keeps this value as its origin, so it is the
 //~ same regex: `lastIndex` read or written through it is this one's
 //~ (`SmeltObject::get_key`, `insert`), and narrowing it back answers this one.
+smelt_key_by_erasure!(SmeltRegExp);
 impl IntoSmeltUnknown for SmeltRegExp {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let last_index = *self.last_index.borrow() as f64;

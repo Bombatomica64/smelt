@@ -64,5 +64,6 @@ impl<T: SmeltStructuredClone> SmeltStructuredClone for SmeltPresence<T> {
 // the storage erases its value.
 // @smelt:item impl_SmeltFromUnknown_for_SmeltPresence_T when presence & unknown
 impl<T: 'static> SmeltFromUnknown for SmeltPresence<T> where Option<T>: SmeltFromUnknown { /*@if list_links*/const LIST_ITEM_KIND: &'static str = <Option<T> as SmeltFromUnknown>::LIST_ITEM_KIND; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::Present(<Option<T> as SmeltFromUnknown>::smelt_from_unknown(value)) } }
+impl<T> SmeltKey for SmeltPresence<T> where Option<T>: SmeltKey { fn same_key(&self, other: &Self) -> bool { self.value().same_key(other.value()) } fn key_hash(&self) -> Option<u64> { self.value().key_hash() } }
 impl<T: 'static> IntoSmeltUnknown for SmeltPresence<T> where Option<T>: IntoSmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_value().into_smelt_unknown() } }
 // @smelt:item-end

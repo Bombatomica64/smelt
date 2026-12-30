@@ -139,6 +139,7 @@ impl SmeltUrl {
 // the concrete `SmeltUrl`.
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltUrl when unknown & url
 /// Erase a URL for a dynamic boundary.
+smelt_key_by_erasure!(SmeltUrl);
 impl IntoSmeltUnknown for SmeltUrl {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let smelt_host_origin = self.clone();

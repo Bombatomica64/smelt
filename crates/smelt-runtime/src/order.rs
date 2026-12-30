@@ -20,6 +20,8 @@ pub enum Entry {
 
 /// Every runtime item, in emission order.
 pub const ORDER: &[Entry] = &[
+    // Before every type it makes a key.
+    Entry::Item("smelt_key_by_erasure"),
     Entry::Item("smelt_number_to_string"),
     Entry::Item("smelt_shortest_digits"),
     Entry::Item("smelt_number_format_checked"),
@@ -134,15 +136,15 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltJsMap"),
     Entry::Item("SmeltJsSet"),
     Entry::Item("smelt_js_member_hash_key"),
-    Entry::Item("SmeltJsKeyEq"),
-    Entry::Item("impl_SmeltJsKeyEq_for_SmeltList"),
-    Entry::Item("impl_SmeltJsKeyEq_for_Option"),
+    Entry::Item("SmeltKey"),
+    Entry::Item("impl_SmeltKey_for_SmeltList"),
+    Entry::Item("impl_SmeltKey_for_Option"),
     Entry::Item("smelt_py_tuple_member_hash"),
     Entry::Item("smelt_py_store_at"),
     Entry::Item("smelt_py_qualified_name"),
     Entry::Item("smelt_py_unhashable"),
     Entry::Item("smelt_py_unusable"),
-    Entry::Item("impl_SmeltJsKeyEq_for_tuples"),
+    Entry::Item("impl_SmeltKey_for_tuples"),
     Entry::Item("SmeltObject"),
     Entry::Item("impl_SmeltRecord_JsString_V"),
     Entry::Item("SmeltObjectKey"),
@@ -312,6 +314,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltClassStatics"),
     Entry::Item("SmeltAccessorObject"),
     Entry::Item("SmeltKeyed"),
+    Entry::Item("impl_SmeltKey_for_SmeltPrimSet"),
     Entry::Item("impl_SmeltFromUnknown_for_SmeltPrimSet_T"),
     Entry::Item("impl_Eq_for_SmeltUnknown"),
     Entry::Item("impl_PartialOrd_f64_for_SmeltUnknown"),

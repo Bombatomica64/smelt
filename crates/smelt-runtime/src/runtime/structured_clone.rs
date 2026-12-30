@@ -152,7 +152,7 @@ impl<T: SmeltStructuredClone + Clone + 'static> SmeltStructuredClone for SmeltLi
 // @smelt:item-end
 
 // @smelt:item impl_SmeltStructuredClone_for_SmeltJsMap when structured_clone_typed & unknown
-impl<K: SmeltStructuredClone + SmeltJsKeyEq + Clone + 'static, V: SmeltStructuredClone + Clone + 'static> SmeltStructuredClone for SmeltJsMap<K, V> {
+impl<K: SmeltStructuredClone + SmeltKey + Clone + 'static, V: SmeltStructuredClone + Clone + 'static> SmeltStructuredClone for SmeltJsMap<K, V> {
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {
         let key = ::std::rc::Rc::as_ptr(&self.store).cast::<()>() as usize;
         if let Some(copy) = memo.get::<Self>(key) { return Ok(copy); }

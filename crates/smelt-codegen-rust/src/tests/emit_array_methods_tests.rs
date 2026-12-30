@@ -496,7 +496,7 @@ test("located", () => {
 /// `toBe` on erased arrays compares by identity through SameValue
 /// (`smelt_js_same_value`, vitest's `Object.is`).
 ///
-/// Corrected expectation. Old requirement: `same_js_key` (SameValueZero),
+/// Corrected expectation. Old requirement: `same_key` (SameValueZero),
 /// which answered `true` for `expect(-0).toBe(0)`. New requirement: SameValue,
 /// as vitest's `toBe` is `Object.is`, so `-0` and `0` differ; arrays still
 /// compare by identity (SameValue and SameValueZero agree on references).
@@ -551,7 +551,7 @@ return Ok(());
 /// comparisons it spells: `js_strict_eq`, then SameValue.
 ///
 /// Corrected expectation. Old requirement: the spelling was recognized and
-/// collapsed into one `same_js_key` (SameValueZero), while a lone erased
+/// collapsed into one `same_key` (SameValueZero), while a lone erased
 /// `Object.is` lowered to the same SameValueZero call, so `Object.is(0, -0)`
 /// answered `true`. New requirement: `Object.is` is SameValue
 /// (`smelt_js_same_value`) everywhere, and the `||` keeps SameValueZero by its

@@ -35,7 +35,7 @@
 //! and the write-back emits `result.insert(smelt_property_key(key.clone()), v)`:
 //! two probes and two key allocations per element. Under callgrind,
 //! `SmeltJsMapStore::position` (18.8%) + `smelt_js_member_hash_key` (14.0%) +
-//! `same_js_key` (7.8%) + `memcmp` (7.3%) were 47.9% of es-toolkit's `countBy`.
+//! `same_key` (7.8%) + `memcmp` (7.3%) were 47.9% of es-toolkit's `countBy`.
 //! A team hand-writing this in Rust writes `*result.entry(key).or_insert(0.0) +=
 //! 1.0;` and probes once; this pass is what makes the emitted code do the same.
 //!

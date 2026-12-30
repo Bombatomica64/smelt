@@ -78,6 +78,8 @@ OWN_EQUALITIES = ("fields", "relatives", "written")
 VALUE_KINDS = {"int": 0, "dict": 1, "tuple": 2}
 CROSSED_ANSWERS = ("linked", "copied")
 OBJECT_ANSWERS = ("never", "object", "asks")
+# Whether an object may differ from itself.
+ITSELF_ANSWERS = {"itself": "false", "differs": "true"}
 PLAIN_ANSWERS = ("printed", "formatted")
 # What the callback of a list operation is given as its index, and the statements of turns.json.
 TURN_ANSWERS = ("position", "any")
@@ -564,15 +566,16 @@ def render_variants(case):
 
 def render_objects(case):
     """The AnTT type of one case of objects.json; a builtin type stands for its values."""
-    only_keys(case, ("name", "classes", "says", "by_value", "pair", "answer"))
+    only_keys(case, ("name", "classes", "says", "by_value", "slot" if "slot" in case else "pair", "answer"))
+    asked, answers = ([case["slot"]], ITSELF_ANSWERS) if "slot" in case else (case["pair"], OBJECT_ANSWERS)
     says, by_value = {**{kind: kind for kind in VALUE_KINDS}, **case.get("says", {})}, case.get("by_value", [])
-    if case["answer"] not in OBJECT_ANSWERS or not set(says.values()) <= {*OWN_EQUALITIES, *VALUE_KINDS}:
+    if case["answer"] not in answers or not set(says.values()) <= {*OWN_EQUALITIES, *VALUE_KINDS}:
         raise CaseError("an unknown answer, or an unknown `__eq__`")
     # Python itself gives the resolution orders.
     made = {kind: type(kind, (), {}) for kind in VALUE_KINDS}
     for name, bases in case["classes"].items():
         made[name] = type(name, tuple(made[base] for base in bases), {})
-    if not {*says, *by_value, *case["pair"]} <= made.keys():
+    if not {*says, *by_value, *asked} <= made.keys():
         raise CaseError("a name is no class of the case")
     number = {name: at for at, name in enumerate(made)}
     chains = ", ".join(numbers_list([number[above.__name__] for above in found.__mro__[:-1]]) for found in made.values())
@@ -585,9 +588,11 @@ def render_objects(case):
 
     own = ", ".join(map(declared, made))
     handles = ", ".join(str(name not in (*VALUE_KINDS, *by_value)).lower() for name in made)
-    one, other = (number[name] for name in case["pair"])
-    return (f"Objects.decide (λ c. get_or [ {chains} ] c []) (λ c. get_or [ {own} ] c none) (λ c. get_or [ {handles} ] c false) "
-            f"{numbers_list(range(len(made)))} {one} {other} ≡ Objects.{case['answer']}")
+    table = (f"(λ c. get_or [ {chains} ] c []) (λ c. get_or [ {own} ] c none) (λ c. get_or [ {handles} ] c false) "
+             f"{numbers_list(range(len(made)))} {' '.join(str(number[name]) for name in asked)}")
+    if "slot" in case:
+        return f"Objects.may_differ {table} ≡ {ITSELF_ANSWERS[case['answer']]}"
+    return f"Objects.decide {table} ≡ Objects.{case['answer']}"
 
 
 def render_crossed(case):
@@ -1178,7 +1183,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(VARIANT_ANSWERS) - {case["answer"] for case in variants}
     if missing:
         raise CaseError(f"no variants case expects {sorted(missing)}")
-    missing = set(OBJECT_ANSWERS) - {case["answer"] for case in objects}
+    missing = {*OBJECT_ANSWERS, *ITSELF_ANSWERS} - {case["answer"] for case in objects}
     if missing:
         raise CaseError(f"no objects case expects {sorted(missing)}")
     missing = set(CROSSED_ANSWERS) - {case["answer"] for case in crossed}

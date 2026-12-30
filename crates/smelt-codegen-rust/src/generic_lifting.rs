@@ -500,12 +500,12 @@ pub(crate) fn type_param_refusal(
 /// Whether `name` is used as a map key anywhere in this function's locals.
 ///
 /// A `SmeltJsMap`/`SmeltRecord` key is compared through the erased JavaScript
-/// key-equality projection, which needs `SmeltJsKeyEq` — a trait a bare `T` does
+/// key-equality projection, which needs `SmeltKey` — a trait a bare `T` does
 /// not carry, and which generated unions do not implement. The generic bounds
 /// cannot support it, and `classes::map_key_bounds` applies the same rule to a class's
 /// fields; free functions had no equivalent, which is how es-toolkit's `keyBy`
 /// lifted a key-position parameter and failed at its call sites with
-/// "the trait bound `SmeltUnion480: SmeltJsKeyEq` is not satisfied".
+/// "the trait bound `SmeltUnion480: SmeltKey` is not satisfied".
 ///
 /// Emitting the bound instead of refusing the lift would not help: the error is
 /// at the *instantiation*, where the concrete type genuinely lacks the impl.
@@ -1596,7 +1596,7 @@ pub(crate) fn function_impl_generics_list(
     // directions at call boundaries, invisibly to any analysis of the MIR body.
     // `flatMap` erases a `U` outbound to call `flatten`, and `pull`/`xor`/
     // `isSubset` un-erase a `T` inbound the same way. Generated records and unions
-    // emit `SmeltFromUnknown` (and unions `SmeltJsKeyEq`) so the bounds are
+    // emit `SmeltFromUnknown` (and unions `SmeltKey`) so the bounds are
     // satisfiable.
     //
     // Only the lifted parameters get a bound; a constrained sibling erases and
@@ -1621,7 +1621,7 @@ pub(crate) fn function_impl_generics_list(
             let key_bound = if facts.record_keys.contains(param.name) {
                 format!("{KEY_BOUNDS} + ")
             } else if key_bounds.contains(&(function.id, param.name)) {
-                "SmeltJsKeyEq + ".to_owned()
+                "SmeltKey + ".to_owned()
             } else {
                 String::new()
             };

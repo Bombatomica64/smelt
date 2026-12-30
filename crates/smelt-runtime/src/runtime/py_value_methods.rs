@@ -422,7 +422,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash + SmeltPropertyKey, V: SmeltPyType
 }
 // @smelt:end
 // @smelt:if js_keyed
-impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyMapping<K, V> for SmeltJsMap<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyMapping<K, V> for SmeltJsMap<K, V> {
     fn read(&self, key: &K) -> Option<V> { self.get(key) }
     fn put(&self, key: K, value: V) { self.clone().insert(key, value); }
     fn take(&self, key: &K) -> Option<V> { self.clone().remove(key) }
@@ -632,7 +632,7 @@ impl<T: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyMembers<T> for SmeltPrimSe
 }
 // @smelt:end
 // @smelt:if js_keyed
-impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyMembers<T> for SmeltJsSet<T> {
+impl<T: SmeltPyTyped + SmeltKey> SmeltPyMembers<T> for SmeltJsSet<T> {
     fn holds(&self, member: &T) -> bool { self.contains(member) }
     fn put(&self, member: T) { self.clone().insert(member); }
     fn take(&self, member: &T) -> bool { self.clone().remove(member) }

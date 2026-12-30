@@ -455,14 +455,9 @@ impl FunctionEmitter<'_> {
                 (!is_enum || held == Some(item)).then(nothing)
             }
             Rvalue::UnionArmTest { .. } if is_python => Some(nothing()),
-            Rvalue::GeneratorYield {
-                value: given,
-                delegate: None,
-                ..
-            } if is_python => match self.mir.types.get(self.function.return_ty) {
-                Some(Type::Generator { yield_ty, .. }) => Some(vec![(ty(given)?, *yield_ty)]),
-                _ => None,
-            },
+            // Only a list that an erased view is linked to is looked at, and the
+            // link asks for the runtime (`Need::ListLinks`).
+            Rvalue::ListCheck { .. } => Some(nothing()),
             Rvalue::UnknownCast {
                 value: held,
                 target,
@@ -501,6 +496,7 @@ impl FunctionEmitter<'_> {
             Rvalue::DictContainsKey { .. }
             | Rvalue::EnumeratedKeyKept { .. }
             | Rvalue::DictRemoveKey { .. }
+            | Rvalue::DictSet { .. }
             | Rvalue::DictGet { .. }
             | Rvalue::DictPop { .. }
             | Rvalue::DictProjection { .. }
@@ -590,7 +586,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::ReflectDefine { .. }
             | Rvalue::ReflectGet { .. }
             | Rvalue::ReflectSet { .. }
-            | Rvalue::DictSet { .. }
             | Rvalue::ErasedArrayLike { .. }
             | Rvalue::ErasedFunctionMethodCall { .. }
             | Rvalue::ErasedIterableTake { .. }
@@ -636,7 +631,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::JsonParse { .. }
             | Rvalue::JsonStringify { .. }
             | Rvalue::ListBoolFold { .. }
-            | Rvalue::ListCheck { .. }
             | Rvalue::ListContains { .. }
             | Rvalue::ListFromLengthMap { .. }
             | Rvalue::ListIndex { .. }

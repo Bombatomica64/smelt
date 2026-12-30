@@ -411,7 +411,7 @@ impl FunctionEmitter<'_> {
     /// Whether a value of `ty` holds a typed callable (`Rc<dyn Fn(..)>`)
     /// outside a type that erases by its own impl (a class, a union enum). A
     /// callable has no `IntoSmeltUnknown`: a `Set` compares it by its `Rc`
-    /// (`SmeltJsMember`), and its erasure is the adapter the emitter writes.
+    /// (`SmeltKey`), and its erasure is the adapter the emitter writes.
     pub(super) fn holds_bare_function(&self, ty: TypeId) -> bool {
         crate::generic_lifting::holds_bare_function(self.mir, ty)
     }

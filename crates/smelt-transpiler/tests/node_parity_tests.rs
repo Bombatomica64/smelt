@@ -4713,7 +4713,7 @@ fn map_callback_pipeline() -> TestResult {
     ensure(
         first.contains("SmeltJsMap<K, T>")
             && first.contains("Fn(&T, f64, &SmeltList<T>) -> K")
-            && forward.contains("G: SmeltJsKeyEq")
+            && forward.contains("G: SmeltKey")
             && forward.contains("Fn(&T) -> G")
             && forward.contains("first_by(rows,")
             && program.contains("SmeltList<Row>")
@@ -6072,7 +6072,7 @@ fn mapped_typeof_narrowing() -> TestResult {
 
 /// Functions as `Set` members and `Map` keys compare by identity, the
 /// identity typed `===` compares (`Rc::ptr_eq`), without erasing them: the
-/// runtime's `SmeltJsMember` and `SmeltJsKeyEq` for `Rc<F>`. A
+/// runtime's `SmeltKey` for `Rc<F>`. A
 /// function-typed local is declared at its type (`control_flow.rs`), so
 /// `has(&g)` and `SmeltJsSet::from([g.clone()])` see `Rc<dyn Fn(..)>`, not
 /// the closure's own `Rc<{closure}>`. Main failed rustc (E0277 `Rc<dyn Fn>:

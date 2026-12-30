@@ -451,7 +451,7 @@ fn make_ok(v: f64) -> Outcome<f64, JsString>"
 
 #[test]
 fn generic_class_map_key_gains_key_eq_bound() {
-    // A class whose generic parameter is a `Map` key carries `SmeltJsKeyEq` on its impl block,
+    // A class whose generic parameter is a `Map` key carries `SmeltKey` on its impl block,
     // because the map methods require it. The bound is inferred from the field's key position.
     let source = source_for(
         r"
@@ -463,7 +463,7 @@ class Cache<T> {
 ",
     );
 
-    assert!(source.contains("impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static + SmeltJsKeyEq> Cache<T> {"), "the map-key generic carries SmeltJsKeyEq on the impl block:\n{source}");
+    assert!(source.contains("impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static + SmeltKey> Cache<T> {"), "the map-key generic carries SmeltKey on the impl block:\n{source}");
 }
 
 #[test]
@@ -1242,7 +1242,7 @@ export function run(words: string[], digits: number[]): number {
     );
     assert_eq!(
         rust_items(&source, &["sig distinct"]),
-        "fn distinct<T: SmeltJsKeyEq + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> f64"
+        "fn distinct<T: SmeltKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> f64"
     );
 }
 

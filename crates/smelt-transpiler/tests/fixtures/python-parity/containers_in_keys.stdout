@@ -1,0 +1,26 @@
+number 2
+same number 1
+list cannot use 'list' as a set element (unhashable type: 'list')
+dict cannot use 'dict' as a set element (unhashable type: 'dict')
+numbered dict cannot use 'dict' as a set element (unhashable type: 'dict')
+set cannot use 'set' as a set element (unhashable type: 'set')
+stored number 2
+stored list cannot use 'list' as a dict key (unhashable type: 'list')
+tuple cannot use 'tuple' as a dict key (unhashable type: 'list')
+True False
+there False
+stored 1
+found True
+among True
+set 1
+dict 1
+set of a list 1
+dict of a list 1
+caught cannot use 'Route' as a dict key (unhashable type: 'list')
+caught cannot use 'list' as a dict key (unhashable type: 'list')
+caught cannot use 'list' as a set element (unhashable type: 'list')
+caught cannot use 'list' as a set element (unhashable type: 'list')
+caught cannot use 'list' as a dict key (unhashable type: 'list')
+caught cannot use 'list' as a set element (unhashable type: 'list')
+caught cannot use 'list' as a dict key (unhashable type: 'list')
+caught cannot use 'Route' as a dict key (unhashable type: 'list')

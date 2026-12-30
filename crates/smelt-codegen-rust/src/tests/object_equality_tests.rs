@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::*;
-use crate::emitter::object_equality::{ObjectEquality, object_equality};
+use crate::emitter::object_equality::{ObjectEquality, may_differ_from_itself, object_equality};
 
 /// The classes of a case as Python source: each with the `__eq__` that the case says.
 fn case_program(case: &serde_json::Value) -> String {
@@ -70,8 +70,16 @@ fn answer(case: &serde_json::Value) -> Option<&'static str> {
         let listed = case["by_value"].as_array().into_iter().flatten();
         listed.into_iter().any(|held| held.as_str() == name)
     };
+    let is_handle = |class| !by_value(class);
+    if let Some(slot) = type_of(&case["slot"]) {
+        return Some(if may_differ_from_itself(&mir, is_handle, &slot) {
+            "differs"
+        } else {
+            "itself"
+        });
+    }
     let (one, other) = (type_of(&case["pair"][0])?, type_of(&case["pair"][1])?);
-    let equality = object_equality(&mir, |class| !by_value(class), &one, &other);
+    let equality = object_equality(&mir, is_handle, &one, &other);
     Some(match equality {
         ObjectEquality::Never => "never",
         ObjectEquality::SameObject => "object",
@@ -100,5 +108,6 @@ fn two_objects_compare_as_the_proof_says() {
         answers.extend(found);
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(answers, HashSet::from(["never", "object", "asks"]));
+    let all = ["never", "object", "asks", "itself", "differs"];
+    assert_eq!(answers, HashSet::from(all));
 }

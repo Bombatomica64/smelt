@@ -30,6 +30,9 @@ pub(super) enum ContainerEquality {
     Native,
     /// Two handles of related classes, which may be one object.
     SameObject,
+    /// Two functions of these types, which may be one function: held at another
+    /// type it is wrapped.
+    SameFunction(TypeId, TypeId),
     /// Two values of this type inside a container, or two containers of it, with
     /// a `float` in it: Python takes one object to equal itself, `nan` too.
     Contents(TypeId),
@@ -213,9 +216,6 @@ impl FunctionEmitter<'_> {
                 let equal = match self.member_pair_equality(*one, *other) {
                     Some(ContainerEquality::Never) => continue,
                     Some(rule) => self.write_container_equality(&rule, held, beside, 0)?,
-                    None if one == other && self.is_callable(*one) => {
-                        format!("::std::rc::Rc::ptr_eq({held}, {beside})")
-                    }
                     None => {
                         arms.push_str(&format!(
                             "            (Self::M{left}(_), Self::M{right}(_)) => self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown(),\n"
@@ -235,22 +235,14 @@ impl FunctionEmitter<'_> {
 
     /// How two members of one union, of the types `one` and `other`, compare.
     fn member_pair_equality(&self, one: TypeId, other: TypeId) -> Option<ContainerEquality> {
-        let has_own = one != other
-            || self.is_compared_typed(one)
-                && crate::derive_impls::type_supports_partial_eq(
-                    self.mir,
-                    self.context,
-                    one,
-                    &mut Vec::new(),
-                );
-        has_own
+        (one != other || self.is_compared_typed(one))
             .then(|| self.python_equality(one, other, Place::Inside))
             .flatten()
     }
 
-    /// Whether `ty` is that of a function.
-    fn is_callable(&self, ty: TypeId) -> bool {
-        matches!(self.mir.types.get(ty), Some(Type::Function(_)))
+    /// Whether Rust compares two values of type `ty`.
+    fn has_partial_eq(&self, ty: TypeId) -> bool {
+        crate::derive_impls::type_supports_partial_eq(self.mir, self.context, ty, &mut Vec::new())
     }
 
     /// Whether a value of type `ty` is, or may be, a container.
@@ -273,9 +265,18 @@ impl FunctionEmitter<'_> {
         right: TypeId,
         place: Place,
     ) -> Option<ContainerEquality> {
+        let is_function = |ty| matches!(self.mir.types.get(ty), Some(Type::Function(_)));
+        if is_function(left) && is_function(right) {
+            return Some(ContainerEquality::SameFunction(left, right));
+        }
         if left == right {
-            return (!self.holds_lifted_type_param(left))
-                .then(|| self.same_type_equality(left, place));
+            if self.holds_lifted_type_param(left) {
+                return None;
+            }
+            // A container of functions has no `PartialEq`: its items are compared.
+            if self.has_partial_eq(left) {
+                return Some(self.same_type_equality(left, place));
+            }
         }
         if let (Some(one), Some(other)) = (self.number_of(left), self.number_of(right)) {
             return Some(if one.is_text() == other.is_text() {
@@ -526,9 +527,14 @@ impl FunctionEmitter<'_> {
         Ok(match rule {
             ContainerEquality::Never => "false".to_owned(),
             ContainerEquality::Native => format!("{left} == {right}"),
-            ContainerEquality::SameObject => format!(
-                "::std::ptr::addr_eq(::std::rc::Rc::as_ptr(&{left}.0), ::std::rc::Rc::as_ptr(&{right}.0))"
-            ),
+            ContainerEquality::SameObject => same_object_text(left, right),
+            ContainerEquality::SameFunction(one_ty, other_ty) => {
+                let one_key = self.function_reference_key(&RustExpr::path(left), *one_ty)?;
+                let other_key = self.function_reference_key(&RustExpr::path(right), *other_ty)?;
+                self.same_function_key(&one_key, &other_key)
+                    .delimited()
+                    .to_string()
+            }
             ContainerEquality::Contents(ty) => self
                 .structural_leaf_equality_in(
                     &RustExpr::path(left),
@@ -737,6 +743,13 @@ impl FunctionEmitter<'_> {
 /// item; `None` where no two items are equal, so that only empty ones are.
 fn sized(items: &ContainerEquality, left: &str, right: &str) -> Option<String> {
     (*items != ContainerEquality::Never).then(|| format!("{left}.len() == {right}.len() && "))
+}
+
+/// The test that two handles are of one object.
+pub(super) fn same_object_text(left: &str, right: &str) -> String {
+    format!(
+        "::std::ptr::addr_eq(::std::rc::Rc::as_ptr(&{left}.0), ::std::rc::Rc::as_ptr(&{right}.0))"
+    )
 }
 
 /// The test that two containers are empty.
