@@ -694,8 +694,10 @@ impl CrateBuilder<'_, HoistedItemsWritten> {
         while prelude.ends_with('\n') {
             prelude.pop();
         }
-        self.out.replace_range(..self.prelude_end, &prelude);
+        let written = self.out.split_off(self.prelude_end);
         self.prelude_end = prelude.len();
+        prelude.push_str(&written);
+        self.out = prelude;
         Ok(())
     }
 

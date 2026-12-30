@@ -300,10 +300,12 @@ impl SeededLowering {
             .chain(&self.ts.top_level_type_names)
             .cloned()
             .collect();
+        let program_classes =
+            crate::python::read_program_classes(&python, &self.ts.project_dir, &taken);
         Ok(PredeclaredLowering {
             ts: self.ts,
             py: PyLoweringState {
-                program_classes: crate::python::read_program_classes(&python, &taken),
+                program_classes,
                 ..PyLoweringState::default()
             },
             early,
