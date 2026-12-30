@@ -19,6 +19,8 @@ fn parts_are_referred_to() -> TestResult {
         ("through", "let home: &Address = &u.home;"),
         ("made", "home = &u.home;"),
         ("made", "again = &u;"),
+        ("apart", "street = &home.street;"),
+        ("inside", " = whole.two.0;"),
         ("one_way", "let mut w: &User = b;"),
         ("given_back", "drop(u);"),
         ("depth", "let below: &SmeltList<Tree> = &t.below;"),

@@ -90,8 +90,7 @@ struct Standing<'a> {
     named: Vec<BTreeSet<usize>>,
     /// The function of each site.
     home: Vec<usize>,
-    /// Whether the names of a kind are only ever handed whole variables that nothing
-    /// needs again.
+    /// Whether the names of a kind are only ever given what nothing else needs again.
     is_handed: Vec<bool>,
     /// How many fields into a cell it is said exactly where a reference points.
     exact: usize,
@@ -158,9 +157,9 @@ impl<'a> Standing<'a> {
     /// a value is kept and not where it is read, so a way that keeps nothing makes
     /// none.
     ///
-    /// A name that is only handed whole variables nothing needs again owns them: the
-    /// move is free, and the value stays for as long as the name does. A reference
-    /// would need the other variable to stay.
+    /// A name that is only given variables, or parts of them, that nothing needs again
+    /// owns those: the move is free, and the value stays for as long as the name does.
+    /// A reference would need the other variable to stay.
     fn usual(&self, choice: Choice) -> bool {
         match choice {
             Choice::Copies(_) => false,

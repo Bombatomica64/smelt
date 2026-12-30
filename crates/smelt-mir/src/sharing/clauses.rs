@@ -411,8 +411,8 @@ impl Judged<'_> {
         let mut waiting: HashSet<usize> = work.iter().copied().collect();
         while let Some(index) = work.pop_front() {
             waiting.remove(&index);
-            let start = found.get(&index).or_else(|| known.get(index));
-            let (Some(block), Some(start)) = (body.blocks.get(index), start) else {
+            let reached = found.get(&index).or_else(|| known.get(index));
+            let (Some(block), Some(start)) = (body.blocks.get(index), reached) else {
                 continue;
             };
             let mut points = start.clone();
@@ -430,10 +430,9 @@ impl Judged<'_> {
                 let noted = found.get(next).unwrap_or(before);
                 let mut added = Vec::new();
                 for (name, ways) in handed {
-                    let noted = noted.get(&name);
-                    let ways = ways.iter();
-                    let new = ways
-                        .filter(|(target, _)| !noted.is_some_and(|it| it.contains_key(*target)));
+                    let of_name = noted.get(&name);
+                    let is_new = |target| !of_name.is_some_and(|it| it.contains_key(target));
+                    let new = ways.iter().filter(|(target, _)| is_new(*target));
                     added.extend(new.map(|(target, chain)| (name, target.clone(), chain.clone())));
                 }
                 if added.is_empty() {

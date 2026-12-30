@@ -7645,8 +7645,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_20 = _smelt_tmp_19.unwrap_or(f64::NAN);
     _smelt_tmp_21 = _smelt_tmp_18 + _smelt_tmp_20;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_16), SmeltFormatArg::Number(_smelt_tmp_21)]); };
-    _smelt_tmp_23 = order.range.1.clone();
-    _smelt_tmp_24 = order.range.0.clone();
+    _smelt_tmp_23 = order.range.1;
+    _smelt_tmp_24 = order.range.0;
     _smelt_tmp_25 = _smelt_tmp_23 - _smelt_tmp_24;
     let _smelt_tmp_26: f64 = count_nodes(&order.tree);
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_26))); };

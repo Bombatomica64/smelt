@@ -1507,8 +1507,8 @@ pub(crate) fn read_p(key: &JsString) -> JsString {
     let _smelt_tmp_5: f64 = _smelt_tmp_4.0;
     let _smelt_tmp_6: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + smelt_text!(":");
-    let _smelt_tmp_9: &JsString = &_smelt_tmp_4.1;
-    let _smelt_tmp_10: JsString = _smelt_tmp_7 + _smelt_tmp_9;
+    let _smelt_tmp_9: JsString = _smelt_tmp_4.1;
+    let _smelt_tmp_10: JsString = _smelt_tmp_7 + &_smelt_tmp_9;
     return _smelt_tmp_10;
 }
 

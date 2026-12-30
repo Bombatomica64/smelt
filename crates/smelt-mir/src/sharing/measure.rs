@@ -10,7 +10,7 @@ use smelt_hir::Symbol;
 use super::check::EXACT_FIELDS;
 use super::decide::{Decision, Search, decide};
 use super::facts::Facts;
-use super::runs::{Prices, copied_today, estimate, second_choice};
+use super::runs::{Prices, copied_today, estimate, rank};
 use super::search::{Cost, Method};
 use super::signatures::Taken;
 use super::table::{Handed, MOST, Position, Program, References, Row, Witness, rows};
@@ -150,7 +150,7 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
     let prices = Prices {
         runs: &runs,
         size: &sizes,
-        second: &second_choice(&model, &today),
+        rank: &rank(&model, &today),
     };
     for (least, weight) in [
         ("sites", prices.sites_first()),

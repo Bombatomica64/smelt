@@ -183,7 +183,9 @@ The report counts the first four by reason.
 
 ## How the cheapest answer is found
 
-1. Start with no copy, and a reference wherever one is possible.
+1. Start with no copy, and a reference wherever one is possible. A name that is only given values which nothing
+   needs again (`const { home } = load()`) owns them: the move is free, and a reference to a part of the value then
+   needs no other variable to stay.
 2. Look for clashes. Each needs some choices to be as they are, and so gives a clause: one of them has to be
    different. The path of a clash does not depend on the answer, so a clause holds for every answer.
 3. Find the cheapest choices that satisfy the clauses, for each group of choices that have clauses in common.
@@ -201,8 +203,9 @@ The best answer is, in this order (decided 28 December 2026):
 3. among those, the one that copies least: `user.home.street` and not `user.home`. The size of a value is the
    number of texts, handles and the like in it (`sharing/size.rs`);
 4. among those, the one with the fewest copies where the program has none today, so that the output does not
-   move without a gain. An element is the exception: it is copied where it is kept and not where it is read, unless every way
-   on from the read keeps it;
+   move without a gain. Of two such places the copy is where a value is kept, not where a name is bound. An element
+   is the exception to the first: it is copied where it is kept and not where it is read, unless every way on from
+   the read keeps it;
 5. the one found first when the choices are tried in the order of the program.
 
 Nothing depends on a hash order or a clock, so the answer does not change from one run to the next.

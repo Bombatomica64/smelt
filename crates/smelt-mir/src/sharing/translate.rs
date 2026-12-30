@@ -136,10 +136,11 @@ impl Model {
             .get_or_init(|| self.program.iter().map(uses).collect())
     }
 
-    /// Whether `step` gives its name a whole variable that the program moves.
+    /// Whether `step` gives its name what the program moves: a variable, or a part of
+    /// one, that nothing needs again.
     pub(super) fn hands_over(&self, step: &Step) -> bool {
-        matches!(step, Step::Site { site, path, .. }
-            if path.is_empty() && self.sites.get(*site).is_some_and(|spot| !spot.copies))
+        matches!(step, Step::Site { site, .. }
+            if self.sites.get(*site).is_some_and(|spot| !spot.copies))
     }
 
     /// The model of a program.

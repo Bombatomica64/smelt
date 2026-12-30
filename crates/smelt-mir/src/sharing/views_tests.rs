@@ -277,7 +277,7 @@ fn a_field_of_a_variable_that_is_given_away_is_no_reference() {
     assert!(!refers(both, "name"));
     // `home` owns a copy then, and `street` refers to that.
     let through = "const home = u.home; const street = home.street; into.push(u);\n\
-         return street.length + street.length + home.no.length;";
+         return street.length + street.length + home.street.length;";
     assert!(!refers(through, "home"));
     assert!(refers(through, "street"));
     // Nothing uses the two inner records once `w` is given away, only what was reached
@@ -313,6 +313,10 @@ fn a_name_that_is_handed_a_value_nothing_needs_again_owns_it() {
     assert!(refers(handed, "home"));
     let needed = "const w = made(u.name); const other = w; const name = other.name;\n\
          return name.length + name.length + w.name.length + other.home.no.length;";
+    let part = "const { home } = made(u.name); const street = home.street;\n\
+         return street.length + street.length + home.street.length + home.no.length;";
+    assert!(!refers(part, "home"));
+    assert!(refers(part, "street"));
     assert!(!refers(needed, "w"));
     assert!(refers(needed, "other"));
     assert!(refers(needed, "name"));

@@ -277,7 +277,7 @@ fn prices(runs: [u64; 3], today: [bool; 3]) -> Vec<Cost> {
     let prices = Prices {
         runs: &runs,
         size: &[1; 3],
-        second: &today.map(|copies| !copies),
+        rank: &today.map(|copies: bool| u8::from(!copies)),
     };
     prices.sites_first()
 }
@@ -308,7 +308,7 @@ fn a_smaller_copy_comes_before_the_place_of_today() -> Result<(), String> {
     let prices = Prices {
         runs: &[4, 4, 3],
         size: &[5, 1, 64],
-        second: &[false, true, true],
+        rank: &[0, 1, 1],
     };
     let cost = prices.sites_first();
     if cost[1] < cost[0] && cost[2] < cost[1] {
@@ -408,7 +408,7 @@ fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
         let prices = Prices {
             runs: &[1, 1],
             size: &[1, 1],
-            second: &today.map(|copies| !copies),
+            rank: &today.map(|copies: bool| u8::from(!copies)),
         };
         for weight in [prices.sites_first(), prices.runs_first()] {
             compare(&model, &weight)?;

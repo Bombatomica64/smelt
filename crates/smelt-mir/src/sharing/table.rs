@@ -17,7 +17,7 @@ use super::check::{EXACT_FIELDS, leaving};
 use super::clauses::{Choice, Judged, Points};
 use super::decide::{Decision, Search, decide};
 use super::facts::Facts;
-use super::runs::{Prices, copied_today, estimate, second_choice};
+use super::runs::{Prices, copied_today, estimate, rank};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
 use super::size::sizes;
@@ -234,11 +234,11 @@ impl<'a> Program<'a> {
     /// The cheapest answer in which every view gives its list back in time, with
     /// the views. A local whose view cannot is settled to own what it is given.
     fn decided(&mut self, mir: &Mir, runs: &[u64], least: Least) -> Option<(Decision, Views)> {
-        let second = second_choice(&self.model, &copied_today(&self.model));
+        let rank = rank(&self.model, &copied_today(&self.model));
         let prices = Prices {
             runs,
             size: &self.sizes,
-            second: &second,
+            rank: &rank,
         };
         let weight = match least {
             Least::Sites => prices.sites_first(),
@@ -528,8 +528,8 @@ pub(super) fn witness_of(model: &Model, decision: &Decision, site: Site) -> Opti
     let mut bodies = model.program.iter().zip(model.uses()).enumerate();
     bodies.find_map(|(function, (body, uses))| {
         let has_site = |step: &Step| step.hands().is_some_and(|(other, ..)| other == site);
-        let home = body.blocks.iter();
-        let home = home
+        let blocks = body.blocks.iter();
+        let home = blocks
             .take_while(|block| !block.steps.iter().any(has_site))
             .count();
         body.blocks.get(home)?;

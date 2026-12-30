@@ -6501,11 +6501,11 @@ fn main() {
     let mut pairs: SmeltList<JsString>;
     let mut __for_each_entry_2: (JsString, f64);
     let mut value_3: f64;
-    let mut key_2: &JsString;
+    let mut key_2: JsString;
     let mut map_size: f64;
     let mut __for_each_entry_3: (JsString, f64);
     let mut value_4: f64;
-    let mut key_3: &JsString;
+    let mut key_3: JsString;
     let mut _smelt_tmp_32: usize;
     let mut _smelt_tmp_33: bool;
     let mut _smelt_tmp_36: JsString;
@@ -6607,8 +6607,8 @@ fn main() {
     if !(_smelt_tmp_69) { break; }
     __for_each_entry_2 = map.smelt_entry_in(_smelt_tmp_68).expect("a loop reads a position that holds an entry");
     value_3 = __for_each_entry_2.1;
-    key_2 = &__for_each_entry_2.0;
-    _smelt_tmp_72 = smelt_text!("").clone() + key_2;
+    key_2 = __for_each_entry_2.0;
+    _smelt_tmp_72 = smelt_text!("").clone() + &key_2;
     _smelt_tmp_73 = _smelt_tmp_72 + smelt_text!(":");
     _smelt_tmp_74 = _smelt_tmp_73 + &JsString::from(smelt_number_to_string(value_3));
     _smelt_tmp_75 = { let smelt_push_item = _smelt_tmp_74; pairs.borrow_mut().push(smelt_push_item); pairs.len() as f64 };
@@ -6623,7 +6623,7 @@ fn main() {
     if !(_smelt_tmp_79) { break; }
     __for_each_entry_3 = map.smelt_entry_in(_smelt_tmp_78).expect("a loop reads a position that holds an entry");
     value_4 = __for_each_entry_3.1;
-    key_3 = &__for_each_entry_3.0;
+    key_3 = __for_each_entry_3.0;
     map_size = map.len() as f64;
     _smelt_tmp_78 = map.smelt_next_slot(_smelt_tmp_78 + 1);
     }

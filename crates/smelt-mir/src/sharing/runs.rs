@@ -63,24 +63,22 @@ pub(super) struct Prices<'a> {
     pub runs: &'a [u64],
     /// How much a copy there copies ([`super::size`]).
     pub size: &'a [u64],
-    /// Whether a copy there is the second choice of two that run as often
-    /// ([`second_choice`]).
-    pub second: &'a [bool],
+    /// How far a copy there is from the first choice of several that run as often
+    /// ([`rank`]).
+    pub rank: &'a [u8],
 }
 
 impl Prices<'_> {
     /// What a copy at each site costs where the runs are to be the fewest. Between
     /// answers with as many runs, the one that copies less is the cheaper, and
-    /// between two of those the one with fewer copies at a second choice.
+    /// between two of those the one with copies of a lower rank.
     pub(super) fn runs_first(self) -> Vec<Cost> {
-        // More than all second choices, and more than all that can be copied.
-        let part = self
-            .second
-            .iter()
-            .fold(1, |count: Cost, _| count.saturating_add(1));
-        let own = self.size.iter().zip(self.second).map(|(size, is_second)| {
+        // More than all ranks, and more than all that can be copied.
+        let ranks = self.rank.iter().map(|rank| Cost::from(*rank));
+        let part = ranks.clone().sum::<Cost>().saturating_add(1);
+        let own = self.size.iter().zip(ranks).map(|(size, rank)| {
             let copied = Cost::from(*size).saturating_mul(part);
-            copied.saturating_add(Cost::from(*is_second))
+            copied.saturating_add(rank)
         });
         let run = own.clone().sum::<Cost>().saturating_add(1);
         let sites = self.runs.iter().zip(own);
@@ -124,15 +122,27 @@ pub(super) fn copied_today(model: &Model) -> Vec<bool> {
     today
 }
 
-/// Where a copy is the second choice, for a program that copies `today` where it
-/// does.
+/// The rank of a copy at each site, 0 for the first choice, for a program that copies
+/// `today` where it does.
 ///
-/// A copy changes its place only for a gain, so it is one wherever there is none
-/// today. An element that is read into a name is the exception: it is better copied
+/// A copy changes its place only for a gain, so it is a second choice wherever there
+/// is none today. Of two such places it is made where a value is kept: where a name
+/// is given one that it could refer to, a copy is the third choice. An element that is read into a name is the exception: it is better copied
 /// where it is kept, because the way there may not be taken, or the function it is
 /// given to may only look at it. Where it is surely kept, the read copies it.
-pub(super) fn second_choice(model: &Model, today: &[bool]) -> Vec<bool> {
-    let mut second: Vec<bool> = today.iter().map(|copies| !copies).collect();
+pub(super) fn rank(model: &Model, today: &[bool]) -> Vec<u8> {
+    let mut rank: Vec<u8> = today.iter().map(|copies| u8::from(!copies)).collect();
+    for (body, kinds) in model.program.iter().zip(&model.kind) {
+        for step in body.blocks.iter().flat_map(|block| &block.steps) {
+            if let Step::Site { site, to, .. } = step
+                && let Some(kind) = kinds.get(*to)
+                && let Some(None) = model.settled.get(*kind)
+                && let Some(second @ 1) = rank.get_mut(*site)
+            {
+                *second = 2;
+            }
+        }
+    }
     for body in &model.program {
         let mut elements = elements(body).peekable();
         if elements.peek().is_none() {
@@ -144,15 +154,15 @@ pub(super) fn second_choice(model: &Model, today: &[bool]) -> Vec<bool> {
             if is_surely_kept(model, body, (block, position), kept) {
                 continue;
             }
-            let others = kept.iter().map(|(_, other)| (*other, false));
-            for (index, is_second) in others.chain([(site, true)]) {
-                if let Some(known) = second.get_mut(index) {
-                    *known = is_second;
+            let others = kept.iter().map(|(_, other)| (*other, 0));
+            for (index, chosen) in others.chain([(site, 1)]) {
+                if let Some(known) = rank.get_mut(index) {
+                    *known = chosen;
                 }
             }
         }
     }
-    second
+    rank
 }
 
 /// The reads of an element in `body`: the block, the step in it, the site, and the

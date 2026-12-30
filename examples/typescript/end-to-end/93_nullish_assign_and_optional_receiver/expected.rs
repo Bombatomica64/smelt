@@ -1825,10 +1825,10 @@ fn main() {
     let mut maybe: Option<SmeltHeaders>;
     let mut __smelt_logical_2: SmeltHeaders;
     let __smelt_logical_value_3: SmeltHeaders;
-    let ensured: &SmeltHeaders;
+    let ensured: SmeltHeaders;
     let mut __smelt_logical_5: SmeltHeaders;
     let __smelt_logical_value_6: SmeltHeaders;
-    let again: &SmeltHeaders;
+    let again: SmeltHeaders;
     let mut text: JsString;
     let mut __smelt_logical_9: JsString;
     let __smelt_logical_value_10: JsString;
@@ -1868,7 +1868,7 @@ fn main() {
     } else {
     __smelt_logical_2 = maybe.clone().expect("optional value was absent after narrowing");
     }
-    ensured = &__smelt_logical_2;
+    ensured = __smelt_logical_2;
     _smelt_tmp_25 = ensured.set(smelt_text!("y"), smelt_text!("3"));
     _smelt_tmp_26 = (ensured.get(smelt_text!("y"))).map(JsString::from);
     _smelt_tmp_27 = _smelt_tmp_26.unwrap_or(smelt_text!("absent").clone());
@@ -1884,7 +1884,7 @@ fn main() {
     } else {
     __smelt_logical_5 = maybe.expect("optional value was absent after narrowing");
     }
-    again = &__smelt_logical_5;
+    again = __smelt_logical_5;
     _smelt_tmp_34 = (again.get(smelt_text!("y"))).map(JsString::from);
     _smelt_tmp_35 = _smelt_tmp_34.unwrap_or(smelt_text!("absent").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
