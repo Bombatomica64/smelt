@@ -31,7 +31,11 @@ struct Parameter<'db> {
 
 /// Keys are ty bindings, never the spelling used at a call site.
 #[derive(Default)]
-pub struct Constructors<'db>(HashMap<Type<'db>, Constructor<'db>>);
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the parent type collector needs this internal type, but it is not part of the public API"
+)]
+pub(crate) struct Constructors<'db>(HashMap<Type<'db>, Constructor<'db>>);
 
 impl<'db> Constructors<'db> {
     /// Index ordinary constructors before visiting any callers.

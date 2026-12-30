@@ -239,6 +239,28 @@ pub enum StdlibClass {
     File,
 }
 
+impl PyLibraryClass {
+    /// The runtime block that supplies this Python library class.
+    const fn runtime(self) -> ClassRuntime {
+        match self {
+            Self::ZoneInfo | Self::Date | Self::DateTime | Self::TzInfo | Self::TimeDelta => {
+                ClassRuntime::PyCalendar
+            }
+            Self::Path | Self::Stat => ClassRuntime::PyPath,
+            Self::Bytes => ClassRuntime::PyBytes,
+            Self::ParseResult => ClassRuntime::PyUrl,
+            Self::Event => ClassRuntime::PyEvent,
+            Self::Lock => ClassRuntime::PyLock,
+            Self::TextFile => ClassRuntime::PyFile,
+            Self::BinaryFile => ClassRuntime::PyBinaryFile,
+            Self::Pattern | Self::Match => ClassRuntime::PyRe,
+            Self::ArgumentParser | Self::Commands => ClassRuntime::PyArgparse,
+            Self::Completed => ClassRuntime::PyProcess,
+            Self::TemporaryDirectory => ClassRuntime::PyTemporary,
+        }
+    }
+}
+
 impl StdlibClass {
     /// Return whether values of this class carry a `node:events` listener list.
     ///
@@ -447,26 +469,7 @@ impl StdlibClass {
                 ClassRuntime::PyCollections
             }
             Self::PyRange => ClassRuntime::PyRange,
-            Self::PyLibrary(class) => match class {
-                PyLibraryClass::ZoneInfo
-                | PyLibraryClass::Date
-                | PyLibraryClass::DateTime
-                | PyLibraryClass::TzInfo
-                | PyLibraryClass::TimeDelta => ClassRuntime::PyCalendar,
-                PyLibraryClass::Path | PyLibraryClass::Stat => ClassRuntime::PyPath,
-                PyLibraryClass::Bytes => ClassRuntime::PyBytes,
-                PyLibraryClass::ParseResult => ClassRuntime::PyUrl,
-                PyLibraryClass::Event => ClassRuntime::PyEvent,
-                PyLibraryClass::Lock => ClassRuntime::PyLock,
-                PyLibraryClass::TextFile => ClassRuntime::PyFile,
-                PyLibraryClass::BinaryFile => ClassRuntime::PyBinaryFile,
-                PyLibraryClass::Pattern | PyLibraryClass::Match => ClassRuntime::PyRe,
-                PyLibraryClass::ArgumentParser | PyLibraryClass::Commands => {
-                    ClassRuntime::PyArgparse
-                }
-                PyLibraryClass::Completed => ClassRuntime::PyProcess,
-                PyLibraryClass::TemporaryDirectory => ClassRuntime::PyTemporary,
-            },
+            Self::PyLibrary(class) => class.runtime(),
             Self::PyTuple => ClassRuntime::PyTuple,
             Self::PyFrozenSet => ClassRuntime::PyFrozenSet,
             Self::Response => ClassRuntime::Response,
