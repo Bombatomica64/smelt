@@ -47,7 +47,7 @@ fn the_side_that_writes_has_its_own() {
 
 /// Nothing is gained: no write comes while the element is needed, one comes on both
 /// sides or outside of them, the element is needed after both, or it is kept on the
-/// other side.
+/// other side, or the other side only throws.
 #[test]
 fn one_name_is_enough() {
     for body in [
@@ -56,6 +56,7 @@ fn one_name_is_enough() {
         "xs.pop(); if (x.length > 3) n += x.length; else n += x.length * 2;",
         "if (x.length > 3) xs.pop(); else n += 1; n += x.length;",
         "if (x.length > 3) { xs.pop(); n += x.length; } else seen.push(x);",
+        "if (x.length > 3) throw new Error(\"long\"); xs.pop(); n += x.length;",
     ] {
         assert_second_names("string", body, 0);
     }
@@ -93,4 +94,16 @@ fn an_erased_element_that_is_asked_has_one_name() {
     let source = "export function f<T extends { size: number }>(xs: T[]): T[] { const kept: T[] = []; for (let i = 0; i < xs.length; i++) { const x = xs[i]; if (x.size > 3) { xs.pop(); kept.push(x); } } return kept; }\n";
     let dump = dump_of_f(&optimized(source));
     assert_eq!(dump.matches(" x: ").count(), 1, "{dump}");
+}
+
+/// A way out before the write is spared the copy, and one that throws on the way to it
+/// does not count.
+#[test]
+fn a_way_out_before_the_write_makes_no_copy() {
+    for body in [
+        "if (x.length > 3) return n; xs.pop(); n += x.length;",
+        "if (x.length > 3) return n; if (n > 9) throw new Error(x); xs.pop(); n += x.length;",
+    ] {
+        assert_second_names("string", body, 1);
+    }
 }

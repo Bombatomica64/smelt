@@ -1,11 +1,11 @@
 {
   "version": 1,
   "files_scanned": 681,
-  "total": 43916,
+  "total": 43923,
   "category_totals": {
-    "avoidable-erasure": 10824,
+    "avoidable-erasure": 10827,
     "legitimate-boundary": 29660,
-    "runtime-prelude": 3432
+    "runtime-prelude": 3436
   },
   "shapes": [
     {
@@ -47620,7 +47620,7 @@
         {
           "files": "library",
           "source_files": 559,
-          "avoidable_occurrences": 4782,
+          "avoidable_occurrences": 4785,
           "records": 2753,
           "avoidable": 2301,
           "avoidable_except_explicit_any": 1190,

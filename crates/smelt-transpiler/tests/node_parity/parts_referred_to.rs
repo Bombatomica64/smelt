@@ -23,7 +23,8 @@ fn parts_are_referred_to() -> TestResult {
         ("inside", " = whole.two.0;"),
         ("one_way", "let mut w: &User = b;"),
         ("given_back", "drop(u);"),
-        ("depth", "let below: &SmeltList<Tree> = &t.below;"),
+        ("depth", "below = &t.below;"),
+        ("depth", "child) in below.borrow().iter()"),
     ] {
         let body = generated_fn(&program, name)?;
         ensure(

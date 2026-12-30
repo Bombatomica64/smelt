@@ -199,3 +199,25 @@ function split(lines: string[]): string {
   return text;
 }
 console.log(split(["a,+b", "+c,d,+e", ""]));
+
+// The list is what a call gives back and keeps, and its element is only looked at.
+interface Reading {
+  k: number;
+  name: string;
+  tags: string[];
+}
+const kept: Reading[][] = [];
+function sorted(readings: Reading[]): Reading[] {
+  const made = [...readings].sort((left, right) => left.k - right.k);
+  kept.push(made);
+  return made;
+}
+let hits = 0;
+for (let round = 0; round < 3; round++) {
+  const readings: Reading[] = [];
+  for (let at = 0; at < 5 + round; at++) readings.push({ k: (at * 7) % 5, name: `r${at}`, tags: [`t${at}`] });
+  hits += sorted(readings)[3].k;
+  const last = sorted(readings)[4];
+  hits += last.k + last.name.length;
+  console.log(last.name, last.tags.length, hits, kept.length);
+}

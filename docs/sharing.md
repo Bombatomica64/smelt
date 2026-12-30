@@ -131,6 +131,7 @@ translation, two passes over the MIR write the program with two names, as a hand
 - `RepeatedTest` joins two `if`s in a row on one flag, so that the sides stay apart;
 - `OwnedOnOneSide` gives the side in which the list may be written (`ListWrites`) a name of its own, if nothing else
   needs the element for longer than a look. A branch without an `else` gets an empty one: `else { drop(key); }`.
+  Where the other sides only throw, or the copy costs no more than a reference (`copy_costs`), one name is enough.
 
 They change no answer and need no trust: `other = key` is a site like any other, and the search decides which of the two
 own.
@@ -219,7 +220,7 @@ The best answer is, in this order (decided 28 December 2026):
 4. among those, the one with the fewest copies where the program has none today, so that the output does not
    move without a gain. Of two such places the copy is where a value is kept, not where a name is bound. An element
    is the exception to the first: it is copied where it is kept and not where it is read, unless every way on from
-   the read keeps it;
+   the read keeps it. An argument for a parameter that may be taken by reference is not kept;
 5. the one found first when the choices are tried in the order of the program.
 
 Nothing depends on a hash order or a clock, so the answer does not change from one run to the next.

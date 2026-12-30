@@ -162,6 +162,22 @@ fn an_element_kept_on_one_way_is_copied_there() {
     assert_eq!(holds(source, "keep", "item"), Holds::Kept);
 }
 
+/// A function that only looks at the element does not keep it: the way that ends there
+/// makes no copy.
+#[test]
+fn an_element_given_to_a_look_is_copied_where_it_is_kept() {
+    let source = "function long(text: string): boolean { return text.length > 3; }\n\
+         export function keep(items: string[], kept: string[]): number {\n\
+         \x20 for (let i = 0; i < items.length; i++) {\n\
+         \x20   const item = items[i];\n\
+         \x20   if (long(item)) return i;\n\
+         \x20   kept.push(item);\n\
+         \x20 }\n\
+         \x20 return -1;\n\
+         }\n";
+    assert_ne!(holds(source, "keep", "item"), Holds::Copy);
+}
+
 #[test]
 fn a_tuple_element_read_by_component_is_read_in_place() {
     let source = "export function total(entries: [string, { v: number }][]): number {\n\

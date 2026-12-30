@@ -33,6 +33,8 @@ mod views;
 
 use region::Region;
 
+use smelt_hir::{Type, TypeId, TypeInterner};
+
 use crate::{LocalId, Rvalue};
 
 pub use facts::Facts;
@@ -65,6 +67,35 @@ pub(crate) fn held_locals(
             visit(local);
         }
     });
+}
+
+/// Whether a reference that replaces the copy of a value of type `ty` saves work.
+///
+/// Copying a record copies each field, and copying a counted handle (a
+/// string, a collection, a function, an erased value, an instance) writes
+/// its count twice and leaves a drop behind. A number, a boolean or an
+/// absence is copied for less than a guard costs. A type parameter may be
+/// instantiated at a record.
+#[must_use]
+pub fn copy_costs(types: &TypeInterner, ty: TypeId) -> bool {
+    match types.get(ty) {
+        Some(
+            Type::TypeParam { .. }
+            | Type::Class { .. }
+            | Type::String
+            | Type::Unknown
+            | Type::List(_)
+            | Type::Set(_)
+            | Type::Dict(..)
+            | Type::JsMap(..)
+            | Type::Function(_),
+        ) => true,
+        Some(Type::Tuple(items) | Type::Union(items)) => {
+            items.iter().any(|item| copy_costs(types, *item))
+        }
+        Some(Type::Optional(inner, _)) => copy_costs(types, *inner),
+        _ => false,
+    }
 }
 
 /// A name of one function: a local, a parameter, or the place that a store, a

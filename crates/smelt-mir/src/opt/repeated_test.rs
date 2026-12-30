@@ -80,7 +80,8 @@ struct Test {
     arms: [(bool, BlockId); 2],
 }
 
-/// The branch on a local that ends `block`.
+/// The branch on a local that ends `block`. Where both answers lead to one block, that
+/// block tells nothing of the answer.
 fn test_of(block: &BasicBlock) -> Option<Test> {
     let Some(Terminator::Switch {
         cond,
@@ -90,6 +91,9 @@ fn test_of(block: &BasicBlock) -> Option<Test> {
     else {
         return None;
     };
+    if then_block == else_block {
+        return None;
+    }
     Some(Test {
         flag: cond.local()?,
         block: block.id,

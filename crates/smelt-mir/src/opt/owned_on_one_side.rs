@@ -24,6 +24,8 @@
 //!   ([`ListWrites`]), and all such points are within one side of a branch that the
 //!   read comes before. The side nearest to them is taken.
 //! * Nothing past that side needs the local, so it is one copy for one read.
+//! * Some other way of the branch does more than throw. Otherwise only a run that fails
+//!   would be spared the copy.
 //! * No other use holds on to the element. One that does takes a copy for itself, and
 //!   then the copy at the read is as good.
 //!
@@ -44,7 +46,7 @@ use super::repeated_test::way_to;
 use crate::flow_graph::liveness::{Liveness, Point, private_locals};
 use crate::flow_graph::{Dominators, FlowGraph, successors_with_yields};
 use crate::list_borrow::ListWrites;
-use crate::sharing::held_locals;
+use crate::sharing::{copy_costs, held_locals};
 use crate::{
     BasicBlock, BlockId, LocalId, LocalInit, Mir, MirBody, Operand, Place, Rvalue, Statement,
     Terminator,
@@ -172,17 +174,7 @@ fn elements(mir: &Mir, body: MirBody<'_>) -> Vec<Element> {
         declared.is_some_and(|it| {
             it.init == LocalInit::Definite
                 && *list.unwrap_or(&Type::Never) == Type::List(it.ty)
-                && !matches!(
-                    mir.types.get(it.ty),
-                    Some(
-                        Type::Bool
-                            | Type::Int
-                            | Type::Float
-                            | Type::FixedInt(_)
-                            | Type::Variants(_)
-                            | Type::None(_)
-                    )
-                )
+                && copy_costs(&mir.types, it.ty)
         })
     };
     let mut found: Vec<Element> = reads.filter(is_costly).collect();
@@ -322,20 +314,38 @@ impl Flow<'_> {
         })
     }
 
-    /// Whether the block at `start` is only entered as one of the ways of a branch.
+    /// Whether the block at `start` is only entered as one of the ways of a branch, and
+    /// another does more than throw.
     fn is_side(&self, start: usize) -> bool {
         let Some([branch]) = self.before.get(start).map(Vec::as_slice) else {
             return false;
         };
-        let ending = self
-            .body
-            .blocks
-            .get(*branch)
-            .and_then(|it| it.terminator.as_ref());
+        let Some(leaving) = self.body.blocks.get(*branch) else {
+            return false;
+        };
         matches!(
-            ending,
+            leaving.terminator,
             Some(Terminator::Switch { .. } | Terminator::Match { .. })
-        )
+        ) && successors_with_yields(leaving)
+            .iter()
+            .any(|way| way.index() != start && !self.only_throws(*way))
+    }
+
+    /// Whether a run that comes to `at` goes on to a `throw`, without another branch.
+    fn only_throws(&self, mut at: BlockId) -> bool {
+        let mut seen = HashSet::new();
+        while seen.insert(at)
+            && let Some(block) = self.body.blocks.get(at.index())
+        {
+            if let Some(Terminator::Throw(_)) = block.terminator {
+                return true;
+            }
+            let [next] = *successors_with_yields(block) else {
+                return false;
+            };
+            at = next;
+        }
+        false
     }
 
     /// The blocks of the side that starts at `start`: those that every way to passes

@@ -35,6 +35,10 @@ impl FunctionEmitter<'_> {
     /// The narrowings of this body that only serve to read a field
     /// ([`smelt_mir::arm_fields`]), where the union is stored as an enum of
     /// records.
+    ///
+    /// Decided by the types of the arms: how the text of a variable reads depends on
+    /// this answer ([`Self::is_named_field`] asks for it), so nothing here may ask for
+    /// one.
     fn collect_projections(&self) -> HashMap<LocalId, Projection> {
         let moved = self.moved_narrowings();
         self.list_body
@@ -49,7 +53,7 @@ impl FunctionEmitter<'_> {
                     )
             })
             .filter_map(|(narrowed, read)| Some((*narrowed, self.projection_for(*narrowed, read)?)))
-            .filter(|(_, projection)| matches!(self.read_from_arms(projection), Ok(Some(_))))
+            .filter(|(_, it)| matches!(self.read_from_arms(it, "smelt_union"), Ok(Some(_))))
             .collect()
     }
 
@@ -115,24 +119,30 @@ impl FunctionEmitter<'_> {
 
     /// The value of the field, a copy of its own.
     pub(super) fn project_union_field(&self, read: &Projection) -> Result<RustExpr, EmitError> {
-        let value = self.read_from_arms(read)?;
-        let value = value.ok_or_else(|| EmitError::new("a union has no arm with a field read"))?;
+        let source = self.local_value(read.source)?;
+        let found = self.read_from_arms(read, &source.tight())?;
+        let value = found.ok_or_else(|| EmitError::new("a union has no arm with a field read"))?;
         let stored = self.field_place_ty(read.narrowed, read.field)?;
         Ok(self.settled_read(value, stored)?.0)
     }
 
-    /// The field where the arms store it. `None` if a read of the narrowed value does
-    /// more than take it out of them.
-    fn read_from_arms(&self, read: &Projection) -> Result<Option<RustExpr>, EmitError> {
+    /// The field where the arms of the source, written `value`, store it. `None` if a
+    /// read of the narrowed value does more than take it out of them, which does not
+    /// depend on `value`.
+    fn read_from_arms(
+        &self,
+        read: &Projection,
+        value: &str,
+    ) -> Result<Option<RustExpr>, EmitError> {
         let of = MatchedUnion {
-            value: self.local_value(read.source)?.tight().to_string(),
+            value: value.to_owned(),
             source: self.local_decl(read.source)?.ty,
             ty: read.target,
             variants: read.variants.clone(),
         };
         if self.concrete_union_members(read.target).is_some() {
             return match self.matched_field_read(&of, read.field)? {
-                Some(value) => Ok(Some(value)),
+                Some(found) => Ok(Some(found)),
                 None => self.matched_erased_read(&of, read.field),
             };
         }

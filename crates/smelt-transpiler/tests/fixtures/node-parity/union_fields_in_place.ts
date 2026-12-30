@@ -106,3 +106,49 @@ function label(value: Mixed): string {
   return text + value.label;
 }
 console.log(label("t"), label((n) => "f" + n), label(owner), owner.label);
+
+// A list in each arm, of another type in one of them, written before and after it is
+// read: by the arm that is left, and by the two that are.
+interface Sold { kind: "sold"; items: string[] }
+interface Sent { kind: "sent"; items: string[] }
+interface Lost { kind: "lost"; items: number[] }
+type Parcel = Sold | Sent | Lost;
+function filled(parcel: Parcel): number {
+  if (parcel.kind === "lost") {
+    parcel.items.push(7);
+    const counts = parcel.items;
+    counts.push(counts.length);
+    parcel.items.push(8);
+    return counts.length + parcel.items.length;
+  }
+  parcel.items.push("p");
+  const items = parcel.items;
+  items.push("q" + items.length);
+  parcel.items.push("r");
+  return items.length * 10 + parcel.items.length;
+}
+const parcels: Parcel[] = [
+  { kind: "sold", items: ["a", "b"] },
+  { kind: "sent", items: ["c"] },
+  { kind: "lost", items: [1, 2] },
+];
+for (const parcel of parcels) console.log(filled(parcel), parcel.items);
+
+// The arms store unions of their own, and the read is all of them together.
+interface Wide { kind: "wide"; both: string | number; some: string | number }
+interface Slim { kind: "slim"; both: string; some: number | boolean }
+interface Gone { kind: "gone" }
+type Held = Wide | Slim | Gone;
+function both(held: Wide | Slim): string | number {
+  return held.both;
+}
+function some(held: Held): string {
+  if (held.kind === "gone") return "gone";
+  const found = held.some;
+  if (typeof found === "string") return found.toUpperCase();
+  return typeof found === "number" ? "#" + (found + 1) : String(!found);
+}
+const wide: Wide = { kind: "wide", both: 4, some: "x" };
+const slim: Slim = { kind: "slim", both: "l", some: false };
+console.log(both(wide), both(slim), both({ ...wide, both: "w" }));
+console.log(some(wide), some(slim), some({ ...wide, some: 1 }), some({ ...slim, some: 2 }), some({ kind: "gone" }));

@@ -2,8 +2,10 @@
 //! against Node is pinned by the `tests_answered_before` parity fixture in
 //! `smelt-transpiler`.
 
-use crate::Terminator;
+use super::RepeatedTest;
+use crate::opt::Pass;
 use crate::testing::{dump_of_f, fail, optimized};
+use crate::{BasicBlock, BlockId, Terminator};
 
 /// Asserts that the function `f` of `source` has `expected` branches.
 #[track_caller]
@@ -70,4 +72,47 @@ fn a_test_with_an_open_answer_stays() {
             expected,
         );
     }
+}
+
+/// A test whose two answers lead to one block says nothing of the answer there.
+#[test]
+fn a_test_with_one_way_on_knows_nothing() {
+    let mut mir = optimized("export function f(on: boolean): number { return on ? 1 : 2; }\n");
+    let names = &mir.symbols;
+    let mut functions = mir.functions.iter_mut();
+    let function = functions
+        .find(|function| names.get(function.name) == Some("f"))
+        .unwrap_or_else(|| fail("no function `f`".to_owned()));
+    let count = u32::try_from(function.blocks.len()).unwrap_or_else(|it| fail(it.to_string()));
+    let (between, second) = (BlockId(count), BlockId(count + 1));
+    let first = function
+        .blocks
+        .first_mut()
+        .unwrap_or_else(|| fail("no block".to_owned()));
+    let mut test = first.terminator.clone();
+    let span = first.span;
+    let block = |id, terminator| BasicBlock {
+        id,
+        statements: Vec::new(),
+        terminator,
+        method_walk: false,
+        span,
+    };
+    let after = [
+        block(between, Some(Terminator::Goto(second))),
+        block(second, test.clone()),
+    ];
+    if let Some(Terminator::Switch {
+        then_block,
+        else_block,
+        ..
+    }) = &mut test
+    {
+        (*then_block, *else_block) = (between, between);
+    }
+    first.terminator = test;
+    function.blocks.extend(after);
+    let before = dump_of_f(&mir);
+    assert_eq!(before.matches("switch").count(), 2, "{before}");
+    assert!(!RepeatedTest.run(&mut mir), "{}", dump_of_f(&mir));
 }
