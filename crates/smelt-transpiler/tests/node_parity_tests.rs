@@ -6755,3 +6755,41 @@ fn arguments_taken_once() -> TestResult {
 fn pair_evaluated_once() -> TestResult {
     verify_node_parity("pair_evaluated_once")
 }
+
+/// A field several arms of a union have, each at its own type, is written where the
+/// value is known to be one of them.
+#[test]
+fn union_field_written() -> TestResult {
+    verified_program("union_field_written", &[]).map(drop)
+}
+
+/// What a test of a union said is known where it is kept in a `const`, and after a
+/// branch that leaves.
+#[test]
+fn union_test_kept() -> TestResult {
+    verified_program("union_test_kept", &[]).map(drop)
+}
+
+/// A conditional whose two sides are different arms of a union answers the union.
+#[test]
+fn union_in_conditional() -> TestResult {
+    verified_program("union_in_conditional", &[]).map(drop)
+}
+
+/// An element that a variable refers to in its list is thrown.
+#[test]
+fn held_element_thrown() -> TestResult {
+    verified_program("held_element_thrown", &[]).map(drop)
+}
+
+/// A list that a closure captures is replaced right after a write that may throw.
+#[test]
+fn list_replaced_after_checked_write() -> TestResult {
+    verified_program("list_replaced_after_checked_write", &[]).map(drop)
+}
+
+/// A write by index through an `unknown` that is an array reaches the array.
+#[test]
+fn erased_list_written() -> TestResult {
+    verified_program("erased_list_written", &[]).map(drop)
+}

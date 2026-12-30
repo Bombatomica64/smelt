@@ -311,7 +311,7 @@ pub(crate) enum Stmt {
     Give(Pick, Num),
     /// `if (k < list.length) { const x = list[k]; .. }`: the element is held while
     /// the block runs.
-    Hold(Pick, Index, Vec<Self>),
+    Hold(Box<Held>, Vec<Self>),
     /// A test of a union value's literal field: the value, how the test is
     /// spelled, the arms it lets through, and the two ways on.
     Narrow(Pick, Pick, Pick, Vec<Self>, Vec<Self>),
@@ -335,6 +335,21 @@ pub(crate) enum Stmt {
     Closure(bool, Vec<Self>, Num),
     /// A closure called for its effects.
     Run(Pick, Num),
+}
+
+/// An element of a list that a variable holds.
+#[derive(Debug, Clone)]
+pub(crate) struct Held {
+    /// The list.
+    pub(crate) list: Pick,
+    /// Where in it the element is.
+    pub(crate) at: Index,
+    /// A list of the same type, which may be empty: a loop over it gives the
+    /// variable each of its elements.
+    pub(crate) walked: Option<Pick>,
+    /// The list gets a second name when the condition holds, and is made shorter
+    /// or turned around through that while the element is held; the pick says how.
+    pub(crate) written: Option<(Pick, Cond)>,
 }
 
 /// The field an assignment writes.

@@ -5,7 +5,8 @@
 //! other, so a whole batch of them is judged by one compilation.
 
 use crate::program::{
-    Cond, Field, Head, Index, Item, List, Many, Maybe, Num, One, Program, Shape, Stmt, Text, Value,
+    Cond, Field, Head, Held, Index, Item, List, Many, Maybe, Num, One, Program, Shape, Stmt, Text,
+    Value,
 };
 
 /// Every variant of `program` one step smaller, the biggest cuts first.
@@ -90,7 +91,30 @@ fn cut_statements(program: &Program, out: &mut Vec<Program>) {
             if nested {
                 out.push(variant);
             }
+            for part in [Held::walked_part, Held::written_part] {
+                let mut had = false;
+                let variant = with_block(program, target, |block| {
+                    if let Some(Stmt::Hold(held, _)) = block.get_mut(at) {
+                        had = part(held);
+                    }
+                });
+                if had {
+                    out.push(variant);
+                }
+            }
         }
+    }
+}
+
+impl Held {
+    /// Takes the loop away; whether there was one.
+    fn walked_part(&mut self) -> bool {
+        self.walked.take().is_some()
+    }
+
+    /// Takes the write through a second name away; whether there was one.
+    fn written_part(&mut self) -> bool {
+        self.written.take().is_some()
     }
 }
 
@@ -142,7 +166,7 @@ fn inner_blocks(statement: &mut Stmt, visit: &mut dyn FnMut(&mut Vec<Stmt>)) {
         Stmt::IfPresent(_, body)
         | Stmt::Loop(_, _, body)
         | Stmt::Closure(_, body, _)
-        | Stmt::Hold(_, _, body) => {
+        | Stmt::Hold(_, body) => {
             visit(body);
         }
         _ => {}
@@ -337,11 +361,15 @@ fn in_statement(statement: &mut Stmt, visit: Visit<'_>) {
             in_cond(test, visit);
         }
         Stmt::Throw(text) => in_text(text, visit),
+        Stmt::Hold(held, _) => {
+            if let Some((_, test)) = &mut held.written {
+                in_cond(test, visit);
+            }
+        }
         Stmt::SetOne(_, _, one) | Stmt::AddOne(_, one) => in_one(one, visit),
         Stmt::Step(..)
         | Stmt::Reverse(_)
         | Stmt::Cut(..)
-        | Stmt::Hold(..)
         | Stmt::Narrow(..)
         | Stmt::IfPresent(..)
         | Stmt::Loop(..)

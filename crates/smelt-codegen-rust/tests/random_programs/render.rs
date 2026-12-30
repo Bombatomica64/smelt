@@ -20,8 +20,8 @@
 use std::fmt::Write as _;
 
 use crate::program::{
-    Cond, Field, Fields, Head, Helper, Index, Item, List, Many, Maybe, Num, One, Pick, Program,
-    Shape, Stmt, Text, Value, Writers,
+    Cond, Field, Fields, Head, Held, Helper, Index, Item, List, Many, Maybe, Num, One, Pick,
+    Program, Shape, Stmt, Text, Value, Writers,
 };
 
 /// What every generated file starts with: the `Item` type and the printers.
@@ -1293,25 +1293,9 @@ impl Renderer {
                 }
             }
             Stmt::Cut(pick, how) => {
-                const CUTS: [&str; 5] = [
-                    "pop()",
-                    "shift()",
-                    "length = 0",
-                    "reverse()",
-                    "splice(0, 1)",
-                ];
                 if let Some((list, elem)) = choose(&self.lists_of_many(), *pick).cloned() {
-                    let cut = constant(&CUTS, how / 8);
-                    self.line(&match how % 8 {
-                        // By a function that is given it, and by a callback.
-                        0 | 1 => match elem {
-                            Elem::Text => format!("cutTexts({list});"),
-                            Elem::Item => format!("cutItems({list});"),
-                            Elem::Shape => format!("{}cut({list});", self.entry),
-                        },
-                        2 => format!("[1, 2].forEach(() => {{ {list}.{cut}; }});"),
-                        _ => format!("{list}.{cut};"),
-                    });
+                    let cut = self.cut(&list, elem, *how);
+                    self.line(&cut);
                 }
             }
             Stmt::Give(pick, by) => {
@@ -1321,7 +1305,7 @@ impl Renderer {
                     None => self.print(&by, Ty::Num),
                 }
             }
-            Stmt::Hold(pick, at, body) => return self.hold(*pick, at, body),
+            Stmt::Hold(held, body) => return self.hold(held, body),
             Stmt::Narrow(pick, form, through, then, other) => {
                 return self.narrow(*pick, *form, *through, [then, other]);
             }
@@ -1474,19 +1458,27 @@ impl Renderer {
         }
     }
 
-    /// An element of a list read into a `const` that a block uses, and prints at
+    /// An element of a list read into a variable that a block uses, and prints at
     /// its end: whatever the block does to the list, the element is the same.
-    fn hold(&mut self, pick: Pick, at: &Index, body: &[Stmt]) -> bool {
-        let Some((list, elem)) = choose(&self.lists_of_many(), pick).cloned() else {
+    fn hold(&mut self, held: &Held, body: &[Stmt]) -> bool {
+        let Some((list, elem)) = choose(&self.lists_of_many(), held.list).cloned() else {
             return self.bare_block(body);
         };
+        let write = held.written.as_ref().map(|(how, test)| {
+            let write = self.second_name(&list, elem, *how, test);
+            if how / 64 == 0 {
+                format!("if (1 < {list}.length) {{ {write} }}")
+            } else {
+                write
+            }
+        });
         let counters: Vec<String> = self
             .vars
             .iter()
             .filter(|var| var.counter)
             .map(|var| var.name.clone())
             .collect();
-        let (test, at) = match at {
+        let (test, at) = match &held.at {
             Index::Small(at) => (format!("{} < {list}.length", at % 3), (at % 3).to_string()),
             Index::Var(at) => {
                 let at = choose(&counters, *at).cloned();
@@ -1499,8 +1491,24 @@ impl Renderer {
         self.scope(|renderer| {
             let name = renderer.fresh("e");
             let annotation = renderer.annotation(elem.ty());
-            renderer.line(&format!("const {name}: {annotation} = {list}[{at}];"));
-            renderer.declare(&name, elem.ty(), Writers::Nobody, Effects::default());
+            let (keyword, writers) = match held.walked {
+                Some(_) => ("let", Writers::Anyone),
+                None => ("const", Writers::Nobody),
+            };
+            renderer.line(&format!("{keyword} {name}: {annotation} = {list}[{at}];"));
+            if let Some(walked) = held.walked {
+                let mut lists = renderer.lists_of_many();
+                lists.retain(|(_, held)| held.ty() == elem.ty());
+                let walked = choose(&lists, walked).map_or(&list, |(walked, _)| walked);
+                let each = renderer.fresh("e");
+                renderer.line(&format!(
+                    "for (const {each} of {walked}) {{ {name} = {each}; }}"
+                ));
+            }
+            renderer.declare(&name, elem.ty(), writers, Effects::default());
+            if let Some(write) = write {
+                renderer.line(&write);
+            }
             let left = renderer.statements(body);
             if !left {
                 renderer.print(&name, elem.ty());
@@ -1509,6 +1517,46 @@ impl Renderer {
         });
         self.line("}");
         false
+    }
+
+    /// Gives `list` a second name where `test` holds, and answers the statement
+    /// that makes it shorter or turns it around through that.
+    fn second_name(&mut self, list: &str, elem: Elem, how: Pick, test: &Cond) -> String {
+        let test = self.cond(test);
+        let name = self.fresh("v");
+        let annotation = self.annotation(Ty::Many(elem));
+        self.line(&format!("let {name}: {annotation} = [];"));
+        self.line(&format!("if ({test}) {{ {name} = {list}; }}"));
+        self.declare(&name, Ty::Many(elem), Writers::Anyone, Effects::default());
+        if how & 1 == 0 {
+            return self.cut(&name, elem, how / 2);
+        }
+        let closure = self.fresh("f");
+        let cut = self.cut(&name, elem, how / 2);
+        self.line(&format!("const {closure} = (): void => {{ {cut} }};"));
+        format!("{closure}();")
+    }
+
+    /// The statement that makes a list shorter or turns it around: in place, by a
+    /// function that is given it, or by a callback.
+    fn cut(&self, list: &str, elem: Elem, how: Pick) -> String {
+        const CUTS: [&str; 5] = [
+            "pop()",
+            "shift()",
+            "length = 0",
+            "reverse()",
+            "splice(0, 1)",
+        ];
+        let cut = constant(&CUTS, how / 8);
+        match how % 8 {
+            0 | 1 => match elem {
+                Elem::Text => format!("cutTexts({list});"),
+                Elem::Item => format!("cutItems({list});"),
+                Elem::Shape => format!("{}cut({list});", self.entry),
+            },
+            2 => format!("[1, 2].forEach(() => {{ {list}.{cut}; }});"),
+            _ => format!("{list}.{cut};"),
+        }
     }
 
     /// A test of which arm a union value is of, and the block of each answer;
