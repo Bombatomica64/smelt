@@ -119,7 +119,10 @@ a jump to stand there, and every way there to hold the guard:
 - a `return`, a `break` or a `continue` leaves by its own way, and the guard is given back on each;
 - a throw that the same function catches has no such place. The guard counts as used in the handler too. If that handler, or what
   follows it, writes the list, the local owns a copy: that choice is settled and the answer is looked for again;
-- a view of an element of a view borrows both lists. The inner one is given back first.
+- a view of an element of a view borrows both lists. The inner one is given back first;
+- after a loop that fills a view, the view may not be there: the loop may not have run. A name that may refer to it can still
+  be used (`let row = first; for (const one of items) row = one;`), and the view counts as used for as long. If the list is
+  written then, the local owns a copy.
 
 ## Two names for one element
 
