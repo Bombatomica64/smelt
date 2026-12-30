@@ -1,6 +1,7 @@
 //! Python clocks read external state on every call.
 use super::{PyLibraryKind::Function, PyLibraryRow};
 
+/// Wall time uses the Unix epoch. Both elapsed-time clocks share a monotonic origin.
 pub(super) const ROWS: &[PyLibraryRow] = &[
     PyLibraryRow::new(Function, "time.time", "() -> float", "SmeltPyClock::wall")
         .calls_nothing()
