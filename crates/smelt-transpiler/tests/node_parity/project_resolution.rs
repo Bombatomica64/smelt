@@ -244,7 +244,7 @@ fn declared_globals() -> TestResult {
         [
             "fn count() -> f64",
             "fn label() -> JsString",
-            ".unwrap_or(JsString::from(\"none\"))",
+            ".unwrap_or(smelt_text!(\"none\").clone())",
         ]
         .iter()
         .all(|typed| program.contains(typed)),

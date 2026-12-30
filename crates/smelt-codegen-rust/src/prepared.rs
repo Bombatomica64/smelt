@@ -271,7 +271,10 @@ fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_h
     {
         return None;
     }
-    let strays = kept_properties(mir)?;
+    // `mir` may not be settled yet. A view of a record at a function is one at the
+    // erased value, and lowering names the reads it can make throw only once its type
+    // says so.
+    let strays = kept_properties(&function_arguments::settled(mir))?;
     krate.asking_values(&|object, field| {
         object_records(&krate.types, object)
             .any(|record| strays.may_be_undeclared(record, field) || strays.keeps(record, field))
