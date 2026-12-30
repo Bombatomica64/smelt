@@ -899,6 +899,26 @@ fn an_equality_and_a_fallback_read_a_stray_absence() {
     );
 }
 
+/// A use that only looks at such a property reads it in the object's cell, as
+/// it does any other. The check that may throw stays where the program reads,
+/// so a property read before other code runs is still copied there.
+#[test]
+fn a_stray_property_is_looked_at_in_its_cell() {
+    let source = source_for(
+        "interface Named { label: string }\n\
+         function rename(n: any, value: any): void { n.label = value; }\n\
+         function size(n: Named): number { return n.label.length; }\n\
+         function late(n: Named): number { const own = n.label; console.log(1); return own.length; }\n\
+         function run(): void { const n: Named = { label: \"a\" }; rename(n, 1); size(n); late(n); }\n",
+    );
+    let size = rust_fn(&source, "size");
+    assert!(size.contains("smelt_typed_read("), "{size}");
+    assert!(!size.contains(".clone()"), "{size}");
+    let late = rust_fn(&source, "late");
+    let read = late.find("smelt_typed_read(");
+    assert!(read.is_some() && read < late.find("println!"), "{late}");
+}
+
 /// A class's objects may be read at any type of its hierarchy, so a property
 /// one of them may leave stray is one in all of them.
 #[test]

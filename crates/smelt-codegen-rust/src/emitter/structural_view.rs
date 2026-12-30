@@ -604,6 +604,22 @@ impl FunctionEmitter<'_> {
             || self.stray_field(base_ty, field).is_some()
     }
 
+    /// Whether the property `field` of a record of type `base_ty` is read from
+    /// another place than the record's own field: through a view of it, or from
+    /// a stand-in for the object kept there.
+    pub(super) fn reads_through_view(
+        &self,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> Result<bool, EmitError> {
+        Ok(self.is_view_target_type(base_ty)
+            || self.field_view_accessors(base_ty, field).is_some()
+            || match self.stray_field(base_ty, field) {
+                Some(own) => self.stand_in_cell("", base_ty, &own)?.is_some(),
+                None => false,
+            })
+    }
+
     /// The two distinct object shapes of a record-to-record conversion.
     fn shape_pair(&self, source: TypeId, target: TypeId) -> Option<(Symbol, Symbol)> {
         let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
