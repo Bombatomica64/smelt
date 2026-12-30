@@ -823,7 +823,7 @@ pub(crate) fn widened_fields(
         let rust = context.names().field(mir, field.name).into_string();
         let own = MirField {
             ty: stored_ty,
-            ..field.clone()
+            ..field
         };
         let kept = context
             .strays()
