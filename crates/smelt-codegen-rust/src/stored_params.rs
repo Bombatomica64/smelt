@@ -76,10 +76,7 @@ impl Stored<'_> {
     fn add_record(&mut self, name: Symbol, args: &[TypeId], stored: &mut HashSet<Kind>) {
         // The fields of a class another one extends are not all it has, and a
         // record met again in its own fields can have its arguments swapped there.
-        if self.open.contains(&name) {
-            return;
-        }
-        if !self.declares_all_fields(name) {
+        if self.open.contains(&name) || !self.declares_all_fields(name) {
             let mut named = HashSet::new();
             for arg in args {
                 collect_type_param_occurrences(self.mir, *arg, &mut named);
