@@ -322,9 +322,11 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<s
     Some(told)
 }
 
-/// The records of `mir` whose objects may own properties that the type does not declare, by
-/// name, where one of them is read at a computed key ([`Mir::keyed_record_reads`]); none
-/// otherwise. An object has such a property
+/// The open records of `mir`, by name: those whose objects may own properties that the type
+/// does not declare.
+///
+/// None where no open record is read at a computed key ([`Mir::keyed_record_reads`]). An
+/// object has such a property
 ///
 /// * when it was built with it, from a value without a type or a literal;
 /// * when it is of a wider record, seen as this one;
