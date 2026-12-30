@@ -44,7 +44,7 @@ function summed(): number {
   return Number(mixed[1]!.toFixed(1));
 }
 function named(own: { name: string }): number { return own.name.length; }
-for (const run of [counted, summed, () => named({ name: get(words, "x") })]) {
+for (const run of [counted, summed, () => named({ name: pick("a", "x") })]) {
   try { run(); console.log("went on"); } catch (error) { console.log(error instanceof TypeError); }
 }
 const own = { right: pick("am", "x"), b: 1 };
