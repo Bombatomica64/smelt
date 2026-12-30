@@ -28,7 +28,9 @@ const RUN_LIMIT: Duration = Duration::from_secs(5);
 /// A TypeScript file: its path in the checked program, and its text.
 #[derive(Debug, Clone)]
 pub(crate) struct Source {
-    /// The path the checker's facts are keyed by.
+    /// The path the checker's facts are keyed by. It is absolute, as the
+    /// compiler's own are: the checker names the file a type is declared in by
+    /// its absolute path, and a type of a file under another name has no name.
     pub(crate) path: String,
     /// The text.
     pub(crate) text: String,
@@ -38,7 +40,7 @@ impl Source {
     /// `text` as the file called `name`.
     pub(crate) fn new(name: &str, text: String) -> Self {
         Self {
-            path: format!("src/{name}.ts"),
+            path: format!("/src/{name}.ts"),
             text,
         }
     }
@@ -64,9 +66,7 @@ pub(crate) fn check(sources: &[Source]) -> (TsTypeFacts, Vec<(String, String)>) 
             let start = diagnostic
                 .start
                 .map_or(0, |start| usize::try_from(start).unwrap_or_default());
-            let source = sources
-                .iter()
-                .find(|source| file.ends_with(&format!("/{}", source.path)));
+            let source = sources.iter().find(|source| file.ends_with(&source.path));
             let line = source
                 .and_then(|source| {
                     let number = source.text.get(..start)?.lines().count();

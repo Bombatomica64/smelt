@@ -9,6 +9,9 @@
 //!   none, so the work is bounded;
 //! * inside a loop that walks a list, nothing may grow or replace a list, not
 //!   even through a call;
+//! * a value of the union type is read only at the arms it can be of: the
+//!   renderer follows the narrowing of the type checker, and where it does not
+//!   know the answer it reads no field;
 //! * a write to an element stays within the list or appends exactly at its
 //!   length: beyond it Smelt differs from JavaScript by decision;
 //! * the values a type checker would call constant (`1 === 2`, `undefined ?? 1`)
@@ -17,8 +20,8 @@
 use std::fmt::Write as _;
 
 use crate::program::{
-    Cond, Field, Head, Helper, Index, Item, List, Maybe, Num, Pick, Program, Stmt, Text, Value,
-    Writers,
+    Cond, Field, Fields, Head, Helper, Index, Item, List, Many, Maybe, Num, One, Pick, Program,
+    Shape, Stmt, Text, Value, Writers,
 };
 
 /// What every generated file starts with: the `Item` type and the printers.
@@ -88,6 +91,16 @@ enum Ty {
     Counts,
     /// `Record<string, number[]>`.
     Groups,
+    /// The nested record of a union's field.
+    Part,
+    /// A field of a union whose type differs between the arms.
+    Mixed,
+    /// The program's union.
+    Shape,
+    /// A list of elements that are not numbers.
+    Many(Elem),
+    /// The answer of a test of a union value's literal field, kept in a `const`.
+    Flag,
     /// `() => number`.
     Thunk,
     /// `(a: number) => number`.
@@ -96,8 +109,107 @@ enum Ty {
     Hidden,
 }
 
+/// The element type of a list of [`Many`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Elem {
+    /// `string`.
+    Text,
+    /// `Item`.
+    Item,
+    /// The program's union.
+    Shape,
+}
+
+impl Elem {
+    /// The type of an element.
+    const fn ty(self) -> Ty {
+        match self {
+            Self::Text => Ty::Text,
+            Self::Item => Ty::Item,
+            Self::Shape => Ty::Shape,
+        }
+    }
+}
+
+/// The type of a union's field in one arm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FieldKind {
+    /// `number`.
+    Num,
+    /// `number[]`.
+    List,
+    /// `Part`, a nested record.
+    Part,
+    /// `Inner`, a union itself.
+    Inner,
+    /// `string`.
+    Text,
+    /// An optional `number`.
+    Maybe,
+}
+
+impl FieldKind {
+    /// Every kind.
+    const ALL: [Self; 6] = [
+        Self::Num,
+        Self::List,
+        Self::Part,
+        Self::Inner,
+        Self::Text,
+        Self::Maybe,
+    ];
+
+    /// Its declaration in a record, and the function of the prelude that shows it.
+    const fn spelled(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Num => (": number", "showNumber"),
+            Self::List => (": number[]", "showList"),
+            Self::Part => (": Part", "showPart"),
+            Self::Inner => (": Inner", "showInner"),
+            Self::Text => (": string", "showText"),
+            Self::Maybe => ("?: number", "showMaybe"),
+        }
+    }
+
+    /// The type of a read that finds this kind in every arm.
+    const fn ty(self) -> Ty {
+        match self {
+            Self::Num => Ty::Num,
+            Self::List => Ty::List,
+            Self::Part => Ty::Part,
+            Self::Inner => Ty::Mixed,
+            Self::Text => Ty::Text,
+            Self::Maybe => Ty::Maybe,
+        }
+    }
+}
+
+/// The fields of each arm of a union: the kind of the field at each position,
+/// `None` where the arm has none.
+type Arms = Vec<Vec<Option<FieldKind>>>;
+
+/// The literals that tell the arms apart.
+const ARMS: [&str; 4] = ["a", "b", "c", "d"];
+
+/// The arms `picks` stand for. An arm mostly has the first arm's kind at a
+/// position, sometimes another, sometimes no such field.
+fn arms(picks: &[Vec<Pick>]) -> Arms {
+    let kind = |pick: Pick| choose(&FieldKind::ALL, pick).copied();
+    let first = picks.first().map_or(&[][..], Vec::as_slice);
+    let mut arms: Arms = vec![first.iter().map(|pick| kind(*pick)).collect()];
+    for arm in picks.iter().skip(1).take(ARMS.len().saturating_sub(1)) {
+        let fields = arm.iter().enumerate().map(|(at, pick)| match pick % 8 {
+            0..=4 => first.get(at).and_then(|pick| kind(*pick)),
+            5 | 6 => kind(pick / 8),
+            _ => None,
+        });
+        arms.push(fields.collect());
+    }
+    arms
+}
+
 impl Ty {
-    /// The annotation of a variable that is not a closure.
+    /// The annotation of a variable that is not a closure, nor of the union.
     const fn annotation(self) -> &'static str {
         match self {
             Self::Num => "number",
@@ -108,7 +220,16 @@ impl Ty {
             Self::Maybe => "number | undefined",
             Self::Counts => "Record<string, number>",
             Self::Groups => "Record<string, number[]>",
-            Self::Thunk | Self::Function | Self::Hidden => "never",
+            Self::Part => "Part",
+            Self::Many(Elem::Text) => "string[]",
+            Self::Many(Elem::Item) => "Item[]",
+            Self::Many(Elem::Shape)
+            | Self::Shape
+            | Self::Mixed
+            | Self::Flag
+            | Self::Thunk
+            | Self::Function
+            | Self::Hidden => "never",
         }
     }
 }
@@ -133,6 +254,17 @@ impl Effects {
 /// A variable in scope.
 #[derive(Debug, Clone)]
 struct Var {
+    /// For a union value, the arms the type checker narrowed it to, one bit
+    /// each; none when that is not known, and then no field of it is read. For a
+    /// [`Ty::Flag`], the arms of `about` for which it is true.
+    arms: u8,
+    /// The union value a flag is about.
+    about: Option<String>,
+    /// Who may assign it and its arms, before a way out of the block narrowed it
+    /// for the rest of the block.
+    before: Option<Writers>,
+    /// Whether it counts a loop, so it is a whole number from 0.
+    counter: bool,
     /// Its name.
     name: String,
     /// Its type here.
@@ -152,6 +284,9 @@ struct Var {
 struct Frame {
     /// The labels of the enclosing loops, outermost first.
     loops: Vec<Option<String>>,
+    /// How many loops enclosed the innermost `switch`: a `break` with no label
+    /// and no loop further in would leave the `switch`.
+    switched: Option<usize>,
     /// Whether an enclosing loop walks a list, so none may grow.
     frozen: bool,
     /// Whether `return` carries a number.
@@ -213,7 +348,14 @@ pub(crate) fn render(program: &Program, entry: &str) -> Rendered {
         helpers: Vec::new(),
         named: 0,
         frame: Frame::default(),
+        union: if program.union.is_empty() {
+            Vec::new()
+        } else {
+            arms(&program.union)
+        },
+        jumped: false,
     };
+    renderer.union_type();
     for helper in &program.helpers {
         renderer.helper(helper);
     }
@@ -283,9 +425,149 @@ struct Renderer {
     named: usize,
     /// The function being rendered.
     frame: Frame,
+    /// The arms of the program's union; empty when it has none.
+    union: Arms,
+    /// Whether the last block that left did so by a `return`, `throw`, `break` or
+    /// `continue` at its own end.
+    jumped: bool,
 }
 
 impl Renderer {
+    /// The union type, and the functions that take one: one that shows it, one
+    /// that gives it back at its declared type, and one that writes into it.
+    fn union_type(&mut self) {
+        if self.union.is_empty() {
+            return;
+        }
+        let entry = self.entry.clone();
+        let (mut types, mut names, mut show, mut write) =
+            (String::new(), Vec::new(), String::new(), String::new());
+        for (tag, arm) in ARMS.iter().zip(&self.union) {
+            let name = format!("{entry}{}", tag.to_uppercase());
+            let _ = write!(types, "interface {name} {{ kind: \"{tag}\"");
+            let _ = write!(show, "  if (value.kind === \"{tag}\") {{ return \"{tag}\"");
+            let _ = write!(write, "  if (value.kind === \"{tag}\") {{");
+            for (at, kind) in arm.iter().enumerate() {
+                let Some(kind) = kind else { continue };
+                let (declared, shown) = kind.spelled();
+                let _ = write!(types, "; f{at}{declared}");
+                let _ = write!(show, " + {shown}(value.f{at})");
+                match kind {
+                    FieldKind::Num => {
+                        let _ = write!(write, " value.f{at} = by;");
+                    }
+                    FieldKind::Part => {
+                        let _ = write!(write, " value.f{at}.n += by;");
+                    }
+                    FieldKind::Maybe => {
+                        let _ = write!(write, " value.f{at} = undefined;");
+                    }
+                    FieldKind::List | FieldKind::Inner | FieldKind::Text => {}
+                }
+            }
+            types.push_str(" }\n");
+            show.push_str("; }\n");
+            write.push_str(" }\n");
+            names.push(name);
+        }
+        let union = self.union_name();
+        let _ = write!(
+            self.out,
+            "{types}type {union} = {};\n\
+             function {entry}show(value: {union}): string {{\n{show}  return \"none\";\n}}\n\
+             function {entry}same(value: {union}): {union} {{ return value; }}\n\
+             function {entry}write(value: {union}, by: number): void {{\n{write}}}\n\
+             function {entry}cut(values: {union}[]): void {{ values.splice(0, 1); }}\n\
+             function {entry}all(values: {union}[]): string {{ \
+             return values.map((value) => {entry}show(value)).join(\"|\"); }}\n",
+            names.join(" | ")
+        );
+    }
+
+    /// The name of the program's union type.
+    fn union_name(&self) -> String {
+        format!("{}U", self.entry)
+    }
+
+    /// The annotation of a variable of type `ty`.
+    fn annotation(&self, ty: Ty) -> String {
+        match ty {
+            Ty::Shape => self.union_name(),
+            Ty::Many(Elem::Shape) => format!("{}[]", self.union_name()),
+            _ => ty.annotation().to_owned(),
+        }
+    }
+
+    /// Every arm of the union, one bit each.
+    fn every_arm(&self) -> u8 {
+        (0..self.union.len()).fold(0, |all, at| all | 1 << at)
+    }
+
+    /// The fields every arm in `arms` has: the name, and the type of a read.
+    fn common_fields(&self, arms: u8) -> Vec<(String, Ty)> {
+        let mut possible = self
+            .union
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| arms >> at & 1 == 1)
+            .map(|(_, arm)| arm);
+        let Some(first) = possible.next() else {
+            return Vec::new();
+        };
+        let others: Vec<_> = possible.collect();
+        let mut fields = Vec::new();
+        for (at, kind) in first.iter().enumerate() {
+            let Some(kind) = *kind else { continue };
+            let elsewhere: Option<Vec<FieldKind>> = others
+                .iter()
+                .map(|arm| arm.get(at).copied().flatten())
+                .collect();
+            let Some(elsewhere) = elsewhere else { continue };
+            let ty = if elsewhere.iter().all(|other| *other == kind) {
+                kind.ty()
+            } else {
+                Ty::Mixed
+            };
+            fields.push((format!("f{at}"), ty));
+        }
+        fields
+    }
+
+    /// The readable places of type `ty` inside another value: a field of an item,
+    /// of a union value whose arms all have it, or of a nested record.
+    fn field_places(&self, ty: Ty) -> Vec<String> {
+        let field = match ty {
+            Ty::Num => Some("n"),
+            Ty::Text => Some("s"),
+            Ty::List => Some("xs"),
+            Ty::Maybe => Some("o"),
+            _ => None,
+        };
+        let mut places: Vec<String> = field
+            .iter()
+            .flat_map(|field| {
+                let items = self.names(Ty::Item).into_iter();
+                items.map(move |item| format!("{item}.{field}"))
+            })
+            .collect();
+        let mut parts = self.names(Ty::Part);
+        for var in self.vars.iter().filter(|var| var.ty == Ty::Shape) {
+            for (field, kind) in self.common_fields(var.arms) {
+                let place = format!("{}.{field}", var.name);
+                if kind == Ty::Part {
+                    parts.push(place.clone());
+                }
+                if kind == ty {
+                    places.push(place);
+                }
+            }
+        }
+        if let Some(field) = field.filter(|_| matches!(ty, Ty::Num | Ty::List)) {
+            places.extend(parts.iter().map(|part| format!("{part}.{field}")));
+        }
+        places
+    }
+
     /// Appends an indented line.
     fn line(&mut self, text: &str) {
         for _ in 0..self.indent {
@@ -310,7 +592,18 @@ impl Renderer {
             closure_written: false,
             narrowed: false,
             effects,
+            arms: if ty == Ty::Shape { self.every_arm() } else { 0 },
+            about: None,
+            before: None,
+            counter: false,
         });
+    }
+
+    /// The variable declared last.
+    fn latest(&mut self, change: impl FnOnce(&mut Var)) {
+        if let Some(var) = self.vars.last_mut() {
+            change(var);
+        }
     }
 
     /// The names in scope at type `ty`. One a closure writes counts several
@@ -329,20 +622,7 @@ impl Renderer {
     /// A readable place of type `ty`: a variable, or that field of an item.
     fn place(&self, ty: Ty, pick: Pick) -> Option<String> {
         let mut places = self.names(ty);
-        let field = match ty {
-            Ty::Num => Some("n"),
-            Ty::Text => Some("s"),
-            Ty::List => Some("xs"),
-            Ty::Maybe => Some("o"),
-            _ => None,
-        };
-        if let Some(field) = field {
-            places.extend(
-                self.names(Ty::Item)
-                    .iter()
-                    .map(|item| format!("{item}.{field}")),
-            );
-        }
+        places.extend(self.field_places(ty));
         choose(&places, pick).cloned()
     }
 
@@ -383,7 +663,10 @@ impl Renderer {
     fn nested<T>(&mut self, returns: bool, render: impl FnOnce(&mut Self) -> T) -> (T, Effects) {
         let saved_vars = self.vars.clone();
         for var in &mut self.vars {
-            if var.narrowed {
+            // The checker may or may not still narrow a `let` in there.
+            if var.ty == Ty::Shape && (var.narrowed || var.before.is_some()) {
+                var.arms = 0;
+            } else if var.narrowed {
                 var.ty = Ty::Hidden;
             }
         }
@@ -398,7 +681,10 @@ impl Renderer {
         let effects = self.frame.effects;
         self.frame = saved_frame;
         for (var, saved) in self.vars.iter_mut().zip(saved_vars) {
-            var.ty = saved.ty;
+            *var = Var {
+                closure_written: var.closure_written,
+                ..saved
+            };
         }
         (result, effects)
     }
@@ -681,8 +967,143 @@ impl Renderer {
             Value::List(list) => (self.list(list), Ty::List),
             Value::Item(item) => (self.item(item), Ty::Item),
             Value::Maybe(maybe) => (self.maybe(maybe), Ty::Maybe),
+            Value::Shape(shape) => {
+                let (text, arms) = self.shape(shape);
+                (self.at_declared_type(text, arms), Ty::Shape)
+            }
+            Value::Field(pick) => {
+                let fields: Vec<(String, Ty)> = self
+                    .vars
+                    .iter()
+                    .filter(|var| var.ty == Ty::Shape)
+                    .flat_map(|var| {
+                        let fields = self.common_fields(var.arms).into_iter();
+                        fields.map(|(field, ty)| (format!("{}.{field}", var.name), ty))
+                    })
+                    .collect();
+                choose(&fields, *pick)
+                    .cloned()
+                    .unwrap_or_else(|| (constant(&NUMBERS, *pick).to_owned(), Ty::Num))
+            }
+            Value::Many(many) => self.many(many),
             Value::Counts => ("{}".to_owned(), Ty::Counts),
             Value::Groups => ("{}".to_owned(), Ty::Groups),
+        }
+    }
+
+    /// `text`, a union value the checker knows to be of `arms`, at its declared
+    /// type: assigned as it is, it would narrow the variable.
+    fn at_declared_type(&self, text: String, arms: u8) -> String {
+        if arms == self.every_arm() {
+            text
+        } else {
+            format!("{}same({text})", self.entry)
+        }
+    }
+
+    /// An expression of the union, and the arms the checker knows it to be of.
+    fn shape(&mut self, shape: &Shape) -> (String, u8) {
+        match shape {
+            Shape::Var(pick) => {
+                let shapes: Vec<(String, u8)> = self
+                    .vars
+                    .iter()
+                    .filter(|var| var.ty == Ty::Shape)
+                    .map(|var| (var.name.clone(), var.arms))
+                    .collect();
+                choose(&shapes, *pick).cloned().unwrap_or_else(|| {
+                    let simplest = Fields {
+                        number: Num::Const(1),
+                        text: Text::Const(1),
+                        list: List::Literal(vec![Num::Const(1)]),
+                        maybe: Maybe::Absent,
+                        inner: 0,
+                    };
+                    self.shape(&Shape::Literal(0, Box::new(simplest)))
+                })
+            }
+            Shape::Literal(pick, fields) => {
+                let at = usize::from(*pick)
+                    .checked_rem(self.union.len())
+                    .unwrap_or_default();
+                let tag = ARMS.get(at).copied().unwrap_or_default();
+                let mut text = format!("{{ kind: \"{tag}\"");
+                for (field, kind) in self.union.get(at).cloned().iter().flatten().enumerate() {
+                    let Some(kind) = kind else { continue };
+                    let value = match kind {
+                        FieldKind::Num => self.num(&fields.number),
+                        FieldKind::List => self.list(&fields.list),
+                        FieldKind::Part => format!(
+                            "{{ n: {}, xs: {} }}",
+                            self.num(&fields.number),
+                            self.list(&fields.list)
+                        ),
+                        FieldKind::Inner if fields.inner % 2 == 0 => {
+                            format!("{{ tag: \"x\", n: {} }}", self.num(&fields.number))
+                        }
+                        FieldKind::Inner => {
+                            format!("{{ tag: \"y\", xs: {} }}", self.list(&fields.list))
+                        }
+                        FieldKind::Text => self.text(&fields.text),
+                        FieldKind::Maybe => self.maybe(&fields.maybe),
+                    };
+                    let _ = write!(text, ", f{field}: {value}");
+                }
+                text.push_str(" }");
+                (text, 1 << at)
+            }
+            Shape::Choose(test, then, other) => {
+                let test = self.cond(test);
+                let (then, left) = self.shape(then);
+                let (other, right) = self.shape(other);
+                let arms = if left == 0 || right == 0 {
+                    0
+                } else {
+                    left | right
+                };
+                (format!("({test} ? {then} : {other})"), arms)
+            }
+        }
+    }
+
+    /// An element for a list of `elem`.
+    fn one(&mut self, one: &One, elem: Elem) -> String {
+        match elem {
+            Elem::Text => self.text(&one.text),
+            Elem::Item => self.item(&one.item),
+            Elem::Shape => self.shape(&one.shape).0,
+        }
+    }
+
+    /// The lists in scope whose elements are not numbers.
+    fn lists_of_many(&self) -> Vec<(String, Elem)> {
+        let listed = |var: &Var| match var.ty {
+            Ty::Many(elem) => Some((var.name.clone(), elem)),
+            _ => None,
+        };
+        self.vars.iter().filter_map(listed).collect()
+    }
+
+    /// A list whose elements are not numbers, and its type.
+    fn many(&mut self, many: &Many) -> (String, Ty) {
+        const ELEMS: [Elem; 3] = [Elem::Item, Elem::Shape, Elem::Text];
+        match many {
+            Many::Literal(pick, items) => {
+                let elem = choose(&ELEMS, *pick)
+                    .copied()
+                    .filter(|elem| *elem != Elem::Shape || !self.union.is_empty())
+                    .unwrap_or(Elem::Item);
+                let items: Vec<String> = items.iter().map(|one| self.one(one, elem)).collect();
+                (format!("[{}]", items.join(", ")), Ty::Many(elem))
+            }
+            Many::Var(pick) | Many::Copy(pick) => {
+                let Some((list, elem)) = choose(&self.lists_of_many(), *pick).cloned() else {
+                    return ("[\"a\", \"b\"]".to_owned(), Ty::Many(Elem::Text));
+                };
+                let copied = matches!(many, Many::Copy(_));
+                let copy = if copied { ".slice()" } else { "" };
+                (format!("{list}{copy}"), Ty::Many(elem))
+            }
         }
     }
 
@@ -696,7 +1117,13 @@ impl Renderer {
             Ty::Maybe => format!("showMaybe({text})"),
             Ty::Counts => format!("showCounts({text})"),
             Ty::Groups => format!("showGroups({text})"),
-            Ty::Thunk | Ty::Function | Ty::Hidden => return,
+            Ty::Part => format!("showPart({text})"),
+            Ty::Mixed => format!("showAny({text})"),
+            Ty::Shape => format!("{}show({text})", self.entry),
+            Ty::Many(Elem::Text) => format!("showTexts({text})"),
+            Ty::Many(Elem::Item) => format!("showItems({text})"),
+            Ty::Many(Elem::Shape) => format!("{}all({text})", self.entry),
+            Ty::Flag | Ty::Thunk | Ty::Function | Ty::Hidden => return,
         };
         self.line(&format!("console.log({shown});"));
     }
@@ -709,16 +1136,46 @@ impl Renderer {
     /// The statements of a block, up to the first that leaves it; `true` when
     /// one does. Variables stay in scope: see [`Self::block`].
     fn statements(&mut self, statements: &[Stmt]) -> bool {
-        statements.iter().any(|statement| self.statement(statement))
+        let left = statements
+            .iter()
+            .find(|statement| self.statement(statement));
+        if let Some(left) = left {
+            self.jumped = matches!(
+                left,
+                Stmt::Return(_) | Stmt::Throw(_) | Stmt::Break(_) | Stmt::Continue(_)
+            );
+        }
+        left.is_some()
     }
 
     /// An indented block and its scope; `true` when nothing after it can run.
     fn block(&mut self, statements: &[Stmt]) -> bool {
+        self.scope(|renderer| renderer.statements(statements))
+    }
+
+    /// Runs `inside` in a scope of its own.
+    fn scope(&mut self, inside: impl FnOnce(&mut Self) -> bool) -> bool {
         let depth = self.vars.len();
+        let narrowed: Vec<Option<u8>> = self
+            .vars
+            .iter()
+            .map(|var| var.before.map(|_| var.arms))
+            .collect();
         self.indent = self.indent.saturating_add(1);
-        let left = self.statements(statements);
+        let left = inside(self);
         self.indent = self.indent.saturating_sub(1);
         self.vars.truncate(depth);
+        for (var, narrowed) in self.vars.iter_mut().zip(narrowed) {
+            // What a way out in there proved holds on some ways out of here.
+            if narrowed.is_some_and(|arms| arms != var.arms) {
+                var.arms = 0;
+            } else if narrowed.is_none()
+                && let Some(writers) = var.before.take()
+            {
+                var.writers = writers;
+                var.arms = 0;
+            }
+        }
         left
     }
 
@@ -754,14 +1211,25 @@ impl Renderer {
     /// The statements of a function returning `result`.
     fn function_body(&mut self, body: &[Stmt], result: &Num) {
         self.indent = self.indent.saturating_add(1);
-        self.statements(body);
+        let left = self.statements(body);
         // Also after a statement that always leaves: `statement` says so of
         // some that TypeScript wants a `return` after.
         if !matches!(body.last(), Some(Stmt::Return(_))) {
+            if left {
+                self.forget_arms();
+            }
             let result = self.num(result);
             self.line(&format!("return {result};"));
         }
         self.indent = self.indent.saturating_sub(1);
+    }
+
+    /// Reads no field of a union value from here on in this function: the checker
+    /// narrows nothing where no way leads.
+    fn forget_arms(&mut self) {
+        for var in self.vars.iter_mut().filter(|var| var.ty == Ty::Shape) {
+            var.arms = 0;
+        }
     }
 
     /// The position of a variable of type `ty` that can be assigned.
@@ -801,16 +1269,61 @@ impl Renderer {
                 let (text, ty) = self.value(value);
                 self.print(&text, ty);
             }
-            Stmt::Let(writers, value) => {
-                let (text, ty) = self.value(value);
-                let name = self.fresh("v");
-                let keyword = if *writers == Writers::Nobody {
-                    "const"
-                } else {
-                    "let"
-                };
-                self.line(&format!("{keyword} {name}: {} = {text};", ty.annotation()));
-                self.declare(&name, ty, *writers, Effects::default());
+            Stmt::Let(writers, value) => self.declaration(*writers, value),
+            Stmt::SetOne(pick, at, one) => {
+                if let Some((list, elem)) = choose(&self.lists_of_many(), *pick).cloned() {
+                    let value = self.one(one, elem);
+                    let name = self.fresh("v");
+                    let at = at % 4;
+                    self.line(&format!(
+                        "const {name}: {} = {value};",
+                        self.annotation(elem.ty())
+                    ));
+                    self.line(&format!(
+                        "if ({at} < {list}.length) {{ {list}[{at}] = {name}; }}"
+                    ));
+                }
+            }
+            Stmt::AddOne(pick, one) => {
+                if let Some((list, elem)) = choose(&self.lists_of_many(), *pick).cloned() {
+                    let value = self.one(one, elem);
+                    if self.grow() {
+                        self.line(&format!("{list}.push({value});"));
+                    }
+                }
+            }
+            Stmt::Cut(pick, how) => {
+                const CUTS: [&str; 5] = [
+                    "pop()",
+                    "shift()",
+                    "length = 0",
+                    "reverse()",
+                    "splice(0, 1)",
+                ];
+                if let Some((list, elem)) = choose(&self.lists_of_many(), *pick).cloned() {
+                    let cut = constant(&CUTS, how / 8);
+                    self.line(&match how % 8 {
+                        // By a function that is given it, and by a callback.
+                        0 | 1 => match elem {
+                            Elem::Text => format!("cutTexts({list});"),
+                            Elem::Item => format!("cutItems({list});"),
+                            Elem::Shape => format!("{}cut({list});", self.entry),
+                        },
+                        2 => format!("[1, 2].forEach(() => {{ {list}.{cut}; }});"),
+                        _ => format!("{list}.{cut};"),
+                    });
+                }
+            }
+            Stmt::Give(pick, by) => {
+                let by = self.num(by);
+                match choose(&self.names(Ty::Shape), *pick) {
+                    Some(shape) => self.line(&format!("{}write({shape}, {by});", self.entry)),
+                    None => self.print(&by, Ty::Num),
+                }
+            }
+            Stmt::Hold(pick, at, body) => return self.hold(*pick, at, body),
+            Stmt::Narrow(pick, form, through, then, other) => {
+                return self.narrow(*pick, *form, *through, [then, other]);
             }
             Stmt::Assign(pick, value) => self.assign(*pick, value),
             Stmt::Step(pick, step) => {
@@ -920,6 +1433,256 @@ impl Renderer {
         false
     }
 
+    /// A variable declared with a value.
+    fn declaration(&mut self, writers: Writers, value: &Value) {
+        // A `const` takes the arms the checker knows of its value; three in four
+        // records go through the declared type, or no test of them would be left.
+        let (text, ty, arms) = match value {
+            Value::Shape(shape) if writers == Writers::Nobody => match self.shape(shape) {
+                (text, arms)
+                    if arms == 0
+                        || matches!(shape, Shape::Literal(_, fields) if fields.inner % 8 < 6) =>
+                {
+                    let text = self.at_declared_type(text, arms);
+                    (text, Ty::Shape, self.every_arm())
+                }
+                (text, arms) => (text, Ty::Shape, arms),
+            },
+            _ => {
+                let (text, ty) = self.value(value);
+                (text, ty, self.every_arm())
+            }
+        };
+        let name = self.fresh("v");
+        if ty == Ty::Mixed {
+            self.line(&format!("const {name} = {text};"));
+            self.declare(&name, ty, Writers::Nobody, Effects::default());
+            return;
+        }
+        let keyword = if writers == Writers::Nobody {
+            "const"
+        } else {
+            "let"
+        };
+        self.line(&format!(
+            "{keyword} {name}: {} = {text};",
+            self.annotation(ty)
+        ));
+        self.declare(&name, ty, writers, Effects::default());
+        if ty == Ty::Shape {
+            self.latest(|var| var.arms = arms);
+        }
+    }
+
+    /// An element of a list read into a `const` that a block uses, and prints at
+    /// its end: whatever the block does to the list, the element is the same.
+    fn hold(&mut self, pick: Pick, at: &Index, body: &[Stmt]) -> bool {
+        let Some((list, elem)) = choose(&self.lists_of_many(), pick).cloned() else {
+            return self.bare_block(body);
+        };
+        let counters: Vec<String> = self
+            .vars
+            .iter()
+            .filter(|var| var.counter)
+            .map(|var| var.name.clone())
+            .collect();
+        let (test, at) = match at {
+            Index::Small(at) => (format!("{} < {list}.length", at % 3), (at % 3).to_string()),
+            Index::Var(at) => {
+                let at = choose(&counters, *at).cloned();
+                let at = at.unwrap_or_else(|| "0".to_owned());
+                (format!("{at} < {list}.length"), at)
+            }
+            Index::Last => (format!("{list}.length > 0"), format!("{list}.length - 1")),
+        };
+        self.line(&format!("if ({test}) {{"));
+        self.scope(|renderer| {
+            let name = renderer.fresh("e");
+            let annotation = renderer.annotation(elem.ty());
+            renderer.line(&format!("const {name}: {annotation} = {list}[{at}];"));
+            renderer.declare(&name, elem.ty(), Writers::Nobody, Effects::default());
+            let left = renderer.statements(body);
+            if !left {
+                renderer.print(&name, elem.ty());
+            }
+            left
+        });
+        self.line("}");
+        false
+    }
+
+    /// A test of which arm a union value is of, and the block of each answer;
+    /// `true` when both leave.
+    ///
+    /// When one leaves, the checker narrows the value for the rest of the block.
+    fn narrow(
+        &mut self,
+        pick: Pick,
+        form: Pick,
+        through: Pick,
+        [then, other]: [&Vec<Stmt>; 2],
+    ) -> bool {
+        let candidates: Vec<usize> = self
+            .vars
+            .iter()
+            .enumerate()
+            .filter(|(_, var)| var.ty == Ty::Shape && var.arms.count_ones() > 1)
+            .filter(|(_, var)| !var.closure_written)
+            .map(|(index, _)| index)
+            .collect();
+        let Some((index, var)) = choose(&candidates, pick)
+            .and_then(|index| Some((*index, self.vars.get(*index)?.clone())))
+        else {
+            return self.bare_block(then);
+        };
+        // The checker follows a test kept in a `const` only for a `const`.
+        let constant = var.writers == Writers::Nobody && !var.narrowed && var.before.is_none();
+        let flags: Vec<(String, u8)> = self
+            .vars
+            .iter()
+            .filter(|flag| constant && flag.about.as_ref() == Some(&var.name))
+            .filter(|flag| flag.arms & var.arms != 0 && !flag.arms & var.arms != 0)
+            .map(|flag| (flag.name.clone(), flag.arms & var.arms))
+            .collect();
+        let let_through = part_of(var.arms, through);
+        let (open, middle, arms) = match form % 8 {
+            0 | 1 => {
+                let test = tag_test(&var.name, let_through, true);
+                (format!("if ({test}) {{"), "} else {", let_through)
+            }
+            2 => {
+                let test = tag_test(&var.name, var.arms & !let_through, false);
+                (format!("if ({test}) {{"), "} else {", let_through)
+            }
+            3 => {
+                let cases: Vec<String> = tags(let_through)
+                    .map(|tag| format!("case \"{tag}\":"))
+                    .collect();
+                let open = format!("switch ({}.kind) {{ {} {{", var.name, cases.join(" "));
+                (open, "break; } default: {", let_through)
+            }
+            shape => match choose(&flags, through) {
+                Some((flag, arms)) if shape % 2 == 0 => {
+                    (format!("if ({flag}) {{"), "} else {", *arms)
+                }
+                Some((flag, arms)) => {
+                    let others = var.arms & !arms;
+                    (format!("if (!{flag}) {{"), "} else {", others)
+                }
+                None if constant => {
+                    let flag = self.fresh("g");
+                    let test = tag_test(&var.name, let_through, true);
+                    self.line(&format!("const {flag} = {test};"));
+                    self.declare(&flag, Ty::Flag, Writers::Nobody, Effects::default());
+                    self.latest(|slot| {
+                        slot.arms = let_through;
+                        slot.about = Some(var.name.clone());
+                    });
+                    (format!("if ({flag}) {{"), "} else {", let_through)
+                }
+                None => {
+                    let test = tag_test(&var.name, let_through, true);
+                    (format!("if ({test}) {{"), "} else {", let_through)
+                }
+            },
+        };
+        let switch = open.starts_with("switch");
+        let switched = self.frame.switched;
+        if switch {
+            self.frame.switched = Some(self.frame.loops.len());
+        }
+        self.line(&open);
+        let unpacked = form / 8 % 3 == 0;
+        let (then_left, then_known) = self.narrowed_block(index, &var, arms, unpacked, then);
+        let then_jumped = self.jumped;
+        let (other_left, other_known) = if other.is_empty() && !switch {
+            (false, true)
+        } else {
+            self.line(middle);
+            self.narrowed_block(index, &var, var.arms & !arms, false, other)
+        };
+        let other_jumped = self.jumped;
+        self.frame.switched = switched;
+        self.line(if switch { "} }" } else { "}" });
+        let (known, rest) = match (then_left, other_left) {
+            (true, true) => return true,
+            (false, false) if then_known && other_known => return false,
+            (false, false) => (false, 0),
+            (true, false) => (then_jumped && other_known, var.arms & !arms),
+            (false, true) => (other_jumped && then_known, arms),
+        };
+        if let Some(slot) = self.vars.get_mut(index) {
+            slot.before.get_or_insert(var.writers);
+            slot.writers = Writers::Nobody;
+            slot.arms = if known { rest } else { 0 };
+        }
+        false
+    }
+
+    /// A block in which the variable at `index`, `var` outside, is of `arms`:
+    /// whether it leaves, and whether that is all the checker knows at its end.
+    fn narrowed_block(
+        &mut self,
+        index: usize,
+        var: &Var,
+        arms: u8,
+        unpacked: bool,
+        body: &[Stmt],
+    ) -> (bool, bool) {
+        if let Some(slot) = self.vars.get_mut(index) {
+            *slot = Var {
+                writers: Writers::Nobody,
+                narrowed: var.narrowed || var.writers != Writers::Nobody,
+                arms,
+                ..var.clone()
+            };
+        }
+        let left = self.scope(|renderer| {
+            let fields = if unpacked {
+                renderer.unpack(&var.name, arms)
+            } else {
+                Vec::new()
+            };
+            let left = renderer.statements(body);
+            if !left {
+                for (field, ty) in &fields {
+                    renderer.print(field, *ty);
+                }
+            }
+            left
+        });
+        let known = self.vars.get_mut(index).is_some_and(|slot| {
+            let inside = std::mem::replace(slot, var.clone());
+            inside.arms == arms
+        });
+        (left, known)
+    }
+
+    /// Takes the fields that every one of `arms` has out of the union `value`, by
+    /// destructuring, and answers their names and types.
+    fn unpack(&mut self, value: &str, arms: u8) -> Vec<(String, Ty)> {
+        let fields: Vec<(String, Ty, String)> = self
+            .common_fields(arms)
+            .into_iter()
+            .map(|(field, ty)| (self.fresh("d"), ty, field))
+            .collect();
+        if fields.is_empty() {
+            return Vec::new();
+        }
+        let names: Vec<String> = fields
+            .iter()
+            .map(|(name, _, field)| format!("{field}: {name}"))
+            .collect();
+        self.line(&format!("const {{ {} }} = {value};", names.join(", ")));
+        fields
+            .into_iter()
+            .map(|(name, ty, _)| {
+                self.declare(&name, ty, Writers::Nobody, Effects::default());
+                (name, ty)
+            })
+            .collect()
+    }
+
     /// An `if`; `true` when both of its arms leave.
     fn branch(&mut self, test: &Cond, then: &[Stmt], other: &[Stmt]) -> bool {
         let test = self.cond(test);
@@ -938,7 +1701,7 @@ impl Renderer {
     /// An assignment to a variable.
     fn assign(&mut self, pick: Pick, value: &Value) {
         let (text, ty) = self.value(value);
-        let replaces_list = matches!(ty, Ty::List | Ty::Item);
+        let replaces_list = matches!(ty, Ty::List | Ty::Item | Ty::Part | Ty::Shape | Ty::Many(_));
         match self.assignable(ty, pick) {
             Some(index) if !replaces_list || self.grow() => {
                 let name = self.assigned(index);
@@ -968,15 +1731,15 @@ impl Renderer {
 
     /// An assignment to a field.
     fn set_field(&mut self, pick: Pick, field: &Field) {
-        let (name, text, ty) = match field {
-            Field::Number(number) => ("n", self.num(number), Ty::Num),
-            Field::Text(text) => ("s", self.text(text), Ty::Text),
-            Field::List(list) => ("xs", self.list(list), Ty::List),
-            Field::Optional(maybe) => ("o", self.maybe(maybe), Ty::Maybe),
+        let (text, ty) = match field {
+            Field::Number(number) => (self.num(number), Ty::Num),
+            Field::Text(text) => (self.text(text), Ty::Text),
+            Field::List(list) => (self.list(list), Ty::List),
+            Field::Optional(maybe) => (self.maybe(maybe), Ty::Maybe),
         };
-        match choose(&self.names(Ty::Item), pick) {
-            Some(item) if ty != Ty::List || self.grow() => {
-                self.line(&format!("{item}.{name} = {text};"));
+        match choose(&self.field_places(ty), pick) {
+            Some(place) if ty != Ty::List || self.grow() => {
+                self.line(&format!("{place} = {text};"));
             }
             _ => self.print(&text, ty),
         }
@@ -988,6 +1751,11 @@ impl Renderer {
             return false;
         }
         let label = self.frame.loops.iter().flatten().next().filter(|_| outer);
+        // It would leave the `switch`, not the loop.
+        let of_switch = self.frame.switched == Some(self.frame.loops.len());
+        if keyword == "break" && label.is_none() && of_switch {
+            return false;
+        }
         let target = label.map_or_else(String::new, |label| format!(" {label}"));
         self.line(&format!("{keyword}{target};"));
         true
@@ -1038,6 +1806,7 @@ impl Renderer {
             .as_ref()
             .map_or_else(String::new, |label| format!("{label}: "));
         let counter = self.fresh("i");
+        let mut counted = Ty::Num;
         let mut walks = false;
         let (open, first, close) = match head {
             Head::Up(shape) => {
@@ -1057,7 +1826,10 @@ impl Renderer {
                 (head, None, "}".to_owned())
             }
             Head::OverLength(pick) => {
-                let list = self.place(Ty::List, *pick);
+                let mut lists = self.names(Ty::List);
+                lists.extend(self.field_places(Ty::List));
+                lists.extend(self.lists_of_many().into_iter().map(|(list, _)| list));
+                let list = choose(&lists, *pick).cloned();
                 walks = list.is_some();
                 let bound = list.map_or_else(|| "2".to_owned(), |list| format!("{list}.length"));
                 let head = format!("for (let {counter} = 0; {counter} < {bound}; {counter}++) {{");
@@ -1073,8 +1845,23 @@ impl Renderer {
                     "}".to_owned(),
                 )
             }
+            Head::Each(pick) => {
+                walks = true;
+                let (list, elem) = choose(&self.lists_of_many(), *pick)
+                    .cloned()
+                    .unwrap_or_else(|| ("[\"a\"]".to_owned(), Elem::Text));
+                counted = elem.ty();
+                let head = format!("for (const {counter} of {list}) {{");
+                (head, None, "}".to_owned())
+            }
             Head::While(test, fuel) | Head::Do(test, fuel) => {
+                // No way leads to the test of a `do` whose body always jumps.
+                let vars = self.vars.clone();
+                if matches!(head, Head::Do(..)) {
+                    self.forget_arms();
+                }
                 let test = self.cond(test);
+                self.vars = vars;
                 let fuel = (fuel & 3).saturating_add(1);
                 self.line(&format!("let {counter}: number = 0;"));
                 let step = Some(format!("{counter}++;"));
@@ -1092,7 +1879,9 @@ impl Renderer {
             self.line(&first);
             self.indent = self.indent.saturating_sub(1);
         }
-        self.declare(&counter, Ty::Num, Writers::Nobody, Effects::default());
+        self.declare(&counter, counted, Writers::Nobody, Effects::default());
+        let counts = !matches!(head, Head::Of(_) | Head::Each(_));
+        self.latest(|var| var.counter = counts);
         let frozen = self.frame.frozen;
         self.frame.frozen |= walks;
         self.frame.loops.push(label);
@@ -1101,6 +1890,7 @@ impl Renderer {
         self.frame.frozen = frozen;
         self.vars.truncate(depth);
         self.line(&close);
+        self.jumped = false;
         left && matches!(head, Head::Do(..))
     }
 
@@ -1124,6 +1914,32 @@ impl Renderer {
         let ty = if parameter { Ty::Function } else { Ty::Thunk };
         self.declare(&name, ty, Writers::Nobody, effects);
     }
+}
+
+/// The literals of `arms`.
+fn tags(arms: u8) -> impl Iterator<Item = &'static str> {
+    let tags = ARMS.iter().enumerate();
+    tags.filter(move |(at, _)| arms >> at & 1 == 1)
+        .map(|(_, tag)| *tag)
+}
+
+/// The test that the union value `name` is one of `arms`, or none of them.
+fn tag_test(name: &str, arms: u8, one_of: bool) -> String {
+    let (op, join) = if one_of {
+        ("===", " || ")
+    } else {
+        ("!==", " && ")
+    };
+    let tests: Vec<String> = tags(arms)
+        .map(|tag| format!("{name}.kind {op} \"{tag}\""))
+        .collect();
+    tests.join(join)
+}
+
+/// Some of `arms`, not all of them: every choice is reached.
+fn part_of(arms: u8, pick: Pick) -> u8 {
+    let parts: Vec<u8> = (1..arms).filter(|part| part & !arms == 0).collect();
+    choose(&parts, pick).copied().unwrap_or(arms)
 }
 
 /// `left op right`, unparenthesized. TypeScript tries `<` and `<<` before a

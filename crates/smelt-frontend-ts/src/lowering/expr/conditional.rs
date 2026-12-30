@@ -141,6 +141,10 @@ impl ModuleBuilder<'_> {
         // `const l: { x: number } = c ? cursor : { x: 1.5 }`: an int32 record
         // must not type the other arm. The whole is what was asked for, and
         // both arms are seen as that.
+        //
+        // Nor must one arm of a union: `c ? { kind: "a", f } : { kind: "b", f }`
+        // for an `A | B` gives a `B` there, which has the fields of an `A`.
+        let asks_union = type_hint.is_some_and(|hint| self.arms_of(hint).len() > 1);
         let number_view = type_hint.filter(|hint| self.int32_narrower_than(then_ty, *hint));
         let branch_hint = if self
             .ctx
@@ -152,6 +156,7 @@ impl ModuleBuilder<'_> {
             || alternate_has_own_shape
             || then_is_primitive
             || number_view.is_some()
+            || asks_union
         {
             type_hint.and_then(|hint| self.operand_hint(&conditional.alternate, hint))
         } else if self.match_array_absences(then_ty).is_some() {

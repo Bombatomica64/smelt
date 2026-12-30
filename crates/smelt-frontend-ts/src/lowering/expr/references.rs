@@ -469,15 +469,23 @@ impl ModuleBuilder<'_> {
         // An assertion view (`const p = erased as T`) stands for `T` wherever
         // it is read as a value; the reads that only probe it take the erased
         // value instead (see `lowering::assertion_views`).
-        let ty = self
+        let known = self
             .narrowed_type(name)
-            .or_else(|| self.assertion_view(local, body))
-            .unwrap_or(base_ty);
+            .or_else(|| self.assertion_view(local, body));
+        let ty = known.unwrap_or(base_ty);
         let local_expr = body.push_expr(Expr {
             kind: ExprKind::Local(local),
             ty,
             span: self.span(start, end),
         });
+        if known.is_none_or(|kept| self.arms_of(kept).len() > 1)
+            && let Some(read) = self.checker_narrowed_local(local, start, end, body)
+        {
+            return Ok(read);
+        }
+        if known.is_none() {
+            return Ok(local_expr);
+        }
         // A class local narrowed to a subclass (`if (s instanceof Rect)` on an
         // `s: Shape`) is read as the subclass: a typed view the backend
         // converts (a checked downcast of a polymorphic handle), so a read

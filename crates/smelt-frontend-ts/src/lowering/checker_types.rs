@@ -208,23 +208,101 @@ impl ModuleBuilder<'_> {
         read: smelt_hir::ExprId,
         body: &mut smelt_hir::Body,
     ) -> smelt_hir::ExprId {
+        let (declared, ..) = smelt_hir::type_normalize::peel_optional(
+            &self.ctx.krate.types,
+            Self::expr_ty(body, read),
+        );
+        if matches!(self.ctx.krate.types.get(declared), Some(Type::Class { .. })) {
+            return self.checker_instance_read(span, read, body);
+        }
+        match self.checker_narrowed_arms(span, member, read, body) {
+            Some(ty) => body.push_flow_narrowing(read, ty, self.span(span.start, span.end)),
+            None => read,
+        }
+    }
+
+    /// The read of `local`, spelled at `start..end`, asserted to the one arm of
+    /// its union that the checker's flow analysis leaves there. Smelt's own tests
+    /// say less after a test kept in a `const` (`const isB = e.kind === "b"; if
+    /// (isB) ...`), after an `if` one of whose two branches always leaves, and
+    /// where one test follows another (`a || c`, then not `c`).
+    ///
+    /// Where several arms are left there is no answer, and the variable is read as
+    /// it was. That read gives the same values, and the smaller union would be made
+    /// from a copy.
+    pub(in crate::lowering) fn checker_narrowed_local(
+        &mut self,
+        local: smelt_hir::LocalId,
+        start: u32,
+        end: u32,
+        body: &mut smelt_hir::Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let declared = Self::local_ty(body, local);
+        if self.arms_of(declared).len() < 2 {
+            return None;
+        }
+        let span = self.span(start, end);
+        let read = body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::Local(local),
+            ty: declared,
+            span,
+        });
+        let ty = self.checker_narrowed_arms(oxc::span::Span::new(start, end), None, read, body)?;
+        (self.arms_of(ty).len() == 1).then(|| body.push_flow_narrowing(read, ty, span))
+    }
+
+    /// `receiver`, the variable spelled at `span`, asserted to the arms the checker
+    /// leaves there where another arm of its union has no `property`: the read of it
+    /// is then of those arms and of no other
+    /// ([`Self::checker_narrowed_local`] leaves several arms as they are).
+    pub(in crate::lowering) fn arms_with_member(
+        &mut self,
+        span: oxc::span::Span,
+        receiver: smelt_hir::ExprId,
+        property: &str,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        let is_variable = body
+            .expr_at(receiver)
+            .is_some_and(|expr| matches!(expr.kind, smelt_hir::ExprKind::Local(_)));
+        if !is_variable {
+            return receiver;
+        }
+        let field = self.intern_source_name(property);
+        let arms = self.arms_of(Self::expr_ty(body, receiver));
+        let lacks_it = arms.len() > 1
+            && arms
+                .into_iter()
+                .any(|arm| self.interface_arm_lacks_member(arm, field));
+        if !lacks_it {
+            return receiver;
+        }
+        match self.checker_narrowed_arms(span, None, receiver, body) {
+            Some(ty) => body.push_flow_narrowing(receiver, ty, self.span(span.start, span.end)),
+            None => receiver,
+        }
+    }
+
+    /// The type [`Self::checker_narrowed_read`] asserts a read of a union to.
+    fn checker_narrowed_arms(
+        &mut self,
+        span: oxc::span::Span,
+        member: Option<MemberRead<'_>>,
+        read: smelt_hir::ExprId,
+        body: &smelt_hir::Body,
+    ) -> Option<TypeId> {
         let declared = Self::expr_ty(body, read);
         let (present, ..) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared);
         let arms = match self.ctx.krate.types.get(present) {
             Some(Type::Union(arms)) => arms.clone(),
-            Some(Type::Class { .. }) => return self.checker_instance_read(span, read, body),
-            _ => return read,
+            _ => return None,
         };
-        let Some(facts) = self.ts_facts else {
-            return read;
-        };
-        let Some(id) = facts.type_id_at(&self.path, span.start, span.end) else {
-            return read;
-        };
+        let facts = self.ts_facts?;
+        let id = facts.type_id_at(&self.path, span.start, span.end)?;
         let own_type = member.and_then(|own| self.checker_declared_member_type(&own));
         if own_type.as_ref().is_some_and(|own| own.is(facts, id)) {
-            return read;
+            return None;
         }
         // No test of a record entry rules out a key that is missing, unless
         // TypeScript types the absence too.
@@ -247,9 +325,7 @@ impl ModuleBuilder<'_> {
                     None => false,
                 }
         });
-        let Some(narrowed) = within.or_else(|| self.object_arms_left(facts, id, &arms)) else {
-            return read;
-        };
+        let narrowed = within.or_else(|| self.object_arms_left(facts, id, &arms))?;
         // An absence can be an arm of the union as well, and leaving it out alone
         // is no narrowing there either.
         let present_arms = |ty| {
@@ -259,14 +335,13 @@ impl ModuleBuilder<'_> {
                 .count()
         };
         if present_arms(narrowed) == present_arms(present) {
-            return read;
+            return None;
         }
-        let ty = if may_miss {
+        Some(if may_miss {
             smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, narrowed)
         } else {
             narrowed
-        };
-        body.push_flow_narrowing(read, ty, self.span(span.start, span.end))
+        })
     }
 
     /// The read of a place declared as a class or an interface, at the class a
