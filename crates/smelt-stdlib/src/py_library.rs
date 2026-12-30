@@ -791,7 +791,7 @@ mod tests {
     use super::*;
 
     /// The classes with rows of their own whose instances are no library type.
-    const OTHER_OWNERS: &[&str] = &["builtins.str"];
+    const OTHER_OWNERS: &[&str] = &["builtins.int", "builtins.str"];
 
     #[test]
     fn a_class_finds_its_own_row() {
