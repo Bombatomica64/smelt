@@ -1,6 +1,6 @@
 //! Which variables of a program can be enums.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use smelt_frontend_ts::{FrontendOptions, HirCtx, to_hir_with_options};
 use smelt_hir::{FileId, Type, TypeId};
@@ -533,11 +533,13 @@ enum Shape {
 struct Case {
     /// Its name.
     name: String,
-    /// The union of each variable; `a.mode` is a property of a record of its own.
+    /// The union of each variable; `a.mode` is a property of a record of its own and
+    /// `x[]` what the list `x` holds.
     unions: BTreeMap<String, Vec<String>>,
     /// What each assignment of its program stores.
     definitions: Vec<(String, Source)>,
-    /// The records an object goes between.
+    /// The records an object goes between, or the lists that are one list. A record that
+    /// has no `mode` in `unions` does not declare it.
     #[serde(default)]
     views: Vec<(String, String)>,
     /// The variable asked about.
@@ -560,9 +562,11 @@ fn written(case: &Case) -> String {
     let mut lines = String::new();
     for (name, texts) in &case.unions {
         let union = format!("'{}'", texts.join("' | '"));
-        if let Some((record, field)) = name.split_once('.') {
+        if let Some(list) = name.strip_suffix("[]") {
+            lines.extend([format!("  let {list}: ({union})[] = [];\n")]);
+        } else if let Some((record, field)) = name.split_once('.') {
             before.extend([format!(
-                "interface R{record} {{ {field}?: {union}; {record}?: number }}\n"
+                "interface R{record} {{ {field}?: {union}; {record}?: number; n?: number }}\n"
             )]);
             lines.extend([format!(
                 "  const {record}: R{record} = {{ {record}: n }};\n"
@@ -571,7 +575,23 @@ fn written(case: &Case) -> String {
             lines.extend([format!("  let {name}: {union} | undefined;\n")]);
         }
     }
+    let silent = case.views.iter().flat_map(|(from, to)| [from, to]);
+    let silent: BTreeSet<_> = silent
+        .filter(|name| !name.ends_with("[]") && !case.unions.contains_key(&format!("{name}.mode")))
+        .collect();
+    for record in silent {
+        before.extend([format!(
+            "interface R{record} {{ {record}?: number; n?: number }}\n"
+        )]);
+        lines.extend([format!(
+            "  const {record}: R{record} = {{ {record}: n }};\n"
+        )]);
+    }
     for (from, to) in &case.views {
+        if let (Some(from), Some(to)) = (from.strip_suffix("[]"), to.strip_suffix("[]")) {
+            lines.extend([format!("  {to} = {from};\n")]);
+            continue;
+        }
         lines.extend([format!(
             "  const {from}_{to} = {from} as R{to}; console.log({from}_{to});\n"
         )]);
@@ -590,7 +610,10 @@ fn written(case: &Case) -> String {
             None => (String::new(), format!("given{}", cast(&any))),
             Some(Named::Variable(read)) => {
                 let texts = case.unions.get(read).map_or(&any[..], Vec::as_slice);
-                (String::new(), format!("{read}{}", cast(texts)))
+                (
+                    String::new(),
+                    format!("{}{}", read.replace("[]", "[0]!"), cast(texts)),
+                )
             }
             Some(Named::Made(Shape::Text(text))) => {
                 let asserted = cast(std::slice::from_ref(text));
@@ -606,11 +629,17 @@ fn written(case: &Case) -> String {
                 format!("given{}", cast(texts)),
             ),
         };
-        lines.extend([format!(
-            "    if (next === {index}) {test}{name} = {text};\n"
-        )]);
+        let stored = match name.strip_suffix("[]") {
+            Some(list) => format!("{list}.push({text})"),
+            None => format!("{name} = {text}"),
+        };
+        lines.extend([format!("    if (next === {index}) {test}{stored};\n")]);
     }
-    let names: Vec<&str> = case.unions.keys().map(String::as_str).collect();
+    let names: Vec<_> = case
+        .unions
+        .keys()
+        .map(|name| name.trim_end_matches("[]"))
+        .collect();
     format!(
         "{before}export function f(given: string, n: number, order: number[]): void {{
 {lines}  }}
@@ -638,12 +667,17 @@ fn the_enums_are_those_of_the_shared_cases() {
             let mut all = property_enums(&source, field);
             vec![all.swap_remove(at.unwrap_or_default())]
         } else {
-            answers(&program(&source), &case.asked)
+            answers(&program(&source), case.asked.trim_end_matches("[]"))
         };
         let union = case.unions.get(&case.asked).map(|union| union.join("|"));
         let expected = match case.answer.as_str() {
             "variants" => union.unwrap_or_default(),
             _ => "string".to_owned(),
+        };
+        let expected = if case.asked.ends_with("[]") {
+            format!("[{expected}]")
+        } else {
+            expected
         };
         assert_eq!(found, [expected], "{}:\n{source}", case.name);
     }
