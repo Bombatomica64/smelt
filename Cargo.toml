@@ -9,6 +9,7 @@ members = [
     "crates/smelt-runtime",
     "crates/smelt-specialize",
     "crates/smelt-transpiler",
+    "crates/smelt-parity-tests",
     "crates/smelt-py-types",
     "crates/smelt-ts-model",
     "crates/smelt-ts-types",

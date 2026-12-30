@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -879,15 +880,11 @@ pub(crate) fn read_fields(fields: &Fields) -> JsString {
 pub(crate) fn shadowed() -> f64 {
     let self_: f64 = 2.0;
     let unsized_: f64 = 3.0;
-    let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let self_ = self_.clone();
-    let unsized_ = unsized_.clone();
-    move |closure_arg_0: f64| {
+    let _smelt_tmp_3 = ::std::rc::Rc::new(move |closure_arg_0: f64| {
     let _smelt_tmp_3: f64 = closure_arg_0 * self_;
     let _smelt_tmp_4: f64 = _smelt_tmp_3 * unsized_;
     _smelt_tmp_4
-    }
-});
+    });
     let macro_ = _smelt_tmp_3;
     let _smelt_tmp_4: f64 = (macro_)(4.0);
     return _smelt_tmp_4;

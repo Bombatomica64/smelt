@@ -8,21 +8,19 @@ them:
 * a file inside a workspace member's directory selects that member and every
   member that depends on it, directly or transitively (normal, dev and build
   dependencies alike), since their tests compile against it;
-* `examples/**` selects `smelt-transpiler`, whose integration tests golden-check
-  that corpus, and `smelt-codegen-rust`, whose `reserved_name_tests` derive
-  the names a source item may not take from every committed example crate;
+* a path in `PATH_RULES` also selects the members whose tests read it from
+  outside their own crate, such as `examples/**` (golden-checked by
+  `smelt-transpiler`) or the fixtures of another member;
 * a file on the IGNORED list selects nothing: no `cargo test` reads it;
 * ANY OTHER file (root `Cargo.toml`/`Cargo.lock`, the toolchain file, this
   script, the CI workflow, or a path this script does not know) selects the
   whole workspace. Unknown means "run everything", never "run nothing".
 
 The selection is sound only if every file a test reads outside its own crate
-is covered: through a Cargo dependency edge (no test does `include_str!` or
-`fs::read` of a sibling crate, and `corgi.toml` lists only in-crate
-compile-time inputs) or through `PATH_RULES` for a non-crate path such as
-`examples/`. `check_ci_gates.py` scans every crate's sources for reads of
-`../../<dir>` and fails when `PATH_RULES` does not map `<dir>` to that crate.
-A test that starts reading another crate's files must add the edge.
+is covered: through a Cargo dependency edge or through `PATH_RULES`.
+`check_ci_gates.py` scans every crate's sources for the paths they name in
+another crate or in `../../<dir>`, and fails when a change there would not
+select the crate that names them.
 
 Output (also written to `$GITHUB_OUTPUT` when set):
   mode=all|some|none
@@ -69,10 +67,11 @@ IGNORED = (
     ".github/workflows/shape-grid.yml",
 )
 
-#: Non-crate paths read by a specific member's tests. Directory entries end
-#: with `/`.
+#: Paths a member's tests read outside its own crate, beside those of the crates
+#: it depends on. Directory entries end with `/`.
 PATH_RULES: dict[str, tuple[str, ...]] = {
     "examples/": ("smelt-transpiler", "smelt-codegen-rust"),
+    "crates/smelt-transpiler/tests/fixtures/": ("smelt-codegen-rust", "smelt-frontend-ts"),
     # The shared cases in proofs/cases, which the tests of these crates' provers answer too.
     "proofs/": ("smelt-hir", "smelt-mir", "smelt-frontend-ts", "smelt-codegen-rust", "smelt-ts-types"),
 }
@@ -120,12 +119,11 @@ def select(
     reasons: list[str] = []
     for path in changed:
         member = owning_member(path, directories)
+        readers = {name for entry, names in PATH_RULES.items() if matches(path, entry) for name in names}
         if member is not None:
-            seeds.add(member)
-            continue
-        rule = next((entry for entry in PATH_RULES if matches(path, entry)), None)
-        if rule is not None:
-            seeds.update(PATH_RULES[rule])
+            readers.add(member)
+        if readers:
+            seeds.update(readers)
             continue
         if any(matches(path, entry) for entry in IGNORED):
             continue

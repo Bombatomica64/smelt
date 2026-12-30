@@ -20,7 +20,7 @@ use smelt_hir::BinOp;
 use super::Pass;
 use crate::list_borrow::method_walks_that_write;
 use crate::{
-    BasicBlock, BlockId, BodyKey, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place,
+    BasicBlock, BlockId, BodyOwner, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place,
     Rvalue, Statement, Terminator,
 };
 
@@ -38,14 +38,14 @@ impl Pass for MethodWalkBound {
     fn run(&self, mir: &mut Mir) -> bool {
         let walks = method_walks_that_write(mir);
         for function in &mut mir.functions {
-            let key = BodyKey::Function(function.id);
+            let key = BodyOwner::Function(function.id);
             for walk in walks.iter().filter(|walk| walk.body == key) {
                 bound(&mut function.locals, &mut function.blocks, walk.header);
             }
             clear_marks(&mut function.blocks);
         }
         for closure in &mut mir.closures {
-            let key = BodyKey::Closure(closure.id);
+            let key = BodyOwner::Closure(closure.id);
             for walk in walks.iter().filter(|walk| walk.body == key) {
                 bound(&mut closure.locals, &mut closure.blocks, walk.header);
             }

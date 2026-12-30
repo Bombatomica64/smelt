@@ -1,0 +1,42 @@
+5 True True
+filter, map, zip FILTER, MAP, ZIP
+frozenset() frozenset({7}) frozenset({'x'}) frozenset({1.5})
+False True [3, 5]
+5 8 [9]
+2 1
+True None
+True True True True
+True True True False
+True False True
+True True -272375401224217160
+133146708735736 4486445898448503724
+[1, 2, 3, 4] [1] [2, 3] [1, 2, 4]
+frozenset({1}) {1} frozenset set
+True frozenset({2}) frozenset({3})
+frozenset({3}) True True
+3 4
+3 4 ['a', 'b']
+3 False
+2 True False
+True 2
+2 Rule(name='b', needs=frozenset()) True
+['frozen', 'set', 'other'] [frozenset({1}), {1}, 1]
+True frozenset True
+True False
+1 a
+['else', 'for', 'if'] ['a', 'b']
+frozenset({1}) frozenset({1}) frozenset() True True 1
+True frozenset({1}) frozenset
+'frozenset' object has no attribute 'add'
+cannot use 'set' as a dict key (unhashable type: 'set')
+frozenset set frozenset()
+1 2 frozenset
+frozenset({1}) frozenset({1}) frozenset() True True 1
+True frozenset({1}) frozenset
+'frozenset' object has no attribute 'add'
+1
+frozenset set frozenset()
+1 2 frozenset
+['a'] ['a', 'b'] [('a', 1), ('b', 2)]
+2 3 frozenset({1}) frozenset({None})
+True False

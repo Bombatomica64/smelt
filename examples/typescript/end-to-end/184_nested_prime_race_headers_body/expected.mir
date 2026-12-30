@@ -71,7 +71,7 @@ async fn with_deadline (FuncId(6)) -> String
   bb0:
     %2 = call fn8(copy %0) -> bb1
   bb1:
-    %3 = closure ClosureId(0) [copy %0]
+    %3 = closure ClosureId(0) [move %0]
     %1 = async_then(move %2, move %3)
     %5 = call fn5() -> bb2
   bb2:

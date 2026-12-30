@@ -1,0 +1,5 @@
+6 Dog { age: 6, name: 'bob' }
+{"held":{"age":10}} Holder { held: { age: 10 } }
+11 true
+TypeError
+4

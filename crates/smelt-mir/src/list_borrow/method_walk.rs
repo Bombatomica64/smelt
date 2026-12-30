@@ -6,17 +6,19 @@
 //! while it runs: then the live length never passes the starting one. Only a
 //! loop whose body may write the list needs the starting length as well.
 
-use std::collections::HashMap;
+use std::collections::{HashSet, VecDeque};
 
-use super::element_local::Stretch;
-use super::{Analysis, BodyFacts};
-use crate::{BlockId, BodyKey, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator};
+use super::ListWrites;
+use crate::{
+    BasicBlock, BlockId, BodyOwner, LocalId, Mir, MirBody, Operand, Place, Rvalue, Statement,
+    Terminator,
+};
 
 /// One loop lowering marked as an array method's walk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MethodWalk {
     /// The body holding the loop.
-    pub body: BodyKey,
+    pub body: BodyOwner,
     /// The loop's header: `length = len(list); more = index < length; if more`.
     pub header: BlockId,
     /// The list walked.
@@ -33,66 +35,64 @@ pub fn method_walks_that_write(mir: &Mir) -> Vec<MethodWalk> {
     if !marked {
         return Vec::new();
     }
-    let mut analysis = Analysis::new(mir);
-    analysis.solve_effects();
+    let writes = ListWrites::compute(mir);
     let mut writing = Vec::new();
-    let mut pending = Vec::new();
-    for body in &analysis.bodies {
-        let mut effects = HashMap::new();
-        for (position, header) in body.blocks.iter().enumerate() {
-            let Some((list, inside)) = header.method_walk.then(|| walk_parts(header)).flatten()
-            else {
-                continue;
-            };
-            if analysis.unpublished(body, list) {
-                continue;
-            }
-            let walk = MethodWalk {
-                body: body.key,
-                header: header.id,
-                list,
-            };
-            let until = (u32::try_from(position).unwrap_or(u32::MAX), 0);
-            let requirements = block_position(body, inside).and_then(|from| {
-                analysis
-                    .writes_between(
-                        body,
-                        list,
-                        Stretch {
-                            from: (from, 0),
-                            until,
-                        },
-                        &mut effects,
-                    )
-                    .ok()
-            });
-            match requirements {
-                Some(none) if none.is_empty() => {}
-                Some(some) => pending.push((walk, some)),
-                None => writing.push(walk),
+    for body in mir.bodies() {
+        for header in body.blocks {
+            if let Some((list, inside)) = walk_parts(header)
+                && writes_in_loop(body, &writes, (header.id, inside), list)
+            {
+                writing.push(MethodWalk {
+                    body: body.owner,
+                    header: header.id,
+                    list,
+                });
             }
         }
     }
-    let solved = analysis.solve_requirements(
-        pending
-            .iter()
-            .flat_map(|(_, requirements)| requirements.iter().copied()),
-    );
-    writing.extend(
-        pending
-            .into_iter()
-            .filter(|(_, requirements)| {
-                requirements
-                    .iter()
-                    .any(|requirement| !matches!(solved.get(requirement), Some(Ok(_))))
-            })
-            .map(|(walk, _)| walk),
-    );
     writing
 }
 
+/// Whether a statement of the loop that `header` starts, whose body is entered at
+/// `inside`, may write `list`.
+fn writes_in_loop(
+    body: MirBody<'_>,
+    writes: &ListWrites,
+    (header, inside): (BlockId, BlockId),
+    list: LocalId,
+) -> bool {
+    let positions = body.positions();
+    let mut seen = HashSet::from([header, inside]);
+    let mut open = VecDeque::from([inside]);
+    while let Some(id) = open.pop_front() {
+        let known = positions.get(&id).copied();
+        let found = known.and_then(|position| {
+            let index = u32::try_from(position).ok()?;
+            Some((index, body.blocks.get(position)?))
+        });
+        let Some((position, block)) = found else {
+            return true;
+        };
+        let count = u32::try_from(block.statements.len()).unwrap_or(u32::MAX);
+        let mut sites = (0..count).chain([u32::MAX]);
+        if sites.any(|site| writes.at(body.owner, (position, site)).contains(&list)) {
+            return true;
+        }
+        let edges = block.terminator.iter().flat_map(Terminator::edges);
+        open.extend(
+            edges
+                .map(|edge| edge.target)
+                .filter(|next| seen.insert(*next)),
+        );
+    }
+    false
+}
+
 /// The list a marked header walks and the block its loop body starts at.
-fn walk_parts(header: &crate::BasicBlock) -> Option<(LocalId, BlockId)> {
+pub(super) fn walk_parts(header: &BasicBlock) -> Option<(LocalId, BlockId)> {
+    if !header.method_walk {
+        return None;
+    }
     let Some(Statement::Assign {
         value: Rvalue::Len {
             operand: Operand::Copy(Place::Local(list)),
@@ -106,10 +106,4 @@ fn walk_parts(header: &crate::BasicBlock) -> Option<(LocalId, BlockId)> {
         return None;
     };
     Some((*list, *then_block))
-}
-
-/// The index of block `id` in `body`.
-fn block_position(body: &BodyFacts<'_>, id: BlockId) -> Option<u32> {
-    let position = body.blocks.iter().position(|block| block.id == id)?;
-    u32::try_from(position).ok()
 }

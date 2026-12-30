@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     expr::{Literal, Param},
     ids::{BodyId, ExprId, ItemId, Span, Symbol, TypeId},
+    ty::FunctionType,
 };
 
 /// A top-level item in the HIR.
@@ -126,6 +127,22 @@ pub struct Function {
     pub body: Option<BodyId>,
     /// The owner of this function (module or class).
     pub owner: FunctionOwner,
+}
+
+impl Function {
+    /// The type of this function as a value.
+    #[must_use]
+    pub fn function_type(&self) -> FunctionType {
+        FunctionType {
+            rest: self.rest,
+            required_params: self.required_params,
+            is_async: self.is_async,
+            ..FunctionType::new(
+                self.params.iter().map(|param| param.ty).collect(),
+                self.return_ty,
+            )
+        }
+    }
 }
 
 /// The owner context of a function.
@@ -256,6 +273,77 @@ pub enum PyEnumData {
     Str,
 }
 
+/// The names of the class made for a Python `TypedDict` that no key's field takes.
+const TYPED_DICT_MEMBERS: [&str; 10] = [
+    "self",
+    "smelt_order",
+    "smelt_rest",
+    "ordered_keys",
+    "add_key",
+    "as_dict",
+    "take_entries",
+    "joined_keys",
+    "key_at",
+    "item_at",
+];
+
+/// How the members of one key, or of one class, start.
+const TYPED_DICT_PREFIXES: [&str; 8] = [
+    "get_",
+    "set_",
+    "remove_",
+    "has_",
+    "item_of_",
+    "set_item_of_",
+    "remove_item_of_",
+    "copy_of_",
+];
+
+/// Whether `name` is that of a member Smelt adds to the class of a Python
+/// `TypedDict`. The field of a key never has such a name.
+#[must_use]
+pub fn is_typed_dict_member(name: &str) -> bool {
+    TYPED_DICT_MEMBERS.contains(&name)
+        || TYPED_DICT_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+}
+
+/// The methods of a Python `TypedDict` that code without its type calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypedDictMethods<Id> {
+    /// `take_entries(given)`: takes the entries of a plain dictionary in place of
+    /// the instance's own, and raises for one of another type.
+    pub take_entries: Id,
+    /// `len(instance)`.
+    pub count: Id,
+    /// `key_at(index)`: the key at a position.
+    pub key_at: Id,
+    /// `item_at(key)`: the value of a key, which raises `KeyError` for one the
+    /// instance lacks.
+    pub item_at: Id,
+}
+
+impl<Id: Copy> TypedDictMethods<Id> {
+    /// Each method.
+    pub const fn all(&self) -> [Id; 4] {
+        [self.take_entries, self.count, self.key_at, self.item_at]
+    }
+
+    /// The same methods by another name, when each has one.
+    pub fn try_map<Other>(
+        &self,
+        mut named: impl FnMut(Id) -> Option<Other>,
+    ) -> Option<TypedDictMethods<Other>> {
+        Some(TypedDictMethods {
+            take_entries: named(self.take_entries)?,
+            count: named(self.count)?,
+            key_at: named(self.key_at)?,
+            item_at: named(self.item_at)?,
+        })
+    }
+}
+
 /// A source-language class protocol selected for typed backend lowering.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum ClassProtocol {
@@ -298,6 +386,15 @@ pub enum ClassProtocol {
         /// What each constant also is, by the value in its field `value`
         /// (`enum.IntEnum`, `enum.StrEnum`).
         also: Option<PyEnumData>,
+    },
+    /// A Python `TypedDict`: an instance is a dictionary, whose keys are its
+    /// fields. A value of no static type that holds one is a `dict`.
+    PyTypedDict {
+        /// The method that makes a plain dictionary with the same entries.
+        as_dict: ItemId,
+        /// What a dictionary of no static type and an instance do with each
+        /// other. A program that holds no instance in such a slot has none.
+        dynamic: Option<TypedDictMethods<ItemId>>,
     },
     /// A Python exception class: an instance can be raised, caught by an
     /// `except` naming the class or any base, and recovered from the caught
@@ -534,6 +631,22 @@ pub struct MethodSig {
     pub is_async: bool,
     /// Source location of the method signature.
     pub span: Span,
+}
+
+impl MethodSig {
+    /// The type of this method as a value, which takes no receiver.
+    #[must_use]
+    pub fn function_type(&self) -> FunctionType {
+        FunctionType {
+            rest: self.rest,
+            required_params: self.required_params,
+            is_async: self.is_async,
+            ..FunctionType::new(
+                self.params.iter().map(|param| param.ty).collect(),
+                self.return_ty,
+            )
+        }
+    }
 }
 
 /// A parameter signature in an interface method.

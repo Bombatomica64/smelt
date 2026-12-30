@@ -217,14 +217,12 @@ impl ModuleBuilder<'_> {
                 Ok::<_, SmeltError>(self.ctx.krate.types.intern(Type::Function(FunctionType {
                     mutable_params:
                         self.mutable_params_from_returned_tuple_state(&params, return_ty),
-                    params,
                     rest,
                     required_params: Some(Self::formal_parameters_required_count(
                         &signature.params,
                     )),
-                    return_ty,
                     is_async: matches!(self.ctx.krate.types.get(return_ty), Some(Type::Future(_))),
-                    may_throw: false,
+                    ..FunctionType::new(params, return_ty)
                 })))
             })();
             self.pop_type_parameter_scope();
@@ -268,14 +266,11 @@ impl ModuleBuilder<'_> {
                 Ok::<_, SmeltError>(self.ctx.krate.types.intern(Type::Function(FunctionType {
                     mutable_params:
                         self.mutable_params_from_returned_tuple_state(&params, return_ty),
-                    params,
                     rest,
                     required_params: Some(Self::formal_parameters_required_count(
                         &signature.params,
                     )),
-                    return_ty,
-                    is_async: false,
-                    may_throw: false,
+                    ..FunctionType::new(params, return_ty)
                 })))
             })();
             self.pop_type_parameter_scope();

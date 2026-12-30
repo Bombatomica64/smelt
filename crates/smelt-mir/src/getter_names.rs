@@ -141,6 +141,18 @@ impl GetterNames {
         found.resolve(krate)
     }
 
+    /// Whether there is none.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        !self.is_some && !self.has_computed
+    }
+
+    /// Whether one of these can be the property `name`.
+    #[must_use]
+    pub fn may_be(&self, name: Symbol) -> bool {
+        self.may_answer(ReadKey::Named(name))
+    }
+
     /// Whether one of these can answer a read of `key`, or a write of it.
     pub(crate) fn may_answer(&self, key: ReadKey) -> bool {
         self.has_computed

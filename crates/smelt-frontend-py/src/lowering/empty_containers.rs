@@ -6,6 +6,9 @@
 // an unannotated empty container is made of the types `ty` gave those values. A
 // value `ty` has no type for makes it a container of any values.
 //
+// A display that holds something already, `found = {"name": name}`, holds what is put
+// in it later too: with `found["count"] = 3` it is a `Dict` of either.
+//
 // What is put in a container inside another counts for the inner one:
 // `groups[key].append(line)` says that the values of `groups` are lists of `line`.
 
@@ -18,6 +21,14 @@ enum Put {
     Items(Expr),
     /// A value under a key: `sizes[name] = size`.
     Entry(Expr, Expr),
+    /// A value combined with the one under a key: `sizes[name] += size`.
+    Combined(Expr, Expr),
+    /// Nothing: the container itself goes to this place, `self.rows[name] = names`.
+    Into(Expr),
+    /// The container itself becomes an item of this one: `rows.append(names)`.
+    Among(Expr),
+    /// Another value for the name itself: `names = None`.
+    Whole(Expr),
     /// Something in the container that is under a key: `groups[key].append(line)`.
     Inside(Expr, Box<Self>),
 }
@@ -87,6 +98,12 @@ impl<'ast> ruff_python_ast::visitor::Visitor<'ast> for PutCollector {
                     self.others.push((name.id.to_string(), other.id.to_string()));
                 }
                 for target in &assign.targets {
+                    if target.is_name_expr() {
+                        self.record(target, Put::Whole(assign.value.as_ref().clone()));
+                    }
+                    if !target.is_name_expr() && assign.value.is_name_expr() {
+                        self.record(&assign.value, Put::Into(target.clone()));
+                    }
                     if let Expr::Subscript(sub) = target
                         && !sub.slice.is_slice_expr()
                     {
@@ -96,7 +113,7 @@ impl<'ast> ruff_python_ast::visitor::Visitor<'ast> for PutCollector {
             }
             Stmt::AugAssign(aug) => match aug.target.as_ref() {
                 Expr::Subscript(sub) if !sub.slice.is_slice_expr() => {
-                    self.record(&sub.value, Put::Entry(sub.slice.as_ref().clone(), aug.value.as_ref().clone()));
+                    self.record(&sub.value, Put::Combined(sub.slice.as_ref().clone(), aug.value.as_ref().clone()));
                 }
                 place if matches!(aug.op, Operator::Add | Operator::BitOr) => self.record(place, Put::Items(aug.value.as_ref().clone())),
                 _ => {}
@@ -117,6 +134,11 @@ impl<'ast> ruff_python_ast::visitor::Visitor<'ast> for PutCollector {
                 _ => None,
             };
             if let Some(found) = put {
+                if let Put::Item(item) | Put::Entry(_, item) = &found
+                    && item.is_name_expr()
+                {
+                    self.record(item, Put::Among(method.value.as_ref().clone()));
+                }
                 self.record(&method.value, found);
             }
         }
@@ -137,7 +159,7 @@ fn puts_of(stmts: &[Stmt]) -> Puts {
         if counts.get(other.as_str()) == Some(&1)
             && let Some(puts) = collector.found.get(&other).cloned()
         {
-            collector.found.entry(name).or_default().extend(puts);
+            collector.found.entry(name).or_default().extend(puts.into_iter().filter(|put| !matches!(put, Put::Whole(_))));
         }
     }
     collector.found
@@ -151,6 +173,146 @@ impl ModuleBuilder<'_> {
         let kind = self.empty_container(value)?;
         let all = puts?.iter().collect::<Vec<_>>();
         self.filled_type(&kind, &all, self.span(value.range()))
+    }
+
+    /// The type of `value`, a container that is made empty and given to a name, where
+    /// `puts` give it to a place of a type that says what it holds: both are names of
+    /// one container.
+    fn placed_container_type(&mut self, value: &Expr, puts: Option<&Vec<Put>>, body: &Body) -> Option<TypeId> {
+        let kind = self.empty_container(value)?;
+        puts?.iter().find_map(|put| {
+            let place = match put {
+                Put::Into(Expr::Subscript(place)) => self.held_item_type(&place.value, body),
+                Put::Into(place) => self.static_receiver_type(place, body),
+                Put::Among(container) => self.held_item_type(container, body),
+                _ => None,
+            }?;
+            let is_same_kind = match (&kind, self.ctx.krate.types.get(place)) {
+                (EmptyContainer::List, Some(Type::List(_))) | (EmptyContainer::Set, Some(Type::Set(_))) | (EmptyContainer::Dict, Some(Type::Dict(..))) => true,
+                (EmptyContainer::Collection(class, _), _) => self.py_collection_of(place).is_some_and(|held| held.class == *class),
+                _ => false,
+            };
+            is_same_kind.then_some(place)
+        })
+    }
+
+    /// The type of what `container` holds under each key or position.
+    fn held_item_type(&mut self, container: &Expr, body: &Body) -> Option<TypeId> {
+        let ty = self.static_receiver_type(container, body)?;
+        match self.ctx.krate.types.get(ty) {
+            Some(&(Type::List(item) | Type::Set(item) | Type::Dict(_, item))) => Some(item),
+            _ => self.py_collection_of(ty).map(|held| held.value),
+        }
+    }
+
+    /// The type of `value`, a display that is given to a name without an annotation and
+    /// that `later` adds values of other types to. `None` where its own items say all.
+    fn refilled_display_type(&mut self, value: &Expr, later: Option<&Vec<Put>>) -> Option<TypeId> {
+        let puts = later?;
+        let given = self.literal_value_type(value)?;
+        let span = self.span(value.range());
+        let (mut keys, mut items) = match self.ctx.krate.types.get(given) {
+            Some(&(Type::List(item) | Type::Set(item))) => (Vec::new(), vec![item]),
+            Some(&Type::Dict(key, item)) => (vec![key], vec![item]),
+            _ => return None,
+        };
+        let is_dict = !keys.is_empty();
+        for put in puts {
+            let (key, item) = match put {
+                Put::Item(item) => (None, self.display_item_type(item)),
+                Put::Items(all) if is_dict => {
+                    let (key, item) = self.put_entries(all, span);
+                    (Some(key), Some(item))
+                }
+                Put::Items(all) => (None, Some(self.put_items(all, span))),
+                Put::Entry(key, item) => (self.display_item_type(key), self.stored_display_type(item, puts, span)),
+                // The value under the key keeps its type, and what is in it is its own.
+                Put::Combined(..) | Put::Inside(..) | Put::Whole(_) | Put::Into(_) | Put::Among(_) => (None, None),
+            };
+            self.add_put(&mut items, item);
+            if is_dict {
+                self.add_put(&mut keys, key);
+            }
+        }
+        if items.len() == 1 && keys.len() <= 1 {
+            return None;
+        }
+        let item = self.put_union(items, span)?;
+        let ty = match self.ctx.krate.types.get(given) {
+            Some(Type::List(_)) => Type::List(item),
+            Some(Type::Set(_)) => Type::Set(item),
+            _ => Type::Dict(self.put_union(keys, span)?, item),
+        };
+        Some(self.intern_type(ty))
+    }
+
+    /// The type of a variable without an annotation that is first given `value`, of type
+    /// `first`, from the values that `puts` give it later: with `size = 1` in one branch
+    /// and `size = "all"` in another it holds either.
+    fn rebound_type(&mut self, (value, first): (&Expr, TypeId), puts: Option<&Vec<Put>>) -> TypeId {
+        let span = self.span(value.range());
+        let written = self.display_item_type(value);
+        let mut held = vec![first];
+        for put in puts.into_iter().flatten() {
+            let Put::Whole(later) = put else {
+                continue;
+            };
+            let Some(ty) = self.display_item_type(later).or_else(|| self.comprehension_type(later, span)).filter(|ty| later.range() != value.range() && written != Some(*ty)) else {
+                continue;
+            };
+            // Beside a list of any values, one of `str`s is a list of any values too.
+            let is_wider = |this: &Self, known: TypeId| !this.is_python_value(ty) && this.holds_python_value(ty) && !this.holds_python_value(known) && this.is_shared_at(known, ty);
+            if let Some(narrower) = held.iter_mut().find(|known| is_wider(self, **known)) {
+                *narrower = ty;
+            } else if !held.iter().any(|known| self.is_stored_as(ty, *known)) {
+                held.push(ty);
+            }
+        }
+        match held.as_slice() {
+            [only] => *only,
+            _ => self.union_from_types(held, span).unwrap_or(first),
+        }
+    }
+
+    /// The type of a comprehension with items that `ty` has no type for.
+    fn comprehension_type(&mut self, value: &Expr, span: Span) -> Option<TypeId> {
+        let ty = match value {
+            Expr::ListComp(list) => Type::List(self.put_type(&list.elt, span)),
+            Expr::SetComp(set) => Type::Set(self.put_type(&set.elt, span)),
+            Expr::DictComp(dict) => Type::Dict(self.put_type(dict.key.as_ref()?, span), self.put_type(&dict.value, span)),
+            _ => return None,
+        };
+        Some(self.intern_type(ty))
+    }
+
+    /// Whether a value of type `given` is stored in a variable of type `slot` as it is or
+    /// with its items as those of the variable's containers.
+    fn is_stored_as(&mut self, given: TypeId, slot: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        match (types.get(given).cloned(), types.get(slot).cloned()) {
+            (Some(Type::List(item)), Some(Type::List(wanted))) | (Some(Type::Set(item)), Some(Type::Set(wanted))) => self.is_stored_as(item, wanted),
+            (Some(Type::Dict(key, item)), Some(Type::Dict(wanted_key, wanted))) => self.is_stored_as(key, wanted_key) && self.is_stored_as(item, wanted),
+            _ => self.is_value_of(given, slot),
+        }
+    }
+
+    /// Add `put` to the types that a container holds, where none of them holds it.
+    fn add_put(&mut self, held: &mut Vec<TypeId>, put: Option<TypeId>) {
+        if let Some(ty) = put
+            && !held.clone().into_iter().any(|known| self.is_value_of(ty, known))
+        {
+            held.push(ty);
+        }
+    }
+
+    /// The type of `value`, stored under a key of a display: an empty container is of
+    /// what `puts` put in the containers of the display.
+    fn stored_display_type(&mut self, value: &Expr, puts: &[Put], span: Span) -> Option<TypeId> {
+        let Some(empty) = self.empty_container(value) else {
+            return self.display_item_type(value);
+        };
+        let inside = puts.iter().filter_map(|put| if let Put::Inside(_, inner) = put { Some(inner.as_ref()) } else { None }).collect::<Vec<_>>();
+        self.filled_type(&empty, &inside, span)
     }
 
     /// The kind of container that `value` makes empty.
@@ -213,7 +375,7 @@ impl ModuleBuilder<'_> {
                     }
                     _ => items.push(self.put_items(all, span)),
                 },
-                Put::Entry(key, value) => {
+                Put::Entry(key, value) | Put::Combined(key, value) => {
                     keys.push(self.put_type(key, span));
                     match self.empty_container(value) {
                         Some(empty) => made = Some(empty),
@@ -224,6 +386,7 @@ impl ModuleBuilder<'_> {
                     keys.push(self.put_type(key, span));
                     inside.push(inner.as_ref());
                 }
+                Put::Whole(_) | Put::Into(_) | Put::Among(_) => {}
             }
         }
         let ty = match kind {

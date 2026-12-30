@@ -30,6 +30,17 @@ function keep<T>(x: T): T { return x; }
   console.log(same.twice("t"), same.run(["m", "n"]), same.hit(["k"]), same.count(), same.made().join(), same.same(["r"]).join(""));
   const hit = same.hit;
   console.log(hit(["u", "v"]));
+  const listBack = keep<unknown>(list) as HeldList<number>;
+  const sameBack = keep<unknown>(same) as HeldSame<string>;
+  console.log(listBack.twice(6), listBack.count(), listBack.same([1, 2]).join(), listBack.hit === list.hit);
+  console.log(sameBack.twice("r"), sameBack.count(), sameBack.same(["e"]).join(""), sameBack.made === same.made);
+}
+
+{
+  class Plain<T> { constructor(public made: () => T[], public last: (xs: T[], other: T) => T) {} count(): number { return this.made().length; } }
+  const plain = new Plain<string>(() => ["p", "q"], (xs, other) => xs[xs.length - 1] ?? other);
+  const back = keep<unknown>(plain) as Plain<string>;
+  console.log(back.count(), back.made().join(), back.last(["x", "y"], "z"), back.last([], "z"));
 }
 
 {

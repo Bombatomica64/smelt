@@ -53,21 +53,25 @@ def test_raises_match():
         rust_items(&source, &["fn smelt_test_body_test_raises_match"]),
         r#"fn smelt_test_body_test_raises_match() -> Result<(), Box<dyn std::error::Error>> {
 let __smelt_pytest_exception: String;
-let _smelt_tmp_2: SmeltPyException;
-let _smelt_tmp_3: bool;
-let _smelt_tmp_4: bool;
-let _smelt_tmp_5: bool;
+let __smelt_operand: SmeltPyPattern;
+let _smelt_tmp_3: SmeltPyException;
+let _smelt_tmp_6: bool;
+let _smelt_tmp_7: SmeltPyException;
+let _smelt_tmp_8: bool;
 let mut __smelt_pytest_raised: bool = false;
-_smelt_tmp_2 = SmeltPyException::new(&["ValueError", "Exception", "BaseException"], vec![SmeltPyException::arg(&"booom".to_owned())]);
-__smelt_pytest_exception = _smelt_tmp_2.to_string();
+_smelt_tmp_3 = SmeltPyException::new(&["ValueError", "Exception", "BaseException"], vec![SmeltPyException::arg(&"booom".to_owned())]);
+__smelt_pytest_exception = _smelt_tmp_3.to_string();
 __smelt_pytest_raised = true;
-_smelt_tmp_3 = fancy_regex::Regex::new(&"bo+m".to_owned()).expect("regex compile failed").is_match(&__smelt_pytest_exception).unwrap_or(false);
-_smelt_tmp_4 = !(_smelt_tmp_3);
-if _smelt_tmp_4 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", "pytest.raises(...) match failed".to_owned())).into());
+let _smelt_tmp_4: SmeltPyPattern = SmeltPyPattern::compile("bo+m", &SmeltPyInt::Small(0))?;
+__smelt_operand = _smelt_tmp_4;
+let _smelt_tmp_5: Option<SmeltPyMatch> = SmeltPyPattern::search(&__smelt_operand, &__smelt_pytest_exception)?;
+_smelt_tmp_6 = _smelt_tmp_5.is_none();
+if _smelt_tmp_6 {
+_smelt_tmp_7 = SmeltPyException::new(&["AssertionError", "Exception", "BaseException"], vec![SmeltPyException::arg(&"Regex pattern did not match.".to_owned())]);
+return Err::<_, Box<dyn std::error::Error>>(_smelt_tmp_7.into_error());
 }
-_smelt_tmp_5 = !(__smelt_pytest_raised);
-if _smelt_tmp_5 {
+_smelt_tmp_8 = !(__smelt_pytest_raised);
+if _smelt_tmp_8 {
 return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", "pytest.raises(...) did not raise".to_owned())).into());
 }
 return Ok(());

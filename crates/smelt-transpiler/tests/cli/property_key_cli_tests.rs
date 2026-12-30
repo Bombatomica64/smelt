@@ -37,7 +37,7 @@ use std::{
 };
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, ensure_node_agrees, smelt_in,
+    TempProject, TestResult, ensure, ensure_eq, ensure_node_agrees, ensure_program_prints, smelt_in,
 };
 
 /// Writes a one-entry TypeScript project at `root` around `source`.
@@ -61,12 +61,7 @@ fn ensure_prints_like_node(source: &str, expected: &str, name: &str) -> TestResu
     let root = temp.path();
     write_project(root, source)?;
     smelt_in(root, &["build"])?;
-    let output = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &output,
-        &expected.to_owned(),
-        format!("the {name} program's output"),
-    )
+    ensure_program_prints(root, expected, format!("the {name} program's output"))
 }
 
 /// Property-key records: one entry per property key, Node's key order, and
@@ -596,10 +591,5 @@ fn a_symlinked_project_builds_like_its_real_directory() -> TestResult {
         &through_real.len(),
         "the number of files each build wrote",
     )?;
-    let output = cargo_run_manifest(&real.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &output,
-        &"2,4,6 a!,b!\n".to_owned(),
-        "the symlinked build's output",
-    )
+    ensure_program_prints(&real, "2,4,6 a!,b!\n", "the symlinked build's output")
 }

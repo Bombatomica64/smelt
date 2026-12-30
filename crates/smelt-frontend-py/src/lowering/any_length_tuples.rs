@@ -30,31 +30,29 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type an expression of type `ty` is read at: a tuple of any length as
-    /// the list of its items.
+    /// the list of its items, a frozen set as the set of them.
     fn viewed_type(&mut self, ty: TypeId) -> TypeId {
-        self.any_length_item(ty).map_or(ty, |item| self.intern_type(Type::List(item)))
+        let list = self.any_length_item(ty).map(|item| self.intern_type(Type::List(item)));
+        list.or_else(|| self.frozen_members(ty)).unwrap_or(ty)
     }
 
-    /// `value` as an operand: a tuple of any length as the list of its items,
-    /// unless `hint` asks for the tuple.
+    /// `value` as an operand: a tuple of any length as the list of its items and a
+    /// frozen set as the set of them, unless `hint` asks for the container itself.
     fn items_view(&mut self, value: smelt_hir::ExprId, hint: Option<TypeId>, body: &mut Body) -> smelt_hir::ExprId {
         let ty = Self::expr_ty(body, value);
-        let Some(item) = self.any_length_item(ty) else {
-            return value;
-        };
-        if hint == Some(ty) {
+        if !self.is_immutable_container(ty) || hint == Some(ty) {
             return value;
         }
-        let list = self.intern_type(Type::List(item));
-        Self::py_collection_op(smelt_hir::PyCollectionMethod::Items, value, Vec::new(), list, Self::expr_span(body, value), body)
+        let viewed = self.viewed_type(ty);
+        Self::py_collection_op(smelt_hir::PyCollectionMethod::Items, value, Vec::new(), viewed, Self::expr_span(body, value), body)
     }
 
-    /// The tuple `value` is the items of ([`Self::items_view`]); any other
-    /// value is itself.
+    /// The tuple or frozen set `value` is the items of ([`Self::items_view`]); any
+    /// other value is itself.
     fn whole_tuple(&self, value: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
         match Self::expr_kind(body, value) {
             Some(&ExprKind::PyCollectionOp { method: smelt_hir::PyCollectionMethod::Items, receiver, .. })
-                if self.any_length_item(Self::expr_ty(body, receiver)).is_some() =>
+                if self.is_immutable_container(Self::expr_ty(body, receiver)) =>
             {
                 receiver
             }
@@ -64,13 +62,13 @@ impl ModuleBuilder<'_> {
 
     /// The values an expression is one of (`a or b`, `a if c else b`), each a
     /// tuple where it is one. A tuple beside a list of the same items is read as
-    /// one too, for the expression has one type.
+    /// one too, for the expression has one type; so is a frozen set beside a set.
     fn whole_alternatives(&mut self, (one, other): AskedPair, body: &Body) -> AskedPair {
         let whole = (self.whole_tuple(one, body), self.whole_tuple(other, body));
         let types = (Self::expr_ty(body, whole.0), Self::expr_ty(body, whole.1));
-        let is_list = |this: &Self, ty| matches!(this.ctx.krate.types.get(ty), Some(Type::List(_)));
-        let reads_one = is_list(self, types.0) && self.viewed_type(types.1) == types.0;
-        let reads_other = is_list(self, types.1) && self.viewed_type(types.0) == types.1;
+        let is_mutable = |this: &Self, ty| matches!(this.ctx.krate.types.get(ty), Some(Type::List(_) | Type::Set(_)));
+        let reads_one = is_mutable(self, types.0) && self.viewed_type(types.1) == types.0;
+        let reads_other = is_mutable(self, types.1) && self.viewed_type(types.0) == types.1;
         if types.0 != types.1 && (reads_one || reads_other) { (one, other) } else { whole }
     }
 
@@ -84,10 +82,11 @@ impl ModuleBuilder<'_> {
         body.push_expr(HirExpr { kind, ty, span })
     }
 
-    /// Whether a slot of type `slot` may hold a tuple as itself: one of its
-    /// type, of no static type, or of a type the program's caller chooses.
+    /// Whether a slot of type `slot` may hold a tuple or a frozen set as itself:
+    /// one of its type, of no static type, or of a type the program's caller
+    /// chooses.
     fn slot_holds_tuple(&self, slot: TypeId) -> bool {
-        self.any_length_item(slot).is_some()
+        self.is_immutable_container(slot)
             || match self.ctx.krate.types.get(slot) {
                 Some(Type::PyValue | Type::TypeParam { .. }) => true,
                 Some(Type::Optional(inner, _)) => self.slot_holds_tuple(*inner),
@@ -107,13 +106,18 @@ impl ModuleBuilder<'_> {
     }
 
     /// `given` for a slot of type `slot`: as itself where the slot holds a
-    /// tuple, and a tuple of a written length as one of any length where the
-    /// slot declares that.
+    /// tuple or a frozen set, and a tuple of a written length as one of any
+    /// length where the slot declares that.
     fn tuple_at_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         if !self.slot_holds_tuple(slot) {
             return Ok(given);
         }
         let whole = self.whole_tuple(given, body);
+        if let Some(declared) = self.declared_frozen_set(slot)
+            && self.frozen_members(Self::expr_ty(body, whole)).is_some()
+        {
+            return self.frozen_set_at_slot(whole, declared, body);
+        }
         let Some(item) = self.declared_tuple(slot) else {
             return Ok(whole);
         };
@@ -168,7 +172,10 @@ impl ModuleBuilder<'_> {
             let Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) = self.ctx.krate.types.get(Self::expr_ty(body, right)) else {
                 return Ok((left, right));
             };
-            return Ok((self.tuple_at_slot(left, item, body)?, right));
+            // A set is looked up as the frozen set of its members.
+            let is_set = self.frozen_members(item) == Some(Self::expr_ty(body, left)) && !self.is_frozen_view(left, body);
+            let sought = if is_set { self.frozen(left, body) } else { left };
+            return Ok((self.tuple_at_slot(sought, item, body)?, right));
         }
         let (one, other) = (self.whole_tuple(left, body), self.whole_tuple(right, body));
         let items = (self.any_length_item(Self::expr_ty(body, one)), self.any_length_item(Self::expr_ty(body, other)));

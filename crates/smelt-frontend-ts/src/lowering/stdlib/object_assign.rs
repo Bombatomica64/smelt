@@ -297,7 +297,9 @@ impl ModuleBuilder<'_> {
     /// `router` it copies never reached `this`, so every `basePath()`/`route()`
     /// clone kept a default router and mounted routes answered 404.
     ///
-    /// A class instance's assignable keys are its declared own fields (a
+    /// A class with an index signature keeps any key, so it takes the path of a
+    /// record ([`Self::object_assign_open_record`]). The assignable keys of any
+    /// other class instance are its declared own fields (a
     /// struct has nowhere to keep any other key), so the merge lowers to one
     /// guarded field write per field and source:
     /// `if (Object.hasOwn(source, 'f')) target.f = source.f`, the value
@@ -336,7 +338,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let span = self.span(call.span.start, call.span.end);
-        if self.find_interface(name).is_some() {
+        if self.find_interface(name).is_some() || self.open_dictionary(target_ty).is_some() {
             return self.object_assign_open_record(
                 target_expression,
                 target,

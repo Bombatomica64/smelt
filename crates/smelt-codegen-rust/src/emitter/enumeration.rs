@@ -107,6 +107,8 @@ impl FunctionEmitter<'_> {
             || !matches!(entry.statements.last()?, Statement::Assign {dest,value: Rvalue::Use(Operand::Const(Constant::Int(0)))} if *dest == index)
             || self.local_uses_shared_capture_storage(index)
             || !self.is_element_view(*item)
+            // The loop holds the list for as long as it runs.
+            || self.is_given_back(*item)
         {
             return None;
         }

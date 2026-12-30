@@ -1,0 +1,15 @@
+{'y': 2, 'x': 1} 2 ['y', 'x']
+{'y': 2, 'x': 1, 'note': None, 'label': 'a'} True True False
+6 ab None
+{'y': 2, 'x': 6, 'label': 'ab'} False
+{'y': 2, 'x': 6, 'label': 'ab', 'note': "it's"} it's ab 6
+ab gone {'y': 2, 'x': 6, 'note': "it's"}
+new new {'y': 2, 'x': 6, 'note': "it's", 'label': 'new'}
+{} False 0 True
+{'names': ['n'], 'width': 3} True
+names
+width
+True False True True True
+NEW
+no label
+KeyError 'label'

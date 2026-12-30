@@ -97,8 +97,8 @@ impl FunctionEmitter<'_> {
             {
                 let local = self.local_decl(*then_dest)?;
                 let name = self.local_name(*then_dest)?;
-                let then_text = self.local_value_expr(*then_dest, then_value, local.ty)?;
-                let else_text = self.local_value_expr(*then_dest, else_value, local.ty)?;
+                let then_text = self.bound_value(*then_dest, then_value)?;
+                let else_text = self.bound_value(*then_dest, else_value)?;
                 // Later writes (a reassignment, an in-place mutation) need the
                 // folded binding mutable; the two arms are its initialization.
                 let mutability = if self.local_written_beyond(*then_dest, 2) {
@@ -150,7 +150,7 @@ impl FunctionEmitter<'_> {
                 for statement in then_prefix {
                     self.emit_statement(statement, out)?;
                 }
-                let then_text = self.local_value_expr(then_dest, then_value, local.ty)?;
+                let then_text = self.bound_value(then_dest, then_value)?;
                 out.push_str(&format!(
                     "    {name} = {then_text};\n",
                     then_text = then_text.delimited()
@@ -160,7 +160,7 @@ impl FunctionEmitter<'_> {
                 for statement in else_prefix {
                     self.emit_statement(statement, out)?;
                 }
-                let else_text = self.local_value_expr(then_dest, else_value, local.ty)?;
+                let else_text = self.bound_value(then_dest, else_value)?;
                 out.push_str(&format!(
                     "    {name} = {else_text};\n",
                     else_text = else_text.delimited()

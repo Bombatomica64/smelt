@@ -102,12 +102,11 @@ pub(crate) fn read_program_classes(
         distinct.text_of(&source.path.display().to_string(), &source.source)
     });
     std::rc::Rc::new(
-        smelt_frontend_py::ProgramClasses::read(texts.iter().map(|(_, text)| text.as_str()))
+        smelt_frontend_py::ProgramClasses::read(texts.clone())
             .with_distinct_classes(distinct)
             .with_module_names(module_names(sources))
             .with_decorators(decorators)
-            .with_kept_members(&texts)
-            .with_types_of(texts),
+            .with_kept_members(&texts),
     )
 }
 

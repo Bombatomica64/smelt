@@ -50,3 +50,17 @@ fn local_built_in_names() -> TestResult {
 fn quotes_in_patterns() -> TestResult {
     verified_program("quotes_in_patterns", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a class field holds an instance of each built-in
+/// class, given by its initializer or by the constructor, in a base class and in
+/// the one that extends it, and each instance of the class has its own.
+///
+/// Type preservation, on the same source: the field is of the class.
+#[test]
+fn host_class_fields() -> TestResult {
+    let program = verified_program("host_class_fields", &[])?;
+    ensure(
+        program.contains("struct Derived {\n    u: SmeltUrl,\n    v: SmeltUrl,"),
+        format!("a field is not of its built-in class:\n{program}"),
+    )
+}

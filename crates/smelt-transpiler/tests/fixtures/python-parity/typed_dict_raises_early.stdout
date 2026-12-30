@@ -1,0 +1,6 @@
+KeyError 'name'
+TypeError expected int, got str
+store TypeError expected int, got str 1 {'id': 1, 'name': 'n'}
+delete TypeError a required key was removed from a `Row` 1 {'id': 1, 'name': 'n'}
+clear TypeError a required key was removed from a `Row` 1 {'id': 1, 'name': 'n'}
+other TypeError a dictionary that is a `Row` by another name cannot be a `Other` too 1 {'id': 1, 'name': 'n'}

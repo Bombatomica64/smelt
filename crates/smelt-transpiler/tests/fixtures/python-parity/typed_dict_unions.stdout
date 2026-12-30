@@ -1,0 +1,10 @@
+a 1 None a 1 big a 1 1.0 0.0
+b 2.5 n bb 2 bb 2 4.5 2.5
+c on c on c on 1.5 1.5
+2 a False None ?
+{'size': 2, 'kind': 'a'} 2 ['size', 'kind'] ('kind', 'a')
+2 99 False
+3 bb True n n
+{'kind': 'bb', 'size': 3, 'w': 2.5, 'note': 'n'} 4 ['kind', 'size', 'w', 'note'] ('kind', 'bb')
+3 99 False
+KeyError 'note'

@@ -11,6 +11,7 @@ pub mod deps;
 pub mod erased_prototype_methods;
 pub mod fetch_init;
 pub mod fields;
+pub mod generated_text;
 pub mod globals;
 pub mod host_modules;
 pub mod host_object;
@@ -33,11 +34,12 @@ pub use classes::{
     OBJECT_PROTOTYPE_MEMBERS, PY_COUNTER_CLASS_NAME, PY_DEFAULT_DICT_CLASS_NAME,
     PY_DEQUE_CLASS_NAME, PY_EXCEPTION_ARGS_CLASS_NAME, PY_EXCEPTION_CLASS_NAME,
     PY_EXCEPTION_CONTEXT_CLASS_NAME, PY_EXCEPTION_TYPE_CLASS_NAME, PY_EXCEPTION_VALUE_CLASS_NAME,
-    PY_ORDERED_DICT_CLASS_NAME, PY_RANGE_CLASS_NAME, PY_TRACEBACK_CLASS_NAME, PY_TUPLE_CLASS_NAME,
-    RegExpMember, StdlibClass, TYPED_ARRAY_CLASS_NAMES, host_class_has_member, host_class_parent,
-    host_data_property, instance_of_rule, is_array_non_mutating_method, is_data_view_class,
-    is_object_prototype_member, is_typed_array_class_name, regexp_member,
-    stdlib_class_instance_has_property, subsystem_instance_marker, typescript_stdlib_class,
+    PY_FROZEN_SET_CLASS_NAME, PY_ORDERED_DICT_CLASS_NAME, PY_RANGE_CLASS_NAME,
+    PY_TRACEBACK_CLASS_NAME, PY_TUPLE_CLASS_NAME, RegExpMember, StdlibClass,
+    TYPED_ARRAY_CLASS_NAMES, host_class_has_member, host_class_parent, host_data_property,
+    instance_of_rule, is_array_non_mutating_method, is_data_view_class, is_object_prototype_member,
+    is_typed_array_class_name, regexp_member, stdlib_class_instance_has_property,
+    subsystem_instance_marker, typescript_stdlib_class,
 };
 pub use deps::{BackendDependency, CrateRequirement};
 pub use erased_prototype_methods::{
@@ -50,6 +52,7 @@ pub use fetch_init::{
     FetchInitKey, FetchInitKeyKind, REQUEST_INIT_KEYS, RESPONSE_INIT_KEYS, fetch_init_keys,
 };
 pub use fields::{FieldRule, typescript_field_rule};
+pub use generated_text::PRELUDE_END_MARKER;
 pub use globals::{
     ERROR_CLASS_NAMES, GLOBAL_NAMESPACES, GLOBAL_OBJECT_ALIASES, GlobalNamespace, GlobalPresence,
     NODE_PROFILE_TIMEZONE, NODE_PROFILE_VERSION, NODE_PROFILE_VERSION_STRING, global_is_absent,
@@ -71,9 +74,11 @@ pub use host_object::{
 pub use math::{MATH_FUNCTIONS, MathFunction, math_constant, math_function, number_constant};
 pub use node_modules::is_node_module;
 pub use py_library::{
-    PY_LIBRARY_CLASSES, PyLibraryClass, PyLibraryClassRow, PyLibraryFunction, PyLibraryKind,
-    PyLibraryRow, all_py_library_functions, py_library_class_named, py_library_class_of_symbol,
-    py_library_class_spelled, py_library_exception_chain, py_library_functions,
+    PY_LIBRARY_CLASSES, PyGivenFunctions, PyLibraryClass, PyLibraryClassRow, PyLibraryConstant,
+    PyLibraryFunction, PyLibraryKind, PyLibraryRow, all_py_library_functions,
+    py_library_class_named, py_library_class_of_symbol, py_library_class_spelled,
+    py_library_constant, py_library_exception_attribute, py_library_exception_chain,
+    py_library_functions, py_library_variable,
 };
 pub use recognition::{
     CallRecognition, MethodRecognition, TYPESCRIPT_CALLS, TYPESCRIPT_METHODS,

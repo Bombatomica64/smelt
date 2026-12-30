@@ -115,8 +115,7 @@ use crate::common;
 use std::{fs, path::Path};
 
 use common::{
-    SharedDepsCrate, TempProject, TestResult, cargo_run_shared, ensure, ensure_eq,
-    ensure_node_agrees, smelt_shared, utf8_path,
+    TempProject, TestResult, ensure, ensure_node_agrees, ensure_program_prints, smelt, utf8_path,
 };
 
 /// The Rust type a literal that keeps the map lowering is declared at.
@@ -214,8 +213,7 @@ fn verify_fixture_against(name: &str, lowering: &Lowering, node: NodeOutput) -> 
     let project = TempProject::new()?;
     let project_path = project.path();
     fs::create_dir_all(project_path.join("src"))?;
-    let shared = SharedDepsCrate::claim(format!("literal_record_{}", name.replace('-', "_")))?;
-    let crate_name = shared.name();
+    let crate_name = format!("literal_record_{}", name.replace('-', "_"));
     fs::write(
         project_path.join("Smelt.toml"),
         format!(
@@ -225,13 +223,16 @@ fn verify_fixture_against(name: &str, lowering: &Lowering, node: NodeOutput) -> 
     )?;
     fs::write(project_path.join("src/main.ts"), &source)?;
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
-    smelt_shared(&["--manifest-path", &manifest_arg, "build"], &shared)?;
+    smelt(&["--manifest-path", &manifest_arg, "build"])?;
 
     let rust = generated_rust(&project_path.join("dist/src"))?;
     check_lowering(name, &rust, lowering)?;
 
-    let actual = cargo_run_shared(&project_path.join("dist/Cargo.toml"), &shared)?;
-    ensure_eq(&actual, &expected, format!("unexpected stdout for {name}"))?;
+    ensure_program_prints(
+        project_path,
+        &expected,
+        format!("unexpected stdout for {name}"),
+    )?;
     let node_expected = match node {
         NodeOutput::Agrees => expected,
         NodeOutput::Diverges => {

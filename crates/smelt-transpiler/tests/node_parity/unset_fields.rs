@@ -6,7 +6,7 @@ use crate::{verified_program, verify_decided_difference};
 /// The generated user code of the fixture `name`, which answers as Node does.
 fn user_code(name: &str) -> TestResult<String> {
     let program = verified_program(name, &[])?;
-    let code = program.split_once(smelt_codegen_rust::PRELUDE_END_MARKER);
+    let code = program.split_once(smelt_stdlib::PRELUDE_END_MARKER);
     Ok(code.map_or(program.as_str(), |(_, text)| text).to_owned())
 }
 

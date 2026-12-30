@@ -2277,6 +2277,7 @@ impl ModuleBuilder<'_> {
                 entries,
                 copies,
                 sources,
+                written: _,
             } => {
                 let field = |name: Symbol| match types.get(expr.ty) {
                     Some(Type::Class { name: record, .. }) => self

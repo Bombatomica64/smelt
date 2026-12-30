@@ -474,6 +474,26 @@ fn calls_with_lent_lists(n: usize) -> String {
     )
 }
 
+/// One function that reads `n` elements of a list into names, with a write of the
+/// list after the last use of each.
+fn elements_before_writes(n: usize) -> String {
+    let reads: String = (0..n)
+        .map(|i| {
+            format!(
+                "  const item{i} = items[{i}]!;\n  out += item{i}.name;\n  \
+                 items.push({{ name: \"n{i}\", tags: [] }});\n"
+            )
+        })
+        .collect();
+    format!(
+        "interface Item {{ name: string; tags: string[] }}\n\
+         function all(items: Item[]): string {{\n  let out = \"\";\n{reads}  return out;\n}}\n\
+         const items: Item[] = [];\n\
+         for (let i = 0; i < {n}; i += 1) items.push({{ name: \"a\", tags: [] }});\n\
+         console.log(all(items));\n"
+    )
+}
+
 /// One function body of `n` dependent statements.
 fn long_function(n: usize) -> String {
     let mut body = String::from("  let a0 = 0;\n");
@@ -631,4 +651,11 @@ fn function_call_ladder_scales_linearly() {
 #[test]
 fn calls_with_lent_lists_scale_linearly() {
     assert_linear("calls with lent lists", 32, calls_with_lent_lists);
+}
+
+/// Each element is a view that is given back before the write after it, and each
+/// write is a block of its own that ends the views of the list.
+#[test]
+fn elements_before_writes_scale_linearly() {
+    assert_linear("elements read before writes", 32, elements_before_writes);
 }

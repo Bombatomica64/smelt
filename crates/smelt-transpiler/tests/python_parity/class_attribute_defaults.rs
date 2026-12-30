@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::common::{TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, smelt_in};
+use crate::common::{TempProject, TestResult, ensure, ensure_build_prints};
 use crate::{verified_program, verify_python_parity};
 
 /// An instance has the attributes its class and the classes above give a value,
@@ -42,11 +42,9 @@ fn a_subclass_in_another_module_gives_its_value() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"classvalues\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"app.py\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"classvalues\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"shape 3 9 big 4 16 3 big\n".to_owned(),
+    ensure_build_prints(
+        root,
+        "shape 3 9 big 4 16 3 big\n",
         "the instances of the two classes",
     )
 }

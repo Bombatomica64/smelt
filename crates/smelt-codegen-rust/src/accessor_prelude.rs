@@ -230,6 +230,22 @@ pub(crate) fn of_object_expr(
     ))
 }
 
+/// The accessor of a record that takes the place of the object whose property had the
+/// accessor object `smelt_found`. It holds the record's `cell` weakly, because the record
+/// holds it; `record` is the record of the cell `smelt_cell`.
+pub(crate) fn of_adopted_expr(
+    cell: &str,
+    record: &str,
+    conversions: &AccessorConversions,
+) -> RustExpr {
+    RustExpr::atom(format!(
+        "{ACCESSOR_TYPE}::<{value_ty}>::of_adopted(smelt_found, {{ let smelt_weak = ::std::rc::Rc::downgrade(&{cell}); move || smelt_weak.upgrade().map_or(SmeltUnknown::Undefined, |smelt_cell| IntoSmeltUnknown::into_smelt_unknown({record})) }}, |smelt_value| {recover}, |smelt_value| {erase})",
+        value_ty = conversions.value_ty,
+        recover = conversions.recover.delimited(),
+        erase = conversions.erase.delimited()
+    ))
+}
+
 /// Reads an accessor field: runs the getter.
 pub(crate) fn read_expr(field_text: &RustExpr) -> RustExpr {
     field_text.postfix(".get()").owned()

@@ -1,0 +1,13 @@
+undefined 0 2 1
+undefined undefined 1 12 2 2
+undefined 2 -3 3
+undefined refused
+undefined 3 400 4
+||| 4
+5.5|12|21|-8 8
+nobody
+X
+undefined undefined true
+1 6
+undefined true t.by?.none is not a function
+undefined t.by?.[key] is not a function

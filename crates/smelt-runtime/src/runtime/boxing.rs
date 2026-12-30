@@ -260,6 +260,7 @@ impl<T: SmeltJsMember + Clone + 'static> SmeltJsSet<T> {
                 "clear" => { set.clear(); SmeltUnknown::Undefined }
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(set.iter().map(&erase).collect::<Vec<_>>().into()),
+                "next" => smelt_live_step(&first, |from| set.smelt_next_position(from), |at| set.smelt_member_at(at).map(&erase)),
                 "handoff" => smelt_live_park(set),
                 /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&set.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(set.id).unwrap_or(u32::MAX))),
@@ -286,6 +287,7 @@ impl<K: SmeltJsMember + SmeltJsKeyEq + Clone + 'static, V: Clone + 'static> Smel
                 "clear" => { map.clear(); SmeltUnknown::Undefined }
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(map.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(map.iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>().into()),
+                "next" => smelt_live_step(&first, |from| map.smelt_next_position(from), |at| map.smelt_entry_at(at).map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)])))),
                 "handoff" => smelt_live_park(map),
                 /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&map.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(map.id).unwrap_or(u32::MAX))),
@@ -299,9 +301,10 @@ impl<K: SmeltJsMember + SmeltJsKeyEq + Clone + 'static, V: Clone + 'static> Smel
 // @smelt:item smelt_own_iterator when unknown & generator
 /// The iterator an erased value makes itself, to be stepped one item at a time.
 /// `None` for a value that holds its items (see [`smelt_object_items`]) and for
-/// one that is not iterable.
+/// one that is not iterable. Throws for `undefined`.
 #[allow(dead_code)]
 fn smelt_own_iterator(value: &SmeltUnknown) -> Option<SmeltUnknown> {
+    if matches!(value, SmeltUnknown::Undefined) { smelt_throw_not_iterable("undefined") }
     let SmeltUnknown::Object(object) = value else { return None };
     let holds_items = ["__smelt_map", "__smelt_set"].into_iter().any(|marker| object.contains_key(marker)) || smelt_host_buffer_elements(value).is_some() || smelt_arguments_elements(object).is_some();
     if holds_items { return None; }
@@ -310,6 +313,55 @@ fn smelt_own_iterator(value: &SmeltUnknown) -> Option<SmeltUnknown> {
         SmeltUnknown::Array(items) => { let mut items = items.into_vec().into_iter(); Some(smelt_live_iterator(move |at| items.next().map(|item| (at, item))).into_smelt_unknown()) }
         iterator => Some(iterator),
     }
+}
+
+// @smelt:item-end
+
+// @smelt:item smelt_delegated_items when unknown & generator
+/// The items of an erased value as what a `yield*` steps: its iterator has no `return`
+/// and no `throw`, so a value returned to it comes back and a throw is a `TypeError`.
+#[allow(dead_code)]
+fn smelt_delegated_items<Y: 'static, R: Clone + Default + 'static, N: 'static>(step: impl FnMut(usize) -> Option<(usize, Y)> + 'static) -> SmeltGenerator<Y, R, N> {
+    let items = smelt_live_iterator(step);
+    let next = move || items.try_resume(SmeltGeneratorCommand::Next(None)).map(|step| match step {
+        SmeltGeneratorResult::Yielded(value) => SmeltGeneratorResult::Yielded(value),
+        SmeltGeneratorResult::Complete(()) => SmeltGeneratorResult::Complete(R::default()),
+    });
+    SmeltGenerator::from_protocol(None, ::std::rc::Rc::new(next), None, None, None, None)
+}
+
+// @smelt:item-end
+
+// @smelt:item smelt_async_iterator when unknown & generator
+/// The iterator a `for await` or a `yield*` of an async generator steps: the one
+/// an erased value makes for it, else its items, each awaited.
+#[allow(dead_code)]
+fn smelt_async_iterator(value: SmeltUnknown) -> SmeltUnknown {
+    if let SmeltUnknown::Object(object) = &value && let SmeltUnknown::Function(iterator) = smelt_get_object_field(object, "__smelt_symbol_async_iterator") {
+        /*@if this_channel*/let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));/*@end*/
+        return smelt_erased_invoke(&iterator, Vec::new());
+    }
+    let own = smelt_own_iterator(&value).unwrap_or_else(|| {
+        if smelt_collection_steps(&value).is_some() { return smelt_erased_collection_iterator(&value, |item| item); }
+        let items = match value {
+            SmeltUnknown::Array(values) => SmeltList::with_storage(values.id(), values.storage()),
+            SmeltUnknown::Object(object) if !smelt_is_iterable_object(&object) => smelt_throw_not_iterable("object"),
+            SmeltUnknown::String(_) | SmeltUnknown::Object(_) => SmeltList::new(smelt_unknown_elements(value)),
+            SmeltUnknown::Null => smelt_throw_not_iterable("object null"),
+            _ => smelt_throw_not_iterable("value"),
+        };
+        smelt_live_iterator(move |at| items.get_index(at).map(|item| (at, item))).into_smelt_unknown()
+    });
+    let steps = SmeltGenerator::<SmeltUnknown, SmeltUnknown, SmeltUnknown>::from_erased(own, |value| value, |value| value, |value| value, |value| value);
+    SmeltAsyncGenerator::<SmeltUnknown, SmeltUnknown, SmeltUnknown>::new(move |command| {
+        let step = steps.try_resume(command);
+        SmeltFuture::from_future(Box::pin(async move {
+            Ok(match step? {
+                SmeltGeneratorResult::Yielded(value) => SmeltGeneratorResult::Yielded(smelt_await_flatten(value).await?),
+                SmeltGeneratorResult::Complete(value) => SmeltGeneratorResult::Complete(smelt_await_flatten(value).await?),
+            })
+        }))
+    }).into_smelt_unknown()
 }
 
 // @smelt:item-end

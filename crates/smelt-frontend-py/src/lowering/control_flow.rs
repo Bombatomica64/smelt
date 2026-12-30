@@ -77,7 +77,7 @@ impl ModuleBuilder<'_> {
                 call.range(),
                 body,
                 catch_body,
-            );
+            )?;
         }
         body.push_stmt_to_block(
             block,
@@ -178,43 +178,12 @@ impl ModuleBuilder<'_> {
         range: TextRange,
         body: &mut Body,
         block: smelt_hir::BlockId,
-    ) {
+    ) -> Result<(), SmeltError> {
+        const MISMATCH: &str = "if __smelt_pattern.search(__smelt_text) is None:\n    raise AssertionError('Regex pattern did not match.')\n";
         let (exception_local, pattern) = match_values;
-        let string_ty = self.intern_type(Type::PyStr);
-        let bool_ty = self.intern_type(Type::Bool);
-        let caught = body.push_expr(HirExpr {
-            kind: ExprKind::Local(exception_local),
-            ty: string_ty,
-            span: self.span(range),
-        });
-        let matched = body.push_expr(HirExpr {
-            kind: ExprKind::RegexIsMatch {
-                op: RegexMatchOp::Search,
-                pattern,
-                haystack: caught,
-            },
-            ty: bool_ty,
-            span: self.span(range),
-        });
-        let mismatch = body.push_expr(HirExpr {
-            kind: ExprKind::UnaryOp {
-                op: UnaryOp::Not,
-                operand: matched,
-            },
-            ty: bool_ty,
-            span: self.span(range),
-        });
-        let failure_block = body.push_block(self.span(range));
-        let message = self.string_literal_expr("pytest.raises(...) match failed", range, body);
-        body.push_stmt_to_block(failure_block, HirStmt::Throw(message));
-        body.push_stmt_to_block(
-            block,
-            HirStmt::If {
-                cond: mismatch,
-                then_block: failure_block,
-                else_block: None,
-            },
-        );
+        let compiled = self.compiled_pattern(pattern, None, self.span(range), body)?;
+        let held = self.bind_temporary(compiled, self.span(range), body, block);
+        self.inline_template(MISMATCH, &[("__smelt_pattern", held), ("__smelt_text", exception_local)], range, body, block)
     }
 
     /// Return the call expression for a supported `pytest.raises(...)` call.
@@ -371,6 +340,9 @@ impl ModuleBuilder<'_> {
         if in_place && self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
             return Ok(());
         }
+        if let Some(frozen) = self.frozen_set_update(aug.op, current, rhs, span, body)? {
+            return self.store_updated(frozen, (&aug.target, written), body, block);
+        }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             let op = aug.op;
             SmeltError::unsupported(
@@ -420,7 +392,12 @@ impl ModuleBuilder<'_> {
             let name = self.bind_temporary(compound, span, body, block);
             body.push_expr(HirExpr { kind: ExprKind::Local(name), ty: compound_ty, span })
         };
-        let stored = if self.is_narrowed(&aug.target) { self.store_place(&aug.target, body)? } else { written };
+        self.store_updated(updated, (&aug.target, written), body, block)
+    }
+
+    /// Stores `updated` where `written` was read, the place `target` names.
+    fn store_updated(&mut self, updated: smelt_hir::ExprId, (place, written): (&Expr, smelt_hir::ExprId), body: &mut Body, block: smelt_hir::BlockId) -> Result<(), SmeltError> {
+        let stored = if self.is_narrowed(place) { self.store_place(place, body)? } else { written };
         let target = self.subscript_store_target(stored, body)?;
         let value = self.stored_in(updated, target, body);
         body.push_stmt_to_block(block, HirStmt::Assign { target, value });

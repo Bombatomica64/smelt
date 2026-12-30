@@ -27,6 +27,8 @@ use std::{
 use smelt_specialize::prereq::{locate_executable, missing_prerequisite};
 
 pub(crate) mod parity_cache;
+pub(crate) mod smelt_bin;
+mod smelt_server;
 
 /// Result type used by integration tests.
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -56,21 +58,7 @@ pub(crate) fn workspace_root() -> Result<&'static Path, io::Error> {
 
 /// Runs the `smelt` binary from the workspace root and returns stdout.
 pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
-        .current_dir(workspace_root()?)
-        .args(args)
-        .output()?;
-
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "smelt failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ))
-        .into());
-    }
-
-    Ok(String::from_utf8(output.stdout)?)
+    smelt_in(workspace_root()?, args)
 }
 
 /// Runs the `smelt` binary from `dir` and returns stdout.
@@ -81,21 +69,15 @@ pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
 /// directory — so a test that wants to prove the two are not confused has to
 /// choose the working directory itself.
 pub(crate) fn smelt_in(dir: &Path, args: &[&str]) -> TestResult<String> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
-        .current_dir(dir)
-        .args(args)
-        .output()?;
-
-    if !output.status.success() {
+    let ran = smelt_server::run(smelt_bin::smelt_bin()?, dir, args)?;
+    if !ran.success {
         return Err(io::Error::other(format!(
             "smelt failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+            ran.stdout, ran.stderr
         ))
         .into());
     }
-
-    Ok(String::from_utf8(output.stdout)?)
+    Ok(ran.stdout)
 }
 
 /// Temporary project directory used by integration tests.
@@ -129,105 +111,6 @@ impl Drop for TempProject {
     /// Remove the temporary project directory, ignoring errors.
     fn drop(&mut self) {
         drop(fs::remove_dir_all(&self.path));
-    }
-}
-
-/// A generated crate whose dependencies build in this test binary's shared
-/// Cargo build directory instead of a fresh one.
-///
-/// Every generated crate is its own `[workspace]` in a throwaway directory, so
-/// by default each one rebuilds its dependencies from scratch. For the corpus
-/// loops that was the whole cost of the test suite: 114 of the 161 end-to-end
-/// examples depend on chrono, chrono-tz, fancy-regex and tokio, and compiling
-/// them 114 times took ~30 of the CI coverage job's ~39 minutes. Pointing
-/// every crate at one `build.build-dir` compiles each dependency set once;
-/// final binaries still land in the crate's own `target/`.
-///
-/// THE CRATE NAME MUST BE UNIQUE among the crates sharing the directory. Cargo
-/// does not hash a workspace-root package's path into its unit metadata, so two
-/// crates with the same name and version share one unit: when the second
-/// crate's sources are not newer than the first's build, Cargo calls the unit
-/// fresh and hands back the FIRST crate's binary, and the test checks the
-/// wrong program. [`SharedDepsCrate::claim`] enforces uniqueness within the
-/// process, and [`cargo_run_shared`] refuses a manifest whose package name is
-/// not the claimed one. The directory is per test binary, so binaries that
-/// run in parallel (nextest) never share it.
-pub(crate) struct SharedDepsCrate {
-    /// The claimed `[package] name` (also the `[output] crate-name`).
-    name: String,
-}
-
-impl SharedDepsCrate {
-    /// Claims `name` for one generated crate in this process, failing when it
-    /// was already claimed.
-    pub(crate) fn claim(name: impl Into<String>) -> TestResult<Self> {
-        static CLAIMED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
-            std::sync::OnceLock::new();
-        let crate_name = name.into();
-        ensure(
-            !crate_name.contains('-'),
-            format!("shared crate name `{crate_name}` must not contain `-` (see the Drop cleanup)"),
-        )?;
-        let newly_claimed = CLAIMED
-            .get_or_init(Default::default)
-            .lock()
-            .map_err(|poisoned| {
-                io::Error::other(format!(
-                    "shared crate-name registry is poisoned: {poisoned}"
-                ))
-            })?
-            .insert(crate_name.clone());
-        if !newly_claimed {
-            return Err(io::Error::other(format!(
-                "generated crate name `{crate_name}` is already used in the shared build dir; \
-                 a reused name can run another crate's binary"
-            ))
-            .into());
-        }
-        Ok(Self { name: crate_name })
-    }
-
-    /// The claimed crate name, for the test's `Smelt.toml`.
-    pub(crate) fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Points `command`'s Cargo (or `smelt build`'s nested Cargo) at the
-    /// shared build directory.
-    #[expect(
-        clippy::unused_self,
-        reason = "taking the claim is what proves the crate's name is unique in the directory"
-    )]
-    fn apply<'command>(&self, command: &'command mut Command) -> &'command mut Command {
-        // Incremental state is useless for a crate built once, and at ~15 MB
-        // per crate it was a third of the directory's size.
-        command
-            .env("CARGO_BUILD_BUILD_DIR", Self::build_dir())
-            .env("CARGO_INCREMENTAL", "0")
-    }
-
-    /// The shared build directory of this test binary.
-    fn build_dir() -> PathBuf {
-        Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("generated-build")
-            .join(env!("CARGO_CRATE_NAME"))
-    }
-}
-
-impl Drop for SharedDepsCrate {
-    /// Removes the crate's OWN units from the shared directory, keeping the
-    /// dependencies.
-    ///
-    /// Without this the directory kept every corpus program's ~10 MB debug
-    /// binary, several GB per run, where the throwaway target dirs used to be
-    /// deleted with their project. Best effort: the claimed name is unique, so
-    /// a unit left behind costs disk, never a result.
-    fn drop(&mut self) {
-        drop(remove_package_units(
-            || Command::new("cargo"),
-            &Self::build_dir(),
-            &self.name,
-        ));
     }
 }
 
@@ -437,6 +320,7 @@ impl BuildSlot {
             .env("CARGO_BUILD_BUILD_DIR", &self.dir)
             .env("CARGO_TARGET_DIR", crate_dir.join("target"))
             .env("CARGO_INCREMENTAL", "0")
+            .envs(parity_cache::GENERATED_PROFILE.iter().copied())
             .env("RUSTC", nested_rustc());
     }
 }
@@ -475,8 +359,8 @@ fn package_name(manifest: &str) -> Option<String> {
 pub(crate) struct GeneratedBuild {
     /// Every executable the build reported, in build order.
     executables: Vec<PathBuf>,
-    /// The pooled slot, `None` for a crate that brought its own build directory.
-    _slot: Option<BuildSlot>,
+    /// The pooled slot.
+    _slot: BuildSlot,
 }
 
 impl GeneratedBuild {
@@ -486,52 +370,9 @@ impl GeneratedBuild {
     }
 }
 
-/// Runs `smelt` from the workspace root like [`smelt`], with a manifest whose
-/// `build = true` builds the generated crate in the shared build directory.
-pub(crate) fn smelt_shared(args: &[&str], shared: &SharedDepsCrate) -> TestResult<String> {
-    let output = shared
-        .apply(Command::new(env!("CARGO_BIN_EXE_smelt")).current_dir(workspace_root()?))
-        .args(args)
-        .output()?;
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "smelt failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ))
-        .into());
-    }
-    Ok(String::from_utf8(output.stdout)?)
-}
-
-/// Runs `cargo run --manifest-path` for a generated crate whose dependencies
-/// build in the shared build directory, and returns stdout.
-///
-/// Fails before building when the manifest's package name is not the claimed
-/// one, since only a claimed name is guaranteed unique (see [`SharedDepsCrate`]).
-pub(crate) fn cargo_run_shared(manifest: &Path, shared: &SharedDepsCrate) -> TestResult<String> {
-    let package_line = format!("name = \"{}\"", shared.name());
-    ensure(
-        fs::read_to_string(manifest)?
-            .lines()
-            .any(|line| line == package_line),
-        format!(
-            "{} does not declare the claimed package name `{}`",
-            manifest.display(),
-            shared.name()
-        ),
-    )?;
-    run_generated_crate(shared.apply(&mut Command::new("cargo")), manifest)
-}
-
 /// Runs `cargo run --manifest-path` for a generated crate and returns stdout.
 pub(crate) fn cargo_run_manifest(manifest: &Path) -> TestResult<String> {
     run_generated_crate(&mut Command::new("cargo"), manifest)
-}
-
-/// Like [`cargo_run_manifest`], returning stdout and stderr.
-pub(crate) fn cargo_run_manifest_streams(manifest: &Path) -> TestResult<(String, String)> {
-    run_generated_crate_streams(&mut Command::new("cargo"), manifest, |_| {})
 }
 
 /// Replaces `from`, which must be there once, in the generated `main.rs` of
@@ -558,15 +399,40 @@ pub(crate) fn hold_print_flusher_back(dist: &Path) -> TestResult {
     )
 }
 
-/// Builds the generated crate `manifest` and hands the path of its binary to
-/// `check`, for a test that runs it in more than one way.
+/// Runs `check`, which builds the crate generated in `project_root/dist` and
+/// looks at more than what it prints. It runs each time, since what it asks is
+/// in no key: a pass only tells `scripts/parity.sh changed` that this test
+/// passed on this very crate.
+pub(crate) fn remembered(project_root: &Path, check: impl FnOnce() -> TestResult) -> TestResult {
+    let test = std::thread::current();
+    parity_cache::stores().check_each_time(
+        &parity_cache::CrateRunKeyInput {
+            crate_dir: &project_root.join("dist"),
+            project_root,
+            profile: "dev",
+            comparison_mode: test.name().unwrap_or("unnamed"),
+            args: &[],
+            stdin: &[],
+            env: &[],
+            unset: &[],
+            expected: "",
+        },
+        check,
+    )
+}
+
+/// Builds the crate generated in `project_root/dist` and hands the path of its
+/// binary to `check`, for a test that runs it in its own way ([`remembered`]).
 pub(crate) fn with_generated_binary(
-    manifest: &Path,
+    project_root: &Path,
     check: impl FnOnce(&Path) -> TestResult,
 ) -> TestResult {
-    // `_build` holds the build slot until the runs are over.
-    let (binary, _build) = build_generated_crate(&mut Command::new("cargo"), manifest)?;
-    check(&binary)
+    remembered(project_root, || {
+        let manifest = project_root.join("dist/Cargo.toml");
+        // `_build` holds the build slot until the runs are over.
+        let (binary, _build) = build_generated_crate(&mut Command::new("cargo"), &manifest)?;
+        check(&binary)
+    })
 }
 
 /// Like [`cargo_run_manifest`], with the generated crate built in its
@@ -750,18 +616,9 @@ pub(crate) fn run_generated_tests(
 /// here affect generated binaries and MUST bump `CRATE_CACHE_SCHEMA` in
 /// `parity_cache.rs`.
 fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<GeneratedBuild> {
-    // A command already pointed at a build directory (a [`SharedDepsCrate`])
-    // keeps it; every other generated crate takes a pooled one.
-    let slot = if command
-        .get_envs()
-        .any(|(key, _)| key == "CARGO_BUILD_BUILD_DIR")
-    {
-        None
-    } else {
-        let mut slot = BuildSlot::acquire(manifest)?;
-        slot.apply(command, manifest);
-        Some(slot)
-    };
+    parity_cache::stores().ensure_may_run()?;
+    let mut slot = BuildSlot::acquire(manifest)?;
+    slot.apply(command, manifest);
     let output = command
         .arg("--quiet")
         .arg("--message-format=json-render-diagnostics")
@@ -801,15 +658,6 @@ fn run_generated_crate_with(
     manifest: &Path,
     configure: impl FnOnce(&mut Command),
 ) -> TestResult<String> {
-    run_generated_crate_streams(command, manifest, configure).map(|(stdout, _)| stdout)
-}
-
-/// [`run_generated_crate_with`], returning stdout and stderr.
-fn run_generated_crate_streams(
-    command: &mut Command,
-    manifest: &Path,
-    configure: impl FnOnce(&mut Command),
-) -> TestResult<(String, String)> {
     // `_build` holds the build slot until the run is over.
     let (binary, _build) = build_generated_crate(command, manifest)?;
     let mut run = Command::new(&binary);
@@ -824,10 +672,7 @@ fn run_generated_crate_streams(
         .into());
     }
 
-    Ok((
-        String::from_utf8(output.stdout)?,
-        String::from_utf8(output.stderr)?,
-    ))
+    Ok(String::from_utf8(output.stdout)?)
 }
 
 /// Builds a generated crate through `command` (a `cargo` command, possibly
@@ -1054,36 +899,27 @@ pub(crate) fn ensure_node_agrees_in_zone(
     {
         return missing_prerequisite(name, "npm");
     }
-    let cache_key = parity_cache::oracle_cache_key(&parity_cache::OracleKeyInput {
+    let input = parity_cache::OracleKeyInput {
         tool: "node",
         zone,
         entry,
         files,
         expected_stdout,
-    });
-    if let Some(key) = &cache_key {
-        if parity_cache::lookup_oracle(key) {
-            return Ok(());
-        }
-    } else {
-        parity_cache::record_uncacheable_oracle();
-    }
-    let node_stdout = node_typescript_stdout_in_zone(files, entry, zone)?;
-    ensure(
-        node_stdout == expected_stdout,
-        format!(
-            "{name}: the golden stdout is not what `node` prints for the same source\n--- node\n{node_stdout}--- golden\n{expected_stdout}"
-        ),
-    )?;
-    if let Some(key) = &cache_key {
-        parity_cache::store_oracle_pass(key);
-    }
-    Ok(())
+    };
+    parity_cache::stores().check_oracle(&input, || {
+        let node_stdout = node_typescript_stdout_in_zone(files, entry, zone)?;
+        ensure(
+            node_stdout == expected_stdout,
+            format!(
+                "{name}: the golden stdout is not what `node` prints for the same source\n--- node\n{node_stdout}--- golden\n{expected_stdout}"
+            ),
+        )
+    })
 }
 
 /// Runs the `smelt` binary from the workspace root with extra environment.
 pub(crate) fn smelt_with_env(args: &[&str], env: &[(&str, &Path)]) -> TestResult<String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_smelt"));
+    let mut command = Command::new(smelt_bin::smelt_bin()?);
     command.current_dir(workspace_root()?).args(args);
     for (key, value) in env {
         command.env(key, value);
@@ -1120,73 +956,76 @@ pub(crate) struct CachedCrateCheck<'a> {
 }
 
 /// Verifies that building and running the generated crate in `project_root/dist`
-/// produces `expected`, consulting and updating the cross-worktree parity cache
-/// only for pure crates and only after comparison passes.
+/// produces `expected`, unless a store of [`parity_cache`] says that this very
+/// crate already did.
 pub(crate) fn verify_generated_crate_stdout(
     check: &CachedCrateCheck<'_>,
     run: impl FnOnce(&Path) -> TestResult<String>,
 ) -> TestResult {
-    verify_generated_crate_stdout_in(parity_cache::cache_root(), check, run)
+    verify_generated_crate_stdout_in(parity_cache::stores(), check, run)
 }
 
-/// [`verify_generated_crate_stdout`] against an explicit optional cache root
-/// (used by both production calls and isolated cache unit tests).
+/// [`verify_generated_crate_stdout`] against explicit stores.
 pub(crate) fn verify_generated_crate_stdout_in(
-    cache_dir: Option<&Path>,
+    stores: &parity_cache::ParityStores,
     check: &CachedCrateCheck<'_>,
     run: impl FnOnce(&Path) -> TestResult<String>,
 ) -> TestResult {
     let crate_dir = check.project_root.join("dist");
-    let dist_manifest = crate_dir.join("Cargo.toml");
-    let use_global_stats = cache_dir.is_some() && cache_dir == parity_cache::cache_root();
-    let cache_key = cache_dir.and_then(|_| {
-        parity_cache::crate_cache_key_for_test(&parity_cache::CrateRunKeyInput {
-            crate_dir: &crate_dir,
-            project_root: check.project_root,
-            profile: check.profile,
-            comparison_mode: check.comparison_mode,
-            args: &[],
-            stdin: &[],
-            env: check.env,
-            unset: check.unset,
-        })
-    });
-    if let (Some(root), Some(key)) = (cache_dir, &cache_key) {
-        let hit = if use_global_stats {
-            parity_cache::lookup_crate(key)
-        } else {
-            parity_cache::lookup_crate_in(root, key)
-        };
-        if let Some((cached_stdout, _)) = hit {
-            return ensure_eq(
-                &cached_stdout.as_str(),
-                &check.expected,
-                format!(
-                    "{}\n--- actual\n{cached_stdout}--- expected\n{}",
-                    check.mismatch_label, check.expected
-                ),
-            );
-        }
-    } else if use_global_stats {
-        parity_cache::record_uncacheable_crate();
-    }
-    let stdout = run(&dist_manifest)?;
-    ensure_eq(
-        &stdout.as_str(),
-        &check.expected,
-        format!(
-            "{}\n--- actual\n{stdout}--- expected\n{}",
-            check.mismatch_label, check.expected
-        ),
-    )?;
-    if let (Some(root), Some(key)) = (cache_dir, &cache_key) {
-        if use_global_stats {
-            parity_cache::store_crate_pass(key, &stdout, "");
-        } else {
-            parity_cache::store_crate_pass_in(root, key, &stdout, "");
-        }
-    }
-    Ok(())
+    let input = parity_cache::CrateRunKeyInput {
+        crate_dir: &crate_dir,
+        project_root: check.project_root,
+        profile: check.profile,
+        comparison_mode: check.comparison_mode,
+        args: &[],
+        stdin: &[],
+        env: check.env,
+        unset: check.unset,
+        expected: check.expected,
+    };
+    stores.check_crate(&input, || {
+        let stdout = run(&crate_dir.join("Cargo.toml"))?;
+        ensure_eq(
+            &stdout.as_str(),
+            &check.expected,
+            format!(
+                "{}\n--- actual\n{stdout}--- expected\n{}",
+                check.mismatch_label, check.expected
+            ),
+        )
+    })
+}
+
+/// Verifies that the generated program in `project_root/dist`, built and run
+/// with nothing set for it, prints `expected`: the check of every test that
+/// only reads the program's stdout.
+pub(crate) fn ensure_program_prints(
+    project_root: &Path,
+    expected: &str,
+    label: impl AsRef<str>,
+) -> TestResult {
+    verify_generated_crate_stdout(
+        &CachedCrateCheck {
+            project_root,
+            profile: "dev",
+            comparison_mode: "stdout",
+            env: &[],
+            unset: &[],
+            expected,
+            mismatch_label: label.as_ref(),
+        },
+        cargo_run_manifest,
+    )
+}
+
+/// Builds the project at `root` with `smelt`, then [`ensure_program_prints`].
+pub(crate) fn ensure_build_prints(
+    root: &Path,
+    expected: &str,
+    label: impl AsRef<str>,
+) -> TestResult {
+    smelt_in(root, &["build"])?;
+    ensure_program_prints(root, expected, label)
 }
 
 /// Runs `cargo run --manifest-path` with `env` set (and every name in `unset`
@@ -1403,7 +1242,6 @@ pub(crate) fn verify_python_end_to_end_example(name: &str) -> TestResult {
     let project_path = project.path();
     fs::create_dir_all(project_path.join("src"))?;
     fs::write(project_path.join("src/main.py"), &source)?;
-    let shared = SharedDepsCrate::claim(format!("py_e2e_{name}"))?;
     fs::write(
         project_path.join("Smelt.toml"),
         format!(
@@ -1416,27 +1254,18 @@ entries = ["src/main.py"]
 
 [output]
 target = "./dist"
-crate-name = "{crate_name}"
+crate-name = "py_e2e_{name}"
 build = false
-"#,
-            crate_name = shared.name()
+"#
         ),
     )?;
     let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
     smelt(&["--manifest-path", &manifest_arg, "build"])?;
     let expected_stdout = fs::read_to_string(example.join("expected.stdout"))?;
-    let mismatch_label = format!("{name}: runtime stdout mismatch");
-    verify_generated_crate_stdout(
-        &CachedCrateCheck {
-            project_root: project_path,
-            profile: "dev",
-            comparison_mode: "e2e-python",
-            env: &[],
-            unset: &[],
-            expected: &expected_stdout,
-            mismatch_label: &mismatch_label,
-        },
-        |dist_manifest| cargo_run_shared(dist_manifest, &shared),
+    ensure_program_prints(
+        project_path,
+        &expected_stdout,
+        format!("{name}: runtime stdout mismatch"),
     )?;
     ensure_python_agrees(&source, &expected_stdout, name)
 }
@@ -1489,50 +1318,41 @@ pub(crate) fn ensure_python_agrees(source: &str, expected_stdout: &str, name: &s
     if !python_runs_corpus() {
         return missing_prerequisite(name, PYTHON_ORACLE);
     }
-    let cache_key = parity_cache::oracle_cache_key(&parity_cache::OracleKeyInput {
+    let input = parity_cache::OracleKeyInput {
         tool: "python3",
         zone: "",
         entry: "main.py",
         files: &[("main.py", source)],
         expected_stdout,
-    });
-    if let Some(key) = &cache_key {
-        if parity_cache::lookup_oracle(key) {
-            return Ok(());
+    };
+    parity_cache::stores().check_oracle(&input, || {
+        let project = TempProject::new()?;
+        let root = project.path().join("python-oracle");
+        fs::create_dir_all(&root)?;
+        fs::write(root.join("main.py"), source)?;
+        let output = output_within(
+            Command::new("python3")
+                .current_dir(&root)
+                .arg("-I")
+                .arg("main.py"),
+            program_run_limit(),
+            &format!("python3 on {name}"),
+        )?;
+        if !output.status.success() {
+            return Err(io::Error::other(format!(
+                "python3 failed on {name}\nstderr:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            ))
+            .into());
         }
-    } else {
-        parity_cache::record_uncacheable_oracle();
-    }
-    let project = TempProject::new()?;
-    let root = project.path().join("python-oracle");
-    fs::create_dir_all(&root)?;
-    fs::write(root.join("main.py"), source)?;
-    let output = output_within(
-        Command::new("python3")
-            .current_dir(&root)
-            .arg("-I")
-            .arg("main.py"),
-        program_run_limit(),
-        &format!("python3 on {name}"),
-    )?;
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "python3 failed on {name}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        ))
-        .into());
-    }
-    let python_stdout = String::from_utf8(output.stdout)?;
-    ensure(
-        python_stdout == expected_stdout,
-        format!(
-            "{name}: the golden stdout is not what `python3` prints for the same source\n--- python3\n{python_stdout}--- golden\n{expected_stdout}"
-        ),
-    )?;
-    if let Some(key) = &cache_key {
-        parity_cache::store_oracle_pass(key);
-    }
-    Ok(())
+        let python_stdout = String::from_utf8(output.stdout)?;
+        ensure(
+            python_stdout == expected_stdout,
+            format!(
+                "{name}: the golden stdout is not what `python3` prints for the same source\n--- python3\n{python_stdout}--- golden\n{expected_stdout}"
+            ),
+        )
+    })
 }
 
 /// The env var that turns the golden comparison into a golden REWRITE.
@@ -1546,9 +1366,8 @@ const UPDATE_EXAMPLE_RUST_VAR: &str = "SMELT_UPDATE_EXAMPLE_RUST";
 
 /// The env var that narrows a run to a few examples, comma-separated.
 ///
-/// Only useful together with the rewrite above: the corpus is verified by ONE
-/// `#[test]` looping over every name, so `cargo test`'s own name filter cannot
-/// select a fixture.
+/// The corpus is verified by a few `#[test]`s that each loop over a share of the
+/// names, so `cargo test`'s own name filter cannot select a fixture.
 const EXAMPLE_ONLY_VAR: &str = "SMELT_EXAMPLE_ONLY";
 
 /// What the temp project's own directory is written as in a golden.
@@ -1643,7 +1462,6 @@ pub(crate) fn verify_end_to_end_example(name: &str) -> TestResult {
         project_path.join("src/main.ts"),
         fs::read_to_string(&input)?,
     )?;
-    let shared = SharedDepsCrate::claim(format!("e2e_{name}"))?;
     fs::write(
         project_path.join("Smelt.toml"),
         format!(
@@ -1656,10 +1474,9 @@ entries = ["src/main.ts"]
 
 [output]
 target = "./dist"
-crate-name = "{crate_name}"
+crate-name = "e2e_{name}"
 build = false
-"#,
-            crate_name = shared.name()
+"#
         ),
     )?;
 
@@ -1689,18 +1506,10 @@ build = false
     };
 
     let expected_stdout = fs::read_to_string(example.join("expected.stdout"))?;
-    let mismatch_label = format!("runtime stdout mismatch for {name}");
-    let output = verify_generated_crate_stdout(
-        &CachedCrateCheck {
-            project_root: project_path,
-            profile: "dev",
-            comparison_mode: "e2e-typescript",
-            env: &[],
-            unset: &[],
-            expected: &expected_stdout,
-            mismatch_label: &mismatch_label,
-        },
-        |dist_manifest| cargo_run_shared(dist_manifest, &shared),
+    let output = ensure_program_prints(
+        project_path,
+        &expected_stdout,
+        format!("runtime stdout mismatch for {name}"),
     );
     // The golden itself must be Node's answer, or the comparison above only
     // proves Smelt agrees with an earlier Smelt.

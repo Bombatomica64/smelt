@@ -187,6 +187,8 @@ impl ModuleBuilder<'_> {
         // `args` too (`user_exception_new`).
         let value = if self.exception_classes.contains_key(constructor) {
             self.user_exception_new(constructor, Some(call), span, &mut init_body)?
+        } else if let Some(made) = self.typed_dict_construction(call, None, &mut init_body)? {
+            made
         } else {
             self.construction(call, class_sym, None, &mut init_body)?
         };

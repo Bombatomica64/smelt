@@ -560,8 +560,13 @@ impl ModuleBuilder<'_> {
             Some(ty) => ty,
             None if may_miss => {
                 let item = self.index_type(receiver_ty)?;
-                let absence = smelt_hir::Absence::Undefined;
-                self.ctx.krate.types.intern(Type::Optional(item, absence))
+                // An untyped item is `undefined` past the end by itself.
+                if self.ctx.krate.types.get(item) == Some(&Type::Unknown) {
+                    item
+                } else {
+                    let absence = smelt_hir::Absence::Undefined;
+                    self.ctx.krate.types.intern(Type::Optional(item, absence))
+                }
             }
             None => self.index_type(receiver_ty)?,
         };
@@ -672,6 +677,11 @@ impl ModuleBuilder<'_> {
             return Ok(fallback);
         };
         let fallback_ty = Self::expr_ty(body, fallback);
+        // One that may only be `null` never takes the default.
+        let value = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
+            Some(Type::Optional(_, smelt_hir::Absence::Null)) => value,
+            _ => self.bare_untyped_value(value, body),
+        };
         let value_ty = Self::expr_ty(body, value);
         let span = self.span(default.span.start, default.span.end);
         let erased_upstream = self.checker_types_binding_concretely(default.target);
@@ -720,60 +730,7 @@ impl ModuleBuilder<'_> {
             Some(&Type::Optional(present_ty, _)) => present_ty,
             _ => value_ty,
         };
-        if self.ctx.krate.types.get(present_ty) == Some(&Type::Unknown) {
-            return Ok(self.erased_value_or_default(
-                (value, present_ty),
-                (fallback, fallback_ty),
-                erased_upstream.then_some(default.target),
-                span,
-                body,
-                block,
-            ));
-        }
         Ok(self.present_or_default((value, present_ty), (fallback, fallback_ty), span, body))
-    }
-
-    /// [`Self::value_or_default`] of an optional erased value, `unknown |
-    /// undefined`; `recovered` is the target the checker types concretely.
-    fn erased_value_or_default(
-        &mut self,
-        (value, present_ty): (smelt_hir::ExprId, smelt_hir::TypeId),
-        (fallback, fallback_ty): (smelt_hir::ExprId, smelt_hir::TypeId),
-        recovered: Option<oxc::span::Span>,
-        span: Span,
-        body: &mut Body,
-        block: smelt_hir::BlockId,
-    ) -> smelt_hir::ExprId {
-        if let Some(target) = recovered {
-            let optional = body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value },
-                ty: smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, fallback_ty),
-                span: self.span(target.start, target.end),
-            });
-            return body.push_expr(Expr {
-                kind: ExprKind::OptionalCoalesce { optional, fallback },
-                ty: fallback_ty,
-                span,
-            });
-        }
-        // The binding is `unknown`, not the default's type.
-        let fallback = Self::fallback_at_type(fallback, fallback_ty, present_ty, body);
-        // An absent `Option` is `undefined`; a present one still holds a
-        // tagged value that may be `undefined`.
-        let undefined = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Undefined),
-            ty: present_ty,
-            span,
-        });
-        let present = body.push_expr(Expr {
-            kind: ExprKind::OptionalCoalesce {
-                optional: value,
-                fallback: undefined,
-            },
-            ty: present_ty,
-            span,
-        });
-        self.default_when_undefined(present, fallback, present_ty, span, body, block)
     }
 
     /// [`Self::value_or_default`] of a typed `T | undefined`.
@@ -1036,15 +993,9 @@ impl ModuleBuilder<'_> {
         if !self.type_is_erased_container(receiver_ty) {
             return value;
         }
-        let erased_inner = match self.ctx.krate.types.get(value_ty) {
-            Some(Type::Unknown) => false,
-            Some(Type::Optional(inner, _))
-                if matches!(self.ctx.krate.types.get(*inner), Some(Type::Unknown)) =>
-            {
-                true
-            }
-            _ => return value,
-        };
+        if !self.type_is_erased_binding_type(value_ty) {
+            return value;
+        }
         let Some(checked) = self
             .checker_binding_type(binding.span.start, binding.span.end)
             .filter(|checked| self.checker_type_is_represented(*checked))
@@ -1060,25 +1011,7 @@ impl ModuleBuilder<'_> {
         } else {
             checked
         };
-        let erased = if erased_inner {
-            let unknown =
-                self.unknown_type(crate::lowering::erasure::NotNewErasure::ErasedUpstream);
-            let undefined = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty: unknown,
-                span,
-            });
-            body.push_expr(Expr {
-                kind: ExprKind::OptionalCoalesce {
-                    optional: value,
-                    fallback: undefined,
-                },
-                ty: unknown,
-                span,
-            })
-        } else {
-            value
-        };
+        let erased = self.bare_untyped_value(value, body);
         body.push_expr(Expr {
             kind: ExprKind::UnknownCast {
                 value: erased,

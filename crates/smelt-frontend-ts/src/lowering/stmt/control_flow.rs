@@ -1113,7 +1113,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Resume `generator`, and await the step when it is an async generator.
-    fn awaited_resume(
+    pub(in crate::lowering) fn awaited_resume(
         &mut self,
         generator: smelt_hir::ExprId,
         kind: smelt_hir::GeneratorResumeKind,
@@ -1177,6 +1177,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         iter: smelt_hir::ExprId,
         source: &Expression<'_>,
+        awaited: bool,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let iter_ty = Self::expr_ty(body, iter);
@@ -1247,7 +1248,7 @@ impl ModuleBuilder<'_> {
                     ErasureReason::ByName,
                     "for-of iterable",
                 );
-                self.untyped_items(iter, item_ty, span, body)
+                self.untyped_items(iter, (item_ty, awaited), span, body)
             }
             // A union with an arm no typed iterator steps
             // (`ModuleBuilder::union_iterator`) and one that has no index is
@@ -1261,7 +1262,7 @@ impl ModuleBuilder<'_> {
                 }) =>
             {
                 let item_ty = self.erase_with(ErasureReason::ByName, "for-of iterable");
-                self.untyped_items(iter, item_ty, span, body)
+                self.untyped_items(iter, (item_ty, awaited), span, body)
             }
             _ => iter,
         }
@@ -1271,11 +1272,12 @@ impl ModuleBuilder<'_> {
     /// or, in a program that makes iterators of its own, the iterator it gives.
     ///
     /// Such an iterator is stepped once per pass and closed when the loop is
-    /// left early, so an endless one ends with its `break`.
+    /// left early, so an endless one ends with its `break`. With `awaited`, a `for
+    /// await`, it is the asynchronous iterator the value gives, if it gives one.
     fn untyped_items(
         &mut self,
         value: smelt_hir::ExprId,
-        item_ty: smelt_hir::TypeId,
+        (item_ty, awaited): (smelt_hir::TypeId, bool),
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
@@ -1296,9 +1298,29 @@ impl ModuleBuilder<'_> {
         } else {
             assert(value, unknown, body)
         };
-        let ty = self.collection_iterator_type(item_ty);
+        let none = self.ctx.krate.types.intern(Type::UNDEFINED);
+        self.untyped_iterator(untyped, (item_ty, none), awaited, span, body)
+    }
+
+    /// The iterator the untyped `value` gives, stepped as a generator: its items
+    /// of type `item_ty`, what it is sent and what it completes with of type
+    /// `other_ty`.
+    pub(in crate::lowering) fn untyped_iterator(
+        &mut self,
+        value: smelt_hir::ExprId,
+        (item_ty, other_ty): (smelt_hir::TypeId, smelt_hir::TypeId),
+        is_async: bool,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.ctx.krate.types.intern(Type::Generator {
+            is_async,
+            yield_ty: item_ty,
+            return_ty: other_ty,
+            next_ty: other_ty,
+        });
         body.push_expr(Expr {
-            kind: ExprKind::ErasedIterate { value: untyped },
+            kind: ExprKind::ErasedIterate { value },
             ty,
             span,
         })

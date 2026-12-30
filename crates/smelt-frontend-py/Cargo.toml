@@ -32,6 +32,8 @@ ty = ["dep:smelt-py-types"]
 [dependencies]
 indexmap = "2"
 smelt-hir = { path = "../smelt-hir", version = "0.1.1" }
+# Reads the regular expressions written in a program (`python_pattern`).
+smelt-runtime = { path = "../smelt-runtime", version = "0.1.1", default-features = false }
 smelt-specialize = { path = "../smelt-specialize", version = "0.1.1" }
 smelt-stdlib = { path = "../smelt-stdlib", version = "0.1.1" }
 
