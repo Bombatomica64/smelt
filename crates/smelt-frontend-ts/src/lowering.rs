@@ -2008,6 +2008,9 @@ struct ModuleBuilder<'ctx> {
     required_members: assertion_views::RequiredMembers,
     /// Where the objects of the `?.` reads are; see `claimed_results`.
     optional_receivers: HashSet<(u32, u32)>,
+    /// Expressions whose value only the caller of a generic function says the type of
+    /// (`get<string>("name")` of a `get<T>(key: string): T`).
+    claimed_by_caller: HashSet<Span>,
     /// Names of the local `function` declarations whose OWN body is currently
     /// being lowered, innermost last.
     ///

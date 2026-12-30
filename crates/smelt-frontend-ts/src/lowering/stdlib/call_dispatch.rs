@@ -213,7 +213,7 @@ impl<'builder> ModuleBuilder<'builder> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.answered_call(call, body)?;
-        Ok(self.claimed_result(call.span, value, body))
+        Ok(self.claimed_call(call, call.span, value, body))
     }
 
     /// [`Self::call_expression`], as the callee answers it: what lowers `call` by way of

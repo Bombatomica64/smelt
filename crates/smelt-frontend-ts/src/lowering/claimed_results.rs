@@ -43,10 +43,11 @@ use crate::context::ObjectUse;
 
 impl ModuleBuilder<'_> {
     /// Whether an answer of type `answered` that the checker types as `claimed` is
-    /// a claim; see the module docs.
+    /// a claim; see the module docs. One of a `T | undefined`, or after `?.`, may be absent.
     pub(in crate::lowering) fn is_claim(&self, answered: TypeId, claimed: TypeId) -> bool {
         let types = &self.ctx.krate.types;
-        types.get(answered) == Some(&Type::Unknown) && is_checked_at_once(types, claimed)
+        types.get(peel_optional(types, answered).0) == Some(&Type::Unknown)
+            && is_checked_at_once(types, claimed)
     }
 
     /// What was answered where `value` is a claim.
@@ -113,7 +114,8 @@ impl ModuleBuilder<'_> {
     ///
     /// A binding whose claimed type has room for `undefined` holds that type: a missing
     /// value is one of its own. A property the type does not declare is not
-    /// ([`Self::open_record_read`]), so what was read is held.
+    /// ([`Self::open_record_read`]), and nothing but the caller may say that the answer has
+    /// the type, so what was read or answered is held there.
     pub(in crate::lowering) fn claim_held_by_binding(
         &mut self,
         (declarator, annotated_ty): (&VariableDeclarator<'_>, Option<TypeId>),
@@ -126,7 +128,7 @@ impl ModuleBuilder<'_> {
         let claimed = Self::expr_ty(body, value);
         match self.claimed_answer(value, body) {
             Some(_) if annotated_ty.is_some() => value,
-            Some(answer) if !self.is_held_as_answered(answer, claimed, body) => {
+            Some(answer) if !self.is_held_as_answered((value, answer), body) => {
                 body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: answer },
                     ty: claimed,
@@ -145,13 +147,28 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether a binding of the claim that `answer` is a `claimed` holds `answer`
+    /// Whether a binding of `value`, a claim of what `answer` is, holds `answer`
     /// ([`Self::claim_held_by_binding`]).
-    fn is_held_as_answered(&self, answer: smelt_hir::ExprId, claimed: TypeId, body: &Body) -> bool {
-        !peel_optional(&self.ctx.krate.types, claimed).1
+    fn is_held_as_answered(
+        &self,
+        (value, answer): (smelt_hir::ExprId, smelt_hir::ExprId),
+        body: &Body,
+    ) -> bool {
+        !peel_optional(&self.ctx.krate.types, Self::expr_ty(body, value)).1
+            || self
+                .claimed_by_caller
+                .contains(&Self::body_expr_span(body, value))
             || body
                 .expression(answer)
                 .is_some_and(|read| matches!(read.kind, ExprKind::Index { .. }))
+    }
+
+    /// Notes that the expression at `whole` answers what the one at `part` does, if only
+    /// the caller says what type that has.
+    pub(in crate::lowering) fn claimed_as(&mut self, part: Span, whole: Span) {
+        if self.claimed_by_caller.contains(&part) {
+            self.claimed_by_caller.insert(whole);
+        }
     }
 
     /// The value that the slot `item` of a module `const` starts with, where
@@ -192,7 +209,9 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .zip(0..)
                 .filter_map(|(own, index)| match own.kind {
-                    ExprKind::GlobalGet { item } if types.get(own.ty) == Some(&Type::Unknown) => {
+                    ExprKind::GlobalGet { item }
+                        if types.get(peel_optional(types, own.ty).0) == Some(&Type::Unknown) =>
+                    {
                         Some((smelt_hir::ExprId(index), *settled.get(&item)?))
                     }
                     _ => None,
@@ -233,7 +252,9 @@ impl ModuleBuilder<'_> {
         init: &Expression<'_>,
     ) {
         let types = &self.ctx.krate.types;
-        if types.get(recorded) != Some(&Type::Unknown) && !is_checked_at_once(types, recorded) {
+        if types.get(peel_optional(types, recorded).0) != Some(&Type::Unknown)
+            && !is_checked_at_once(types, recorded)
+        {
             return;
         }
         let mut probe = Body::new(None, self.expression_span(init));
@@ -244,17 +265,32 @@ impl ModuleBuilder<'_> {
             .and_then(|value| {
                 let claimed = Self::expr_ty(&probe, value);
                 let answer = self.claimed_answer(value, &probe)?;
-                let types = &self.ctx.krate.types;
-                (recorded == claimed || types.get(recorded) == Some(&Type::Unknown))
-                    .then_some(())?;
-                self.is_held_as_answered(answer, claimed, &probe)
-                    .then(|| (Self::expr_ty(&probe, answer), claimed))
+                ((recorded == claimed || self.is_claim(recorded, claimed))
+                    && self.is_held_as_answered((value, answer), &probe))
+                .then(|| (Self::expr_ty(&probe, answer), claimed))
             });
         self.roll_back_to(mark, &mut probe);
         if let Some((answered, claimed)) = held {
             self.set_slot_type(item, answered);
             self.ctx.assertion_view_slots.insert(item, claimed);
         }
+    }
+
+    /// [`Self::claimed_result`] of `value`, what `call`, or an `await` of it, answered at
+    /// `at`.
+    pub(in crate::lowering) fn claimed_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        at: oxc::span::Span,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let claim = self.claimed_result(at, value, body);
+        if claim != value && self.names_its_answer(call) {
+            let at = self.span(at.start, at.end);
+            self.claimed_by_caller.insert(at);
+        }
+        claim
     }
 
     /// `value`, the result of the call or the `await` at `at`, as the claim it is, if it is
@@ -266,7 +302,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let answered = Self::expr_ty(body, value);
-        if self.ctx.krate.types.get(answered) != Some(&Type::Unknown) {
+        let present = peel_optional(&self.ctx.krate.types, answered).0;
+        if self.ctx.krate.types.get(present) != Some(&Type::Unknown) {
             return value;
         }
         match self.checker_primitive_call_type(at.start, at.end) {

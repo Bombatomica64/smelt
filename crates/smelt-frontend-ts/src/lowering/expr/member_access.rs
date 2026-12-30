@@ -257,7 +257,7 @@ impl ModuleBuilder<'_> {
             None => self.chain_element(element, body)?,
         };
         Ok(match element {
-            ChainElement::CallExpression(call) => self.claimed_result(call.span, value, body),
+            ChainElement::CallExpression(call) => self.claimed_call(call, call.span, value, body),
             _ => value,
         })
     }

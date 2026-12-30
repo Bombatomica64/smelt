@@ -32,17 +32,15 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
     ) -> TypeArguments {
         let mut stated = self.type_args_at(call.span, false);
-        self.state_claims(call, &[], &mut stated);
+        self.state_claims(call, &mut stated);
         stated
     }
 
     /// States the arguments of `call` that are a claim about its answer
-    /// ([`Self::is_claimed_by_caller`]) as the untyped value that it answers. The function
-    /// takes a value of each parameter that `taken` names, its receiver included.
+    /// ([`Self::is_claimed_by_caller`]) as the untyped value that it answers.
     fn state_claims(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
-        taken: &[String],
         stated: &mut TypeArguments,
     ) {
         let TypeArguments::Each(arguments) = stated else {
@@ -51,15 +49,32 @@ impl ModuleBuilder<'_> {
         let Some(names) = self.checker_callee_parameters_name(call) else {
             return;
         };
-        let names = |name: &str| names(name) || taken.iter().any(|known| known == name);
         for argument in arguments {
             if let TypeArgumentValue::Resolved(ty) = argument.value
-                && self.is_claimed_by_caller(argument.param, ty, names)
+                && self.is_claimed_by_caller(argument.param, ty, &names)
             {
                 argument.value =
                     TypeArgumentValue::Resolved(self.unknown_type(NotNewErasure::TypeArgument));
             }
         }
+    }
+
+    /// Whether only the caller says what type `call` answers: it names one that no
+    /// parameter of the function is of.
+    pub(in crate::lowering) fn names_its_answer(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> bool {
+        let TypeArguments::Each(arguments) = self.type_args_at(call.span, true) else {
+            return false;
+        };
+        let Some(names) = self.checker_callee_parameters_name(call) else {
+            return false;
+        };
+        arguments.iter().any(|argument| {
+            matches!(argument.value, TypeArgumentValue::Resolved(ty)
+                if self.is_claimed_by_caller(argument.param, ty, &names))
+        })
     }
 
     /// Whether a call that gives the type parameter `param` the type `given` only claims
@@ -112,28 +127,22 @@ impl ModuleBuilder<'_> {
     ) -> TypeArguments {
         let mut stated = self.type_args_at(call.span, own_body);
         let Item::Function(function) = self.item_ref(item) else {
-            self.state_claims(call, &[], &mut stated);
+            self.state_claims(call, &mut stated);
             return stated;
         };
         let lowered: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
-        let (taken, dropped): (Vec<Symbol>, Vec<Symbol>) = function
+        let dropped: Vec<String> = function
             .type_params
             .iter()
-            .map(|param| param.name)
-            .partition(|own| {
-                lowered
+            .filter(|own| {
+                !lowered
                     .iter()
-                    .any(|param| self.mentions_type_param_named(*param, *own))
-            });
-        let spelled = |names: &[Symbol]| -> Vec<String> {
-            names
-                .iter()
-                .filter_map(|name| support::source_spelling(&self.ctx.krate, *name))
-                .map(str::to_owned)
-                .collect()
-        };
-        let (taken, dropped) = (spelled(&taken), spelled(&dropped));
-        self.state_claims(call, &taken, &mut stated);
+                    .any(|param| self.mentions_type_param_named(*param, own.name))
+            })
+            .filter_map(|own| support::source_spelling(&self.ctx.krate, own.name))
+            .map(str::to_owned)
+            .collect();
+        self.state_claims(call, &mut stated);
         let TypeArguments::Each(arguments) = &mut stated else {
             return stated;
         };

@@ -4,6 +4,7 @@ use super::super::ModuleBuilder;
 use crate::SmeltError;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
+use oxc::ast::ast::Expression;
 use smelt_hir::{
     Absence, AsyncOp, BinOp, Body, ErasureReason, Expr, ExprKind, Literal, Type, type_normalize,
 };
@@ -46,7 +47,12 @@ impl ModuleBuilder<'_> {
         let awaited = self.expression_with_hint(&await_expr.argument, body, awaited_hint)?;
         let span = self.span(await_expr.span.start, await_expr.span.end);
         let value = self.awaited_value(awaited, type_hint, span, body)?;
-        Ok(self.claimed_result(await_expr.span, value, body))
+        Ok(match await_expr.argument.without_parentheses() {
+            Expression::CallExpression(call) => {
+                self.claimed_call(call, await_expr.span, value, body)
+            }
+            _ => self.claimed_result(await_expr.span, value, body),
+        })
     }
 
     /// `await awaited`, for an operand already lowered (see

@@ -4,3 +4,9 @@ text string [ 'text' ]
 { n: 'text' }
 4 undefined gone
 undefined true [ 2, undefined ]
+2 number number { held: 2 }
+true
+TEXT
+true
+true
+text text text string string string
