@@ -83,17 +83,17 @@ pub(crate) struct TypeAliasDef {
     /// subscripted use (`Result[int, str]`) supplies them: as declared
     /// (PEP 695), else by first appearance.
     params: Vec<Symbol>,
-    /// The string literals it is a union of, if it is one.
-    texts: Option<TextUnion>,
+    /// The unions of string literals it states.
+    texts: LiteralTexts,
 }
 
 impl TypeAliasDef {
     /// A name for `ty`, which has no parameters.
-    const fn of(ty: TypeId) -> Self {
+    fn of(ty: TypeId) -> Self {
         Self {
             ty,
             params: Vec::new(),
-            texts: None,
+            texts: LiteralTexts::default(),
         }
     }
 }

@@ -8,7 +8,8 @@
 
 use oxc::ast::ast::{
     ArrowFunctionExpression, BindingPattern, FormalParameter, Function, MethodDefinition, Program,
-    PropertyDefinition, TSPropertySignature, TSTypeAnnotation, VariableDeclarator,
+    PropertyDefinition, TSMethodSignature, TSPropertySignature, TSTypeAnnotation,
+    VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
@@ -25,16 +26,28 @@ impl ModuleBuilder<'_> {
         };
         let mut declared = Declared::default();
         declared.visit_program(program);
-        for (declaration, annotation) in declared.found {
-            let stated = facts
+        let stated = |annotation: Span| {
+            facts
                 .type_node_id_at(&self.path, annotation.start, annotation.end)
                 .map(|ty| literal_texts(facts, ty, &mut Vec::new()))
-                .filter(|texts| !texts.is_empty());
-            if let Some(texts) = stated {
-                let span = self.span(declaration.start, declaration.end);
-                self.ctx.krate.literal_texts.push((span, texts));
-            }
-        }
+                .unwrap_or_default()
+        };
+        let values = declared
+            .found
+            .iter()
+            .map(|(declaration, annotation)| (*declaration, stated(*annotation)));
+        let methods = declared.methods.iter().map(|(declaration, parts)| {
+            let parts = parts
+                .iter()
+                .map(|part| part.map(stated).unwrap_or_default());
+            (*declaration, LiteralTexts::around(parts))
+        });
+        let noted: Vec<_> = values
+            .chain(methods)
+            .filter(|(_, texts)| !texts.is_empty())
+            .map(|(declaration, texts)| (self.span(declaration.start, declaration.end), texts))
+            .collect();
+        self.ctx.krate.literal_texts.extend(noted);
     }
 }
 
@@ -44,6 +57,9 @@ impl ModuleBuilder<'_> {
 struct Declared {
     /// Those found so far.
     found: Vec<(Span, Span)>,
+    /// The method signatures of the interfaces, each with the annotations of its
+    /// parameters and its result: the parts of a function type.
+    methods: Vec<(Span, Vec<Option<Span>>)>,
 }
 
 impl Declared {
@@ -85,6 +101,20 @@ impl<'a> Visit<'a> for Declared {
         walk::walk_ts_property_signature(self, property);
     }
 
+    fn visit_ts_method_signature(&mut self, method: &TSMethodSignature<'a>) {
+        let written = |annotation: Option<&TSTypeAnnotation<'_>>| {
+            annotation.map(|written| written.type_annotation.span())
+        };
+        let parameters = method.params.items.iter();
+        let rest = method.params.rest.iter();
+        let parts = parameters
+            .map(|parameter| written(parameter.type_annotation.as_deref()))
+            .chain(rest.map(|parameter| written(parameter.type_annotation.as_deref())))
+            .chain([written(method.return_type.as_deref())]);
+        self.methods.push((method.span, parts.collect()));
+        walk::walk_ts_method_signature(self, method);
+    }
+
     fn visit_property_definition(&mut self, property: &PropertyDefinition<'a>) {
         self.add(property.span, property.type_annotation.as_deref());
         walk::walk_property_definition(self, property);
@@ -108,8 +138,8 @@ impl<'a> Visit<'a> for Declared {
 
 /// The literal unions in the type `id`.
 ///
-/// Only the containers HIR has a type for are looked into. An object type is
-/// not: each of its properties is a declaration of its own. Nor is a type inside
+/// The arguments of a type, the parts of a function and the values of a dictionary are
+/// looked into. The properties of an object are not: each is a declaration of its own. Nor is a type inside
 /// itself (`type Tree = [string, Tree[]]`): `around` has the ones it is in.
 fn literal_texts(facts: &TsTypeFacts, id: TsTypeId, around: &mut Vec<TsTypeId>) -> LiteralTexts {
     let Some(ty) = facts.types.get(id).filter(|_| !around.contains(&id)) else {
@@ -128,16 +158,21 @@ fn literal_texts(facts: &TsTypeFacts, id: TsTypeId, around: &mut Vec<TsTypeId>) 
                 .map(|element| element.ty)
                 .collect::<Vec<_>>(),
         ),
-        TsTypeKind::Named {
-            symbol,
-            type_arguments,
-            ..
-        } if matches!(
-            symbol.name.as_str(),
-            "Map" | "ReadonlyMap" | "Set" | "ReadonlySet" | "Promise"
-        ) =>
-        {
+        TsTypeKind::Named { type_arguments, .. } if !type_arguments.is_empty() => {
             inside(type_arguments)
+        }
+        TsTypeKind::Object(object) if let [signature] = object.call_signatures.as_slice() => {
+            let parameters = signature.parameters.iter().map(|parameter| parameter.ty);
+            inside(
+                &parameters
+                    .chain([signature.return_type])
+                    .collect::<Vec<_>>(),
+            )
+        }
+        // A dictionary: its keys are strings.
+        TsTypeKind::Object(object) if let [index] = object.index_signatures.as_slice() => {
+            let value = literal_texts(facts, index.value, around);
+            LiteralTexts::around([LiteralTexts::default(), value])
         }
         TsTypeKind::Union { members, .. } => {
             let present: Vec<_> = members

@@ -1,8 +1,6 @@
 //! What a declaration states about the texts of its value
 //! ([`smelt_hir::literal_texts`]).
 
-use smelt_hir::literal_texts::LiteralTexts;
-
 use super::*;
 
 /// The unions `source` declares, each as the text of its declaration and what it
@@ -15,21 +13,10 @@ fn stated(source: &str) -> Result<Vec<String>, String> {
         let start = usize::try_from(span.start).map_err(|error| error.to_string())?;
         let end = usize::try_from(span.end).map_err(|error| error.to_string())?;
         let declares = source.get(start..end).ok_or("a span outside the module")?;
-        found.push(format!("{declares} = {}", spelled(texts)));
+        found.push(format!("{declares} = {texts}"));
     }
     found.sort();
     Ok(found)
-}
-
-/// `texts` in one line.
-fn spelled(texts: &LiteralTexts) -> String {
-    let own = texts.own.iter().map(|union| {
-        let name = union.name.as_deref().unwrap_or_default();
-        format!("{name}({})", union.texts().join("|"))
-    });
-    let inside = texts.inside.iter();
-    let inside = inside.map(|(position, part)| format!("{position}: {}", spelled(part)));
-    own.chain(inside).collect::<Vec<_>>().join(", ")
 }
 
 /// Asserts what `source` states, in the order of the text.
@@ -88,5 +75,28 @@ fn a_type_inside_itself_is_looked_into_once() -> Result<(), String> {
 let tree: Tree = ['leaf', []];
 ",
         &["tree = 0: (leaf|node)"],
+    )
+}
+
+#[test]
+fn a_function_type_states_what_it_takes_and_gives() -> Result<(), String> {
+    check(
+        "type Mode = 'slow' | 'fast';
+interface Box<T> { value: T }
+interface Shop { pick(name: string, mode?: Mode): Mode; fix: (mode: Mode) => void }
+let next: (mode: Mode, by: number) => Mode[] = () => [];
+let boxed: Box<Mode> = { value: 'fast' };
+let named: { [name: string]: Mode } = {};
+",
+        &[
+            "boxed = 0: Mode(fast|slow)",
+            "fix: (mode: Mode) => void = 0: Mode(fast|slow)",
+            "mode = Mode(fast|slow)",
+            "mode = Mode(fast|slow)",
+            "mode = Mode(fast|slow)",
+            "named = 1: Mode(fast|slow)",
+            "next = 0: Mode(fast|slow), 2: 0: Mode(fast|slow)",
+            "pick(name: string, mode?: Mode): Mode; = 1: Mode(fast|slow), 2: Mode(fast|slow)",
+        ],
     )
 }
