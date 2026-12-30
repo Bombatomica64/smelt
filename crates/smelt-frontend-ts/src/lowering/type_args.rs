@@ -46,12 +46,12 @@ impl ModuleBuilder<'_> {
         let TypeArguments::Each(arguments) = stated else {
             return;
         };
-        let Some(names) = self.checker_callee_parameters_name(call) else {
+        let Some(claims) = self.checker_callee_claims(call) else {
             return;
         };
         for argument in arguments {
             if let TypeArgumentValue::Resolved(ty) = argument.value
-                && self.is_claimed_by_caller(argument.param, ty, &names)
+                && self.is_claimed_by_caller(argument.param, ty, &claims)
             {
                 argument.value =
                     TypeArgumentValue::Resolved(self.unknown_type(NotNewErasure::TypeArgument));
@@ -68,27 +68,27 @@ impl ModuleBuilder<'_> {
         let TypeArguments::Each(arguments) = self.type_args_at(call.span, true) else {
             return false;
         };
-        let Some(names) = self.checker_callee_parameters_name(call) else {
+        let Some(claims) = self.checker_callee_claims(call) else {
             return false;
         };
         arguments.iter().any(|argument| {
             matches!(argument.value, TypeArgumentValue::Resolved(ty)
-                if self.is_claimed_by_caller(argument.param, ty, &names))
+                if self.is_claimed_by_caller(argument.param, ty, &claims))
         })
     }
 
     /// Whether a call that gives the type parameter `param` the type `given` only claims
-    /// that its answer is one: no parameter of the function, of which `names` tells, is of
-    /// type `param`, so nothing it was given is (`get<T>(key: string): T`). The answer is
-    /// then read as `super::claimed_results` says.
+    /// that its answer is one, of which `claims` tells ([`Self::checker_callee_claims`]):
+    /// nothing the call was given is (`get<T>(key: string): T`). The answer is then read as
+    /// `super::claimed_results` says.
     pub(in crate::lowering) fn is_claimed_by_caller(
         &self,
         param: Symbol,
         given: TypeId,
-        names: impl Fn(&str) -> bool,
+        claims: impl Fn(&str) -> bool,
     ) -> bool {
         is_checked_at_once(&self.ctx.krate.types, given)
-            && support::source_spelling(&self.ctx.krate, param).is_some_and(|name| !names(name))
+            && support::source_spelling(&self.ctx.krate, param).is_some_and(claims)
     }
 
     /// [`Self::source_type_args`]. An overload's arguments are those of its own

@@ -2181,6 +2181,33 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// Whether `call` only claims what a type parameter of its callee is, by its source
+    /// name: `None` without facts or a signature to read. Nothing the call is given says
+    /// it: no parameter of the callee names it, and none of a function it answers
+    /// (`<T>() => (value: T) => T[]`). The callee answers some value all the same:
+    /// `emptyOf<T>(): T[]` that returns `[]` answers none.
+    pub(in crate::lowering) fn checker_callee_claims(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<impl Fn(&str) -> bool + use<>> {
+        use oxc::span::GetSpan as _;
+        let names = self.checker_callee_parameters_name(call)?;
+        let facts = self.ts_facts?;
+        let callee = call.callee.span();
+        let callee = facts.type_id_at(&self.path, callee.start, callee.end)?;
+        let mut taken = TypeParameterNames::default();
+        for signature in callee_signatures(facts, callee, false, 0)? {
+            let answered = callee_signatures(facts, signature.return_type, false, 0);
+            for parameter in answered.iter().flatten().flat_map(|own| &own.parameters) {
+                collect_type_parameter_names(facts, parameter.ty, &mut taken, 0);
+            }
+        }
+        let answers_nothing = facts
+            .instantiation(&self.path, call.span.start, call.span.end)
+            .is_some_and(|instance| instance.answers_nothing);
+        Some(move |name: &str| !answers_nothing && !names(name) && !taken.found.contains(name))
+    }
+
     /// Whether the checker leaves part of the type written at `start..end` open
     /// until its type parameters are known.
     pub(in crate::lowering) fn type_node_is_deferred(&self, start: u32, end: u32) -> bool {
