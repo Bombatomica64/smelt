@@ -322,8 +322,9 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<s
     Some(told)
 }
 
-/// The records of `mir` read at a computed key ([`Mir::keyed_record_reads`]) whose objects
-/// may own properties that the type does not declare, by name. An object has such a property
+/// The records of `mir` whose objects may own properties that the type does not declare, by
+/// name, where one of them is read at a computed key ([`Mir::keyed_record_reads`]); none
+/// otherwise. An object has such a property
 ///
 /// * when it was built with it, from a value without a type or a literal;
 /// * when it is of a wider record, seen as this one;
@@ -333,7 +334,7 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<s
 /// properties hold, so the records those hold are named too.
 ///
 /// A key of such an object is no proof of which property it names, so its source is
-/// lowered again with that (`smelt_frontend_ts::HirCtx::open_records`).
+/// lowered again with that (`smelt_frontend_ts::HirCtx::closed_records`).
 #[must_use]
 pub fn open_records(mir: &Mir) -> BTreeSet<String> {
     let views = StructuralViews::plan(mir);
@@ -353,11 +354,18 @@ pub fn open_records(mir: &Mir) -> BTreeSet<String> {
                     .any(|own| crate::classify::record_field_type(mir, record, own.name).is_none())
         })
     };
-    let opened: Vec<Symbol> = mir
+    let is_open = |record: Symbol| open.contains(&record) || wide(record);
+    let mut read = mir
         .keyed_record_reads
         .iter()
-        .flat_map(|(record, _)| object_records(&mir.types, *record))
-        .filter(|record| open.contains(record) || wide(*record))
+        .flat_map(|(record, _)| object_records(&mir.types, *record));
+    if !read.any(is_open) {
+        return BTreeSet::new();
+    }
+    let interfaces = mir.interfaces.iter().map(|shape| shape.name);
+    let opened: Vec<Symbol> = interfaces
+        .chain(mir.classes.iter().map(|class| class.name))
+        .filter(|record| is_open(*record))
         .collect();
     let held = opened.iter().flat_map(|record| {
         let fields = crate::classify::record_fields(mir, *record);

@@ -433,8 +433,25 @@ pub(crate) struct ReadyLowering {
 struct Learned {
     /// The Python classes whose members no container keeps as they are.
     left_out: BTreeSet<String>,
-    /// The records whose objects may own properties their type does not declare.
-    open_records: BTreeSet<String>,
+    /// The records whose objects own what their type declares and no more, once a record
+    /// that is read at a computed key is not one of them.
+    closed_records: Option<BTreeSet<String>>,
+}
+
+impl Learned {
+    /// Take `open`, records of `krate`, from those that are closed. Answers whether one of
+    /// them was.
+    fn open(&mut self, krate: &smelt_hir::Crate, open: &BTreeSet<String>) -> bool {
+        let Some(closed) = &mut self.closed_records else {
+            let mut closed = record_names(krate);
+            closed.retain(|record| !open.contains(record));
+            self.closed_records = Some(closed);
+            return true;
+        };
+        let before = closed.len();
+        closed.retain(|record| !open.contains(record));
+        closed.len() < before
+    }
 }
 
 /// Runs what every lowering does first, in the order it must happen: the
@@ -450,7 +467,7 @@ fn prepare_run<'run>(
     let lowering = SeededLowering::new(seed)
         .in_project(&run.project_dir)
         .leaving_out(&learned.left_out)
-        .with_open_records(&learned.open_records)
+        .with_closed_records(learned.closed_records.as_ref())
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
@@ -473,10 +490,15 @@ fn lower_run(
 /// their types say.
 ///
 /// A record that is read at a computed key may own properties it does not declare
-/// (`smelt_codegen_rust::open_records`). Lowered with that, a function can have a body of
-/// its own for one more record, which it then reads so, and that one is asked for in turn.
+/// (`smelt_codegen_rust::open_records`). What such a read answers has another type then, and
+/// so have the records it is put in, which the program did not have before. Nothing is known
+/// of those, so they are taken for open: asking for them in turn is one more lowering for
+/// each step a value makes from record to record.
 ///
-/// Each time adds a class or a record, of which a program has so many.
+/// The first lowering finds every open record of the program, and the second is the last one
+/// for them unless a function gets a body of its own for one: what that body builds of the
+/// record's keys (`Partial<T>`) is then a record it adds properties to. Each time adds a class, or takes a record from those that are closed, of which
+/// a program has so many.
 fn lower_agreeing(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
@@ -494,22 +516,38 @@ fn lower_agreeing(
             .ok()
             .filter(|whole| !whole.krate.keyed_record_reads.is_empty() || !kept.is_empty())
             .and_then(|whole| lower(&whole.krate).ok());
-        let mut open_records = mir.as_ref().map(open_records_of).unwrap_or_default();
-        open_records.retain(|record| !learned.open_records.contains(record));
+        let open_records = mir.as_ref().map(open_records_of).unwrap_or_default();
         let parted = match &mir {
             _ if kept.is_empty() => kept,
             Some(mir) => smelt_codegen_rust::parted_classes(mir, &kept),
             None => kept,
         };
-        if parted.is_empty() && open_records.is_empty() {
+        let opened = match &lowered {
+            Ok(whole) if !open_records.is_empty() => learned.open(&whole.krate, &open_records),
+            _ => false,
+        };
+        if parted.is_empty() && !opened {
             if let Ok(whole) = &mut lowered {
                 whole.mir = mir;
             }
             return (learned, lowered);
         }
         learned.left_out.extend(parted);
-        learned.open_records.extend(open_records);
     }
+}
+
+/// The names of the records and classes of `krate`.
+fn record_names(krate: &smelt_hir::Crate) -> BTreeSet<String> {
+    krate
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            smelt_hir::Item::Class(class) => krate.symbols.get(class.name),
+            smelt_hir::Item::Interface(interface) => krate.symbols.get(interface.name),
+            _ => None,
+        })
+        .map(str::to_owned)
+        .collect()
 }
 
 /// [`smelt_codegen_rust::open_records`], timed.

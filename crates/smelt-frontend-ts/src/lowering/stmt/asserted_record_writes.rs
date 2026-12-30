@@ -284,7 +284,7 @@ impl ModuleBuilder<'_> {
     /// Record<string, unknown>`, `as unknown as Record<..>`), where `local`
     /// holds a declared record type with fields. An open record is one without an
     /// assertion too: its keys may name what it does not declare
-    /// (`HirCtx::open_records`). `None` for anything else.
+    /// (`HirCtx::closed_records`). `None` for anything else.
     fn asserted_record(&mut self, object: &Expression<'_>, body: &Body) -> Option<AssertedRecord> {
         let mut inner = peel(object, Wrappers::Parens);
         let mut asserted = false;

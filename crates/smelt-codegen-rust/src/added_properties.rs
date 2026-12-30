@@ -243,7 +243,9 @@ impl<'mir> Groups<'mir> {
                 projection: GlobalProjection::Index { .. },
                 ..
             } if read.is_none() => None,
-            _ => return,
+            Place::Local(_) | Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
+                return;
+            }
         };
         if let Some(named) = self.methods.get(&name).copied() {
             self.link(named, owner);
