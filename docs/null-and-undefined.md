@@ -61,7 +61,8 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   element type's default where an element is required, where JavaScript reads `undefined`: `""`, `false`, a class
   instance with every field at its default. A missing `number` prints as `undefined` and computes as `NaN`, as in
   JavaScript. Decided by the project owner on 2026-12-24. Used as an object, tested or compared, such a read is
-  still the absent value.
+  still the absent value. The same holds where the element's type is a type parameter: `const found = items[at]` that
+  the code goes on to test is an `Option<T>`, in a function and in a class.
   An item a pattern takes out of a list (`const [x] = xs`, `const { [i]: x } = xs`) is the same read: `x` is absent
   where it is tested or printed, and the default where it is handed on.
 - An absent value the source asserts present (`xs[9]!`, `map.get(k)!`, `xs.find(f)!`, `xs.pop()!`, `record[k]!`, the

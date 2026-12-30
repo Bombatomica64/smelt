@@ -844,3 +844,20 @@ fn a_function_given_as_a_value_fills_the_lists_it_is_called_with() -> TestResult
         format!("`folded` is not generic in:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: code that reads an element of a type parameter and tests it
+/// is told whether there is one, whatever the parameter is, in a class or a function.
+///
+/// Type preservation: the class stays generic and holds the element as `Option<T>`, as a
+/// hand port would. Nothing of it is untyped.
+#[test]
+fn a_tested_element_of_a_type_parameter_is_an_option() -> TestResult {
+    let program = verified_program("tested_element_of_a_type_parameter", &[])?;
+    for expected in ["let found: Option<T>", "fn count<T: ", "fn pick<T: "] {
+        ensure(
+            program.contains(expected),
+            format!("`{expected}` is not in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

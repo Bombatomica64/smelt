@@ -1,0 +1,66 @@
+// A read of an element whose type is a type parameter, tested by the code that reads it: the element may be missing
+// whatever `T` is. The tests cover a class's parameter and a function's own, held in a variable or read in place.
+type Named = { name: string };
+class Shelf<T> {
+  items: T[] = [];
+  put(item: T): void { this.items.push(item); }
+  has(at: number): boolean { return this.items[at] !== undefined; }
+  loose(at: number): boolean { return this.items[at] == null; }
+  isNull(at: number): boolean { return this.items[at] === null; }
+  truthy(at: number): boolean { return !!this.items[at]; }
+  kind(at: number): string { return typeof this.items[at]; }
+  or(at: number, other: T): T { return this.items[at] ?? other; }
+  local(at: number, other: T): T { const got = this.items[at]; if (!got) { return other; } return got; }
+  nullLocal(at: number): string { const got = this.items[at]; return got === null ? "null" : got === undefined ? "undefined" : "value"; }
+  last(): T { const got = this.items[this.items.length - 1]; if (got === undefined) { throw new Error("empty"); } return got; }
+  needs(at: number): T {
+    const found = this.items[at];
+    if (found === undefined) throw new Error("nothing at " + at);
+    return found;
+  }
+  whole(at: number): T { const got = this.items[at]; if (got !== undefined) { this.items.push(got); } return got; }
+}
+const show = <T>(shelf: Shelf<T>, item: T): void => {
+  shelf.put(item);
+  for (const at of [0, 3]) {
+    console.log(shelf.has(at), shelf.loose(at), shelf.isNull(at), shelf.truthy(at), shelf.kind(at), shelf.nullLocal(at));
+    console.log(shelf.or(at, item), shelf.local(at, item));
+  }
+  try { console.log(shelf.last()); } catch (error) { console.log((error as Error).message); }
+};
+show(new Shelf<string>(), "a");
+show(new Shelf<string>(), "");
+show(new Shelf<number>(), 0);
+show(new Shelf<boolean>(), false);
+show(new Shelf<Named>(), { name: "n" });
+show(new Shelf<number[]>(), [1]);
+show(new Shelf<string | undefined>(), undefined);
+show(new Shelf<string | undefined>(), "u");
+show(new Shelf<unknown>(), undefined);
+const words = new Shelf<string>();
+words.put("w");
+console.log(words.whole(0), words.items.length);
+function first<T>(items: T[]): T | string { const got = items[0]; return got === undefined ? "none" : got; }
+function pick<T>(items: T[], at: number, make: () => T): T { let got = items[at]; if (got === undefined) { got = make(); items[at] = got; } return got; }
+function count<T>(items: T[]): number { let i = 0; while (items[i] !== undefined) { i++; } return i; }
+console.log(first(["a"]), first<string>([]), first<number[]>([]), pick<Named>([], 0, () => ({ name: "made" })), pick(["a"], 0, () => "b"), count(["a", "", "c"]), count<number[]>([[1]]));
+const tried = (run: () => unknown): void => {
+  try { console.log("got", run()); } catch (error) { console.log("threw", (error as Error).message); }
+};
+const some = new Shelf<string>();
+some.put("a");
+tried(() => some.needs(0));
+tried(() => some.needs(9));
+tried(() => new Shelf<string>().needs(9));
+console.log(some.has(0), some.has(9));
+const lists = new Shelf<number[]>();
+lists.put([1]);
+tried(() => lists.needs(0));
+tried(() => lists.needs(9));
+console.log(lists.has(9));
+function plain<T>(items: T[], at: number): T {
+  const found = items[at];
+  if (found === undefined) throw new Error("nothing at " + at);
+  return found;
+}
+tried(() => plain(["a"], 9));

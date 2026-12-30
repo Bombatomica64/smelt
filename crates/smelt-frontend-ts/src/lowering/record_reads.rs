@@ -345,12 +345,15 @@ impl ModuleBuilder<'_> {
     /// answer for the type's Rust default than for `undefined`.
     ///
     /// A type with falsy inhabitants answers a truthiness test through its
-    /// default, but not `=== undefined`. An erased or generic type (`unknown`,
-    /// `T`) already represents `undefined` itself, and wrapping it in `Option`
-    /// would only add a second encoding of absence.
+    /// default, but not `=== undefined`. A type parameter `T` may be any type, so
+    /// its default answers no test. An erased type (`unknown`) already represents
+    /// `undefined` itself, and wrapping it in `Option` would only add a second
+    /// encoding of absence.
     pub(in crate::lowering) fn test_needs_absence(&self, ty: TypeId, test: PresenceTest) -> bool {
         !self.is_nullishable_type(ty)
             && (self.type_is_always_truthy_object_surface(ty)
+                || !matches!(test, PresenceTest::Object | PresenceTest::HandedOver)
+                    && matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { .. }))
                 || matches!(
                     test,
                     PresenceTest::HandedOver | PresenceTest::TestedAndHandedOver
@@ -409,8 +412,10 @@ impl ModuleBuilder<'_> {
             return read;
         };
         // A comparison with `undefined` reads the element itself as one that
-        // may be missing.
-        if test != PresenceTest::NullishComparison && self.test_needs_absence(ty, test) {
+        // may be missing, where its type is known.
+        let compared = test == PresenceTest::NullishComparison
+            && !matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { .. }));
+        if !compared && self.test_needs_absence(ty, test) {
             let widened = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty);
             if let Some(slot) = body.expr_at_mut(read) {
                 slot.ty = widened;

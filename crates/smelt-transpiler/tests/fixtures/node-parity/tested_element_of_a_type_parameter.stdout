@@ -1,0 +1,55 @@
+true false false true string value
+a a
+false true false false undefined undefined
+a a
+a
+true false false false string value
+ 
+false true false false undefined undefined
+ 
+
+true false false false number value
+0 0
+false true false false undefined undefined
+0 0
+0
+true false false false boolean value
+false false
+false true false false undefined undefined
+false false
+false
+true false false true object value
+{ name: 'n' } { name: 'n' }
+false true false false undefined undefined
+{ name: 'n' } { name: 'n' }
+{ name: 'n' }
+true false false true object value
+[ 1 ] [ 1 ]
+false true false false undefined undefined
+[ 1 ] [ 1 ]
+[ 1 ]
+false true false false undefined undefined
+undefined undefined
+false true false false undefined undefined
+undefined undefined
+empty
+true false false true string value
+u u
+false true false false undefined undefined
+u u
+u
+false true false false undefined undefined
+undefined undefined
+false true false false undefined undefined
+undefined undefined
+empty
+w 2
+a none none { name: 'made' } a 3 1
+got a
+threw nothing at 9
+threw nothing at 9
+true false
+got [ 1 ]
+threw nothing at 9
+false
+threw nothing at 9
