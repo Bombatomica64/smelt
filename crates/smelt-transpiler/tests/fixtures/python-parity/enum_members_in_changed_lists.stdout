@@ -1,0 +1,5 @@
+['p', <Color.RED: 'red'>, <Color.RED: 'red'>] ["p", "red", "red"]
+['p', <Color.RED: 'red'>, <Color.RED: 'red'>] ['p', <Color.RED: 'red'>, <Color.RED: 'red'>, 'o']
+[<Color.RED: 'red'>] 1
+{'n': [<Color.RED: 'red'>, 'p', <Color.RED: 'red'>, <Color.RED: 'red'>], 'm': [<Color.RED: 'red'>]} [<Color.RED: 'red'>, 'p', <Color.RED: 'red'>, <Color.RED: 'red'>]
+[<Color.RED: 'red'>, 'p', <Color.RED: 'red'>, <Color.RED: 'red'>] ["<Color.RED: 'red'>", "'p'", "<Color.RED: 'red'>", "<Color.RED: 'red'>"] [<Color.RED: 'red'>, 'p', <Color.RED: 'red'>, <Color.RED: 'red'>]

@@ -109,3 +109,11 @@ fn loops_beside_another_type() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against `CPython`: `isinstance` on an item of a `list[int | str]` that an
+/// `Any` also names. Before, the item was typed as an `Any`, which has no arms to test,
+/// and the program was refused.
+#[test]
+fn wider_names_of_unions() -> TestResult {
+    verified_program("wider_names_of_unions").map(drop)
+}

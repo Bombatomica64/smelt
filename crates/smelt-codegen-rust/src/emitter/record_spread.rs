@@ -85,7 +85,7 @@ impl FunctionEmitter<'_> {
                 }
             };
             for (_, source) in copies.iter().filter(|(copied, _)| *copied == field.name) {
-                value = self.spread_copy_expr(source, &field, presence, &value)?;
+                value = self.spread_copy_expr(source, (&field, dest_ty), presence, &value)?;
             }
             // A spread defines a data property: the record answers the value
             // its source had, also at a field another record computes.
@@ -225,13 +225,13 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
-    /// `earlier` overwritten by field `field` of the spread source `source`
-    /// when the source carries the key; `presence` says whether the target
-    /// field stores its presence.
+    /// `earlier` overwritten by field `field` of the spread source `source`, for a
+    /// record of type `target`, when the source carries the key; `presence` says
+    /// whether the target field stores its presence.
     fn spread_copy_expr(
         &self,
         source: &Operand,
-        field: &MirField,
+        (field, target): (&MirField, TypeId),
         presence: bool,
         earlier: &RustExpr,
     ) -> Result<RustExpr, EmitError> {
@@ -262,15 +262,34 @@ impl FunctionEmitter<'_> {
         };
         let source_presence =
             presence_storage::is_presence_field_of_type(self.mir, source_ty, field.name);
-        // The source's value at the target field's type.
+        // Whether one of the two slots takes a function in another form than its type says.
+        let is_adapted = source_ty != target
+            && (self
+                .record_slot_read_at_substituted_abi(&held, source_ty, &source_field)?
+                .is_some()
+                || self
+                    .record_slot_abi_adapter(&held, target, field)?
+                    .is_some());
+        // The source's value at the target field's type, a function in the form the
+        // target's slot declares.
         let source_value = |value: &RustExpr| -> Result<RustExpr, EmitError> {
-            if source_field.ty == field.ty {
-                return Ok(value.clone());
+            let read = if is_adapted {
+                self.slot_read_at_substituted_abi(value.clone(), source_ty, field.name)?
+            } else {
+                value.clone()
+            };
+            let converted = if source_field.ty == field.ty {
+                read
+            } else {
+                self.rendered_at_type(&read, source_field.ty, field.ty, &self.render_scope())?
+            };
+            if !is_adapted {
+                return Ok(converted);
             }
-            self.rendered_at_type(value, source_field.ty, field.ty, &self.render_scope())
+            self.record_field_value_at_slot_abi(converted.into_string(), target, field)
         };
         Ok(match (source_presence, presence) {
-            (true, true) if source_field.ty == field.ty => RustExpr::chain(format!(
+            (true, true) if source_field.ty == field.ty && !is_adapted => RustExpr::chain(format!(
                 "{}.or({})",
                 storage.cloned_value().tight(),
                 earlier.delimited()

@@ -476,7 +476,7 @@ impl Attribution<'_> {
         file: &str,
     ) -> Result<(), EmitError> {
         let mut sites = Vec::new();
-        for_each_call(body.blocks, |site| sites.push(site));
+        for_each_call(body, |site| sites.push(site));
         if sites.is_empty() {
             return Ok(());
         }

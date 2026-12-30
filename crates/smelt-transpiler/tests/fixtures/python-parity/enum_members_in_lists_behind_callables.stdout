@@ -1,0 +1,13 @@
+['a', <Color.RED: 'red'>]
+['a', <Color.RED: 'red'>, <Color.RED: 'red'>]
+['a', <Color.RED: 'red'>, <Color.RED: 'red'>] 3
+['a', <Color.RED: 'red'>, <Color.RED: 'red'>, <Color.RED: 'red'>]
+4
+[1, 2.5, 3] 6.5 [1, 2.5, 3] 3
+13.0 0.5
+['a', <Color.RED: 'red'>, <Color.RED: 'red'>, <Color.RED: 'red'>] list
+[<Color.RED: 'red'>] True
+[<Level.LOW: 1>, 2] 2
+{'a': 1, <Color.RED: 'red'>: 2.5}
+[(<Color.RED: 'red'>, 1), ('b', 2)]
+[<Color.RED: 'red'>] 6

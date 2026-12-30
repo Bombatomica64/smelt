@@ -1,0 +1,7 @@
+x 1 number
+y 2 number
+label t string
+{ x: '1', y: '2', label: 't' } { x: 1, y: 1, label: 1 }
+{ x: 1, y: 2 }
+{ label: 't' }
+{ a: 2, b: 4 }

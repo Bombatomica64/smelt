@@ -95,6 +95,8 @@ pub(in crate::lowering) enum UpdateMode {
 pub(in crate::lowering) struct FnCtx {
     /// Whether the body may `await`.
     pub(in crate::lowering) is_async: bool,
+    /// The kind of the body; a module's top level has none.
+    kind: Option<BodyKind>,
     /// Declared (or contextual) return type of the body, if any.
     pub(in crate::lowering) return_ty: Option<TypeId>,
     /// Yield/resume types of the body when it is a generator.
@@ -166,6 +168,7 @@ impl FnCtx {
         };
         Self {
             is_async,
+            kind: Some(kind),
             return_ty,
             generator: None,
             stmt_sink: StmtSink::Root,
@@ -212,7 +215,18 @@ impl ModuleBuilder<'_> {
         let frame = self.scope.enter_body(groups);
         let shadows = self.classes.shadow_depth();
         self.classes.note_body(true);
+        // The class a static member has as `this` is not a `function`'s in it.
+        let static_this = (ctx.kind == Some(BodyKind::Function)).then(|| {
+            (
+                self.static_initializer_class.take(),
+                self.static_method_this.take(),
+            )
+        });
         let result = self.with_fn_ctx(ctx, |this| lower(this, &frame));
+        if let Some((initializer, method)) = static_this {
+            self.static_initializer_class = initializer;
+            self.static_method_this = method;
+        }
         self.classes.note_body(false);
         self.classes.close_shadows(shadows);
         self.scope.leave_body(frame);

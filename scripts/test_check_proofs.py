@@ -97,6 +97,10 @@ def loan(**changes):
 LOANS = [loan(name=f"case_{answer}", answer=answer) for answer in check_proofs.LOAN_ANSWERS]
 
 
+NAMES = [{"name": "a", "records": {"A": {"f": "B"}, "B": {}}, "meets": [["A", "B"]], "untyped": ["A"],
+          "marked": ["A", "B"]}]
+
+
 def shared(**changes):
     """A valid sharing case, with `changes`."""
     return {"name": "a", "functions": [{"owns": ["x"], "blocks": [[[["fresh", "x"], ["site", "s", "y", "x"], ["look", "y"]],
@@ -113,7 +117,7 @@ def rendered(**changes):
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS,
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
-             "loans": LOANS, "sharing": SHARED, "variants": MODES,
+             "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES,
              "python_presence": check_proofs.load_cases("python_presence"),
              "python_exits": check_proofs.load_cases("python_exits")}
     cases = {**valid, **changes}
@@ -426,6 +430,11 @@ class Render(unittest.TestCase):
                        {"ask": 0}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
                 rendered(loans=[{**LOANS[0], **change}])
+
+    def test_a_names_case_outside_the_format_is_refused(self):
+        for change in ({"marked": ["C"]}, {"ask": 0}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                rendered(names=[{**NAMES[0], **change}])
 
     def test_a_captures_case_starts_at_block_0(self):
         self.assertEqual(

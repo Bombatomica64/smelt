@@ -47,7 +47,11 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{ClosureThis, Symbol, Type, TypeId};
 
-use crate::{BasicBlock, Callee, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator};
+use crate::traversal::MirBody;
+use crate::{
+    BasicBlock, Callee, HirOrigin, LocalDecl, Mir, MirFunction, Operand, Place, Rvalue, Statement,
+    Terminator,
+};
 
 /// Whether `blocks` read the `this` of the frame they belong to.
 ///
@@ -109,6 +113,126 @@ fn rvalue_needs_enclosing_this(mir: &Mir, value: &Rvalue, depth: usize) -> bool 
         }
         _ => false,
     }
+}
+
+/// Whether the program reads the receiver a call installs.
+///
+/// A body does ([`Rvalue::ThisRead`], a builtin's receiver check), or a method
+/// is taken as a value, which a later `f.call(other)` runs on another instance.
+#[must_use]
+pub fn program_reads_receiver(mir: &Mir) -> bool {
+    let read_in_a_body = mir.bodies().any(|body| {
+        body.blocks.iter().any(|block| {
+            block
+                .statements
+                .iter()
+                .filter_map(Statement::value)
+                .any(|value| {
+                    matches!(
+                        value,
+                        Rvalue::ThisRead
+                            | Rvalue::RequirePromiseReceiver { .. }
+                            | Rvalue::BindOwnThis { .. }
+                    )
+                })
+        })
+    });
+    read_in_a_body || takes_a_method_as_a_value(mir)
+}
+
+/// Whether `function` is an arrow in a class field: its `this` is the instance
+/// that holds it, whatever a call names.
+#[must_use]
+pub fn is_arrow_field(mir: &Mir, function: &MirFunction) -> bool {
+    let HirOrigin::ClassMethod { class, method, .. } = function.origin else {
+        return false;
+    };
+    mir.class_named(class)
+        .is_some_and(|item| item.own_methods.iter().any(|own| own.name == method))
+}
+
+/// Whether the method `method` of `class`, taken as a value, asks a call which
+/// instance it names.
+///
+/// It does when some body the call can reach, its own or an override's, uses
+/// its instance: `upper(s) { return s.toUpperCase(); }` answers the same on
+/// any. An arrow keeps the instance that holds it.
+#[must_use]
+pub fn method_asks_for_receiver(mir: &Mir, class: Symbol, method: Symbol) -> bool {
+    mir.functions.iter().any(|function| {
+        matches!(function.origin, HirOrigin::ClassMethod { class: declaring, method: named, .. }
+            if named == method
+                && (mir.class_derives_from(class, declaring)
+                    || mir.class_derives_from(declaring, class)))
+            && !is_arrow_field(mir, function)
+            && uses_its_instance(function)
+    })
+}
+
+/// Whether the body of the method `function` reads the instance it runs on.
+fn uses_its_instance(function: &MirFunction) -> bool {
+    function.params.first().is_some_and(|instance| {
+        function.blocks.iter().any(|block| {
+            block
+                .statements
+                .iter()
+                .any(|statement| statement.reads_local(*instance))
+                || block
+                    .terminator
+                    .as_ref()
+                    .is_some_and(|terminator| terminator.reads_local(*instance))
+        })
+    })
+}
+
+/// Whether a body reads a method off an instance without calling it, and the
+/// method asks for its receiver ([`method_asks_for_receiver`]).
+#[must_use]
+pub fn takes_a_method_as_a_value(mir: &Mir) -> bool {
+    let methods = mir
+        .functions
+        .iter()
+        .filter_map(|function| {
+            if let HirOrigin::ClassMethod { method, .. } = function.origin {
+                Some(method)
+            } else {
+                None
+            }
+        })
+        .collect::<HashSet<_>>();
+    let is_method_read = |body: MirBody<'_>, operand: &Operand| {
+        let Some(Place::Field { base, field }) = operand.place() else {
+            return false;
+        };
+        let held = body.local_decl(*base).map(|decl| decl.ty);
+        methods.contains(field)
+            && matches!(held.and_then(|ty| mir.types.get(ty)), Some(Type::Class { name, .. })
+                if method_asks_for_receiver(mir, *name, *field))
+    };
+    mir.bodies().any(|body| {
+        body.blocks.iter().any(|block| {
+            let mut read = false;
+            for value in block.statements.iter().filter_map(Statement::value) {
+                if !calls_on_its_own(value) {
+                    value.reads(|operand| read = read || is_method_read(body, operand));
+                }
+            }
+            if let Some(terminator) = &block.terminator {
+                terminator.reads(|operand| read = read || is_method_read(body, operand));
+            }
+            read
+        })
+    })
+}
+
+/// Whether `value` binds what it reads off an object to that object, as the
+/// call `object.method(..)` does.
+fn calls_on_its_own(value: &Rvalue) -> bool {
+    let Rvalue::BindThis { callee, receiver } = value else {
+        return false;
+    };
+    matches!((callee.place(), receiver.place()),
+        (Some(Place::Field { base, .. }), Some(Place::Local(object))) if base == object)
 }
 
 /// The program-wide facts [`Self::frame_needs_reset`] reads: which functions

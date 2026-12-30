@@ -89,3 +89,13 @@ fn a_use_of_the_declared_type_throws() -> TestResult {
         &format!("{}\n", lines.join("\n")),
     )
 }
+
+/// Rule (#714): the program that is emitted names only types that its table has.
+///
+/// Behaviour, against Node: an `any` parameter that is only passed on becomes a type
+/// parameter, a type nothing spelled before. Planning which properties are kept dropped
+/// it from the table, and the build stopped at the `await` of what the call answers.
+#[test]
+fn a_kept_property_beside_an_untyped_parameter_builds() -> TestResult {
+    verify_node_parity("kept_property_awaited")
+}

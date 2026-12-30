@@ -53,6 +53,7 @@ mod int_members;
 mod item_methods;
 mod joined_containers;
 mod json_bytes;
+mod kept_enum_members;
 mod known_containers;
 mod library_base64;
 mod library_calendar;

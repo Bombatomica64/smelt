@@ -47,7 +47,7 @@ pub(crate) fn print_hir(
 pub(crate) fn print_mir(krate: &smelt_hir::Crate) -> Result<(), Box<dyn std::error::Error>> {
     let mir = lowering::lower_to_emittable_mir(krate)?.mir;
     let mut stdout = io::stdout().lock();
-    write!(stdout, "{}", smelt_mir::format_compact(&mir))?;
+    write!(stdout, "{}", smelt_mir::format_compact(mir.mir()))?;
     Ok(())
 }
 
@@ -105,7 +105,7 @@ pub(crate) fn build_rust_crate_with_erasure(
         mir,
         settled: settled_erasures,
     } = lowering::lower_to_emittable_mir(&krate)?;
-    let settled = smelt_codegen_rust::SettledProgram::of(&mir)?;
+    let settled = smelt_codegen_rust::SettledProgram::of_planned(&mir)?;
     // The one representation decision of the build: the sidecar measures it,
     // the crate is emitted from it.
     let crate_kind = codegen_crate_kind(config.output_kind());

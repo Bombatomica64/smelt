@@ -136,6 +136,43 @@ fn a_view_stays_while_a_field_of_it_is_referred_to() {
     assert_eq!(holds(&source, "f", "item"), Holds::GivenBack(2));
 }
 
+/// A loop that may not have run leaves no view to give back, though `row`, which may
+/// refer to it, is used from before it. Where nothing writes the list, it is kept.
+#[test]
+fn a_view_that_may_not_be_there_is_not_given_back() {
+    let after = |rest: &str| {
+        let source = format!(
+            "function size(text: string): number {{ return text.length; }}\n\
+             export function f(xs: string[], first: string): number {{\n\
+             \x20 let row = first;\n\
+             \x20 for (const one of xs) row = one;\n\
+             \x20 const n = size(row);\n\
+             \x20 {rest}\n\
+             \x20 return n;\n\
+             }}\n"
+        );
+        holds(&source, "f", "one")
+    };
+    assert_eq!(after(""), Holds::Kept);
+    assert_eq!(after("xs.push(first);"), Holds::Copy);
+}
+
+/// The view is there from the start on, in a straight function and in a loop.
+#[test]
+fn a_view_taken_by_the_first_statement_is_given_back() {
+    for body in [
+        "const item = items[0]; const n = item.name.length; items.push(more); return n;",
+        "do { const item = items[0]; const n = item.name.length; items.push(more);\n\
+         if (n > 3) return n; } while (true);",
+    ] {
+        let source = format!(
+            "interface R {{ name: string }}\n\
+             export function f(items: R[], more: R): number {{ {body} }}\n"
+        );
+        assert_eq!(holds(&source, "f", "item"), Holds::GivenBack(1), "{body}");
+    }
+}
+
 /// Two parameters may be the same list.
 #[test]
 fn a_write_of_another_list_counts_unless_the_two_are_known_to_differ() {
@@ -160,6 +197,22 @@ fn an_element_kept_on_one_way_is_copied_there() {
          \x20 return kept;\n\
          }\n";
     assert_eq!(holds(source, "keep", "item"), Holds::Kept);
+}
+
+/// A function that only looks at the element does not keep it: the way that ends there
+/// makes no copy.
+#[test]
+fn an_element_given_to_a_look_is_copied_where_it_is_kept() {
+    let source = "function long(text: string): boolean { return text.length > 3; }\n\
+         export function keep(items: string[], kept: string[]): number {\n\
+         \x20 for (let i = 0; i < items.length; i++) {\n\
+         \x20   const item = items[i];\n\
+         \x20   if (long(item)) return i;\n\
+         \x20   kept.push(item);\n\
+         \x20 }\n\
+         \x20 return -1;\n\
+         }\n";
+    assert_ne!(holds(source, "keep", "item"), Holds::Copy);
 }
 
 #[test]

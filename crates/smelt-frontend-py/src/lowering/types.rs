@@ -56,7 +56,7 @@ impl ModuleBuilder<'_> {
             .map(ToOwned::to_owned)
             .and_then(|spelling| self.resolved_spelling_to_hir(&spelling));
         match annotation {
-            None => inferred,
+            None => inferred.map(|ty| self.kept_binding(func.name.range, ty).unwrap_or(ty)),
             Some(ann) => {
                 let declared = self.annotation_to_hir(ann).ok()?;
                 // `ty` says `int` of a member the function answers.
@@ -614,25 +614,37 @@ impl ModuleBuilder<'_> {
     /// in: with the classes beside it whose instances it keeps.
     fn kept_binding(&mut self, target: TextRange, given: TypeId) -> Result<TypeId, SmeltError> {
         let beside = self.program_classes.kept_members.beside(&self.path, target).to_vec();
-        if beside.is_empty() {
-            return Ok(given);
+        if beside.is_empty() { Ok(given) } else { self.kept_type(given, &beside, self.span(target)) }
+    }
+
+    /// `ty` with the instances of the classes `beside` kept in each `str` and `float` of
+    /// it, also in the items of a container.
+    fn kept_type(&mut self, ty: TypeId, beside: &[String], span: Span) -> Result<TypeId, SmeltError> {
+        let Some(shape) = self.ctx.krate.types.get(ty).cloned() else { return Ok(ty) };
+        if matches!(shape, Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_) | Type::Generator { .. }) {
+            let widened = shape.try_map_children(|item| self.kept_type(item, beside, span).ok());
+            return Ok(widened.map_or(ty, |whole| self.intern_type(whole)));
         }
-        let stored = self.ctx.krate.types.get(given).and_then(|ty| self.union_like_members(ty)).unwrap_or_else(|| vec![given]);
-        let [text, float, int] = [Type::PyStr, Type::Float, Type::PyInt].map(|ty| self.intern_type(ty));
-        let mut types = vec![given];
+        let stored = self.union_like_members(&shape).unwrap_or_default();
+        let mut types = Vec::new();
+        for member in &stored {
+            types.push(if self.contains_mutable_container(*member) { self.kept_type(*member, beside, span)? } else { *member });
+        }
+        if types == stored {
+            types = vec![ty];
+        }
+        let [text, float, int] = [Type::PyStr, Type::Float, Type::PyInt].map(|scalar| self.intern_type(scalar));
+        let holds = |scalar: TypeId| ty == scalar || stored.contains(&scalar);
         for class in beside {
             // An `int` holds the members of an `IntEnum`.
-            let kept = match self.program_classes.kept_members.base(&class) {
-                Some("str") if stored.contains(&text) => self.kept_class(&class),
-                Some("int") if stored.contains(&float) => Some(int),
+            let kept = match self.program_classes.kept_members.base(class) {
+                Some("str") if holds(text) => self.kept_class(class),
+                Some("int") if holds(float) => Some(int),
                 _ => None,
             };
-            types.extend(kept.filter(|ty| !stored.contains(ty)));
+            types.extend(kept.filter(|kept| !holds(*kept)));
         }
-        if types.len() == 1 {
-            return Ok(given);
-        }
-        self.union_from_types(types, self.span(target))
+        if types == [ty] { Ok(ty) } else { self.union_from_types(types, span) }
     }
 
     /// Lower a bare name in annotation position (e.g. `int`, `str`, `MyClass`).

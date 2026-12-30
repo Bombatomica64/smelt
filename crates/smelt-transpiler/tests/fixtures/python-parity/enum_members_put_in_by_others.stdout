@@ -1,0 +1,6 @@
+[<Color.RED: 'red'>, 'x'] 2
+['a', <Color.BLUE: 'blue'>]
+[<Color.RED: 'red'>] [True]
+{'a': [<Color.RED: 'red'>]}
+['b', <Color.BLUE: 'blue'>]
+{<Color.RED: 'red'>} True

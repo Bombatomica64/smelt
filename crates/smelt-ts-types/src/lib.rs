@@ -47,7 +47,10 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 pub use module_edges::ModuleEdge;
-pub use project::{CheckProgram, SourceInput, custom_conditions, declares_module};
+pub use project::{
+    CheckProgram, SourceInput, custom_conditions, declares_module, decorator_declarations,
+    is_library_file,
+};
 pub use smelt_ts_model::{
     Absences, BuiltInSignatures, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic,
     TsDiagnosticCategory, TsType, TsTypeFacts, TsTypeId, TsTypeKind, TsTypeTable, model,
@@ -299,6 +302,8 @@ struct InstantiationFacts {
     generic_value_slots: HashMap<String, FileTypes>,
     /// The keys written as declared.
     declared_keys: HashMap<String, FileKeys>,
+    /// The functions with a declared receiver.
+    receiver_functions: HashMap<String, HashSet<SpanKey>>,
 }
 
 /// Collects the [`InstantiationFacts`] of `inputs`.
@@ -319,6 +324,10 @@ fn instantiation_facts(
         facts.declared_keys.insert(
             input.path.clone(),
             walk::collect_declared_keys(converter, file),
+        );
+        facts.receiver_functions.insert(
+            input.path.clone(),
+            walk::collect_receiver_functions(converter, file),
         );
     }
     Ok(facts)
@@ -416,6 +425,7 @@ fn analyze_on_checker_thread(
         .with_instantiations(calls.instantiations)
         .with_generic_value_slots(calls.generic_value_slots)
         .with_declared_keys(calls.declared_keys)
+        .with_receiver_functions(calls.receiver_functions)
         .with_unchecked_parameters(unchecked_parameters)
         .with_missing_members(missing_members)
         .with_prototype_owners(prototype_owners)

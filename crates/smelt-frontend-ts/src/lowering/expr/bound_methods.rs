@@ -90,6 +90,19 @@ impl ModuleBuilder<'_> {
         if function.generator {
             return None;
         }
+        // A method that declares its `this` runs on any object of that type
+        // (`target.get.call(instance)`), not only on this record.
+        let written = if property.method {
+            property.span
+        } else {
+            function.span
+        };
+        if self
+            .ts_facts
+            .is_some_and(|facts| facts.declares_receiver(&self.path, written.start, written.end))
+        {
+            return None;
+        }
         let hint = object_hint?;
         if !matches!(self.ctx.krate.types.get(hint), Some(Type::Class { .. })) {
             return None;

@@ -62,6 +62,9 @@ impl ModuleBuilder<'_> {
             BinOp::Or
         };
         let lhs = self.expression(&logical.left, body)?;
+        if let Some(expr) = self.selection_from_claim(logical, lhs, body)? {
+            return Ok(expr);
+        }
         let lhs = if op == BinOp::Or {
             self.asserted_read_or_absent(lhs, body)
         } else {
@@ -100,8 +103,38 @@ impl ModuleBuilder<'_> {
         }
         let mark = self.speculation_mark(body);
         let left = self.expression(&logical.left, body)?;
-        let Some(place) = body.flow_narrowed(left) else {
+        let chosen = self.selection_from_place(logical, left, body)?;
+        if chosen.is_none() {
             self.roll_back_to(mark, body);
+        }
+        Ok(chosen)
+    }
+
+    /// [`Self::selection_from_place`] of the erased answer of a call
+    /// (`crate::lowering::claimed_results`), which any call may have: `left` is lowered
+    /// already.
+    pub(in crate::lowering) fn selection_from_claim(
+        &mut self,
+        logical: &oxc::ast::ast::LogicalExpression<'_>,
+        left: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if self.claimed_answer(left, body).is_none() {
+            return Ok(None);
+        }
+        self.selection_from_place(logical, left, body)
+    }
+
+    /// The operator over the place that `left`, its left operand, reads; `None`
+    /// where flow analysis narrowed nothing, or the operands have no choice in
+    /// common.
+    fn selection_from_place(
+        &mut self,
+        logical: &oxc::ast::ast::LogicalExpression<'_>,
+        left: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some(place) = body.flow_narrowed(left) else {
             return Ok(None);
         };
         // The item or entry a test found may be gone since: then it is `undefined`.
@@ -111,7 +144,8 @@ impl ModuleBuilder<'_> {
         let present =
             |this: &Self, ty| smelt_hir::type_normalize::peel_optional(&this.ctx.krate.types, ty).0;
         let is_coalesce = logical.operator == LogicalOperator::Coalesce;
-        if is_coalesce && !self.is_nullishable_type(place_ty) {
+        let erased = self.ctx.krate.types.get(place_ty) == Some(&Type::Unknown);
+        if is_coalesce && !erased && !self.is_nullishable_type(place_ty) {
             return Ok(Some(left));
         }
         let hint = present(self, left_ty);
@@ -138,7 +172,6 @@ impl ModuleBuilder<'_> {
                 None => None,
             };
             let Some(chosen) = chosen else {
-                self.roll_back_to(mark, body);
                 return Ok(None);
             };
             chosen
@@ -579,6 +612,9 @@ impl ModuleBuilder<'_> {
             }
         }
         let optional = self.expression(&logical.left, body)?;
+        if let Some(expr) = self.selection_from_claim(logical, optional, body)? {
+            return Ok(Some(expr));
+        }
         let optional = self.asserted_read_or_absent(optional, body);
         self.unset_read_as_optional(optional, body);
         let optional_ty = Self::expr_ty(body, optional);
@@ -1383,6 +1419,9 @@ impl ModuleBuilder<'_> {
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let optional = self.expression(&logical.left, body)?;
+        if let Some(expr) = self.selection_from_claim(logical, optional, body)? {
+            return Ok(expr);
+        }
         let optional = self.asserted_read_or_absent(optional, body);
         let mut optional = self.record_entry_with_default(optional, body);
         let optional_ty = Self::expr_ty(body, optional);

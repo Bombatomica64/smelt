@@ -520,6 +520,14 @@ impl ModuleBuilder<'_> {
             if let Some(read) = body.expr_at_mut(local_expr) {
                 read.ty = base_ty;
             }
+            if self
+                .assertion_view(local, body)
+                .is_some_and(|claimed| self.is_claim(base_ty, claimed))
+            {
+                let ty = self.claim_at((start, end), ty);
+                let span = self.span(start, end);
+                return Ok(self.claim(local_expr, ty, span, body));
+            }
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::UnknownCast {
                     value: local_expr,

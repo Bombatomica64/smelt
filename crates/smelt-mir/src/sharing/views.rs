@@ -9,9 +9,11 @@
 //! that time, the view is given back after its last use.
 //!
 //! It can be given back where a statement stands to do it at, and where every way
-//! there holds it. Past any other end of its use, the view counts as used further
-//! on ([`Range::ends`]). If a write comes then, the local owns a copy after all,
-//! and the answer is looked for again with that settled ([`Refused`]).
+//! there holds it. A view that a loop fills may not be there after the loop, which
+//! may not have run, though a name that can refer to it is still used. Past any
+//! other end of its use, the view counts as used further on ([`Range::ends`]). If a
+//! write comes then, the local owns a copy after all, and the answer is looked for
+//! again with that settled ([`Refused`]).
 //!
 //! A view of an element of a view borrows both lists, and the outer view stays for
 //! as long as the inner one is held.
@@ -45,7 +47,7 @@ pub enum LoanEnd {
     /// Right after a statement: the last that uses the view on this way.
     After(usize, usize),
     /// Before the first statement of a block that no longer uses it, or before
-    /// the call the block consists of.
+    /// the call or the jump the block consists of.
     Before(usize),
 }
 
@@ -241,9 +243,9 @@ struct Flow<'a> {
     names: HashMap<LocalId, Vec<LocalId>>,
     /// The points that a throw which is caught leads to.
     caught: HashSet<usize>,
-    /// The terminators in front of which a view can be given back: calls that no
+    /// The terminators in front of which a view can be given back: jumps, and calls that no
     /// handler of the body catches.
-    calls: HashSet<usize>,
+    ends_before: HashSet<usize>,
 }
 
 impl<'a> Flow<'a> {
@@ -268,7 +270,7 @@ impl<'a> Flow<'a> {
             written: Vec::with_capacity(count),
             names: HashMap::new(),
             caught: HashSet::new(),
-            calls: HashSet::new(),
+            ends_before: HashSet::new(),
         };
         for (position, block) in body.blocks.iter().enumerate() {
             let row = u32::try_from(position).ok()?;
@@ -297,8 +299,11 @@ impl<'a> Flow<'a> {
                     found.caught.insert(target);
                 }
             }
-            if matches!(terminator, Terminator::Call { unwind: None, .. }) {
-                found.calls.insert(point);
+            if matches!(
+                terminator,
+                Terminator::Goto(_) | Terminator::Call { unwind: None, .. }
+            ) {
+                found.ends_before.insert(point);
             }
             found
                 .written
@@ -544,6 +549,15 @@ impl Range<'_> {
             return Some((self.kept, Vec::new()));
         }
         let ways = &self.flow.ways;
+        let assigns: Vec<bool> = self.points.iter().map(|point| point.reads).collect();
+        // Where the local may not have been assigned yet: there is nothing to give back.
+        let unfilled = if is_set(&assigns, 0) {
+            vec![false; assigns.len()]
+        } else {
+            let mut found = self.flow.reached(0, &assigns);
+            *found.first_mut()? = true;
+            found
+        };
         let (live, ends) = loop {
             let live = loan::live(&self.points, &self.flow.ways);
             let mut ends = Vec::new();
@@ -553,8 +567,10 @@ impl Range<'_> {
                 if !point.reads && !is_set(&live, index) {
                     continue;
                 }
+                let is_filled = point.reads || !is_set(&unfilled, index);
                 for next in following.iter().filter(|next| !is_set(&live, **next)) {
-                    match self.end_between(index, *next, &live) {
+                    let given_back = is_filled.then(|| self.end_between(index, *next, &live));
+                    match given_back.flatten() {
                         Some(end) if ends.contains(&end) => {}
                         Some(end) => ends.push(end),
                         None => held_on.push(*next),
@@ -592,7 +608,7 @@ impl Range<'_> {
             return Some(LoanEnd::After(block, statement));
         }
         let (block, statement) = *self.flow.places.get(to)?;
-        let has_place = statement.is_some() || self.flow.calls.contains(&to);
+        let has_place = statement.is_some() || self.flow.ends_before.contains(&to);
         let ways = self.flow.ways.before.get(to)?;
         (has_place && !self.flow.caught.contains(&to) && ways.iter().all(|way| is_set(live, *way)))
             .then_some(LoanEnd::Before(block))

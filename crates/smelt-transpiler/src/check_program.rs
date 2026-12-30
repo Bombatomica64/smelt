@@ -258,6 +258,7 @@ pub(crate) fn typescript_program(
     let read_by_python = graph.cross_language_providers(Language::TypeScript);
     let sources = typescript
         .iter()
+        .filter(|source| !smelt_ts_types::is_library_file(&source.path.display().to_string()))
         .map(|source| {
             let mut text = source.source.clone();
             let globals = smelt_frontend_ts::ambient_test_globals(

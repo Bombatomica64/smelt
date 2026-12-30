@@ -283,7 +283,7 @@ pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 62] = [
+const BOUNDARY_MARKERS: [&str; 63] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -436,6 +436,12 @@ const BOUNDARY_MARKERS: [&str; 62] = [
     // concrete value names no `SmeltUnknown`. Proven in
     // `erased_number_conversion_call_is_a_boundary`.
     boundary::UNKNOWN_TO_NUMBER_CALL,
+    // What a call answered, read at the type the checker claims for it: the value is
+    // looked at when it is there, and one of another type throws. A conversion of the
+    // same answer is classified here through its `SmeltUnknown::Function` arm; the check
+    // has no arm for what it refuses. A temporary that holds the answer first is a line
+    // of its own and stays avoidable. Proven in `claimed_read_is_a_boundary`.
+    boundary::REFUSE_CLAIM_CALL,
     boundary::TAG_CHECK,
     boundary::UNKNOWN_IS_PREFIX,
     // The exception-payload ABI (`crates/smelt-codegen-rust/src/thrown.rs`).

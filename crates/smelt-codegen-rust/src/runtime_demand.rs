@@ -392,6 +392,8 @@ declare_needs! {
     PyUrl,
     /// Python's `re` (`py_re.rs`).
     PyRe,
+    /// The characters a text of the program names (`\N{EM DASH}`), for `re`.
+    PyCharacterNames,
     /// Python's `os`, and the variables of `sys` but its files (`py_system.rs`).
     PySystem,
     /// `sys.stdin`, `sys.stdout` and `sys.stderr` as files (`py_file.rs`).
@@ -521,6 +523,8 @@ declare_needs! {
     ThisChannel,
     /// A read of that channel.
     ThisRead,
+    /// A method taken as a value, which asks its call for the instance.
+    MethodReceivers,
     /// Receiver validation for a Promise static read as a callable.
     PromiseReceiver,
     /// JavaScript `[[Construct]]` through a function value.
@@ -598,6 +602,9 @@ declare_needs! {
     NullishTest,
     /// `IntoSmeltUnknown::smelt_is_null`: which of the two it is, for `===`.
     NullTest,
+    /// The error of a call's answer that is not what the checker says
+    /// (`smelt_refuse_claim`, `Rvalue::ClaimedRead`).
+    ClaimedRead,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -1016,6 +1023,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
+    (Need::ClaimedRead, &[Need::Unknown]),
     // The error of a module is a thrown value, caught across an unwind too.
     (Need::ModuleState, &[Need::Timers, Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
@@ -1076,6 +1084,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::ThisChannel, &[Need::Unknown]),
     (Need::ThisRead, &[Need::ThisChannel]),
+    // A receiver that is no such instance fails to convert, which is caught.
+    (Need::MethodReceivers, &[Need::ThisRead, Need::PanicRoute]),
     (Need::PromiseReceiver, &[Need::Construct]),
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
@@ -1813,6 +1823,12 @@ impl RuntimeDemand {
             demand.add(Need::DeepEq);
         }
         demand.close();
+        // A method taken as a value runs on the receiver its call names, where
+        // some call, a closure's included, names one.
+        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
+        {
+            demand.add(Need::MethodReceivers);
+        }
         let is_typed_dict = |class: &smelt_mir::MirClass| {
             let mut protocols = class.protocols.iter();
             protocols
@@ -2116,6 +2132,11 @@ impl RuntimeDemand {
             Constant::Symbol(_) => self.add(Need::Symbol),
             Constant::Variant(..) => self.add(Need::Variants),
             Constant::BigInt(_) => self.add(Need::BigInt),
+            Constant::String(text)
+                if language == smelt_hir::Language::Python && text.contains("\\N{") =>
+            {
+                self.add(Need::PyCharacterNames);
+            }
             // A Python `int` literal is the arbitrary-precision `int` runtime.
             Constant::PyInt(_) => self.add(Need::PyInt),
             Constant::String(_) | Constant::StringUnits(_)
@@ -2745,6 +2766,11 @@ impl RuntimeDemand {
                 .filter_map(|local| locals.get(usize::try_from(local.0).ok()?))
                 .any(|decl| !matches!(mir.types.get(decl.ty), Some(Type::Dict(..))))
         {
+            self.add(Need::Unknown);
+        }
+        // A call of a function with the elements of a list (`f.apply(x, list)`)
+        // hands each over as the erased value it is until its place is known.
+        if matches!(value, Rvalue::ClosureCallSpread { .. }) {
             self.add(Need::Unknown);
         }
         // A narrowing read of `T | undefined` at a type parameter that renders

@@ -1047,7 +1047,7 @@ impl ModuleBuilder<'_> {
         if let Expression::FunctionExpression(function) = &property.value {
             return self.function_expression_value(function, type_hint, property.span, body);
         }
-        self.expression_at_slot(&property.value, body, type_hint)
+        self.property_at_slot(&property.value, body, type_hint)
     }
 
     /// Lower an object property key to a dictionary key expression.

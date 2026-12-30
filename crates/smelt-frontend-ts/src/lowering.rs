@@ -9,10 +9,12 @@ mod assertion_views;
 mod bigint;
 mod body_arena;
 mod checker_types;
+mod claimed_results;
 mod compound_operators;
 mod conditional_base;
 mod container_classes;
 mod declared_arguments;
+mod decorators;
 mod early_reads;
 mod erasure;
 mod function_consts;
@@ -73,6 +75,7 @@ mod unchecked_returns;
 mod union_flat;
 mod union_member_read;
 mod unset_fields;
+use crate::context::AddInitializer;
 use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},
@@ -585,7 +588,7 @@ pub fn to_hir_with_options(
         &mut program,
         shapes,
         &allocator,
-        path,
+        (source, path),
         ctx,
         options.ts_facts,
     );
@@ -774,6 +777,10 @@ fn predeclare_due_types(
     );
     builder.predeclare_class_method_fields(&program);
     builder.predeclare_interface_additions(&program);
+    // An alias may name a generic interface declared below it and leave out what
+    // that one defaults, so the defaults are read before the aliases, and again
+    // after them for a default that names an alias.
+    builder.collect_class_type_parameter_defaults(&program);
     builder.predeclare_type_items(&program, is_due);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
@@ -803,7 +810,7 @@ fn predeclaring_builder<'a, 'ctx>(
     ctx: &'ctx mut HirCtx,
     ts_facts: Option<&'ctx smelt_ts_model::TsTypeFacts>,
 ) -> ModuleBuilder<'ctx> {
-    link_module(program, shapes, allocator, path, ctx, ts_facts);
+    link_module(program, shapes, allocator, (source, path), ctx, ts_facts);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(program, allocator, path);
     // A module's generic function constants are the functions they name.
@@ -1034,7 +1041,7 @@ pub fn declare_early_bindings(
         &mut program,
         shapes,
         &allocator,
-        path,
+        (source, path),
         ctx,
         options.ts_facts,
     );
@@ -1066,6 +1073,17 @@ fn module_builder<'ctx>(
     builder
 }
 
+/// The slot that runs a `static { .. }` block of a class.
+#[derive(Clone, Copy)]
+struct StaticBlockSlot {
+    /// How many static fields the class declares before the block.
+    after_fields: usize,
+    /// The block's place.
+    span: Span,
+    /// The slot, whose initializer is the block.
+    item: smelt_hir::ItemId,
+}
+
 /// Record the imports and exports of the module at `path` in the module graph,
 /// and write its exports as exports of their declarations
 /// ([`module_graph::export_declarations`]) and its accesses of declared
@@ -1074,7 +1092,7 @@ fn link_module<'a>(
     program: &mut Program<'a>,
     shapes: ModuleShapes,
     allocator: &'a Allocator,
-    path: &str,
+    (source, path): (&str, &str),
     ctx: &mut HirCtx,
     checker: Option<&smelt_ts_model::TsTypeFacts>,
 ) {
@@ -1129,6 +1147,13 @@ fn link_module<'a>(
         module_graph::separate_early_vars(program, vars, allocator);
     }
     ctx.module_graph.record(key, record);
+    decorators::call_decorators(
+        program,
+        allocator,
+        (source, path),
+        checker,
+        ctx.initializers,
+    );
 }
 
 /// Record what one TypeScript source imports, exports and names statically,
@@ -1146,6 +1171,9 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
         return;
     }
     let declaration_file = is_typescript_declaration_path(path);
+    if !declaration_file && source.contains("addInitializer") {
+        ctx.initializers = AddInitializer::Named;
+    }
     let allocator = Allocator::default();
     let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path, ctx.rewrites(path))
     else {
@@ -1436,6 +1464,35 @@ pub fn scan_written_host_globals(source: &str, path: &str) -> HashSet<String> {
     let mut collector = WrittenHostGlobalCollector { names: &mut names };
     oxc::ast_visit::Visit::visit_program(&mut collector, &parsed.program);
     names
+}
+
+/// Whether the module `source` at `path` uses a type the library declares for what
+/// a decorator is told (`ClassMethodDecoratorContext`).
+///
+/// Such a name it neither declares nor imports. A source that does not parse uses
+/// none.
+#[must_use]
+pub fn names_decorator_context(source: &str, path: &str) -> bool {
+    const CONTEXT: &str = "DecoratorContext";
+    if !source.contains(CONTEXT) {
+        return false;
+    }
+    let allocator = Allocator::default();
+    let source_type = if is_typescript_declaration_path(path) {
+        SourceType::d_ts()
+    } else {
+        SourceType::default().with_typescript(true)
+    };
+    let parsed = Parser::new(&allocator, source, source_type)
+        .with_options(ParseOptions::default())
+        .parse();
+    oxc::semantic::SemanticBuilder::new()
+        .build(&parsed.program)
+        .semantic
+        .scoping()
+        .root_unresolved_references()
+        .keys()
+        .any(|name| name.ends_with(CONTEXT))
 }
 
 /// Scan one TypeScript source for a use of an operation that sets an object
@@ -1918,7 +1975,10 @@ struct ModuleBuilder<'ctx> {
     /// initializer is the block, touched where the class definition runs, in
     /// source order with the static field initializers
     /// (`ModuleBuilder::touch_class_static_initializers`).
-    class_static_blocks: HashMap<smelt_hir::ItemId, Vec<(Span, smelt_hir::ItemId)>>,
+    class_static_blocks: HashMap<smelt_hir::ItemId, Vec<StaticBlockSlot>>,
+    /// The type of each slot the class being lowered holds a decorated method
+    /// in, by the method's name (`lowering::decorators`).
+    decorated_slots: HashMap<String, smelt_hir::TypeId>,
     /// The per-evaluation class whose members are being lowered, if any: its
     /// constructor takes the frame, its methods and its frame's methods bind
     /// the class name to it.
@@ -1997,11 +2057,16 @@ struct ModuleBuilder<'ctx> {
     /// untyped parameter (`...funcs: ((...args: any[]) => any)[]`), whatever its
     /// overload says of them.
     open_callback_arguments: HashSet<u32>,
+    /// Those of them in a call that takes an open record (`HirCtx::open_records`), by
+    /// span start, with the signature the function holds them at.
+    open_record_callbacks: HashMap<u32, FunctionType>,
     /// Function span start to the `Function.prototype.name` that function
     /// reports; see `function_names`.
     function_names: HashMap<u32, String>,
     /// What the types this module declares require; see `assertion_views`.
     required_members: assertion_views::RequiredMembers,
+    /// Where the objects of the `?.` reads are; see `claimed_results`.
+    optional_receivers: HashSet<(u32, u32)>,
     /// Names of the local `function` declarations whose OWN body is currently
     /// being lowered, innermost last.
     ///
@@ -2079,6 +2144,10 @@ struct ModuleBuilder<'ctx> {
     /// (`decls/overload_bodies.rs`), joined to the module's items when it is
     /// finished.
     overload_body_items: Vec<smelt_hir::ItemId>,
+    /// The module slots declared as views of a claim that turned out to have the type
+    /// claimed, with it (`claimed_results`); the reads lowered before learn it when the
+    /// module is finished.
+    settled_slots: HashMap<smelt_hir::ItemId, smelt_hir::TypeId>,
     /// The return the instance being lowered claims and the one it keeps
     /// (`decls/overload_bodies.rs`): a type in its body that evaluates to the
     /// first is the second.

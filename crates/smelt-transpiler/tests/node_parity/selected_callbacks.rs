@@ -48,3 +48,10 @@ fn callbacks_used_again() -> TestResult {
 fn pairs_from_callbacks() -> TestResult {
     verified_program("pairs_from_callbacks", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a function with parameters of its own, declared or not,
+/// where `(...args: number[]) => number` goes. The first took the whole list.
+#[test]
+fn a_rest_list_gives_each_parameter_an_item() -> TestResult {
+    verified_program("fixed_parameters_for_a_rest_list", &[]).map(drop)
+}

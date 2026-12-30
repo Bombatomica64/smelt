@@ -432,7 +432,9 @@ fn collect_block_types(
 )]
 fn collect_rvalue_types(rvalue: &Rvalue, types: &mut Vec<TypeId>, closures: &mut Vec<ClosureId>) {
     match rvalue {
-        Rvalue::UnknownCast { target, .. } | Rvalue::PropertyReadAt { target, .. } => {
+        Rvalue::UnknownCast { target, .. }
+        | Rvalue::ClaimedRead { target, .. }
+        | Rvalue::PropertyReadAt { target, .. } => {
             types.push(*target);
         }
         Rvalue::Closure { id, .. } => closures.push(*id),

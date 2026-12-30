@@ -55,8 +55,9 @@
 //!   (`emitter::callable_object`), not as an object view.
 //! - A **generic** record no value of which is also a typed dictionary keeps
 //!   the snapshot view in an `unknown` slot, and its typed comparisons. One
-//!   that is (passed as `Record<string, T>`, or built from one) is live, and
-//!   its impl carries the declaration's type parameters.
+//!   that is (passed as `Record<string, T>`, or built from one) is live, as is one
+//!   with properties its type does not declare (`crate::json_extras`), and its
+//!   impl carries the declaration's type parameters.
 //! - A shape with a **getter-backed property** hands its getter and setter out
 //!   as the accessor they are (`crate::accessor_prelude`), which the erased object
 //!   runs at each read and write.
@@ -77,8 +78,9 @@ use crate::rust::{Lending, RustExpr};
 
 /// The live records of a program (see the module docs): every non-generic
 /// object shape among `reference_classes`, and every generic one a value of
-/// which is also a typed dictionary, in a program that carries the
-/// erased runtime and JavaScript strings its views are written in.
+/// which is also a typed dictionary or owns properties its type does not declare,
+/// in a program that carries the erased runtime and JavaScript strings its views
+/// are written in.
 pub(crate) fn live_records(
     mir: &Mir,
     reference_classes: &std::collections::HashSet<Symbol>,
@@ -95,6 +97,7 @@ pub(crate) fn live_records(
         .iter()
         .filter(|interface| {
             (interface.type_params.is_empty()
+                || crate::json_extras::keeps_extras(mir, interface.name)
                 || dictionaries.contains(&interface.name)
                 || crate::classify::class_has_index_store(mir, interface.name))
                 && reference_classes.contains(&interface.name)
