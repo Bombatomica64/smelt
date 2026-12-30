@@ -112,12 +112,21 @@ pub(crate) fn host_override_slot_names(mir: &Mir) -> Vec<(String, String)> {
 
 /// The characters that the texts of a Python program name (`\N{EM DASH}`), as a pattern
 /// of `re` may: each name in capitals with its character, none when Unicode does not
-/// have the name.
+/// have the name. Where a text leaves `\N{` open, the rest of the pattern is put to it
+/// when the program runs, so each text that is itself a name counts too.
 #[must_use]
 pub(crate) fn python_character_names(mir: &Mir) -> BTreeMap<String, Option<char>> {
     let mut known = BTreeMap::new();
+    let mut whole_texts = BTreeMap::new();
+    let mut is_left_open = false;
     let mut read = |operand: &Operand| {
         if let Operand::Const(Constant::String(text)) = operand {
+            is_left_open |= text
+                .rsplit_once("\\N{")
+                .is_some_and(|(_, rest)| !rest.contains('}'));
+            if let Some(character) = unicode_names2::character(text) {
+                whole_texts.insert(text.to_ascii_uppercase(), Some(character));
+            }
             let braced = text.split("\\N{").skip(1);
             for (name, _) in braced.filter_map(|rest| rest.split_once('}')) {
                 known.insert(name.to_ascii_uppercase(), unicode_names2::character(name));
@@ -135,6 +144,9 @@ pub(crate) fn python_character_names(mir: &Mir) -> BTreeMap<String, Option<char>
         if let Some(terminator) = &block.terminator {
             terminator.reads(&mut read);
         }
+    }
+    if is_left_open {
+        known.extend(whole_texts);
     }
     known
 }

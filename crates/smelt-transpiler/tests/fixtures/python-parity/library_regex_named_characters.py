@@ -26,6 +26,8 @@ print(
 for name in ["EURO SIGN", "NO SUCH SIGN"]:
     print(found(r"5" + r"\N{EURO SIGN}".replace("EURO SIGN", name), TEXT))
 print(found(r"a|\N{NO SUCH SIGN}", TEXT), found(r"[\N{EM_DASH}]", TEXT))
-print(found(r"\N", TEXT), found(r"\N{", TEXT), found(r"\N{}", TEXT), sep=", ")
+print(found(r"\N", TEXT), found(r"\N{}", TEXT), sep=", ")
+# A text that is a name, and no pattern names it.
+print("SNOWMAN")
 # A backslash before it makes it plain text.
 print(re.findall(r"\\N\{EM DASH\}", r"x\N{EM DASH}"))

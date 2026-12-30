@@ -7,5 +7,6 @@
 ['5\u20ac']
 undefined character name 'NO SUCH SIGN' at position 1
 undefined character name 'NO SUCH SIGN' at position 2 undefined character name 'EM_DASH' at position 1
-missing { at position 2, missing character name at position 3, missing character name at position 3
+missing { at position 2, missing character name at position 3
+SNOWMAN
 ['\\N{EM DASH}']

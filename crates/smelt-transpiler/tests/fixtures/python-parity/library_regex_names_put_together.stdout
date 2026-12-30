@@ -1,0 +1,4 @@
+['5\u20ac'] \N{SNOWMAN}
+['\u2603'] ['\xbd']
+["['\\u20ac']", '[]']
+missing character name at position 3, missing }, unterminated name at position 3
