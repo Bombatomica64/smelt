@@ -35,7 +35,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{BinOp, IntWidth, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, IntWidth, Symbol, Type, TypeArgumentValue, TypeArguments, TypeId};
 use smelt_mir::{
     BasicBlock, BlockId, BodyOwner, Callee, Constant, FuncId, LocalDecl, LocalId, LocalKind, Mir,
     MirBody, MirClosure, MirFunction, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
@@ -551,6 +551,13 @@ impl<'mir> Search<'mir> {
                 {
                     lost_in.push((body.owner, local));
                 }
+                // A function made here has the type parameters of this one.
+                if instantiated
+                    && let Some(local) = self.absence_given_at(body, operand)
+                    && self.payload(body, local) == Some(slot)
+                {
+                    lost_in.push((body.owner, local));
+                }
             },
         );
         self.left_in.extend(lost_in);
@@ -598,6 +605,53 @@ impl<'mir> Search<'mir> {
             .is_some_and(|ty| optional(ty) && self.mentions(ty))
             && !optional(slot)
             && may_be_of_param(self.mir, slot)
+    }
+
+    /// The type of what `local` holds where it is there.
+    fn payload(&self, body: MirBody<'_>, local: LocalId) -> Option<TypeId> {
+        let ty = body.local_decl(local)?.ty;
+        Some(smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0)
+    }
+
+    /// The optional variable of a type parameter that `operand`, an argument, is.
+    fn absence_given_at(&self, body: MirBody<'_>, operand: &Operand) -> Option<LocalId> {
+        let local = whole_local(operand)?;
+        let ty = body.local_decl(local)?.ty;
+        let is_optional = matches!(self.mir.types.get(ty), Some(Type::Optional(..)));
+        (is_optional && may_be_of_param(self.mir, ty)).then_some(local)
+    }
+
+    /// The optional variables of `args` that `callee` takes as a value of a type
+    /// parameter it has at a type with no absent value: `asked(found)` is
+    /// `asked<T>`, whatever the variable admits, and one absent is lost there.
+    fn given_as_present(
+        &self,
+        body: MirBody<'_>,
+        (callee, stated): (FuncId, &TypeArguments),
+        args: &[Operand],
+    ) -> Vec<Variable> {
+        let Some(function) = self.mir.function(callee) else {
+            return Vec::new();
+        };
+        let takes_absence = |param: LocalId| {
+            let declared = function.as_mir_body().local_decl(param);
+            match declared.and_then(|decl| self.mir.types.get(decl.ty)) {
+                Some(Type::TypeParam { name }) => match stated.of(*name) {
+                    Some(TypeArgumentValue::Resolved(at)) => matches!(
+                        self.mir.types.get(at),
+                        Some(Type::Optional(..) | Type::Unknown)
+                    ),
+                    Some(TypeArgumentValue::Unresolved(_)) | None => false,
+                },
+                _ => true,
+            }
+        };
+        let given = function.params.iter().zip(args);
+        given
+            .filter(|(param, _)| !takes_absence(**param))
+            .filter_map(|(_, operand)| self.absence_given_at(body, operand))
+            .map(|local| (body.owner, local))
+            .collect()
     }
 
     /// Whether `operand`, assigned to a local of type `slot`, is an optional read
@@ -912,6 +966,10 @@ impl<'mir> Search<'mir> {
         let answers = self.local_mentions(body, *dest);
         match callee {
             Callee::Static(function, _) | Callee::BaseInit(function) => {
+                if let Callee::Static(_, stated) = callee {
+                    let lost = self.given_as_present(body, (*function, stated), args);
+                    self.left_in.extend(lost);
+                }
                 self.converts(body, *function, args, *dest);
                 if args.iter().any(|operand| self.reads_element(body, operand)) {
                     // Given as it is read, it is in no variable, and may be put in what

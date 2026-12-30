@@ -64,3 +64,19 @@ function plain<T>(items: T[], at: number): T {
   return found;
 }
 tried(() => plain(["a"], 9));
+
+// Handed on after the test to code that asks for itself: the function has a parameter of its own, or is made here.
+function asked<T>(given: T): string { return given === undefined ? "absent" : "there"; }
+function askedAgain<T>(items: T[], at: number): string {
+  const got = items[at];
+  const said = got === undefined ? "none" : "some";
+  return `${said} ${asked(got)}`;
+}
+function askedInside<T>(items: T[], at: number): string {
+  const say = (given: T): string => (given === undefined ? "absent" : "there");
+  const got = items[at];
+  const said = got === undefined ? "none" : "some";
+  return `${said} ${say(got)}`;
+}
+console.log(askedAgain(["a"], 0), askedAgain(["a"], 5), askedAgain([[1]], 5));
+console.log(askedInside(["a"], 0), askedInside(["a"], 5), askedInside([[1]], 5));
