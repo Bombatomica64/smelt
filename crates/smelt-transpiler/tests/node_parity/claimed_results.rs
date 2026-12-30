@@ -8,10 +8,11 @@
 //!
 //! And on 2026-12-30: a resolved promise taken for a use that makes a number, seen by
 //! `claimed_values_kept`; an erased value converted to the type of the items before it is
-//! looked for, seen by `claimed_lookups` and `lookups_of_an_erased_value`.
+//! looked for, seen by `claimed_lookups` and `lookups_of_an_erased_value`; a variable that
+//! also holds an existing list taken for a literal, seen by `claims_in_literals`.
 
 use crate::common::{TestResult, ensure};
-use crate::{verified_program, verify_decided_difference};
+use crate::{generated_fn, verified_program, verify_decided_difference};
 
 /// Rule: a use that takes any value reads what the call answered.
 ///
@@ -105,12 +106,19 @@ fn claimed_values_kept() -> TestResult {
 /// Rule: a list or an object written around such a value holds what the call answered,
 /// where each use of the literal takes any value; a write into it is no use. Where an
 /// entry is read as the type claimed, the claim is checked.
+///
+/// Type preservation: a variable that may hold a typed list instead keeps its type.
 #[test]
 fn claims_in_literals() -> TestResult {
     let program = verified_program("claims_in_literals", &[])?;
     ensure(
         program.contains("smelt_refuse_claim(\"number\""),
         "an entry read as a number is not checked",
+    )?;
+    let seen = generated_fn(&program, "seen")?;
+    ensure(
+        seen.contains("xs: SmeltList<f64>"),
+        format!("a list of numbers is converted in:\n{seen}"),
     )
 }
 
