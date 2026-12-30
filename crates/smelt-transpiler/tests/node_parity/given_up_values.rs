@@ -44,7 +44,7 @@ fn values_converted_by_parts() -> TestResult {
 fn given_up_parts() -> TestResult {
     let program = verified_program("given_up_parts", &[])?;
     let layout = [
-        ("turns", "name = (*__smelt_for_item).0.clone();"),
+        ("turns", "name = __smelt_for_item.0;"),
         ("dealt", "words = &one.words;"),
         ("until", "kept = pair.0;"),
         ("same_each_turn", "first = pair.0.clone();"),

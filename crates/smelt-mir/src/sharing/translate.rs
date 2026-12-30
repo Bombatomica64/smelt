@@ -1063,8 +1063,8 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 (Some((_, from)), _) if *how != Taken::Written => {
                     self.site(name, from);
                 }
-                (Some((place, _)), _) => {
-                    written.push(place);
+                (Some((_, from)), _) => {
+                    written.push(from);
                     self.fresh(name);
                 }
                 (None, Some(other)) => {
@@ -1075,8 +1075,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             }
         }
         self.ends();
-        for place in written {
-            self.write_into(place, looks);
+        // A `&mut` has the variable to itself, also where that is a handle.
+        for (name, path) in written {
+            self.step(Step::Change(name, path));
         }
         self.look(std::mem::take(looks));
         self.step(Step::Call {

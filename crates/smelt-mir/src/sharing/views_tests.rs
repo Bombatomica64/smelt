@@ -233,6 +233,8 @@ fn refers(body: &str, local: &str) -> bool {
     let source = format!(
         "type Home = {{ street: string; no: string }};\n\
          type User = {{ name: string; home: Home }};\n\
+         function put(list: User[], u: User): void {{ list[0] = u; }}\n\
+         function size(u: User): number {{ return u.name.length + u.name.length; }}\n\
          export function f(into: User[], u: User, v: User, first: boolean): number {{\n\
          {body}\n}}\n"
     );
@@ -309,4 +311,15 @@ fn a_local_that_is_given_a_copy_on_one_way_is_no_reference() {
          w = { name: \"w\", home: u.home };\n\
          into.push(w); return name.length + name.length + u.name.length + v.name.length;";
     assert!(!refers(rebound, "name"));
+}
+
+/// A function that writes into a list takes it by a `&mut`, which no other name of the
+/// list outlives, although both are handles of one list.
+#[test]
+fn a_name_of_a_list_that_is_given_to_be_written_is_no_reference() {
+    let read = "const ws = [u, v]; const xs = ws; let n = 0;\n\
+         for (let i = 0; i < 2; i++) { n += size(xs[i]); WRITE n += size(xs[i]); }\n\
+         return n + ws.length;";
+    assert!(refers(&read.replace("WRITE", ""), "xs"));
+    assert!(!refers(&read.replace("WRITE", "put(ws, v);"), "xs"));
 }
