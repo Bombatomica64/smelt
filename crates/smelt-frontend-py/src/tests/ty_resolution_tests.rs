@@ -212,18 +212,44 @@ fn unannotated_return_still_resolves_via_ty() -> Result<(), String> {
     Ok(())
 }
 
-/// An unrelated failure must not make an uncalled parameter look resolved.
+/// Without a caller, the parameter can stay dynamic when the function
+/// already declares its result.
 #[test]
-fn unknown_parameter_survives_another_error() -> Result<(), String> {
-    let source = "def unused(value) -> int:\n    return 1\n\nprint(undefined_name)\n";
+fn unused_parameter_keeps_its_dynamic_type() -> Result<(), String> {
+    let source = "def unused(value) -> int:\n    return 1\n";
+    let mut ctx = HirCtx::new();
+    let module_id = lower_module(source, &mut ctx)?;
+    let module = crate::tests::module(&ctx, module_id)?;
+    let [id] = module.items.as_slice() else {
+        return Err("expected one function".to_owned());
+    };
+    let Item::Function(function) = item(&ctx, *id)? else {
+        return Err("expected a function".to_owned());
+    };
+    let [param] = function.params.as_slice() else {
+        return Err("expected one parameter".to_owned());
+    };
+    ensure_eq(
+        &ctx.krate.types.get(param.ty),
+        &Some(&Type::PyValue),
+        "uncalled parameter type",
+    )
+}
+
+/// When the return type depends on the argument, no caller supplies it.
+/// The module must report that missing result even after another error.
+#[test]
+fn unresolved_return_survives_another_error() -> Result<(), String> {
+    let source = "def unused(value):\n    return value\n\nprint(undefined_name)\n";
     let errors = lower_errors(source, &mut HirCtx::new())?;
     ensure(
-        errors
+        errors.iter().any(|error| {
+            error
+                .message
+                .contains("function 'unused' must have an explicit return type annotation")
+        }) && errors
             .iter()
-            .any(|error| error.message.contains("parameter 'value'"))
-            && errors
-                .iter()
-                .any(|error| error.message.contains("undefined_name")),
+            .any(|error| error.message.contains("undefined_name")),
         "expected the uncalled function and the invalid read",
     )
 }
