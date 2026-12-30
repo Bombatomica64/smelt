@@ -4,7 +4,10 @@ use crate::common;
 
 use std::{fs, path::Path, process::Command};
 
-use common::{TempProject, TestResult, ensure, ensure_eq, ensure_program_prints};
+use common::{
+    TempProject, TestResult, build_generated_tests, ensure, ensure_eq, ensure_program_prints,
+    nested_cargo, output_within, program_run_limit, run_generated_tests, with_generated_binary,
+};
 
 /// Outcome of one run: success, stdout, stderr.
 type RunOutcome = (bool, String, String);
@@ -249,14 +252,10 @@ it("does not reach it", () => {
         ok,
         format!("build must succeed\nstdout:\n{stdout}\nstderr:\n{stderr}"),
     )?;
-    // A dedicated target directory: an inherited one is shared by every crate
-    // that happens to be named alike.
-    let output = Command::new("cargo")
-        .arg("test")
-        .arg("--manifest-path")
-        .arg(root.join("dist/Cargo.toml"))
-        .env("CARGO_TARGET_DIR", root.join("dist/target"))
-        .output()?;
+    let build = build_generated_tests(&mut nested_cargo(), &root.join("dist/Cargo.toml"))?;
+    let output = run_generated_tests(build.executables(), |run| {
+        run.current_dir(root.join("dist"));
+    })?;
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -329,14 +328,14 @@ console.log(literal.keep, called.gone);
 /// Runs the built `dist` crate under `root` and returns its stdout, whatever
 /// its exit status, so a test can compare what it printed before a failure.
 fn dist_stdout(root: &Path) -> TestResult<String> {
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("--quiet")
-        .arg("--manifest-path")
-        .arg(root.join("dist/Cargo.toml"))
-        .env("CARGO_TARGET_DIR", root.join("dist/target"))
-        .output()?;
-    Ok(String::from_utf8(output.stdout)?)
+    let mut printed = String::new();
+    with_generated_binary(root, |binary| {
+        let mut run = Command::new(binary);
+        let output = output_within(&mut run, program_run_limit(), "the generated program")?;
+        printed = String::from_utf8(output.stdout)?;
+        Ok(())
+    })?;
+    Ok(printed)
 }
 
 /// Deliberate divergence from JavaScript, which only misbehaves at the read: an
