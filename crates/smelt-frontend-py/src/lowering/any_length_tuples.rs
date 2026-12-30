@@ -190,14 +190,76 @@ impl ModuleBuilder<'_> {
         if items == (None, None) || matches!(op, CmpOp::Is | CmpOp::IsNot) || is_absent(self, one) || is_absent(self, other) {
             return Ok((left, right));
         }
+        let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
         let shared = Self::expr_ty(body, if items.0.is_some() { one } else { other });
+        // An `int` is no `float` here: Python compares the two exactly.
+        let shared_item = items.0.or(items.1);
+        let loses_digits = [(one, items.0), (other, items.1)].into_iter().any(|(tuple, item)| {
+            let parts = match (item, self.ctx.krate.types.get(Self::expr_ty(body, tuple)).cloned()) {
+                (Some(own), _) => vec![own],
+                (None, Some(Type::Tuple(parts))) => parts,
+                _ => Vec::new(),
+            };
+            parts.into_iter().any(|part| shared_item.is_some_and(|slot| self.has_int_at_float(part, slot)))
+        });
+        if orders
+            && (loses_digits || (items.0.is_some() && items.1.is_some()))
+            && let (Some(ones), Some(others)) = (self.own_items(one, body)?, self.own_items(other, body)?)
+        {
+            return Ok((ones, others));
+        }
+        if loses_digits {
+            let dynamic = self.intern_type(Type::PyValue);
+            return Ok((self.at_dynamic_slot(one, dynamic, body)?, self.at_dynamic_slot(other, dynamic, body)?));
+        }
         let pair = (self.tuple_at_slot(one, shared, body)?, self.tuple_at_slot(other, shared, body)?);
         if Self::expr_ty(body, pair.0) == shared && Self::expr_ty(body, pair.1) == shared {
-            let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
             return Ok(if orders { (self.items_view(pair.0, None, body), self.items_view(pair.1, None, body)) } else { pair });
         }
         let dynamic = self.intern_type(Type::PyValue);
         Ok((self.at_dynamic_slot(one, dynamic, body)?, self.at_dynamic_slot(other, dynamic, body)?))
+    }
+
+    /// The items of the tuple `value` as a list, at the types they have. `None`
+    /// when it is no tuple.
+    fn own_items(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let ty = Self::expr_ty(body, value);
+        if self.any_length_item(ty).is_some() {
+            return Ok(Some(self.items_view(value, None, body)));
+        }
+        let Some(Type::Tuple(parts)) = self.ctx.krate.types.get(ty).cloned() else {
+            return Ok(None);
+        };
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        let item = self.union_from_types(parts, Self::expr_span(body, value))?;
+        self.items_of_tuple(value, item, body)
+    }
+
+    /// The order `op` of two tuples or two lists of different types: that of the
+    /// first two items that are not equal, each compared at its own type, or of
+    /// the lengths. Rust orders two of one type. `None` for any other operands.
+    fn items_ordered(&mut self, op: CmpOp, (left, right): AskedPair, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let types = (Self::expr_ty(body, left), Self::expr_ty(body, right));
+        let text = op.as_str();
+        let source = match (self.ctx.krate.types.get(types.0), self.ctx.krate.types.get(types.1)) {
+            _ if types.0 == types.1 => return Ok(None),
+            (Some(Type::Tuple(ones)), Some(Type::Tuple(others))) => {
+                let lengths = (ones.len(), others.len());
+                (0..lengths.0.min(lengths.1)).rev().fold(format!("{} {text} {}", lengths.0, lengths.1), |rest, index| {
+                    let (one, other) = (format!("__smelt_left[{index}]"), format!("__smelt_right[{index}]"));
+                    format!("({one} {text} {other}) if {one} != {other} else ({rest})")
+                })
+            }
+            (Some(Type::List(_)), Some(Type::List(_))) => {
+                format!("next((__smelt_one {text} __smelt_other for __smelt_one, __smelt_other in zip(__smelt_left, __smelt_right) if __smelt_one != __smelt_other), len(__smelt_left) {text} len(__smelt_right))")
+            }
+            _ => return Ok(None),
+        };
+        let range = TextRange::new(span.start.into(), span.end.into());
+        let given = [("__smelt_left", left), ("__smelt_right", right)];
+        self.with_builtins(|this| this.template_value_of(&source, None, &given, range, body)).map(Some)
     }
 
     /// `left + right` and `tuple * n` where an operand is a tuple of any

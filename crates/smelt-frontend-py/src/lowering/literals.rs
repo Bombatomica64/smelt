@@ -2845,6 +2845,9 @@ impl ModuleBuilder<'_> {
         self.require_equality_of_exceptions(op, held_pair, span, body)?;
         self.special_methods_ran(&<[_; 2]>::from(held_pair), comparison_methods(op), body);
         let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
+        if orders && let Some(ordered) = self.items_ordered(op, held_pair, span, body)? {
+            return Ok(ordered);
+        }
         let (held_left, held_right) = if orders { (self.at_value_bound(held_pair.0, body), self.at_value_bound(held_pair.1, body)) } else { held_pair };
         let (held_left_ty, held_right_ty) = (Self::expr_ty(body, held_left), Self::expr_ty(body, held_right));
         let by_argument = orders && ([held_left_ty, held_right_ty].into_iter().any(|ty| self.is_ordered_by_argument(ty)) || (held_left_ty == held_right_ty && self.is_ordered_by_its_items(held_left_ty)));

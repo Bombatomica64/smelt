@@ -60,7 +60,8 @@ impl ModuleBuilder<'_> {
         let before = star;
         let after = elements.len().saturating_sub(star).saturating_sub(1);
         let required = before.saturating_add(after);
-        let mut temp = format!("__smelt_unpack_{}", range.start().to_u32());
+        // A target nested in this one has a name of its own.
+        let mut temp = format!("__smelt_unpack_{}", body.locals.len());
 
         let mut binding = self.synthesized_stmt(&format!("{temp} = 0"), range)?;
         if let Stmt::Assign(assign) = &mut binding {
@@ -134,7 +135,7 @@ impl ModuleBuilder<'_> {
     fn with_builtins<T>(&mut self, lower: impl FnOnce(&mut Self) -> T) -> T {
         /// Take the bindings of the builtins out of `bindings`.
         fn hide<V>(bindings: &mut HashMap<String, V>) -> Vec<(String, V)> {
-            ["len", "list", "ValueError", "IndexError"].iter().filter_map(|name| bindings.remove_entry(*name)).collect()
+            ["len", "list", "next", "zip", "ValueError", "IndexError"].iter().filter_map(|name| bindings.remove_entry(*name)).collect()
         }
         let locals = hide(&mut self.scope.locals);
         let callbacks = hide(&mut self.scope.local_callbacks);
@@ -217,7 +218,8 @@ impl ModuleBuilder<'_> {
                         && !(self.scope.kind == FnKind::Module
                             && self.module_variables.get(name.id.as_str()).is_some_and(|variable| !variable.reached)))
             }
-            Expr::Attribute(_) | Expr::Subscript(_) => true,
+            // A starred name takes a new list, which no pattern makes.
+            Expr::Attribute(_) | Expr::Subscript(_) | Expr::Starred(_) => true,
             Expr::Tuple(tuple) => tuple.elts.iter().any(|element| self.destructuring_stores(element)),
             Expr::List(list) => list.elts.iter().any(|element| self.destructuring_stores(element)),
             _ => false,
@@ -240,6 +242,14 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         let span = self.span(target.range());
         let value_ty = Self::expr_ty(body, value);
+        if Self::is_starred_unpacking(target) {
+            let held = self.bind_temporary(value, span, body, block);
+            let name = format!("__smelt_starred_{}", held.0);
+            self.scope.locals.insert(name.clone(), held);
+            let stored = self.starred_unpacking_assign(target, &name_expr(&name, target.range()), target.range(), body, block);
+            self.scope.locals.remove(&name);
+            return stored;
+        }
         let elements: Vec<&Expr> = match target {
             Expr::Tuple(tuple) => tuple.elts.iter().collect(),
             Expr::List(list) => list.elts.iter().collect(),
@@ -345,7 +355,7 @@ impl ModuleBuilder<'_> {
         let (Expr::Tuple(ruff_python_ast::ExprTuple { elts, .. }) | Expr::List(ruff_python_ast::ExprList { elts, .. })) = target else {
             return true;
         };
-        matches!(self.ctx.krate.types.get(ty), Some(Type::Tuple(items))
+        !Self::is_starred_unpacking(target) && matches!(self.ctx.krate.types.get(ty), Some(Type::Tuple(items))
             if items.len() != elts.len() || elts.iter().zip(items).all(|(element, item)| self.unpacks_by_pattern(element, *item)))
     }
 
