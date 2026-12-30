@@ -979,11 +979,24 @@ impl TypeInterner {
         self.late.0.len()
     }
 
-    /// Drop the late types after the first `kept`: a consumer that asked about them
-    /// holds none any more, and [`Self::all`] stays what the program spells when the
-    /// next type is interned. A pass may have written the first ones into the program.
-    pub fn forget_late_after(&mut self, kept: usize) {
+    /// Drop the late types the program does not name (`is_named`): a consumer that asked
+    /// about them holds none any more, and [`Self::all`] stays what the program spells
+    /// when the next type is interned. A pass may have written the others into it.
+    ///
+    /// One that a named type follows keeps its place, as [`Type::Never`] (see
+    /// [`Self::retire`]).
+    pub fn forget_late(&mut self, is_named: impl Fn(TypeId) -> bool) {
+        let first = self.types.len();
         let mut late = std::mem::take(&mut self.late).0.into_vec();
+        let mut kept = 0;
+        for (index, ty) in late.iter_mut().enumerate() {
+            let place = index.saturating_add(1);
+            if is_named(TypeId(id_index(first.saturating_add(index)))) {
+                kept = place;
+            } else {
+                **ty = Type::Never;
+            }
+        }
         late.truncate(kept);
         for ty in late {
             self.late.0.push(ty);
@@ -1152,25 +1165,29 @@ mod tests {
         let mut types = TypeInterner::default();
         types.intern(Type::String);
         let late = types.intern_late(Type::Float);
-        types.forget_late_after(0);
+        types.forget_late(|_| false);
         assert_eq!(types.get(late), None);
         types.intern(Type::Bool);
         assert_eq!(types.all(), [Type::String, Type::Bool]);
     }
 
-    /// The program may name the late types that were there before.
+    /// The program may name some of the late types; one before it keeps its place.
     #[test]
-    fn an_earlier_late_type_is_not_forgotten() {
+    fn a_named_late_type_is_not_forgotten() {
         let mut types = TypeInterner::default();
         types.intern(Type::String);
-        let early = types.intern_late(Type::Float);
-        let count = types.late_count();
-        let late = types.intern_late(Type::Int);
-        types.forget_late_after(count);
-        assert_eq!(types.get(early), Some(&Type::Float));
-        assert_eq!(types.get(late), None);
+        let asked = types.intern_late(Type::BigInt);
+        let named = types.intern_late(Type::Float);
+        let last = types.intern_late(Type::Int);
+        types.forget_late(|ty| ty == named);
+        assert_eq!(types.get(asked), Some(&Type::Never));
+        assert_eq!(types.get(named), Some(&Type::Float));
+        assert_eq!(types.get(last), None);
         types.intern(Type::Bool);
-        assert_eq!(types.all(), [Type::String, Type::Float, Type::Bool]);
+        assert_eq!(
+            types.all(),
+            [Type::String, Type::Never, Type::Float, Type::Bool]
+        );
     }
 
     /// Interning after a late type keeps the late id's meaning and gives the
