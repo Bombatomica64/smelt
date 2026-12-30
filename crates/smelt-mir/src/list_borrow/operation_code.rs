@@ -193,6 +193,7 @@ impl<'v> Runs<'v> {
             | Rvalue::NumericFormat { .. }
             | Rvalue::ParseIntRadix { .. }
             | Rvalue::PrimitiveCast { .. }
+            | Rvalue::ClaimedRead { .. }
             | Rvalue::StringCase { .. }
             | Rvalue::StringIsWellFormed { .. }
             | Rvalue::StringToWellFormed { .. }

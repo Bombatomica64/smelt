@@ -30,9 +30,7 @@ mod views;
 
 pub use facts::Facts;
 pub use measure::{Lender, Measured, Tried, measure};
-pub use table::{
-    Class, Handed, Least, Obstacle, Position, References, Row, Table, Witness, lent_parameters,
-};
+pub use table::{Class, Handed, Least, Obstacle, Position, References, Row, Table, Witness};
 pub use uses::Held;
 pub use views::{BodyViews, LoanEnd, View, Views};
 

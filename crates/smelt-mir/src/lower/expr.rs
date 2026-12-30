@@ -11,8 +11,7 @@
 //! collection receivers.
 
 use smelt_hir::{
-    BinOp, Expr, ExprId, ExprKind, PrimitiveCastOp, Span, Symbol, Type, TypeId,
-    type_normalize::is_checked_at_once,
+    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId, type_normalize::is_checked_at_once,
 };
 
 use crate::{

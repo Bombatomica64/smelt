@@ -1999,7 +1999,7 @@ struct ModuleBuilder<'ctx> {
     open_callback_arguments: HashSet<u32>,
     /// Those of them in a call that takes an open record (`HirCtx::open_records`), by
     /// span start, with the signature the function holds them at.
-    open_record_callbacks: HashMap<u32, smelt_hir::FunctionType>,
+    open_record_callbacks: HashMap<u32, FunctionType>,
     /// Function span start to the `Function.prototype.name` that function
     /// reports; see `function_names`.
     function_names: HashMap<u32, String>,

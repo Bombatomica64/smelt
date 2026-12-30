@@ -1,0 +1,88 @@
+-- Where an object is seen that code without its type adds a property to. `added_properties.rs` puts the
+-- values of each function that may be one object in one group. A call links a group of the function to a
+-- group of the caller: that of a parameter to that of its argument, and that of the result to its place.
+-- `settle_call` joins the caller's groups wherever one group of the function is linked to two of them, so a
+-- group of one call has at most one group above it: `up` is a function.
+--
+-- `settle_calls` first takes the marks up, then down, never up again: two callers of one function do not
+-- mark each other. This is enough, whatever the calls hand on and give back, in any order.
+--
+-- That the statements of one function join what they move is what the tests check, not this model.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- where an object is seen after it was at a: given to a call, or given back by one
+pub data Seen (up : ℕ → Option ℕ) (a : ℕ) : ℕ → Type 0 where
+  there : Seen up a a
+  back : {x y : ℕ} → Seen up a x → up x ≡ some y → Seen up a y
+  given : {x y : ℕ} → Seen up a y → up x ≡ some y → Seen up a x
+
+data Above (up : ℕ → Option ℕ) : ℕ → ℕ → Type 0 where
+  same : {x : ℕ} → Above up x x
+  next : {x y r : ℕ} → up x ≡ some y → Above up y r → Above up x r
+
+-- the marks after the first pass, which goes up, and after the second, which goes down
+abbrev pub Raised : (ℕ → Option ℕ) → (ℕ → Bool) → Type 0
+Raised up m = (x y : ℕ) → up x ≡ some y → m x ≡ true → m y ≡ true
+
+abbrev pub Lowered : (ℕ → Option ℕ) → (ℕ → Bool) → Type 0
+Lowered up m = (x y : ℕ) → up x ≡ some y → m y ≡ true → m x ≡ true
+
+or_else : Option ℕ → ℕ → ℕ
+or_else none d = d
+or_else (some x) d = x
+
+abbrev Marked : (ℕ → Option ℕ) → (ℕ → Bool) → ℕ → Type 0
+Marked up m x = (r : ℕ) × Above up x r × (m r ≡ true)
+
+climb : (up : ℕ → Option ℕ) (m : ℕ → Bool) → Raised up m → (x y : ℕ) → up x ≡ some y
+    → (r : ℕ) → Above up x r → m r ≡ true → Marked up m y
+unfolding or_else
+climb up m c x y e r same k = (y, same, c x y e k)
+climb up m c x y e r (next {y = z} f a) k =
+    (r, subst (λ w. Above up w r) (ap (λ o. or_else o z) (sym f ∙ e)) a, k)
+
+follow : (up : ℕ → Option ℕ) (m : ℕ → Bool) → Raised up m → (a x : ℕ) → m a ≡ true → Seen up a x
+    → Marked up m x
+follow up m c a x k there = (a, same, k)
+follow up m c a x k (back {x = w} s e) = go (follow up m c a w k s)
+  where
+    go : Marked up m w → Marked up m x
+    go (r, l, v) = climb up m c w x e r l v
+follow up m c a x k (given {y = w} s e) = go (follow up m c a w k s)
+  where
+    go : Marked up m w → Marked up m x
+    go (r, l, v) = (r, next e l, v)
+
+descend : (up : ℕ → Option ℕ) (m : ℕ → Bool) → Lowered up m → (x r : ℕ) → Above up x r → m r ≡ true
+    → m x ≡ true
+descend up m c x r same k = k
+descend up m c x r (next {y = y} e a) k = c x y e (descend up m c y r a k)
+
+-- an object written at a place the first pass starts from is marked wherever it is seen
+pub added_sound : (up : ℕ → Option ℕ) (first second : ℕ → Bool) → Raised up first → Lowered up second
+    → ((x : ℕ) → first x ≡ true → second x ≡ true)
+    → (a x : ℕ) → first a ≡ true → Seen up a x → second x ≡ true
+added_sound up first second c d i a x k s = go (follow up first c a x k s)
+  where
+    go : Marked up first x → second x ≡ true
+    go (r, l, v) = descend up second d x r l (i r v)
+
+-- seen at a, and then written at w: the way there leads back too
+pub joined : (up : ℕ → Option ℕ) (a b x : ℕ) → Seen up a b → Seen up b x → Seen up a x
+joined up a b x s there = s
+joined up a b x s (back t e) = back (joined up a b _ s t) e
+joined up a b x s (given t e) = given (joined up a b _ s t) e
+
+pub returns : (up : ℕ → Option ℕ) (a x : ℕ) → Seen up a x → Seen up x a
+returns up a x there = there
+returns up a x (back {x = w} s e) = joined up x w a (given there e) (returns up a w s)
+returns up a x (given {y = w} s e) = joined up x w a (back there e) (returns up a w s)
+
+pub written_sound : (up : ℕ → Option ℕ) (first second : ℕ → Bool) → Raised up first → Lowered up second
+    → ((x : ℕ) → first x ≡ true → second x ≡ true)
+    → (a w x : ℕ) → Seen up a w → Seen up a x → first w ≡ true → second x ≡ true
+written_sound up first second c d i a w x s t k =
+    added_sound up first second c d i w x k (joined up w a x (returns up a w s) t)

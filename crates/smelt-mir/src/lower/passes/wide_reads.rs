@@ -128,6 +128,7 @@ fn read_as(
                 records: &records,
                 locals: body.locals,
                 result: result_type(program, *owner)?,
+                yielded: yielded_type(program, *owner),
                 reads: DeclaredTypes::new(),
                 kept: &|_, _| false,
                 asks: how.0,

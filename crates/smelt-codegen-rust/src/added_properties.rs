@@ -16,7 +16,10 @@
 //! second one for all that its objects hold, at any depth. A statement joins the
 //! groups of what it moves. A call does to its own arguments and result what the function
 //! does to its parameters and what it returns: it joins those that are joined there, and
-//! marks those that are written there, so two callers of one function are not mixed up. A
+//! marks those that are written there, so two callers of one function are not mixed up.
+//! Then what a caller marks is marked in the function too: a callback it passes may write
+//! an object that only the function has. That goes no further up. `proofs/src/Added.antt`
+//! proves that the two passes reach every place such an object is seen at. A
 //! function value holds its parameters, its result and its captures, so a callback is
 //! followed to wherever it is called. An operation that is not known here may do anything with its operands:
 //! all it is given and all it gives become one group.
@@ -139,16 +142,32 @@ impl<'mir> Groups<'mir> {
     }
 
     /// Do at each call what the function does, until no call changes what the function it
-    /// is in does.
+    /// is in does; then mark in each function what its callers mark.
     fn settle_calls(&mut self) {
         let calls = std::mem::take(&mut self.calls);
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for call in &calls {
-                changed |= self.settle_call(call);
-            }
+        while calls
+            .iter()
+            .fold(false, |changed, call| self.settle_call(call) || changed)
+        {}
+        while calls
+            .iter()
+            .fold(false, |changed, call| self.enter_call(call) || changed)
+        {}
+    }
+
+    /// Mark in the function of `call` what is marked at it; whether that was anything new.
+    fn enter_call(&mut self, call: &Call) -> bool {
+        let mut changed = false;
+        for (inside, own) in &call.values {
+            changed |= self.is_written(*own) && self.mark(*inside);
         }
+        changed
+    }
+
+    /// Mark the group of `value`; whether it was not.
+    fn mark(&mut self, value: usize) -> bool {
+        let group = self.group(value);
+        !std::mem::replace(&mut self.written[group], true)
     }
 
     /// Do at `call` what its function does; whether that was anything new.
@@ -158,11 +177,7 @@ impl<'mir> Groups<'mir> {
         let mut seen: Vec<(usize, usize)> = Vec::new();
         for (inside, own) in &call.values {
             let group = self.group(*inside);
-            if self.written[group] && !self.is_written(*own) {
-                let written = self.group(*own);
-                self.written[written] = true;
-                changed = true;
-            }
+            changed |= self.written[group] && self.mark(*own);
             match seen.iter().find(|(known, _)| *known == group) {
                 Some((_, first)) if self.group(*first) != self.group(*own) => {
                     self.join(*first, *own);
@@ -346,8 +361,7 @@ impl<'mir> Groups<'mir> {
             .is_some_and(|decl| !is_record(decl.ty))
         {
             if let Some(base) = self.local(body, base) {
-                let group = self.group(base);
-                self.written[group] = true;
+                self.mark(base);
             }
         }
     }
