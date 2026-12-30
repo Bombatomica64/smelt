@@ -524,9 +524,8 @@ impl ModuleBuilder<'_> {
             _ => unknown_ty,
         };
         self.ctx.krate.types.intern(Type::Function(FunctionType {
-            rest: function.rest,
-            is_async: function.is_async,
-            ..FunctionType::new(function.params, return_ty)
+            return_ty,
+            ..function
         }))
     }
 

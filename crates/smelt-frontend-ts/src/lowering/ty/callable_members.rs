@@ -189,13 +189,13 @@ impl ModuleBuilder<'_> {
         };
         Some(
             self.ctx.krate.types.intern(Type::Function(FunctionType {
-                rest: first.rest,
+                return_ty,
                 required_params: functions
                     .iter()
                     .map(|function| function.required_params.unwrap_or(function.params.len()))
                     .max(),
                 may_throw: functions.iter().any(|function| function.may_throw),
-                ..FunctionType::new(first.params.clone(), return_ty)
+                ..first.clone()
             })),
         )
     }
@@ -296,20 +296,7 @@ impl ModuleBuilder<'_> {
         let candidates = signatures
             .iter()
             .filter(|signature| Self::signature_accepts_arg_count(signature, count))
-            .map(|signature| {
-                let params = signature
-                    .params
-                    .iter()
-                    .map(|param| self.substitute_type_params(*param, &substitutions))
-                    .collect::<Vec<_>>();
-                let return_ty = self.substitute_type_params(signature.return_ty, &substitutions);
-                FunctionType {
-                    rest: signature.rest,
-                    required_params: signature.required_params,
-                    is_async: signature.is_async,
-                    ..FunctionType::new(params, return_ty)
-                }
-            })
+            .map(|signature| self.substituted_function_type(signature, &substitutions))
             .collect::<Vec<_>>();
         let matching = candidates
             .iter()
@@ -332,7 +319,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// Intern one already-substituted call signature as a HIR function type.
-    fn finish_interface_call_type(&mut self, signature: FunctionType) -> smelt_hir::TypeId {
+    pub(in crate::lowering) fn finish_interface_call_type(
+        &mut self,
+        signature: FunctionType,
+    ) -> smelt_hir::TypeId {
         let mutable_params =
             self.mutable_params_from_returned_tuple_state(&signature.params, signature.return_ty);
         self.ctx.krate.types.intern(Type::Function(FunctionType {
@@ -347,20 +337,8 @@ impl ModuleBuilder<'_> {
         signature: &FunctionType,
         substitutions: &HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
     ) -> smelt_hir::TypeId {
-        let params = signature
-            .params
-            .iter()
-            .map(|param| self.substitute_type_params(*param, substitutions))
-            .collect::<Vec<_>>();
-        let return_ty = self.substitute_type_params(signature.return_ty, substitutions);
-        let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
-        self.ctx.krate.types.intern(Type::Function(FunctionType {
-            rest: signature.rest,
-            required_params: signature.required_params,
-            mutable_params,
-            is_async: signature.is_async,
-            ..FunctionType::new(params, return_ty)
-        }))
+        let signature = self.substituted_function_type(signature, substitutions);
+        self.finish_interface_call_type(signature)
     }
 
     /// Return whether the probed argument types can satisfy a call signature.

@@ -2320,11 +2320,7 @@ impl ModuleBuilder<'_> {
             return Ok(body.push_expr(HirExpr { kind, ty: sig.return_ty, span }));
         }
         // The slot's type, interned exactly as `protocol_def` declared it.
-        let method_ty = self.intern_type(Type::Function(FunctionType {
-required_params: sig.required_params,
-is_async: sig.is_async,
-..FunctionType::new(sig.params.iter().map(|param| param.ty).collect(), sig.return_ty)
-}));
+        let method_ty = self.intern_type(Type::Function(sig.function_type()));
         let callee = body.push_expr(HirExpr {
             kind: ExprKind::Field {
                 receiver,

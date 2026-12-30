@@ -230,12 +230,9 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
                 .collect();
             let return_ty = normalize_type(types, function.return_ty, options);
             types.intern(Type::Function(FunctionType {
-                rest: function.rest,
-                required_params: function.required_params,
-                mutable_params: function.mutable_params,
-                is_async: function.is_async,
-                may_throw: function.may_throw,
-                ..FunctionType::new(params, return_ty)
+                params,
+                return_ty,
+                ..function
             }))
         }
         Type::Mapped(base) => {

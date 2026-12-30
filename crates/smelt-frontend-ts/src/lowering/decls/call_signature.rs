@@ -161,9 +161,9 @@ impl ModuleBuilder<'_> {
             .min();
         Some(FunctionType {
             mutable_params: self.mutable_params_from_returned_tuple_state(&params, first.return_ty),
+            params,
             required_params,
-            is_async: first.is_async,
-            ..FunctionType::new(params, first.return_ty)
+            ..first.clone()
         })
     }
 

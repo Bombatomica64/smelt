@@ -32,7 +32,7 @@ use crate::lowering::erasure::NotNewErasure;
 use oxc::ast::ast::{Expression, TSType, TSTypeName, TSTypeQueryExprName};
 use oxc::span::GetSpan;
 use oxc::syntax::operator::UnaryOperator;
-use smelt_hir::{ErasureReason, FunctionType, Item, Type};
+use smelt_hir::{ErasureReason, Item, Type};
 
 impl ModuleBuilder<'_> {
     /// Lower a TypeScript type annotation into HIR type metadata.
@@ -459,14 +459,8 @@ impl ModuleBuilder<'_> {
             && let Some(item) = self.items.get(ident.name.as_str()).copied()
             && let Item::Function(function) = self.item_ref(item).clone()
         {
-            let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                rest: function.rest,
-                is_async: function.is_async,
-                ..FunctionType::new(
-                    function.params.iter().map(|param| param.ty).collect(),
-                    function.return_ty,
-                )
-            }));
+            let function_ty = Type::Function(function.function_type());
+            let function_ty = self.ctx.krate.types.intern(function_ty);
             // An instantiation expression (`typeof match<Router<T>, T>`) names
             // the function at those type arguments: its own parameters are
             // replaced, so the declaring scope's `T` reads through it.

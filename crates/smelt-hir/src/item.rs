@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     expr::{Literal, Param},
     ids::{BodyId, ExprId, ItemId, Span, Symbol, TypeId},
+    ty::FunctionType,
 };
 
 /// A top-level item in the HIR.
@@ -126,6 +127,22 @@ pub struct Function {
     pub body: Option<BodyId>,
     /// The owner of this function (module or class).
     pub owner: FunctionOwner,
+}
+
+impl Function {
+    /// The type of this function as a value.
+    #[must_use]
+    pub fn function_type(&self) -> FunctionType {
+        FunctionType {
+            rest: self.rest,
+            required_params: self.required_params,
+            is_async: self.is_async,
+            ..FunctionType::new(
+                self.params.iter().map(|param| param.ty).collect(),
+                self.return_ty,
+            )
+        }
+    }
 }
 
 /// The owner context of a function.
@@ -614,6 +631,22 @@ pub struct MethodSig {
     pub is_async: bool,
     /// Source location of the method signature.
     pub span: Span,
+}
+
+impl MethodSig {
+    /// The type of this method as a value, which takes no receiver.
+    #[must_use]
+    pub fn function_type(&self) -> FunctionType {
+        FunctionType {
+            rest: self.rest,
+            required_params: self.required_params,
+            is_async: self.is_async,
+            ..FunctionType::new(
+                self.params.iter().map(|param| param.ty).collect(),
+                self.return_ty,
+            )
+        }
+    }
 }
 
 /// A parameter signature in an interface method.

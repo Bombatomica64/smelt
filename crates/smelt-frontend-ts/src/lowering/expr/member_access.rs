@@ -225,15 +225,8 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::TypeId, SmeltError> {
         match self.item_ref(item) {
             Item::Function(function) => {
-                Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    rest: function.rest,
-                    required_params: function.required_params,
-                    is_async: function.is_async,
-                    ..FunctionType::new(
-                        function.params.iter().map(|param| param.ty).collect(),
-                        function.return_ty,
-                    )
-                })))
+                let ty = Type::Function(function.function_type());
+                Ok(self.ctx.krate.types.intern(ty))
             }
             Item::Class(class) => Ok(self.ctx.krate.types.intern(Type::Class {
                 name: class.name,

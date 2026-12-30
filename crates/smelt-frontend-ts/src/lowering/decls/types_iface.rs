@@ -656,20 +656,7 @@ impl ModuleBuilder<'_> {
             if fields.iter().any(|field| field.name == method.name) {
                 continue;
             }
-            let params = method
-                .params
-                .iter()
-                .map(|param| param.ty)
-                .collect::<Vec<_>>();
-            let mutable_params =
-                self.mutable_params_from_returned_tuple_state(&params, method.return_ty);
-            let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                rest: method.rest,
-                required_params: method.required_params,
-                mutable_params,
-                is_async: method.is_async,
-                ..FunctionType::new(params, method.return_ty)
-            }));
+            let function_ty = self.finish_interface_call_type(method.function_type());
             fields.push(Field {
                 name: method.name,
                 ty: function_ty,

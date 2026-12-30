@@ -2030,15 +2030,7 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
             let Some(Item::Function(function)) = krate.items.get(item.0 as usize) else {
                 return None;
             };
-            let function_ty = Type::Function(FunctionType {
-                required_params: function.required_params,
-                is_async: function.is_async,
-                ..FunctionType::new(
-                    function.params.iter().map(|param| param.ty).collect(),
-                    function.return_ty,
-                )
-            });
-            let function_ty = krate.types.intern(function_ty);
+            let function_ty = krate.types.intern(Type::Function(function.function_type()));
             let args = args
                 .iter()
                 .map(|arg| write(krate, target, arg))

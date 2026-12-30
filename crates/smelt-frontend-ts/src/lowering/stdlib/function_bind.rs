@@ -214,12 +214,10 @@ impl ModuleBuilder<'_> {
             required_params: function
                 .required_params
                 .map(|required| required.saturating_sub(filled)),
-            is_async: function.is_async,
-            may_throw: function.may_throw,
-            ..FunctionType::new(
-                function.params.iter().copied().skip(filled).collect(),
-                function.return_ty,
-            )
+            params: function.params.iter().copied().skip(filled).collect(),
+            // The closure made for it takes each argument by value.
+            mutable_params: Vec::new(),
+            ..function.clone()
         }
     }
 
