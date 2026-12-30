@@ -66,7 +66,7 @@ impl Mir {
                         || class.abstract_methods.iter().any(|own| own.name == property)
                         || class.methods.iter().any(|method| {
                             self.function(*method).is_some_and(|own| {
-                                matches!(own.origin, HirOrigin::ClassMethod { method, .. } if method == property)
+                                matches!(own.origin, HirOrigin::ClassMethod { method: own_name, .. } if own_name == property)
                             })
                         })
                 })

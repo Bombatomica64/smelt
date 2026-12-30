@@ -160,8 +160,21 @@ impl Graph {
     }
 
     /// The node of `place`.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a place is made with its node, and none is ever taken out"
+    )]
     fn node(&self, place: PlaceId) -> &Node {
         &self.nodes[place.0]
+    }
+
+    /// [`Self::node`], to be changed.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a place is made with its node, and none is ever taken out"
+    )]
+    fn node_mut(&mut self, place: PlaceId) -> &mut Node {
+        &mut self.nodes[place.0]
     }
 
     /// The place that stands for all that `place` is one with.
@@ -432,7 +445,7 @@ impl<'mir> Places<'mir> {
         let (kind, scope) = (self.kind(root)?, self.node(root).scope);
         let ty = kind.children().nth(position)?;
         let made = self.add(ty, scope);
-        self.graph.nodes[root.0].parts.push((position, made));
+        self.graph.node_mut(root).parts.push((position, made));
         // The keys of an object are strings to all that lists them, and a text beside
         // other values is no enum.
         let stays_text = match kind {
@@ -784,14 +797,14 @@ impl<'mir> Places<'mir> {
         if from == to {
             return;
         }
-        let parts = std::mem::take(&mut self.graph.nodes[from.0].parts);
+        let parts = std::mem::take(&mut self.graph.node_mut(from).parts);
         let is_open = self.node(from).open;
-        self.graph.nodes[from.0].next = Some(to);
+        self.graph.node_mut(from).next = Some(to);
         for (position, part) in parts {
             if let Some(other) = self.graph.known_part(to, position) {
                 self.meet(Way::One, &part.into(), &other.into());
             } else {
-                self.graph.nodes[to.0].parts.push((position, part));
+                self.graph.node_mut(to).parts.push((position, part));
                 if self.node(to).open {
                     self.open(part);
                 }
@@ -814,7 +827,7 @@ impl<'mir> Places<'mir> {
     /// Opens `place`.
     pub(crate) fn open(&mut self, place: PlaceId) {
         let root = self.root(place);
-        if std::mem::replace(&mut self.graph.nodes[root.0].open, true) {
+        if std::mem::replace(&mut self.graph.node_mut(root).open, true) {
             return;
         }
         let Some(kind) = self.kind(root) else { return };

@@ -44,9 +44,9 @@ pub fn settle_literal_variants(mir: &mut Mir) -> bool {
     retype(mir, &found);
     let owners: Vec<_> = mir.bodies().map(|body| body.owner).collect();
     for owner in owners {
-        let mut blocks = std::mem::take(blocks_of(mir, owner));
+        let mut blocks = std::mem::take(body_of(mir, owner).2);
         Rewriter { mir, owner }.rewrite(&mut blocks);
-        *blocks_of(mir, owner) = blocks;
+        *body_of(mir, owner).2 = blocks;
     }
     // Those of a call are asked for with its type arguments, and most say nothing new.
     let named = mir.named_types();
@@ -57,11 +57,28 @@ pub fn settle_literal_variants(mir: &mut Mir) -> bool {
     true
 }
 
-/// The blocks of the body `owner`.
-fn blocks_of(mir: &mut Mir, owner: BodyOwner) -> &mut Vec<BasicBlock> {
+/// The language of a body, its locals and its blocks.
+type BodyParts<'mir> = (
+    Language,
+    &'mir mut Vec<LocalDecl>,
+    &'mir mut Vec<BasicBlock>,
+);
+
+/// The parts of the body `owner`.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the owners are those of the bodies of the program"
+)]
+fn body_of(mir: &mut Mir, owner: BodyOwner) -> BodyParts<'_> {
     match owner {
-        BodyOwner::Function(id) => &mut mir.functions[id.index()].blocks,
-        BodyOwner::Closure(id) => &mut mir.closures[id.index()].blocks,
+        BodyOwner::Function(id) => {
+            let own = &mut mir.functions[id.index()];
+            (own.language, &mut own.locals, &mut own.blocks)
+        }
+        BodyOwner::Closure(id) => {
+            let own = &mut mir.closures[id.index()];
+            (own.language, &mut own.locals, &mut own.blocks)
+        }
     }
 }
 
@@ -366,10 +383,7 @@ impl Rewriter<'_> {
             let held = self.with_union(inner, union);
             return self.mir.types.intern(Type::Optional(held, absence));
         }
-        let language = match self.owner {
-            BodyOwner::Function(id) => self.mir.functions[id.index()].language,
-            BodyOwner::Closure(id) => self.mir.closures[id.index()].language,
-        };
+        let language = body_of(self.mir, self.owner).0;
         self.mir.types.intern(match (union, language) {
             (Some(number), _) => Type::Variants(number),
             (None, Language::Python) => Type::PyStr,
@@ -379,10 +393,7 @@ impl Rewriter<'_> {
 
     /// A new temporary of type `ty`.
     fn temporary(&mut self, ty: TypeId) -> LocalId {
-        let locals = match self.owner {
-            BodyOwner::Function(id) => &mut self.mir.functions[id.index()].locals,
-            BodyOwner::Closure(id) => &mut self.mir.closures[id.index()].locals,
-        };
+        let locals = body_of(self.mir, self.owner).1;
         let made = LocalId(u32::try_from(locals.len()).unwrap_or(u32::MAX));
         locals.push(LocalDecl {
             ty,

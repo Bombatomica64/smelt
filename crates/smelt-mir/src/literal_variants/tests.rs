@@ -67,16 +67,16 @@ fn spelled(mir: &Mir, ty: TypeId) -> String {
 
 /// `mir` with its literal unions as enums.
 fn settled(mir: &Mir) -> Mir {
-    let mut settled = mir.clone();
-    settle_literal_variants(&mut settled);
-    let errors = crate::validate(&settled);
+    let mut copy = mir.clone();
+    settle_literal_variants(&mut copy);
+    let errors = crate::validate(&copy);
     assert!(errors.is_empty(), "{errors:?}");
-    settled
+    copy
 }
 
 /// The types of every variable and function named `name`, as [`spelled`] has them.
-fn answers(mir: &Mir, name: &str) -> Vec<String> {
-    let mir = settled(mir);
+fn answers(program: &Mir, name: &str) -> Vec<String> {
+    let mir = settled(program);
     let mut found = Vec::new();
     for body in mir.bodies() {
         for local in body.locals {
@@ -605,10 +605,8 @@ export function all<R>(held: R[]): string { let found = ''; for (const one of he
         let kinds = all.types.all().iter().zip(0_u32..);
         kinds
             .skip(before.types.all().len())
-            .filter(|(kind, id)| {
-                matches!(kind, Type::Union(_)) && !named.contains(&smelt_hir::TypeId(*id))
-            })
-            .map(|(_, id)| spelled(all, smelt_hir::TypeId(id)))
+            .filter(|(kind, id)| matches!(kind, Type::Union(_)) && !named.contains(&TypeId(*id)))
+            .map(|(_, id)| spelled(all, TypeId(id)))
             .collect()
     };
     assert_eq!(unnamed(&mir), Vec::<String>::new());
@@ -690,13 +688,13 @@ export function f(): void { const all = new Square().both('fast'); console.log(a
     check(source, "kind", "fast|slow");
     check(source, "all", "[fast|slow]");
     // What a method gives says nothing of what it is given: code outside may call it.
-    let source = "export class Named { list(word: string): Mode[] { return ['fast']; } }
+    let outside = "export class Named { list(word: string): Mode[] { return ['fast']; } }
 export class Other extends Named { list(word: string): Mode[] { return ['slow']; } }
 export function f(named: Named): void { console.log(named.list('fast')); }
 ";
-    check(source, "word", "string");
+    check(outside, "word", "string");
     // A method runs where the one it overrides is called.
-    let source = |text: &str| {
+    let overridden = |text: &str| {
         format!(
             "class Plain {{ constructor(public word: string) {{}} pick(): Mode {{ return 'fast'; }} }}
 class Other extends Plain {{ pick(): Mode {{ return {text}; }} }}
@@ -708,8 +706,8 @@ export function f(n: number, word: string): void {{
 "
         )
     };
-    check(&source("'slow'"), "first", "fast|slow");
-    check(&source("this.word as Mode"), "first", "string");
+    check(&overridden("'slow'"), "first", "fast|slow");
+    check(&overridden("this.word as Mode"), "first", "string");
 }
 
 /// Where a definition of `variants.json` takes its text from; `None` is elsewhere.
@@ -782,8 +780,8 @@ fn written(case: &Case) -> String {
             lines.extend([format!("  let {name}: {union} | undefined;\n")]);
         }
     }
-    let silent = case.views.iter().flat_map(|(from, to)| [from, to]);
-    let silent: BTreeSet<_> = silent
+    let viewed = case.views.iter().flat_map(|(from, to)| [from, to]);
+    let silent: BTreeSet<_> = viewed
         .filter(|name| !name.ends_with("[]") && !case.unions.contains_key(&format!("{name}.mode")))
         .collect();
     for record in silent {
@@ -795,8 +793,8 @@ fn written(case: &Case) -> String {
         )]);
     }
     for (from, to) in &case.views {
-        if let (Some(from), Some(to)) = (from.strip_suffix("[]"), to.strip_suffix("[]")) {
-            lines.extend([format!("  {to} = {from};\n")]);
+        if let (Some(source), Some(target)) = (from.strip_suffix("[]"), to.strip_suffix("[]")) {
+            lines.extend([format!("  {target} = {source};\n")]);
             continue;
         }
         lines.extend([format!(
@@ -877,14 +875,14 @@ fn the_enums_are_those_of_the_shared_cases() {
             answers(&program(&source), case.asked.trim_end_matches("[]"))
         };
         let union = case.unions.get(&case.asked).map(|union| union.join("|"));
-        let expected = match case.answer.as_str() {
+        let own = match case.answer.as_str() {
             "variants" => union.unwrap_or_default(),
             _ => "string".to_owned(),
         };
         let expected = if case.asked.ends_with("[]") {
-            format!("[{expected}]")
+            format!("[{own}]")
         } else {
-            expected
+            own
         };
         assert_eq!(found, [expected], "{}:\n{source}", case.name);
     }

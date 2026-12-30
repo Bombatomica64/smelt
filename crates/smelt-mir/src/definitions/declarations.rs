@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use smelt_hir::literal_texts::LiteralTexts;
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Span, Symbol, Type, TypeId};
+use smelt_hir::{MethodSig, Span, Symbol, Type, TypeId};
 
 use super::{Definitions, Follow, of_constant};
 use crate::places::{PlaceId, Seen, Slot, Way};
@@ -430,9 +430,7 @@ fn fields(mir: &Mir) -> impl Iterator<Item = (Symbol, &crate::MirField)> {
 }
 
 /// The types of a method without a body: its parameters, then what it returns.
-fn signature_types(
-    signature: &smelt_hir::MethodSig,
-) -> impl Iterator<Item = smelt_hir::TypeId> + '_ {
+fn signature_types(signature: &MethodSig) -> impl Iterator<Item = TypeId> + '_ {
     let params = signature.params.iter().map(|param| param.ty);
     params.chain([signature.return_ty])
 }
