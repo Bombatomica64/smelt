@@ -616,8 +616,8 @@ impl ModuleBuilder<'_> {
     fn kept_type(&mut self, ty: TypeId, beside: &[String], span: Span) -> Result<TypeId, SmeltError> {
         let Some(shape) = self.ctx.krate.types.get(ty).cloned() else { return Ok(ty) };
         if matches!(shape, Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_) | Type::Generator { .. }) {
-            let kept = shape.try_map_children(|item| self.kept_type(item, beside, span).ok());
-            return Ok(kept.map_or(ty, |kept| self.intern_type(kept)));
+            let widened = shape.try_map_children(|item| self.kept_type(item, beside, span).ok());
+            return Ok(widened.map_or(ty, |whole| self.intern_type(whole)));
         }
         let stored = self.union_like_members(&shape).unwrap_or_default();
         let mut types = Vec::new();

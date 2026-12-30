@@ -336,14 +336,14 @@ impl KeptMembers {
         let (kept, contained) = slots.kept(left_out);
         for (module, range, classes) in kept {
             if let Some((path, _)) = modules.get(module) {
-                let kept = beside
+                let names = beside
                     .entry(path.clone())
                     .or_default()
                     .entry(range)
                     .or_default();
-                kept.extend(classes);
-                kept.sort();
-                kept.dedup();
+                names.extend(classes);
+                names.sort();
+                names.dedup();
             }
         }
         Self {
@@ -619,9 +619,9 @@ impl Slots {
                 self.flows.push((place.into(), slot));
             }
             // The text of an instance has that of its fields.
-            let fields = self.classes.get(&class).into_iter().flatten();
-            let fields = fields.filter(|made| !made.has_init);
-            for param in fields.flat_map(|made| made.params.iter().cloned()) {
+            let of_class = self.classes.get(&class).into_iter().flatten();
+            let records = of_class.filter(|made| !made.has_init);
+            for param in records.flat_map(|made| made.params.iter().cloned()) {
                 let field = Source::Slot(Slot::Attribute(param));
                 self.items.push((field.into(), Slot::Return(class.clone())));
             }

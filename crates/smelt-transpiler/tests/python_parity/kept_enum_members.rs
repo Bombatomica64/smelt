@@ -29,7 +29,7 @@ fn operations_on_a_kept_member() -> TestResult {
 fn a_member_in_a_slot_asked_for_its_class() -> TestResult {
     let program = verified_program("enum_member_asked_once")?;
     ensure(
-        program.contains("fn shout(name: String) -> String"),
+        program.contains("fn shout(name: &String) -> String"),
         "a slot that nothing asks about no longer holds the text",
     )
 }
@@ -106,7 +106,7 @@ fn slots_a_member_flows_into() -> TestResult {
     verified_program("enum_member_in_every_slot")?;
     let program = verified_program("number_slots_that_are_asked")?;
     ensure(
-        program.contains("fn doubled(value: SmeltPyInt) -> SmeltPyInt"),
+        program.contains("fn doubled(value: &SmeltPyInt) -> SmeltPyInt"),
         "a slot that nothing asks about no longer holds the number",
     )
 }

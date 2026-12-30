@@ -30,10 +30,10 @@ use crate::classify::{SlotOwner, for_each_operand_flow, strip_optionals};
 pub fn parted_classes(mir: &Mir, kept: &BTreeSet<String>) -> BTreeSet<String> {
     let mut flows = Flows::default();
     let functions = mir.functions.iter();
-    let functions = functions.map(|each| (each.as_mir_body(), each.return_ty));
+    let of_functions = functions.map(|each| (each.as_mir_body(), each.return_ty));
     let closures = mir.closures.iter();
-    let closures = closures.map(|each| (each.as_mir_body(), each.return_ty));
-    for (body, return_ty) in functions.chain(closures) {
+    let of_closures = closures.map(|each| (each.as_mir_body(), each.return_ty));
+    for (body, return_ty) in of_functions.chain(of_closures) {
         flows.read(mir, body, return_ty);
     }
     let read = &flows.read_from_any;
@@ -82,15 +82,16 @@ impl Flows {
         let copied: Vec<&Operand> = values().flat_map(copied).collect();
         let program = (body.locals, body.blocks);
         for_each_operand_flow(mir, program, return_ty, true, |operand, slot, owner| {
-            let target = match owner {
-                SlotOwner::Local(dest) => converted.remove(&dest),
-                _ => None,
-            };
-            let slot = target.unwrap_or(slot);
-            if copied.iter().any(|other| std::ptr::eq(*other, operand)) {
-                self.items(&places, operand, slot);
+            let target = if let SlotOwner::Local(dest) = owner {
+                converted.remove(&dest)
             } else {
-                self.value(&places, operand, slot);
+                None
+            };
+            let place = target.unwrap_or(slot);
+            if copied.iter().any(|other| std::ptr::eq(*other, operand)) {
+                self.items(&places, operand, place);
+            } else {
+                self.value(&places, operand, place);
             }
         });
         // The others are filled from a variable of the module or by a call.
@@ -191,16 +192,18 @@ fn new_containers<'mir>(
 
 /// The containers that `value` copies the items of.
 fn copied(value: &Rvalue) -> Vec<&Operand> {
-    match value {
-        Rvalue::ListConcat { left, right } => vec![left, right],
-        Rvalue::ListExtend { other, .. }
-        | Rvalue::SetUpdate { other, .. }
-        | Rvalue::DictUpdate { other, .. } => vec![other],
-        Rvalue::ListUnshift { items, .. } | Rvalue::ListSplice { items, .. } => {
-            let spread = items.iter().filter(|item| item.spread);
-            spread.map(|item| &item.value).collect()
-        }
-        _ => Vec::new(),
+    if let Rvalue::ListConcat { left, right } = value {
+        vec![left, right]
+    } else if let Rvalue::ListExtend { other, .. }
+    | Rvalue::SetUpdate { other, .. }
+    | Rvalue::DictUpdate { other, .. } = value
+    {
+        vec![other]
+    } else if let Rvalue::ListUnshift { items, .. } | Rvalue::ListSplice { items, .. } = value {
+        let spread = items.iter().filter(|item| item.spread);
+        spread.map(|item| &item.value).collect()
+    } else {
+        Vec::new()
     }
 }
 
@@ -260,16 +263,13 @@ impl Kept<'_> {
     /// Whether one of two types of a container has the class and the other only the type
     /// it is made of.
     fn differs(self, one: TypeId, other: TypeId) -> bool {
-        let is_class = |ty: &Type| match ty {
-            Type::PyInt => self.class == "int",
-            Type::Class { name, .. } => self.mir.symbols.get(*name) == Some(self.class),
-            _ => false,
+        let of_int = self.class == "int";
+        let is_class = |ty: &Type| {
+            matches!(ty, Type::PyInt if of_int)
+                || matches!(ty, Type::Class { name, .. } if self.mir.symbols.get(*name) == Some(self.class))
         };
-        let is_base = |ty: &Type| match ty {
-            Type::Float => self.class == "int",
-            Type::PyStr => self.class != "int",
-            _ => false,
-        };
+        let is_base =
+            |ty: &Type| matches!(ty, Type::Float if of_int) || matches!(ty, Type::PyStr if !of_int);
         let has = |ty| self.has_part(ty, &is_class);
         let has_base = |ty| self.has_part(ty, &is_base);
         has(one) != has(other) && has_base(one) && has_base(other)
