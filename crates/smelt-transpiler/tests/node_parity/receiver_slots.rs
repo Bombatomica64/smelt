@@ -62,5 +62,11 @@ fn a_function_in_a_static_member_runs_on_the_class_its_call_names() -> TestResul
             format!("no static holds {held} in:\n{program}"),
         )?;
     }
-    Ok(())
+    // Nothing that `plain` calls asks for the class.
+    let (_, rest) = program.split_once("fn plain(").ok_or("no `plain`")?;
+    let plain = rest.split_once("\n}").map_or(rest, |(body, _)| body);
+    ensure(
+        !plain.contains("smelt_class_value") && !plain.contains("smelt_push_this"),
+        format!("a receiver no function reads in:\n{plain}"),
+    )
 }

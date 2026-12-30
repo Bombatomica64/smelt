@@ -311,8 +311,13 @@ pub(crate) struct SlotFunctions {
 impl SlotFunctions {
     /// Scan every function and closure body of `mir`.
     pub(crate) fn of(mir: &Mir) -> Self {
+        Self::where_untyped(mir, UntypedFields::of(mir))
+    }
+
+    /// [`Self::of`], where code without types can store into `untyped`.
+    pub(super) fn where_untyped(mir: &Mir, untyped: UntypedFields) -> Self {
         let mut slots = Self {
-            untyped: UntypedFields::of(mir),
+            untyped,
             ..Self::default()
         };
         let properties = properties_by_name(mir);
@@ -380,11 +385,25 @@ impl SlotFunctions {
         held: &HeldFunction,
         accepts: impl Fn(CalledBody<'_>) -> bool,
     ) -> bool {
-        self.functions(mir, held).is_some_and(|functions| {
-            functions
-                .iter()
-                .all(|owner| CalledBody::of(mir, *owner).is_some_and(&accepts))
+        self.only_runs(mir, held, |owner| {
+            CalledBody::of(mir, owner).is_some_and(&accepts)
         })
+    }
+
+    /// Whether a call of `held` can only run bodies that `accepts` takes.
+    pub(super) fn only_runs(
+        &self,
+        mir: &Mir,
+        held: &HeldFunction,
+        accepts: impl Fn(BodyOwner) -> bool,
+    ) -> bool {
+        self.functions(mir, held)
+            .is_some_and(|functions| functions.into_iter().all(accepts))
+    }
+
+    /// Lets code without types store into the static fields of `class`.
+    pub(super) fn open_class(&mut self, mir: &Mir, class: Symbol) {
+        self.untyped.open_class(mir, class);
     }
 
     /// The function item that `held` is a value of whichever function it is, by
