@@ -182,7 +182,7 @@ pub(crate) fn inspections<'held>(
     let mut seen = HashSet::new();
     let mut pending = vec![function.as_mir_body()];
     while let Some(body) = pending.pop() {
-        let walk = BodyWalk {
+        let mut walk = BodyWalk {
             mir,
             owner: body.owner,
             locals: body.locals,
@@ -323,8 +323,9 @@ type Found = Option<(UseReason, Option<LocalId>)>;
 
 impl BodyWalk<'_> {
     /// Add every use in `blocks` to `found`.
-    fn blocks(&self, blocks: &[BasicBlock], found: &mut Vec<TypeParamUse>) {
+    fn blocks(&mut self, blocks: &[BasicBlock], found: &mut Vec<TypeParamUse>) {
         for (block, content) in blocks.iter().enumerate() {
+            self.inspected.block = Some(block);
             let mut add = |statement: Option<usize>, use_found: Found| {
                 found.extend(use_found.map(|(reason, operand)| TypeParamUse {
                     param: self.param,
@@ -348,6 +349,7 @@ impl BodyWalk<'_> {
                     .and_then(|end| self.terminator(end)),
             );
         }
+        self.inspected.block = None;
     }
 
     /// The first value of the parameter that may be missing and that a slot of the

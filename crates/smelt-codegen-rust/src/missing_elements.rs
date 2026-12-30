@@ -128,7 +128,7 @@ pub(crate) enum Question {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct HeldMissing<'held> {
     /// Whether every value of a parameter is taken for a missing one.
-    everywhere: bool,
+    pub(crate) everywhere: bool,
     /// The functions that ask something of a value of a type parameter they are
     /// given.
     asking: Option<&'held HashSet<FuncId>>,

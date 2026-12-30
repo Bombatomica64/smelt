@@ -728,6 +728,24 @@ fn a_missing_element_becomes_one_of_another_parameter() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: a test finds a missing element only where one was put
+/// in the variable before: around a loop, through a `catch`, a closure, a caller,
+/// a default, a record that an earlier call filled.
+///
+/// Type preservation: a function whose tests all come first keeps its parameter.
+#[test]
+fn a_test_before_a_missing_element_finds_the_argument() -> TestResult {
+    let program = verified_program("tests_before_a_missing_element", &[])?;
+    ensure(
+        program.contains("fn fold_later<T: ") && program.contains(" U: "),
+        format!("`fold_later` is not generic in both in:\n{program}"),
+    )?;
+    ensure(
+        program.contains("fn with_later<R: "),
+        format!("`with_later` is not generic in:\n{program}"),
+    )
+}
+
 /// Behaviour, against Node: an element past the end of a `T[]` is `undefined`
 /// where any value is taken: a variable, an item, an argument.
 #[test]

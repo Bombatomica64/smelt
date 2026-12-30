@@ -17,6 +17,7 @@ pub mod Fewest
 pub mod Flow
 pub mod Forget
 pub mod Generics
+pub mod GivenValues
 pub mod Halve
 pub mod Handles
 pub mod HeldValues

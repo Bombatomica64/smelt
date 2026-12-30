@@ -85,8 +85,9 @@ use smelt_mir::{
 };
 
 use crate::{
+    given_values::holds_given,
     id_index,
-    missing_elements::{HeldMissing, Question, may_be_of_param},
+    missing_elements::{HeldMissing, Question, may_be_of_param, whole_local},
 };
 
 /// The type an inspected `operand` is read at: a whole local's, or a record's
@@ -286,6 +287,10 @@ pub(crate) struct InspectedBody<'fact> {
     owner: BodyOwner,
     /// Its locals.
     locals: &'fact [LocalDecl],
+    /// Its blocks.
+    blocks: &'fact [BasicBlock],
+    /// The position of the block that asks; `None` for the body as a whole.
+    pub(crate) block: Option<usize>,
     /// The temporaries that only hold an absent value ([`absent_only_locals`]).
     absent: HashMap<LocalId, Absent>,
     /// The missing values of a type parameter the function may hold
@@ -307,6 +312,8 @@ impl<'fact> InspectedBody<'fact> {
             mir,
             owner,
             locals,
+            blocks,
+            block: None,
             absent: absent_only_locals(locals, blocks),
             missing,
         }
@@ -314,9 +321,19 @@ impl<'fact> InspectedBody<'fact> {
 
     /// Whether what `operand` reads may be a missing value of a type parameter.
     pub(crate) fn may_be_missing(&self, operand: &Operand, asked: Question) -> bool {
-        (self.missing)().reaches(self.owner, operand, asked)
+        let held = (self.missing)();
+        held.reaches(self.owner, operand, asked)
+            && (held.everywhere || !self.is_as_given(operand))
             && inspected_type(self.mir, self.locals, operand)
                 .is_none_or(|ty| may_be_of_param(self.mir, ty))
+    }
+
+    /// Whether the asking block finds in `operand` the value the caller gave.
+    fn is_as_given(&self, operand: &Operand) -> bool {
+        let body = (self.owner, self.locals, self.blocks);
+        whole_local(operand)
+            .zip(self.block)
+            .is_some_and(|(local, block)| holds_given(self.mir, body, local, block))
     }
 
     /// Whether what `operand` reads may be one, or a container that holds one.

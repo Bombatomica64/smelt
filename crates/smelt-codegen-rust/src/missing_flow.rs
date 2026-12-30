@@ -151,7 +151,9 @@ impl MissingFlow {
                 pending.extend(becomes.map(|other| (*to, *other)));
             }
         }
-        used_up.extend(reached.into_iter().map(|(variable, _)| variable));
+        // What is in it with no type is asked as the erased value it is.
+        let typed = reached.into_iter().filter(|(_, kind)| kind.is_some());
+        used_up.extend(typed.map(|(variable, _)| variable));
         used_up
     }
 
