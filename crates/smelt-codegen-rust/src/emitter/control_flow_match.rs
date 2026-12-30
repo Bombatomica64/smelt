@@ -292,7 +292,7 @@ impl FunctionEmitter<'_> {
             self.emit_statement_for_block(block, statement, out)?;
         }
         match &block.terminator {
-            Some(Terminator::Goto(_)) => Ok(()),
+            Some(Terminator::Goto(target)) => self.give_back_before(target, out),
             Some(terminator) => self.emit_terminator(block.id, terminator, out),
             None => Err(EmitError::new("basic block has no terminator")),
         }

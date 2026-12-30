@@ -6569,7 +6569,7 @@ fn main() {
     let record_init: InitLike<f64> = InitLike { headers: Some(SmeltUnion6::M1(_smelt_tmp_1)), status: Some(201.0), _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_3: JsString = header_of(SmeltUnion15::M1(record_init.clone()), smelt_text!("x-kind").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
-    let _smelt_tmp_5: f64 = status_of(SmeltUnion15::M1(record_init));
+    let _smelt_tmp_5: f64 = status_of(&(SmeltUnion15::M1(record_init)));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_5))); };
     _smelt_tmp_7 = SmeltRecord::from([(smelt_text!("x-kind").clone(), smelt_text!("response").clone())]);
     _smelt_tmp_8 = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::from_pairs(_smelt_tmp_7.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>()), SmeltBody::from_text(smelt_text!("body")));
@@ -6649,14 +6649,14 @@ pub(crate) fn header_of(arg: SmeltUnion15, name: JsString) -> JsString {
     }
 }
 
-pub(crate) fn status_of(arg: SmeltUnion15) -> f64 {
+pub(crate) fn status_of(arg: &SmeltUnion15) -> f64 {
     let mut _smelt_tmp_2: bool;
     let _smelt_tmp_3: SmeltUnion13;
     let _smelt_tmp_4: bool;
     let mut _smelt_tmp_6: bool;
-    let _smelt_tmp_7: InitLike<f64>;
-    let _smelt_tmp_9: InitLike<f64>;
-    let _smelt_tmp_1: bool = matches!(&arg, SmeltUnion15::M1(_) | SmeltUnion15::M2(_));
+    let _smelt_tmp_7: Option<f64>;
+    let _smelt_tmp_9: Option<f64>;
+    let _smelt_tmp_1: bool = matches!(arg, SmeltUnion15::M1(_) | SmeltUnion15::M2(_));
     if _smelt_tmp_1 {
     _smelt_tmp_3 = match arg.clone() { SmeltUnion15::M1(value) => SmeltUnion13::M0(value), SmeltUnion15::M2(value) => SmeltUnion13::M1(value), SmeltUnion15::M0(_) => smelt_throw_union_arm("InitLike | Response", "number") };
     _smelt_tmp_4 = matches!(&_smelt_tmp_3, SmeltUnion13::M1(_));
@@ -6665,14 +6665,14 @@ pub(crate) fn status_of(arg: SmeltUnion15) -> f64 {
     _smelt_tmp_2 = false;
     }
     if _smelt_tmp_2 {
-    _smelt_tmp_7 = match arg.clone() { SmeltUnion15::M1(value) => value, smelt_excluded => smelt_throw_union_arm("InitLike", smelt_excluded.type_name()) };
-    _smelt_tmp_6 = _smelt_tmp_7.status.as_ref().is_some_and(|smelt_value| *smelt_value != 0.0 && !smelt_value.is_nan());
+    _smelt_tmp_7 = match &arg { SmeltUnion15::M1(smelt_union_arm) => smelt_union_arm.status.clone(), smelt_excluded => smelt_throw_union_arm("InitLike", smelt_excluded.type_name()) };
+    _smelt_tmp_6 = _smelt_tmp_7.as_ref().is_some_and(|smelt_value| *smelt_value != 0.0 && !smelt_value.is_nan());
     } else {
     _smelt_tmp_6 = false;
     }
     if _smelt_tmp_6 {
-    _smelt_tmp_9 = match arg { SmeltUnion15::M1(value) => value, smelt_excluded => smelt_throw_union_arm("InitLike", smelt_excluded.type_name()) };
-    return _smelt_tmp_9.status.expect("optional value was absent after narrowing");
+    _smelt_tmp_9 = match &arg { SmeltUnion15::M1(smelt_union_arm) => smelt_union_arm.status.clone(), smelt_excluded => smelt_throw_union_arm("InitLike", smelt_excluded.type_name()) };
+    return _smelt_tmp_9.expect("optional value was absent after narrowing");
     } else {
     return 0.0;
     }

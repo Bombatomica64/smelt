@@ -8,7 +8,7 @@ use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
 use indexmap::IndexMap;
 use oxc::ast::ast::{TSPropertySignature, TSSignature, TSType, TSTypeName};
 use oxc::span::GetSpan;
-use smelt_hir::{ErasureReason, Field, Type, Visibility};
+use smelt_hir::{ErasureReason, Field, Visibility};
 
 impl ModuleBuilder<'_> {
     /// Extract named fields from a TypeScript structural type.
@@ -216,7 +216,7 @@ impl ModuleBuilder<'_> {
             let ty = match value_tys.as_slice() {
                 [single] => *single,
                 [] => self.unknown_type(NotNewErasure::Unreachable), // not a new erasure: unreachable, every grouped field contributes a type
-                _ => self.ctx.krate.types.intern(Type::Union(value_tys)),
+                _ => self.union_with_lists_kept(&value_tys),
             };
             out.push(Field {
                 name,
