@@ -11,6 +11,7 @@ import os
 import pathlib
 import re
 import sys
+import tomllib
 
 import ci_affected_packages
 import readme_results
@@ -372,6 +373,52 @@ def uncovered_reads(root: pathlib.Path) -> list[str]:
     ]
 
 
+def workspace_metadata(root: pathlib.Path) -> dict:
+    """What `cargo metadata --no-deps` says of the members and what they depend on.
+
+    Read from the manifests, since the gates run before Rust is set up.
+    """
+    packages = []
+    for member in tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["members"]:
+        path = root / member / "Cargo.toml"
+        manifest = tomllib.loads(path.read_text(encoding="utf-8"))
+        tables = [manifest, *manifest.get("target", {}).values()]
+        packages.append({
+            "id": member, "name": manifest["package"]["name"], "manifest_path": str(path),
+            "dependencies": [
+                {"name": name} for table in tables
+                for kind in ("dependencies", "dev-dependencies", "build-dependencies")
+                for name in table.get(kind, {})
+            ],
+        })
+    return {"workspace_root": str(root), "workspace_members": [p["id"] for p in packages],
+            "packages": packages}
+
+
+def uncovered_sibling_reads(root: pathlib.Path) -> list[str]:
+    """Reads of another crate's file that a change of the file would not test.
+
+    Scans the members' Rust sources (test fixtures aside) for a string literal
+    naming a path in another crate: `"../../smelt-mir/x"` or `"crates/smelt-mir/x"`.
+    The reader must be among the packages a change of that path selects, by a
+    dependency or by a `PATH_RULES` entry.
+    """
+    directories, dependents = ci_affected_packages.workspace_graph(workspace_metadata(root))
+    crates = "|".join(sorted(re.escape(entry.name) for entry in (root / "crates").iterdir()))
+    literal = re.compile(rf'"(?:/?(?:\.\./)+(?:crates/)?|crates/)((?:{crates})/[^"]*)"')
+    found = set()
+    for reader, directory in directories.items():
+        for path in (root / directory).glob("**/*.rs"):
+            if "fixtures" in path.relative_to(root).parts:
+                continue
+            for match in literal.finditer(path.read_text(encoding="utf-8", errors="replace")):
+                read = f"crates/{match.group(1)}"
+                if reader not in ci_affected_packages.select([read], directories, dependents)[1]:
+                    found.add(f"{reader} reads `{read}`, but a change there does not select it: add "
+                              "it to PATH_RULES (scripts/ci_affected_packages.py)")
+    return sorted(found)
+
+
 def main():
     """Check the repository the script lives in; return the exit status."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -408,6 +455,7 @@ def main():
               encoding="utf-8") as handle:
         violations += examples_erasure_violations(json.load(handle))
     violations += uncovered_reads(pathlib.Path(root))
+    violations += uncovered_sibling_reads(pathlib.Path(root))
     for name in readme_results.stale_tables(root):
         violations.append(f"README.md: the `{name}` results table differs from its pins and "
                           "baselines; run `python3 scripts/readme_results.py --write`")

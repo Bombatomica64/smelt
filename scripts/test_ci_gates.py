@@ -21,6 +21,7 @@ import check_library_gate
 import ci_affected_packages
 import ci_corpus
 from pathlib import Path
+from unittest import mock
 import readme_results
 
 
@@ -172,9 +173,32 @@ class AffectedPackages(unittest.TestCase):
         self.assertIn("crates/a reads `docs/`", found[0])
         self.assertIn("crates/b reads `examples/`", found[1])
 
+    def test_a_read_of_another_crate_needs_a_dependency_or_a_rule(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write(directory, "Cargo.toml", '[workspace]\nmembers = ["crates/a", "crates/b", "crates/c"]\n')
+            for name, dependencies in (("a", ""), ("b", '[dev-dependencies]\na = "1"\n'), ("c", "")):
+                (Path(directory) / f"crates/{name}/src").mkdir(parents=True)
+                write(directory, f"crates/{name}/Cargo.toml", f'[package]\nname = "{name}"\n{dependencies}')
+            write(directory, "crates/b/src/t.rs", 'include_str!("../../a/src/x.txt");\n')
+            write(directory, "crates/c/src/t.rs", 'include_str!("../../a/src/x.txt"); root.join("crates/b/y");\n')
+            with mock.patch.dict(ci_affected_packages.PATH_RULES, {"crates/b/": ("c",)}):
+                found = check_ci_gates.uncovered_sibling_reads(Path(directory))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("c reads `crates/a/src/x.txt`", found[0])
+
+    def test_a_fixture_change_selects_every_crate_that_runs_or_reads_it(self):
+        root = Path(__file__).resolve().parent.parent
+        directories, dependents = ci_affected_packages.workspace_graph(check_ci_gates.workspace_metadata(root))
+        mode, packages, _ = ci_affected_packages.select(
+            ["crates/smelt-transpiler/tests/fixtures/node-parity/x.ts"], directories, dependents)
+        self.assertEqual(mode, "some")
+        self.assertLessEqual(
+            {"smelt-codegen-rust", "smelt-frontend-ts", "smelt-transpiler"}, set(packages))
+
     def test_the_repository_maps_every_read_it_makes(self):
         root = Path(__file__).resolve().parent.parent
         self.assertEqual(check_ci_gates.uncovered_reads(root), [])
+        self.assertEqual(check_ci_gates.uncovered_sibling_reads(root), [])
 
 
 class ReadmeResults(unittest.TestCase):
