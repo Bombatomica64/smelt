@@ -141,6 +141,17 @@ function throughAField<T, U>(box: Box<T>, items: T[], into: U[]): string {
   for (const item of into) said += item === undefined ? "absent " : "there ";
   return said;
 }
+// The type arguments grow at every call: `T`, `T[]`, `T[][]`.
+function deep<T, U>(value: T, into: U[], left: number): void {
+  crosses(value, into);
+  if (left > 0) deep<T[], U>([value], into, left - 1);
+}
+function grows<T, U>(items: T[], into: U[]): string {
+  deep(items[items.length] as T, into, 2);
+  let said = "";
+  for (const item of into) said += item === undefined ? "absent " : "there ";
+  return said;
+}
 console.log(pushed<string, string>(["a"], "b"), pushed<number, number>([1], 2));
 console.log(literal<string, string>(["a"], "b"), literal<number, number>([1], 2));
 console.log(mapped<string, string>(["a"], "b"), mapped<number, number>([1], 2));
@@ -155,3 +166,4 @@ console.log(chosen(["a"], "b"), chosen([1], 2), united<string, string>(["a"], "b
 console.log(same(["a"], "b"), same([1], 2), inList([1], 2));
 console.log(called(["a"], "b"), called([1], 2), loosened(["a"], "b"), loosened([1], 2), moves(["a"], "b"), moves([1], 2));
 console.log(throughAField({ value: "a" }, ["a"], ["b"]));
+console.log(grows(["a"], ["b"]));

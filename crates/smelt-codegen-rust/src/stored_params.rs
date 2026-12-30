@@ -10,7 +10,7 @@
     reason = "the walk of missing values asks this"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::Mir;
@@ -20,18 +20,6 @@ use crate::generic_bindings::collect_type_param_occurrences;
 /// What a missing value is one of: a type parameter, or nothing the types say, as
 /// in an erased place.
 pub(crate) type Kind = Option<Symbol>;
-
-/// The type parameters a value of type `ty` is of, or has values of in it, and
-/// `None` where it can have an erased one.
-pub(crate) fn stored_kinds(mir: &Mir, ty: TypeId) -> HashSet<Kind> {
-    let mut stored = HashSet::new();
-    Stored {
-        mir,
-        open: Vec::new(),
-    }
-    .add(ty, &mut stored);
-    stored
-}
 
 /// Whether a value of type `ty` can be, or have in it, a function: one of its type
 /// says so, or it is a record or an erased value.
@@ -44,17 +32,66 @@ pub(crate) fn may_hold_function(mir: &Mir, ty: TypeId) -> bool {
     }
 }
 
-/// The walk over the fields of records.
-struct Stored<'mir> {
+/// What the values of each type of a program are of.
+pub(crate) struct StoredKinds<'mir> {
     /// The program.
-    mir: &'mir Mir,
-    /// The records whose fields are being read.
-    open: Vec<Symbol>,
+    pub(crate) mir: &'mir Mir,
+    /// What the fields of each record store, as the record declares its parameters.
+    /// One that has more than its declared fields is not here.
+    own: HashMap<Symbol, HashSet<Kind>>,
 }
 
-impl Stored<'_> {
-    /// Add the type parameters whose values a value of type `ty` has in it.
-    fn add(&mut self, ty: TypeId, stored: &mut HashSet<Kind>) {
+impl<'mir> StoredKinds<'mir> {
+    /// Read every record, to a fixpoint. It ends with whatever arguments a record
+    /// gives itself (`next: Nest<T[]>`), as only names of parameters are added, and
+    /// the program has finitely many.
+    pub(crate) fn of(mir: &'mir Mir) -> Self {
+        // The fields of a class another one extends are not all an object of it has.
+        let extended: HashSet<Symbol> = mir
+            .classes
+            .iter()
+            .flat_map(|class| class.base.iter().chain(&class.extra_bases))
+            .copied()
+            .collect();
+        let names = mir.classes.iter().map(|class| class.name);
+        let records: Vec<(Symbol, Vec<TypeId>)> = names
+            .chain(mir.interfaces.iter().map(|interface| interface.name))
+            .filter(|name| !extended.contains(name))
+            .map(|name| {
+                let fields = crate::classify::record_fields(mir, name);
+                (name, fields.iter().map(|field| field.ty).collect())
+            })
+            .collect();
+        let own = records.iter().map(|(name, _)| (*name, HashSet::new()));
+        let mut kinds = Self {
+            mir,
+            own: own.collect(),
+        };
+        let mut grows = true;
+        while grows {
+            grows = false;
+            for (name, fields) in &records {
+                let found: HashSet<Kind> =
+                    fields.iter().flat_map(|ty| kinds.of_type(*ty)).collect();
+                let stored = kinds.own.entry(*name).or_default();
+                let known = stored.len();
+                stored.extend(found);
+                grows |= stored.len() > known;
+            }
+        }
+        kinds
+    }
+
+    /// The type parameters a value of type `ty` is of, or has values of in it, and
+    /// `None` where it can have an erased one.
+    pub(crate) fn of_type(&self, ty: TypeId) -> HashSet<Kind> {
+        let mut stored = HashSet::new();
+        self.add(ty, &mut stored);
+        stored
+    }
+
+    /// Add what a value of type `ty` stores.
+    fn add(&self, ty: TypeId, stored: &mut HashSet<Kind>) {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { name }) => {
                 stored.insert(Some(*name));
@@ -73,10 +110,8 @@ impl Stored<'_> {
     }
 
     /// [`Self::add`] for the record `name` at the type arguments `args`.
-    fn add_record(&mut self, name: Symbol, args: &[TypeId], stored: &mut HashSet<Kind>) {
-        // The fields of a class another one extends are not all it has, and a
-        // record met again in its own fields can have its arguments swapped there.
-        if self.open.contains(&name) || !self.declares_all_fields(name) {
+    fn add_record(&self, name: Symbol, args: &[TypeId], stored: &mut HashSet<Kind>) {
+        let Some(own) = self.own.get(&name) else {
             let mut named = HashSet::new();
             for arg in args {
                 collect_type_param_occurrences(self.mir, *arg, &mut named);
@@ -84,37 +119,131 @@ impl Stored<'_> {
             stored.extend(named.into_iter().map(Some));
             stored.insert(None);
             return;
-        }
-        self.open.push(name);
-        let mut own = HashSet::new();
-        for field in crate::classify::record_fields(self.mir, name) {
-            self.add(field.ty, &mut own);
+        };
+        if own.is_empty() {
+            return;
         }
         let declared = crate::structural_views::record_type_params(self.mir, name);
         for param in own {
             let given = declared
                 .iter()
-                .position(|candidate| Some(*candidate) == param)
-                .map(|at| args.get(at));
+                .position(|candidate| Some(*candidate) == *param)
+                .and_then(|at| args.get(at));
+            // Without one it is erased, a default the record's name leaves out, or a
+            // parameter of the function a class is declared in.
             match given {
-                Some(Some(arg)) => self.add(*arg, stored),
-                // A default the record's name leaves out, or a parameter of the
-                // function a class is declared in.
-                Some(None) | None => {
-                    stored.insert(param);
+                Some(arg) => self.add(*arg, stored),
+                None => {
+                    stored.insert(*param);
                 }
             }
         }
-        self.open.pop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smelt_hir::{
+        Absence, FileId, OriginalNameTable, Span, SymbolInterner, TypeInterner, TypeParamDef,
+        Visibility,
+    };
+    use smelt_mir::{MirField, MirInterface};
+
+    use super::*;
+
+    const T: Symbol = Symbol(0);
+    const U: Symbol = Symbol(1);
+
+    /// The record `name<T>` with fields of the types `fields`.
+    fn record(name: Symbol, fields: &[TypeId]) -> MirInterface {
+        let span = Span::new(FileId(0), 0, 0);
+        let field = |(at, ty): (u32, &TypeId)| MirField {
+            name: Symbol(at),
+            ty: *ty,
+            visibility: Visibility::Public,
+            optional: false,
+            span,
+        };
+        MirInterface {
+            name,
+            type_params: vec![TypeParamDef {
+                name: T,
+                constraint: None,
+                default: None,
+                span,
+                implicit_param: None,
+                callable_view: None,
+            }],
+            extends: Vec::new(),
+            fields: (0..).zip(fields).map(field).collect(),
+            methods: Vec::new(),
+            decode_facts: Vec::new(),
+        }
     }
 
-    /// Whether the fields of the record `name` are all an object of it has.
-    fn declares_all_fields(&self, name: Symbol) -> bool {
-        (self.mir.has_class(name) || self.mir.has_interface(name))
-            && !self
-                .mir
-                .classes
-                .iter()
-                .any(|class| class.base == Some(name) || class.extra_bases.contains(&name))
+    /// What `asked` stores in a program with `records`.
+    fn stored(types: TypeInterner, records: Vec<MirInterface>, asked: TypeId) -> HashSet<Kind> {
+        let mut mir = Mir::new(
+            types,
+            SymbolInterner::default(),
+            OriginalNameTable::default(),
+        );
+        mir.interfaces = records;
+        StoredKinds::of(&mir).of_type(asked)
+    }
+
+    /// `Nest<T> = { value: T; next?: Nest<T[]> }` has no last type argument, and stores
+    /// values of `T` alone, and so does a record read before it that has one.
+    #[test]
+    fn a_record_whose_arguments_grow_stores_its_parameter() {
+        let nest = Symbol(10);
+        let mut types = TypeInterner::default();
+        let own = types.intern(Type::TypeParam { name: T });
+        let list = types.intern(Type::List(own));
+        let class = |arg| Type::Class {
+            name: nest,
+            args: vec![arg],
+        };
+        let deeper = types.intern(class(list));
+        let optional = types.intern(Type::Optional(deeper, Absence::Undefined));
+        let other = types.intern(Type::TypeParam { name: U });
+        let inner = types.intern(class(own));
+        let outer = Symbol(9);
+        let asked = types.intern(Type::Class {
+            name: outer,
+            args: vec![other],
+        });
+
+        assert_eq!(
+            stored(
+                types,
+                vec![record(outer, &[inner]), record(nest, &[own, optional])],
+                asked
+            ),
+            HashSet::from([Some(U)])
+        );
+    }
+
+    /// Thirty records that each have all the others in them are read once each, not
+    /// once for every way from one to another.
+    #[test]
+    fn records_that_hold_each_other_are_read_once() {
+        let mut types = TypeInterner::default();
+        let own = types.intern(Type::TypeParam { name: T });
+        let names: Vec<Symbol> = (10..40).map(Symbol).collect();
+        let mut fields: Vec<TypeId> = names
+            .iter()
+            .map(|name| {
+                types.intern(Type::Class {
+                    name: *name,
+                    args: vec![own],
+                })
+            })
+            .collect();
+        let asked = fields[0];
+        fields.push(own);
+        let records = names.iter().map(|name| record(*name, &fields)).collect();
+
+        assert_eq!(stored(types, records, asked), HashSet::from([Some(T)]));
     }
 }

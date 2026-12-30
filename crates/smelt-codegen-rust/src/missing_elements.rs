@@ -47,6 +47,7 @@ use crate::{
     generic_bindings::visit_type_params,
     id_index,
     missing_flow::{MissingFlow, Through, Variable},
+    stored_params::StoredKinds,
     type_param_uses::UseReason,
 };
 
@@ -63,6 +64,8 @@ pub(crate) struct MissingElements {
     /// The functions that ask something of a value of a type parameter they are
     /// given: one that only stores it, or hands it back, asks nothing.
     asking: HashSet<FuncId>,
+    /// The variables of each function that a function it calls left one of its own in.
+    received: Reached,
     /// The functions of them that leave an empty slot in a list by its length
     /// (`items.length = n`, `new Array<T>(n)`, `delete items[i]`), directly or
     /// through one they call.
@@ -76,16 +79,21 @@ impl MissingElements {
     /// Find them, to a fixpoint over the calls between functions.
     pub(crate) fn of(mir: &Mir) -> Self {
         let asserted = AssertedOptionals::compute(mir);
+        let kinds = StoredKinds::of(mir);
         let mut searched: Vec<(FuncId, Search<'_>)> = mir
             .functions
             .iter()
-            .map(|function| (function.id, Search::of(mir, &asserted, function)))
+            .map(|function| (function.id, Search::of(&kinds, &asserted, function)))
             .collect();
-        carry_ways(mir, &mut searched);
+        carry_calls(&kinds, &mut searched);
         Self {
             variables: reached_in(mir, &searched, Question::Presence),
             with_filled: reached_in(mir, &searched, Question::Text),
             asking: asking(mir),
+            received: searched
+                .iter()
+                .map(|(id, search)| (*id, search.flow.received().clone()))
+                .collect(),
             gappers: called_by(&searched, |search| search.leaves_gap),
             unfound: searched
                 .iter()
@@ -100,6 +108,7 @@ impl MissingElements {
         HeldMissing {
             everywhere: false,
             asking: Some(&self.asking),
+            received: self.received.get(&function.id),
             variables: self.variables.get(&function.id),
             with_filled: self.with_filled.get(&function.id),
             gap: self.gappers.contains(&function.id),
@@ -132,6 +141,8 @@ pub(crate) struct HeldMissing<'held> {
     /// The functions that ask something of a value of a type parameter they are
     /// given.
     asking: Option<&'held HashSet<FuncId>>,
+    /// The variables that a function called left one of its own in.
+    received: Option<&'held HashSet<Variable>>,
     /// The variables that may hold one; `None` when no operation makes one.
     variables: Option<&'held HashSet<Variable>>,
     /// The same with those that may hold a filled slot.
@@ -145,6 +156,11 @@ impl HeldMissing<'_> {
     /// Whether the function `callee` may ask something of a value it is given.
     pub(crate) fn is_asked_by(self, callee: FuncId) -> bool {
         self.asking.is_none_or(|asking| asking.contains(&callee))
+    }
+
+    /// Whether the call that answers `variable` may have made a function that is in it.
+    pub(crate) fn is_received(self, variable: Variable) -> bool {
+        self.everywhere || self.received.is_some_and(|held| held.contains(&variable))
     }
 
     /// Whether what `operand` reads in the body `owner` may be a missing value,
@@ -204,20 +220,24 @@ fn asking(mir: &Mir) -> HashSet<FuncId> {
 }
 
 /// Whether `function` asks something of a value of a type parameter it is given,
-/// itself or by a call of one of the functions `asking`.
+/// itself or by a call of one of the functions `asking`. It is given one too by a call
+/// of a function it answers (`(item: T) => void`).
 fn asks(mir: &Mir, function: &MirFunction, asking: &HashSet<FuncId>) -> bool {
     let mut params = HashSet::new();
-    for param in &function.params {
-        if let Some(decl) = function.locals.get(param.index()) {
-            visit_type_params(mir, decl.ty, &mut |name| {
-                params.insert(name);
-                false
-            });
-        }
+    let given = function.params.iter().filter_map(|param| {
+        let decl = function.locals.get(param.index())?;
+        Some(decl.ty)
+    });
+    for ty in given.chain([function.return_ty]) {
+        visit_type_params(mir, ty, &mut |name| {
+            params.insert(name);
+            false
+        });
     }
     let missing = || HeldMissing {
         everywhere: true,
         asking: Some(asking),
+        received: None,
         variables: None,
         with_filled: None,
         gap: false,
@@ -299,9 +319,15 @@ fn settle_reached(
     found
 }
 
-/// Give each function the ways a missing value of one of its type parameters
-/// becomes one of another in a function it calls, to a fixpoint over the calls.
-fn carry_ways(mir: &Mir, searched: &mut [(FuncId, Search<'_>)]) {
+/// Give each function what the functions it calls do to its values: the ways a
+/// missing one of a type parameter becomes one of another there, and the functions
+/// made there that are left here.
+///
+/// To a fixpoint over the calls, which ends whatever types the calls are made at. A way
+/// is a pair of type parameters the program names or of the erased kind, whatever
+/// is made of them (`T[]` is of `T`), and a function is left in a variable: there are
+/// finitely many of both, each round but the last adds one, and none is taken back.
+fn carry_calls(kinds: &StoredKinds<'_>, searched: &mut [(FuncId, Search<'_>)]) {
     let position: HashMap<FuncId, usize> = searched
         .iter()
         .enumerate()
@@ -315,14 +341,20 @@ fn carry_ways(mir: &Mir, searched: &mut [(FuncId, Search<'_>)]) {
                 continue;
             };
             let mut steps = Vec::new();
-            for (callee, slots) in &caller.converting {
-                let ways = position.get(callee).and_then(|index| searched.get(*index));
-                if let Some((_, function)) = ways {
-                    steps.extend(function.flow.carried(mir, slots));
+            let mut left = Vec::new();
+            for call in &caller.converting {
+                let known = position.get(&call.callee);
+                if let Some((_, callee)) = known.and_then(|index| searched.get(*index)) {
+                    steps.extend(callee.flow.carried(kinds, &call.slots));
+                    let parts = call.parts.iter().copied();
+                    left.extend(parts.filter(|(part, _)| callee.leaves_function(*part)));
                 }
             }
             if let Some((_, own)) = searched.get_mut(at) {
                 grows |= own.flow.add_ways(steps);
+                for (_, variable) in left {
+                    grows |= own.flow.receive(variable);
+                }
             }
         }
     }
@@ -348,11 +380,24 @@ fn called_by(
     }
 }
 
+/// A call of a function known here.
+struct Converting {
+    /// The function.
+    callee: FuncId,
+    /// Of each argument and of the answer, the type the function declares and the one
+    /// it has here.
+    slots: Vec<(TypeId, TypeId)>,
+    /// The variables given and answered.
+    parts: Vec<(Part, Variable)>,
+}
+
 /// What one function, with the closures it creates, does that may leave it
 /// with a missing value.
 struct Search<'mir> {
     /// The program.
     mir: &'mir Mir,
+    /// What the values of each type are of.
+    kinds: &'mir StoredKinds<'mir>,
     /// The optional locals read as present with no test proving it.
     asserted: &'mir AssertedOptionals,
     /// Whether it leaves an empty slot in a list by its length.
@@ -370,9 +415,10 @@ struct Search<'mir> {
     /// The variables a call of each function leaves a missing value in, when
     /// that function leaves one in the part of it named.
     left_by: Vec<(FuncId, Part, Variable)>,
-    /// The calls of functions known here: of each argument and of the answer, the
-    /// type the function declares and the one it has here.
-    converting: Vec<(FuncId, Vec<(TypeId, TypeId)>)>,
+    /// The calls of functions known here.
+    converting: Vec<Converting>,
+    /// The parameters.
+    params: Vec<Variable>,
     /// The variables the function returns.
     returned: Vec<Variable>,
     /// Whether it returns an element as it reads it, or loses an absence in
@@ -384,9 +430,16 @@ struct Search<'mir> {
 
 impl<'mir> Search<'mir> {
     /// Search `function`.
-    fn of(mir: &'mir Mir, asserted: &'mir AssertedOptionals, function: &MirFunction) -> Self {
+    fn of(
+        kinds: &'mir StoredKinds<'mir>,
+        asserted: &'mir AssertedOptionals,
+        function: &MirFunction,
+    ) -> Self {
+        let mir = kinds.mir;
+        let body = function.as_mir_body();
         let mut search = Self {
             mir,
+            kinds,
             asserted,
             leaves_gap: false,
             calls: HashSet::new(),
@@ -396,18 +449,22 @@ impl<'mir> Search<'mir> {
             filled: Vec::new(),
             left_by: Vec::new(),
             converting: Vec::new(),
+            params: body
+                .params
+                .iter()
+                .map(|param| (body.owner, *param))
+                .collect(),
             returned: Vec::new(),
             returns_missing: false,
             flow: MissingFlow::default(),
         };
-        search.flow.add_bounds(mir, &function.type_params);
+        search.flow.add_bounds(kinds, &function.type_params);
         if let Some(class) = mir.classes.iter().find(|class| {
             let mut own = class.methods.iter().chain(&class.static_methods);
             class.constructor == Some(function.id) || own.any(|id| *id == function.id)
         }) {
-            search.flow.add_bounds(mir, &class.type_params);
+            search.flow.add_bounds(kinds, &class.type_params);
         }
-        let body = function.as_mir_body();
         search.body(body, function.return_ty, &HashSet::new());
         for block in body.blocks {
             if let Some(Terminator::Return(operand)) = &block.terminator {
@@ -444,6 +501,15 @@ impl<'mir> Search<'mir> {
         self.flow.reached_from(sources, through)
     }
 
+    /// Whether a function made here may be in `part` of a call of this one.
+    fn leaves_function(&self, part: Part) -> bool {
+        let mut left = match part {
+            Part::Result => self.returned.iter(),
+            Part::Param(at) => self.params.get(at..=at).unwrap_or_default().iter(),
+        };
+        left.any(|variable| self.flow.holds_own_function(variable))
+    }
+
     /// Record that a missing value is left in `local` of `body` when `made`.
     fn leave(&mut self, body: MirBody<'_>, local: LocalId, made: bool) {
         if made {
@@ -453,7 +519,7 @@ impl<'mir> Search<'mir> {
 
     /// Search one body, whose locals `captured` hold closures the function creates.
     fn body(&mut self, body: MirBody<'_>, return_ty: TypeId, captured: &HashSet<LocalId>) {
-        self.flow.add_body(self.mir, body);
+        self.flow.add_body(self.kinds, body);
         // One lost on its way into a container is found with the container
         // ([`Self::rvalue`]), and one lost on its way out is in no variable.
         let mut lost_in = Vec::new();
@@ -751,13 +817,10 @@ impl<'mir> Search<'mir> {
             });
             self.unknown_code(body, given, dest);
         }
-        // An element a function made here is called with as it is read
-        // (`say(items[i])`).
         let mut calls_with_element = false;
         value.reads(|operand| calls_with_element |= self.reads_element(body, operand));
         for callee in called.iter().filter(|_| calls_with_element) {
-            self.left_in
-                .extend(callee.local().map(|local| (body.owner, local)));
+            self.called_with_element(body, callee);
         }
         // An element put into a container as it is read (`held.push(items[i])`).
         let puts_element = smelt_mir::list_escape::rvalue_stored_operands(value)
@@ -846,6 +909,15 @@ impl<'mir> Search<'mir> {
         match callee {
             Callee::Static(function, _) | Callee::BaseInit(function) => {
                 self.converts(body, *function, args, *dest);
+                if args.iter().any(|operand| self.reads_element(body, operand)) {
+                    // Given as it is read, it is in no variable, and may be put in what
+                    // is given with it (`add(items[i], list)`).
+                    let given = args
+                        .iter()
+                        .filter_map(|operand| self.container(body, operand));
+                    let left: Vec<_> = given.map(|local| (body.owner, local)).collect();
+                    self.left_in.extend(left);
+                }
                 let given = args.iter().any(|operand| self.fillable(body, operand));
                 if answers || given {
                     self.calls.insert(*function);
@@ -865,6 +937,9 @@ impl<'mir> Search<'mir> {
             }
             Callee::Op(value, _) => self.rvalue(body, value, *dest, own),
             Callee::Indirect(function) => {
+                if args.iter().any(|operand| self.reads_element(body, operand)) {
+                    self.called_with_element(body, function);
+                }
                 if !is_own_closure(function, own) {
                     let given = args
                         .iter()
@@ -875,6 +950,13 @@ impl<'mir> Search<'mir> {
             }
             Callee::Builtin(_) => {}
         }
+    }
+
+    /// Record that `callee`, which may be a function made here, is called with an element
+    /// as it is read (`say(items[i])`), be it in a variable or a part of one.
+    fn called_with_element(&mut self, body: MirBody<'_>, callee: &Operand) {
+        let held = crate::type_param_uses::base_local(callee);
+        self.left_in.extend(held.map(|local| (body.owner, local)));
     }
 
     /// Record the types a call of `callee` with `args`, answering `dest`, gives and
@@ -895,8 +977,18 @@ impl<'mir> Search<'mir> {
                 let here = crate::place_types::settled_ty(self.mir, body.locals, operand.place()?)?;
                 Some((declared, here))
             });
-        self.converting
-            .push((callee, given.chain(answer).collect()));
+        let slots = given.chain(answer).collect();
+        let bases = args.iter().map(crate::type_param_uses::base_local);
+        let parts = bases
+            .enumerate()
+            .filter_map(|(at, local)| Some((Part::Param(at), (body.owner, local?))))
+            .chain([(Part::Result, (body.owner, dest))])
+            .collect();
+        self.converting.push(Converting {
+            callee,
+            slots,
+            parts,
+        });
     }
 
     /// Whether `operand` is a function value answering a value of a type

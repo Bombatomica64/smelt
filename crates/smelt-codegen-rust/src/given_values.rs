@@ -47,7 +47,10 @@ pub(crate) fn holds_given(
         return false;
     }
     let assigns = |body: &BasicBlock| {
-        let mut ways_out = body.terminator.iter().flat_map(|end| end.edges());
+        let mut ways_out = body
+            .terminator
+            .iter()
+            .flat_map(smelt_mir::Terminator::edges);
         ways_out.any(|edge| edge.defines == Some(local))
             || body.statements.iter().any(|run| run.defs() == Some(local))
     };

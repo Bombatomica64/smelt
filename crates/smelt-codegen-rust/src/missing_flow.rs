@@ -30,7 +30,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Type, TypeId, TypeParamDef};
+use smelt_hir::{Symbol, Type, TypeId, TypeParamDef};
 use smelt_mir::{
     BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Read, Rvalue, Statement, Terminator,
     rvalue_mints_fresh_list,
@@ -38,7 +38,7 @@ use smelt_mir::{
 
 use crate::{
     generic_bindings::visit_type_params,
-    stored_params::{Kind, may_hold_function, stored_kinds},
+    stored_params::{Kind, StoredKinds, may_hold_function},
 };
 
 /// A variable of one body of a function: its own, or a closure's.
@@ -49,6 +49,9 @@ pub(crate) type Variable = (BodyOwner, LocalId);
 pub(crate) struct MissingFlow {
     /// The variables each one passes its value to.
     passes: HashMap<Variable, Vec<Variable>>,
+    /// The lists each new list took bare values of a type parameter from
+    /// ([`Self::passed_to`]).
+    taken: HashMap<Variable, Vec<(Variable, Symbol)>>,
     /// What each one has values of in it, by its type.
     storing: HashMap<Variable, HashSet<Kind>>,
     /// What a missing value of each kind may become, in one step.
@@ -59,7 +62,9 @@ pub(crate) struct MissingFlow {
     made: Vec<Variable>,
     /// The containers such a function answers, each after the variable it is in.
     answered: Vec<(Variable, Variable)>,
-    /// Those that may hold one ([`Self::settle`]).
+    /// Those a called function put one of its own in ([`Self::receive`]).
+    received: HashSet<Variable>,
+    /// Those that may hold a function made here or in a function called.
     own_functions: HashSet<Variable>,
 }
 
@@ -76,8 +81,12 @@ pub(crate) enum Through {
 
 impl MissingFlow {
     /// Add what `body`, whose closures are made in it, passes.
-    pub(crate) fn add_body(&mut self, mir: &Mir, body: MirBody<'_>) {
-        let walk = Walk { mir, body };
+    pub(crate) fn add_body(&mut self, kinds: &StoredKinds<'_>, body: MirBody<'_>) {
+        let walk = Walk {
+            mir: kinds.mir,
+            kinds,
+            body,
+        };
         walk.variables(self);
         for block in body.blocks {
             for statement in &block.statements {
@@ -95,11 +104,7 @@ impl MissingFlow {
     pub(crate) fn settle(&mut self) {
         self.close_ways();
         for made in std::mem::take(&mut self.made) {
-            let held_by = self.walk([made], |variable| self.calling.contains(variable));
-            for variable in held_by {
-                self.pass(variable, made);
-                self.own_functions.insert(variable);
-            }
+            self.hold_function(made);
         }
         // The caller has the very container a function answers, and no function by it.
         for (held, container) in std::mem::take(&mut self.answered) {
@@ -107,7 +112,50 @@ impl MissingFlow {
         }
     }
 
-    /// Whether `variable` may hold a function made here.
+    /// Record that a function made elsewhere, in one called, may be in `variable`;
+    /// whether that was not known. It has captured what that function was given and
+    /// answers, which the call has joined with `variable`.
+    pub(crate) fn receive(&mut self, variable: Variable) -> bool {
+        let is_news = self.calling.contains(&variable) && self.received.insert(variable);
+        if is_news {
+            self.hold_function(variable);
+        }
+        is_news
+    }
+
+    /// The variables [`Self::receive`] was told of.
+    pub(crate) const fn received(&self) -> &HashSet<Variable> {
+        &self.received
+    }
+
+    /// Record that a function is in `first`, and so in all that one passes it to.
+    fn hold_function(&mut self, first: Variable) {
+        let held_by = self.walk([first], |variable| self.calling.contains(variable));
+        for variable in held_by {
+            self.pass(variable, first);
+            self.own_functions.insert(variable);
+        }
+    }
+
+    /// The variables `variable` passes its value to. A new list has nothing in common
+    /// with the list it took bare values of `T` from: nothing is put in a `T`. One that
+    /// may become another type, by a bound (`T extends U[]`) or a cast, is an object
+    /// something can be put in, and both lists have it.
+    fn passed_to(&self, variable: &Variable) -> impl Iterator<Item = Variable> {
+        let taken = self.taken.get(variable).into_iter().flatten();
+        let shared = taken.filter(|(_, param)| self.is_seen_as_another(*param));
+        let passes = self.passes.get(variable).into_iter().flatten().copied();
+        passes.chain(shared.map(|(from, _)| *from))
+    }
+
+    /// Whether a value of the parameter `param` may be seen as one of another type that
+    /// has values of a parameter in it, its own included (`T extends T[]`).
+    fn is_seen_as_another(&self, param: Symbol) -> bool {
+        let becomes = self.ways.get(&Some(param)).into_iter().flatten();
+        becomes.flatten().next().is_some()
+    }
+
+    /// Whether `variable` may hold a function made here or in a function called.
     pub(crate) fn holds_own_function(&self, variable: &Variable) -> bool {
         self.own_functions.contains(variable)
     }
@@ -151,10 +199,10 @@ impl MissingFlow {
             if !holds || !reached.insert((variable, kind)) {
                 continue;
             }
-            for to in self.passes.get(&variable).into_iter().flatten() {
-                pending.push((*to, kind));
+            for to in self.passed_to(&variable) {
+                pending.push((to, kind));
                 let becomes = self.ways.get(&kind).into_iter().flatten();
-                pending.extend(becomes.map(|other| (*to, *other)));
+                pending.extend(becomes.map(|other| (to, *other)));
             }
         }
         // What is in it with no type is asked as the erased value it is.
@@ -166,11 +214,11 @@ impl MissingFlow {
     /// Record that a value of one of the `declared` parameters may be one of
     /// another by their bounds: a `U extends T` is a `T`, and a guard
     /// (`item is U`) finds that a `T` is one.
-    pub(crate) fn add_bounds(&mut self, mir: &Mir, declared: &[TypeParamDef]) {
+    pub(crate) fn add_bounds(&mut self, kinds: &StoredKinds<'_>, declared: &[TypeParamDef]) {
         for param in declared {
             let own = Some(param.name);
-            let bound = param.constraint.map(|ty| stored_kinds(mir, ty));
-            for of in bound.into_iter().flatten().filter(Option::is_some) {
+            let bound = param.constraint.map(|ty| kinds.of_type(ty));
+            for of in bound.into_iter().flatten().flatten().map(Some) {
                 self.ways.entry(own).or_default().insert(of);
                 self.ways.entry(of).or_default().insert(own);
             }
@@ -179,10 +227,14 @@ impl MissingFlow {
 
     /// What a value given in one of `slots` may become in another by this function,
     /// where each is the type a slot has in it and the one it has for a caller.
-    pub(crate) fn carried(&self, mir: &Mir, slots: &[(TypeId, TypeId)]) -> Vec<(Kind, Kind)> {
+    pub(crate) fn carried(
+        &self,
+        types: &StoredKinds<'_>,
+        slots: &[(TypeId, TypeId)],
+    ) -> Vec<(Kind, Kind)> {
         let kinds: Vec<_> = slots
             .iter()
-            .map(|(declared, here)| (stored_kinds(mir, *declared), stored_kinds(mir, *here)))
+            .map(|(declared, here)| (types.of_type(*declared), types.of_type(*here)))
             .collect();
         let mut steps = Vec::new();
         for (declared, here) in &kinds {
@@ -208,7 +260,7 @@ impl MissingFlow {
     pub(crate) fn add_ways(&mut self, steps: Vec<(Kind, Kind)>) -> bool {
         let mut grows = false;
         for (from, to) in steps {
-            grows |= from != to && self.ways.entry(from).or_default().insert(to);
+            grows |= self.ways.entry(from).or_default().insert(to);
         }
         if grows {
             self.close_ways();
@@ -230,7 +282,7 @@ impl MissingFlow {
             let mut found = HashSet::new();
             while let Some(next) = pending.pop() {
                 for other in steps.get(&next).into_iter().flatten() {
-                    if *other != kind && found.insert(*other) {
+                    if found.insert(*other) {
                         pending.push(*other);
                     }
                 }
@@ -250,10 +302,17 @@ impl MissingFlow {
         let mut reached = HashSet::new();
         while let Some(variable) = pending.pop() {
             if keep(&variable) && reached.insert(variable) {
-                pending.extend(self.passes.get(&variable).into_iter().flatten().copied());
+                pending.extend(self.passed_to(&variable));
             }
         }
         reached
+    }
+
+    /// Record that the new list `made` took bare values of `param` from `list`.
+    fn take(&mut self, made: Option<Variable>, list: Option<Variable>, param: Symbol) {
+        if let (Some(from), Some(to)) = (made, list) {
+            self.taken.entry(from).or_default().push((to, param));
+        }
     }
 
     /// Record that `from` passes its value to `to`.
@@ -268,6 +327,8 @@ impl MissingFlow {
 struct Walk<'mir> {
     /// The program.
     mir: &'mir Mir,
+    /// What the values of each type are of.
+    kinds: &'mir StoredKinds<'mir>,
     /// The body.
     body: MirBody<'mir>,
 }
@@ -282,7 +343,7 @@ impl Walk<'_> {
             let Some(ty) = self.mentioned_type(local) else {
                 continue;
             };
-            let stored = stored_kinds(self.mir, ty);
+            let stored = self.kinds.of_type(ty);
             if !stored.is_empty() {
                 flow.storing.insert((self.body.owner, local), stored);
             }
@@ -322,15 +383,20 @@ impl Walk<'_> {
         matches!(self.mir.types.get(payload), Some(Type::TypeParam { .. }))
     }
 
-    /// Whether a new container made from what `local` holds can share a container
-    /// with it. From a `T[]` it only takes values of `T`, which nothing is put in.
-    fn shares_parts(&self, local: LocalId) -> bool {
-        let Some(ty) = self.mentioned_type(local) else {
-            return false;
+    /// The type parameter whose bare values are all the items of the list or set in
+    /// `local`.
+    fn bare_items(&self, local: LocalId) -> Option<Symbol> {
+        let peeled = |ty| {
+            let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
+            self.mir.types.get(payload)
         };
-        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
-        !matches!(self.mir.types.get(payload),
-            Some(Type::List(item) | Type::Set(item)) if self.is_bare(*item))
+        let (Type::List(item) | Type::Set(item)) = peeled(self.mentioned_type(local)?)? else {
+            return None;
+        };
+        let Type::TypeParam { name } = peeled(*item)? else {
+            return None;
+        };
+        Some(*name)
     }
 
     /// Record what `statement` passes.
@@ -350,16 +416,18 @@ impl Walk<'_> {
 
     /// Record what `terminator` passes.
     fn terminator(&self, flow: &mut MissingFlow, terminator: &Terminator) {
-        let value = match terminator {
-            Terminator::Call {
-                callee: Callee::Op(value, _),
-                ..
-            } => Some(value),
-            _ => None,
+        let made = if let Terminator::Call {
+            callee: Callee::Op(value, _),
+            ..
+        } = terminator
+        {
+            Some(value.as_ref())
+        } else {
+            None
         };
         let mut read = Vec::new();
         terminator.reads(|operand| read_locals(operand, &mut read));
-        self.join(flow, &read, terminator.defs(), value.map(AsRef::as_ref));
+        self.join(flow, &read, terminator.defs(), made);
     }
 
     /// Record that `from` passes its value to `to`. Any type takes an erased value;
@@ -376,8 +444,8 @@ impl Walk<'_> {
         if given == taken {
             return;
         }
-        let steps = stored_kinds(self.mir, taken);
-        for kind in stored_kinds(self.mir, given) {
+        let steps = self.kinds.of_type(taken);
+        for kind in self.kinds.of_type(given) {
             if is_cast || kind.is_none() {
                 flow.ways.entry(kind).or_default().extend(&steps);
             }
@@ -407,8 +475,11 @@ impl Walk<'_> {
         let is_new = value
             .is_some_and(|made| matches!(made, Rvalue::Tuple(_)) || rvalue_mints_fresh_list(made));
         if let Some(from) = dest.filter(|local| self.is_holder(*local)) {
-            for to in holders.filter(|local| !is_new || self.shares_parts(*local)) {
-                self.pass(flow, from, to, false);
+            for to in holders {
+                match self.bare_items(to).filter(|_| is_new) {
+                    Some(param) => flow.take(self.variable(from), self.variable(to), param),
+                    None => self.pass(flow, from, to, false),
+                }
             }
         }
     }
@@ -424,6 +495,7 @@ impl Walk<'_> {
         };
         let inner = Walk {
             mir: self.mir,
+            kinds: self.kinds,
             body: closure.as_mir_body(),
         };
         for capture in &closure.captures {

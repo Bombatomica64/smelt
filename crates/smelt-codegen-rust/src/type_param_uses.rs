@@ -976,6 +976,18 @@ impl BodyWalk<'_> {
         if asks && let Some(given) = args.iter().find(|arg| self.may_be_or_hold_missing(arg)) {
             return Some((UseReason::Inspected, base_local(given)));
         }
+        // It asks the same of one that a function it made is given: what reaches the
+        // variable that function is in reaches the function.
+        let answer = Operand::Copy(Place::Local(dest));
+        if asks
+            && (self.inspected.missing)().is_received((self.owner, dest))
+            && self
+                .local_ty(dest)
+                .is_some_and(|ty| crate::stored_params::may_hold_function(self.mir, ty))
+            && self.may_be_or_hold_missing(&answer)
+        {
+            return Some((UseReason::Inspected, Some(dest)));
+        }
         if !self.local_mentions(dest) {
             return None;
         }

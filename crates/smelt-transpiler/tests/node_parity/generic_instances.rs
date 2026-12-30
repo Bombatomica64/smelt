@@ -759,6 +759,37 @@ fn a_new_container_shares_the_lists_in_it() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: a new list has the items of the one it was made from, and
+/// nothing else of it: items that are lists or records at the call, that a bound or a
+/// cast says are, a second name for the new list, a wider element type.
+///
+/// Type preservation: copying a list needs no erased value.
+#[test]
+fn a_new_list_shares_only_its_items() -> TestResult {
+    let program = verified_program("new_lists_share_their_items", &[])?;
+    ensure(
+        program.contains("fn both<E: "),
+        format!("`both` is not generic in:\n{program}"),
+    )?;
+    // What a cast finds in an item of the one list may be missing in the other.
+    ensure(
+        !program.contains(
+            "fn casted<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, U",
+        ) && !program.contains("fn by_call<")
+            && !program.contains("fn as_itself<"),
+        format!("an item seen through a cast is typed in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a function made in a called function has what that
+/// function was given: a missing element it is called with is found there. So is one
+/// given as it is read, and one given to a function kept in a list or a record.
+#[test]
+fn a_function_made_in_a_call_is_called_with_a_missing_element() -> TestResult {
+    verified_program("functions_a_called_function_made", &["sinks.ts"])?;
+    Ok(())
+}
+
 /// Behaviour, against Node: an element past the end of a `T[]` is `undefined`
 /// where any value is taken: a variable, an item, an argument.
 #[test]
