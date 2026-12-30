@@ -236,7 +236,8 @@ impl ModuleBuilder<'_> {
             Expr::Name(target_name) => {
                 let name_str = target_name.id.as_str();
                 let name_sym = self.intern_name(name_str);
-                let ty = type_hint.unwrap_or_else(|| self.intern_type(Type::UNDEFINED));
+                let given = type_hint.unwrap_or_else(|| self.intern_type(Type::UNDEFINED));
+                let ty = self.kept_binding(target_name.range, given)?;
                 let local = body.push_local(LocalDecl {
                     name: Some(name_sym),
                     ty,

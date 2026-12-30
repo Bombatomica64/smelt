@@ -10,7 +10,7 @@
 
 use std::{
     borrow::Borrow,
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -432,11 +432,13 @@ pub(crate) struct ReadyLowering {
 fn prepare_run<'run>(
     run: &'run ManifestLowering,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    left_out: &BTreeSet<String>,
 ) -> Result<Prepared<'run>, Box<dyn std::error::Error>> {
     let ordered = run.sources.iter().collect::<Vec<_>>();
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
     let lowering = SeededLowering::new(seed)
         .in_project(&run.project_dir)
+        .leaving_out(left_out)
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
@@ -446,11 +448,57 @@ fn lower_run(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
 ) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
+    lower_agreeing(run, inputs).1
+}
+
+/// [`lower_run`], and the Python classes left out of the containers for it.
+///
+/// A container keeps the members of an `Enum` as they are where the program asks for
+/// them, and the places one container goes to must agree on that
+/// (`smelt_codegen_rust::parted_classes`). Where they do not, or where the program does
+/// not lower with it, the program is lowered again without: its containers then hold what
+/// their types say.
+fn lower_agreeing(
+    run: &ManifestLowering,
+    inputs: ModuleInputs<'_>,
+) -> (
+    BTreeSet<String>,
+    Result<LoweredCrate, Box<dyn std::error::Error>>,
+) {
+    let mut left_out = BTreeSet::new();
+    loop {
+        let prepared = match prepare_run(run, inputs.ts_facts, &left_out) {
+            Ok(prepared) => prepared,
+            Err(error) => return (left_out, Err(error)),
+        };
+        let kept = prepared.lowering.classes_in_containers();
+        let lowered = lower_prepared(run, inputs, prepared);
+        let parted = match &lowered {
+            _ if kept.is_empty() => BTreeSet::new(),
+            Ok(whole) => smelt_mir::lower_hir(&whole.krate).map_or_else(
+                |_| kept.clone(),
+                |mir| smelt_codegen_rust::parted_classes(&mir, &kept),
+            ),
+            Err(_) => kept,
+        };
+        if parted.is_empty() {
+            return (left_out, lowered);
+        }
+        left_out.extend(parted);
+    }
+}
+
+/// Lowers every source of `run`, which `prepared` is ready for.
+fn lower_prepared(
+    run: &ManifestLowering,
+    inputs: ModuleInputs<'_>,
+    prepared: Prepared<'_>,
+) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
     timing::measure("manifest.frontend_lower", || {
         let Prepared {
             ordered,
             mut lowering,
-        } = prepare_run(run, inputs.ts_facts)?;
+        } = prepared;
         let mut modules = Vec::new();
         let mut source_modules = vec![None; run.sources.len()];
         for ((source, file_id), name) in ordered.iter().zip(&run.file_ids).zip(&run.module_names) {
@@ -537,11 +585,16 @@ impl ReadyLowering {
         erasure: Option<&crate::erasure::ErasureSettings>,
     ) -> Result<Vec<ManifestDiagnostic>, Box<dyn std::error::Error>> {
         let _quiet = QuietPanics::install();
+        let inputs = self.module_inputs();
+        let mut prepared = prepare_run(&self.run, inputs.ts_facts, &BTreeSet::new())?;
+        if !prepared.lowering.classes_in_containers().is_empty() {
+            let (left_out, _) = lower_agreeing(&self.run, inputs);
+            prepared = prepare_run(&self.run, inputs.ts_facts, &left_out)?;
+        }
         let Prepared {
             ordered,
             lowering: predeclared,
-        } = prepare_run(&self.run, self.ts_check.facts.as_ref())?;
-        let inputs = self.module_inputs();
+        } = prepared;
         let mut lowering = RecoverableLowering::new(predeclared);
         let mut diagnostics = Vec::new();
         for (source, file_id) in ordered.iter().zip(&self.run.file_ids) {

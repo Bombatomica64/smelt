@@ -9,7 +9,7 @@
 //!
 //! Enable the frontend with `cargo build --features python` (the default).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::{Crate, FileId, ItemId, ModuleId};
 #[cfg(feature = "python")]
@@ -83,11 +83,13 @@ pub(crate) fn module_names(
 }
 
 /// Reads the classes of the Python modules `sources`, before any is lowered.
-/// `taken` are the names of the program's TypeScript types.
+/// `taken` are the names of the program's TypeScript types. No container keeps the
+/// members of the classes `left_out`.
 #[cfg(feature = "python")]
 pub(crate) fn read_program_classes(
     sources: &[&ManifestSource],
     taken: &HashSet<String>,
+    left_out: &BTreeSet<String>,
 ) -> PyProgramClasses {
     let distinct = distinct_classes(sources, taken);
     let texts = sources
@@ -106,8 +108,15 @@ pub(crate) fn read_program_classes(
             .with_distinct_classes(distinct)
             .with_module_names(module_names(sources))
             .with_decorators(decorators)
-            .with_kept_members(&texts),
+            .with_kept_members(&texts, left_out),
     )
+}
+
+/// The classes whose instances some container of `program` keeps beside the type it is
+/// declared with.
+#[cfg(feature = "python")]
+pub(crate) fn classes_in_containers(program: &PyProgramClasses) -> BTreeSet<String> {
+    program.classes_in_containers().clone()
 }
 
 /// Gives each class of the Python modules `sources` a name no other one has,
@@ -487,7 +496,14 @@ pub(crate) const fn program_decorators(_sources: &[&ManifestSource]) -> ProgramD
 pub(crate) const fn read_program_classes(
     _sources: &[&ManifestSource],
     _taken: &HashSet<String>,
+    _left_out: &BTreeSet<String>,
 ) -> PyProgramClasses {
+}
+
+/// Without the Python frontend no container keeps a class.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn classes_in_containers(_program: &PyProgramClasses) -> BTreeSet<String> {
+    BTreeSet::new()
 }
 
 /// Returns the Python state unchanged with a "not compiled in" diagnostic.

@@ -1047,9 +1047,13 @@ impl Uses<'_> {
                 .map(|ty| (value, self.slot(ty, None)))
                 .into_iter()
                 .collect(),
-            Rvalue::TypeofValue { value }
-            | Rvalue::UnknownIs { value, .. }
-            | Rvalue::UnionArmTest { value, .. } => vec![(value, Slot::Any)],
+            Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } => {
+                vec![(value, Slot::Any)]
+            }
+            // It asks which arm of its union a value is, and an `Any` has none.
+            Rvalue::UnionArmTest { value, .. } if !self.is_dynamic(value) => {
+                vec![(value, Slot::Any)]
+            }
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToString,
                 operand,
