@@ -390,6 +390,8 @@ declare_needs! {
     PyEvent,
     /// Python URL components and query parameters.
     PyUrl,
+    /// Python HTTP clients.
+    PyHttp,
     /// Python's `re` (`py_re.rs`).
     PyRe,
     /// The characters a text of the program names (`\N{EM DASH}`), for `re`.
@@ -882,6 +884,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::PyUrl,
         &[Need::PyText, Need::SmeltList, Need::Record, Need::DepUrl],
+    ),
+    (
+        Need::PyHttp,
+        &[Need::PyBytes, Need::Record, Need::DepReqwest],
     ),
     (Need::PyEvent, &[Need::PyText]),
     (Need::PyLock, &[Need::PyText]),
@@ -2457,6 +2463,7 @@ impl RuntimeDemand {
             ClassRuntime::PyBytes => self.add(Need::PyBytes),
             ClassRuntime::PyCalendar => self.add(Need::PyCalendar),
             ClassRuntime::PyPath => self.add(Need::PyPath),
+            ClassRuntime::PyHttp => self.add(Need::PyHttp),
             ClassRuntime::PyUrl => self.add(Need::PyUrl),
             ClassRuntime::PyEvent => self.add(Need::PyEvent),
             ClassRuntime::PyLock => self.add(Need::PyLock),

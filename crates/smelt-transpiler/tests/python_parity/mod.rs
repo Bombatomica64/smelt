@@ -59,6 +59,7 @@ mod library_base64;
 mod library_calendar;
 mod library_clocks;
 mod library_files;
+mod library_http;
 mod library_lock;
 mod library_regex;
 mod library_signatures;

@@ -573,6 +573,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_bytes" => Need::PyBytes,
         "py_calendar" => Need::PyCalendar,
         "py_path" => Need::PyPath,
+        "py_http" => Need::PyHttp,
         "py_url" => Need::PyUrl,
         "py_event" => Need::PyEvent,
         "py_clock" => Need::PyClock,

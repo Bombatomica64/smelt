@@ -400,6 +400,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_path.rs"),
     },
     RuntimeModule {
+        name: "py_http",
+        source: include_str!("runtime/py_http.rs"),
+    },
+    RuntimeModule {
         name: "py_url",
         source: include_str!("runtime/py_url.rs"),
     },

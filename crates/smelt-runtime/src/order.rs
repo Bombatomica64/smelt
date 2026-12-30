@@ -60,6 +60,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyDateTime"),
     Entry::Item("SmeltPyPath"),
     Entry::Item("SmeltPyParseResult"),
+    Entry::Item("SmeltPyRequest"),
     Entry::Item("SmeltPyEvent"),
     Entry::Item("SmeltPyClock"),
     Entry::Item("SmeltPyLock"),

@@ -248,6 +248,7 @@ impl PyLibraryClass {
             }
             Self::Path | Self::Stat => ClassRuntime::PyPath,
             Self::Bytes => ClassRuntime::PyBytes,
+            Self::Request | Self::HTTPResponse => ClassRuntime::PyHttp,
             Self::ParseResult => ClassRuntime::PyUrl,
             Self::Event => ClassRuntime::PyEvent,
             Self::Lock => ClassRuntime::PyLock,
@@ -866,6 +867,8 @@ pub enum ClassRuntime {
     PyEvent,
     /// Python URL components and query parameters.
     PyUrl,
+    /// Python HTTP clients.
+    PyHttp,
     /// The binary files Python's `open` answers, which read `bytes`.
     PyBinaryFile,
     /// Python's `re.Pattern` and `re.Match`.

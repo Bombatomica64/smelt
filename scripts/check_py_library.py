@@ -19,11 +19,13 @@ from __future__ import annotations
 
 import ast
 import datetime
+import http.client
 import importlib
 import inspect
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -45,6 +47,7 @@ TEXT = "encoding=None, errors=None, text=None, universal_newlines=None"
 # CPython gives these a text signature that leaves out what they take, or none.
 # The parameters are typeshed's (`stdlib/builtins.pyi`, `stdlib/typing.pyi`).
 TYPESHED = {
+    "http.client.HTTPResponse.__exit__": "(self, /, *exc_info)",
     "time.time": "()",
     "time.monotonic": "()",
     "time.perf_counter": "()",
@@ -122,8 +125,15 @@ def denoted(name: str) -> object:
 def samples() -> dict[str, object]:
     """An instance of each class, for the attributes only an instance has."""
     folder = Path(tempfile.gettempdir())
+    incoming, outgoing = socket.socketpair()
+    with incoming, outgoing:
+        outgoing.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        response = http.client.HTTPResponse(incoming)
+        response.begin()
+        response.close()
     failure = FileNotFoundError(2, "No such file", "one", None, "two")
     return {
+        "http.client.HTTPResponse": response,
         "zoneinfo.ZoneInfo": zoneinfo.ZoneInfo("UTC"),
         "urllib.parse.ParseResult": urllib.parse.urlparse("https://example.org/"),
         "datetime.date": datetime.date.today(),

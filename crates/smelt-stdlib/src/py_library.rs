@@ -19,6 +19,7 @@ mod argparse;
 mod bytes;
 mod calendar;
 mod files;
+mod http;
 mod pathlib;
 mod re;
 mod shutil;
@@ -232,6 +233,11 @@ pub enum PyLibraryClass {
     Event,
     /// A parsed Python URL.
     ParseResult,
+    /// `urllib.request.Request`.
+    Request,
+    /// `http.client.HTTPResponse`.
+    HTTPResponse,
+
     /// `os.stat_result`.
     Stat,
     /// `zoneinfo.ZoneInfo`.
@@ -384,6 +390,26 @@ const DATE: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// The row of `urllib.request.Request`.
+const HTTP_REQUEST: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Request,
+    name: "urllib.request.Request",
+    symbol: "__SmeltPyRequest",
+    rust: "SmeltPyRequest",
+    is_ordered: false,
+    aliases: &[],
+};
+
+/// The row of `http.client.HTTPResponse`.
+const HTTP_RESPONSE: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::HTTPResponse,
+    name: "http.client.HTTPResponse",
+    symbol: "__SmeltPyHTTPResponse",
+    rust: "SmeltPyHTTPResponse",
+    is_ordered: false,
+    aliases: &[],
+};
+
 /// A URL broken into Python's six components.
 const PARSE_RESULT: PyLibraryClassRow = PyLibraryClassRow {
     class: PyLibraryClass::ParseResult,
@@ -473,6 +499,8 @@ pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[
     LOCK,
     EVENT,
     PARSE_RESULT,
+    HTTP_REQUEST,
+    HTTP_RESPONSE,
     STAT,
     ZONE,
     DATE,
@@ -492,6 +520,20 @@ type ExceptionChain = &'static [&'static str];
 
 /// The exception classes of the library's modules.
 const EXCEPTIONS: &[(&str, ExceptionChain)] = &[
+    (
+        "urllib.error.URLError",
+        &["URLError", "OSError", "Exception", "BaseException"],
+    ),
+    (
+        "urllib.error.HTTPError",
+        &[
+            "HTTPError",
+            "URLError",
+            "OSError",
+            "Exception",
+            "BaseException",
+        ],
+    ),
     (
         "gzip.BadGzipFile",
         &["BadGzipFile", "OSError", "Exception", "BaseException"],
@@ -649,6 +691,7 @@ pub fn py_library_exception_chain(name: &str) -> Option<&'static [&'static str]>
 const TABLES: &[&[PyLibraryRow]] = &[
     pathlib::ROWS,
     files::ROWS,
+    http::ROWS,
     bytes::ROWS,
     calendar::ROWS,
     threading::ROWS,
@@ -773,6 +816,8 @@ impl PyLibraryClass {
             Self::BinaryFile => &BINARY_FILE,
             Self::Lock => &LOCK,
             Self::Event => &EVENT,
+            Self::Request => &HTTP_REQUEST,
+            Self::HTTPResponse => &HTTP_RESPONSE,
             Self::ParseResult => &PARSE_RESULT,
             Self::Stat => &STAT,
             Self::ZoneInfo => &ZONE,
