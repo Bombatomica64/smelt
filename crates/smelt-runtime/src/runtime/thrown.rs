@@ -135,7 +135,7 @@ fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); /*@if
 
 // @smelt:item-end
 
-// @smelt:item smelt_converted when unknown & live_arrays
+// @smelt:item smelt_converted when unknown & caught_conversions
 /// What `convert` makes of an untyped value, or the error it throws: a value the type
 /// excludes (`undefined` at a record).
 //~ Any other panic goes on.
