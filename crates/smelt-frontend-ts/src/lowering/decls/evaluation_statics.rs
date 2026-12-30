@@ -135,7 +135,7 @@ impl EvaluationStatics {
 
     /// The names a member that mentions `named` ([`IdentifierCollector`]) reads
     /// this evaluation's frame by: the class's own, and the frame's for a test
-    /// for a private name (`#x in value`), which names no class.
+    /// for a private name (`#x in value`, `value.#x`), which names no class.
     fn frame_names(&self, named: &HashSet<String>) -> Vec<String> {
         let binding = self.binding.iter().filter(|name| named.contains(*name));
         let tested = named.iter().any(|name| name.starts_with('#'));
@@ -611,14 +611,14 @@ impl ModuleBuilder<'_> {
             }
         };
         if class_name == evaluation.frame {
-            bind_captures(self, this_local, None, body);
             // A static method runs with `this` = the class it was called on,
             // which for an inherited one is a SUBCLASS frame, but its source
             // names its own class lexically: `Box.n` in `Box`'s static method
             // is `Box`'s `n` even when `Sub.grow()` runs it. So the name binds
             // to this method's own level of the receiver's frame chain
             // (`Self::frame_level_accessors`), which is `this` itself unless
-            // the method runs as an inherited copy on a subclass frame.
+            // the method runs as an inherited copy on a subclass frame. What the
+            // class closes over is in its own frame as well.
             self.bind_ancestor_frames(
                 &evaluation,
                 named,
@@ -644,7 +644,11 @@ impl ModuleBuilder<'_> {
                 },
             );
             let frame_names = evaluation.frame_names(named);
-            if !frame_names.is_empty() {
+            let reads_capture = evaluation
+                .captures
+                .iter()
+                .any(|capture| named.contains(&capture.name));
+            if reads_capture || !frame_names.is_empty() {
                 let receiver = body.push_expr(Expr {
                     kind: ExprKind::Local(this_local),
                     ty: evaluation.frame_ty,
@@ -676,6 +680,7 @@ impl ModuleBuilder<'_> {
                 for name in frame_names {
                     self.scope.bind(name, local);
                 }
+                bind_captures(self, local, None, body);
             }
             return None;
         }
@@ -844,14 +849,21 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Every identifier a method body references, to decide which class
-    /// names of a per-evaluation chain are worth a frame binding.
-    pub(in crate::lowering) fn function_body_identifiers(
-        function_body: &oxc::ast::ast::FunctionBody<'_>,
+    /// Every identifier a method references, to decide which names of a
+    /// per-evaluation chain are worth a frame binding.
+    pub(in crate::lowering) fn function_identifiers(
+        &self,
+        function: &oxc::ast::ast::Function<'_>,
     ) -> HashSet<String> {
         let mut names = HashSet::new();
-        let mut collector = IdentifierCollector { names: &mut names };
-        oxc::ast_visit::Visit::visit_function_body(&mut collector, function_body);
+        let mut collector = IdentifierCollector {
+            names: &mut names,
+            on_class: &|name| self.is_private_static(name),
+        };
+        oxc::ast_visit::Visit::visit_formal_parameters(&mut collector, &function.params);
+        if let Some(body) = &function.body {
+            oxc::ast_visit::Visit::visit_function_body(&mut collector, body);
+        }
         names
     }
 
@@ -2384,6 +2396,8 @@ impl<'a> oxc::ast_visit::Visit<'a> for IdentifierSpanCollector<'_> {
 struct IdentifierCollector<'names> {
     /// The referenced names.
     names: &'names mut HashSet<String>,
+    /// Whether a private name is a static's.
+    on_class: &'names dyn Fn(&str) -> bool,
 }
 
 impl<'a> oxc::ast_visit::Visit<'a> for IdentifierCollector<'_> {
@@ -2396,5 +2410,17 @@ impl<'a> oxc::ast_visit::Visit<'a> for IdentifierCollector<'_> {
     fn visit_private_in_expression(&mut self, test: &oxc::ast::ast::PrivateInExpression<'a>) {
         self.names.insert(format!("#{}", test.left.name));
         oxc::ast_visit::walk::walk_private_in_expression(self, test);
+    }
+
+    /// Records the private name of a static, which the value it is used on is
+    /// tested to be the class of.
+    fn visit_private_field_expression(
+        &mut self,
+        member: &oxc::ast::ast::PrivateFieldExpression<'a>,
+    ) {
+        if (self.on_class)(member.field.name.as_str()) {
+            self.names.insert(format!("#{}", member.field.name));
+        }
+        oxc::ast_visit::walk::walk_private_field_expression(self, member);
     }
 }

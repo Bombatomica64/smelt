@@ -1675,22 +1675,32 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Some(read) =
+        let on_frame = self.tested_frame_name(field_name).is_some();
+        let tested =
             self.on_private_class(object, (field_name, private_use), body, |this, tested| {
-                this.private_field_member(object, (field_name, private_use), span, tested)
-                    .map(Some)
-            })?
-        {
+                // The test is the receiver's, so that the field stays a place.
+                if on_frame {
+                    this.tested_receiver(object, field_name, tested)
+                } else {
+                    this.private_field_member(object, (field_name, private_use), span, tested)
+                }
+                .map(Some)
+            })?;
+        if !on_frame && let Some(read) = tested {
             return Ok(read);
         }
         // `C.#n` (or `this.#n` in a static initializer or method) names a
         // private STATIC of the class, read like its public statics.
-        if let Some(read) =
-            self.static_member_read(object, &format!("#{field_name}"), span, body)?
+        if tested.is_none()
+            && let Some(read) =
+                self.static_member_read(object, &format!("#{field_name}"), span, body)?
         {
             return Ok(read);
         }
-        let receiver = self.expression(object, body)?;
+        let receiver = match tested {
+            Some(frame) => frame,
+            None => self.tested_receiver(object, field_name, body)?,
+        };
         let receiver = self.private_receiver(receiver, field_name, private_use, body);
         let receiver_ty = Self::expr_ty(body, receiver);
         // A private name is not the property of the same spelling; see

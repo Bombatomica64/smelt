@@ -136,6 +136,15 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether the private name `name` is a static's.
+    pub(in crate::lowering) fn is_private_static(&self, name: &str) -> bool {
+        self.private_scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.names.get(name))
+            .is_some_and(|member| member.on_class)
+    }
+
     /// The class whose instances have the private member `name`.
     pub(in crate::lowering) fn private_owner(&self, name: &str) -> Option<Symbol> {
         self.private_name_declarer(name)
@@ -192,7 +201,7 @@ impl ModuleBuilder<'_> {
         let frame = self.tested_frame(name, span, body);
         let kind = match (declarer.member.on_class, frame) {
             (true, _) => ExprKind::BinOp {
-                op: BinOp::Eq,
+                op: BinOp::JsStrictEq,
                 lhs: value,
                 rhs: self.private_class_value(&declarer, name, test.left.span(), body)?,
             },
@@ -239,13 +248,43 @@ impl ModuleBuilder<'_> {
     }
 
     /// The class `object` was tested to be, where a private static is used on it
-    /// ([`Self::on_private_class`]).
+    /// ([`Self::on_private_class`]). A class made at each evaluation has no
+    /// name to use: what it was tested to be is a frame
+    /// ([`Self::tested_receiver`]).
     pub(in crate::lowering) fn tested_private_class(
         &self,
         object: &Expression<'_>,
     ) -> Option<String> {
-        let (span, class) = self.tested_private_class.as_ref()?;
-        (*span == object.span()).then(|| class.clone())
+        let (_, class) = self.tested_private(object)?;
+        self.ctx
+            .evaluation_statics
+            .values()
+            .all(|evaluation| evaluation.binding.as_ref() != Some(class))
+            .then(|| class.clone())
+    }
+
+    /// The test `object` passed, where a private static is used on it.
+    fn tested_private(&self, object: &Expression<'_>) -> Option<&(oxc::span::Span, String)> {
+        self.tested_private_class
+            .as_ref()
+            .filter(|(span, _)| *span == object.span())
+    }
+
+    /// `object`, whose private `#name` is used: the frame it was tested to be,
+    /// where it was.
+    pub(in crate::lowering) fn tested_receiver(
+        &mut self,
+        object: &Expression<'_>,
+        name: &str,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.expression_span(object);
+        if self.tested_private(object).is_some()
+            && let Some(frame) = self.tested_frame(name, span, body)
+        {
+            return Ok(frame);
+        }
+        self.expression(object, body)
     }
 
     /// The class whose private static `#name` is used on `object`, when only a
@@ -255,11 +294,24 @@ impl ModuleBuilder<'_> {
         let declarer = self
             .private_name_declarer(name)
             .filter(|declarer| declarer.member.on_class)?;
-        let named = self.static_method_receiver(object).is_some()
+        let named = self.names_tested_frame(object, name)
+            || self.static_method_receiver(object).is_some()
             || self
                 .static_class_receiver(object)
                 .is_some_and(|class| class == declarer.text || self.classes.item(&class).is_some());
-        (!named && self.tested_private_class(object).is_none()).then_some(declarer)
+        (!named && self.tested_private(object).is_none()).then_some(declarer)
+    }
+
+    /// Whether `object` is the name, in its own body, of a class evaluated each
+    /// time it is reached: the variable that holds the frame `#name` is tested
+    /// against ([`Self::tested_frame_name`]).
+    fn names_tested_frame(&self, object: &Expression<'_>, name: &str) -> bool {
+        let Expression::Identifier(object) = object else {
+            return false;
+        };
+        self.tested_frame_name(name)
+            .and_then(|frame| self.scope.lookup(&frame))
+            .is_some_and(|frame| self.scope.lookup(object.name.as_str()) == Some(frame))
     }
 
     /// What `lower` makes of a use of the private static `#name` of `object`, an
@@ -310,7 +362,7 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let is_class = body.push_expr(Expr {
             kind: ExprKind::BinOp {
-                op: BinOp::Eq,
+                op: BinOp::JsStrictEq,
                 lhs: receiver,
                 rhs: class,
             },

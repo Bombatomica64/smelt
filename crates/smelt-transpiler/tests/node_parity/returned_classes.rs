@@ -126,3 +126,18 @@ fn classes_constructed_through_values() -> TestResult {
 fn inner_classes_named_like_module_classes() -> TestResult {
     verified_program("same_named_inner_classes", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a private static of a class made again by each call is
+/// that class's own, by its name, by `this` and by a parameter, in methods, in
+/// arrows and compound writes; on the class of another call it throws.
+#[test]
+fn private_statics_are_of_the_class_each_call_makes() -> TestResult {
+    verified_program("private_statics_per_evaluation", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a static method run on a subclass writes the static of
+/// the class it names, and reads what the call that made its class closed over.
+#[test]
+fn an_inherited_static_method_keeps_the_statics_it_names() -> TestResult {
+    verified_program("statics_per_evaluation", &[]).map(drop)
+}

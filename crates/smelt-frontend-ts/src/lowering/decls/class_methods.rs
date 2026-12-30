@@ -942,10 +942,8 @@ impl ModuleBuilder<'_> {
                     // its constructor takes the frame first
                     // (`decls::evaluation_statics`).
                     if !is_static {
-                        let named = if this.lowering_evaluation_statics.is_some()
-                            && let Some(function_body) = function_body
-                        {
-                            Self::function_body_identifiers(function_body)
+                        let named = if this.lowering_evaluation_statics.is_some() {
+                            this.function_identifiers(&method.value)
                         } else {
                             std::collections::HashSet::new()
                         };
