@@ -1489,14 +1489,15 @@ impl ModuleBuilder<'_> {
     /// without lowering the constructor body.
     ///
     /// This pass runs before any method body is lowered, so it cannot ask the
-    /// expression lowerer for a type. Three value shapes carry one anyway:
+    /// expression lowerer for a type. These value shapes carry one anyway:
     ///
     /// * a reference to an `__init__` parameter — the parameter's type;
     /// * a scalar literal (`0`, `1.5`, `"s"`, `True`, `None`);
+    /// * arithmetic over scalar parameters and literals;
     /// * a constructor call for a class already registered in this module —
     ///   `self.inner = Inner()` — which yields that class's type.
     ///
-    /// Anything else (a call result, an operator expression, an empty container
+    /// Anything else (a call result, an empty container
     /// with no element type) returns `None` and simply does not declare a
     /// field; guessing would be worse than leaving it undeclared.
     fn constructor_value_type(
@@ -1505,6 +1506,7 @@ impl ModuleBuilder<'_> {
         param_types: &HashMap<&str, TypeId>,
     ) -> Option<TypeId> {
         match value {
+            Expr::BinOp(_) | Expr::UnaryOp(_) => self.field_arithmetic_type(value, param_types),
             Expr::Name(name) => param_types.get(name.id.as_str()).copied(),
             Expr::NumberLiteral(number) => match &number.value {
                 Number::Int(_) => Some(self.intern_type(Type::PyInt)),
@@ -1519,6 +1521,37 @@ impl ModuleBuilder<'_> {
             Expr::Call(call) => self.unlowered_construction_type(call, param_types),
             _ => None,
         }
+    }
+
+    /// Reuse expression lowering for a computed field before its method
+    /// has a body. Only scalar operands are self-contained here. An object
+    /// could dispatch to a method we have yet to declare.
+    fn field_arithmetic_type(&mut self, value: &Expr, params: &HashMap<&str, TypeId>) -> Option<TypeId> {
+        fn scalar(builder: &ModuleBuilder<'_>, expr: &Expr, params: &HashMap<&str, TypeId>) -> bool {
+            match expr {
+                Expr::BinOp(op) => scalar(builder, &op.left, params) && scalar(builder, &op.right, params),
+                Expr::UnaryOp(op) => scalar(builder, &op.operand, params),
+                Expr::Name(name) => matches!(
+                    params.get(name.id.as_str()).and_then(|ty| builder.ctx.krate.types.get(*ty)),
+                    Some(Type::PyInt | Type::Float | Type::PyStr | Type::Bool)
+                ),
+                Expr::NumberLiteral(_) | Expr::StringLiteral(_) | Expr::BooleanLiteral(_) => true,
+                _ => false,
+            }
+        }
+        if !scalar(self, value, params) {
+            return None;
+        }
+        let span = self.span(value.range());
+        self.with_fn_scope(FnKind::Sync, |this| {
+            let mut body = Body::new(None, span);
+            let mut ordered = params.iter().collect::<Vec<_>>();
+            ordered.sort_unstable_by_key(|(name, _)| **name);
+            for (name, ty) in ordered {
+                this.nested_local(name, *ty, span, &mut body);
+            }
+            this.supplied_type(value, None, &mut body)
+        })
     }
 
     /// Returns whether `__init__` directly assigns the named instance field.

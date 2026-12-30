@@ -208,3 +208,9 @@ fn inferred_generator_items() -> TestResult {
 fn inferred_method_arguments() -> TestResult {
     verified_program("inferred_methods").map(|_| ())
 }
+
+/// A constructor gives its stored fields the types supplied at calls.
+#[test]
+fn inferred_constructor_arguments() -> TestResult {
+    verified_program("inferred_constructors").map(|_| ())
+}

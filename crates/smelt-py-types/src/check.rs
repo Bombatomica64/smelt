@@ -119,11 +119,7 @@ pub fn resolve_program_types(
     project_root: &Path,
 ) -> Result<Vec<crate::ResolvedModuleTypes>> {
     let program = LaidProgram::write(sources, &[], project_root)?;
-    program
-        .locations
-        .iter()
-        .map(|location| crate::file_types(&program.db, location))
-        .collect()
+    crate::program_types(&program.db, &program.locations)
 }
 
 /// A program written to a directory of its own, for ty to read.
@@ -246,6 +242,58 @@ mod tests {
             .map(|(path, (_, text))| CheckSource { path, text })
             .collect::<Vec<_>>();
         check_sources(&sources, &[], root)
+    }
+
+    /// A caller may precede the defining module. The default refers to
+    /// that module's constant, even when the caller uses the same name.
+    #[test]
+    fn constructor_arguments_across_modules() -> Result<()> {
+        let root = Path::new("/smelt-check-project");
+        let model = "STEP = 2\nclass Scale:\n    def __init__(self, value, *, step=STEP):\n        self.value = value * step\n";
+        let sources = [
+            CheckSource {
+                path: &root.join("main.py"),
+                text: "from model import Scale as Factor\nSTEP = 'x'\nFactor(3)\nFactor(value=5, step=4)\n",
+            },
+            CheckSource {
+                path: &root.join("model.py"),
+                text: model,
+            },
+        ];
+        let resolved = resolve_program_types(&sources, root)?;
+        assert_eq!(resolved.len(), 2);
+        for name in ["value,", "step="] {
+            let offset = model.find(name).context("missing constructor parameter")?;
+            assert_eq!(
+                resolved[1].param_type_at(u32::try_from(offset)?),
+                Some("int")
+            );
+        }
+        Ok(())
+    }
+
+    /// One incompatible or unknown argument prevents choosing a layout.
+    #[test]
+    fn conflicting_constructor_calls() -> Result<()> {
+        for calls in [
+            "C(1)\nC('a')\nC(2)",
+            "C('a')\nC(1)",
+            "C(1)\ndef use(x):\n    C(x)",
+        ] {
+            let source = format!(
+                "class C:\n    def __init__(self, value):\n        self.value = value\n{calls}\n"
+            );
+            let resolved = crate::resolve_module_types(&source, "model")?;
+            let offset = source
+                .find("value")
+                .context("missing constructor parameter")?;
+            assert_eq!(
+                resolved.param_type_at(u32::try_from(offset)?),
+                None,
+                "{calls}"
+            );
+        }
+        Ok(())
     }
 
     /// A well-typed program reports no error.

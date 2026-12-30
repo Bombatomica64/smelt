@@ -57,6 +57,7 @@
 use std::collections::HashMap;
 
 mod check;
+mod constructors;
 pub(crate) mod db;
 
 pub use check::{
@@ -212,13 +213,40 @@ pub fn resolve_module_types(source: &str, module_stem: &str) -> Result<ResolvedM
 
     let file_system_path = SystemPathBuf::from_path_buf(file_path)
         .map_err(|original| anyhow!("non-UTF-8 source path: {}", original.display()))?;
-    let resolved = file_types(&db, &file_system_path)?;
+    let resolved = program_types(&db, std::slice::from_ref(&file_system_path))?
+        .pop()
+        .context("missing module")?;
     drop(guard);
     Ok(resolved)
 }
 
+/// Collect class bindings before visiting calls, independently of import order.
+fn program_types(db: &SmeltTyDb, paths: &[SystemPathBuf]) -> Result<Vec<ResolvedModuleTypes>> {
+    let mut constructors = constructors::Constructors::default();
+    for (index, path) in paths.iter().enumerate() {
+        let file = system_path_to_file(db, path).context("resolve file in ty db")?;
+        let program_file = db.program().program_file(db, file);
+        let parsed = parsed_module(db, program_file.python_file(db)).load(db);
+        constructors.index(
+            index,
+            &SemanticModel::new(db, program_file),
+            &parsed.syntax().body,
+        );
+    }
+    let mut modules = paths
+        .iter()
+        .map(|path| file_types(db, path, &mut constructors))
+        .collect::<Result<Vec<_>>>()?;
+    constructors.finish(&mut modules);
+    Ok(modules)
+}
+
 /// The types ty finds in the file at `path` of `db`.
-fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleTypes> {
+fn file_types<'db>(
+    db: &'db SmeltTyDb,
+    path: &SystemPathBuf,
+    constructors: &mut constructors::Constructors<'db>,
+) -> Result<ResolvedModuleTypes> {
     let file = system_path_to_file(db, path).context("resolve file in ty db")?;
 
     // Since ty 0.0.10 the semantic model and the parser are keyed on the
@@ -233,6 +261,7 @@ fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleType
     let environment = ProgramEnvironment::from_program(db.program());
 
     let mut collector = TypeCollector {
+        constructors,
         db,
         environment: &environment,
         model: &model,
@@ -273,6 +302,8 @@ fn unique_temp_dir() -> std::path::PathBuf {
 /// type is derived only from the `return` statements in *its own* body, not
 /// those of nested functions (see [`FunctionReturnVisitor`]).
 struct TypeCollector<'a, 'db> {
+    /// Call evidence for classes throughout the program.
+    constructors: &'a mut constructors::Constructors<'db>,
     /// `ty` project database used to display resolved types.
     db: &'db SmeltTyDb,
     /// Program context a resolved `Type` is rendered against (ty 0.0.10+).
@@ -505,6 +536,9 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
                     .keyword_receivers
                     .insert(call.arguments.start().to_u32(), spelling);
             }
+        }
+        if let Expr::Call(call) = expr {
+            self.record_constructor(call);
         }
         self.record_display_items(expr);
         self.record_put_items(expr);
