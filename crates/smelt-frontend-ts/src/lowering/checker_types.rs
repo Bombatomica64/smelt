@@ -2766,9 +2766,8 @@ impl ModuleBuilder<'_> {
         };
         match (wide_ty, narrow_ty) {
             (_, Type::Unknown) => false,
-            (Type::Unknown, _)
-            | (Type::Optional(..), Type::None(_))
-            | (Type::PropKey, Type::String | Type::Symbol | Type::Float) => true,
+            (Type::Unknown, _) => true,
+            (Type::Optional(..), Type::None(_)) => true,
             (Type::Optional(wide_item, _), Type::Optional(narrow_item, _)) => {
                 self.type_accepts_all_of(*wide_item, *narrow_item)
             }
