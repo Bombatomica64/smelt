@@ -1029,6 +1029,12 @@ fn smelt_converted<T>(convert: impl FnOnce() -> T) -> Result<T, SmeltPanic> {
 /// object.
 fn smelt_throw_absent(message: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: message.to_owned() }) }
 
+/// Throw the `TypeError` of a union value held in an arm its target type
+/// excludes.
+#[cold]
+#[inline(never)]
+fn smelt_throw_union_arm(expected: &str, actual: &str) -> ! { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: format!("Smelt union cast: expected {expected}, got {actual}") }) }
+
 thread_local! {
     static SMELT_VIRTUAL_TIME: ::std::cell::Cell<::std::time::Duration> = const { ::std::cell::Cell::new(::std::time::Duration::ZERO) };
     static SMELT_TIMER_EPOCH: ::std::cell::Cell<Option<::std::time::Instant>> = const { ::std::cell::Cell::new(None) };
@@ -1086,7 +1092,6 @@ impl<T> SmeltList<T> {
     fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
     fn len(&self) -> usize { self.values.borrow().len() }
     fn is_empty(&self) -> bool { self.values.borrow().is_empty() }
-    fn store_sorted(&self, mut sorted: Vec<T>) { let mut values = self.borrow_mut(); if values.len() > sorted.len() { sorted.extend(values.drain(sorted.len()..)); } *values = sorted; }
     fn replace_all(&self, values: Vec<T>) { *self.values.borrow_mut() = values; }
 }
 #[allow(dead_code)]
@@ -1100,9 +1105,6 @@ impl<T: Clone> SmeltList<T> {
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
     fn get_index(&self, index: usize) -> Option<T> { self.values.borrow().get(index).cloned() }
     fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } }
-    fn visit_slots(&self) -> impl DoubleEndedIterator<Item = (usize, Option<T>)> + '_ { (0..self.len()).map(|index| (index, self.get_index(index))) }
-    fn visit_entries(&self) -> impl DoubleEndedIterator<Item = (usize, T)> + '_ { self.visit_slots().filter_map(|(index, slot)| slot.map(|item| (index, item))) }
-    fn iterate_entries(&self) -> impl Iterator<Item = (usize, T)> + '_ { (0..).map_while(|index| self.get_index(index).map(|item| (index, item))) }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.values.borrow().clone().into_iter() }
 }
 impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::new(values) } }
@@ -7634,7 +7636,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
-    }); let smelt_array = &order.shapes; let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(Some(Some(smelt_item.clone()))) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
+    }); order.shapes.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(Some(Some(smelt_item.clone()))) }).collect::<Vec<_>>() });
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = Into::<SmeltList<_>>::into(order.totals.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&order.totals, smelt_key)).collect::<Vec<_>>());
@@ -7690,20 +7692,36 @@ fn __smelt_from_unknown_record_1(smelt_value: SmeltUnknown) -> Square {
 use super::*;
 
 pub(crate) fn area(shape: Option<Option<SmeltUnion4>>) -> f64 {
-    let _smelt_tmp_4: f64;
-    let _smelt_tmp_6: f64;
-    let _smelt_tmp_7: f64;
-    let _smelt_tmp_10: f64;
-    let _smelt_tmp_1: SmeltUnion4 = shape.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'kind')")).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of null (reading 'kind')"));
+    let _smelt_tmp_3: Option<Circle>;
+    let _smelt_tmp_4: Circle;
+    let _smelt_tmp_5: f64;
+    let _smelt_tmp_6: Option<Circle>;
+    let _smelt_tmp_7: Circle;
+    let _smelt_tmp_8: f64;
+    let _smelt_tmp_9: f64;
+    let _smelt_tmp_10: Option<Square>;
+    let _smelt_tmp_11: Square;
+    let _smelt_tmp_12: Option<Square>;
+    let _smelt_tmp_13: Square;
+    let _smelt_tmp_14: f64;
+    let _smelt_tmp_1: SmeltUnion4 = shape.clone().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'kind')")).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of null (reading 'kind')"));
     let _smelt_tmp_2: bool = (*match &_smelt_tmp_1 { SmeltUnion4::M0(smelt_union_arm) => &smelt_union_arm.kind, SmeltUnion4::M1(smelt_union_arm) => &smelt_union_arm.kind }) == "circle";
     if _smelt_tmp_2 {
-    _smelt_tmp_4 = 3.141592653589793 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));
-    _smelt_tmp_6 = _smelt_tmp_4 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));
-    _smelt_tmp_7 = smelt_math_round(_smelt_tmp_6);
-    return _smelt_tmp_7;
+    _smelt_tmp_3 = shape.clone().flatten().map(|smelt_value| match smelt_value { SmeltUnion4::M0(value) => value, SmeltUnion4::M1(_) => smelt_throw_union_arm("Circle", "Square") });
+    _smelt_tmp_4 = _smelt_tmp_3.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'radius')"));
+    _smelt_tmp_5 = 3.141592653589793 * _smelt_tmp_4.radius;
+    _smelt_tmp_6 = shape.flatten().map(|smelt_value| match smelt_value { SmeltUnion4::M0(value) => value, SmeltUnion4::M1(_) => smelt_throw_union_arm("Circle", "Square") });
+    _smelt_tmp_7 = _smelt_tmp_6.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'radius')"));
+    _smelt_tmp_8 = _smelt_tmp_5 * _smelt_tmp_7.radius;
+    _smelt_tmp_9 = smelt_math_round(_smelt_tmp_8);
+    return _smelt_tmp_9;
     } else {
-    _smelt_tmp_10 = smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "side")) * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "side"));
-    return _smelt_tmp_10;
+    _smelt_tmp_10 = shape.clone().flatten().map(|smelt_value| match smelt_value { SmeltUnion4::M1(value) => value, SmeltUnion4::M0(_) => smelt_throw_union_arm("Square", "Circle") });
+    _smelt_tmp_11 = _smelt_tmp_10.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'side')"));
+    _smelt_tmp_12 = shape.flatten().map(|smelt_value| match smelt_value { SmeltUnion4::M1(value) => value, SmeltUnion4::M0(_) => smelt_throw_union_arm("Square", "Circle") });
+    _smelt_tmp_13 = _smelt_tmp_12.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'side')"));
+    _smelt_tmp_14 = _smelt_tmp_11.side * _smelt_tmp_13.side;
+    return _smelt_tmp_14;
     }
 }
 

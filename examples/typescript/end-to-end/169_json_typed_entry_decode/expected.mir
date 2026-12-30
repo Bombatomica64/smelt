@@ -8,26 +8,38 @@ fn area (FuncId(0)) -> Float
     %0 param shape: Optional<Nullable<Circle | Square>>
     %1 temp: Circle | Square
     %2 temp: Bool
-    %3 temp: Circle | Square
-    %4 temp: Float
-    %5 temp: Circle | Square
-    %6 temp: Float
-    %7 temp: Float
-    %8 temp: Circle | Square
-    %9 temp: Circle | Square
-    %10 temp: Float
+    %3 temp: Optional<Circle>
+    %4 temp: Circle
+    %5 temp: Float
+    %6 temp: Optional<Circle>
+    %7 temp: Circle
+    %8 temp: Float
+    %9 temp: Float
+    %10 temp: Optional<Square>
+    %11 temp: Square
+    %12 temp: Optional<Square>
+    %13 temp: Square
+    %14 temp: Float
   bb0:
-    %1 = present move %0 else "Cannot read properties of undefined (reading 'kind')" or "Cannot read properties of null (reading 'kind')"
+    %1 = present copy %0 else "Cannot read properties of undefined (reading 'kind')" or "Cannot read properties of null (reading 'kind')"
     %2 = copy %1.field0 == "circle"
     switch move %2 ? bb1 : bb2
   bb1:
-    %4 = 3.141592653589793 * copy %1.field1
-    %6 = move %4 * copy %1.field1
-    %7 = numeric_round move %6
-    return move %7
+    %3 = copy %0
+    %4 = present move %3 else "Cannot read properties of undefined (reading 'radius')"
+    %5 = 3.141592653589793 * copy %4.field1
+    %6 = move %0
+    %7 = present move %6 else "Cannot read properties of undefined (reading 'radius')"
+    %8 = move %5 * copy %7.field1
+    %9 = numeric_round move %8
+    return move %9
   bb2:
-    %10 = copy %1.field3 * copy %1.field3
-    return move %10
+    %10 = copy %0
+    %11 = present move %10 else "Cannot read properties of undefined (reading 'side')"
+    %12 = move %0
+    %13 = present move %12 else "Cannot read properties of undefined (reading 'side')"
+    %14 = copy %11.field3 * copy %13.field3
+    return move %14
 
 fn count_nodes (FuncId(1)) -> Float
   locals

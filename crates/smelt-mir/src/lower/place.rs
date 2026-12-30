@@ -6,7 +6,7 @@
 //! `TypeAssert`/`UnknownCast` wrappers. [`LoweringCtx::lower_place`] handles
 //! those; every other [`ExprKind`] is a value expression and is rejected there.
 
-use smelt_hir::{ExprId, ExprKind};
+use smelt_hir::{ExprId, ExprKind, Type};
 
 use crate::{Constant, GlobalProjection, Operand, Place};
 
@@ -280,6 +280,9 @@ impl LoweringCtx<'_> {
         span: smelt_hir::Span,
     ) -> Result<LoweredPlaceBase, LowerError> {
         let receiver_expr = self.hir_expr(receiver)?.clone();
+        if let Some(erased) = self.asserted_erased_list(receiver)? {
+            return self.place_base_local(erased, span);
+        }
         // `record[key].field = v` writes into the entry, or throws when there is
         // none: root at the entry's place and commit the written value to it.
         if let ExprKind::PresentValue { value, message } = &receiver_expr.kind {
@@ -343,6 +346,25 @@ impl LoweringCtx<'_> {
         }
         writebacks.push((WritebackTarget::Place(place), local));
         Ok((local, writebacks))
+    }
+
+    /// The erased value the list `receiver` is asserted from
+    /// (`(er as number[])[0] = v`, or `er` after `Array.isArray(er)`).
+    ///
+    /// Its elements are written through the erased array: the assertion answers a
+    /// converted copy of them, and JavaScript has one array.
+    fn asserted_erased_list(&self, receiver: ExprId) -> Result<Option<ExprId>, LowerError> {
+        let expr = self.hir_expr(receiver)?;
+        let (ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. }) = expr.kind
+        else {
+            return Ok(None);
+        };
+        let is_list = matches!(self.krate.types.get(expr.ty), Some(Type::List(_)));
+        let value_ty = self.hir_expr(value)?.ty;
+        if is_list && matches!(self.krate.types.get(value_ty), Some(Type::Unknown)) {
+            return Ok(Some(value));
+        }
+        self.asserted_erased_list(value)
     }
 
     /// What the read of the element `expr_id` answers when there is none
@@ -442,10 +464,8 @@ impl LoweringCtx<'_> {
     /// global: the write goes to the map the global held before.
     fn global_writes_in_place(&self, receiver: ExprId) -> Result<bool, LowerError> {
         let ty = self.hir_expr(receiver)?.ty;
-        Ok(
-            matches!(self.krate.types.get(ty), Some(smelt_hir::Type::Dict(..)))
-                && !self.volatile_locals.is_replaced(self.body.id, receiver),
-        )
+        Ok(matches!(self.krate.types.get(ty), Some(Type::Dict(..)))
+            && !self.volatile_locals.is_replaced(self.body.id, receiver))
     }
 
     /// A copy of the global `receiver` reads, as a write root, with the

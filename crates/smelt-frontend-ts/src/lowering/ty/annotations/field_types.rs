@@ -713,7 +713,7 @@ impl ModuleBuilder<'_> {
     /// Whether union arm `item` is a plain interface (no heritage) that
     /// declares neither a field nor a method named `field`: a read of
     /// `field` can never land on such an arm's own data.
-    fn interface_arm_lacks_member(
+    pub(in crate::lowering) fn interface_arm_lacks_member(
         &self,
         item: smelt_hir::TypeId,
         field: smelt_hir::Symbol,
