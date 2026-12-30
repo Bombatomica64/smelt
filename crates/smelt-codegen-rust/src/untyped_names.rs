@@ -549,8 +549,8 @@ impl<'mir> Names<'mir> {
                         pending.extend(&self.named(slot).names);
                     }
                 }
-                Name::Dictionary(at) => pending.extend(&self.named(at).names),
-                Name::Param(..) => {}
+                // A type that names a dictionary names what it holds as well.
+                Name::Dictionary(_) | Name::Param(..) => {}
             }
         }
         reached
@@ -931,9 +931,13 @@ impl<'mir> Walk<'mir, '_> {
 
     /// A call of which nothing is known.
     fn untyped_call(&mut self, args: &[Operand], slots: &[At]) {
-        let given = args.iter().flat_map(|arg| self.operand(arg));
-        for at in given.chain(slots.iter().copied()).collect::<Vec<_>>() {
-            self.names.lose_type(at);
+        for arg in args {
+            for at in self.operand(arg) {
+                self.names.lose_type(at);
+            }
+        }
+        for slot in slots {
+            self.names.lose_type(*slot);
         }
     }
 

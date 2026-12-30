@@ -308,7 +308,7 @@ impl Scan<'_> {
         }
         match statement {
             Statement::AssignPlace { place, .. } => {
-                types.extend(place_type(self.mir, locals, place))
+                types.extend(place_type(self.mir, locals, place));
             }
             // The target is a part of a dictionary, whose type says what it holds.
             Statement::DictEntryUpdate { .. } => {

@@ -28,7 +28,7 @@ fn spelled(mir: &Mir, records: &HashSet<Symbol>) -> Vec<String> {
 
 /// One way for the record `P` of a program to get a name without a type, or for all
 /// its names to have one. `Q` and `R` are other records, `W` holds a `P` and `V` a `Q`.
-const PROGRAMS: [(&str, &str, &str); 30] = [
+const PROGRAMS: [(&str, &str, &str); 34] = [
     (
         "nothing",
         "const p: P = { x: 1, p: 1 }; console.log(p, p.x);",
@@ -59,6 +59,26 @@ const PROGRAMS: [(&str, &str, &str); 30] = [
         "a parsed value that is kept",
         "const raw: any = JSON.parse(text); const p: P = raw; console.log(p.x, raw.x);",
         "P",
+    ),
+    (
+        "a parsed value that is taken twice",
+        "const raw: any = JSON.parse(text); const p: P = raw; const q: Q = raw; console.log(p.x, q.x);",
+        "P Q",
+    ),
+    (
+        "a thrown value",
+        "const p: P = { x: 1, p: 1 }; try { throw p; } catch (caught: any) { caught.x = 's'; }",
+        "P",
+    ),
+    (
+        "a class that another extends",
+        "class Base { x = 1; } class Sink extends Base { y = 2; } put(new Base()); console.log(new Sink());",
+        "Sink",
+    ),
+    (
+        "a property of a record and of a dictionary",
+        "function seen(all: Record<string, Q>): void { console.log(all.held); } const w: W = { held: { x: 1, p: 1 } }; seen(w); put(w.held);",
+        "P Q W",
     ),
     (
         "a type parameter",
@@ -242,18 +262,14 @@ fn the_groups_are_those_of_the_proof() {
             continue;
         };
         let at = |record: &str| {
-            let types = mir.types.all().iter().zip(0_u32..);
-            types
-                .filter_map(|(ty, index)| match ty {
-                    Type::Class { name, .. } if mir.symbols.get(*name) == Some(record) => {
-                        Some(At {
-                            owner: None,
-                            ty: TypeId(index),
-                        })
-                    }
-                    _ => None,
-                })
-                .next()
+            let mut types = mir.types.all().iter().zip(0_u32..);
+            types.find_map(|(ty, index)| match ty {
+                Type::Class { name, .. } if mir.symbols.get(*name) == Some(record) => Some(At {
+                    owner: None,
+                    ty: TypeId(index),
+                }),
+                _ => None,
+            })
         };
         let mut names = Names::of(&mir);
         for pair in case["meets"].as_array().into_iter().flatten() {
