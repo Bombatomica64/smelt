@@ -30,9 +30,7 @@ use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId, TypeParamDef};
 
 use crate::closure_sites::SiteLookup;
-use crate::{
-    BlockId, BodyOwner, ClosureId, FuncId, HirOrigin, LocalId, Mir, MirBody, MirFunction,
-};
+use crate::{BlockId, BodyOwner, ClosureId, FuncId, HirOrigin, LocalId, Mir, MirBody, MirFunction};
 
 /// The type of a value nobody typed.
 pub(crate) const UNKNOWN_TYPE: TypeId = TypeId(u32::MAX);
@@ -157,7 +155,10 @@ impl Graph {
     /// The part of `place` at `position`, if anything asked for it before.
     pub(crate) fn known_part(&self, place: PlaceId, position: usize) -> Option<PlaceId> {
         let parts = self.node(self.root(place)).parts.iter();
-        parts.copied().find(|(own, _)| *own == position).map(|(_, part)| part)
+        parts
+            .copied()
+            .find(|(own, _)| *own == position)
+            .map(|(_, part)| part)
     }
 }
 
@@ -252,18 +253,22 @@ impl<'mir> Places<'mir> {
         let Some(Type::TypeParam { name }) = self.mir.types.get(held) else {
             return self.push(held, scope);
         };
-        let declares = |params: &[TypeParamDef]| params.iter().find(|own| own.name == *name).cloned();
+        let declares =
+            |params: &[TypeParamDef]| params.iter().find(|own| own.name == *name).cloned();
         let declared = match scope {
             Scope::Function(id) => self.mir.function(id).and_then(|function| {
                 let of_class = || {
                     let class = method_class(function)?;
-                    Some((Scope::Record(class), declares(&self.mir.class_named(class)?.type_params)?))
+                    Some((
+                        Scope::Record(class),
+                        declares(&self.mir.class_named(class)?.type_params)?,
+                    ))
                 };
-                declares(&function.type_params).map(|own| (scope, own)).or_else(of_class)
+                declares(&function.type_params)
+                    .map(|own| (scope, own))
+                    .or_else(of_class)
             }),
-            Scope::Record(record) => {
-                declares(self.type_parameters(record)).map(|own| (scope, own))
-            }
+            Scope::Record(record) => declares(self.type_parameters(record)).map(|own| (scope, own)),
             Scope::Unknown => None,
         };
         let Some((owner, parameter)) = declared else {
@@ -280,11 +285,16 @@ impl<'mir> Places<'mir> {
         if let Some(known) = self.graph.slots.get(&slot) {
             return *known;
         }
-        let ty = self.mir.types.lookup(&Type::TypeParam { name: declared.name });
+        let ty = self.mir.types.lookup(&Type::TypeParam {
+            name: declared.name,
+        });
         let place = self.push(ty.unwrap_or(UNKNOWN_TYPE), scope);
         self.graph.slots.insert(slot, place);
         // Its declaration may compare it with texts, and give one of them as it.
-        if declared.constraint.is_some_and(|bound| self.holds_text(bound)) {
+        if declared
+            .constraint
+            .is_some_and(|bound| self.holds_text(bound))
+        {
             self.open(place);
         }
         place
@@ -307,7 +317,13 @@ impl<'mir> Places<'mir> {
     /// A new place.
     fn push(&mut self, ty: TypeId, scope: Scope) -> PlaceId {
         let own = PlaceId(self.graph.nodes.len());
-        self.graph.nodes.push(Node { ty, scope, next: None, parts: Vec::new(), open: false });
+        self.graph.nodes.push(Node {
+            ty,
+            scope,
+            next: None,
+            parts: Vec::new(),
+            open: false,
+        });
         own
     }
 
@@ -396,7 +412,8 @@ impl<'mir> Places<'mir> {
     /// Whether `ty` names a type parameter.
     fn is_generic(&self, ty: TypeId) -> bool {
         self.mir.types.get(ty).is_some_and(|own| {
-            matches!(own, Type::TypeParam { .. }) || own.children().any(|part| self.is_generic(part))
+            matches!(own, Type::TypeParam { .. })
+                || own.children().any(|part| self.is_generic(part))
         })
     }
 
@@ -404,7 +421,10 @@ impl<'mir> Places<'mir> {
     pub(crate) fn part_of(&mut self, seen: &Seen, position: usize) -> Option<Seen> {
         let own = self.stands(seen.clone());
         let place = self.part(own.place, position)?;
-        Some(self.stands(Seen { place, bound: own.bound }))
+        Some(self.stands(Seen {
+            place,
+            bound: own.bound,
+        }))
     }
 
     /// What the values in `seen` are.
@@ -451,7 +471,11 @@ impl<'mir> Places<'mir> {
     /// The type arguments that `record`, whose own are `given`, gives the class
     /// `parent` it extends. Only the classes of a single chain have any.
     fn heritage(&mut self, record: Symbol, parent: Symbol, given: Vec<Seen>) -> Vec<Seen> {
-        let Some(class) = self.mir.class_named(record).filter(|own| own.base == Some(parent)) else {
+        let Some(class) = self
+            .mir
+            .class_named(record)
+            .filter(|own| own.base == Some(parent))
+        else {
             return Vec::new();
         };
         let mut arguments = Vec::new();
@@ -484,19 +508,26 @@ impl<'mir> Places<'mir> {
         let class = self.mir.class_named(record).map(|own| &own.fields);
         let interface = self.mir.interface_named(record).map(|own| &own.fields);
         let mut fields = class.into_iter().chain(interface).flatten();
-        fields.find(|field| field.name == name).map(|field| field.ty)
+        fields
+            .find(|field| field.name == name)
+            .map(|field| field.ty)
     }
 
     /// `place`, of a declaration in `record`, where its type parameters are `given`.
     pub(crate) fn at(&self, place: PlaceId, record: Symbol, given: Vec<Seen>) -> Seen {
-        let names = self.type_parameters(record).iter().map(|parameter| parameter.name);
+        let names = self
+            .type_parameters(record)
+            .iter()
+            .map(|parameter| parameter.name);
         Seen::bound(place, &names.zip(given).collect::<Vec<_>>())
     }
 
     /// Whether a value of type `ty` has nothing in it to follow.
     fn is_empty(&self, ty: Option<&Type>) -> bool {
         ty.is_some_and(|own| match own {
-            Type::Union(arms) => arms.iter().all(|arm| self.is_empty(self.mir.types.get(*arm))),
+            Type::Union(arms) => arms
+                .iter()
+                .all(|arm| self.is_empty(self.mir.types.get(*arm))),
             Type::Optional(inner, _) => self.is_empty(self.mir.types.get(*inner)),
             _ => matches!(
                 own,
@@ -666,7 +697,9 @@ impl<'mir> Places<'mir> {
     pub(crate) fn open_seen(&mut self, seen: &Seen) {
         let own = self.stands(seen.clone());
         self.open(own.place);
-        let parts = self.kind(own.place).map_or(0, |kind| kind.children().count());
+        let parts = self
+            .kind(own.place)
+            .map_or(0, |kind| kind.children().count());
         if own.bound.is_some() {
             for position in 0..parts {
                 if let Some(part) = self.part_of(&own, position) {
@@ -686,7 +719,9 @@ impl<'mir> Places<'mir> {
             let place = self.slot(Slot::Field(record, field.name), field.ty);
             self.open(place);
         }
-        let Some(class) = self.mir.class_named(record) else { return };
+        let Some(class) = self.mir.class_named(record) else {
+            return;
+        };
         for field in &class.fields {
             let place = self.slot(Slot::Field(record, field.name), field.ty);
             self.open(place);
@@ -701,7 +736,9 @@ impl<'mir> Places<'mir> {
 
     /// Opens what `function` takes and gives.
     pub(crate) fn open_function(&mut self, function: FuncId) {
-        let Some(own) = self.mir.function(function) else { return };
+        let Some(own) = self.mir.function(function) else {
+            return;
+        };
         let owner = BodyOwner::Function(function);
         for param in &own.params {
             if let Some(local) = own.locals.get(param.index()) {
@@ -716,7 +753,10 @@ impl<'mir> Places<'mir> {
     /// An object of the record in `from` is seen as one of that in `to`: what both
     /// declare is one place.
     fn view(&mut self, from: &Seen, to: &Seen) {
-        if !self.views.insert((self.root(from.place), self.root(to.place))) {
+        if !self
+            .views
+            .insert((self.root(from.place), self.root(to.place)))
+        {
             return;
         }
         let (Some(Type::Class { name: own, .. }), Some(Type::Class { name, .. })) =
@@ -726,7 +766,9 @@ impl<'mir> Places<'mir> {
         };
         self.origins.entry(*name).or_default().insert(*own);
         for field in self.record_fields(*name) {
-            let Some(shown) = self.property(to, field) else { continue };
+            let Some(shown) = self.property(to, field) else {
+                continue;
+            };
             if let Some(own) = self.property(from, field) {
                 self.meet(Way::One, &own, &shown);
             } else if let Some(method) = self.method(from, field) {
@@ -756,8 +798,15 @@ impl<'mir> Places<'mir> {
 
     /// The method `name` of an object in `object`.
     fn method(&self, object: &Seen, name: Symbol) -> Option<FuncId> {
-        let Some(Type::Class { name: record, .. }) = self.kind_of(object) else { return None };
-        self.mir.class_mro(*record).into_iter().find_map(|class| {
+        let Some(Type::Class { name: record, .. }) = self.kind_of(object) else {
+            return None;
+        };
+        self.method_of(*record, name)
+    }
+
+    /// The method `name` of an object of `record`.
+    pub(crate) fn method_of(&self, record: Symbol, name: Symbol) -> Option<FuncId> {
+        self.mir.class_mro(record).into_iter().find_map(|class| {
             let methods = self.mir.class_named(class)?.methods.iter();
             methods.copied().find(|method| {
                 self.mir.function(*method).is_some_and(|own| {
@@ -769,28 +818,49 @@ impl<'mir> Places<'mir> {
 
     /// The function value in `value` is the method `function` of an object in `object`.
     pub(crate) fn meet_function(&mut self, value: &Seen, function: FuncId, object: &Seen) {
-        let Some(own) = self.mir.function(function) else { return };
+        let Some(own) = self.mir.function(function) else {
+            return;
+        };
         let owner = BodyOwner::Function(function);
         // What the class's type parameters are is said by the object.
         let receiver = own.params.first().and_then(|this| {
             Some(self.slot(Slot::Local(owner, *this), own.locals.get(this.index())?.ty))
         });
         let bound = receiver.and_then(|this| self.bound_by(&this.into(), object));
-        self.meet_body(value, own.as_mir_body(), (own.return_ty, own.is_async), 1, bound);
+        self.meet_body(
+            value,
+            own.as_mir_body(),
+            (own.return_ty, own.is_async),
+            1,
+            bound,
+        );
     }
 
     /// The function value in `value` is the method `function` of the object it is in.
     pub(crate) fn meet_method(&mut self, value: &Seen, function: FuncId) {
-        let Some(own) = self.mir.function(function) else { return };
-        self.meet_body(value, own.as_mir_body(), (own.return_ty, own.is_async), 1, None);
+        let Some(own) = self.mir.function(function) else {
+            return;
+        };
+        self.meet_body(
+            value,
+            own.as_mir_body(),
+            (own.return_ty, own.is_async),
+            1,
+            None,
+        );
     }
 
     /// The type parameters that the type of `declared` names, where a value of it is one
     /// in `given`: `Box<T>` for a `Box<Mode>`.
     pub(crate) fn bound_by(&mut self, declared: &Seen, given: &Seen) -> Option<Bound> {
         let own = self.stands(given.clone());
-        let (Some(Type::Class { name, args }), Some(Type::Class { name: other, args: parts })) =
-            (self.kind(declared.place), self.kind(own.place))
+        let (
+            Some(Type::Class { name, args }),
+            Some(Type::Class {
+                name: other,
+                args: parts,
+            }),
+        ) = (self.kind(declared.place), self.kind(own.place))
         else {
             return None;
         };
@@ -842,24 +912,42 @@ impl<'mir> Places<'mir> {
             return self.open_seen(value);
         };
         for (position, param) in body.params.iter().skip(skipped).enumerate() {
-            let Some(local) = body.local_decl(*param) else { continue };
+            let Some(local) = body.local_decl(*param) else {
+                continue;
+            };
             let place = self.slot(Slot::Local(body.owner, *param), local.ty);
             if position >= called.params.len() {
                 continue;
             }
             if let Some(given) = self.part_of(value, position) {
-                self.meet(Way::One, &given, &Seen { place, bound: bound.clone() });
+                self.meet(
+                    Way::One,
+                    &given,
+                    &Seen {
+                        place,
+                        bound: bound.clone(),
+                    },
+                );
             }
         }
         let answer = self.slot(Slot::Answer(body.owner), return_ty);
-        let Some(mut gives) = self.part_of(value, called.params.len()) else { return };
+        let Some(mut gives) = self.part_of(value, called.params.len()) else {
+            return;
+        };
         if is_async
             && matches!(self.kind_of(&gives), Some(Type::Future(_)))
             && let Some(settled) = self.part_of(&gives, 0)
         {
             gives = settled;
         }
-        self.meet(Way::One, &Seen { place: answer, bound }, &gives);
+        self.meet(
+            Way::One,
+            &Seen {
+                place: answer,
+                bound,
+            },
+            &gives,
+        );
     }
 
     /// Says that the type parameter in `declared` is `given` at one use.
@@ -877,8 +965,13 @@ impl<'mir> Places<'mir> {
                 .filter(|(declared, given)| self.is_open(*declared) && !self.is_open(*given))
                 .map(|(_, given)| *given)
                 .collect();
-            let open = self.open_records.iter().flat_map(|record| self.came_from(*record));
-            let records: Vec<_> = open.filter(|own| !self.open_records.contains(own)).collect();
+            let open = self
+                .open_records
+                .iter()
+                .flat_map(|record| self.came_from(*record));
+            let records: Vec<_> = open
+                .filter(|own| !self.open_records.contains(own))
+                .collect();
             if found.is_empty() && records.is_empty() {
                 break;
             }
@@ -893,7 +986,9 @@ impl<'mir> Places<'mir> {
             .unsaid
             .iter()
             .flat_map(|(record, name)| {
-                self.came_from(*record).into_iter().map(move |origin| (origin, *name))
+                self.came_from(*record)
+                    .into_iter()
+                    .map(move |origin| (origin, *name))
             })
             .collect();
         let mut has_more = false;

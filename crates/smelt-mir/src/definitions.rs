@@ -10,19 +10,18 @@ use std::collections::HashMap;
 
 use smelt_hir::literal_texts::TextUnion;
 use smelt_hir::{
-    Base64Op, CryptoOp, HashOp, HostModuleOp, PathOp, PrimitiveCastOp,
-    StringNormalizeForm, Symbol, Type, TypeArgumentValue, TypeId,
+    Base64Op, CryptoOp, HashOp, HostModuleOp, PathOp, PrimitiveCastOp, StringNormalizeForm, Symbol,
+    Type, TypeArgumentValue, TypeId,
 };
 
 use crate::branch_facts::At;
 use crate::int_bools::field_ty;
 use crate::opt::shared_locals::SharedLocals;
-use crate::places::{PlaceId, Places, UNKNOWN_TYPE, Scope, Seen, Slot, Way};
+use crate::places::{PlaceId, Places, Scope, Seen, Slot, UNKNOWN_TYPE, Way};
 use crate::stray_properties::PropertyKey;
 use crate::{
     BlockId, BodyOwner, BuiltinFn, Callee, Constant, FuncId, GlobalProjection, HirOrigin, LocalId,
-    Mir, MirBody, MirFunction, Operand, Place, Rvalue, Statement,
-    Terminator,
+    Mir, MirBody, MirFunction, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// What holds for a whole program: which methods answer for which, and what code outside
@@ -96,7 +95,9 @@ impl<'mir> Definitions<'mir> {
         let shared = (follow == Follow::Whole).then(|| SharedLocals::of(mir));
         for body in mir.bodies() {
             let mut reader = Reader::new(mir, body, follow, &mut found);
-            let tests = shared.as_ref().and_then(|program| tested_texts(mir, body, program));
+            let tests = shared
+                .as_ref()
+                .and_then(|program| tested_texts(mir, body, program));
             for block in body.blocks {
                 if let Some(tests) = &tests {
                     tests.walk(block, &mut |at, tested| {
@@ -199,13 +200,25 @@ impl<'run, 'mir> Reader<'run, 'mir> {
                 | Statement::StorageLive(_) => None,
             })
             .collect();
-        Self { mir, body, follow, temps, tested: TestedTexts::default(), found }
+        Self {
+            mir,
+            body,
+            follow,
+            temps,
+            tested: TestedTexts::default(),
+            found,
+        }
     }
 
     /// The place of `local`.
     fn local(&mut self, local: LocalId) -> Option<Seen> {
         let ty = self.body.local_decl(local)?.ty;
-        Some(self.found.places.slot(Slot::Local(self.body.owner, local), ty).into())
+        Some(
+            self.found
+                .places
+                .slot(Slot::Local(self.body.owner, local), ty)
+                .into(),
+        )
     }
 
     /// The place of `local`, which is read. A literal that is read once is written then:
@@ -250,7 +263,9 @@ impl<'run, 'mir> Reader<'run, 'mir> {
             && let Some(texts) = self.tested.of(*local)
         {
             let texts = texts.iter().copied().collect();
-            return self.local(*local).map_or(Value::Unknown, |seen| Value::Tested(seen, texts));
+            return self
+                .local(*local)
+                .map_or(Value::Unknown, |seen| Value::Tested(seen, texts));
         }
         if self.follow == Follow::Characters
             && let Place::Index { base, .. } = place
@@ -311,7 +326,12 @@ impl<'run, 'mir> Reader<'run, 'mir> {
                 let mut found: Vec<Seen> = Vec::new();
                 for position in 0..arms.len() {
                     let arm = self.found.places.part_of(object, position)?;
-                    if !self.found.places.kind_of(&arm).is_some_and(Type::is_bare_absent) {
+                    if !self
+                        .found
+                        .places
+                        .kind_of(&arm)
+                        .is_some_and(Type::is_bare_absent)
+                    {
                         found.extend(self.parts_at(&arm, key)?);
                     }
                 }
@@ -349,8 +369,12 @@ impl<'run, 'mir> Reader<'run, 'mir> {
 
     /// Whether every object of `arms` declares the property `key` at one type.
     fn is_one_type(&self, arms: &[TypeId], key: PropertyKey<'_>) -> bool {
-        let PropertyKey::Field(field) = key else { return true };
-        let mut types = arms.iter().filter_map(|arm| field_ty(self.mir, *arm, field));
+        let PropertyKey::Field(field) = key else {
+            return true;
+        };
+        let mut types = arms
+            .iter()
+            .filter_map(|arm| field_ty(self.mir, *arm, field));
         let first = types.next();
         types.all(|ty| Some(ty) == first)
     }
@@ -385,13 +409,22 @@ impl<'run, 'mir> Reader<'run, 'mir> {
     /// Reads `statement`.
     fn statement(&mut self, statement: &'mir Statement) {
         match statement {
-            Statement::Assign { dest, value: Rvalue::Dict(_) } if self.temps.contains_key(dest) => {}
+            Statement::Assign {
+                dest,
+                value: Rvalue::Dict(_),
+            } if self.temps.contains_key(dest) => {}
             Statement::Assign { dest, value } => {
                 if let Some(to) = self.local(*dest) {
                     self.value(value, &to);
                 }
             }
-            Statement::DictEntryUpdate { base, index, default, current, value } => {
+            Statement::DictEntryUpdate {
+                base,
+                index,
+                default,
+                current,
+                value,
+            } => {
                 self.leak(index);
                 self.leak(default);
                 for local in [*base, *current] {
@@ -433,13 +466,24 @@ impl<'run, 'mir> Reader<'run, 'mir> {
     /// Reads `terminator`, which ends `block`.
     fn terminator(&mut self, terminator: &'mir Terminator, block: BlockId) {
         let handler = match terminator {
-            Terminator::Call { callee, args, dest, unwind, .. } => {
+            Terminator::Call {
+                callee,
+                args,
+                dest,
+                unwind,
+                ..
+            } => {
                 if let Some(to) = self.local(*dest) {
                     self.call(callee, args, &to, block);
                 }
                 unwind
             }
-            Terminator::Await { future, dest, unwind, .. } => {
+            Terminator::Await {
+                future,
+                dest,
+                unwind,
+                ..
+            } => {
                 if let Some(to) = self.local(*dest) {
                     self.settled(future, &to);
                 }
@@ -473,7 +517,9 @@ impl<'run, 'mir> Reader<'run, 'mir> {
 
     /// The body returns `value`.
     fn returned(&mut self, value: &'mir Operand) {
-        let Some((to, is_async)) = self.answer() else { return };
+        let Some((to, is_async)) = self.answer() else {
+            return;
+        };
         if matches!(self.found.places.kind_of(&to), Some(Type::Generator { .. })) {
             if let Some(last) = self.found.places.part_of(&to, 1) {
                 self.give(value, &last);
@@ -490,7 +536,9 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         match callee {
             Callee::Op(value, _) => self.value(value, to),
             Callee::Static(function, stated) => {
-                let Some(own) = self.mir.function(*function) else { return };
+                let Some(own) = self.mir.function(*function) else {
+                    return;
+                };
                 let mut bound = self.stated(*function, own, stated, block);
                 if matches!(own.origin, HirOrigin::ClassMethod { .. })
                     && let Some((this, object)) = own.params.first().zip(args.first())
@@ -503,8 +551,12 @@ impl<'run, 'mir> Reader<'run, 'mir> {
                 self.pass(*function, own, args, bound, to);
             }
             Callee::BaseInit(function) => {
-                let Some(own) = self.mir.function(*function) else { return };
-                let Some((object, given)) = args.split_first() else { return };
+                let Some(own) = self.mir.function(*function) else {
+                    return;
+                };
+                let Some((object, given)) = args.split_first() else {
+                    return;
+                };
                 self.give(object, to);
                 let answer = Slot::Answer(BodyOwner::Function(*function));
                 let made = self.found.places.slot(answer, own.return_ty);
@@ -533,9 +585,18 @@ impl<'run, 'mir> Reader<'run, 'mir> {
     }
 
     /// The place of the parameter `param` of `function`.
-    fn parameter(&mut self, function: FuncId, own: &MirFunction, param: LocalId) -> Option<PlaceId> {
+    fn parameter(
+        &mut self,
+        function: FuncId,
+        own: &MirFunction,
+        param: LocalId,
+    ) -> Option<PlaceId> {
         let ty = own.locals.get(param.index())?.ty;
-        Some(self.found.places.slot(Slot::Local(BodyOwner::Function(function), param), ty))
+        Some(
+            self.found
+                .places
+                .slot(Slot::Local(BodyOwner::Function(function), param), ty),
+        )
     }
 
     /// What the call that ends `block` states the type parameters of `function` to be.
@@ -547,10 +608,13 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         block: BlockId,
     ) -> Vec<(Symbol, Seen)> {
         let (scope, parameters) = match own.origin {
-            HirOrigin::ClassConstructor { class, .. } => {
-                (Scope::Record(class), self.found.places.type_parameters(class))
-            }
-            HirOrigin::Body(_) | HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. } => {
+            HirOrigin::ClassConstructor { class, .. } => (
+                Scope::Record(class),
+                self.found.places.type_parameters(class),
+            ),
+            HirOrigin::Body(_)
+            | HirOrigin::ClassMethod { .. }
+            | HirOrigin::ClassStaticMethod { .. } => {
                 (Scope::Function(function), own.type_params.as_slice())
             }
         };
@@ -584,7 +648,10 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         to: &Seen,
     ) {
         self.arguments(function, own, args, &bound);
-        let place = self.found.places.slot(Slot::Answer(BodyOwner::Function(function)), own.return_ty);
+        let place = self
+            .found
+            .places
+            .slot(Slot::Answer(BodyOwner::Function(function)), own.return_ty);
         let answer = Seen::bound(place, &bound);
         if own.is_async
             && matches!(self.found.places.kind_of(to), Some(Type::Future(_)))
@@ -626,9 +693,11 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         };
         for (position, arg) in args.iter().enumerate() {
             let rest = declared.rest.filter(|rest| *rest <= position);
-            let Some(mut into) =
-                self.found.places.part_of(function, rest.unwrap_or(position))
-                    .filter(|_| rest.is_some() || position < declared.params.len())
+            let Some(mut into) = self
+                .found
+                .places
+                .part_of(function, rest.unwrap_or(position))
+                .filter(|_| rest.is_some() || position < declared.params.len())
             else {
                 self.leak(arg);
                 continue;
@@ -714,7 +783,12 @@ impl<'run, 'mir> Reader<'run, 'mir> {
 
     /// What all of `operands` together are.
     fn all(&mut self, operands: impl IntoIterator<Item = &'mir Operand>) -> Value<'mir> {
-        Value::Any(operands.into_iter().map(|operand| self.operand(operand)).collect())
+        Value::Any(
+            operands
+                .into_iter()
+                .map(|operand| self.operand(operand))
+                .collect(),
+        )
     }
 
     /// What the texts in the list `items` are made of.
@@ -724,8 +798,13 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         {
             return self.operand(haystack);
         }
-        let Value::At(list) = self.operand(items) else { return Value::Unknown };
-        self.found.places.part_of(&list, 0).map_or(Value::Unknown, Value::At)
+        let Value::At(list) = self.operand(items) else {
+            return Value::Unknown;
+        };
+        self.found
+            .places
+            .part_of(&list, 0)
+            .map_or(Value::Unknown, Value::At)
     }
 
     /// Whether `value` is a text whose alphabet has no `%`, whatever it is made from.

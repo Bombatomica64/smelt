@@ -11,7 +11,9 @@ use crate::{BodyOwner, FuncId, GlobalProjection, HirOrigin, Mir, Operand, Place}
 
 /// The type of the value `operand` reads in the body `owner`. A constant has none.
 pub(super) fn operand_type(mir: &mut Mir, owner: BodyOwner, operand: &Operand) -> Option<TypeId> {
-    operand.place().and_then(|place| place_type(mir, owner, place))
+    operand
+        .place()
+        .and_then(|place| place_type(mir, owner, place))
 }
 
 /// The type of what is at `place` in the body `owner`.
@@ -41,7 +43,7 @@ pub(super) fn part_type(mir: &Mir, ty: TypeId, position: usize) -> Option<TypeId
 }
 
 /// The type of an element of the container `ty`.
-fn element_type(mir: &Mir, ty: TypeId) -> Option<TypeId> {
+pub(super) fn element_type(mir: &Mir, ty: TypeId) -> Option<TypeId> {
     match mir.types.get(peel_optional(&mir.types, ty).0)? {
         Type::List(item) | Type::Dict(_, item) | Type::JsMap(_, item) => Some(*item),
         Type::Union(arms) => arms.iter().find_map(|arm| element_type(mir, *arm)),
@@ -81,13 +83,20 @@ fn class_arguments(mir: &mut Mir, ty: TypeId, class: Symbol) -> HashMap<Symbol, 
         let params = of.class_named(record).map(|own| &own.type_params);
         let interface = || of.interface_named(record).map(|own| &own.type_params);
         let names = params.or_else(interface).into_iter().flatten();
-        names.map(|param| param.name).zip(args.iter().copied()).collect()
+        names
+            .map(|param| param.name)
+            .zip(args.iter().copied())
+            .collect()
     };
     let mut given = named(mir, name, &args);
     let mut record = name;
     while record != class {
-        let Some(own) = mir.class_named(record) else { break };
-        let (Some(base), passed) = (own.base, own.base_args.clone()) else { break };
+        let Some(own) = mir.class_named(record) else {
+            break;
+        };
+        let (Some(base), passed) = (own.base, own.base_args.clone()) else {
+            break;
+        };
         let passed: Vec<_> = passed
             .into_iter()
             .map(|arg| substitute_and_intern(&mut mir.types, arg, &given))
@@ -106,7 +115,9 @@ pub(super) fn signature(
     stated: Option<&TypeArguments>,
     object: Option<TypeId>,
 ) -> Vec<TypeId> {
-    let Some(own) = mir.function(function) else { return Vec::new() };
+    let Some(own) = mir.function(function) else {
+        return Vec::new();
+    };
     let params = own.params.iter();
     let mut types: Vec<_> = params
         .filter_map(|param| own.locals.get(param.index()).map(|local| local.ty))
@@ -123,10 +134,14 @@ pub(super) fn signature(
         None => HashMap::new(),
     };
     if let Some(TypeArguments::Each(arguments)) = stated {
-        given.extend(arguments.iter().filter_map(|argument| match argument.value {
-            TypeArgumentValue::Resolved(ty) => Some((argument.param, ty)),
-            TypeArgumentValue::Unresolved(_) => None,
-        }));
+        given.extend(
+            arguments
+                .iter()
+                .filter_map(|argument| match argument.value {
+                    TypeArgumentValue::Resolved(ty) => Some((argument.param, ty)),
+                    TypeArgumentValue::Unresolved(_) => None,
+                }),
+        );
     }
     if !given.is_empty() {
         for ty in &mut types {

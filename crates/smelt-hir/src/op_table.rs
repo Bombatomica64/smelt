@@ -226,6 +226,7 @@ macro_rules! op_group_transcribed {
                 /// [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
                 builtin: [bool],
             }
+                moves(Some(Moves::new(&[Moved::Of(&[T, U, V])], LIST)))
                 fallible(!*builtin)
                 call("@generator_collect".to_owned())
                 => (format!("generator_collect {generator}{}", if *builtin { " builtin" } else { "" }));
@@ -243,6 +244,7 @@ macro_rules! op_group_transcribed {
                 /// [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
                 builtin: [bool],
             }
+                moves(Some(Moves::new(&[Moved::Of(&[T, U, V])], LIST)))
                 fallible(!*builtin)
                 call("@generator_take".to_owned())
                 => (format!("generator_take {generator} {count}{}", if *builtin { " builtin" } else { "" }));
@@ -511,7 +513,6 @@ macro_rules! op_group_transcribed {
                 /// or addresses no slot (`xs[-1]` in JavaScript).
                 from_end: [bool],
             }
-                moves(Some(Moves::new(&[LIST, READ], T)))
                 => ({ let _ = from_end; format!("{receiver}?.[{index}]") });
             /// Compute the length of a value.
             Len {
@@ -669,6 +670,7 @@ macro_rules! op_group_transcribed {
                 /// Primitive operand to convert.
                 operand: one,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("primitive_cast_{op} {operand}"));
             /// Change the case of a string value.
             StringCase {
@@ -1973,7 +1975,7 @@ macro_rules! op_group_transcribed {
                 /// Whether to sort in descending order, as in Python `reverse=True`.
                 reverse: [bool],
             }
-                moves(key.is_some().then_some(Moves::new(&[LIST, KEY], LIST)))
+                moves(Some(Moves::new(&[LIST, KEY], LIST)))
                 fresh(true)
                 => (
                     {
@@ -2265,7 +2267,7 @@ macro_rules! op_group_transcribed {
                 /// Dictionary value to copy.
                 dict: one,
             }
-                moves(Some(Moves::new(&[MAP], MAP)))
+                moves(Some(Moves::new(&[T], T)))
                 => (format!("dict_copy {dict}"));
             /// Project keys, values, or entries from a dictionary.
             DictProjection {
@@ -4424,10 +4426,7 @@ macro_rules! op_group_custom {
                 /// Whether to sort in descending order, as in Python `reverse=True`.
                 reverse: [bool],
             }
-                moves((comparator.is_some() || key.is_some()).then_some(Moves::new(
-                    &[LIST, Moved::Function(&[T, T], &READ), KEY],
-                    LIST,
-                )))
+                moves(Some(Moves::new(&[LIST, Moved::Function(&[T, T], &READ), KEY], LIST)))
                 mutates(Some(list))
                 => (
                     {

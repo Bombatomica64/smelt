@@ -25,7 +25,14 @@ struct Notes<'mir> {
 impl<'mir> Notes<'mir> {
     /// Those of `mir`.
     fn of(mir: &'mir Mir) -> Self {
-        Self { mir, spans: mir.literal_texts.iter().map(|(span, noted)| (*span, noted)).collect() }
+        Self {
+            mir,
+            spans: mir
+                .literal_texts
+                .iter()
+                .map(|(span, noted)| (*span, noted))
+                .collect(),
+        }
     }
 
     /// That of what `function` returns, or its promise settles to.
@@ -35,14 +42,18 @@ impl<'mir> Notes<'mir> {
 
     /// That of the parameter `local` of `function`.
     fn parameter(&self, function: &MirFunction, local: LocalId) -> Option<&'mir LiteralTexts> {
-        self.spans.get(&function.locals.get(local.index())?.span).copied()
+        self.spans
+            .get(&function.locals.get(local.index())?.span)
+            .copied()
     }
 }
 
 /// The part of `noted` at `position`.
 fn part_note(noted: Option<&LiteralTexts>, position: usize) -> Option<&LiteralTexts> {
     let mut parts = noted?.inside.iter();
-    parts.find(|(own, _)| *own == position).map(|(_, part)| part)
+    parts
+        .find(|(own, _)| *own == position)
+        .map(|(_, part)| part)
 }
 
 impl<'mir> Definitions<'mir> {
@@ -103,7 +114,11 @@ impl<'mir> Definitions<'mir> {
         }
         for closure in &mir.closures {
             let noted = notes.spans.get(&closure.span).copied();
-            let answer = if closure.is_async { part_note(noted, 0) } else { noted };
+            let answer = if closure.is_async {
+                part_note(noted, 0)
+            } else {
+                noted
+            };
             if let Some(own) = answer {
                 let slot = Slot::Answer(BodyOwner::Closure(closure.id));
                 let place = self.places.slot(slot, closure.return_ty);
@@ -116,7 +131,10 @@ impl<'mir> Definitions<'mir> {
                 self.note(place, noted);
             }
         }
-        let of_classes = mir.classes.iter().map(|own| (own.name, &own.abstract_methods));
+        let of_classes = mir
+            .classes
+            .iter()
+            .map(|own| (own.name, &own.abstract_methods));
         let of_interfaces = mir.interfaces.iter().map(|own| (own.name, &own.methods));
         for (record, methods) in of_classes.chain(of_interfaces) {
             for method in methods {
@@ -150,7 +168,9 @@ impl<'mir> Definitions<'mir> {
     fn inherit(&mut self, mir: &'mir Mir) {
         for class in &mir.classes {
             for field in &class.fields {
-                let own = self.places.slot(Slot::Field(class.name, field.name), field.ty);
+                let own = self
+                    .places
+                    .slot(Slot::Field(class.name, field.name), field.ty);
                 // A method that is a property too is that property.
                 for method in &class.methods {
                     if mir.function(*method).and_then(method_name) == Some(field.name) {
@@ -185,7 +205,9 @@ impl<'mir> Definitions<'mir> {
     fn join_fields(&mut self, record: Symbol, parent: Symbol, given: &[Seen]) {
         for name in self.places.record_fields(parent) {
             let declared = |owner| self.places.declared(owner, name);
-            let (Some(own), Some(other)) = (declared(record), declared(parent)) else { continue };
+            let (Some(own), Some(other)) = (declared(record), declared(parent)) else {
+                continue;
+            };
             let own = self.places.slot(Slot::Field(record, name), own);
             let other = self.places.slot(Slot::Field(parent, name), other);
             let shown = self.places.at(other, parent, given.to_vec());
@@ -198,14 +220,21 @@ impl<'mir> Definitions<'mir> {
     fn override_with(&mut self, mir: &'mir Mir, class: Symbol, ancestor: Symbol) {
         let given = self.places.inherited(class, ancestor);
         self.join_fields(class, ancestor, &given);
-        let methods = |name| mir.class_named(name).into_iter().flat_map(|own| &own.methods);
+        let methods = |name| {
+            mir.class_named(name)
+                .into_iter()
+                .flat_map(|own| &own.methods)
+        };
         for own in methods(class).filter_map(|method| mir.function(*method)) {
             for other in methods(ancestor).filter_map(|method| mir.function(*method)) {
                 if method_name(own).is_some() && method_name(own) == method_name(other) {
                     self.join_functions(own, other, ancestor, &given);
                 }
             }
-            let signatures = mir.class_named(ancestor).into_iter().flat_map(|found| &found.abstract_methods);
+            let signatures = mir
+                .class_named(ancestor)
+                .into_iter()
+                .flat_map(|found| &found.abstract_methods);
             for signature in signatures.filter(|sig| Some(sig.name) == method_name(own)) {
                 for (position, ty) in signature_types(signature).enumerate() {
                     let slot = Slot::Signature(ancestor, signature.name, position);
@@ -228,7 +257,13 @@ impl<'mir> Definitions<'mir> {
 
     /// `own` runs where the program calls `other`, a method of `ancestor`, whose type
     /// arguments are `given`.
-    fn join_functions(&mut self, own: &MirFunction, other: &MirFunction, ancestor: Symbol, given: &[Seen]) {
+    fn join_functions(
+        &mut self,
+        own: &MirFunction,
+        other: &MirFunction,
+        ancestor: Symbol,
+        given: &[Seen],
+    ) {
         for position in 1..own.params.len().max(other.params.len()) {
             let shown = self.parameter_of(other, position);
             let shown = shown.map(|place| self.places.at(place, ancestor, given.to_vec()));
@@ -277,13 +312,21 @@ impl<'mir> Definitions<'mir> {
                 self.places.kind(function),
                 Some(Type::Function(held)) if held.params.len() == signature.params.len()
             );
-            let own = if is_method { self.places.part(function, position) } else { None };
+            let own = if is_method {
+                self.places.part(function, position)
+            } else {
+                None
+            };
             match own {
                 // The property gives the promise, the signature what that settles to.
                 Some(own) => {
                     let is_settled = matches!(self.places.kind(own), Some(Type::Future(_)))
                         && !matches!(mir.types.get(ty), Some(Type::Future(_)));
-                    let held = if is_settled { self.places.part(own, 0) } else { Some(own) };
+                    let held = if is_settled {
+                        self.places.part(own, 0)
+                    } else {
+                        Some(own)
+                    };
                     if let Some(held) = held {
                         self.places.meet(Way::One, &place.into(), &held.into());
                     }
@@ -300,7 +343,10 @@ impl<'mir> Definitions<'mir> {
     /// the two halves of a property.
     fn convert(&mut self, mir: &'mir Mir) {
         for class in &mir.classes {
-            let halves = class.descriptors.iter().flat_map(|own| [own.getter, own.setter]);
+            let halves = class
+                .descriptors
+                .iter()
+                .flat_map(|own| [own.getter, own.setter]);
             let protocols = class.protocols.iter().flat_map(protocol_methods);
             for function in halves.chain(protocols).flatten() {
                 self.places.open_function(function);
@@ -337,9 +383,13 @@ impl<'mir> Definitions<'mir> {
     /// of.
     fn expose(&mut self, place: PlaceId, noted: Option<&'mir LiteralTexts>) {
         if self.places.is_text(place) {
-            self.outside.push((place, noted.and_then(|own| own.own.as_ref())));
+            self.outside
+                .push((place, noted.and_then(|own| own.own.as_ref())));
         }
-        let parts = self.places.kind(place).map_or(0, |kind| kind.children().count());
+        let parts = self
+            .places
+            .kind(place)
+            .map_or(0, |kind| kind.children().count());
         for position in 0..parts {
             if let Some(part) = self.places.part(place, position) {
                 self.expose(part, part_note(noted, position));
@@ -357,7 +407,9 @@ fn fields(mir: &Mir) -> impl Iterator<Item = (Symbol, &crate::MirField)> {
 }
 
 /// The types of a method without a body: its parameters, then what it returns.
-fn signature_types(signature: &smelt_hir::MethodSig) -> impl Iterator<Item = smelt_hir::TypeId> + '_ {
+fn signature_types(
+    signature: &smelt_hir::MethodSig,
+) -> impl Iterator<Item = smelt_hir::TypeId> + '_ {
     let params = signature.params.iter().map(|param| param.ty);
     params.chain([signature.return_ty])
 }

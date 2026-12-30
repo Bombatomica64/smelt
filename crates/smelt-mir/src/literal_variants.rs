@@ -40,9 +40,9 @@ mod typed;
 
 pub use settle::settle_literal_variants;
 
+use crate::Mir;
 use crate::definitions::{Definitions, Follow};
 use crate::places::{Graph, PlaceId, Slot};
-use crate::Mir;
 
 /// The places of a program that can be enums.
 pub(crate) struct LiteralVariants {
@@ -69,8 +69,12 @@ impl LiteralVariants {
             .into_iter()
             .filter(|(place, texts)| holds_only(&held, *place, texts))
             .collect();
-        let numbers: BTreeMap<_, u32> =
-            texts.values().collect::<BTreeSet<_>>().into_iter().zip(0..).collect();
+        let numbers: BTreeMap<_, u32> = texts
+            .values()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .zip(0..)
+            .collect();
         let names = union_names(mir);
         let unions = numbers.keys().filter_map(|own| {
             let name = names.get(own.as_slice()).map(|name| (*name).to_owned());
@@ -81,18 +85,26 @@ impl LiteralVariants {
             .iter()
             .filter_map(|(place, own)| Some((*place, *numbers.get(own)?)))
             .collect();
-        Some(Self { places: definitions.places.graph, enums, unions })
+        Some(Self {
+            places: definitions.places.graph,
+            enums,
+            unions,
+        })
     }
 
     /// `ty`, the type of `slot`, with an enum for each text that can be one.
     pub(crate) fn retyped(&self, types: &mut TypeInterner, slot: Slot, ty: TypeId) -> TypeId {
-        self.places.known(slot).map_or(ty, |place| self.typed(types, place, ty))
+        self.places
+            .known(slot)
+            .map_or(ty, |place| self.typed(types, place, ty))
     }
 
     /// `ty`, the type of the values in `place`, with an enum for each text that can be
     /// one.
     fn typed(&self, types: &mut TypeInterner, place: PlaceId, ty: TypeId) -> TypeId {
-        let Some(kind) = types.get(ty).cloned() else { return ty };
+        let Some(kind) = types.get(ty).cloned() else {
+            return ty;
+        };
         let made = match kind {
             Type::Optional(inner, absence) => {
                 Type::Optional(self.typed(types, place, inner), absence)
@@ -128,7 +140,10 @@ fn declared_unions<'mir>(definitions: &Definitions<'mir>) -> HashMap<PlaceId, Te
         let own = found.entry(definitions.places.root(*place)).or_default();
         own.extend(union.texts().iter().map(String::as_str));
     }
-    found.into_iter().map(|(place, texts)| (place, texts.into_iter().collect())).collect()
+    found
+        .into_iter()
+        .map(|(place, texts)| (place, texts.into_iter().collect()))
+        .collect()
 }
 
 /// The name of each union that an alias names.
@@ -235,7 +250,8 @@ fn joined_unions<'mir>(
     let found = spread(own.collect(), pairs);
     let whole = |several: BTreeSet<Texts<'mir>>| {
         let largest = several.iter().max_by_key(|texts| texts.len())?.clone();
-        let includes = |part: &Texts<'_>| part.iter().all(|text| largest.binary_search(text).is_ok());
+        let includes =
+            |part: &Texts<'_>| part.iter().all(|text| largest.binary_search(text).is_ok());
         several.iter().all(includes).then_some(largest)
     };
     found

@@ -24,7 +24,7 @@ use smelt_hir::{
 };
 
 use super::LiteralVariants;
-use super::typed::{operand_type, part_type, place_type, property_type, signature};
+use super::typed::{element_type, operand_type, part_type, place_type, property_type, signature};
 use crate::places::Slot;
 use crate::{
     BasicBlock, BlockId, BodyOwner, Callee, Constant, GlobalProjection, LocalDecl, LocalId,
@@ -75,12 +75,24 @@ fn retype(mir: &mut Mir, found: &LiteralVariants) {
     for function in &mut mir.functions {
         let owner = BodyOwner::Function(function.id);
         settle(types, Slot::Answer(owner), &mut function.return_ty);
-        settle_body(types, owner, &mut function.locals, &mut function.blocks, &mut settle);
+        settle_body(
+            types,
+            owner,
+            &mut function.locals,
+            &mut function.blocks,
+            &mut settle,
+        );
     }
     for closure in &mut mir.closures {
         let owner = BodyOwner::Closure(closure.id);
         settle(types, Slot::Answer(owner), &mut closure.return_ty);
-        settle_body(types, owner, &mut closure.locals, &mut closure.blocks, &mut settle);
+        settle_body(
+            types,
+            owner,
+            &mut closure.locals,
+            &mut closure.blocks,
+            &mut settle,
+        );
         for capture in &mut closure.captures {
             if let Some(local) = capture.target_local {
                 settle(types, Slot::Local(owner, local), &mut capture.ty);
@@ -111,14 +123,22 @@ fn retype(mir: &mut Mir, found: &LiteralVariants) {
     }
     for interface in &mut mir.interfaces {
         for field in &mut interface.fields {
-            settle(types, Slot::Field(interface.name, field.name), &mut field.ty);
+            settle(
+                types,
+                Slot::Field(interface.name, field.name),
+                &mut field.ty,
+            );
         }
         for method in &mut interface.methods {
             settle_signature(types, interface.name, method, &mut settle);
         }
         for parent in &mut interface.extends {
             for (position, ty) in parent.args.iter_mut().enumerate() {
-                settle(types, Slot::Heritage(interface.name, parent.parent, position), ty);
+                settle(
+                    types,
+                    Slot::Heritage(interface.name, parent.parent, position),
+                    ty,
+                );
             }
         }
     }
@@ -135,7 +155,10 @@ fn retype(mir: &mut Mir, found: &LiteralVariants) {
     let reads: Vec<_> = records
         .iter()
         .flat_map(|(made, was)| {
-            let read = mir.keyed_record_reads.iter().filter(move |(record, _)| record == was);
+            let read = mir
+                .keyed_record_reads
+                .iter()
+                .filter(move |(record, _)| record == was);
             read.map(move |(_, read)| (*made, *read))
         })
         .collect();
@@ -244,7 +267,9 @@ fn name_text(
 
 /// Whether `text` is one of `union`.
 fn is_of(unions: &[smelt_hir::literal_texts::TextUnion], text: &str, union: u32) -> bool {
-    let found = usize::try_from(union).ok().and_then(|index| unions.get(index));
+    let found = usize::try_from(union)
+        .ok()
+        .and_then(|index| unions.get(index));
     found.is_some_and(|own| own.texts().iter().any(|one| one == text))
 }
 
@@ -465,7 +490,10 @@ impl Rewriter<'_> {
         into: Option<TypeId>,
         before: &mut Vec<Statement>,
     ) -> Option<u32> {
-        if let Rvalue::UnknownCast { value: operand, target } = value
+        if let Rvalue::UnknownCast {
+            value: operand,
+            target,
+        } = value
             && let Some(ty) = self.type_of(operand)
         {
             let types = &self.mir.types;
@@ -495,7 +523,10 @@ impl Rewriter<'_> {
             Rvalue::GlobalGet { global } => {
                 return self.union_of(self.mir.global(*global).map(|own| own.ty));
             }
-            Rvalue::GlobalSet { global, value: stored } => {
+            Rvalue::GlobalSet {
+                global,
+                value: stored,
+            } => {
                 let union = self.union_of(self.mir.global(*global).map(|own| own.ty));
                 self.given(stored, union, before);
                 return union;
@@ -506,18 +537,32 @@ impl Rewriter<'_> {
                 let read = object.and_then(|ty| property_type(self.mir, ty, *field));
                 return self.union_of(read);
             }
+            Rvalue::OptionalIndex {
+                receiver, index, ..
+            } => {
+                let object = self.type_of(receiver);
+                self.text(receiver, before);
+                self.fit_type(index, self.key_type(object), before);
+                return self.union_of(object.and_then(|ty| element_type(self.mir, ty)));
+            }
             Rvalue::TupleIndex { tuple, index } => {
                 let object = self.type_of(tuple);
                 self.text(tuple, before);
                 return self.union_of(object.and_then(|ty| part_type(self.mir, ty, *index)));
             }
             // Whether it is the empty text, or absent.
-            Rvalue::PrimitiveCast { op: PrimitiveCastOp::ToBool, operand } => {
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToBool,
+                operand,
+            } => {
                 let union = self.operand_union(operand);
                 self.given(operand, union, before);
             }
             // A spread takes the properties of a record, which is no text.
-            Rvalue::Struct { fields, .. } | Rvalue::RecordSpread { entries: fields, .. } => {
+            Rvalue::Struct { fields, .. }
+            | Rvalue::RecordSpread {
+                entries: fields, ..
+            } => {
                 for (field, held) in fields {
                     let ty = into.and_then(|own| property_type(self.mir, own, *field));
                     self.fit_type(held, ty, before);
@@ -545,7 +590,11 @@ impl Rewriter<'_> {
             // A captured variable is the variable itself.
             Rvalue::Closure { .. } => {}
             Rvalue::ClosureCall { callee, args } => return self.call_value(callee, args, before),
-            Rvalue::GeneratorYield { value: yielded, delegate, .. } => {
+            Rvalue::GeneratorYield {
+                value: yielded,
+                delegate,
+                ..
+            } => {
                 let steps = self.answer_type();
                 let gives = steps.and_then(|ty| part_type(self.mir, ty, 0));
                 self.fit_type(yielded, gives, before);
@@ -554,7 +603,10 @@ impl Rewriter<'_> {
                 }
                 return self.union_of(steps.and_then(|ty| part_type(self.mir, ty, 2)));
             }
-            Rvalue::AsyncOp { op: AsyncOp::Resolve, args } => {
+            Rvalue::AsyncOp {
+                op: AsyncOp::Resolve,
+                args,
+            } => {
                 let held = into.and_then(|own| part_type(self.mir, own, 0));
                 for arg in args {
                     self.fit_type(arg, held, before);
@@ -611,7 +663,9 @@ impl Rewriter<'_> {
             Moved::Read => {}
             Moved::Is(letter) => {
                 if is_text(&self.mir.types, ty) {
-                    letters.entry(letter).or_insert_with(|| union_in(&self.mir.types, ty));
+                    letters
+                        .entry(letter)
+                        .or_insert_with(|| union_in(&self.mir.types, ty));
                 }
             }
             Moved::Of(parts) | Moved::SeenOf(parts) => {
@@ -628,7 +682,9 @@ impl Rewriter<'_> {
             }
             Moved::Function(takes, gives) => {
                 let held = peel_optional(&self.mir.types, ty).0;
-                let Some(Type::Function(function)) = self.mir.types.get(held) else { return };
+                let Some(Type::Function(function)) = self.mir.types.get(held) else {
+                    return;
+                };
                 for (param, own) in function.params.iter().zip(takes) {
                     self.spell(*param, *own, letters);
                 }
@@ -657,7 +713,10 @@ impl Rewriter<'_> {
                         _ => None,
                     };
                     let read = held.zip(field);
-                    (None, read.and_then(|(ty, name)| property_type(self.mir, ty, name)))
+                    (
+                        None,
+                        read.and_then(|(ty, name)| property_type(self.mir, ty, name)),
+                    )
                 }
                 _ => (None, None),
             };
@@ -669,7 +728,9 @@ impl Rewriter<'_> {
     /// The property that `text` names of an object of type `ty`.
     fn field_named(&self, ty: Option<TypeId>, text: &str) -> Option<Symbol> {
         match self.mir.types.get(ty?)? {
-            Type::Union(arms) => arms.iter().find_map(|arm| self.field_named(Some(*arm), text)),
+            Type::Union(arms) => arms
+                .iter()
+                .find_map(|arm| self.field_named(Some(*arm), text)),
             Type::Class { name, .. } => {
                 let classes = self.mir.class_mro(*name).into_iter();
                 let of_classes = classes
@@ -681,7 +742,9 @@ impl Rewriter<'_> {
                     let names = self.mir.names.get(symbol);
                     names.or_else(|| self.mir.symbols.get(symbol)) == Some(text)
                 };
-                fields.find(|field| spelled(field.name)).map(|field| field.name)
+                fields
+                    .find(|field| spelled(field.name))
+                    .map(|field| field.name)
             }
             _ => None,
         }
@@ -702,8 +765,13 @@ impl Rewriter<'_> {
             _ => None,
         };
         for (position, arg) in args.iter_mut().enumerate() {
-            let rest = called.as_ref().and_then(|own| own.rest).filter(|rest| *rest <= position);
-            let param = called.as_ref().and_then(|own| own.params.get(rest.unwrap_or(position)));
+            let rest = called
+                .as_ref()
+                .and_then(|own| own.rest)
+                .filter(|rest| *rest <= position);
+            let param = called
+                .as_ref()
+                .and_then(|own| own.params.get(rest.unwrap_or(position)));
             let mut wanted = param.copied();
             if rest.is_some() {
                 wanted = wanted.and_then(|own| part_type(self.mir, own, 0));
@@ -734,9 +802,16 @@ impl Rewriter<'_> {
     fn settled(&mut self, future: &mut Operand, before: &mut Vec<Statement>) -> Option<u32> {
         let ty = self.type_of(future);
         let held = ty.map(|own| peel_optional(&self.mir.types, own).0);
-        let is_promise = matches!(held.and_then(|own| self.mir.types.get(own)), Some(Type::Future(_)));
+        let is_promise = matches!(
+            held.and_then(|own| self.mir.types.get(own)),
+            Some(Type::Future(_))
+        );
         // Anything else is what it settles to.
-        let settles = if is_promise { ty.and_then(|own| part_type(self.mir, own, 0)) } else { ty };
+        let settles = if is_promise {
+            ty.and_then(|own| part_type(self.mir, own, 0))
+        } else {
+            ty
+        };
         let union = self.union_of(settles);
         self.given(future, if is_promise { None } else { union }, before);
         union
@@ -764,7 +839,13 @@ impl Rewriter<'_> {
                 self.place(place, before);
                 (place_type(self.mir, self.owner, place), value)
             }
-            Statement::DictEntryUpdate { index, default, current, value, .. } => {
+            Statement::DictEntryUpdate {
+                index,
+                default,
+                current,
+                value,
+                ..
+            } => {
                 self.text(index, before);
                 self.text(default, before);
                 (self.local_type(*current), value)
@@ -791,7 +872,9 @@ impl Rewriter<'_> {
         before: &mut Vec<Statement>,
     ) -> Option<Statement> {
         let (dest, gives) = match terminator {
-            Terminator::Call { callee, args, dest, .. } => {
+            Terminator::Call {
+                callee, args, dest, ..
+            } => {
                 let into = self.local_type(*dest);
                 (dest, self.call(callee, args, into, before))
             }
@@ -799,13 +882,20 @@ impl Rewriter<'_> {
             Terminator::Return(value) => {
                 let mut answer = self.answer_type();
                 let held = answer.map(|own| peel_optional(&self.mir.types, own).0);
-                if matches!(held.and_then(|own| self.mir.types.get(own)), Some(Type::Generator { .. })) {
+                if matches!(
+                    held.and_then(|own| self.mir.types.get(own)),
+                    Some(Type::Generator { .. })
+                ) {
                     answer = answer.and_then(|own| part_type(self.mir, own, 1));
                 }
                 self.given(value, self.union_of(answer), before);
                 return None;
             }
-            Terminator::Match { scrutinee, arms, default } => {
+            Terminator::Match {
+                scrutinee,
+                arms,
+                default,
+            } => {
                 self.matched(scrutinee, arms, default, before);
                 return None;
             }
@@ -871,7 +961,9 @@ impl Rewriter<'_> {
             })
         });
         self.given(scrutinee, tested, before);
-        let (Some(union), Some(own)) = (tested, ty) else { return };
+        let (Some(union), Some(own)) = (tested, ty) else {
+            return;
+        };
         let is_optional = matches!(self.mir.types.get(own), Some(Type::Optional(..)));
         let number = usize::try_from(union).ok();
         let texts = number.and_then(|index| self.mir.variants.get(index));

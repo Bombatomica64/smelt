@@ -38,14 +38,19 @@ impl<'mir> Reader<'_, 'mir> {
                 let read = self.global(*global).map_or(Value::Unknown, Value::At);
                 self.found.give(read, to);
             }
-            Rvalue::GlobalSet { global, value: stored } => {
+            Rvalue::GlobalSet {
+                global,
+                value: stored,
+            } => {
                 if let Some(global) = self.global(*global) {
                     self.give(stored, &global);
                 }
                 self.give(stored, to);
             }
             Rvalue::GlobalTextPush { global, piece } => {
-                let Some(global) = self.global(*global) else { return };
+                let Some(global) = self.global(*global) else {
+                    return;
+                };
                 let added = match self.follow {
                     Follow::Characters => self.operand(piece),
                     Follow::Whole => Value::Unknown,
@@ -67,7 +72,11 @@ impl<'mir> Reader<'_, 'mir> {
             Rvalue::Tuple(items) => {
                 let is_tuple = matches!(self.found.places.kind_of(to), Some(Type::Tuple(slots)) if slots.len() == items.len());
                 for (position, operand) in items.iter().enumerate() {
-                    let item = if is_tuple { self.found.places.part_of(to, position) } else { None };
+                    let item = if is_tuple {
+                        self.found.places.part_of(to, position)
+                    } else {
+                        None
+                    };
                     self.give_or_leak(operand, item.as_ref());
                 }
                 if !is_tuple {
@@ -83,17 +92,12 @@ impl<'mir> Reader<'_, 'mir> {
                     }
                 }
             }
-            Rvalue::RecordSpread { entries, copies, .. } => {
+            Rvalue::RecordSpread {
+                entries, copies, ..
+            } => {
                 self.set(entries, to);
                 for (field, source) in copies {
-                    let copied = match self.operand(source) {
-                        Value::At(object) => self
-                            .parts_at(&object, PropertyKey::Field(*field))
-                            .map_or(Value::Unknown, |own| {
-                                Value::Any(own.into_iter().map(Value::At).collect())
-                            }),
-                        _ => Value::Unknown,
-                    };
+                    let copied = self.part(source, PropertyKey::Field(*field));
                     if let Some(property) = self.found.places.property(to, *field) {
                         self.found.give(copied, &property);
                     } else {
@@ -101,7 +105,9 @@ impl<'mir> Reader<'_, 'mir> {
                     }
                 }
             }
-            Rvalue::DictAssign { target, sources, .. } => self.merge(target, sources, to),
+            Rvalue::DictAssign {
+                target, sources, ..
+            } => self.merge(target, sources, to),
             Rvalue::DictEntryPush { entry, item, .. } => {
                 let list = match self.operand(entry) {
                     Value::At(list) => self.found.places.part_of(&list, 0),
@@ -111,7 +117,11 @@ impl<'mir> Reader<'_, 'mir> {
             }
             Rvalue::Closure { id, captures } => self.closure(*id, captures, to),
             Rvalue::ClosureCall { callee, args } => self.call_value(callee, args, to),
-            Rvalue::GeneratorYield { value: yielded, delegate, .. } => {
+            Rvalue::GeneratorYield {
+                value: yielded,
+                delegate,
+                ..
+            } => {
                 let steps = self.answer().map(|(answer, _)| answer);
                 let part = |reader: &mut Self, position| {
                     let own = steps.as_ref()?;
@@ -119,7 +129,11 @@ impl<'mir> Reader<'_, 'mir> {
                         reader.found.places.kind_of(own),
                         Some(Type::Generator { .. })
                     );
-                    if is_steps { reader.found.places.part_of(own, position) } else { None }
+                    if is_steps {
+                        reader.found.places.part_of(own, position)
+                    } else {
+                        None
+                    }
                 };
                 let gives = part(self, 0);
                 self.give_or_leak(yielded, gives.as_ref());
@@ -133,16 +147,18 @@ impl<'mir> Reader<'_, 'mir> {
                     }
                 }
             }
+            // Without a receiver they are `undefined`, which is no text.
             Rvalue::OptionalField { receiver, field } => {
-                // Without a receiver it is `undefined`, which is no text.
-                let read = match self.operand(receiver) {
-                    Value::At(object) => self
-                        .parts_at(&object, PropertyKey::Field(*field))
-                        .map_or(Value::Unknown, |own| {
-                            Value::Any(own.into_iter().map(Value::At).collect())
-                        }),
-                    _ => Value::Unknown,
-                };
+                let read = self.part(receiver, PropertyKey::Field(*field));
+                self.found.give(read, to);
+            }
+            Rvalue::OptionalIndex {
+                receiver, index, ..
+            } => {
+                if let Value::At(object) = self.operand(receiver) {
+                    self.key(index, &object);
+                }
+                let read = self.part(receiver, PropertyKey::of_index(index));
                 self.found.give(read, to);
             }
             Rvalue::TupleIndex { tuple, index } => {
@@ -160,15 +176,18 @@ impl<'mir> Reader<'_, 'mir> {
                 self.found.give(read.map_or(Value::Unknown, Value::At), to);
             }
             Rvalue::AsyncOp { op, args } => self.promise(*op, args, to),
-            Rvalue::Binary { op, lhs, rhs } => {
-                // `+` puts the items of two lists of Python in a third.
-                if matches!(op, smelt_hir::BinOp::Add) {
-                    self.leak(lhs);
-                    self.leak(rhs);
-                }
-                self.made(value, to);
+            // `+` puts the items of two lists of Python in a third.
+            Rvalue::Binary { lhs, rhs, .. }
+                if !self
+                    .found
+                    .places
+                    .holds_no_text(self.found.places.place_of(to))
+                    && !self.found.places.kind_of(to).is_some_and(Type::is_text) =>
+            {
+                self.give(lhs, to);
+                self.give(rhs, to);
             }
-            Rvalue::Unary { .. } => self.made(value, to),
+            Rvalue::Binary { .. } | Rvalue::Unary { .. } => self.made(value, to),
             // The methods of the bound run on what is none of its objects.
             Rvalue::BoundMethod { bound, .. } | Rvalue::BoundField { bound, .. } => {
                 self.found.places.open_record(*bound);
@@ -181,7 +200,10 @@ impl<'mir> Reader<'_, 'mir> {
                 value.reads(|operand| self.leak(operand));
                 self.found.give(Value::Unknown, to);
             }
-            Rvalue::ClassValue { class, constructor: None } => {
+            Rvalue::ClassValue {
+                class,
+                constructor: None,
+            } => {
                 self.open_statics(*class);
                 self.found.give(Value::Unknown, to);
             }
@@ -192,6 +214,30 @@ impl<'mir> Reader<'_, 'mir> {
                 }
             }
         }
+    }
+
+    /// What `key` names in the object `operand`.
+    fn part(&mut self, operand: &'mir Operand, key: PropertyKey<'_>) -> Value<'mir> {
+        let own = match self.operand(operand) {
+            Value::At(object)
+                if self
+                    .found
+                    .places
+                    .kind_of(&object)
+                    .is_some_and(Type::is_text) =>
+            {
+                return if self.follow == Follow::Characters {
+                    Value::At(object)
+                } else {
+                    Value::Unknown
+                };
+            }
+            Value::At(object) => self.parts_at(&object, key),
+            _ => None,
+        };
+        own.map_or(Value::Unknown, |all| {
+            Value::Any(all.into_iter().map(Value::At).collect())
+        })
     }
 
     /// Opens what the constructor and the static methods of `class` take and give, and
@@ -243,7 +289,12 @@ impl<'mir> Reader<'_, 'mir> {
                     if let Some(arm) = self.found.places.part_of(to, position)
                         && matches!(
                             self.found.places.kind_of(&arm),
-                            Some(Type::Class { .. } | Type::Dict(..) | Type::JsMap(..) | Type::Unknown)
+                            Some(
+                                Type::Class { .. }
+                                    | Type::Dict(..)
+                                    | Type::JsMap(..)
+                                    | Type::Unknown
+                            )
                         )
                     {
                         self.fill(entries, &arm);
@@ -251,8 +302,10 @@ impl<'mir> Reader<'_, 'mir> {
                 }
             }
             Some(Type::Dict(..) | Type::JsMap(..)) => {
-                let (keys, values) =
-                    (self.found.places.part_of(to, 0), self.found.places.part_of(to, 1));
+                let (keys, values) = (
+                    self.found.places.part_of(to, 0),
+                    self.found.places.part_of(to, 1),
+                );
                 for (key, held) in entries {
                     self.give_or_leak(key, keys.as_ref());
                     self.give_or_leak(held, values.as_ref());
@@ -304,9 +357,23 @@ impl<'mir> Reader<'_, 'mir> {
             .map(|(_, stored)| stored);
         let own = self.mir.class_named(class).map(|found| &found.fields);
         let is_own = |name| own.is_some_and(|all| all.iter().any(|field| field.name == name));
+        // A method that another class overrides is a property here as well, which every
+        // object has. An abstract one is answered by the class that extends this one.
+        let is_abstract = self
+            .mir
+            .class_named(class)
+            .is_some_and(|found| found.is_abstract);
+        let is_method = |name| {
+            self.found.places.method_of(class, name).is_some()
+                || is_abstract
+                    && declared_field(self.mir, class, name).is_some_and(|field| {
+                        matches!(self.mir.types.get(field.ty), Some(Type::Function(_)))
+                    })
+        };
         let is_optional = |name| {
-            declared_field(self.mir, class, name)
-                .is_some_and(|field| matches!(self.mir.types.get(field.ty), Some(Type::Optional(..))))
+            declared_field(self.mir, class, name).is_some_and(|field| {
+                matches!(self.mir.types.get(field.ty), Some(Type::Optional(..)))
+            })
         };
         let mut missing = self.found.places.record_fields(class);
         missing.retain(|name| {
@@ -314,7 +381,7 @@ impl<'mir> Reader<'_, 'mir> {
             let is_stored = settled
                 .as_ref()
                 .is_some_and(|stored| stored.contains(name) || !is_own(*name));
-            !is_given && !is_stored && !is_optional(*name)
+            !is_given && !is_stored && !is_optional(*name) && !is_method(*name)
         });
         missing
     }
@@ -344,7 +411,9 @@ impl<'mir> Reader<'_, 'mir> {
     /// Hands what the properties of `object` hold to something that may do anything with
     /// it, but not the object: a text among them stays what it is.
     fn share(&mut self, object: &Value<'mir>) {
-        let Value::At(seen) = object else { return self.found.leak(object) };
+        let Value::At(seen) = object else {
+            return self.found.leak(object);
+        };
         let Some(Type::Class { name, .. }) = self.found.places.kind_of(seen) else {
             return self.found.leak(object);
         };
@@ -358,11 +427,17 @@ impl<'mir> Reader<'_, 'mir> {
     /// The closure `id`, made with `captures`, is the function value in `to`. A captured
     /// variable is the variable itself.
     fn closure(&mut self, id: crate::ClosureId, captures: &'mir [Operand], to: &Seen) {
-        let Some(closure) = self.mir.closure(id) else { return };
+        let Some(closure) = self.mir.closure(id) else {
+            return;
+        };
         let owner = BodyOwner::Closure(id);
         for (capture, operand) in closure.captures.iter().zip(captures) {
-            let Some(local) = capture.target_local else { continue };
-            let Some(decl) = closure.locals.get(local.index()) else { continue };
+            let Some(local) = capture.target_local else {
+                continue;
+            };
+            let Some(decl) = closure.locals.get(local.index()) else {
+                continue;
+            };
             let inside = self.found.places.slot(Slot::Local(owner, local), decl.ty);
             let around = operand.local().and_then(|own: LocalId| self.local(own));
             match around {
@@ -386,42 +461,132 @@ impl<'mir> Reader<'_, 'mir> {
     )]
     fn promise(&mut self, op: AsyncOp, args: &'mir [Operand], to: &Seen) {
         let is_promise = matches!(self.found.places.kind_of(to), Some(Type::Future(_)));
-        let settles = if is_promise { self.found.places.part_of(to, 0) } else { None };
+        let settles = if is_promise {
+            self.found.places.part_of(to, 0)
+        } else {
+            None
+        };
         match (op, args, settles) {
             (AsyncOp::Resolve, [_, value], Some(held)) => self.settled(value, &held),
             (AsyncOp::Resolve, [_], _)
             | (AsyncOp::Sleep | AsyncOp::PySleep | AsyncOp::ExitDrain, ..) => {}
-            (AsyncOp::SpawnLocal | AsyncOp::CreateTask, [promise], _) => self.give(promise, to),
-            (AsyncOp::Then, [promise, callback], Some(held)) => {
-                let own = self.operand(promise);
-                let next = self.operand(callback);
-                if let (Value::At(own), Value::At(next)) = (&own, &next)
-                    && matches!(self.found.places.kind_of(own), Some(Type::Future(_)))
-                    && let Some(Type::Function(called)) = self.found.places.kind_of(next)
-                    && let Some(value) = self.found.places.part_of(own, 0)
-                    && let Some(mut gives) = self.found.places.part_of(next, called.params.len())
-                {
-                    if !called.params.is_empty()
-                        && let Some(takes) = self.found.places.part_of(next, 0)
+            (AsyncOp::SpawnLocal | AsyncOp::CreateTask, [promise], _)
+            | (AsyncOp::WaitFor, [promise, _], _) => self.give(promise, to),
+            (AsyncOp::PyRun, [promise], _) => self.settled(promise, to),
+            (AsyncOp::Finally, [promise, callback], _) => {
+                self.give(promise, to);
+                self.leak(callback);
+            }
+            (AsyncOp::Race | AsyncOp::Any, _, Some(held)) => {
+                args.iter().for_each(|arg| self.awaited(arg, &held));
+            }
+            (AsyncOp::All | AsyncOp::PyGather, _, Some(held)) => {
+                let is_tuple = matches!(self.found.places.kind_of(&held), Some(Type::Tuple(_)));
+                for (position, arg) in args.iter().enumerate() {
+                    match self
+                        .found
+                        .places
+                        .part_of(&held, if is_tuple { position } else { 0 })
                     {
-                        self.found.places.meet(Way::Given, &value, &takes);
+                        Some(item) => self.awaited(arg, &item),
+                        None => self.leak(arg),
                     }
-                    if matches!(self.found.places.kind_of(&gives), Some(Type::Future(_)))
-                        && let Some(settled) = self.found.places.part_of(&gives, 0)
-                    {
-                        gives = settled;
+                }
+            }
+            (AsyncOp::Then | AsyncOp::Catch, [promise, callback], Some(held)) => {
+                self.continued(op, promise, callback, &held);
+            }
+            (AsyncOp::Promise, [executor], Some(held)) => {
+                let value = self.operand(executor);
+                let resolve = match &value {
+                    Value::At(own) => self.found.places.part_of(own, 0),
+                    _ => None,
+                };
+                let is_function = resolve.as_ref().is_some_and(|own| {
+                    matches!(self.found.places.kind_of(own), Some(Type::Function(_)))
+                });
+                match resolve.filter(|_| is_function) {
+                    // An executor may be called with nothing to resolve to.
+                    Some(resolve) => {
+                        if let Some(given) = self.found.places.part_of(&resolve, 0) {
+                            self.found.places.meet(Way::One, &given, &held);
+                        }
                     }
-                    self.found.places.meet(Way::Given, &gives, &held);
-                } else {
-                    self.found.leak(&own);
-                    self.found.leak(&next);
-                    self.found.places.open_seen(to);
+                    None => {
+                        self.found.leak(&value);
+                        self.found.places.open_seen(&held);
+                    }
                 }
             }
             _ => {
                 args.iter().for_each(|arg| self.leak(arg));
                 self.found.give(Value::Unknown, to);
             }
+        }
+    }
+
+    /// What `promises`, one or a list of them, settle to is what `held` holds.
+    fn awaited(&mut self, promises: &'mir Operand, held: &Seen) {
+        let value = self.operand(promises);
+        let mut own = if let Value::At(own) = &value {
+            Some(own.clone())
+        } else {
+            None
+        };
+        if let Some(list) = own.clone()
+            && matches!(self.found.places.kind_of(&list), Some(Type::List(_)))
+        {
+            own = self.found.places.part_of(&list, 0);
+        }
+        own = own.filter(|one| matches!(self.found.places.kind_of(one), Some(Type::Future(_))));
+        if let Some(settled) = own.and_then(|one| self.found.places.part_of(&one, 0)) {
+            self.found.places.meet(Way::One, &settled, held);
+        } else {
+            self.found.leak(&value);
+            self.found.places.open_seen(held);
+        }
+    }
+
+    /// `callback` runs when `promise` settles, and what it answers goes to `held`.
+    fn continued(
+        &mut self,
+        op: AsyncOp,
+        promise: &'mir Operand,
+        callback: &'mir Operand,
+        held: &Seen,
+    ) {
+        let own = self.operand(promise);
+        let next = self.operand(callback);
+        if let (Value::At(own), Value::At(next)) = (&own, &next)
+            && matches!(self.found.places.kind_of(own), Some(Type::Future(_)))
+            && let Some(Type::Function(called)) = self.found.places.kind_of(next)
+            && let Some(value) = self.found.places.part_of(own, 0)
+            && let Some(mut gives) = self.found.places.part_of(next, called.params.len())
+        {
+            let takes = if called.params.is_empty() {
+                None
+            } else {
+                self.found.places.part_of(next, 0)
+            };
+            if op == AsyncOp::Catch {
+                // What was thrown may be anything.
+                if let Some(takes) = takes {
+                    self.found.places.open_seen(&takes);
+                }
+                self.found.places.meet(Way::One, &value, held);
+            } else if let Some(takes) = takes {
+                self.found.places.meet(Way::Given, &value, &takes);
+            }
+            if matches!(self.found.places.kind_of(&gives), Some(Type::Future(_)))
+                && let Some(settled) = self.found.places.part_of(&gives, 0)
+            {
+                gives = settled;
+            }
+            self.found.places.meet(Way::Given, &gives, held);
+        } else {
+            self.found.leak(&own);
+            self.found.leak(&next);
+            self.found.places.open_seen(held);
         }
     }
 
@@ -475,7 +640,9 @@ impl<'mir> Reader<'_, 'mir> {
     /// Notes the places at each letter of `moved` in `seen`, inside something. Answers
     /// whether it is what the line says.
     fn spell_inside(&mut self, seen: &Seen, moved: Moved, letters: &mut Letters<'mir>) -> bool {
-        let Some(kind) = self.found.places.kind_of(seen) else { return false };
+        let Some(kind) = self.found.places.kind_of(seen) else {
+            return false;
+        };
         let count = kind.children().count();
         let mut part = |reader: &mut Self, position, own| {
             let place = reader.found.places.part_of(seen, position);
@@ -500,14 +667,19 @@ impl<'mir> Reader<'_, 'mir> {
                 );
                 is_container
                     && count == parts.len()
-                    && parts.iter().enumerate().all(|(position, own)| part(self, position, *own))
+                    && parts
+                        .iter()
+                        .enumerate()
+                        .all(|(position, own)| part(self, position, *own))
             }
             Moved::Each(own) => {
                 matches!(kind, Type::Tuple(_))
                     && (0..count).all(|position| part(self, position, *own))
             }
             Moved::Function(takes, gives) => {
-                let Type::Function(function) = kind else { return false };
+                let Type::Function(function) = kind else {
+                    return false;
+                };
                 let known = function.params.len().min(takes.len());
                 function.params.len() <= takes.len()
                     && takes
@@ -549,9 +721,18 @@ impl<'mir> Reader<'_, 'mir> {
             if let Some((_, first)) = inside.iter().find(|(own, _)| *own == letter) {
                 read.push(Value::At(first.clone()));
             } else {
-                read.extend(given.into_iter().filter(|(own, _)| *own == letter).map(|(_, held)| held));
+                read.extend(
+                    given
+                        .into_iter()
+                        .filter(|(own, _)| *own == letter)
+                        .map(|(_, held)| held),
+                );
             }
-            let read = if read.is_empty() { Value::Unknown } else { Value::Any(read) };
+            let read = if read.is_empty() {
+                Value::Unknown
+            } else {
+                Value::Any(read)
+            };
             self.found.give(read, to);
         }
         // Letters the operands do not have: nobody said what is there.

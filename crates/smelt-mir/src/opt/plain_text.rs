@@ -47,7 +47,10 @@ fn marked_places(found: &Definitions<'_>) -> HashSet<PlaceId> {
     let places = &found.places;
     let mut takers = HashMap::<PlaceId, Vec<PlaceId>>::new();
     for (from, to) in &places.given {
-        takers.entry(places.root(*from)).or_default().push(places.root(*to));
+        takers
+            .entry(places.root(*from))
+            .or_default()
+            .push(places.root(*to));
     }
     let written = found.texts.iter().filter(|(_, text)| text.contains('%'));
     let written = written.map(|(place, _)| *place);
@@ -98,7 +101,8 @@ impl Pass for PlainText {
                     && is_formatted(call)
                     && let Some(first) = args.first()
                 {
-                    let value = Reader::new(mir, body, Follow::Characters, &mut found).operand(first);
+                    let value =
+                        Reader::new(mir, body, Follow::Characters, &mut found).operand(first);
                     if is_plain(&value, &found, &marked) {
                         settled.insert((body.owner, index));
                     }

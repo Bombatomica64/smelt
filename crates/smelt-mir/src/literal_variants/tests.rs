@@ -34,17 +34,29 @@ fn program(body: &str) -> Mir {
 /// `ty` with each enum as its texts put together with a `|`, and the parts of any other
 /// type between brackets.
 fn spelled(mir: &Mir, ty: TypeId) -> String {
-    let Some(kind) = mir.types.get(ty) else { return "?".to_owned() };
+    let Some(kind) = mir.types.get(ty) else {
+        return "?".to_owned();
+    };
     match kind {
         Type::Optional(inner, _) => spelled(mir, *inner),
         Type::Variants(union) => {
             let index = usize::try_from(*union).unwrap_or(usize::MAX);
-            mir.variants.get(index).map_or_default(|own| own.texts().join("|"))
+            mir.variants
+                .get(index)
+                .map_or_default(|own| own.texts().join("|"))
         }
         Type::String => "string".to_owned(),
         Type::Function(function) => {
-            let takes: Vec<_> = function.params.iter().map(|own| spelled(mir, *own)).collect();
-            format!("({}) => {}", takes.join(", "), spelled(mir, function.return_ty))
+            let takes: Vec<_> = function
+                .params
+                .iter()
+                .map(|own| spelled(mir, *own))
+                .collect();
+            format!(
+                "({}) => {}",
+                takes.join(", "),
+                spelled(mir, function.return_ty)
+            )
         }
         _ => {
             let parts: Vec<_> = kind.children().map(|part| spelled(mir, part)).collect();
@@ -190,7 +202,11 @@ export function f(mode: Mode, also: Also): boolean { return mode === also; }
 ",
     );
     assert_eq!(answers(&mir, "mode"), answers(&mir, "also"));
-    let names: Vec<_> = settled(&mir).variants.into_iter().map(|own| own.name).collect();
+    let names: Vec<_> = settled(&mir)
+        .variants
+        .into_iter()
+        .map(|own| own.name)
+        .collect();
     assert_eq!(names, [Some("Also".to_owned())]);
 }
 
@@ -556,7 +572,9 @@ fn written(case: &Case) -> String {
         }
     }
     for (from, to) in &case.views {
-        lines.extend([format!("  const {from}_{to} = {from} as R{to}; console.log({from}_{to});\n")]);
+        lines.extend([format!(
+            "  const {from}_{to} = {from} as R{to}; console.log({from}_{to});\n"
+        )]);
     }
     lines += "  for (const next of order) {\n";
     for (index, (name, source)) in case.definitions.iter().enumerate() {
