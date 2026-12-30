@@ -3,6 +3,7 @@ slow off fast None fast slow/None/SLOW/4/'slow' fast/slow/FAST/4/'fast'
 fast slow fast slow 2 1
 {Key(mode='slow', kind='a'): 1, Key(mode='fast', kind='b'): 2} 1 True
 fast slow None fast
+Van(mode='slow', n=4) True other fast fast
 slow fast fast slow
 Loose(mode='other') fast
 Spilled(mode='wrong') slow 'slow' None None

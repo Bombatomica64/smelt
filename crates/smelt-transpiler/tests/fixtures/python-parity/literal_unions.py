@@ -45,6 +45,22 @@ class Truck:
         return cls(mode)
 
 
+class Van(Car):
+    def __init__(self, mode: Mode) -> None:
+        super().__init__(mode, 4)
+
+
+class Box:
+    def __init__(self, first: Mode, second: Mode) -> None:
+        self.first = first
+        self.second = second
+
+
+class Odd(Box):
+    def __init__(self, text: str) -> None:
+        super().__init__("fast", text)  # type: ignore
+
+
 current: Mode = "slow"
 
 
@@ -117,6 +133,7 @@ def main() -> None:
     print(keys, keys[Key("slow")], hash(Key("slow")) == hash(Key("slow")))
     truck = Truck.make("fast")
     print(truck.turn("slow"), truck.mode, truck.spare, Truck("slow", "fast").spare)
+    print(Van("slow"), Van("fast").mode == "fast", Odd("other").second, Odd("slow").first, Box("slow", "fast").second)
     print(swap("fast"), current, swap("slow"), current)
     print(loose("other"), loose("fast").mode)
     spilled = Spilled("fast")

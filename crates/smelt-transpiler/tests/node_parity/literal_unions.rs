@@ -39,6 +39,8 @@ fn literal_unions() -> TestResult {
         "let mut b: JsString;",
         // Properties a constructor stores.
         "fn new(mode: Mode, speed: Option<Mode>) -> Self {",
+        // One that a derived constructor gives to `super`.
+        "fn new(name: JsString, gear: Mode) -> Self {",
         // What tells the records of a union apart.
         "kind: CircleOrRectOrSquare,",
     ] {

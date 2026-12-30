@@ -449,6 +449,22 @@ export function f(mode: Mode): Car { return new Car(mode); }
     check(&class.replace("constructor(", own), "given", "string");
 }
 
+/// `super(..)` gives each parameter its own argument, and the instance to none.
+#[test]
+fn a_base_constructor_is_given_the_arguments_of_super() {
+    let source = |second: &str| {
+        format!(
+            "class Car {{ constructor(first: Mode, given: Mode) {{ console.log(first, given); }} }}
+class Bus extends Car {{ constructor(v: string) {{ super('fast', {second}); console.log(v); }} }}
+export function f(v: string): Car {{ return new Bus(v); }}
+"
+        )
+    };
+    check(&source("'slow'"), "given", "fast|slow");
+    check(&source("v as Mode"), "given", "string");
+    check(&source("v as Mode"), "first", "fast|slow");
+}
+
 /// What a constructor is given and what it leaves unset.
 #[test]
 fn a_property_a_constructor_sets_is_an_enum() {
@@ -464,6 +480,9 @@ export function f(mode: Mode): void { const car = new Car(mode); console.log(car
     let base = "class Bus extends Car { constructor(v: string) { super(v as Mode); } }
 export function g(v: string): Car { return new Bus(v); }";
     assert_eq!(found(base), ["string"]);
+    let fits = "class Bus extends Car { constructor() { super('slow'); } }
+export function g(): Car { return new Bus(); }";
+    assert_eq!(found(fits), ["fast|slow"]);
     // Constructed by code that does not know which class it is.
     let value = "export function g(): any { return Car; }";
     assert_eq!(found(value), ["string"]);

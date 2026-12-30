@@ -1697,6 +1697,19 @@ pub enum Callee {
     BaseInit(FuncId),
 }
 
+impl Callee {
+    /// How many of a call's arguments come before the one for the first parameter: a
+    /// base initializer is given the instance first, which is no parameter of the
+    /// constructor it names.
+    #[must_use]
+    pub const fn leading_arguments(&self) -> usize {
+        match self {
+            Self::BaseInit(_) => 1,
+            Self::Static(..) | Self::Indirect(_) | Self::Builtin(_) | Self::Op(..) => 0,
+        }
+    }
+}
+
 /// How a `console` call reads its arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConsoleArgs {

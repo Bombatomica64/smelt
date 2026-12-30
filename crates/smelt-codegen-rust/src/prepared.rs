@@ -141,8 +141,7 @@ impl<'mir> SettledProgram<'mir> {
         let throws = StrayProperties::of(&settled);
         let types = settled.types.clone();
         let mut copy = settled.into_owned();
-        // Planning asked about types the program does not spell.
-        copy.types.forget_late();
+        forget_planned_types(&mut copy);
         smelt_mir::read_kept_values(&mut copy, &|object, field| {
             object_records(&types, object).any(|record| {
                 strays.may_be_undeclared(record, field)
@@ -218,6 +217,18 @@ impl<'mir> SettledProgram<'mir> {
     }
 }
 
+/// Drops the types that planning asked about and `mir` does not spell. A variable that
+/// had one would be of whichever type is made next.
+fn forget_planned_types(mir: &mut Mir) {
+    mir.types.forget_late();
+    debug_assert!(
+        mir.bodies()
+            .flat_map(|body| body.locals)
+            .all(|local| mir.types.get(local.ty).is_some()),
+        "a variable has a type that only planning asked about"
+    );
+}
+
 /// `settled` with the literal unions that can be enums as that.
 fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
     if settled.literal_texts.is_empty() {
@@ -225,8 +236,7 @@ fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
     }
     let mut copy = settled.into_owned();
     let names = crate::other_names::of(&copy);
-    // Planning asked about types the program does not spell.
-    copy.types.forget_late();
+    forget_planned_types(&mut copy);
     smelt_mir::literal_variants::settle_literal_variants(&mut copy, &names);
     Cow::Owned(copy)
 }

@@ -5,6 +5,9 @@ true
 3 slow,slow,slow
 S
 slow fast
+f slow true Fixed { name: 'f', gear: 'slow' }
+t fast false Told { name: 't', gear: 'fast', own: 'fast' }
+other fast fast
 [ 'fast', 'slow' ] [ 'a', 'b' ] [ [ 'a', 'fast' ], [ 'b', 'slow' ] ]
 { mode: 'slow', n: 1, z: 2 } { mode: 'slow', n: 1 } { mode: 'slow', n: 1 }
 weird { mode: 'weird', n: 1, q: 'q' }

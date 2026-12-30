@@ -43,7 +43,7 @@ pub fn settle_implicit_generics(mir: &mut Mir) -> Vec<ErasureRecord> {
         let Some(function) = mir.functions.get(index) else {
             continue;
         };
-        let mut lifted: Vec<(LocalId, TypeId)> = Vec::new();
+        let mut lifted: Vec<(LocalId, Type)> = Vec::new();
         let mut dropped: Vec<Symbol> = Vec::new();
         for param in &function.type_params {
             let Some(position) = param.implicit_param else {
@@ -64,6 +64,11 @@ pub fn settle_implicit_generics(mir: &mut Mir) -> Vec<ErasureRecord> {
                 }
             }
         }
+        // The program holds these types from here on.
+        let lifted: Vec<_> = lifted
+            .into_iter()
+            .map(|(local, ty)| (local, mir.types.intern(ty)))
+            .collect();
         let Some(settled) = mir.functions.get_mut(index) else {
             continue;
         };
@@ -132,7 +137,7 @@ fn settle_one(
     function: &MirFunction,
     name: Symbol,
     position: usize,
-) -> Result<Option<(LocalId, TypeId)>, &'static str> {
+) -> Result<Option<(LocalId, Type)>, &'static str> {
     const NOT_ERASED: &str = "the parameter is not the erased carrier";
     let local = function.params.get(position).copied().ok_or(NOT_ERASED)?;
     let decl = usize::try_from(local.0)
@@ -149,14 +154,14 @@ fn settle_one(
     let ty = mir
         .types
         .lookup_like(decl.ty, &wanted)
-        .unwrap_or_else(|| mir.types.intern_late(wanted));
+        .unwrap_or_else(|| mir.types.intern_late(wanted.clone()));
     if !passes_through(mir, function, local, ty) {
         return Err("the body does more than pass the value along");
     }
     if !callers_pass_carriable_values(mir, function, position) {
         return Err("a caller passes a function, a future or a nullish value");
     }
-    Ok(Some((local, ty)))
+    Ok(Some((local, wanted)))
 }
 
 /// Whether every use of the erased parameter `param` of `function` passes

@@ -717,11 +717,10 @@ impl Rewriter<'_> {
             } => {
                 for (position, arg) in args.iter_mut().enumerate() {
                     let union = match callee {
-                        Callee::Static(function, _) => self.program.parameter(*function, position),
-                        Callee::Indirect(_)
-                        | Callee::Op(..)
-                        | Callee::Builtin(_)
-                        | Callee::BaseInit(_) => None,
+                        Callee::Static(function, _) | Callee::BaseInit(function) => position
+                            .checked_sub(callee.leading_arguments())
+                            .and_then(|at| self.program.parameter(*function, at)),
+                        Callee::Indirect(_) | Callee::Op(..) | Callee::Builtin(_) => None,
                     };
                     self.given(arg, union, before);
                 }

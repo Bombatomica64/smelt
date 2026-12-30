@@ -335,7 +335,8 @@ fn define_by_terminator<'mir>(
                     reader.value(value)
                 }
                 Callee::BaseInit(function) => {
-                    pass_arguments(reader, *function, args, called.contains(function), found);
+                    let given = args.get(callee.leading_arguments()..).unwrap_or_default();
+                    pass_arguments(reader, *function, given, called.contains(function), found);
                     Made::Anything
                 }
                 Callee::Indirect(_) | Callee::Builtin(_) => Made::Anything,
