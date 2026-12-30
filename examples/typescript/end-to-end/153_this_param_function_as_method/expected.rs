@@ -6576,6 +6576,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -7800,7 +7813,7 @@ thread_local! {
 }
 
 fn smelt_global_init__verbs__11() -> SmeltList<JsString> {
-    let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("get"), JsString::from("post")]; smelt_list_items });
+    let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("get").clone(), smelt_text!("post").clone()]; smelt_list_items });
     return _smelt_tmp_0;
 }
 
@@ -7853,22 +7866,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_65: f64;
     let _smelt_tmp_9: TableRouter = TableRouter::new();
     r = _smelt_tmp_9;
-    let _ = r.add(JsString::from("GET"), JsString::from("/a"), JsString::from("one"));
-    let _ = r.add(JsString::from("GET"), JsString::from("/a"), JsString::from("two"));
-    let _ = r.add(JsString::from("POST"), JsString::from("/b"), JsString::from("three"));
+    let _ = r.add(smelt_text!("GET").clone(), smelt_text!("/a").clone(), smelt_text!("one").clone());
+    let _ = r.add(smelt_text!("GET").clone(), smelt_text!("/a").clone(), smelt_text!("two").clone());
+    let _ = r.add(smelt_text!("POST").clone(), smelt_text!("/b").clone(), smelt_text!("three").clone());
     _smelt_tmp_13 = { let smelt_bound_callee = r.0.borrow().match_.clone();                          let smelt_bound_receiver = r.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_bound_arg_0, smelt_bound_arg_1| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) });                          (smelt_bound_callee)(smelt_bound_arg_0, smelt_bound_arg_1) }); smelt_bound };
-    _smelt_tmp_14 = Into::<SmeltList<_>>::into((_smelt_tmp_13)(JsString::from("GET"), JsString::from("/a")));
-    _smelt_tmp_15 = JsString::join(_smelt_tmp_14.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_14 = Into::<SmeltList<_>>::into((_smelt_tmp_13)(smelt_text!("GET").clone(), smelt_text!("/a").clone()));
+    _smelt_tmp_15 = JsString::join(_smelt_tmp_14.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
     _smelt_tmp_17 = { let smelt_bound_callee = r.0.borrow().match_.clone();                          let smelt_bound_receiver = r.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_bound_arg_0, smelt_bound_arg_1| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) });                          (smelt_bound_callee)(smelt_bound_arg_0, smelt_bound_arg_1) }); smelt_bound };
-    _smelt_tmp_18 = Into::<SmeltList<_>>::into((_smelt_tmp_17)(JsString::from("POST"), JsString::from("/b")));
-    _smelt_tmp_19 = JsString::join(_smelt_tmp_18.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_18 = Into::<SmeltList<_>>::into((_smelt_tmp_17)(smelt_text!("POST").clone(), smelt_text!("/b").clone()));
+    _smelt_tmp_19 = JsString::join(_smelt_tmp_18.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19)); };
     _smelt_tmp_21 = { let smelt_bound_callee = r.0.borrow().match_.clone();                          let smelt_bound_receiver = r.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_bound_arg_0, smelt_bound_arg_1| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) });                          (smelt_bound_callee)(smelt_bound_arg_0, smelt_bound_arg_1) }); smelt_bound };
-    _smelt_tmp_22 = Into::<SmeltList<_>>::into((_smelt_tmp_21)(JsString::from("GET"), JsString::from("/zz")));
+    _smelt_tmp_22 = Into::<SmeltList<_>>::into((_smelt_tmp_21)(smelt_text!("GET").clone(), smelt_text!("/zz").clone()));
     _smelt_tmp_23 = _smelt_tmp_22.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
-    _smelt_tmp_25 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("ab"), JsString::from("c")]; smelt_list_items });
+    _smelt_tmp_25 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("ab").clone(), smelt_text!("c").clone()]; smelt_list_items });
     _smelt_tmp_26 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_25]; smelt_list_items });
     let _smelt_tmp_27: f64 = r.count({ let smelt_l: SmeltList<_> = _smelt_tmp_26.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_tuple_values = smelt_value.to_vec(); (smelt_tuple_values.get(0).cloned().unwrap_or(JsString::new()), smelt_tuple_values.get(1).cloned().unwrap_or(JsString::new())) }).collect::<Vec<_>>()) });
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_27))); };
@@ -7876,22 +7889,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_30 = SmeltList::from({ let smelt_list_items: Vec<Router> = vec![{ let smelt_struct_value = _smelt_tmp_29; Router { name: smelt_struct_value.0.borrow().name.clone(), add: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString, JsString) -> ()> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString, smelt_arg2: JsString| -> () { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.add(smelt_arg0.clone(), smelt_arg1.clone(), smelt_arg2.clone()) }); smelt_virtual_method }, match_: { let smelt_slot_receiver = smelt_struct_value.clone(); let smelt_slot: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_slot_arg_0, smelt_slot_arg_1| { let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_slot_receiver.clone(); ::std::rc::Rc::new(move || ::std::clone::Clone::clone(&smelt_bound_receiver).into_smelt_unknown()) }); let smelt_slot_callee = smelt_slot_receiver.0.borrow().match_.clone(); (smelt_slot_callee)(smelt_slot_arg_0, smelt_slot_arg_1) }); smelt_slot }, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.0) } }]; smelt_list_items });
     let _smelt_tmp_31: SmartRouter = SmartRouter::new(_smelt_tmp_30);
     s = _smelt_tmp_31;
-    let _ = s.add(JsString::from("GET"), JsString::from("/x"), JsString::from("hx"))?;
+    let _ = s.add(smelt_text!("GET").clone(), smelt_text!("/x").clone(), smelt_text!("hx").clone())?;
     _smelt_tmp_33 = { let smelt_bound_callee = s.0.borrow().match_.clone();                          let smelt_bound_receiver = s.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_bound_arg_0, smelt_bound_arg_1| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) });                          (smelt_bound_callee)(smelt_bound_arg_0, smelt_bound_arg_1) }); smelt_bound };
-    _smelt_tmp_34 = Into::<SmeltList<_>>::into((_smelt_tmp_33)(JsString::from("GET"), JsString::from("/x")));
-    _smelt_tmp_35 = JsString::join(_smelt_tmp_34.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_34 = Into::<SmeltList<_>>::into((_smelt_tmp_33)(smelt_text!("GET").clone(), smelt_text!("/x").clone()));
+    _smelt_tmp_35 = JsString::join(_smelt_tmp_34.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
     _smelt_tmp_37 = { let smelt_bound_callee = s.0.borrow().match_.clone();                          let smelt_bound_receiver = s.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_bound_arg_0, smelt_bound_arg_1| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) });                          (smelt_bound_callee)(smelt_bound_arg_0, smelt_bound_arg_1) }); smelt_bound };
-    _smelt_tmp_38 = Into::<SmeltList<_>>::into((_smelt_tmp_37)(JsString::from("GET"), JsString::from("/x")));
-    _smelt_tmp_39 = JsString::join(_smelt_tmp_38.borrow().iter(), &JsString::from(","));
+    _smelt_tmp_38 = Into::<SmeltList<_>>::into((_smelt_tmp_37)(smelt_text!("GET").clone(), smelt_text!("/x").clone()));
+    _smelt_tmp_39 = JsString::join(_smelt_tmp_38.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_39)); };
     _smelt_tmp_41 = { let smelt_bound_callee = s.0.borrow().match_.clone();                          let smelt_bound_receiver = s.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_bound_arg_0, smelt_bound_arg_1| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) });                          (smelt_bound_callee)(smelt_bound_arg_0, smelt_bound_arg_1) }); smelt_bound };
-    _smelt_tmp_42 = Into::<SmeltList<_>>::into((_smelt_tmp_41)(JsString::from("GET"), JsString::from("/y")));
+    _smelt_tmp_42 = Into::<SmeltList<_>>::into((_smelt_tmp_41)(smelt_text!("GET").clone(), smelt_text!("/y").clone()));
     _smelt_tmp_43 = _smelt_tmp_42.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_43))); };
     let _ = { smelt_console_log(format_args!("{}", s.0.borrow().name.clone())); };
     _smelt_tmp_46 = __smelt_fn_typed_2_0();
-    _smelt_tmp_47 = SmeltRecord24754b52e541c7b2 { prefix: JsString::from("hi ") };
+    _smelt_tmp_47 = SmeltRecord24754b52e541c7b2 { prefix: smelt_text!("hi ").clone() };
     _smelt_tmp_48 = { let smelt_bound_callee = _smelt_tmp_46;                          let smelt_bound_receiver = _smelt_tmp_47;                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_bound_arg_0| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || { let smelt_object_value = smelt_bound_receiver.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("prefix".to_owned(), SmeltUnknown::String(smelt_object_value.prefix.into()))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }) });                          (smelt_bound_callee)(smelt_bound_arg_0) }); smelt_bound };
     __smelt_bind_callee = _smelt_tmp_48;
     _smelt_tmp_49 = ::std::rc::Rc::new(move |closure_arg_0: JsString| { smelt_reset_this();
@@ -7899,13 +7912,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_2
     });
     bound = _smelt_tmp_49;
-    _smelt_tmp_50 = (bound)(JsString::from("bob"));
+    _smelt_tmp_50 = (bound)(smelt_text!("bob").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_50)); };
     _smelt_tmp_52 = __smelt_fn_typed_2_0();
-    _smelt_tmp_53 = SmeltRecord24754b52e541c7b2 { prefix: JsString::from("yo ") };
+    _smelt_tmp_53 = SmeltRecord24754b52e541c7b2 { prefix: smelt_text!("yo ").clone() };
     _smelt_tmp_54 = { let smelt_bound_callee = _smelt_tmp_52;                          let smelt_bound_receiver = _smelt_tmp_53;                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_bound_arg_0| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || { let smelt_object_value = smelt_bound_receiver.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("prefix".to_owned(), SmeltUnknown::String(smelt_object_value.prefix.into()))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }) });                          (smelt_bound_callee)(smelt_bound_arg_0) }); smelt_bound };
     __smelt_bind_callee_1 = _smelt_tmp_54;
-    __smelt_bind_arg_0 = JsString::from("amy");
+    __smelt_bind_arg_0 = smelt_text!("amy").clone();
     _smelt_tmp_55 = ::std::rc::Rc::new(move || { smelt_reset_this();
     let _smelt_tmp_2: JsString = (__smelt_bind_callee_1)(__smelt_bind_arg_0.clone());
     _smelt_tmp_2
@@ -7916,11 +7929,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_59: App = App::new();
     app = _smelt_tmp_59;
     _smelt_tmp_60 = { let smelt_bound_callee = app.0.borrow().get.clone();                          let smelt_bound_receiver = app.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_bound_arg_0| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) });                          (smelt_bound_callee)(smelt_bound_arg_0) }); smelt_bound };
-    _smelt_tmp_61 = (_smelt_tmp_60)(JsString::from("/a"));
+    _smelt_tmp_61 = (_smelt_tmp_60)(smelt_text!("/a").clone());
     _smelt_tmp_62 = { let smelt_bound_callee = app.0.borrow().post.clone();                          let smelt_bound_receiver = app.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_bound_arg_0| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) });                          (smelt_bound_callee)(smelt_bound_arg_0) }); smelt_bound };
-    _smelt_tmp_63 = (_smelt_tmp_62)(JsString::from("/b"));
+    _smelt_tmp_63 = (_smelt_tmp_62)(smelt_text!("/b").clone());
     _smelt_tmp_64 = { let smelt_bound_callee = app.0.borrow().get.clone();                          let smelt_bound_receiver = app.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_bound_arg_0| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone())) });                          (smelt_bound_callee)(smelt_bound_arg_0) }); smelt_bound };
-    _smelt_tmp_65 = (_smelt_tmp_64)(JsString::from("/c"));
+    _smelt_tmp_65 = (_smelt_tmp_64)(smelt_text!("/c").clone());
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_61), smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_65))); };
     let _smelt_tmp_67: JsString = app.routes();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_67)); };
@@ -7930,7 +7943,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 impl TableRouter {
     fn new() -> Self {
     let mut this: Self = TableRouter(::std::rc::Rc::new(::std::cell::RefCell::new(TableRouterInner { name: JsString::new(), table: SmeltRecord::new(), match_: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString| -> SmeltList<JsString> { SmeltList::new(Vec::<JsString>::new()) }); smelt_default_callback } })));
-    this.0.borrow_mut().name = JsString::from("TableRouter");
+    this.0.borrow_mut().name = smelt_text!("TableRouter").clone();
     let _smelt_tmp_1: SmeltRecord<JsString, SmeltList<JsString>> = SmeltRecord::from([]);
     this.0.borrow_mut().table = _smelt_tmp_1;
     let _smelt_tmp_2 = __smelt_fn_typed_1_0();
@@ -7943,7 +7956,7 @@ impl TableRouter {
     let _smelt_tmp_10: SmeltList<JsString>;
     let _smelt_tmp_11: SmeltRecord<JsString, SmeltList<JsString>>;
     let _smelt_tmp_13: f64;
-    let _smelt_tmp_5: JsString = method + &JsString::from(" ");
+    let _smelt_tmp_5: JsString = method + smelt_text!(" ");
     let k: JsString = _smelt_tmp_5 + &path;
     let _smelt_tmp_7: bool = self.0.borrow().table.contains_key(&k);
     let _smelt_tmp_8: bool = !(_smelt_tmp_7);
@@ -7957,15 +7970,15 @@ impl TableRouter {
     return;
     }
     fn count(&self, pairs: SmeltList<(JsString, JsString)>) -> f64 {
-    let mut lookup: &JsString;
-    let mut p: &JsString;
+    let mut lookup: JsString;
+    let mut p: JsString;
     let mut _smelt_tmp_11: JsString;
     let mut _smelt_tmp_12: f64;
     let mut n: f64 = 0.0;
     for (_smelt_tmp_6, __smelt_for_item) in pairs.borrow().iter().enumerate() {
-    lookup = &(*__smelt_for_item).0;
-    p = &(*__smelt_for_item).1;
-    _smelt_tmp_11 = lookup.clone() + p;
+    lookup = (*__smelt_for_item).0.clone();
+    p = (*__smelt_for_item).1.clone();
+    _smelt_tmp_11 = lookup + &p;
     _smelt_tmp_12 = _smelt_tmp_11.len() as f64;
     n = n + _smelt_tmp_12;
     }
@@ -7984,7 +7997,7 @@ impl TableRouter {
 impl SmartRouter {
     fn new(routers: SmeltList<Router>) -> Self {
     let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<SmartRouter>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmartRouter(::std::rc::Rc::new(::std::cell::RefCell::new(SmartRouterInner { name: JsString::new(), _routers: SmeltList::new(Vec::<Router>::new()), match_: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString| -> SmeltList<JsString> { SmeltList::new(Vec::<JsString>::new()) }); smelt_default_callback } })))));
-    (*smelt_capture_this.borrow()).0.borrow_mut().name = JsString::from("SmartRouter");
+    (*smelt_capture_this.borrow()).0.borrow_mut().name = smelt_text!("SmartRouter").clone();
     let _smelt_tmp_2 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { smelt_cc.cell(&smelt_capture_this); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
     let smelt_capture_this = smelt_capture_this.clone();
     move |closure_arg_0: JsString, closure_arg_1: JsString| -> Result<SmeltList<JsString>, Box<dyn std::error::Error>> { smelt_reset_this();
@@ -7997,7 +8010,7 @@ impl SmartRouter {
     _smelt_tmp_3
     })) };
     (*smelt_capture_this.borrow()).0.borrow_mut().match_ = _smelt_tmp_9;
-    let _smelt_tmp_10: JsString = JsString::from("SmartRouter + ") + &router.name;
+    let _smelt_tmp_10: JsString = smelt_text!("SmartRouter + ").clone() + &router.name;
     (*smelt_capture_this.borrow()).0.borrow_mut().name = _smelt_tmp_10;
     Ok::<SmeltList<JsString>, Box<dyn std::error::Error>>(res)
     }
@@ -8057,7 +8070,7 @@ impl App {
     let verb = verb.clone();
     move |closure_arg_0: JsString| -> Result<f64, Box<dyn std::error::Error>> {
     let _smelt_tmp_3: JsString = verb.to_upper_case();
-    let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(" ");
+    let _smelt_tmp_4: JsString = _smelt_tmp_3 + smelt_text!(" ");
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &closure_arg_0;
     let _smelt_tmp_6: f64 = this._register(_smelt_tmp_5)?;
     Ok::<f64, Box<dyn std::error::Error>>(_smelt_tmp_6)
@@ -8076,7 +8089,7 @@ impl App {
     let _smelt_tmp_8: f64;
     let _smelt_tmp_2: bool = !(self.0.borrow()._routes.is_some());
     if _smelt_tmp_2 {
-    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("sealed".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
+    return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("sealed").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
     }
     _smelt_tmp_5 = Into::<SmeltList<_>>::into(self.0.borrow()._routes.clone().expect("optional value was absent after narrowing"));
     _smelt_tmp_6 = { let smelt_push_item = route; _smelt_tmp_5.push_item(smelt_push_item); _smelt_tmp_5.len() as f64 };
@@ -8088,7 +8101,7 @@ impl App {
     smelt_reset_this();
     let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into(self.0.borrow()._routes.clone().unwrap_or(_smelt_tmp_1));
-    let _smelt_tmp_3: JsString = JsString::join(_smelt_tmp_2.borrow().iter(), &JsString::from(", "));
+    let _smelt_tmp_3: JsString = JsString::join(_smelt_tmp_2.borrow().iter(), smelt_text!(", "));
     return _smelt_tmp_3;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -8146,7 +8159,7 @@ pub(crate) fn match_(method: JsString, path: JsString) -> SmeltList<JsString> {
     let _smelt_tmp_7 = ::std::rc::Rc::new({
     let table = table.clone();
     move |closure_arg_0: JsString, closure_arg_1: JsString| {
-    let _smelt_tmp_4: JsString = closure_arg_0 + &JsString::from(" ");
+    let _smelt_tmp_4: JsString = closure_arg_0 + smelt_text!(" ");
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &closure_arg_1;
     let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into(match table.get(&_smelt_tmp_5) { Some(smelt_value) => smelt_value, None => none.clone() });
     _smelt_tmp_6
@@ -8157,7 +8170,7 @@ pub(crate) fn match_(method: JsString, path: JsString) -> SmeltList<JsString> {
     { let smelt_value = SmeltUnknown::Function({ let smelt_source_fn = lookup.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); let smelt_given1 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>(SmeltList::clone(&(smelt_callback)(match smelt_not_null(smelt_given0.unwrap_or(SmeltUnknown::Undefined), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }, match smelt_not_null(smelt_given1.unwrap_or(SmeltUnknown::Undefined), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) })).into_live_smelt_unknown()) }) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 2.0); smelt_erased_fn }); match &mut _smelt_tmp_8 { SmeltUnknown::Object(smelt_map) => { smelt_object_put(smelt_map, "match".to_owned(), smelt_value.clone()); smelt_object_write_through(smelt_map, "match", &smelt_value); }, SmeltUnknown::Array(smelt_values) => { smelt_values.set_named_property("match".to_owned(), smelt_value); }, SmeltUnknown::Function(smelt_function) => { smelt_set_function_property(smelt_function, "match", smelt_value); }, other => smelt_set_non_object_property(other, "match", smelt_value) } }
     let _smelt_tmp_9: Vec<JsString> = Into::<Vec<_>>::into(table.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&table, smelt_key)).collect::<Vec<_>>());
     let _smelt_tmp_10: f64 = _smelt_tmp_9.len() as f64;
-    let _ = { smelt_console_log(format_args!("{} {}", JsString::from("first match"), smelt_console_number(_smelt_tmp_10))); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_text!("first match"), smelt_console_number(_smelt_tmp_10))); };
     _smelt_tmp_12 = Into::<SmeltList<_>>::into((lookup)(method, path));
     return _smelt_tmp_12;
 }

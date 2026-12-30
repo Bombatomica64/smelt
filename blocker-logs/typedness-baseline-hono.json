@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14507,
+      "concrete": 14513,
       "generic": 351,
       "erased": 3253
     },
@@ -404,7 +404,7 @@
     },
     "src/middleware/serve-static/path.test.ts": {
       "values": {
-        "concrete": 33,
+        "concrete": 35,
         "generic": 0,
         "erased": 1
       },
@@ -710,7 +710,7 @@
     },
     "src/router/reg-exp-router/prepared-router.ts": {
       "values": {
-        "concrete": 219,
+        "concrete": 221,
         "generic": 25,
         "erased": 54
       },
@@ -965,7 +965,7 @@
     },
     "src/utils/body.ts": {
       "values": {
-        "concrete": 118,
+        "concrete": 120,
         "generic": 0,
         "erased": 27
       },

@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::common::{TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, smelt_in};
+use crate::common::{TempProject, TestResult, ensure, ensure_build_prints};
 use crate::verified_program;
 
 /// Reading an attribute nothing stored raises `AttributeError`, wherever the
@@ -39,11 +39,9 @@ fn a_subclass_in_another_module_leaves_the_attribute_out() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"unsetattr\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"app.py\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"unsetattr\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"side 3\nbare 'Bare' object has no attribute 'side'\nside 1\n".to_owned(),
+    ensure_build_prints(
+        root,
+        "side 3\nbare 'Bare' object has no attribute 'side'\nside 1\n",
         "the instances of the two classes",
     )
 }

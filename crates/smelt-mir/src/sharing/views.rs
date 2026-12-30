@@ -141,12 +141,14 @@ impl Decided<'_> {
         let Some(flow) = Flow::of(body, self.facts) else {
             return Err(given.keys().chain(references.keys()).copied().collect());
         };
-        let given_away = self.given_away(row, body);
+        let given_away = self.given_away(row, body).into_iter();
         let ranges = Ranges {
             flow: &flow,
             given: &given,
             references: &references,
-            given_away: flow.placed(body, given_away),
+            given_away: given_away
+                .filter_map(|(at, local)| Some((flow.point(at)?, local)))
+                .collect(),
         };
         let ends = ranges.ends()?;
         let views = given.into_iter().map(|(local, it)| (local, it.view()));
@@ -314,20 +316,6 @@ impl<'a> Flow<'a> {
     /// The point of the statement at `place`.
     fn point(&self, (block, statement): At) -> Option<usize> {
         self.starts.get(block)?.checked_add(statement)
-    }
-
-    /// `found`, by point instead of by block and statement.
-    fn placed(&self, body: MirBody<'_>, found: Vec<(parts::At, LocalId)>) -> Vec<(usize, LocalId)> {
-        let positions = body.positions();
-        let at = |(block, statement): parts::At| {
-            let position = *positions.get(&block)?;
-            let last = body.blocks.get(position)?.statements.len();
-            self.point((position, statement.unwrap_or(last)))
-        };
-        found
-            .into_iter()
-            .filter_map(|(place, local)| Some((at(place)?, local)))
-            .collect()
     }
 
     /// The points that may run after `from` until one of `last` does, which is

@@ -6,7 +6,8 @@ Each way to write a list (`WRITERS`: one for each source of `Ends` in
 `crates/smelt-mir/src/list_borrow/list_writes.rs`) is put in each place where an
 element of the list is in use or no longer is (`SHAPES`). In the second file, each way to
 name the list that is written (`NAMES`) with each store that needs no typed list
-(`STORES`), and each operation that runs program code (`RUNS`). A source that the
+(`STORES`), each operation that runs program code (`RUNS`), and each way to give a list
+that the function makes a second name (`OWN`). A source that the
 compiler leaves out stops the generated program with "already borrowed".
 
     python3 scripts/list_view_cases.py          # write it
@@ -94,8 +95,39 @@ STORES = {
     "closure": "(() => { LIST[i] = fresh(i); })();",
 }
 
-# The stores that a name does not have: an interface says which members there are.
-NOT_STORED = {("indexed", "length")}
+# The stores that a name does not have: an interface says which members there are,
+# and Smelt does not take `Object.assign` of a list to a typed list yet.
+NOT_STORED = {
+    ("indexed", "length"),
+    *(
+        (name, "assign")
+        for name in ("unknown", "union", "optional", "bounded", "map_value")
+    ),
+}
+
+# How a list that the function makes gets two names: it is read as `xs` and written
+# as `ws`.
+MADE = "[fresh(10), fresh(200), fresh(3)]"
+OWN = {
+    "read_second": f"const ws: Item[] = {MADE};\n  const xs = ws;",
+    "written_second": f"const xs: Item[] = {MADE};\n  const ws = xs;",
+    "both_second": f"const made: Item[] = {MADE};\n  const xs = made;\n  const ws = made;",
+    "tuple": f"const ws: [Item, Item, Item] = {MADE};\n  const xs: Item[] = ws;",
+    "assigned": f"const ws: Item[] = {MADE};\n  let xs: Item[] = [fresh(4)];\n  xs = ws;",
+    "mapped": f"const ws = {MADE}.map((it) => it);\n  const xs = ws;",
+}
+
+# What is done to `ws`.
+OWN_STORES = {
+    "store": "ws[i] = fresh(i);",
+    "push": "n += ws.push(fresh(i));",
+    "swap": "[ws[0], ws[1]] = [ws[1], ws[0]];",
+    "sort": "ws.sort((a, b) => b.name.length - a.name.length);",
+    "given": "n += put(ws, i);",
+    "closure": "(() => { ws[i] = fresh(i); })();",
+    "beside": "out += both(xs[i], put(ws, i));",
+    "seed": "n += xs.reduce((held, it) => { held[0] = fresh(i); return held; }, ws).length;",
+}
 
 # What runs `putShared`: the statement before the element is read, and the one that
 # runs it.
@@ -123,7 +155,7 @@ RUNS = {
     "value_getter": ("const g = computed(i);", "n += Object.values(g).length;"),
     "entry_getter": ("const g = computed(i);", "n += Object.entries(g).length;"),
     "json_getter": ("const g = computed(i);", "n += JSON.stringify(g).length;"),
-    "cloned_getter": ("const g = computed(i);", "n += structuredClone(g).at;"),
+    "cloned_getter": ("const g = computed(i);", "n += structuredClone(g as any).at;"),
     "reflected_getter": (
         "const g = computed(i);",
         'n += Number(Reflect.get(g, "at"));',
@@ -541,6 +573,18 @@ function by_{name}_{store}{bound}(xs: Item[], {parameter}): string {{
 """
 
 
+def own(name: str, store: str) -> str:
+    """One write through one of two names of a list that the function makes."""
+    body = around("", OWN_STORES[store])
+    return f"""
+function own_{name}_{store}(): string {{
+  {OWN[name]}
+{body}}}
+
+console.log("own {name} {store}", own_{name}_{store}());
+"""
+
+
 def run(name: str) -> str:
     """One operation that runs program code."""
     before, statement = RUNS[name]
@@ -590,6 +634,7 @@ def fixtures() -> dict[str, str]:
         if (name, store) not in NOT_STORED
     ]
     loose += [run(name) for name in RUNS]
+    loose += [own(name, store) for name in OWN for store in OWN_STORES]
     shared_head = HEAD[: HEAD.index("function* steps")].replace(
         "\n\n", '\nimport { EventEmitter } from "node:events";\n\n', 1
     )

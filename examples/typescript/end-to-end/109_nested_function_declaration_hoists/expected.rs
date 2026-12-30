@@ -767,6 +767,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -884,14 +897,14 @@ pub(crate) fn pick_label(flag: bool) -> JsString {
     let _smelt_tmp_3: JsString;
     if flag {
     _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = JsString::from("[") + &closure_arg_0;
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("]");
+    let _smelt_tmp_1: JsString = smelt_text!("[").clone() + &closure_arg_0;
+    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!("]");
     _smelt_tmp_2
     });
     decorate = _smelt_tmp_2;
-    _smelt_tmp_3 = (decorate)(JsString::from("on"));
+    _smelt_tmp_3 = (decorate)(smelt_text!("on").clone());
     return _smelt_tmp_3;
     } else {
-    return JsString::from("off");
+    return smelt_text!("off").clone();
     }
 }

@@ -1377,6 +1377,19 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -1422,8 +1435,8 @@ fn smelt_global_init__p__2() -> SmeltRecord<JsString, (f64, JsString)> {
     let _smelt_tmp_1: (f64, JsString);
     let _smelt_tmp_2: SmeltRecord<JsString, (f64, JsString)>;
     let _smelt_tmp_0: f64 = zero();
-    _smelt_tmp_1 = (_smelt_tmp_0, JsString::from("a"));
-    _smelt_tmp_2 = SmeltRecord::from([(JsString::from("k"), _smelt_tmp_1)]);
+    _smelt_tmp_1 = (_smelt_tmp_0, smelt_text!("a").clone());
+    _smelt_tmp_2 = SmeltRecord::from([(smelt_text!("k").clone(), _smelt_tmp_1)]);
     return _smelt_tmp_2;
 }
 
@@ -1435,7 +1448,7 @@ fn smelt_global_init__zs__0() -> SmeltList<f64> {
 fn smelt_global_init__table__3() -> SmeltRecord<JsString, f64> {
     let _smelt_tmp_1: SmeltRecord<JsString, f64>;
     let _smelt_tmp_0: f64 = double__module_main(2.0);
-    _smelt_tmp_1 = SmeltRecord::from([(JsString::from("four"), _smelt_tmp_0)]);
+    _smelt_tmp_1 = SmeltRecord::from([(smelt_text!("four").clone(), _smelt_tmp_0)]);
     return _smelt_tmp_1;
 }
 
@@ -1443,7 +1456,7 @@ fn smelt_global_init__snapshot__4() -> SmeltRecord<JsString, f64> {
     let _smelt_tmp_2: SmeltRecord<JsString, f64>;
     let _smelt_tmp_0: f64 = SMELT_GLOBAL_SEED_1.with(::std::cell::Cell::get);
     let _smelt_tmp_1: f64 = double__module_main(_smelt_tmp_0);
-    _smelt_tmp_2 = SmeltRecord::from([(JsString::from("seed"), _smelt_tmp_1)]);
+    _smelt_tmp_2 = SmeltRecord::from([(smelt_text!("seed").clone(), _smelt_tmp_1)]);
     return _smelt_tmp_2;
 }
 
@@ -1462,13 +1475,13 @@ fn main() {
     SMELT_GLOBAL_TABLE_3.with(|_| ());
     SMELT_GLOBAL_SNAPSHOT_4.with(|_| ());
     let _smelt_tmp_9: f64 = { let smelt_global_value = 10.0; SMELT_GLOBAL_SEED_1.set(smelt_global_value); smelt_global_value };
-    let _smelt_tmp_10: JsString = read_p(&JsString::from("k"));
+    let _smelt_tmp_10: JsString = read_p(smelt_text!("k"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
     _smelt_tmp_12 = (cnt)();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_12))); };
     let _smelt_tmp_14: JsString = greet();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
-    let _smelt_tmp_16: f64 = lookup(&JsString::from("four"));
+    let _smelt_tmp_16: f64 = lookup(smelt_text!("four"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_16))); };
     let _smelt_tmp_18: f64 = snapshot_seed();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_18))); };
@@ -1491,15 +1504,15 @@ pub(crate) fn read_p(key: &JsString) -> JsString {
     let entry: Option<(f64, JsString)> = _smelt_tmp_2.get(key);
     let _smelt_tmp_4: (f64, JsString) = entry.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading '0')"));
     let _smelt_tmp_5: f64 = _smelt_tmp_4.0;
-    let _smelt_tmp_6: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
-    let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(":");
-    let _smelt_tmp_9: &JsString = &_smelt_tmp_4.1;
-    let _smelt_tmp_10: JsString = _smelt_tmp_7 + _smelt_tmp_9;
+    let _smelt_tmp_6: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_5));
+    let _smelt_tmp_7: JsString = _smelt_tmp_6 + smelt_text!(":");
+    let _smelt_tmp_9: JsString = _smelt_tmp_4.1;
+    let _smelt_tmp_10: JsString = _smelt_tmp_7 + &_smelt_tmp_9;
     return _smelt_tmp_10;
 }
 
 pub(crate) fn greet() -> JsString {
-    return JsString::from("hello");
+    return smelt_text!("hello").clone();
 }
 
 pub(crate) fn lookup(key: &JsString) -> f64 {
@@ -1511,7 +1524,7 @@ pub(crate) fn lookup(key: &JsString) -> f64 {
 
 pub(crate) fn snapshot_seed() -> f64 {
     let _smelt_tmp_0: SmeltRecord<JsString, f64> = SMELT_GLOBAL_SNAPSHOT_4.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_1: Option<f64> = _smelt_tmp_0.get(&JsString::from("seed"));
+    let _smelt_tmp_1: Option<f64> = _smelt_tmp_0.get(smelt_text!("seed"));
     let _smelt_tmp_2: f64 = _smelt_tmp_1.unwrap_or(f64::NAN);
     let _smelt_tmp_3: f64 = SMELT_GLOBAL_SEED_1.with(::std::cell::Cell::get);
     let _smelt_tmp_4: f64 = _smelt_tmp_2 + _smelt_tmp_3;

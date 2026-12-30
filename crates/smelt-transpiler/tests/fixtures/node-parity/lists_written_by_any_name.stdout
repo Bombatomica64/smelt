@@ -9,7 +9,6 @@ by any given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1
 by any closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by unknown store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by unknown length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
-by unknown assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
 by unknown reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by unknown define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by unknown swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
@@ -27,7 +26,6 @@ by cast given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new
 by cast closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by union store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by union length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
-by union assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
 by union reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by union define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by union swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
@@ -36,7 +34,6 @@ by union given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 ne
 by union closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by optional store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by optional length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
-by optional assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
 by optional reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by optional define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by optional swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
@@ -80,7 +77,6 @@ by indexed given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 
 by indexed closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by bounded store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by bounded length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
-by bounded assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
 by bounded reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by bounded define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by bounded swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
@@ -116,7 +112,6 @@ by global given_this a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 n
 by global closure a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by map_value store a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by map_value length a: a: a: a: a: bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
-by map_value assign a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x bbb:x bbb:x bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
 by map_value reflect a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by map_value define a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 0 3
 by map_value swap a: a: bbb:x bbb:x a: bbb:x bbb:x a: a: bbb:x cc:y+z cc:y+z cc:y+z cc:y+z cc:y+z 0 3
@@ -149,3 +144,51 @@ runs map_each a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 
 runs applied a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
 runs reflect_applied a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 18 3
 runs sorted_by_text a: a: new0:n0 new0:n0 new0:n0 bbb:x bbb:x new1:n1 new1:n1 new1:n1 cc:y+z cc:y+z new2:n2 new2:n2 new2:n2 12 3
+own read_second store new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own read_second push new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 39
+own read_second swap new10:n10 new10:n10 new200:n200 new200:n200 new10:n10 new200:n200 new200:n200 new10:n10 new10:n10 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own read_second sort new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own read_second given new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 18
+own read_second closure new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own read_second beside new10:n10 new10:n10 new10:n10 3 new0:n0 new0:n0 3 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 3 new1:n1 new1:n1 3 new1:n1 new1:n1 new3:n3 new3:n3 new3:n3 3 new2:n2 new2:n2 3 new2:n2 new2:n2 0
+own read_second seed new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 18
+own written_second store new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own written_second push new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 39
+own written_second swap new10:n10 new10:n10 new200:n200 new200:n200 new10:n10 new200:n200 new200:n200 new10:n10 new10:n10 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own written_second sort new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own written_second given new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 18
+own written_second closure new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own written_second beside new10:n10 new10:n10 new10:n10 3 new0:n0 new0:n0 3 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 3 new1:n1 new1:n1 3 new1:n1 new1:n1 new3:n3 new3:n3 new3:n3 3 new2:n2 new2:n2 3 new2:n2 new2:n2 0
+own written_second seed new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 18
+own both_second store new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own both_second push new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 39
+own both_second swap new10:n10 new10:n10 new200:n200 new200:n200 new10:n10 new200:n200 new200:n200 new10:n10 new10:n10 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own both_second sort new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own both_second given new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 18
+own both_second closure new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own both_second beside new10:n10 new10:n10 new10:n10 3 new0:n0 new0:n0 3 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 3 new1:n1 new1:n1 3 new1:n1 new1:n1 new3:n3 new3:n3 new3:n3 3 new2:n2 new2:n2 3 new2:n2 new2:n2 0
+own both_second seed new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 18
+own tuple store new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own tuple push new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 39
+own tuple swap new10:n10 new10:n10 new200:n200 new200:n200 new10:n10 new200:n200 new200:n200 new10:n10 new10:n10 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own tuple sort new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own tuple given new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 18
+own tuple closure new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own tuple beside new10:n10 new10:n10 new10:n10 3 new0:n0 new0:n0 3 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 3 new1:n1 new1:n1 3 new1:n1 new1:n1 new3:n3 new3:n3 new3:n3 3 new2:n2 new2:n2 3 new2:n2 new2:n2 0
+own tuple seed new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 18
+own assigned store new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own assigned push new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 39
+own assigned swap new10:n10 new10:n10 new200:n200 new200:n200 new10:n10 new200:n200 new200:n200 new10:n10 new10:n10 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own assigned sort new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own assigned given new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 18
+own assigned closure new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own assigned beside new10:n10 new10:n10 new10:n10 3 new0:n0 new0:n0 3 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 3 new1:n1 new1:n1 3 new1:n1 new1:n1 new3:n3 new3:n3 new3:n3 3 new2:n2 new2:n2 3 new2:n2 new2:n2 0
+own assigned seed new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 18
+own mapped store new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own mapped push new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 39
+own mapped swap new10:n10 new10:n10 new200:n200 new200:n200 new10:n10 new200:n200 new200:n200 new10:n10 new10:n10 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own mapped sort new10:n10 new10:n10 new200:n200 new200:n200 new200:n200 new10:n10 new10:n10 new10:n10 new10:n10 new10:n10 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 0
+own mapped given new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 18
+own mapped closure new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new1:n1 new1:n1 new1:n1 new3:n3 new3:n3 new2:n2 new2:n2 new2:n2 0
+own mapped beside new10:n10 new10:n10 new10:n10 3 new0:n0 new0:n0 3 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 3 new1:n1 new1:n1 3 new1:n1 new1:n1 new3:n3 new3:n3 new3:n3 3 new2:n2 new2:n2 3 new2:n2 new2:n2 0
+own mapped seed new10:n10 new10:n10 new0:n0 new0:n0 new0:n0 new200:n200 new200:n200 new200:n200 new200:n200 new200:n200 new3:n3 new3:n3 new3:n3 new3:n3 new3:n3 18

@@ -39,7 +39,7 @@ fn fields_of_later_classes() -> TestResult {
     // `String(holder.reader!)` erases the reader itself, so the program has
     // conversions; no field and no value read from one is erased.
     let erased: Vec<&str> = program
-        .split_once(smelt_codegen_rust::PRELUDE_END_MARKER)
+        .split_once(smelt_stdlib::PRELUDE_END_MARKER)
         .map_or(program.as_str(), |(_, text)| text)
         .lines()
         .map(str::trim)

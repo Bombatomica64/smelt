@@ -190,7 +190,7 @@ export function useCount(): number {
         rust_fn(&source, "use_count"),
         r#"fn use_count() -> f64 {
 let _smelt_tmp_5: f64;
-let t: (JsString, JsString) = (JsString::from("a"), JsString::from("b"));
+let t: (JsString, JsString) = (smelt_text!("a").clone(), smelt_text!("b").clone());
 let _smelt_tmp_2: () = ();
 let _smelt_tmp_3: f64 = count(SmeltList::with_id(smelt_next_object_id(), vec![]));
 let _smelt_tmp_4: f64 = count(SmeltList::with_id(smelt_next_object_id(), vec![t.0, t.1]));

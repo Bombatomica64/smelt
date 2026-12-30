@@ -120,7 +120,7 @@ use crate::list_escape::{
 };
 use crate::{
     BasicBlock, BuiltinFn, Callee, ClosureId, Constant, FuncId, GlobalProjection, LocalDecl,
-    LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
+    LocalId, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 /// How codegen may read an element of one list local in one body.
@@ -802,8 +802,8 @@ struct Analysis<'mir> {
     stored_getters: bool,
     /// The classes and interfaces no list is an instance of.
     not_lists: HashSet<Symbol>,
-    /// The declared type of every `(class or interface, field)`. A field a
-    /// class inherits has no entry.
+    /// The declared type of every `(class or interface, field)`, inherited
+    /// ones included.
     field_types: HashMap<Member, TypeId>,
     /// Classes an instance of which may convert itself to a primitive.
     converting_classes: HashSet<Symbol>,
@@ -2214,11 +2214,11 @@ impl<'mir> Analysis<'mir> {
     }
 
     /// Whether `list` of `body` is a list the body minted and never handed to
-    /// anything that could keep it or pass it on: its every use reads an
-    /// element or the length, walks it with a callback that is not given the
-    /// list ([`Self::walks_privately`]), or passes it to a static callee that
-    /// only reads it and keeps no handle (which also rules out handing it to a
-    /// callback).
+    /// anything that could keep it or pass it on: every use of every variable that
+    /// names it reads an element or the length, walks it with a callback that is
+    /// not given the list ([`Self::walks_privately`]), or passes it to a static
+    /// callee that only reads it and keeps no handle (which also rules out handing
+    /// it to a callback). A list that is copied to a second variable is not one.
     ///
     /// No code but the body's own statements can name such a list, so no code
     /// a statement runs can write it.
@@ -2235,21 +2235,39 @@ impl<'mir> Analysis<'mir> {
         {
             return false;
         }
-        let names = |operand: &Operand| operand.local() == Some(list);
+        // Every variable that may hold the list: `const other = list` names it too.
+        let named: HashSet<LocalId> = (0..)
+            .map(LocalId)
+            .zip(&body.origins)
+            .filter(|(_, held)| !held.is_disjoint(origins))
+            .map(|(local, _)| local)
+            .collect();
+        let names = |operand: &Operand| operand.local().is_some_and(|local| named.contains(&local));
         let mut published = false;
         for_each_site(body.blocks, |_, statement_at, terminator_at| {
             if published {
                 return;
             }
             if let Some(statement) = statement_at {
-                // The length or an element of the list, read and nothing else.
-                let only_reads = statement.value().is_some_and(|value| {
-                    matches!(value, Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } if names(operand))
-                        || self.walks_privately(body, value, list)
-                });
+                // A move leaves the list one name.
+                if matches!(
+                    statement,
+                    Statement::Assign {
+                        value: Rvalue::Use(Operand::Move(Place::Local(_))),
+                        ..
+                    }
+                ) {
+                    return;
+                }
+                let only_reads = statement
+                    .value()
+                    .map(|value| self.only_reads(body, value, list));
                 statement.reads(|read| match read {
-                    Read::Base(local) => published |= local == list,
-                    Read::Operand(operand) => published |= names(operand) && !only_reads,
+                    Read::Base(local) => published |= named.contains(&local),
+                    Read::Operand(operand) => {
+                        published |= names(operand)
+                            && !only_reads.as_ref().is_some_and(|only| only(operand));
+                    }
                 });
             }
             if let Some(terminator) = terminator_at {
@@ -2275,9 +2293,10 @@ impl<'mir> Analysis<'mir> {
                         callee: Callee::Op(value, _),
                         ..
                     } => {
-                        let only_reads = self.walks_privately(body, value, list);
-                        value.reads(|operand| published |= names(operand) && !only_reads);
-                        terminator.reads(|operand| published |= names(operand) && !only_reads);
+                        let only_reads = self.only_reads(body, value, list);
+                        value.reads(|operand| published |= names(operand) && !only_reads(operand));
+                        terminator
+                            .reads(|operand| published |= names(operand) && !only_reads(operand));
                     }
                     Terminator::Call { .. }
                     | Terminator::Goto(_)
@@ -2292,6 +2311,19 @@ impl<'mir> Analysis<'mir> {
             }
         });
         !published
+    }
+
+    /// Whether an operand of `value` that names a list has its length read and
+    /// nothing else, or is `list` where `value` walks it privately.
+    fn only_reads(
+        &self,
+        body: &BodyFacts<'_>,
+        value: &Rvalue,
+        list: LocalId,
+    ) -> impl Fn(&Operand) -> bool + use<> {
+        let measures = matches!(value, Rvalue::Len { .. } | Rvalue::IsEmpty { .. });
+        let walks = self.walks_privately(body, value, list);
+        move |operand| measures || (walks && operand.local() == Some(list))
     }
 
     /// Whether `value` is an array method that walks `list` with a callback
@@ -2426,21 +2458,41 @@ fn accessors(mir: &Mir) -> Accessors {
     found
 }
 
-/// The declared type of each field, by class or interface and field name.
+/// The fields a class or an interface declares, and what it extends.
+type FieldsAndBases<'mir> = (&'mir [MirField], Vec<Symbol>);
+
+/// The declared type of each field, by class or interface and field name. An
+/// inherited field has the type that the nearest base declares.
 fn field_types(mir: &Mir) -> HashMap<Member, TypeId> {
-    let classes = mir.classes.iter().map(|class| (class.name, &class.fields));
-    let interfaces = mir
-        .interfaces
+    let classes = mir
+        .classes
         .iter()
-        .map(|interface| (interface.name, &interface.fields));
-    classes
-        .chain(interfaces)
-        .flat_map(|(owner, fields)| {
-            fields
-                .iter()
-                .map(move |field| ((owner, field.name), field.ty))
-        })
-        .collect()
+        .map(|class| (class.name, (class.fields.as_slice(), class.program_bases())));
+    let interfaces = mir.interfaces.iter().map(|interface| {
+        let parents = interface.extends.iter().map(|heritage| heritage.parent);
+        (
+            interface.name,
+            (interface.fields.as_slice(), parents.collect()),
+        )
+    });
+    let declared: HashMap<Symbol, FieldsAndBases<'_>> = classes.chain(interfaces).collect();
+    let mut found = HashMap::new();
+    for owner in declared.keys() {
+        let mut seen = HashSet::new();
+        let mut open = VecDeque::from([*owner]);
+        while let Some(name) = open.pop_front() {
+            if !seen.insert(name) {
+                continue;
+            }
+            if let Some((fields, bases)) = declared.get(&name) {
+                for field in *fields {
+                    found.entry((*owner, field.name)).or_insert(field.ty);
+                }
+                open.extend(bases);
+            }
+        }
+    }
+    found
 }
 
 /// The names of the members JavaScript and Python convert an object with.

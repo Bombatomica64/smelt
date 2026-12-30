@@ -55,7 +55,7 @@ export function remember(tag: string): string {
     );
     assert!(
         source.contains(
-            "static SMELT_GLOBAL_LAST_TAG_0: ::std::cell::RefCell<JsString> = ::std::cell::RefCell::new(JsString::new());"
+            "static SMELT_GLOBAL_LAST_TAG_0: ::std::cell::RefCell<JsString> = ::std::cell::RefCell::new(smelt_text!(\"\").clone());"
         ),
         "expected RefCell<String> thread_local, got:\n{source}"
     );

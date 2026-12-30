@@ -5922,6 +5922,19 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -7196,7 +7209,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_5: SmeltList<f64>;
     let _smelt_tmp_6: SmeltTypedArray;
     let _smelt_tmp_8: JsString;
-    let _smelt_tmp_2 = SmeltFuture::from_future_primed(Box::pin(body_text(SmeltUnion6::M0(JsString::from("hello")))));
+    let _smelt_tmp_2 = SmeltFuture::from_future_primed(Box::pin(body_text(SmeltUnion6::M0(smelt_text!("hello").clone()))));
     _smelt_tmp_3 = _smelt_tmp_2.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
     _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![104.0, 105.0, 33.0]; smelt_list_items });
@@ -7204,11 +7217,11 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_7 = SmeltFuture::from_future_primed(Box::pin(body_text(SmeltUnion6::M1(_smelt_tmp_6))));
     _smelt_tmp_8 = _smelt_tmp_7.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
-    counted = Keyed(::std::rc::Rc::new(::std::cell::RefCell::new(KeyedInner { tag: JsString::from("first"), kind: JsString::from("k") })));
-    noted = Noted(::std::rc::Rc::new(::std::cell::RefCell::new(NotedInner { tag: JsString::from("third"), note: JsString::from("n") })));
-    let _smelt_tmp_12: JsString = retag(SmeltUnion3::M0(counted), JsString::from("second"));
+    counted = Keyed(::std::rc::Rc::new(::std::cell::RefCell::new(KeyedInner { tag: smelt_text!("first").clone(), kind: smelt_text!("k").clone() })));
+    noted = Noted(::std::rc::Rc::new(::std::cell::RefCell::new(NotedInner { tag: smelt_text!("third").clone(), note: smelt_text!("n").clone() })));
+    let _smelt_tmp_12: JsString = retag(SmeltUnion3::M0(counted), smelt_text!("second").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_12)); };
-    let _smelt_tmp_14: JsString = retag(SmeltUnion3::M1(noted), JsString::from("fourth"));
+    let _smelt_tmp_14: JsString = retag(SmeltUnion3::M1(noted), smelt_text!("fourth").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     return Ok(());
 }

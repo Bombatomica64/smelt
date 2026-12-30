@@ -12,7 +12,7 @@ console.log(pattern.source);
     );
 
     assert!(
-        source.contains("SmeltRegExp::new(JsString::from(\"\\\\d+\"), String::new())"),
+        source.contains("SmeltRegExp::new(smelt_text!(\"\\\\d+\").clone(), String::new())"),
         "{source}"
     );
 }
@@ -32,7 +32,7 @@ export function localize(enNumber: number): string {
     assert_eq!(
         rust_fn(&source, "localize"),
         r#"fn localize(en_number: f64) -> JsString {
-let suffix: JsString = JsString::from("!");
+let suffix: JsString = smelt_text!("!").clone();
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("\\d", "g");
 let _smelt_tmp_3: JsString = JsString::from(smelt_number_to_string(en_number));
 let _smelt_tmp_4 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
@@ -262,8 +262,8 @@ let _smelt_tmp_4: SmeltList<SmeltRegExp> = SmeltList::from({ let smelt_list_item
 let _smelt_tmp_5: SmeltRegExp = smelt_regex!("^ja", "i");
 let _smelt_tmp_6: SmeltRegExp = smelt_regex!("^f", "i");
 let _smelt_tmp_7: SmeltList<SmeltRegExp> = SmeltList::from({ let smelt_list_items: Vec<SmeltRegExp> = vec![_smelt_tmp_5, _smelt_tmp_6]; smelt_list_items });
-let parse_month_patterns: SmeltRecord<JsString, SmeltList<SmeltRegExp>> = SmeltRecord::from([(JsString::from("narrow"), _smelt_tmp_4), (JsString::from("any"), _smelt_tmp_7)]);
-let _smelt_tmp_9: Args = Args { parse_patterns: parse_month_patterns, default_parse_width: JsString::from("any") };
+let parse_month_patterns: SmeltRecord<JsString, SmeltList<SmeltRegExp>> = SmeltRecord::from([(smelt_text!("narrow").clone(), _smelt_tmp_4), (smelt_text!("any").clone(), _smelt_tmp_7)]);
+let _smelt_tmp_9: Args = Args { parse_patterns: parse_month_patterns, default_parse_width: smelt_text!("any").clone() };
 let _smelt_tmp_10: SmeltUnknown = use_(&_smelt_tmp_9);
 selected = _smelt_tmp_10;
 return;
@@ -292,7 +292,7 @@ let mut index: f64;
 let mut _smelt_tmp_7: usize;
 let mut _smelt_tmp_8: bool;
 let pattern: SmeltRegExp = smelt_regex!(",|\\.", "gu");
-let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(&JsString::from("a,b.c")));
+let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(smelt_text!("a,b.c")));
 let mut _smelt_tmp_6: usize = 0;
 loop {
 _smelt_tmp_7 = matches.len();
@@ -327,7 +327,7 @@ console.log(m === null);
         rust_fn(&source, "main"),
         r#"fn main() {
 let re: SmeltRegExp = smelt_regex!("(?<year>\\d{4})-(\\d{2})", "");
-let m: Option<SmeltMatch> = re.exec(&JsString::from("2024-07"));
+let m: Option<SmeltMatch> = re.exec(smelt_text!("2024-07"));
 let _smelt_tmp_4: bool = m.is_none();
 let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
 return;
@@ -375,7 +375,7 @@ let mut _smelt_tmp_11: usize;
 let mut _smelt_tmp_12: bool;
 let mut _smelt_tmp_14: SmeltMatch;
 let pattern: SmeltRegExp = smelt_regex!("(?<letter>[a-z])(\\d)?", "g");
-let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(&JsString::from("a1 b")));
+let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(smelt_text!("a1 b")));
 let mut _smelt_tmp_10: usize = 0;
 loop {
 _smelt_tmp_11 = matches.len();
@@ -430,7 +430,7 @@ let boxed: SmeltUnknown;
 let _smelt_tmp_8: SmeltMatch;
 let _smelt_tmp_12: SmeltMatch;
 let re: SmeltRegExp = smelt_regex!("(?<letter>[a-z])", "");
-let m: Option<SmeltMatch> = re.exec(&JsString::from("a"));
+let m: Option<SmeltMatch> = re.exec(smelt_text!("a"));
 let _smelt_tmp_6: bool = !(m.is_none());
 if _smelt_tmp_6 {
 _smelt_tmp_12 = m.expect("optional value was absent after narrowing");

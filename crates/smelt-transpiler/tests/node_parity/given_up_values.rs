@@ -36,14 +36,15 @@ fn values_converted_by_parts() -> TestResult {
 
 /// A field or a tuple item leaves its variable at its last read, although the
 /// variable is read again. It stays where the next turn or a handler reads
-/// it, and in an object other names reach, one with a destructor included.
+/// it, and in an object other names reach, one with a destructor included. A list's
+/// item is looked at where it is, and only the parts that are taken are copied.
 ///
 /// Layout, on the same source: each function with what it takes out and leaves.
 #[test]
 fn given_up_parts() -> TestResult {
     let program = verified_program("given_up_parts", &[])?;
     let layout = [
-        ("turns", "name = __smelt_for_item.0;"),
+        ("turns", "name = (*__smelt_for_item).0.clone();"),
         ("dealt", "words = &one.words;"),
         ("until", "kept = pair.0;"),
         ("same_each_turn", "first = pair.0.clone();"),

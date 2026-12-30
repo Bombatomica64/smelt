@@ -5918,6 +5918,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6922,7 +6935,7 @@ pub(crate) fn main__3() -> () {
     let _smelt_tmp_16: f64;
     let _smelt_tmp_18: bool;
     let _smelt_tmp_20: JsString;
-    let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: JsString::from("a") })));
+    let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: smelt_text!("a").clone() })));
     let _smelt_tmp_4: Point = identity(point.clone());
     same = _smelt_tmp_4;
     _smelt_tmp_5 = (::std::rc::Rc::as_ptr(&(same).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point).0) as *const () as usize);
@@ -6932,7 +6945,7 @@ pub(crate) fn main__3() -> () {
     let _smelt_tmp_8: SmeltList<Point> = pair(&point);
     both = _smelt_tmp_8;
     _smelt_tmp_9 = ::std::cell::Ref::map(both.borrow(), |smelt_list| smelt_list.get(0).unwrap_or_else(|| smelt_throw_absent("Cannot set properties of undefined (setting 'label')")));
-    (*_smelt_tmp_9).0.borrow_mut().label = JsString::from("first");
+    (*_smelt_tmp_9).0.borrow_mut().label = smelt_text!("first").clone();
     drop(_smelt_tmp_9);
     _smelt_tmp_10 = ::std::cell::Ref::map(both.borrow(), |smelt_list| smelt_list.get(1).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')")));
     _smelt_tmp_11 = (usize::try_from(0_i64).ok()).and_then(|smelt_index| both.borrow().get(smelt_index).cloned());

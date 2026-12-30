@@ -825,7 +825,7 @@ impl FunctionEmitter<'_> {
                 if matches!(self.mir.types.get(*inner), Some(Type::String)) =>
             {
                 return Ok(format!(
-                    "({call_expr}).unwrap_or_else(|| JsString::from(\"undefined\"))"
+                    "({call_expr}).unwrap_or_else(|| smelt_text!(\"undefined\").clone())"
                 ));
             }
             _ => {}
@@ -2078,16 +2078,17 @@ impl FunctionEmitter<'_> {
     ) -> RustExpr {
         let looked_at = haystack_text.named_for_a_look();
         let haystack = looked_at.delimited();
-        let separator = separator_text.delimited();
         // `JsStr::split` answers JavaScript's cases itself: an empty separator
         // splits into code units, and only `"".split("")` is empty.
         RustExpr::atom(if self.indexes_utf16() {
             format!(
-                "{{ let smelt_haystack = {haystack}; let smelt_separator = {separator}; smelt_haystack.split(&smelt_separator, usize::MAX) }}"
+                "{{ let smelt_haystack = {haystack}; smelt_haystack.split({separator}, usize::MAX) }}",
+                separator = separator_text.borrowed_value().delimited()
             )
         } else {
             format!(
                 "{{ let smelt_haystack = {haystack}; let smelt_separator = {separator}; if smelt_separator.is_empty() {{ if smelt_haystack.is_empty() {{ Vec::new() }} else {{ {units} }} }} else {{ smelt_haystack.split(&smelt_separator).map(str::to_owned).collect::<Vec<_>>() }} }}",
+                separator = separator_text.delimited(),
                 units = self.string_units_text("smelt_haystack")
             )
         })

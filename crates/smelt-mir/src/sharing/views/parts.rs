@@ -10,16 +10,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::super::translate::Spot;
 use super::super::{Name, Step};
-use super::Decided;
-use crate::{BlockId, LocalId, MirBody, Operand, Place, Read};
+use super::{At, Decided};
+use crate::{LocalId, MirBody, Operand, Place, Read};
 
 /// The variables each reference of a body refers to, through other references too.
 pub(super) type References = BTreeMap<LocalId, BTreeSet<LocalId>>;
-
-/// A block and a statement in it, or its terminator.
-pub(super) type At = (BlockId, Option<usize>);
 
 impl Decided<'_> {
     /// The locals of the body at `row` that refer to a variable. `lent` has the
@@ -59,28 +55,32 @@ impl Decided<'_> {
     }
 
     /// The variables that the generated code may move out of where the answer does
-    /// not say so, each with where. One that is a reference gives a copy there.
+    /// not say so, each with where: a terminator comes after the last statement. One
+    /// that is a reference gives a copy there.
     pub(super) fn given_away(self, row: usize, body: MirBody<'_>) -> Vec<(At, LocalId)> {
-        let is_here = |spot: &&Spot| spot.owner == body.owner && !spot.copies;
-        let mut moved = BTreeSet::new();
-        for (site, spot) in self.model.sites.iter().enumerate() {
-            if is_here(&spot) && !self.answer.copies(site) {
-                moved.extend(spot.local.map(|local| (spot.block, spot.statement, local)));
-            }
-        }
+        let blocks = self.model.program.get(row).map(|it| it.blocks.as_slice());
+        let steps = blocks.into_iter().flatten().flat_map(|block| &block.steps);
+        let moved: BTreeSet<_> = steps
+            .filter_map(Step::hands)
+            .filter(|(site, ..)| !self.answer.copies(*site))
+            .filter_map(|(site, ..)| self.model.sites.get(site))
+            .filter(|spot| !spot.copies)
+            .filter_map(|spot| Some((spot.block, spot.statement, spot.local?)))
+            .collect();
         let names = self.model.names.get(row);
         let is_owner = |local: &LocalId| {
             let name = names.and_then(|it| it.get(local));
             name.is_some_and(|it| self.answer.owns(row, *it))
         };
         let mut found = Vec::new();
-        for block in body.blocks {
+        for (position, block) in body.blocks.iter().enumerate() {
+            let end = block.statements.len();
             let mut look = |statement: Option<usize>, operand: &Operand| {
                 let Operand::Move(Place::Local(base)) = operand else {
                     return;
                 };
                 if is_owner(base) && !moved.contains(&(block.id, statement, *base)) {
-                    found.push(((block.id, statement), *base));
+                    found.push(((position, statement.unwrap_or(end)), *base));
                 }
             };
             for (index, statement) in block.statements.iter().enumerate() {

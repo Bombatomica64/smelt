@@ -5263,6 +5263,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6240,14 +6253,14 @@ fn main() {
     let _smelt_tmp_6: f64;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: f64;
-    let _smelt_tmp_2: SmeltRecordb0f9eed1febccdc3 = SmeltRecordb0f9eed1febccdc3 { user_id: 7.0, first_name: JsString::from("Ada") };
-    let _smelt_tmp_3: SmeltRecordeb2c9e7c403ea014 = snake(_smelt_tmp_2);
+    let _smelt_tmp_2: SmeltRecordb0f9eed1febccdc3 = SmeltRecordb0f9eed1febccdc3 { user_id: 7.0, first_name: smelt_text!("Ada").clone() };
+    let _smelt_tmp_3: SmeltRecordeb2c9e7c403ea014 = snake(&_smelt_tmp_2);
     out = _smelt_tmp_3;
     _smelt_tmp_4 = JsString::from(smelt_json_text(&out).expect("JSON serialization failed"));
     _smelt_tmp_5 = out.user_id + 1.0;
     _smelt_tmp_6 = out.first_name.len() as f64;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_4), SmeltFormatArg::Number(_smelt_tmp_5), SmeltFormatArg::Number(_smelt_tmp_6)]); };
-    let _smelt_tmp_8: SmeltRecordb0f9eed1febccdc3 = camel(out);
+    let _smelt_tmp_8: SmeltRecordb0f9eed1febccdc3 = camel(&out);
     back = _smelt_tmp_8;
     _smelt_tmp_9 = JsString::from(smelt_json_text(&back).expect("JSON serialization failed"));
     _smelt_tmp_10 = back.user_id * 2.0;
@@ -6262,12 +6275,12 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn snake(input: SmeltRecordb0f9eed1febccdc3) -> SmeltRecordeb2c9e7c403ea014 {
-    let _smelt_tmp_1: SmeltRecordeb2c9e7c403ea014 = SmeltRecordeb2c9e7c403ea014 { user_id: input.user_id, first_name: input.first_name };
+pub(crate) fn snake(input: &SmeltRecordb0f9eed1febccdc3) -> SmeltRecordeb2c9e7c403ea014 {
+    let _smelt_tmp_1: SmeltRecordeb2c9e7c403ea014 = SmeltRecordeb2c9e7c403ea014 { user_id: input.user_id, first_name: input.first_name.clone() };
     return _smelt_tmp_1;
 }
 
-pub(crate) fn camel(input: SmeltRecordeb2c9e7c403ea014) -> SmeltRecordb0f9eed1febccdc3 {
-    let _smelt_tmp_1: SmeltRecordb0f9eed1febccdc3 = SmeltRecordb0f9eed1febccdc3 { user_id: input.user_id, first_name: input.first_name };
+pub(crate) fn camel(input: &SmeltRecordeb2c9e7c403ea014) -> SmeltRecordb0f9eed1febccdc3 {
+    let _smelt_tmp_1: SmeltRecordb0f9eed1febccdc3 = SmeltRecordb0f9eed1febccdc3 { user_id: input.user_id, first_name: input.first_name.clone() };
     return _smelt_tmp_1;
 }

@@ -58,6 +58,7 @@ mod probe;
 mod python;
 pub mod report;
 mod scaffold;
+mod serve;
 mod sharing_report;
 mod sound;
 mod sound_overlay;

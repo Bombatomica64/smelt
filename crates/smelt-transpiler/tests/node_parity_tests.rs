@@ -13,8 +13,9 @@ mod node_parity;
 use std::fs;
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_with_env, ensure, ensure_eq,
-    ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn, smelt_in, workspace_root,
+    CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
+    ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn,
+    smelt_in, verify_generated_crate_stdout, with_generated_binary, workspace_root,
 };
 
 /// Build fixture `name` and check its stdout against the golden and Node.
@@ -147,15 +148,18 @@ build = false
 /// Run the program built in `project` with `TZ` set to `zone`, the zone Node
 /// ran in, and compare its stdout with `expected`.
 fn run_in_zone(project: &TempProject, label: &str, zone: &str, expected: &str) -> TestResult {
-    let stdout = cargo_run_manifest_with_env(
-        &project.path().join("dist/Cargo.toml"),
-        &[("TZ", zone)],
-        &[],
-    )?;
-    ensure_eq(
-        &stdout.as_str(),
-        &expected,
-        format!("{label}: generated Rust stdout\n--- actual\n{stdout}--- expected\n{expected}"),
+    let mismatch_label = format!("{label}: generated Rust stdout");
+    verify_generated_crate_stdout(
+        &CachedCrateCheck {
+            project_root: project.path(),
+            profile: "dev",
+            comparison_mode: "node-parity-zone",
+            env: &[("TZ", zone)],
+            unset: &[],
+            expected,
+            mismatch_label: &mismatch_label,
+        },
+        |manifest| cargo_run_manifest_with_env(manifest, &[("TZ", zone)], &[]),
     )
 }
 
@@ -725,22 +729,19 @@ build = false
 "#,
         )?;
         smelt_in(root, &["build"])?;
-        let output = std::process::Command::new("cargo")
-            .args(["run", "--quiet", "--manifest-path", "dist/Cargo.toml"])
-            .current_dir(root)
-            .env("RUSTFLAGS", "-Awarnings")
-            .output()?;
-        ensure_eq(
-            &output.status.code(),
-            &Some(1_i32),
-            format!("{name}: exit status"),
-        )?;
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        ensure_eq(
-            &stderr.contains(message),
-            &true,
-            format!("{name}: stderr was {stderr}"),
-        )?;
+        with_generated_binary(root, |binary| {
+            let output = std::process::Command::new(binary).output()?;
+            ensure_eq(
+                &output.status.code(),
+                &Some(1_i32),
+                format!("{name}: exit status"),
+            )?;
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            ensure(
+                stderr.contains(message),
+                format!("{name}: stderr was {stderr}"),
+            )
+        })?;
     }
     Ok(())
 }
@@ -982,6 +983,13 @@ fn record_identity_erased_generic() -> TestResult {
 #[test]
 fn console_inspect_layout() -> TestResult {
     verify_node_parity("console_inspect_layout")
+}
+
+/// `console.log` breaks a value over lines at the width at which `util.inspect`
+/// does, and not one character before.
+#[test]
+fn console_line_width() -> TestResult {
+    verify_node_parity("console_line_width")
 }
 
 /// A class stored in a value keeps its identity for `instanceof` and `new`.
@@ -1914,11 +1922,9 @@ fn entry_modules_run_in_order() -> TestResult {
                 "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\n{sources}\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"entries\"\nbuild = false\n"
             ),
         )?;
-        smelt_in(root, &["build"])?;
-        let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-        ensure_eq(
-            &stdout,
-            &expected.to_owned(),
+        ensure_build_prints(
+            root,
+            expected,
             format!("entries `{sources}`: generated Rust stdout"),
         )?;
     }
@@ -1976,11 +1982,9 @@ fn python_entry_runs_imported_module_body() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"pymods\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"app.py\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"pymods\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"helper body\napp body 2\n".to_owned(),
+    ensure_build_prints(
+        root,
+        "helper body\napp body 2\n",
         "a Python entry's import ran its module body",
     )
 }
@@ -3704,7 +3708,7 @@ fn typed_loose_equality_and_flat() -> TestResult {
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .map(
-            |text| match text.split_once(smelt_codegen_rust::PRELUDE_END_MARKER) {
+            |text| match text.split_once(smelt_stdlib::PRELUDE_END_MARKER) {
                 Some((_, program)) => program.to_owned(),
                 None => text,
             },
@@ -3756,7 +3760,7 @@ fn erased_flat_walk() -> TestResult {
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .map(
-            |text| match text.split_once(smelt_codegen_rust::PRELUDE_END_MARKER) {
+            |text| match text.split_once(smelt_stdlib::PRELUDE_END_MARKER) {
                 Some((_, program)) => program.to_owned(),
                 None => text,
             },
@@ -4112,8 +4116,8 @@ fn generic_union_return_erased_arg() -> TestResult {
         "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: JsString) -> SmeltUnion",
         "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T, raw: &JsString)",
         "fn id<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T",
-        "pick(5.0, JsString::from(\"dflt\"))",
-        "or_text(&5.0, &JsString::from(\"0\"))",
+        "pick(5.0, smelt_text!(\"dflt\").clone())",
+        "or_text(&5.0, smelt_text!(\"0\"))",
     ] {
         ensure(
             program.contains(typed),

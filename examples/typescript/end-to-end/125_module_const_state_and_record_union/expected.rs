@@ -5409,6 +5409,19 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6356,15 +6369,15 @@ fn main() {
     let _smelt_tmp_17: JsString;
     SMELT_GLOBAL_CACHE_0.with(|_| ());
     SMELT_GLOBAL_SEEN_1.with(|_| ());
-    let _smelt_tmp_5: (JsString, JsString, bool) = get_pattern(&JsString::from(":id"));
+    let _smelt_tmp_5: (JsString, JsString, bool) = get_pattern(smelt_text!(":id"));
     a = _smelt_tmp_5;
-    let _smelt_tmp_6: (JsString, JsString, bool) = get_pattern(&JsString::from(":id"));
+    let _smelt_tmp_6: (JsString, JsString, bool) = get_pattern(smelt_text!(":id"));
     b = _smelt_tmp_6;
-    let _smelt_tmp_7: (JsString, JsString, bool) = get_pattern(&JsString::from(":name"));
+    let _smelt_tmp_7: (JsString, JsString, bool) = get_pattern(smelt_text!(":name"));
     _smelt_tmp_8 = a.1;
     _smelt_tmp_9 = b.0;
     _smelt_tmp_10 = SMELT_GLOBAL_SEEN_1.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), &JsString::from("|"));
+    _smelt_tmp_11 = JsString::join(_smelt_tmp_10.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_8), SmeltFormatArg::Text(&_smelt_tmp_9), SmeltFormatArg::Text(&_smelt_tmp_11)]); };
     _smelt_tmp_13 = ::std::rc::Rc::new(|closure_arg_0: bool| {
     let mut __smelt_for_item: SmeltList<JsString>;
@@ -6384,9 +6397,9 @@ fn main() {
     let mut _smelt_tmp_26: Option<SmeltUnion9>;
     let mut _smelt_tmp_27: bool;
     let results: SmeltRecord<JsString, SmeltUnion9> = SmeltRecord::from([]);
-    let _smelt_tmp_8: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("hey")]; smelt_list_items });
-    let _smelt_tmp_9: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("name"), JsString::from("ho")]; smelt_list_items });
-    let _smelt_tmp_10: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("x"), JsString::from("1")]; smelt_list_items });
+    let _smelt_tmp_8: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("name").clone(), smelt_text!("hey").clone()]; smelt_list_items });
+    let _smelt_tmp_9: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("name").clone(), smelt_text!("ho").clone()]; smelt_list_items });
+    let _smelt_tmp_10: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("x").clone(), smelt_text!("1").clone()]; smelt_list_items });
     let pairs: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_8, _smelt_tmp_9, _smelt_tmp_10]; smelt_list_items });
     let mut _smelt_tmp_12: usize = 0;
     loop {

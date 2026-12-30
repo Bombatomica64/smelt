@@ -180,6 +180,22 @@ fn a_fresh_list_only_read_by_callees_is_out_of_every_callbacks_reach() {
 }
 
 #[test]
+fn a_fresh_list_that_a_callback_has_under_another_name_is_in_its_reach() {
+    let source = format!(
+        "{SUM_BY}{MEAN_BY}export function run(xs: number[]): number {{\n\
+         \x20 const copy = xs.slice();\n\
+         \x20 const other = copy;\n\
+         \x20 return meanBy(copy, (x) => {{ other.push(x); return x; }});\n\
+         }}\n"
+    );
+    let outcome = borrow_of(&source, "sum_by", "items");
+    assert_eq!(
+        outcome.map(|(borrow, _)| borrow),
+        Ok(ElementBorrow::Release)
+    );
+}
+
+#[test]
 fn a_callee_writing_the_list_in_the_reading_statement_releases_the_borrow() {
     let source = "function bump(a: number[], v: number): number {\n\
          \x20 a.push(v);\n\

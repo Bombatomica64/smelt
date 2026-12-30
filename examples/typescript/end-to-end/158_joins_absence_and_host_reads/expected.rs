@@ -5492,6 +5492,19 @@ impl SmeltFromUnknown for JsNull {
     }
 }
 
+/// The text of a string literal: built once, and lent to each evaluation.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
+        TEXT.with(|text| *text)
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -6343,16 +6356,16 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_16: SmeltList<f64>;
     let _smelt_tmp_20: ();
     let _smelt_tmp_22: ();
-    let _smelt_tmp_0: JsString = pick(&JsString::from("*"), &JsString::from("/x"), &JsString::from("/"));
-    let _smelt_tmp_1: JsString = pick(&JsString::from("*"), &JsString::from("/x"), &JsString::from("a"));
-    let _smelt_tmp_2: JsString = pick(&JsString::from("*"), &JsString::from("x"), &JsString::from("/"));
-    let _smelt_tmp_3: JsString = pick(&JsString::from("x"), &JsString::new(), &JsString::new());
+    let _smelt_tmp_0: JsString = pick(smelt_text!("*"), smelt_text!("/x"), smelt_text!("/"));
+    let _smelt_tmp_1: JsString = pick(smelt_text!("*"), smelt_text!("/x"), smelt_text!("a"));
+    let _smelt_tmp_2: JsString = pick(smelt_text!("*"), smelt_text!("x"), smelt_text!("/"));
+    let _smelt_tmp_3: JsString = pick(smelt_text!("x"), smelt_text!(""), smelt_text!(""));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_0), SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Text(&_smelt_tmp_2), SmeltFormatArg::Text(&_smelt_tmp_3)]); };
-    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::new(), JsString::from("c")]; smelt_list_items });
+    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("").clone(), smelt_text!("c").clone()]; smelt_list_items });
     let _smelt_tmp_6: JsString = label_of(&_smelt_tmp_5, 0);
-    _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::new(), JsString::from("c")]; smelt_list_items });
+    _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone(), smelt_text!("").clone(), smelt_text!("c").clone()]; smelt_list_items });
     let _smelt_tmp_8: JsString = label_of(&_smelt_tmp_7, 1);
-    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items });
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("a").clone()]; smelt_list_items });
     let _smelt_tmp_10: JsString = label_of(&_smelt_tmp_9, 5);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_6), SmeltFormatArg::Text(&_smelt_tmp_8), SmeltFormatArg::Text(&_smelt_tmp_10)]); };
     _smelt_tmp_12 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![8080.0]; smelt_list_items });
@@ -6394,9 +6407,9 @@ pub(crate) fn pick(token: &JsString, next: &JsString, prev: &JsString) -> JsStri
     } else {
     _smelt_tmp_8 = prev == "/";
     if _smelt_tmp_8 {
-    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new(), JsString::new(), JsString::from("label")]; smelt_list_items });
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("").clone(), smelt_text!("").clone(), smelt_text!("label").clone()]; smelt_list_items });
     } else {
-    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::new(), JsString::new(), JsString::from("prefixed")]; smelt_list_items });
+    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("").clone(), smelt_text!("").clone(), smelt_text!("prefixed").clone()]; smelt_list_items });
     }
     _smelt_tmp_7 = Some(_smelt_tmp_9);
     }
@@ -6409,7 +6422,7 @@ pub(crate) fn pick(token: &JsString, next: &JsString, prev: &JsString) -> JsStri
     _smelt_tmp_14 = Into::<SmeltList<_>>::into(pattern.expect("optional value was absent after narrowing"));
     _smelt_tmp_13 = _smelt_tmp_14.borrow().get(2).cloned().unwrap_or_else(|| JsString::new());
     } else {
-    _smelt_tmp_13 = JsString::from("none");
+    _smelt_tmp_13 = smelt_text!("none").clone();
     }
     return _smelt_tmp_13;
 }
@@ -6417,7 +6430,7 @@ pub(crate) fn pick(token: &JsString, next: &JsString, prev: &JsString) -> JsStri
 pub(crate) fn label_of(parts: &SmeltList<JsString>, index: usize) -> JsString {
     let mut _smelt_tmp_3: JsString;
     let _smelt_tmp_2: bool = (*parts.element_ref(index, || JsString::new())) != "";
-    let _smelt_tmp_3: JsString = if _smelt_tmp_2 { parts.borrow().get(index).cloned().unwrap_or_else(|| JsString::new()) } else { JsString::from("fallback") };
+    let _smelt_tmp_3: JsString = if _smelt_tmp_2 { parts.borrow().get(index).cloned().unwrap_or_else(|| JsString::new()) } else { smelt_text!("fallback").clone() };
     return _smelt_tmp_3;
 }
 
@@ -6441,7 +6454,7 @@ pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_22: Option<bool>;
     let _smelt_tmp_24: bool;
     let _smelt_tmp_26: SmeltResponse;
-    let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(201.0, JsString::from("Made"), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("hi")));
+    let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(201.0, smelt_text!("Made").clone(), SmeltHeaders::new(), SmeltBody::from_text(smelt_text!("hi")));
     let maybe: Option<SmeltResponse> = Some(_smelt_tmp_3);
     let missing: Option<SmeltResponse> = None::<SmeltResponse>;
     let status: Option<f64> = maybe.as_ref().map(|_smelt_value| _smelt_value.status());
@@ -6455,13 +6468,13 @@ pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_12 = { let smelt_body = _smelt_tmp_26.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_13 = _smelt_tmp_12.as_ref().map(|_smelt_value| _smelt_value.locked());
     _smelt_tmp_15 = _smelt_tmp_26.body_used();
-    let _ = { smelt_console_log(format_args!("{} {} {}", JsString::from("locked before"), match &_smelt_tmp_13 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_15)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_text!("locked before"), match &_smelt_tmp_13 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_15)); };
     let _smelt_tmp_18: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_26.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_19 = _smelt_tmp_18.await?;
     _smelt_tmp_21 = { let smelt_body = _smelt_tmp_26.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_22 = _smelt_tmp_21.as_ref().map(|_smelt_value| _smelt_value.locked());
     _smelt_tmp_24 = _smelt_tmp_26.body_used();
-    let _ = { smelt_console_log(format_args!("{} {} {}", JsString::from("locked after"), match &_smelt_tmp_22 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_24)); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_text!("locked after"), match &_smelt_tmp_22 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_24)); };
     }
     return Ok(());
 }
