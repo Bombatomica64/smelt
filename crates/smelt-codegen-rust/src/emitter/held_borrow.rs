@@ -109,7 +109,9 @@ impl FunctionEmitter<'_> {
         let base_ty = self.local_decl(base)?.ty;
         let read =
             self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?;
-        Ok(if self.field_goes_through_accessors(base, base_ty) {
+        let is_guard = self.field_goes_through_accessors(base, base_ty)
+            && !self.local_reads_through_place(base, base_ty, field);
+        Ok(if is_guard {
             RustExpr::atom(format!("(*{})", read.tight()))
         } else {
             read
@@ -117,13 +119,14 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether reading `field` of `base` is a copy out of the object's cell and
-    /// nothing else: no getter, no view, no conversion.
+    /// nothing else: no getter, no view, no conversion. The check of a value kept
+    /// beside the field (`crate::stray_storage`) comes before the borrow.
     fn field_is_read_in_place(&self, base: LocalId, field: Symbol) -> Result<bool, EmitError> {
         let base_ty = self.local_decl(base)?.ty;
         Ok(
             self.place_is_reference_class_field(&Place::Field { base, field })
                 && self.union_projection(base).is_none()
-                && !self.reads_through_place(base_ty, field)
+                && !self.reads_through_view(base_ty, field)?
                 && !self.storage_field_is_function(base_ty, field)
                 && !crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field)
                 && !crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field)
@@ -163,6 +166,8 @@ impl FunctionEmitter<'_> {
         (base, field): NamedField,
     ) -> Result<bool, EmitError> {
         Ok(self.field_is_read_in_place(base, field)?
+            // The check of a kept value may throw, so it stays where the program reads.
+            && !self.reads_through_place(self.local_decl(base)?.ty, field)
             && !self.field_goes_through_accessors(base, self.local_decl(base)?.ty)
             && self.field_place_ty(base, field)? == self.local_decl(local)?.ty
             && self.union_projection(local).is_none()

@@ -996,6 +996,42 @@ impl ModuleBuilder<'_> {
         self.respell_and_lower(facts, id, start, end)
     }
 
+    /// Whether the checker says that the call at `start..end` never answers
+    /// `undefined`.
+    pub(in crate::lowering) fn checker_says_present(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .zip(self.checker_call_type_id(start, end))
+            .is_some_and(|(facts, id)| !checker_type_admits_undefined(facts, id))
+    }
+
+    /// [`Self::checker_call_type`] of a call that answers a primitive, or an
+    /// absence; `None` for any other call.
+    pub(in crate::lowering) fn checker_primitive_call_type(
+        &mut self,
+        start: u32,
+        end: u32,
+    ) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        let id = self.checker_call_type_id(start, end)?;
+        let present = |own| checker_type_is_primitive(facts, own, 0);
+        let answers = match &facts.types.get(id)?.kind {
+            TsTypeKind::Union { members, .. } => {
+                members.iter().any(|own| present(*own))
+                    && members.iter().all(|own| {
+                        present(*own)
+                            || matches!(
+                                facts.types.get(*own).map(|ty| &ty.kind),
+                                Some(TsTypeKind::Undefined | TsTypeKind::Null)
+                            )
+                    })
+            }
+            _ => present(id),
+        };
+        answers
+            .then(|| self.respell_and_lower(facts, id, start, end))
+            .flatten()
+    }
+
     /// Whether the checker types the expression at `start..end` as the
     /// source's `unknown` (a dynamic boundary, see [`Self::checker_call_type`]).
     pub(in crate::lowering) fn checker_types_as_unknown(&self, start: u32, end: u32) -> bool {

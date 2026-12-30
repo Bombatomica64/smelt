@@ -3338,6 +3338,28 @@ macro_rules! op_group_transcribed {
                 field: (sym "field"),
             }
                 => (format!("property_kept {object}, {field}"));
+            /// What a call answered, at the type the checker claims for it, one that a
+            /// look at the value decides
+            /// ([`crate::type_normalize::is_checked_at_once`]). Any other value throws
+            /// a `TypeError`.
+            ClaimedRead {
+                /// The answer, of no static type.
+                value: one @ERASED,
+                /// The claimed type.
+                target: (ty),
+                /// The message of the `TypeError` where it is `undefined`.
+                missing: [Option<String>],
+                /// Whether it is an operand of `+` between numbers, which converts
+                /// an absence and a boolean, as JavaScript does.
+                adds: [bool],
+            }
+                fallible(true)
+                call("@claimed_read".to_owned())
+                => (format!(
+                    "claimed_read {value} as {target}{}{}",
+                    if *adds { " in +" } else { "" },
+                    missing.as_ref().map_or_else(String::new, |text| format!(" else {text}"))
+                ));
             /// The value an object holds under a property, at a type wider than the
             /// property's own. A value that type does not have either throws a
             /// `TypeError`.

@@ -437,6 +437,21 @@ pub struct ObjectPosition {
     pub host: Option<String>,
 }
 
+/// Whether the program names `addInitializer`. No decorator can call it
+/// otherwise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the lowering reads what the context keeps of the program"
+)]
+pub(crate) enum AddInitializer {
+    /// No module names it.
+    #[default]
+    Unnamed,
+    /// Some module does.
+    Named,
+}
+
 /// Context for building HIR from TypeScript source.
 ///
 /// Manages the crate structure and accumulates items during lowering.
@@ -488,6 +503,8 @@ pub struct HirCtx {
     /// The reads that can run before the binding they read is initialized; see
     /// `lowering::early_reads`.
     pub(crate) early_reads: EarlyReads,
+    /// Whether a decorator of the program can add an initializer.
+    pub(crate) initializers: AddInitializer,
     /// The module bindings whose value some code can change; see
     /// [`ModuleGraph::changing_bindings`](crate::module_graph::ModuleGraph::changing_bindings).
     pub(crate) changing_bindings: HashSet<QualifiedExport>,
@@ -750,6 +767,11 @@ pub struct HirCtx {
     /// `scan_makes_iterators`. Without them, every value that can be iterated
     /// holds its items in a list, which a `for...of` over an untyped value walks.
     pub makes_iterators: bool,
+    /// The records whose objects may own properties their type does not declare, by
+    /// name (`smelt_codegen_rust::open_records`). Only the lowered program tells, so
+    /// this is empty the first time a program is lowered. A read of one at a computed
+    /// key answers what is there (`deferred_index::open_record_read`).
+    pub open_records: HashSet<String>,
     /// Those of the members `stdout`, `stderr`, `env` and `argv` that some source of
     /// the crate names: only these does `process` read as a value carry, which a
     /// program that asks it for its version does not pay for.
@@ -1015,6 +1037,7 @@ impl HirCtx {
             computed_base_classes: HashSet::new(),
             module_references: HashMap::new(),
             early_reads: EarlyReads::default(),
+            initializers: AddInitializer::Unnamed,
             changing_bindings: HashSet::new(),
             assigned_elsewhere: HashSet::new(),
             evaluation_markers: HashMap::new(),
@@ -1082,6 +1105,7 @@ impl HirCtx {
             written_host_globals: HashSet::new(),
             sets_integrity_levels: false,
             makes_iterators: false,
+            open_records: HashSet::new(),
             named_process_members: HashSet::new(),
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),

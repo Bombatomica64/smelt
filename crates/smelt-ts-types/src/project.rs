@@ -240,6 +240,22 @@ fn program_path_of(location: &str) -> String {
     )
 }
 
+/// The path and the text of the library's declarations of what a decorator is
+/// told (`lib.decorators.d.ts`), which every program the checker reads has.
+#[must_use]
+pub fn decorator_declarations() -> Option<(String, &'static str)> {
+    let path = format!("{}/lib.decorators.d.ts", bundled::lib_path());
+    let text = bundled::embedded_file(&path)?;
+    Some((path, text))
+}
+
+/// Whether the file at `path` is a declaration file of the library, which the
+/// checker has already.
+#[must_use]
+pub fn is_library_file(path: &str) -> bool {
+    path.starts_with(&bundled::lib_path())
+}
+
 /// One source file to analyse.
 #[derive(Clone, Debug)]
 #[non_exhaustive]

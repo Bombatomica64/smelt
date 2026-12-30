@@ -816,6 +816,8 @@ pub mod boundary {
     /// The number conversion of an erased value, in a program where an object
     /// converts itself.
     pub const UNKNOWN_TO_NUMBER_CALL: &str = "smelt_unknown_to_number(";
+    /// The last arm of a read at a claimed type, which throws for a value of another one.
+    pub const REFUSE_CLAIM_CALL: &str = "smelt_refuse_claim(";
     /// A runtime tag narrowing.
     pub const TAG_CHECK: &str = "tag_check";
     /// The `smelt_unknown_is_*` tag predicates.

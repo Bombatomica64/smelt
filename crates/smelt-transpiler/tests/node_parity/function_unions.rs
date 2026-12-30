@@ -53,3 +53,10 @@ fn union_callee_dispatch() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: `typeof` of a value declared `Function`, alone and in a
+/// union. It answered `object`.
+#[test]
+fn typeof_a_value_of_the_type_function_is_function() -> TestResult {
+    verified_program("typeof_a_function_type", &[]).map(drop)
+}

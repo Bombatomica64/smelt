@@ -334,7 +334,7 @@ impl FunctionEmitter<'_> {
         // boolean position (`if …`, `.any`, `.all`). Unwrap the `Result` the same
         // way `list_map_closure` does so the predicate observes the inner
         // value rather than a `Result`; a non-throwing callback is used directly.
-        let raw_call_text = if function_ty.may_throw {
+        let raw_call_text = if self.function_value_call_is_fallible(function_ty) {
             RustExpr::atom(format!(
                 "({callback_call_text}).unwrap_or_else(|smelt_error: {ERROR_BOX}| smelt_panic_throw(smelt_error))",
                 callback_call_text = callback_call_text.delimited()
@@ -484,7 +484,7 @@ impl FunctionEmitter<'_> {
         let list_iteration = self.list_callback_iteration_parts(source, function_ty)?;
         let call_args = &list_iteration.call_args;
         let callback_call_text = self.callback_invocation_expr(function_ty, &call_args.join(", "));
-        let call_text = if function_ty.may_throw {
+        let call_text = if self.function_value_call_is_fallible(function_ty) {
             RustExpr::atom(format!(
                 "({callback_call_text}).unwrap_or_else(|smelt_error: {ERROR_BOX}| smelt_panic_throw(smelt_error))",
                 callback_call_text = callback_call_text.delimited()
@@ -564,7 +564,7 @@ impl FunctionEmitter<'_> {
         let callback_call = self.callback_invocation_expr(function_ty, &call_args.join(", "));
         // A callback's throw must leave the loop; dropping the `Result` would
         // carry on as if nothing had been thrown.
-        let call_text = if function_ty.may_throw {
+        let call_text = if self.function_value_call_is_fallible(function_ty) {
             RustExpr::atom(format!(
                 "({callback_call}).unwrap_or_else(|smelt_error: {ERROR_BOX}| smelt_panic_throw(smelt_error))",
                 callback_call = callback_call.delimited()
@@ -1311,7 +1311,7 @@ impl FunctionEmitter<'_> {
         // throw still reaches the enclosing `catch` (a locale whose
         // `formatDistance` throws, in date-fns' specs). Before, the `Result`
         // was handed back as the accumulator (E0308).
-        let callback_result = if function_ty.may_throw {
+        let callback_result = if self.function_value_call_is_fallible(function_ty) {
             RustExpr::atom(format!(
                 "({call_expr}).unwrap_or_else(|smelt_error: {ERROR_BOX}| smelt_panic_throw(smelt_error))",
                 call_expr = call_expr.delimited()
@@ -1595,7 +1595,8 @@ impl FunctionEmitter<'_> {
         from_index: Option<&Operand>,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let text = self.list_search_expr(op, list, item, from_index)?;
+        let found = self.list_search_expr(op, list, item, from_index)?;
+        let text = self.where_sought(list, item, found, &RustExpr::atom("-1.0"))?;
         let float_ty = self.type_id(Type::Float)?;
         self.rendered_at_type(&text, float_ty, dest_ty, &self.render_scope())
     }

@@ -70,7 +70,7 @@ impl ModuleBuilder<'_> {
             let explicit_return_ty = match arrow
                 .return_type
                 .as_ref()
-                .map(|annotation| this.ts_type_to_hir(&annotation.type_annotation))
+                .map(|annotation| this.annotated_arrow_return(arrow, &annotation.type_annotation))
                 .transpose()
             {
                 Ok(value) => value,

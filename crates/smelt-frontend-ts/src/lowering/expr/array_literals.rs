@@ -369,9 +369,13 @@ impl ModuleBuilder<'_> {
                 // Without a declared element type the list holds what TypeScript
                 // infers, the type the element was asserted to have.
                 let slot = element_hint.unwrap_or_else(|| Self::expr_ty(body, item));
-                self.present_at_slot(item, Some(slot), body)
+                let item = self.present_at_slot(item, Some(slot), body);
+                self.missing_at_slot(item, element_hint, body)?
             };
             items.push(item);
+        }
+        if type_hint.is_none() {
+            self.claim_mixed_items(array, &mut items, body);
         }
         let type_hint = arm_elements
             .iter()
@@ -433,6 +437,27 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(array.span.start, array.span.end),
         }))
+    }
+
+    /// Makes each of `items` that a call answered untyped the claim it is, where the
+    /// others have a type, which is the one the list then takes: `[get(o, k), 2]`.
+    fn claim_mixed_items(
+        &mut self,
+        array: &oxc::ast::ast::ArrayExpression<'_>,
+        items: &mut [smelt_hir::ExprId],
+        body: &mut Body,
+    ) {
+        let is_typed = |item: &smelt_hir::ExprId| {
+            self.ctx.krate.types.get(Self::expr_ty(body, *item)) != Some(&Type::Unknown)
+        };
+        if !items.iter().any(is_typed) {
+            return;
+        }
+        for (element, item) in array.elements.iter().zip(items) {
+            if let ArrayExpressionElement::CallExpression(call) = element {
+                *item = self.claimed_call_result(call, *item, body);
+            }
+        }
     }
 
     /// Infer one item type for an array literal, preserving nullability when needed.

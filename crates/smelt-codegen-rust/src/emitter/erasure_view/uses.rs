@@ -236,7 +236,7 @@ impl<'run> Inventory<'run> {
 
     /// The calls the metric counts.
     fn calls(&mut self, site: &Site<'run>) {
-        for_each_call(site.body.blocks, |call: CallSite<'_>| {
+        for_each_call(site.body, |call: CallSite<'_>| {
             let Some(typedness) = self
                 .walk
                 .slots

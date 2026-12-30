@@ -2,6 +2,7 @@
 //! type, and the record and call-argument conversions that needs.
 
 use super::*;
+use smelt_hir::type_normalize::{is_checked_at_once, peel_optional};
 
 impl FunctionEmitter<'_> {
     /// The erased-record-to-class conversion of `text`, spelled inline.
@@ -398,7 +399,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        let peel = |ty| peel_optional(&self.mir.types, ty);
         let (union, source_undefined, source_null) = peel(source);
         let (arm, undefined, null) = peel(target);
         if arm == target || self.concrete_union_members(union).is_none() {
@@ -441,7 +442,7 @@ impl FunctionEmitter<'_> {
         source: TypeId,
         target: TypeId,
     ) -> Option<RustExpr> {
-        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        let peel = |ty| peel_optional(&self.mir.types, ty);
         let (payload, source_undefined, source_null) = peel(source);
         let (kept, undefined, null) = peel(target);
         let ruled_out = source_undefined && source_null && undefined != null;
@@ -458,7 +459,7 @@ impl FunctionEmitter<'_> {
         source: TypeId,
         target: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        let peel = |ty| peel_optional(&self.mir.types, ty);
         let (held, source_undefined, source_null) = peel(source);
         let (asked, undefined, null) = peel(target);
         let absences = (undefined, null);
@@ -522,6 +523,135 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// `value`, what a call answered, at the type `target` the checker claims for it
+    /// ([`smelt_mir::Rvalue::ClaimedRead`]): an arm for each kind of value the type
+    /// has, and a `TypeError` for the others. What `adds` to a number converts too.
+    pub(in crate::emitter) fn claimed_read(
+        &self,
+        value: &Operand,
+        target: TypeId,
+        missing: Option<&str>,
+        adds: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let types = &self.mir.types;
+        let (present, undefined, null) = peel_optional(types, target);
+        let members = match types.get(present) {
+            Some(Type::Union(members)) => members.as_slice(),
+            _ => &[present],
+        };
+        let scope = self.render_scope();
+        let (answer, is_owned) = self.claimed_answer(value)?;
+        let mut arms = String::new();
+        for member in members {
+            let Some(kind) = self.primitive_kind(*member) else {
+                return Err(EmitError::new("a claimed type is made of primitives"));
+            };
+            let held = match kind {
+                _ if is_owned => "smelt_value",
+                "Number" | "Bool" => "*smelt_value",
+                _ => "smelt_value.clone()",
+            };
+            let read = RustExpr::atom(held);
+            let taken = self.rendered_at_type(&read, *member, target, &scope)?;
+            arms.push_str(&format!(
+                "SmeltUnknown::{kind}(smelt_value) => {}, ",
+                taken.delimited()
+            ));
+        }
+        for (admitted, absence) in [
+            (undefined, smelt_hir::Absence::Undefined),
+            (null, smelt_hir::Absence::Null),
+        ] {
+            if admitted {
+                let absent = self.absent_value_at(target, absence)?;
+                arms.push_str(&format!(
+                    "SmeltUnknown::{absence:?} => {}, ",
+                    absent.delimited()
+                ));
+            }
+        }
+        if types.get(target) == Some(&Type::Bool) {
+            // Most places that ask for a boolean only test it: `filter((o) => get(o, k))`.
+            arms.push_str("SmeltUnknown::Null | SmeltUnknown::Undefined => false, ");
+        } else if adds {
+            let held = if is_owned {
+                "smelt_value"
+            } else {
+                "*smelt_value"
+            };
+            arms.push_str(&format!("SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined => f64::NAN, SmeltUnknown::Bool(smelt_value) => f64::from(u8::from({held})), "));
+        } else if let Some(message) = missing.filter(|_| !undefined) {
+            arms.push_str(&format!(
+                "SmeltUnknown::Undefined => smelt_throw_builtin_error(\"TypeError\", {message:?}.to_owned()), "
+            ));
+        }
+        Ok(RustExpr::atom(format!(
+            "match {} {{ {arms}smelt_other => smelt_refuse_claim({:?}, {}smelt_other) }}",
+            answer.delimited(),
+            self.js_type_name(target),
+            if is_owned { "&" } else { "" },
+        )))
+    }
+
+    /// The variant of the erased value that holds a primitive of type `ty`.
+    fn primitive_kind(&self, ty: TypeId) -> Option<&'static str> {
+        let held = self.mir.types.get(ty)?;
+        [
+            (Type::Float, "Number"),
+            (Type::Bool, "Bool"),
+            (Type::String, "String"),
+            (Type::BigInt, "BigInt"),
+        ]
+        .into_iter()
+        .find_map(|(primitive, kind)| (primitive == *held).then_some(kind))
+    }
+
+    /// `found`, what looking for `sought` among the items or the keys of `collection`
+    /// answers, and `absent` where `sought` is an erased value of none of their types:
+    /// converted to one of them, `undefined` would be found as the `NaN` of a list.
+    pub(in crate::emitter) fn where_sought(
+        &self,
+        collection: &Operand,
+        sought: &Operand,
+        found: RustExpr,
+        absent: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let types = &self.mir.types;
+        let own = match types.get(self.operand_ty(collection)?) {
+            // A property is found by the text of whatever names it.
+            Some(Type::Dict(key, _)) if types.get(*key) == Some(&Type::String) => return Ok(found),
+            Some(Type::List(own) | Type::Set(own) | Type::Dict(own, _) | Type::JsMap(own, _)) => {
+                *own
+            }
+            _ => return Ok(found),
+        };
+        if !is_checked_at_once(types, own) || !self.renders_erased(self.operand_ty(sought)?)? {
+            return Ok(found);
+        }
+        let (present, undefined, null) = peel_optional(types, own);
+        let members = match types.get(present) {
+            Some(Type::Union(members)) => members.as_slice(),
+            _ => &[present],
+        };
+        let kinds = members
+            .iter()
+            .filter_map(|member| self.primitive_kind(*member));
+        let absences = [(undefined, "Undefined"), (null, "Null")]
+            .into_iter()
+            .filter(|(is_held, _)| *is_held);
+        let patterns = kinds
+            .map(|kind| format!("SmeltUnknown::{kind}(_)"))
+            .chain(absences.map(|(_, kind)| format!("SmeltUnknown::{kind}")))
+            .collect::<Vec<_>>();
+        Ok(RustExpr::atom(format!(
+            "{{ if matches!({}, {}) {{ {} }} else {{ {} }} }}",
+            self.operand_borrow_expr(sought)?.looked_at().delimited(),
+            patterns.join(" | "),
+            found.tight(),
+            absent.tight()
+        )))
+    }
+
     /// An asserted cast of an erased value to `target`, then to the destination.
     pub(in crate::emitter) fn unknown_cast_expr(
         &self,
@@ -550,7 +680,7 @@ impl FunctionEmitter<'_> {
         // To anything else an optional union converts as it does in any other
         // slot of the target's type.
         if let Some(Type::Optional(..)) = self.mir.types.get(source)
-            && let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, source)
+            && let (present, ..) = peel_optional(&self.mir.types, source)
             && self.concrete_union_members(present).is_some()
         {
             let converted = self.value_at_type(unknown_value, target)?;

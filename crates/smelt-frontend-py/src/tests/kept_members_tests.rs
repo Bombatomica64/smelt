@@ -1,11 +1,13 @@
 //! Which annotations keep the object put in their slot.
 
+use std::collections::BTreeSet;
+
 use crate::kept_members::KeptMembers;
 
 /// The text of each annotation or name of `source` that keeps more than it says, with
 /// its line and the classes it keeps.
 fn kept(source: &str) -> Vec<(usize, String, Vec<String>)> {
-    let members = KeptMembers::read([("main.py", source)]);
+    let members = KeptMembers::read([("main.py", source)], &BTreeSet::new());
     let mut found = Vec::new();
     for (range, classes) in members.of_module("main.py") {
         let start = usize::from(range.start());
@@ -28,10 +30,11 @@ fn a_variable_between_an_argument_and_an_answer_keeps_the_member() {
         "{COLOR}def last(values: list[str]) -> str:\n    found = \"\"\n    for value in values:\n        found = value\n    return found\nprint(repr(last([\"a\", Color.RED])))\n"
     );
     let color = || vec!["Color".to_owned()];
-    // Not the items of `values`: a container keeps what its type says.
+    // The items of `values`, then the answer.
     assert_eq!(
         kept(&source),
         [
+            (3, "str".to_owned(), color()),
             (3, "str".to_owned(), color()),
             (4, "found".to_owned(), color()),
             (5, "value".to_owned(), color()),
@@ -84,8 +87,9 @@ fn a_function_called_through_a_field_keeps_the_member() {
     let source = format!(
         "{COLOR}def kind(value: str) -> bool:\n    return isinstance(value, Color)\nclass Rule:\n    check: Callable[[str], bool]\nrule = Rule(kind)\nrule.check(Color.RED)\n"
     );
-    // The type of the field says what it is called with.
-    assert_eq!(kept_places(&source), [(3, "Color".to_owned())]);
+    // So does the type of the field, which says what it is called with.
+    let color = || "Color".to_owned();
+    assert_eq!(kept_places(&source), [(3, color()), (6, color())]);
 }
 
 #[test]
@@ -107,7 +111,31 @@ fn a_name_imported_as_another_is_the_one_it_stands_for() {
     let levels =
         format!("{COLOR}def told(value: str) -> bool:\n    return isinstance(value, Color)\n");
     let main = "from levels import Color as Paint, told as say\nsay(Paint.RED)\n";
-    let members = KeptMembers::read([("levels.py", levels.as_str()), ("main.py", main)]);
+    let members = KeptMembers::read(
+        [("levels.py", levels.as_str()), ("main.py", main)],
+        &BTreeSet::new(),
+    );
     let kept = members.of_module("levels.py").map(|(_, classes)| classes);
     assert_eq!(kept.collect::<Vec<_>>(), [["Color".to_owned()]]);
+}
+
+#[test]
+fn an_item_two_containers_deep_keeps_the_member() {
+    let source = format!(
+        "{COLOR}held = {{}}\nheld[\"k\"] = [Color.RED]\nfirst = held[\"k\"]\nfor each in first:\n    print(repr(each))\n"
+    );
+    let names: Vec<_> = kept(&source).into_iter().map(|(_, name, _)| name).collect();
+    // `held` is where it is made, and where an item is put in it.
+    assert_eq!(names, ["held", "held", "first", "each"]);
+}
+
+#[test]
+fn a_plain_text_is_no_container_of_what_is_printed_beside_it() {
+    let source = format!(
+        "{COLOR}def put(name: str) -> None:\n    label = name\n    print([label])\nput(Color.RED)\ndef other(name: str) -> None:\n    for letter in name:\n        print(letter)\nother(\"a\")\n"
+    );
+    assert_eq!(
+        kept_places(&source),
+        [(3, "Color".to_owned()), (4, "Color".to_owned())]
+    );
 }

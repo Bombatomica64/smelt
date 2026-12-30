@@ -1,0 +1,9 @@
+{"value":1,"extra":"x"} value,extra true
+{ value: 1, extra: 'x' }
+2.0 {"value":2,"extra":"x"}
+{"value":"s"} value
+{"left":{"value":2,"deep":true},"right":["r"],"more":3} 3 1
+[{"value":3,"tag":"t"}]
+{"value":5,"made":"here"} 10
+{"value":2,"extra":"x"} {"value":"s"}
+{"value":7,"extra":[1]} 8
