@@ -476,7 +476,12 @@ fn lower_agreeing(
             _ if kept.is_empty() => BTreeSet::new(),
             Ok(whole) => smelt_mir::lower_hir(&whole.krate).map_or_else(
                 |_| kept.clone(),
-                |mir| smelt_codegen_rust::parted_classes(&mir, &kept),
+                |mir| {
+                    let start = std::time::Instant::now();
+                    let parted = smelt_codegen_rust::parted_classes(&mir, &kept);
+                    timing::report("mir.parted_classes", start.elapsed());
+                    parted
+                },
             ),
             Err(_) => kept,
         };
