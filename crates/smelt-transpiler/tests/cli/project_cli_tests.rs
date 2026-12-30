@@ -325,19 +325,6 @@ console.log(literal.keep, called.gone);
     )
 }
 
-/// Runs the built `dist` crate under `root` and returns its stdout, whatever
-/// its exit status, so a test can compare what it printed before a failure.
-fn dist_stdout(root: &Path) -> TestResult<String> {
-    let mut printed = String::new();
-    with_generated_binary(root, |binary| {
-        let mut run = Command::new(binary);
-        let output = output_within(&mut run, program_run_limit(), "the generated program")?;
-        printed = String::from_utf8(output.stdout)?;
-        Ok(())
-    })?;
-    Ok(printed)
-}
-
 /// Deliberate divergence from JavaScript, which only misbehaves at the read: an
 /// erased value that does not have a record's shape throws a catchable
 /// `TypeError` at the conversion, naming the expected type and the path. Node
@@ -383,10 +370,13 @@ report("not-a-function", () => { const c = raw({ tag: 1 }) as { (): number; tag:
         ok,
         format!("build must succeed\nstdout:\n{stdout}\nstderr:\n{stderr}"),
     )?;
-    let printed = dist_stdout(root)?;
-    ensure_eq(
-        &printed,
-        &"cast true expected number, got undefined at Data.count\n\
+    with_generated_binary(root, |binary| {
+        let mut run = Command::new(binary);
+        let output = output_within(&mut run, program_run_limit(), "the generated program")?;
+        let printed = String::from_utf8(output.stdout)?;
+        ensure_eq(
+            &printed,
+            &"cast true expected number, got undefined at Data.count\n\
          number true expected Data, got number\n\
          list true expected number, got undefined at Data[0].count\n\
          let expected number, got undefined at Data.count\n\
@@ -396,9 +386,10 @@ report("not-a-function", () => { const c = raw({ tag: 1 }) as { (): number; tag:
          nested-kind true expected Leaf, got number at Outer.inner.leaf\n\
          null true expected Data, got null\n\
          not-a-function true value is not a function\n"
-            .to_owned(),
-        "conversion throws",
-    )
+                .to_owned(),
+            "conversion throws",
+        )
+    })
 }
 
 /// Type half of the presence rule: a parameter whose body tests it for presence
