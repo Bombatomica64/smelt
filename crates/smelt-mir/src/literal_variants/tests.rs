@@ -337,6 +337,44 @@ fn a_fallback_goes_into_the_enum() {
     check(&source.replace("'slow'", "text as Mode"), "mode", "string");
 }
 
+/// A list that a generic function gives back is the list it was given, under another
+/// name.
+#[test]
+fn a_list_has_one_type_under_each_of_its_names() {
+    let source = |text: &str| {
+        format!(
+            "function same<T>(list: T[]): T[] {{ return list; }}
+export function f(v: string): void {{
+  const modes: Mode[] = ['fast'];
+  const other = same(modes);
+  other.push({text});
+  const first = modes[0];
+  console.log(first, other);
+}}
+"
+        )
+    };
+    check(&source("'slow'"), "first", "fast|slow");
+    check(&source("v as Mode"), "first", "string");
+}
+
+/// What a callback of no type gives can be any text.
+#[test]
+fn a_list_made_by_a_callback_of_no_type_has_any_text() {
+    let source = |callback: &str| {
+        format!(
+            "export function f(words: string[], turn: any): void {{
+  const modes: Mode[] = words.map<Mode>({callback});
+  const first = modes[0];
+  console.log(first);
+}}
+"
+        )
+    };
+    check(&source("() => 'fast'"), "first", "fast|slow");
+    check(&source("turn"), "first", "string");
+}
+
 /// The type of the property `name` of each record that `source` declares it in, as
 /// [`spelled`] has it.
 fn property_enums(source: &str, name: &str) -> Vec<String> {
@@ -563,6 +601,21 @@ export class Other extends Named { list(word: string): Mode[] { return ['slow'];
 export function f(named: Named): void { console.log(named.list('fast')); }
 ";
     check(source, "word", "string");
+    // A method runs where the one it overrides is called.
+    let source = |text: &str| {
+        format!(
+            "class Plain {{ constructor(public word: string) {{}} pick(): Mode {{ return 'fast'; }} }}
+class Other extends Plain {{ pick(): Mode {{ return {text}; }} }}
+export function f(n: number, word: string): void {{
+  const one: Plain = n > 1 ? new Plain(word) : new Other(word);
+  const first = one.pick();
+  console.log(first);
+}}
+"
+        )
+    };
+    check(&source("'slow'"), "first", "fast|slow");
+    check(&source("this.word as Mode"), "first", "string");
 }
 
 /// Where a definition of `variants.json` takes its text from; `None` is elsewhere.
