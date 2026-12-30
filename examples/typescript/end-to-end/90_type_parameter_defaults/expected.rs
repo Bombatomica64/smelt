@@ -1207,7 +1207,7 @@ fn main() {
     let relabelled: Slot<bool, JsString, f64>;
     let config: Config<JsString, f64>;
     let pair: Pair<bool, SmeltList<bool>>;
-    let _smelt_tmp_7: Slot<bool, JsString, f64>;
+    let _smelt_tmp_7: &Slot<bool, JsString, f64>;
     let _smelt_tmp_19: SmeltList<bool>;
     let _smelt_tmp_21: bool;
     let _smelt_tmp_23: f64;
@@ -1215,7 +1215,7 @@ fn main() {
     let _smelt_tmp_5: Holder = Holder::new(_smelt_tmp_4);
     holder = _smelt_tmp_5;
     let _smelt_tmp_6: JsString = holder.describe();
-    _smelt_tmp_7 = holder.slot.clone();
+    _smelt_tmp_7 = &holder.slot;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_6), SmeltFormatArg::Bool(_smelt_tmp_7.first)]); };
     let _smelt_tmp_9: Slot<bool, JsString, f64> = relabel(&holder.slot, smelt_text!("two").clone());
     relabelled = _smelt_tmp_9;

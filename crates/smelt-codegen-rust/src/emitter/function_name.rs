@@ -433,26 +433,9 @@ impl FunctionEmitter<'_> {
             return None;
         }
         let writes: Vec<&Rvalue> = self
-            .function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .filter_map(|statement| {
-                if let Statement::Assign { dest, value } = statement
-                    && *dest == local
-                {
-                    return Some(value);
-                }
-                if let Statement::AssignPlace {
-                    place: Place::Local(dest),
-                    value,
-                } = statement
-                    && *dest == local
-                {
-                    return Some(value);
-                }
-                None
-            })
+            .definitions_of(local)
+            .filter(|(_, statement)| statement.assigned_local().is_some())
+            .filter_map(|(_, statement)| statement.value())
             .collect();
         // A dict entry bound to the local is a write the index counts and this
         // scan does not; it disqualifies the local.

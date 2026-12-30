@@ -81,9 +81,7 @@ pub struct ProgramClasses {
     distinct: crate::distinct_classes::DistinctClasses,
     /// The annotations that keep the object put in their slot.
     kept_members: crate::kept_members::KeptMembers,
-    /// The types `ty` finds in each module of a program of several, or of one that
-    /// has a `TypedDict`, with the
-    /// module's path and source.
+    /// The types `ty` finds in each module, with the module's path and source.
     types: Vec<(String, String, crate::ty_resolve::ResolvedTypes)>,
     /// How the classes are related, worked out when first asked.
     hierarchy: std::cell::OnceCell<ClassHierarchy>,
@@ -113,23 +111,19 @@ pub struct ProgramClasses {
 }
 
 impl ProgramClasses {
-    /// Read the Python modules `modules`, each its path and its source, and the types
-    /// `ty` finds in them. One that does not parse is skipped: its own lowering
-    /// reports the error.
+    /// Read the Python modules `modules` of the program in `project`, each its path and
+    /// its source, and the types `ty` finds in them. One that does not parse is
+    /// skipped: its own lowering reports the error.
     #[must_use]
-    pub fn read(modules: Vec<(String, String)>) -> Self {
+    pub fn read(modules: Vec<(String, String)>, project: &Path) -> Self {
         let mut program = Self::default();
         let parsed = modules.iter().map(|(_, source)| ruff_python_parser::parse_module(source).ok().map(ruff_python_parser::Parsed::into_syntax)).collect::<Vec<_>>();
         let mut typed_dicts = TypedDicts::read(parsed.iter().flatten());
-        // One module alone is resolved when it is lowered, unless its displays are
-        // asked about now.
-        if modules.len() > 1 || !typed_dicts.classes.is_empty() {
-            let found = crate::ty_resolve::ResolvedTypes::of_program(&modules);
-            for (module, types) in parsed.iter().zip(&found).filter_map(|(module, types)| Some((module.as_ref()?, types))) {
-                typed_dicts.read_displays(module, types);
-            }
-            program.types = modules.into_iter().zip(found).map(|((path, source), types)| (path, source, types)).collect();
+        let found = crate::ty_resolve::ResolvedTypes::of_program(&modules, project);
+        for (module, types) in parsed.iter().zip(&found).filter_map(|(module, types)| Some((module.as_ref()?, types))) {
+            typed_dicts.read_displays(module, types);
         }
+        program.types = modules.into_iter().zip(found).map(|((path, source), types)| (path, source, types)).collect();
         program.typed_dicts = std::rc::Rc::new(typed_dicts);
         for written in parsed.iter().flatten() {
             let structured = program.typed_dicts.written(written);

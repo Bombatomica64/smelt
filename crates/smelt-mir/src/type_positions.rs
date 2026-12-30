@@ -360,9 +360,6 @@ impl MirClass {
         for descriptor in &self.descriptors {
             visit(descriptor.read_ty);
             descriptor.write_ty.visit_types(visit);
-            for field in &descriptor.value_fields {
-                visit(field.ty);
-            }
         }
         for method in &self.abstract_methods {
             visit_method_sig(method, visit);
@@ -384,9 +381,6 @@ impl MirClass {
         for descriptor in &mut self.descriptors {
             descriptor.read_ty = map(descriptor.read_ty);
             descriptor.write_ty.map_types(map);
-            for field in &mut descriptor.value_fields {
-                field.ty = map(field.ty);
-            }
         }
         for method in &mut self.abstract_methods {
             map_method_sig(method, map);

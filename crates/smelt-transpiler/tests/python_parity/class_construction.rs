@@ -98,3 +98,17 @@ fn a_stored_property_is_no_field() -> TestResult {
         "a property has a field",
     )
 }
+
+/// Behaviour, against `CPython`: a descriptor's fields hold what its constructor
+/// computed when the class was made, which only running it tells.
+#[test]
+fn descriptor_state() -> TestResult {
+    verified_program("descriptor_state").map(drop)
+}
+
+/// Behaviour, against `CPython`: `__get__` and `__set__` take the instance as
+/// `object`, `Any`, an optional and a base class.
+#[test]
+fn descriptor_instances() -> TestResult {
+    verified_program("descriptor_instances").map(drop)
+}

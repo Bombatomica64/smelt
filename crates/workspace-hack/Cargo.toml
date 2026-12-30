@@ -21,7 +21,6 @@ publish = false
 
 ### BEGIN HAKARI SECTION
 [dependencies]
-aho-corasick = { version = "1" }
 allocator-api2 = { version = "0.2" }
 anstyle = { version = "1" }
 arrayvec = { version = "0.7" }
@@ -71,7 +70,6 @@ zerotrie = { version = "0.2", default-features = false, features = ["alloc", "yo
 zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
 
 [build-dependencies]
-aho-corasick = { version = "1" }
 allocator-api2 = { version = "0.2" }
 compact_str = { version = "0.10" }
 either = { version = "1", default-features = false, features = ["use_std"] }

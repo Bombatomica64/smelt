@@ -13,6 +13,7 @@
 //!   relative to the project, never absolute, and the installed packages under
 //!   `node_modules` are hashed, so an artifact is portable across checkouts and
 //!   stale when a dependency changes;
+//! - what the guest is asked, its modules and where it imports from;
 //! - the sandbox policy, with the project root spelled `<project>`.
 
 use std::fs;
@@ -192,7 +193,8 @@ impl ProjectRoot {
 
     /// `policy` with every path under the project spelled relative to
     /// `<project>`, so the key does not depend on where the checkout lives.
-    fn portable_policy(&self, policy: &SandboxPolicyRecord) -> SandboxPolicyRecord {
+    #[must_use]
+    pub fn portable_policy(&self, policy: &SandboxPolicyRecord) -> SandboxPolicyRecord {
         let portable = |root: &String| {
             let path = Path::new(root);
             if path.starts_with(&self.0) {
@@ -228,6 +230,8 @@ pub struct CacheKeyInput {
     host_runtime_version: String,
     /// Hashes of sources, dependencies, environment, and provenance.
     hashes: HashInputs,
+    /// What the guest is asked to run, every path relative to the project.
+    asked: Vec<String>,
     /// Effective hard-sandbox policy, with project paths made portable.
     sandbox_policy: SandboxPolicyRecord,
     /// Versioned native adapter identities, sorted by adapter ID.
@@ -236,15 +240,15 @@ pub struct CacheKeyInput {
 
 impl CacheKeyInput {
     /// The key input of one batch in `language`, run by `host_runtime_version`
-    /// over inputs `hashes` (hashed against `project`) under `policy`, with no
-    /// native adapter.
+    /// over inputs `hashes` and asked for `asked` (both relative to the project)
+    /// under `policy` ([`ProjectRoot::portable_policy`]), with no native adapter.
     #[must_use]
     pub fn new(
         language: HostLanguage,
         host_runtime_version: String,
         hashes: HashInputs,
-        policy: &SandboxPolicyRecord,
-        project: &ProjectRoot,
+        asked: Vec<String>,
+        policy: SandboxPolicyRecord,
     ) -> Self {
         Self {
             specializer: SpecializerIdentity::of(language),
@@ -252,7 +256,8 @@ impl CacheKeyInput {
             language,
             host_runtime_version,
             hashes,
-            sandbox_policy: project.portable_policy(policy),
+            asked,
+            sandbox_policy: policy,
             native_adapter_versions: Vec::new(),
         }
     }
@@ -331,8 +336,8 @@ mod tests {
             HostLanguage::Python,
             "3.13.5".to_owned(),
             hashes,
-            &policy(project),
-            &root,
+            vec!["main".to_owned()],
+            root.portable_policy(&policy(project)),
         );
         SpecializationCacheKey::compute(&input).expect("serializable")
     }
