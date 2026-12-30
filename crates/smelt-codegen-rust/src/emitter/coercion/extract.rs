@@ -399,7 +399,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        let peel = |ty| peel_optional(&self.mir.types, ty);
         let (union, source_undefined, source_null) = peel(source);
         let (arm, undefined, null) = peel(target);
         if arm == target || self.concrete_union_members(union).is_none() {
@@ -442,7 +442,7 @@ impl FunctionEmitter<'_> {
         source: TypeId,
         target: TypeId,
     ) -> Option<RustExpr> {
-        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        let peel = |ty| peel_optional(&self.mir.types, ty);
         let (payload, source_undefined, source_null) = peel(source);
         let (kept, undefined, null) = peel(target);
         let ruled_out = source_undefined && source_null && undefined != null;
@@ -459,7 +459,7 @@ impl FunctionEmitter<'_> {
         source: TypeId,
         target: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        let peel = |ty| peel_optional(&self.mir.types, ty);
         let (held, source_undefined, source_null) = peel(source);
         let (asked, undefined, null) = peel(target);
         let absences = (undefined, null);
@@ -680,7 +680,7 @@ impl FunctionEmitter<'_> {
         // To anything else an optional union converts as it does in any other
         // slot of the target's type.
         if let Some(Type::Optional(..)) = self.mir.types.get(source)
-            && let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, source)
+            && let (present, ..) = peel_optional(&self.mir.types, source)
             && self.concrete_union_members(present).is_some()
         {
             let converted = self.value_at_type(unknown_value, target)?;

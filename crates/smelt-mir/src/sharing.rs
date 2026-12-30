@@ -59,7 +59,7 @@ pub(crate) fn held_locals(
     is_erased: impl Fn(LocalId) -> bool,
     mut visit: impl FnMut(LocalId),
 ) {
-    let held = uses::Held::by(operation);
+    let held = Held::by(operation);
     let converts = uses::converts_a_parameter(operation);
     operation.reads(|operand| {
         if let Some(local) = operand.local()

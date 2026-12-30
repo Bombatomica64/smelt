@@ -500,7 +500,7 @@ fn lower_agreeing(
             .map_or_default(smelt_codegen_rust::open_records);
         let parted = match &mir {
             _ if kept.is_empty() => kept,
-            Some(mir) => smelt_codegen_rust::parted_classes(mir, &kept),
+            Some(settled) => smelt_codegen_rust::parted_classes(settled, &kept),
             None => kept,
         };
         if parted.is_empty() && open_records.is_empty() {
@@ -859,8 +859,10 @@ fn optimize_and_settle(
     smelt_codegen_rust::settle_destination_instances(&mut mir);
     smelt_codegen_rust::settle_declared_values(&mut mir);
     smelt_mir::drop_unused_records(&mut mir);
-    let mir = mir.into();
-    Ok(EmittableMir { mir, settled })
+    Ok(EmittableMir {
+        mir: mir.into(),
+        settled,
+    })
 }
 
 /// Whether panic messages are currently silenced on this thread.

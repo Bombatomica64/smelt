@@ -27,10 +27,10 @@ fn move (FuncId(1)) -> Spot
     %4 temp: String
     %5 temp: Spot
   bb0:
-    %2 = copy %0.field5 + move %1
-    %0.field5 = move %2
+    %2 = copy %0.field10 + move %1
+    %0.field10 = move %2
     %3 = copy %0.field0 + "@"
-    %4 = move %3 + copy %0.field5
+    %4 = move %3 + copy %0.field10
     %0.field0 = move %4
     %5 = global_set #1 = copy %0
     return move %0
@@ -46,14 +46,14 @@ fn tag (FuncId(2)) -> Marker
     %6 temp: List<String>
     %7 temp: Float
   bb0:
-    %2 = copy %0.field6
+    %2 = copy %0.field11
     %3 = list_push move %2, copy %1
     %4 = move %1 + "!"
     %5 = [move %4]
-    %6 = list_concat copy %0.field6, move %5
-    %0.field6 = move %6
-    %7 = copy %0.field5 * 2.0
-    %0.field5 = move %7
+    %6 = list_concat copy %0.field11, move %5
+    %0.field11 = move %6
+    %7 = copy %0.field10 * 2.0
+    %0.field10 = move %7
     return move %0
 
 fn entitle (FuncId(3)) -> None
@@ -121,15 +121,15 @@ fn calibrate (FuncId(7)) -> Sample
     %0 param sample: Sample
     %1 temp: Float
   bb0:
-    %1 = copy %0.field10 + 0.5
-    %0.field10 = move %1
+    %1 = copy %0.field12 + 0.5
+    %0.field12 = move %1
     return move %0
 
 fn relabel (FuncId(8)) -> None
   locals
     %0 param reading: Reading
   bb0:
-    %0.field11 = "K"
+    %0.field13 = "K"
     return undefined
 
 fn describe (FuncId(9)) -> String
@@ -261,16 +261,16 @@ fn main_ (FuncId(10)) -> None
     %27 = call fn1(copy %0, 4.0) -> bb8
   bb8:
     %2 = move %27
-    %28 = call @console_log(copy %0.field5, copy %0.field0) -> bb9
+    %28 = call @console_log(copy %0.field10, copy %0.field0) -> bb9
   bb9:
-    %0.field5 = 40.0
+    %0.field10 = 40.0
     %29 = global_get #1
-    %30 = call @console_log(copy %29.field5, copy %2.field5) -> bb10
+    %30 = call @console_log(copy %29.field10, copy %2.field10) -> bb10
   bb10:
     %31 = global_get #1
-    %32 = copy %31.field5 + 2.0
-    %31.field5 = move %32
-    %33 = call @console_log(copy %0.field5) -> bb11
+    %32 = copy %31.field10 + 2.0
+    %31.field10 = move %32
+    %33 = call @console_log(copy %0.field10) -> bb11
   bb11:
     %34 = global_get #1
     %35 = copy %2 == move %34
@@ -284,12 +284,12 @@ fn main_ (FuncId(10)) -> None
     %41 = call fn2(copy %0, "second") -> bb14
   bb14:
     %3 = move %41
-    %42 = string_join copy %0.field6, ","
-    %43 = call @console_log(copy %0.field5, move %42) -> bb15
+    %42 = string_join copy %0.field11, ","
+    %43 = call @console_log(copy %0.field10, move %42) -> bb15
   bb15:
-    %44 = copy %0.field6
+    %44 = copy %0.field11
     %45 = list_push move %44, "third"
-    %46 = len copy %3.field6
+    %46 = len copy %3.field11
     %47 = copy %0
     %48 = copy %3 == move %47
     %49 = call @console_log(move %46, move %48) -> bb16
@@ -338,7 +338,7 @@ fn main_ (FuncId(10)) -> None
   bb27:
     %79 = copy %8
     %80 = move %79 == copy %7
-    %81 = call @console_log(copy %7.field10, copy %7.field11, move %80) -> bb28
+    %81 = call @console_log(copy %7.field12, copy %7.field13, move %80) -> bb28
   bb28:
     %82 = json_stringify move %8
     %83 = call @console_log(move %82) -> bb29
