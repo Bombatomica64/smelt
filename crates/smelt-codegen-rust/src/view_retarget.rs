@@ -108,25 +108,16 @@ pub(crate) fn converted_properties(mir: &Mir, target: Symbol) -> Vec<Symbol> {
 }
 
 /// The properties of `target` whose conversions a wrapper is handed where it
-/// is made, each with its declared type, without the option a kept key stands
-/// for (`crate::presence_storage`), in the order of the record's properties.
+/// is made, each with its declared type, in the order of the record's
+/// properties. One whose key is kept (`crate::presence_storage`) is converted
+/// in the option the key holds.
 pub(crate) fn callable_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, TypeId)> {
     structural_views::is_viewable_shape(mir, target)
         .map(|shape| structural_views::viewed_properties(mir, shape))
         .into_iter()
         .flatten()
         .filter(|field| access(mir, field.ty) == Some(Access::Callable))
-        .map(|field| {
-            let held = match mir.types.get(field.ty) {
-                Some(Type::Optional(inner, _))
-                    if presence_storage::is_presence_field(mir, target, field.name) =>
-                {
-                    *inner
-                }
-                _ => field.ty,
-            };
-            (field.name, held)
-        })
+        .map(|field| (field.name, field.ty))
         .collect()
 }
 
@@ -511,9 +502,8 @@ pub(crate) fn items_text(
         if callable.is_some() {
             let own = field_type
                 .strip_prefix(presence_storage::PRESENCE_TYPE)
-                .and_then(|held| held.strip_prefix('<')?.strip_suffix('>'))
-                .unwrap_or(field_type);
-            let held = source_side(own, idents);
+                .map_or_else(|| field_type.to_owned(), |held| format!("Option{held}"));
+            let held = source_side(&own, idents);
             callable_types.push(format!("(fn({held}) -> {own}, fn({own}) -> {held})"));
         }
         let pair = names.get(&field.name).and_then(|accessors| {

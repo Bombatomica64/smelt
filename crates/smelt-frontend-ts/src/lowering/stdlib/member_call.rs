@@ -45,10 +45,12 @@ impl ModuleBuilder<'_> {
         member_optional: bool,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let receiver = self.expression(object, body)?;
-        let receiver = property_name.strip_prefix('#').map_or(receiver, |name| {
+        let receiver = if let Some(name) = property_name.strip_prefix('#') {
+            let receiver = self.tested_receiver(object, name, body)?;
             self.private_receiver(receiver, name, PrivateUse::Read, body)
-        });
+        } else {
+            self.expression(object, body)?
+        };
         let method = self.intern_source_name(property_name);
         let receiver_ty = Self::expr_ty(body, receiver);
         let optional_access = call.optional
@@ -691,12 +693,35 @@ impl ModuleBuilder<'_> {
             let Some(class_symbol) = current else {
                 return false;
             };
-            let Some(item) = self.class_by_symbol(class_symbol) else {
-                return false;
-            };
             let names_property = |symbol: smelt_hir::Symbol| {
                 self.ctx.krate.symbols.get(symbol) == Some(property)
                     || self.ctx.krate.names.get(symbol) == Some(property)
+            };
+            // A class whose bodies are being lowered has no item yet, only the
+            // members it declared; its fields hold the slots of its methods too.
+            let Some(item) = self.class_by_symbol(class_symbol) else {
+                let Some(text) = source_spelling(&self.ctx.krate, class_symbol) else {
+                    return false;
+                };
+                if self
+                    .classes
+                    .methods(text)
+                    .is_some_and(|methods| methods.iter().any(|sig| names_property(sig.name)))
+                {
+                    return false;
+                }
+                if self
+                    .classes
+                    .fields(text)
+                    .is_some_and(|fields| fields.iter().any(|field| names_property(field.name)))
+                {
+                    return true;
+                }
+                current = self
+                    .classes
+                    .base_of_symbol(class_symbol)
+                    .map(|(base, _)| *base);
+                continue;
             };
             if item.methods.iter().any(|method| {
                 matches!(self.item_ref(*method), Item::Function(function) if names_property(function.name))
@@ -1293,7 +1318,7 @@ impl ModuleBuilder<'_> {
             return Ok(Some(expr));
         }
         if member.property.name == "call" {
-            let callable = self.expression(&member.object, body)?;
+            let mut callable = self.expression(&member.object, body)?;
             let callable_ty = Self::expr_ty(body, callable);
             if let Some(function_ty) = self.function_member_type(callable_ty)
                 && let Some(Type::Function(function)) =
@@ -1305,7 +1330,6 @@ impl ModuleBuilder<'_> {
                 // one call (`fn.call(this, x)` in es-toolkit's `memoize` and
                 // `flow`).
                 let span = self.span(call.span.start, call.span.end);
-                let mut callable = callable;
                 let args = if function.rest.is_none() {
                     let mut expanded = self.expanded_call_arguments(&call.arguments, body)?;
                     if !expanded.is_empty() {

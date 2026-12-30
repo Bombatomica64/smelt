@@ -1,0 +1,237 @@
+-- Which objects can have a name without a type, through which the program can write any value to any property:
+-- `of` in crates/smelt-codegen-rust/src/untyped_names.rs.
+--
+-- What names an object is a number: a record type, a type parameter, a dictionary type. `label` puts the names in
+-- groups, and group 0 is that of the names whose objects may have one without a type. An object gets its names from
+-- what the program does with it: a value goes from a slot to another, is stored in a property, or is read from one.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from native.List use get_or
+from smelt.Table use tabulate
+from smelt.View use implied
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- (one, other): a value of the type `one` goes to a slot of the type `other`
+abbrev pub Pairs : Type 0
+Pairs = List (ℕ × ℕ)
+
+-- (record, property, name): the type the record gives the property has the name
+abbrev pub Properties : Type 0
+Properties = List (ℕ × (ℕ × ℕ))
+
+pub data In {A : Type 0} (x : A) : List A → Type 0 where
+  first : {xs : List A} → In x (x ∷ xs)
+  later : {y : A} {xs : List A} → In x xs → In x (y ∷ xs)
+
+unfoldable pub all : {A : Type 0} → (A → Bool) → List A → Bool
+all p [] = true
+all p (x ∷ xs) = p x && all p xs
+
+-- names that meet are in one group
+unfoldable pub joined : (ℕ → ℕ) → ℕ × ℕ → Bool
+joined label (p, q) = eqb (label p) (label q)
+
+-- what a property without a type holds has none
+unfoldable pub inside : (ℕ → ℕ) → ℕ × (ℕ × ℕ) → Bool
+inside label (p, (f, q)) = implied (eqb (label p) 0) (eqb (label q) 0)
+
+-- a property is one place, whichever of the names of its object it is read or written by
+unfoldable pub one_place : (ℕ → ℕ) → ℕ × (ℕ × ℕ) → ℕ × (ℕ × ℕ) → Bool
+one_place label (p, (f, q)) (a, (g, b)) =
+    implied (eqb (label p) (label a) && eqb f g) (eqb (label q) (label b))
+
+unfoldable pub settled : Pairs → Properties → List ℕ → (ℕ → ℕ) → Bool
+settled meets properties untyped label =
+    all (joined label) meets
+      && (all (λ p. eqb (label p) 0) untyped
+      && (all (inside label) properties
+      && all (λ x. all (one_place label x) properties) properties))
+
+pub data Fact : Type 0 where
+  has : ℕ → ℕ → Fact        -- the object has the name
+  loose : ℕ → Fact          -- the object has a name without a type
+  holds : ℕ → ℕ → ℕ → Fact  -- the property of the object holds the object
+
+mod _ (meets : Pairs) (properties : Properties) (untyped : List ℕ) (made_as : ℕ → Option ℕ) where
+  -- what the program has done so far, as what is true of its objects
+  pub data Run : Fact → Type 0 where
+    -- an object is made at a type, as a literal or as what `JSON.parse` gives, or without one
+    made : (o p : ℕ) → made_as o ≡ some p → Run (has o p)
+    bare : (o : ℕ) → made_as o ≡ none → Run (loose o)
+    -- a value goes to a slot of another type, and the slot's type may be asserted of it
+    goes : {o p : ℕ} (q : ℕ) → Run (has o p) → In (p, q) meets → Run (has o q)
+    comes : {o q : ℕ} (p : ℕ) → Run (has o q) → In (p, q) meets → Run (has o p)
+    -- it goes to a slot without a type, and one is asserted of a value without a type
+    loses : {o p : ℕ} → Run (has o p) → In p untyped → Run (loose o)
+    claims : {o : ℕ} (p : ℕ) → Run (loose o) → In p untyped → Run (has o p)
+    -- a property is written and read by any name of the object, or through the name without a type
+    stores : {o u p f q : ℕ} → Run (has o p) → In (p, (f, q)) properties → Run (has u q) → Run (holds o f u)
+    puts : {o u : ℕ} (f : ℕ) → Run (loose o) → Run (loose u) → Run (holds o f u)
+    reads : {o u p f q : ℕ} → Run (has o p) → In (p, (f, q)) properties → Run (holds o f u) → Run (has u q)
+    looks : {o u f : ℕ} → Run (loose o) → Run (holds o f u) → Run (loose u)
+
+both : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both {a = true} e = (refl, e)
+both {a = false} e = absurd (grind_qf e)
+
+pair : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+pair {a = true} x y = y
+pair {a = false} x y = absurd (grind_qf x)
+
+follows : {a b : Bool} → implied a b ≡ true → a ≡ true → b ≡ true
+unfolding implied
+follows {a = true} e h = e
+follows {a = false} e h = absurd (grind_qf h)
+
+same : (m n : ℕ) → eqb m n ≡ true → m ≡ n
+same m n e = grind_qf e
+
+equal : (m n : ℕ) → m ≡ n → eqb m n ≡ true
+equal m n e = grind_qf e
+
+of_all : {A : Type 0} (p : A → Bool) {x : A} {xs : List A} → all p xs ≡ true → In x xs → p x ≡ true
+unfolding all
+of_all p e first = (both e).0
+of_all p e (later m) = of_all p (both e).1 m
+
+mod _ (meets : Pairs) (properties : Properties) (untyped : List ℕ) (made_as : ℕ → Option ℕ) (label : ℕ → ℕ) where
+  -- the group of what an object was made as
+  group : Option ℕ → ℕ
+  group none = 0
+  group (some p) = label p
+
+  kind : ℕ → ℕ
+  kind o = group (made_as o)
+
+  Says : Fact → Type 0
+  Says (has o p) = label p ≡ kind o
+  Says (loose o) = kind o ≡ 0
+  Says (holds o f u) =
+    ((p q : ℕ) → In (p, (f, q)) properties → label p ≡ kind o → label q ≡ kind u) × (kind o ≡ 0 → kind u ≡ 0)
+
+  mod _ (ok : settled meets properties untyped label ≡ true) where
+    meet : {p q : ℕ} → In (p, q) meets → label p ≡ label q
+    unfolding settled joined
+    meet {p = p} {q = q} m = same (label p) (label q) (of_all (joined label) (both ok).0 m)
+
+    lost : {p : ℕ} → In p untyped → label p ≡ 0
+    unfolding settled
+    lost {p = p} m = same (label p) 0 (of_all (λ p. eqb (label p) 0) (both (both ok).1).0 m)
+
+    inner : {p f q : ℕ} → In (p, (f, q)) properties → label p ≡ 0 → label q ≡ 0
+    unfolding settled inside
+    inner {p = p} {q = q} m z =
+        same (label q) 0
+          (follows (of_all (inside label) (both (both (both ok).1).1).0 m) (equal (label p) 0 z))
+
+    one : all (λ x. all (one_place label x) properties) properties ≡ true
+    unfolding settled
+    one =
+      (both {a = all (inside label) properties}
+        (both {a = all (λ p. eqb (label p) 0) untyped} (both {a = all (joined label) meets} ok).1).1).1
+
+    place : {p f q a b : ℕ} → In (p, (f, q)) properties → In (a, (f, b)) properties
+        → label p ≡ label a → label q ≡ label b
+    unfolding one_place
+    place {p = p} {f = f} {q = q} {a = a} {b = b} m n e =
+        same (label q) (label b)
+          (follows
+            (of_all (one_place label (p, (f, q)))
+              (of_all (λ x. all (one_place label x) properties) one m) n)
+            (pair (equal (label p) (label a) e) (equal f f refl)))
+
+    says : {x : Fact} → Run meets properties untyped made_as x → Says x
+    unfolding Says group kind
+    says (made o p e) = sym (ap group e)
+    says (bare o e) = ap group e
+    says (goes q r m) = sym (meet m) ∙ says r
+    says (comes p r m) = meet m ∙ says r
+    says (loses r m) = sym (says r) ∙ lost m
+    says (claims p r m) = lost m ∙ sym (says r)
+    says (stores r m s) =
+      ( (λ a b n e. sym (place m n (says r ∙ sym e)) ∙ says s)
+      , (λ z. sym (says s) ∙ inner m (says r ∙ z)))
+    says (puts f r s) = ((λ a b n e. inner n (e ∙ says r) ∙ sym (says s)), (λ z. says s))
+    says (reads {p = p} {q = q} r m h) = (says h).0 p q m (says r)
+    says (looks r h) = (says h).1 (says r)
+
+    -- An object that has a name of another group than 0 has no name without a type, whatever the program did.
+    pub typed_sound : {o p : ℕ} → Run meets properties untyped made_as (has o p)
+        → Run meets properties untyped made_as (loose o) → label p ≡ 0
+    unfolding Says
+    typed_sound r l = says r ∙ says l
+
+-- How the groups are found does not matter to the theorem: `marked` checks them. Each name starts in its own.
+unfoldable pub at : List ℕ → ℕ → ℕ
+at labels p = get_or labels p 0
+
+unfoldable pub renamed : ℕ → ℕ → List ℕ → List ℕ
+renamed from to [] = []
+renamed from to (x ∷ xs) = cond (eqb x from) to x ∷ renamed from to xs
+
+unfoldable pub smaller : ℕ → ℕ → ℕ
+smaller zero n = zero
+smaller (suc m) zero = zero
+smaller (suc m) (suc n) = suc (smaller m n)
+
+unfoldable pub join : ℕ → ℕ → List ℕ → List ℕ
+join p q labels =
+    let m = smaller (at labels p) (at labels q) in
+    renamed (at labels p) m (renamed (at labels q) m labels)
+
+unfoldable pub loosen : ℕ → List ℕ → List ℕ
+loosen p labels = renamed (at labels p) 0 labels
+
+unfoldable pub join_all : Pairs → List ℕ → List ℕ
+join_all [] labels = labels
+join_all ((p, q) ∷ rest) labels = join_all rest (join p q labels)
+
+unfoldable pub loosen_all : List ℕ → List ℕ → List ℕ
+loosen_all [] labels = labels
+loosen_all (p ∷ rest) labels = loosen_all rest (loosen p labels)
+
+unfoldable pub place_with : ℕ × (ℕ × ℕ) → Properties → List ℕ → List ℕ
+place_with x [] labels = labels
+place_with (p, (f, q)) ((a, (g, b)) ∷ rest) labels =
+    place_with (p, (f, q)) rest (cond (eqb (at labels p) (at labels a) && eqb f g) (join q b labels) labels)
+
+unfoldable pub place_all : Properties → Properties → List ℕ → List ℕ
+place_all [] every labels = labels
+place_all ((p, (f, q)) ∷ rest) every labels =
+    place_all rest every
+      (place_with (p, (f, q)) every (cond (eqb (at labels p) 0) (loosen q labels) labels))
+
+unfoldable pub rounds : ℕ → Pairs → Properties → List ℕ → List ℕ → List ℕ
+rounds zero meets properties untyped labels = labels
+rounds (suc k) meets properties untyped labels =
+    rounds k meets properties untyped (place_all properties properties (loosen_all untyped (join_all meets labels)))
+
+-- may an object of the name `p` of `n` have a name without a type?
+unfoldable pub marked : ℕ → Pairs → Properties → List ℕ → ℕ → Bool
+marked n meets properties untyped p =
+    let labels = rounds n meets properties untyped (tabulate n suc) in
+    not (settled meets properties untyped (at labels)) || eqb (at labels p) 0
+
+unmarked : {a b : Bool} → (not a || b) ≡ false → (a ≡ true) × (b ≡ false)
+unmarked {a = true} e = (refl, e)
+unmarked {a = false} e = absurd (grind_qf e)
+
+-- Where the answer is no, no object that ever has the name can be written through one without a type.
+pub marked_sound : (n : ℕ) (meets : Pairs) (properties : Properties) (untyped : List ℕ) (made_as : ℕ → Option ℕ)
+    {o p : ℕ} → marked n meets properties untyped p ≡ false
+    → Run meets properties untyped made_as (has o p) → Run meets properties untyped made_as (loose o)
+    → true ≡ false
+unfolding marked
+marked_sound n meets properties untyped made_as {p = p} e r l =
+    let labels = rounds n meets properties untyped (tabulate n suc) in
+    let u = unmarked e in
+    sym (equal (at labels p) 0 (typed_sound meets properties untyped made_as (at labels) u.0 r l)) ∙ u.1
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding all joined inside one_place settled implied at renamed smaller join loosen join_all loosen_all place_with
+    place_all rounds marked tabulate
+runs = tt

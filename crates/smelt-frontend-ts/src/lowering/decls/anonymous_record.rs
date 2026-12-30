@@ -251,8 +251,7 @@ impl ModuleBuilder<'_> {
     /// Returns `Ok(None)`, leaving the caller in charge, when the literal has no
     /// method or declares anything but named property and method signatures
     /// (an index, call or construct signature, a runtime-computed key), or a
-    /// method whose own type parameters or `this` parameter a struct field
-    /// cannot carry.
+    /// method whose own type parameters a struct field cannot carry.
     pub(in crate::lowering) fn anonymous_method_record_type(
         &mut self,
         literal: &TSTypeLiteral<'_>,
@@ -264,7 +263,6 @@ impl ModuleBuilder<'_> {
                     if !prop.computed || self.is_resolvable_property_key(&prop.key) => {}
                 TSSignature::TSMethodSignature(method)
                     if (!method.computed || self.is_resolvable_property_key(&method.key))
-                        && method.this_param.is_none()
                         && method.type_parameters.is_none() =>
                 {
                     has_method = true;

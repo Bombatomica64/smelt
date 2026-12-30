@@ -77,15 +77,18 @@ impl PlannedMir {
 
     /// The program without its plan, to be changed.
     #[must_use]
-    pub fn into_mir(self) -> Mir {
+    pub fn into_mir(mut self) -> Mir {
+        forget_planned_types(&mut self.mir);
         self.mir
     }
 }
 
 impl From<Mir> for PlannedMir {
     fn from(mir: Mir) -> Self {
-        let kept = OnceCell::new();
-        Self { mir, kept }
+        Self {
+            kept: OnceCell::new(),
+            mir,
+        }
     }
 }
 
@@ -193,7 +196,13 @@ impl<'mir> SettledProgram<'mir> {
         kept: Option<Rc<StrayPlan>>,
     ) -> Result<Cow<'mir, Mir>, EmitError> {
         let Some(strays) = kept else {
-            return Ok(settled);
+            return Ok(match settled {
+                Cow::Owned(mut copy) => {
+                    forget_planned_types(&mut copy);
+                    Cow::Owned(copy)
+                }
+                Cow::Borrowed(program) => Cow::Borrowed(program),
+            });
         };
         let throws = StrayProperties::of(&settled);
         let types = settled.types.clone();
@@ -277,16 +286,28 @@ impl<'mir> SettledProgram<'mir> {
     }
 }
 
-/// Drops the types that planning asked about and `mir` does not spell. A variable that
-/// had one would be of whichever type is made next.
+/// Drops the types that a pass or a plan only asked about: `mir` names them nowhere. Once
+/// the next type is interned they would count as the program's own, such as the
+/// `Box<() => void>` that `function_arguments` stores as a `Box<unknown>`.
 fn forget_planned_types(mir: &mut Mir) {
-    mir.types.forget_late();
-    debug_assert!(
-        mir.bodies()
-            .flat_map(|body| body.locals)
-            .all(|local| mir.types.get(local.ty).is_some()),
-        "a variable has a type that only planning asked about"
-    );
+    if mir.types.late_count() == 0 {
+        return;
+    }
+    let mut pending = Vec::new();
+    mir.visit_types(&mut |ty| pending.push(ty));
+    mir.map_type_arguments(|_, ty| {
+        pending.push(ty);
+        ty
+    });
+    let mut named = HashSet::new();
+    while let Some(ty) = pending.pop() {
+        if named.insert(ty)
+            && let Some(kind) = mir.types.get(ty)
+        {
+            pending.extend(kind.children());
+        }
+    }
+    mir.types.forget_late(|ty| named.contains(&ty));
 }
 
 /// `settled` with the literal unions that can be enums as that.

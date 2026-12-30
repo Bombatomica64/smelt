@@ -514,16 +514,62 @@ impl ModuleBuilder<'_> {
                 .filter(|bound| self.settles_open_type_param(*bound, type_params))
                 .or_else(|| self.type_param_of_caller(name, call));
             if let Some(bound) = bound {
-                let bound = self.inferred_tuple_as_list(bound, false);
+                let bound = self.instance_of_type_param(name, bound);
                 substitutions.insert(name, bound);
             }
         }
     }
 
-    /// The type the checker says the callee's parameter `name` is in `call`,
-    /// where that names a type parameter of the caller: the `T` of `none<T>()`
-    /// in `hold<T>`, another one than the `T` `none` declares.
-    fn type_param_of_caller(
+    /// Bind each type parameter of `declared` that `params`, the parameters of
+    /// arguments still to lower, name and that no lowered argument settled, as
+    /// the checker did.
+    ///
+    /// Of a function none is: what it takes and returns is inferred with its
+    /// body. A record holds functions whose types are fixed
+    /// when it is built, so all it names is.
+    pub(in crate::lowering) fn bind_deferred_from_instantiation(
+        &mut self,
+        (declared, params): (&[TypeParamDef], &[smelt_hir::TypeId]),
+        call: &oxc::ast::ast::CallExpression<'_>,
+        substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) {
+        let mut named = Vec::new();
+        for param in params {
+            if !matches!(self.ctx.krate.types.get(*param), Some(Type::Function(_))) {
+                self.collect_type_params(*param, &mut named);
+            }
+        }
+        for name in named {
+            let is_open = substitutions.get(&name).is_none_or(|bound| {
+                self.type_mentions_unknown(*bound) || self.mentions_type_params(*bound, declared)
+            });
+            if is_open
+                && let Some(bound) = self.instantiated_type_param(name, call)
+                && self.settles_open_type_param(bound, declared)
+            {
+                let bound = self.instance_of_type_param(name, bound);
+                substitutions.insert(name, bound);
+            }
+        }
+    }
+
+    /// What the type parameter `name` is, inferred as `inferred`: a list where
+    /// TypeScript infers the tuple of an array literal
+    /// ([`Self::inferred_tuple_as_list`]). An argument list is a tuple.
+    pub(in crate::lowering) fn instance_of_type_param(
+        &mut self,
+        name: smelt_hir::Symbol,
+        inferred: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        if self.ctx.argument_list_type_params.contains(&name) {
+            inferred
+        } else {
+            self.inferred_tuple_as_list(inferred, false)
+        }
+    }
+
+    /// The type the checker says the callee's parameter `name` is in `call`.
+    fn instantiated_type_param(
         &mut self,
         name: smelt_hir::Symbol,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -539,7 +585,18 @@ impl ModuleBuilder<'_> {
             .arguments
             .iter()
             .find(|(param, _)| param.as_str() == source)?;
-        let bound = self.checker_type_spelled(*id)?;
+        self.checker_type_spelled(*id)
+    }
+
+    /// The type the checker says the callee's parameter `name` is in `call`,
+    /// where that names a type parameter of the caller: the `T` of `none<T>()`
+    /// in `hold<T>`, another one than the `T` `none` declares.
+    fn type_param_of_caller(
+        &mut self,
+        name: smelt_hir::Symbol,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<smelt_hir::TypeId> {
+        let bound = self.instantiated_type_param(name, call)?;
         (self.overload_constraint_contains_unresolved_type_param(bound)
             && self.settles_open_type_param(bound, &[]))
         .then_some(bound)

@@ -30,6 +30,8 @@ on:
       - 'crates/smelt-codegen-rust/src/structural_views.rs'
       - 'crates/smelt-codegen-rust/src/viewed_handles.rs'
       - 'crates/smelt-codegen-rust/src/untyped_fields.rs'
+      - 'crates/smelt-codegen-rust/src/untyped_names.rs'
+      - 'crates/smelt-codegen-rust/src/untyped_names/**'
       - 'crates/smelt-codegen-rust/src/emitter/slot_function_names.rs'
       - 'crates/smelt-ts-types/src/shared_tuples.rs'
       - 'crates/smelt-hir/src/type_tests.rs'

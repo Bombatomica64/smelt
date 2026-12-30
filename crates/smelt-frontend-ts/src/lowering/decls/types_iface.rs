@@ -1003,12 +1003,10 @@ impl ModuleBuilder<'_> {
                     });
                 }
                 TSSignature::TSMethodSignature(method) => {
-                    if (method.computed && !self.is_resolvable_property_key(&method.key))
-                        || method.this_param.is_some()
-                    {
+                    if method.computed && !self.is_resolvable_property_key(&method.key) {
                         return Err(SmeltError::unsupported(
                             self.span(method.span.start, method.span.end),
-                            "dynamic computed and this-parameter interface methods are not lowered yet",
+                            "dynamic computed interface methods are not lowered yet",
                         ));
                     }
                     let _method_type_params =
@@ -1116,7 +1114,10 @@ impl ModuleBuilder<'_> {
                     })();
                     self.pop_type_parameter_scope();
                     let (return_ty, params, rest_index, required_params) = result?;
-                    if method.optional {
+                    // A method that declares `this` runs on any object of that
+                    // type (`target.get.call(instance)`), so it is a function
+                    // the record holds and not a method of the record.
+                    if method.optional || method.this_param.is_some() {
                         let param_tys = params.iter().map(|param| param.ty).collect::<Vec<_>>();
                         let mutable_params =
                             self.mutable_params_from_returned_tuple_state(&param_tys, return_ty);
@@ -1137,16 +1138,19 @@ impl ModuleBuilder<'_> {
                         // A bare function slot had to be filled with a default
                         // callback the source never wrote, and `{}` could not
                         // build the record at all.
-                        let field_ty = self
-                            .ctx
-                            .krate
-                            .types
-                            .intern(Type::Optional(function_ty, smelt_hir::Absence::Undefined));
+                        let field_ty = if method.optional {
+                            self.ctx
+                                .krate
+                                .types
+                                .intern(Type::Optional(function_ty, smelt_hir::Absence::Undefined))
+                        } else {
+                            function_ty
+                        };
                         fields.push(Field {
                             name: self.property_key_symbol(&method.key)?,
                             ty: field_ty,
                             visibility: Visibility::Public,
-                            optional: true,
+                            optional: method.optional,
                             span: self.span(method.span.start, method.span.end),
                         });
                         continue;

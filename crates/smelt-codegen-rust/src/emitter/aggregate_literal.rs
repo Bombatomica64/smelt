@@ -801,7 +801,11 @@ impl FunctionEmitter<'_> {
             if crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
                 let value = match literal_entries.get(source_name) {
                     Some(entry_value) => crate::presence_storage::present_expr(
-                        &self.value_at_type(entry_value, field.ty)?,
+                        &self.record_field_value_at_slot_abi(
+                            self.value_at_type(entry_value, field.ty)?.into_string(),
+                            dest_ty,
+                            &field,
+                        )?,
                     ),
                     None => RustExpr::path(crate::presence_storage::ABSENT),
                 };

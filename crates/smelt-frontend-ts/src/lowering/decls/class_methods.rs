@@ -442,7 +442,10 @@ impl ModuleBuilder<'_> {
         let key_span = property.key.span();
         let ty = if let Some(annotation) = &property.type_annotation {
             self.ts_type_to_hir(&annotation.type_annotation)?
-        } else if let Some(ty) = self.checker_binding_type(key_span.start, key_span.end) {
+        } else if let Some(ty) = self
+            .decorated_slot_type(&property.key)
+            .or_else(|| self.checker_binding_type(key_span.start, key_span.end))
+        {
             ty
         } else {
             let span = self.span(value.span().start, value.span().end);
@@ -625,8 +628,12 @@ impl ModuleBuilder<'_> {
         let mut touched = class
             .static_fields
             .iter()
-            .filter_map(|field| field.storage.map(|item| (item, field.span)))
-            .filter(|(item, _)| {
+            .enumerate()
+            .filter_map(|(place, field)| {
+                let after_fields = place.saturating_add(1);
+                (field.storage).map(|item| (after_fields, item, field.span))
+            })
+            .filter(|(_, item, _)| {
                 matches!(
                     self.item_ref(*item),
                     Item::MutableGlobal(global)
@@ -638,12 +645,15 @@ impl ModuleBuilder<'_> {
         // field initializers (ECMA-262 `ClassDefinitionEvaluation` walks the
         // static elements in order): `static a = 1; static { .. } static b`.
         if let Some(blocks) = self.class_static_blocks.get(&class_item) {
-            touched.extend(blocks.iter().map(|(span, item)| (*item, *span)));
-            touched.sort_by_key(|(_, span)| span.start);
+            let run = blocks
+                .iter()
+                .map(|slot| (slot.after_fields, slot.item, slot.span));
+            touched.extend(run);
+            touched.sort_by_key(|(after_fields, ..)| *after_fields);
         }
         // Typed UNIT: a unit-typed `GlobalGet` is a bare touch of the cell.
         let unit = self.ctx.krate.types.intern(Type::UNDEFINED);
-        for (item, span) in touched {
+        for (_, item, span) in touched {
             let read = body.push_expr(Expr {
                 kind: ExprKind::GlobalGet { item },
                 ty: unit,
@@ -669,14 +679,14 @@ impl ModuleBuilder<'_> {
         &mut self,
         class_text: &str,
         class_item: smelt_hir::ItemId,
-        blocks: &[&oxc::ast::ast::StaticBlock<'_>],
+        blocks: &[(usize, &oxc::ast::ast::StaticBlock<'_>)],
     ) -> Result<(), SmeltError> {
         if blocks.is_empty() {
             return Ok(());
         }
         let unit = self.ctx.krate.types.intern(Type::UNDEFINED);
         let mut slots = Vec::with_capacity(blocks.len());
-        for (index, block) in blocks.iter().enumerate() {
+        for (index, (after_fields, block)) in blocks.iter().enumerate() {
             let span = self.span(block.span.start, block.span.end);
             let symbol =
                 self.intern_synthesized_name(&format!("{class_text}_static_block_{index}"));
@@ -711,7 +721,11 @@ impl ModuleBuilder<'_> {
                 unit,
                 span,
             );
-            slots.push((span, storage));
+            slots.push(crate::lowering::StaticBlockSlot {
+                after_fields: *after_fields,
+                span,
+                item: storage,
+            });
         }
         self.class_static_blocks.insert(class_item, slots);
         Ok(())
@@ -942,10 +956,8 @@ impl ModuleBuilder<'_> {
                     // its constructor takes the frame first
                     // (`decls::evaluation_statics`).
                     if !is_static {
-                        let named = if this.lowering_evaluation_statics.is_some()
-                            && let Some(function_body) = function_body
-                        {
-                            Self::function_body_identifiers(function_body)
+                        let named = if this.lowering_evaluation_statics.is_some() {
+                            this.function_identifiers(&method.value)
                         } else {
                             std::collections::HashSet::new()
                         };

@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::search::Cost;
-use super::translate::Model;
+use super::translate::{Kind, Model};
 use super::{Body, Name, Site, Step};
 use crate::flow_graph::FlowGraph;
 use smelt_hir::strong_components::strong_components;
@@ -143,7 +143,7 @@ pub(super) fn rank(model: &Model, today: &[bool]) -> Vec<u8> {
             }
         }
     }
-    for body in &model.program {
+    for (body, kinds) in model.program.iter().zip(&model.kind) {
         let mut elements = elements(body).peekable();
         if elements.peek().is_none() {
             continue;
@@ -151,10 +151,10 @@ pub(super) fn rank(model: &Model, today: &[bool]) -> Vec<u8> {
         let handed = handings(body);
         for (block, position, site, name) in elements {
             let kept = handed.get(&name).map_or(&[][..], Vec::as_slice);
-            if is_surely_kept(model, body, (block, position), kept) {
+            if is_surely_kept(model, (body, kinds), (block, position), kept) {
                 continue;
             }
-            let others = kept.iter().map(|(_, other)| (*other, 0));
+            let others = kept.iter().map(|(_, other, _)| (*other, 0));
             for (index, chosen) in others.chain([(site, 1)]) {
                 if let Some(known) = rank.get_mut(index) {
                     *known = chosen;
@@ -186,17 +186,17 @@ fn elements(body: &Body) -> impl Iterator<Item = (usize, usize, Site, Name)> {
 /// A block, and a step in it.
 type StepAt = (usize, usize);
 
-/// Where a value is handed on, and at which site.
-type Handing = (StepAt, Site);
+/// Where a value is handed on, at which site, and to which name.
+type Handing = (StepAt, Site, Name);
 
 /// Where `body` hands on what each name holds.
 fn handings(body: &Body) -> HashMap<Name, Vec<Handing>> {
     let mut found: HashMap<Name, Vec<Handing>> = HashMap::new();
     for (block, it) in body.blocks.iter().enumerate() {
         for (position, step) in it.steps.iter().enumerate() {
-            if let Some((site, _, from)) = step.hands() {
+            if let Some((site, to, from)) = step.hands() {
                 let known = found.entry(from).or_default();
-                known.push(((block, position), site));
+                known.push(((block, position), site, to));
             }
         }
     }
@@ -205,17 +205,24 @@ fn handings(body: &Body) -> HashMap<Name, Vec<Handing>> {
 
 /// Whether every way on from the step `at` of `body` hands its element to a place
 /// that keeps it: one that comes before the program can go two ways. `handed` is
-/// where it is handed on.
+/// where it is handed on. A parameter that may be taken by reference is no such place.
 fn is_surely_kept(
     model: &Model,
-    body: &Body,
+    (body, kinds): (&Body, &[Kind]),
     (mut block, position): StepAt,
     handed: &[Handing],
 ) -> bool {
+    let may_refer = |to: Name| {
+        kinds.get(to).is_some_and(|kind| {
+            *kind < model.parameters && matches!(model.settled.get(*kind), Some(None))
+        })
+    };
     let keeps: Vec<StepAt> = handed
         .iter()
-        .filter(|(_, site)| model.sites.get(*site).is_some_and(|spot| !spot.asks))
-        .map(|(at, _)| *at)
+        .filter(|(_, site, to)| {
+            !may_refer(*to) && model.sites.get(*site).is_some_and(|spot| !spot.asks)
+        })
+        .map(|(at, ..)| *at)
         .collect();
     if keeps.is_empty() {
         return false;

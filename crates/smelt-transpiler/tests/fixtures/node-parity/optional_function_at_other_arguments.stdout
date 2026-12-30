@@ -1,0 +1,11 @@
+full true true
+none absent false
+gone undefined false
+full false true
+none true false
+gone absent false
+true false true true
+false 9
+full false true name,hit,held
+none undefined false name,hit
+gone absent true name,held
