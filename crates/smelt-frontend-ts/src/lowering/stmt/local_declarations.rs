@@ -1326,6 +1326,10 @@ impl ModuleBuilder<'_> {
         let Some(asserted) = self.ctx.assertion_view_slots.get(&item).copied() else {
             return value;
         };
+        if self.is_claim(ty, asserted) {
+            let claimed = self.claim_at((span.start, span.end), asserted);
+            return self.claim(value, claimed, span, body);
+        }
         body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::UnknownCast {
                 value,

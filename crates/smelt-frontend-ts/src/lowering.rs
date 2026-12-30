@@ -2084,6 +2084,10 @@ struct ModuleBuilder<'ctx> {
     /// (`decls/overload_bodies.rs`), joined to the module's items when it is
     /// finished.
     overload_body_items: Vec<smelt_hir::ItemId>,
+    /// The module slots declared as views of a claim that turned out to have the type
+    /// claimed, with it (`claimed_results`); the reads lowered before learn it when the
+    /// module is finished.
+    settled_slots: HashMap<smelt_hir::ItemId, smelt_hir::TypeId>,
     /// The return the instance being lowered claims and the one it keeps
     /// (`decls/overload_bodies.rs`): a type in its body that evaluates to the
     /// first is the second.

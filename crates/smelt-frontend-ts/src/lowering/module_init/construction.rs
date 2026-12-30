@@ -109,6 +109,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             kept_return: None,
             waiting_instances: HashMap::new(),
             waiting_overloads: Vec::new(),
+            settled_slots: HashMap::new(),
             instance_wants: None,
             lowered: crate::lowering::decls::overload_bodies::LoweredBody::Declaration,
             lifted_functions: HashSet::new(),
