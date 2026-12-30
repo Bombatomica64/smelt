@@ -14,6 +14,13 @@ const fn text(name: &'static str, signature: &'static str, rust: &'static str) -
 pub(super) const ROWS: &[PyLibraryRow] = &[
     PyLibraryRow::new(
         super::PyLibraryKind::Function,
+        "gzip.decompress",
+        "(data: bytes) -> bytes",
+        "SmeltPyGzip::decompress",
+    )
+    .only_answers(),
+    PyLibraryRow::new(
+        super::PyLibraryKind::Function,
         "base64.urlsafe_b64encode",
         "(s: bytes) -> bytes",
         "SmeltPyBase64::url_encode",

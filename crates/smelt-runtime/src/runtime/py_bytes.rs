@@ -197,3 +197,43 @@ impl SmeltPyBase64 {
     }
 }
 // @smelt:item-end
+
+// @smelt:item SmeltPyGzip when py_gzip
+/// Python accepts empty input and zero padding after each gzip member.
+struct SmeltPyGzip;
+
+impl SmeltPyGzip {
+    fn decompress(data: &SmeltPyBytes) -> Result<SmeltPyBytes, Box<dyn ::std::error::Error>> {
+        use ::std::io::Read as _;
+        let mut rest = data.0.as_ref();
+        let mut output = Vec::new();
+        while !rest.is_empty() {
+            if !rest.starts_with(&[0x1f, 0x8b]) {
+                let magic = SmeltPyBytes::new(rest.get(..2).unwrap_or(rest)).py_repr();
+                return Err(Self::invalid(&format!("Not a gzipped file ({magic})")));
+            }
+            // The buffered decoder stops exactly at the member boundary.
+            let mut member = ::flate2::bufread::GzDecoder::new(rest);
+            member.read_to_end(&mut output).map_err(|error| {
+                if error.kind() == ::std::io::ErrorKind::UnexpectedEof {
+                    smelt_py_error(
+                        &["EOFError", "Exception", "BaseException"],
+                        "Compressed file ended before the end-of-stream marker was reached",
+                    )
+                } else {
+                    Self::invalid(&error.to_string())
+                }
+            })?;
+            rest = member.into_inner();
+            while let Some(tail) = rest.strip_prefix(&[0]) {
+                rest = tail;
+            }
+        }
+        Ok(SmeltPyBytes(output.into()))
+    }
+
+    fn invalid(message: &str) -> Box<dyn ::std::error::Error> {
+        smelt_py_error(&["BadGzipFile", "OSError", "Exception", "BaseException"], message)
+    }
+}
+// @smelt:item-end

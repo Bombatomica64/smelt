@@ -557,6 +557,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_range" => Need::PyRange,
         "py_text" => Need::PyText,
         "py_base64" => Need::PyBase64,
+        "py_gzip" => Need::PyGzip,
         "py_bytes" => Need::PyBytes,
         "py_calendar" => Need::PyCalendar,
         "py_path" => Need::PyPath,

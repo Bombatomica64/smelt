@@ -493,6 +493,10 @@ type ExceptionChain = &'static [&'static str];
 /// The exception classes of the library's modules.
 const EXCEPTIONS: &[(&str, ExceptionChain)] = &[
     (
+        "gzip.BadGzipFile",
+        &["BadGzipFile", "OSError", "Exception", "BaseException"],
+    ),
+    (
         "asyncio.CancelledError",
         &["CancelledError", "BaseException"],
     ),

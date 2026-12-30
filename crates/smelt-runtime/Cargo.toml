@@ -89,6 +89,7 @@ default = ["compiled"]
 # text, so it turns this off and never links any of the crates below.
 compiled = [
     "dep:base64",
+    "dep:flate2",
     "dep:bytes",
     "dep:chrono",
     "dep:chrono-tz",
@@ -126,6 +127,7 @@ compiled = [
 # (`smelt_stdlib::BackendDependency::cargo_dependency`).
 [dependencies]
 base64 = { version = "0.22", optional = true }
+flate2 = { version = "1", optional = true }
 bytes = { version = "1", optional = true }
 chrono = { version = "0.4", optional = true }
 chrono-tz = { version = "0.10", optional = true }

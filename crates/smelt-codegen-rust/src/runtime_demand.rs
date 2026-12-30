@@ -382,6 +382,8 @@ declare_needs! {
     PyClock,
     /// Python Base64 operations on immutable bytes.
     PyBase64,
+    /// Python gzip members decoded from bytes.
+    PyGzip,
     /// A primitive Python lock.
     PyLock,
     /// A shared Python notification flag.
@@ -877,6 +879,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyEvent, &[Need::PyText]),
     (Need::PyLock, &[Need::PyText]),
     (Need::PyBase64, &[Need::PyBytes]),
+    (Need::PyGzip, &[Need::PyBytes]),
     (Need::PyBytes, &[Need::PyText, Need::PyInt]),
     // A file or path answers lists of texts and counts in `int`s.
     (
@@ -3077,6 +3080,7 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
         (Need::DepHmac, BackendDependency::Hmac),
         (Need::Base64, BackendDependency::Base64),
         (Need::PyBase64, BackendDependency::Base64),
+        (Need::PyGzip, BackendDependency::Flate2),
         (Need::BigInt, BackendDependency::BigInt),
         (Need::PyInt, BackendDependency::BigInt),
         (Need::DepMd5, BackendDependency::Md5),

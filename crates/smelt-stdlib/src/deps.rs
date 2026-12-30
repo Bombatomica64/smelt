@@ -72,6 +72,8 @@ pub enum BackendDependency {
     /// gets subtly wrong, and `base64` is the crate a Rust team would reach
     /// for.
     Base64,
+    /// Gzip streams in Python binary data.
+    Flate2,
     /// `md-5` for generated `node:crypto` `createHash("md5")`.
     ///
     /// Separate from [`Self::Sha`] because `WebCrypto` never names MD5; only
@@ -214,7 +216,7 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,
@@ -230,6 +232,7 @@ impl BackendDependency {
         Self::Sha,
         Self::Hmac,
         Self::Base64,
+        Self::Flate2,
         Self::Md5,
         Self::Rusqlite,
         Self::BigInt,
@@ -344,6 +347,10 @@ impl BackendDependency {
             }
             Self::Base64 => {
                 const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("base64", "0.22")];
+                CRATES
+            }
+            Self::Flate2 => {
+                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("flate2", "1")];
                 CRATES
             }
             Self::Md5 => {

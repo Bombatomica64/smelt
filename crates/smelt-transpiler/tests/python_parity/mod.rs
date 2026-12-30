@@ -41,6 +41,7 @@ mod generic_container_operations;
 mod generic_programs;
 mod generic_requests;
 mod generic_union_containers;
+mod gzip_members;
 mod held_borrows;
 mod imported_definitions;
 mod init_on_the_instance;
