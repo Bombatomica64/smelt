@@ -55,6 +55,8 @@ pub(crate) struct LoweredCrate {
     pub(crate) modules: Vec<(String, ModuleId)>,
     /// The text every source was lowered from.
     pub(crate) sources: LoweredSources,
+    /// The MIR of the crate, where [`lower_agreeing`] had to ask it something.
+    pub(crate) mir: Option<smelt_mir::Mir>,
 }
 
 impl LoweredCrate {
@@ -471,8 +473,10 @@ fn lower_run(
 /// their types say.
 ///
 /// A record that is read at a computed key may own properties it does not declare
-/// (`smelt_codegen_rust::open_records`). Which objects a program makes, and what it adds
-/// to them, does not depend on how it is lowered, so that is asked until it is known.
+/// (`smelt_codegen_rust::open_records`). Lowered with that, a function can have a body of
+/// its own for one more record, which it then reads so, and that one is asked for in turn.
+///
+/// Each time adds a class or a record, of which a program has so many.
 fn lower_agreeing(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
@@ -484,32 +488,36 @@ fn lower_agreeing(
             Err(error) => return (learned, Err(error)),
         };
         let kept = prepared.lowering.classes_in_containers();
-        let lowered = lower_prepared(run, inputs, prepared);
-        let asks_records = learned.open_records.is_empty()
-            && lowered
-                .as_ref()
-                .is_ok_and(|whole| !whole.krate.keyed_record_reads.is_empty());
+        let mut lowered = lower_prepared(run, inputs, prepared);
         let mir = lowered
             .as_ref()
             .ok()
-            .filter(|_| asks_records || !kept.is_empty())
+            .filter(|whole| !whole.krate.keyed_record_reads.is_empty() || !kept.is_empty())
             .and_then(|whole| lower(&whole.krate).ok());
-        let open_records = mir
-            .as_ref()
-            .filter(|_| asks_records)
-            .map(smelt_codegen_rust::open_records)
-            .unwrap_or_default();
+        let mut open_records = mir.as_ref().map(open_records_of).unwrap_or_default();
+        open_records.retain(|record| !learned.open_records.contains(record));
         let parted = match &mir {
             _ if kept.is_empty() => kept,
             Some(mir) => smelt_codegen_rust::parted_classes(mir, &kept),
             None => kept,
         };
         if parted.is_empty() && open_records.is_empty() {
+            if let Ok(whole) = &mut lowered {
+                whole.mir = mir;
+            }
             return (learned, lowered);
         }
         learned.left_out.extend(parted);
         learned.open_records.extend(open_records);
     }
+}
+
+/// [`smelt_codegen_rust::open_records`], timed.
+fn open_records_of(mir: &smelt_mir::Mir) -> BTreeSet<String> {
+    let start = std::time::Instant::now();
+    let found = smelt_codegen_rust::open_records(mir);
+    timing::report("mir.open_records", start.elapsed());
+    found
 }
 
 /// Lowers every source of `run`, which `prepared` is ready for.
@@ -574,6 +582,7 @@ fn lower_prepared(
             krate: lowering.into_crate(),
             modules: focused,
             sources,
+            mir: None,
         })
     })
 }
@@ -792,7 +801,7 @@ impl Drop for QuietPanics {
 pub(crate) fn lower_to_optimized_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<smelt_mir::Mir, Box<dyn std::error::Error>> {
-    lower_to_emittable_mir(krate).map(|lowered| lowered.mir.into_mir())
+    lower_to_emittable_mir(krate, None).map(|lowered| lowered.mir.into_mir())
 }
 
 /// The optimized MIR as crate emission reads it.
@@ -817,15 +826,19 @@ pub(crate) struct EmittableMir {
 /// It is asked before it is optimized, so that only the lowering runs twice. Settling
 /// its types can leave a value without one that had a type parameter, so it is asked
 /// once more after that; what it told before is not new any more.
+///
+/// `lowered` is the MIR of `krate` where there is one ([`LoweredCrate::mir`]).
 pub(crate) fn lower_to_emittable_mir(
     krate: &smelt_hir::Crate,
+    lowered: Option<smelt_mir::Mir>,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
-    let mut lowered = PlannedMir::from(lower(krate)?);
-    let told = facts_of(krate, &lowered);
+    let first = lowered.map_or_else(|| lower(krate), Ok)?;
+    let mut planned = PlannedMir::from(first);
+    let told = facts_of(krate, &planned);
     if let Some(asking) = &told {
-        lowered = lower(asking)?.into();
+        planned = lower(asking)?.into();
     }
-    let settled = optimize_and_settle(lowered.into_mir())?;
+    let settled = optimize_and_settle(planned.into_mir())?;
     facts_of(told.as_ref().unwrap_or(krate), &settled.mir)
         .map_or(Ok(settled), |asking| optimize_and_settle(lower(&asking)?))
 }
