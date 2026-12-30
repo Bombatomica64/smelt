@@ -556,11 +556,11 @@ impl ModuleBuilder<'_> {
     /// Whether `instance` is the declaration of `name` over again: it has the same
     /// signature, and that body erases nothing either.
     fn is_the_declaration(&self, name: &str, instance: &Function) -> bool {
-        let item = self
+        let declaration = self
             .items
             .get(name)
-            .and_then(|item| self.ctx.krate.items.get(item.0 as usize));
-        let Some(Item::Function(declared)) = item else {
+            .and_then(|id| self.ctx.krate.items.get(usize::try_from(id.0).ok()?));
+        let Some(Item::Function(declared)) = declaration else {
             return false;
         };
         let slots = |function: &Function| -> Vec<TypeId> {

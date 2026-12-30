@@ -188,8 +188,8 @@ impl ModuleBuilder<'_> {
                 .exprs
                 .iter()
                 .zip(0..)
-                .filter_map(|(read, index)| match read.kind {
-                    ExprKind::GlobalGet { item } if types.get(read.ty) == Some(&Type::Unknown) => {
+                .filter_map(|(own, index)| match own.kind {
+                    ExprKind::GlobalGet { item } if types.get(own.ty) == Some(&Type::Unknown) => {
                         Some((smelt_hir::ExprId(index), *settled.get(&item)?))
                     }
                     _ => None,
@@ -197,7 +197,7 @@ impl ModuleBuilder<'_> {
                 .collect();
             let typed: HashMap<_, _> = reads
                 .into_iter()
-                .map(|(read, ty)| (read, body.narrow_from(read, ty)))
+                .map(|(held, ty)| (held, body.narrow_from(held, ty)))
                 .collect();
             if typed.is_empty() {
                 continue;

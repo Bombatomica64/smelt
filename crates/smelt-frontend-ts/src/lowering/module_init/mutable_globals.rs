@@ -790,10 +790,10 @@ impl ModuleBuilder<'_> {
         // name instead of mis-resolving one.
         let value = self.with_empty_lexical_scope(|this| {
             if let Some(&asserted) = this.ctx.assertion_view_slots.get(&item) {
-                return match this.asserted_slot_value(init, &mut init_body)? {
-                    Some(value) => Ok(value),
-                    None => this.claim_held_by_slot((item, asserted), init, &mut init_body),
-                };
+                if let Some(value) = this.asserted_slot_value(init, &mut init_body)? {
+                    return Ok(value);
+                }
+                return this.claim_held_by_slot((item, asserted), init, &mut init_body);
             }
             this.expression_with_hint(init, &mut init_body, Some(global_ty))
         })?;

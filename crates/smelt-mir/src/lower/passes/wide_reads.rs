@@ -62,6 +62,12 @@ use crate::sharing::Held;
 /// declared one, or that without its absences.
 pub(super) type DeclaredTypes = HashMap<LocalId, TypeId>;
 
+/// The items a list or an object is written with, and the local it is written to.
+type LiteralItems<'mir> = (Vec<&'mir Operand>, LocalId);
+
+/// The reads of a body taken as wide, and those among them that hold a literal.
+type TakenReads = (DeclaredTypes, HashSet<LocalId>);
+
 /// A body's locals and its blocks.
 type BodyParts<'mir> = (&'mir mut Vec<LocalDecl>, &'mir mut Vec<BasicBlock>);
 
@@ -122,7 +128,7 @@ fn read_as(
     how: (Asks, bool),
     mut candidates: impl FnMut(&Uses<'_>, &[BasicBlock], &[(LocalId, TypeId)]) -> DeclaredTypes,
 ) {
-    let widened: Vec<(BodyOwner, DeclaredTypes, HashSet<LocalId>)> = {
+    let widened: Vec<(BodyOwner, TakenReads)> = {
         let program = &*mir;
         let records = Records::of(program);
         let bodies = facts.reads.iter().filter_map(|(owner, reads)| {
@@ -143,7 +149,7 @@ fn read_as(
             } else {
                 HashSet::new()
             };
-            let (kept, literals) = taken_reads(
+            let kept = taken_reads(
                 Uses {
                     reads: wide,
                     ..uses
@@ -151,11 +157,11 @@ fn read_as(
                 body.blocks,
                 answers,
             );
-            (!kept.is_empty()).then_some((*owner, kept, literals))
+            (!kept.0.is_empty()).then_some((*owner, kept))
         });
         bodies.collect()
     };
-    for (owner, mut reads, literals) in widened {
+    for (owner, (mut reads, literals)) in widened {
         type_literals(mir, owner, &literals, &mut reads);
         if let Some((locals, blocks)) = body_mut(mir, owner) {
             widen(locals, blocks, &reads, how);
@@ -186,9 +192,11 @@ fn answers_claimed(blocks: &[BasicBlock]) -> HashSet<LocalId> {
                 }) if is_claim(value) => Some(*dest),
                 _ => None,
             };
-            let claims = block.statements.iter().filter_map(move |own| match own {
-                Statement::Assign { dest, value } if is_claim(value) => Some(*dest),
-                _ => None,
+            let claims = block.statements.iter().filter_map(move |own| {
+                let Statement::Assign { dest, value } = own else {
+                    return None;
+                };
+                is_claim(value).then_some(*dest)
             });
             claims.chain(guarded)
         })
@@ -208,8 +216,10 @@ fn type_literals(
     }
     let string = mir.types.intern(Type::String);
     for (literal, held) in reads {
-        let own = literals.contains(literal).then(|| mir.body(owner));
-        let Some(own) = own.flatten().and_then(|body| body.local_decl(*literal)) else {
+        if !literals.contains(literal) {
+            continue;
+        }
+        let Some(own) = mir.body(owner).and_then(|body| body.local_decl(*literal)) else {
             continue;
         };
         let ty = match mir.types.get(own.ty) {
@@ -304,11 +314,7 @@ pub(super) fn accepted_reads(
 
 /// The reads of `uses` each use of which asks for the value so, with the temporaries
 /// that collect them, and the literals around `answers`.
-fn taken_reads(
-    mut uses: Uses<'_>,
-    blocks: &[BasicBlock],
-    answers: HashSet<LocalId>,
-) -> (DeclaredTypes, HashSet<LocalId>) {
+fn taken_reads(mut uses: Uses<'_>, blocks: &[BasicBlock], answers: HashSet<LocalId>) -> TakenReads {
     if uses.reads.is_empty() {
         return (uses.reads, HashSet::new());
     }
@@ -325,9 +331,8 @@ fn taken_reads(
         }
     }
     carriers.settle(&mut refused);
-    let taken = uses.reads.into_iter();
-    let taken = taken.filter(|(local, _)| !refused.contains(local));
-    (taken.collect(), carriers.literals)
+    uses.reads.retain(|local, _| !refused.contains(local));
+    (uses.reads, carriers.literals)
 }
 
 /// The type a `return` of the body `owner` fills: what its promise settles to,
@@ -407,27 +412,24 @@ impl Carriers {
         };
         for block in blocks {
             for statement in &block.statements {
-                match handed_on(statement) {
-                    Some((operand, dest)) => {
-                        assign(dest);
-                        if let Some(source) = operand.local() {
-                            copies.entry(source).or_default().push(dest);
-                        }
+                if let Some((operand, dest)) = handed_on(statement) {
+                    assign(dest);
+                    if let Some(source) = operand.local() {
+                        copies.entry(source).or_default().push(dest);
                     }
-                    None => {
-                        if !answers.is_empty()
-                            && let Some((items, literal)) = literal_items(statement)
-                        {
-                            written.insert(literal);
-                            for item in items.iter().filter_map(|item| item.local()) {
-                                literals.entry(item).or_default().push(literal);
-                            }
-                        } else if let Statement::Assign { dest, .. } = statement {
-                            assign(*dest);
-                        }
-                        computed.extend(statement.defs());
-                    }
+                    continue;
                 }
+                if !answers.is_empty()
+                    && let Some((items, literal)) = literal_items(statement)
+                {
+                    written.insert(literal);
+                    for item in items.iter().filter_map(|item| item.local()) {
+                        literals.entry(item).or_default().push(literal);
+                    }
+                } else if let Statement::Assign { dest, .. } = statement {
+                    assign(*dest);
+                }
+                computed.extend(statement.defs());
             }
             if let Some(Terminator::Call { dest, .. } | Terminator::Await { dest, .. }) =
                 &block.terminator
@@ -487,12 +489,13 @@ impl Carriers {
                 }
                 Vec::new()
             };
-            let around = answers
-                .contains(&source)
-                .then(|| literals.get(&source))
-                .flatten();
-            let around = around.into_iter().flatten().copied();
-            let around = around.filter(|literal| !assigned.contains_key(literal));
+            let written_with = literals.get(&source).filter(|_| answers.contains(&source));
+            let around: Vec<LocalId> = written_with
+                .into_iter()
+                .flatten()
+                .filter(|literal| !assigned.contains_key(literal))
+                .copied()
+                .collect();
             for holder in holders.into_iter().chain(around) {
                 if !uses.may_hold_any(holder) {
                     continue;
@@ -650,15 +653,18 @@ const fn handed_on(statement: &Statement) -> Option<(&Operand, LocalId)> {
 }
 
 /// The items of the list or the object that `statement` writes, and where.
-fn literal_items(statement: &Statement) -> Option<(Vec<&Operand>, LocalId)> {
+fn literal_items(statement: &Statement) -> Option<LiteralItems<'_>> {
     let Statement::Assign { dest, value } = statement else {
         return None;
     };
-    match value {
-        Rvalue::List(items) => Some((items.iter().collect(), *dest)),
-        Rvalue::Dict(entries) => Some((entries.iter().map(|(_, item)| item).collect(), *dest)),
-        _ => None,
-    }
+    let items = if let Rvalue::List(items) = value {
+        items.iter().collect()
+    } else if let Rvalue::Dict(entries) = value {
+        entries.iter().map(|(_, item)| item).collect()
+    } else {
+        return None;
+    };
+    Some((items, *dest))
 }
 
 /// The absences of a value that may be either, the inner one first.

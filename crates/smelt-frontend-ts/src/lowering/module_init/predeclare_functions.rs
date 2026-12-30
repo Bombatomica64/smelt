@@ -525,10 +525,10 @@ impl ModuleBuilder<'_> {
                 .and_then(|id| self.checker_type_spelled(id));
             match ty {
                 Some(ty)
-                    if !self.type_mentions_unknown(ty)
-                        && !self.type_mentions_type_param(ty)
-                        && !self.type_mentions_void(ty)
-                        && !(is_open && self.type_holds_object(ty)) =>
+                    if !(self.type_mentions_unknown(ty)
+                        || self.type_mentions_type_param(ty)
+                        || self.type_mentions_void(ty)
+                        || is_open && self.type_holds_object(ty)) =>
                 {
                     match self.ctx.krate.types.get(ty).cloned() {
                         Some(Type::Union(items)) => arms.extend(items),
