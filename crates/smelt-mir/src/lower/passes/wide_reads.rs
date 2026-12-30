@@ -864,9 +864,13 @@ impl Uses<'_> {
                 Some(Type::Generator { yield_ty, .. }) => vec![(value, self.slot(*yield_ty, None))],
                 _ => Vec::new(),
             },
-            Rvalue::TypeofValue { value }
-            | Rvalue::UnknownIs { value, .. }
-            | Rvalue::UnionArmTest { value, .. } => vec![(value, Slot::Any)],
+            Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } => {
+                vec![(value, Slot::Any)]
+            }
+            // It asks which arm of its union a value is, and an `Any` has none.
+            Rvalue::UnionArmTest { value, .. } if !self.is_dynamic(value) => {
+                vec![(value, Slot::Any)]
+            }
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToString,
                 operand,
