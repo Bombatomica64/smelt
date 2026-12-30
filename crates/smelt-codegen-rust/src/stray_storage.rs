@@ -376,8 +376,6 @@ impl StrayPlan {
     /// Adds the optional properties of each of `targets` that a source does not
     /// declare, when an object of that source is seen at an untyped record.
     fn keep_undeclared(&mut self, mir: &Mir, views: &StructuralViews, targets: &BTreeSet<u32>) {
-        // Found when a view asks: most programs have none that does.
-        let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
         for target in targets.iter().copied().map(Symbol) {
             for source in views.implementors(target) {
                 let Some(instance) = structural_views::view_instance(mir, *source, target) else {
@@ -391,7 +389,7 @@ impl StrayPlan {
                 if undeclared.peek().is_none()
                     || !std::iter::once(source)
                         .chain(views.targets(*source))
-                        .any(|seen| untyped.contains(seen))
+                        .any(|seen| views.untyped_records(mir).contains(seen))
                 {
                     continue;
                 }
@@ -410,11 +408,11 @@ impl StrayPlan {
             return;
         }
         let written = written_properties(mir);
-        let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
+        let untyped = |shape: &Symbol| views.untyped_records(mir).contains(shape);
         let handed_on = classes_without_view(mir, views);
         for (class, shapes) in views.static_sides() {
             // Code that has the class without a type may assign anything.
-            let open = handed_on.contains(&class) || shapes.iter().any(|one| untyped.contains(one));
+            let open = handed_on.contains(&class) || shapes.iter().any(untyped);
             for shape in shapes {
                 let properties = structural_views::static_side_properties(mir, class, *shape);
                 for (field, held) in properties.into_iter().flatten() {

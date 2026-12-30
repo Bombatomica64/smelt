@@ -49,9 +49,9 @@ pub(crate) struct UntypedFields {
 }
 
 impl UntypedFields {
-    /// Those of `mir`.
-    pub(crate) fn of(mir: &Mir) -> Self {
-        let mut open = crate::untyped_records::of(mir);
+    /// Those of `mir`, where `open` are the records some object of which code without
+    /// types may have ([`crate::untyped_records`]).
+    pub(crate) fn of(mir: &Mir, mut open: HashSet<Symbol>) -> Self {
         let mut groups = Groups::default();
         for class in &mir.classes {
             if let Some(base) = class.base {
