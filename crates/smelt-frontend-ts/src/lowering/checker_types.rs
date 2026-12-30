@@ -2102,6 +2102,44 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// Whether `call` answers a value of a type parameter that no parameter of its callee
+    /// names, by its source name: `None` without facts or a signature to read. The answer
+    /// is that value, a promise of it, or it is an arm of a union (`T | undefined`). A list
+    /// of such values (`emptyOf<T>(): T[]`) and a function of them have the types the call
+    /// gives them.
+    pub(in crate::lowering) fn checker_callee_claims(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<impl Fn(&str) -> bool + use<>> {
+        use oxc::span::GetSpan as _;
+        let names = self.checker_callee_parameters_name(call)?;
+        let facts = self.ts_facts?;
+        let callee = call.callee.span();
+        let callee = facts.type_id_at(&self.path, callee.start, callee.end)?;
+        let signatures = callee_signatures(facts, callee, false, 0)?;
+        let mut pending: Vec<_> = signatures.iter().map(|own| own.return_type).collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut answered = std::collections::HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            match facts.types.get(id).map(|ty| &ty.kind) {
+                Some(TsTypeKind::TypeParameter { name, .. }) => {
+                    answered.insert(name.clone());
+                }
+                Some(TsTypeKind::Union { members, .. }) => pending.extend(members),
+                Some(TsTypeKind::Named {
+                    symbol,
+                    type_arguments,
+                    ..
+                }) if symbol.name == "Promise" => pending.extend(type_arguments),
+                _ => {}
+            }
+        }
+        Some(move |name: &str| answered.contains(name) && !names(name))
+    }
+
     /// Whether the checker leaves part of the type written at `start..end` open
     /// until its type parameters are known.
     pub(in crate::lowering) fn type_node_is_deferred(&self, start: u32, end: u32) -> bool {

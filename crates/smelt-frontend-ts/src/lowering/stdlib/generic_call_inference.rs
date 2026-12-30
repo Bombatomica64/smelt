@@ -202,14 +202,14 @@ impl ModuleBuilder<'_> {
             });
         }
         self.complete_callee_type_substitution(type_params, &mut substitutions);
-        if let Some(names) = &source_parameters_name {
+        if let Some(claims) = self.checker_callee_claims(call) {
             for param in type_params {
                 let is_taken = params
                     .iter()
                     .any(|ty| self.mentions_type_param_named(*ty, param.name));
                 if !is_taken
                     && let Some(bound) = substitutions.get_mut(&param.name)
-                    && self.is_claimed_by_caller(param.name, *bound, names)
+                    && self.is_claimed_by_caller(param.name, *bound, &claims)
                 {
                     *bound = self.unknown_type(NotNewErasure::TypeArgument);
                 }
