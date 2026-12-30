@@ -1691,7 +1691,7 @@ fn for_each_stored_operand(
 
 /// The type of the instance a call of `function` builds or is made on: a
 /// constructor's result, a method's receiver.
-fn called_instance(
+pub(crate) fn called_instance(
     mir: &Mir,
     locals: &[smelt_mir::LocalDecl],
     function: smelt_mir::FuncId,
