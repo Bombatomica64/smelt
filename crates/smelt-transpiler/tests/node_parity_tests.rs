@@ -4587,13 +4587,11 @@ fn list_element_callback_mutation() -> TestResult {
     Ok(())
 }
 
-/// A frame discards the receiver its call was given only when a call it makes
-/// without supplying one may reach a reader of `this`
-/// (`smelt_mir::this_channel`): a plain call of a function that reads `this`,
-/// a function value it calls or hands to an array operation, a generic
-/// callable. A frame whose calls all reach frames that discard for themselves
-/// (`viaRelay`), and a leaf, start with no prologue, and every reader still
-/// sees `undefined` from a plain call.
+/// A frame clears the receiver its call was given only when such a call can
+/// enter it and a call it makes without supplying one may reach a reader of
+/// `this` (`smelt_mir::this_channel`). A frame whose calls all reach frames
+/// that clear for themselves (`viaRelay`), and a leaf, start with no prologue,
+/// and every reader still sees `undefined` from a plain call.
 #[test]
 fn receiver_channel_elision() -> TestResult {
     let name = "receiver_channel_elision";
