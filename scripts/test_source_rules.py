@@ -218,5 +218,50 @@ class HandClones(unittest.TestCase):
         self.assertEqual(self.check('".clone()"', "crates/smelt-codegen-rust/src/tests/a.rs"), [])
 
 
+class UnreachedFiles(unittest.TestCase):
+    """`unreached-file`."""
+
+    def check(self, sources, manifest=None):
+        """The files of one crate that no target reaches."""
+        files = {f"crates/a/{path}": text for path, text in sources.items()}
+        found = rules.unreached_file_violations(files, {"crates/a": manifest or {}})
+        return [violation.split(":")[0].removeprefix("crates/a/") for violation in found]
+
+    def test_a_test_file_without_a_mod_line_is_reported(self):
+        sources = {"tests/all.rs": "mod parity;", "tests/parity/mod.rs": "mod one;"}
+        sources |= {"tests/parity/one.rs": "", "tests/parity/two.rs": ""}
+        self.assertEqual(self.check(sources), ["tests/parity/two.rs"])
+
+    def test_a_file_only_an_unreached_file_names_is_reported(self):
+        sources = {"src/lib.rs": "// mod a;", "src/a.rs": "mod b;", "src/a/b.rs": ""}
+        self.assertEqual(self.check(sources), ["src/a.rs", "src/a/b.rs"])
+
+    def test_every_way_to_name_a_file_reaches_it(self):
+        root = """pub(crate) mod a;
+mod inline {
+    mod c;
+}
+#[path = "odd/name.rs"]
+mod d;
+include!("part.rs");
+const TEXT: &str = include_str!("text.rs");
+"""
+        sources = {"src/lib.rs": root, "src/a.rs": "mod b;"}
+        for path in ("a/b", "inline/c", "odd/name", "part", "text"):
+            sources[f"src/{path}.rs"] = ""
+        self.assertEqual(self.check(sources), [])
+
+    def test_the_manifest_says_what_a_target_is(self):
+        sources = {"tests/all.rs": "", "src/bin/tool.rs": "", "build.rs": ""}
+        self.assertEqual(self.check(sources), [])
+        manifest = {"package": {"autotests": False}}
+        self.assertEqual(self.check(sources, manifest), ["tests/all.rs"])
+        manifest["test"] = [{"name": "all", "path": "tests/all.rs"}]
+        self.assertEqual(self.check(sources, manifest), [])
+
+    def test_fixtures_are_data(self):
+        self.assertEqual(self.check({"tests/fixtures/program.rs": ""}), [])
+
+
 if __name__ == "__main__":
     unittest.main()
