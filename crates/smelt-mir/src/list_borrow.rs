@@ -97,20 +97,22 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 mod call_cases;
 mod captured_reads;
 mod collection_walk;
-mod element_local;
+mod list_writes;
 mod method_walk;
+mod operation_code;
 mod record_stores;
 
 pub use captured_reads::{CapturedReads, captured_reads, operand_base};
 pub use collection_walk::{CollectionStep, collection_walks_that_write, enumerations_that_delete};
-pub use element_local::{ElementLocal, ElementLocalVerdict, OwnedUse, RangeHazard};
+pub(crate) use list_writes::ListWrites;
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
-use record_stores::{RecordStores, StoredReads};
+use operation_code::{Runs, rvalue_compared_operands, rvalue_property_key};
+use record_stores::{RecordStores, StoredReads, members};
 use smelt_hir::{Symbol, Type, TypeId};
 
 use crate::getter_names::ReadKey;
-use crate::getters::{Getters, makes_erased_getters};
+use crate::getters::{Getters, makes_erased_getters, stores_getters};
 use crate::list_escape::{
     BodyKey, ListLocalClass, ReadOnlyArguments, analyze_list_escapes, overridable_methods,
     rvalue_called_operands, rvalue_mints_fresh_list, rvalue_mutated_list_operands,
@@ -118,7 +120,7 @@ use crate::list_escape::{
 };
 use crate::{
     BasicBlock, BuiltinFn, Callee, ClosureId, Constant, FuncId, GlobalProjection, LocalDecl,
-    LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
+    LocalId, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 /// How codegen may read an element of one list local in one body.
@@ -197,9 +199,6 @@ pub struct ElementSite {
     pub verdict: SiteVerdict,
 }
 
-/// Per body, the element locals that may be views, with their list.
-type ViewTable = HashMap<BodyKey, HashMap<LocalId, LocalId>>;
-
 /// The lists of each body whose element reads release their borrow, or the
 /// callbacks whose walk does.
 type ReleaseTable = HashMap<BodyKey, HashMap<LocalId, HazardRoute>>;
@@ -214,10 +213,6 @@ pub struct ListBorrowFacts {
     walks: ReleaseTable,
     /// Every element read in a statement that runs source code.
     sites: Vec<ElementSite>,
-    /// Every local bound to an element read, with its verdict.
-    element_locals: Vec<ElementLocal>,
-    /// Per body, the element locals that may be views, with their list.
-    views: ViewTable,
     /// The record fields a statement reads while it may store into the same
     /// object.
     stored_reads: StoredReads,
@@ -230,6 +225,13 @@ impl ListBorrowFacts {
         let mut analysis = Analysis::new(mir);
         analysis.solve_effects();
         analysis.verdicts()
+    }
+
+    /// [`Self::compute`], and what each statement may write, by one analysis.
+    pub(crate) fn with_writes(mir: &Mir) -> (Self, ListWrites) {
+        let mut analysis = Analysis::new(mir);
+        analysis.solve_effects();
+        (analysis.verdicts(), ListWrites::of(&analysis, mir))
     }
 
     /// How element reads of `list` in `body` may borrow.
@@ -269,20 +271,6 @@ impl ListBorrowFacts {
     #[must_use]
     pub fn sites(&self) -> &[ElementSite] {
         &self.sites
-    }
-
-    /// Every local bound to a list element read (`const item = xs[i]`), with
-    /// its verdict, in body order.
-    #[must_use]
-    pub fn element_locals(&self) -> &[ElementLocal] {
-        &self.element_locals
-    }
-
-    /// The list whose element `local` of `body` is bound to, when the local
-    /// may be a view of the slot ([`ElementLocalVerdict::View`]).
-    #[must_use]
-    pub fn element_view(&self, body: BodyKey, local: LocalId) -> Option<LocalId> {
-        self.views.get(&body)?.get(&local).copied()
     }
 }
 
@@ -810,11 +798,17 @@ struct Analysis<'mir> {
     getters: Getters,
     /// Whether an erased record of the program can hold a getter.
     erased_getters: bool,
-    /// The declared type of every `(class or interface, field)`. A field a
-    /// class inherits has no entry.
+    /// Whether an object of the program can store a getter as its own property.
+    stored_getters: bool,
+    /// The classes and interfaces no list is an instance of.
+    not_lists: HashSet<Symbol>,
+    /// The declared type of every `(class or interface, field)`, inherited
+    /// ones included.
     field_types: HashMap<Member, TypeId>,
     /// Classes an instance of which may convert itself to a primitive.
     converting_classes: HashSet<Symbol>,
+    /// Classes an instance of which may answer a comparison itself.
+    comparing_classes: HashSet<Symbol>,
     /// Which static call arguments a callee only reads and keeps no handle on.
     read_only: ReadOnlyArguments,
     /// Every body's effect, at the current fixpoint iteration.
@@ -917,8 +911,11 @@ impl<'mir> Analysis<'mir> {
             accessors: accessors(mir),
             getters: Getters::of_mir(mir),
             erased_getters: makes_erased_getters(mir),
+            stored_getters: stores_getters(mir),
+            not_lists: not_lists(mir),
             field_types: field_types(mir),
-            converting_classes: converting_classes(mir),
+            converting_classes: classes_with(mir, &CONVERSION_MEMBERS),
+            comparing_classes: classes_with(mir, &COMPARISON_MEMBERS),
             read_only: ReadOnlyArguments::compute(mir),
             effects: HashMap::new(),
         }
@@ -1019,43 +1016,11 @@ impl<'mir> Analysis<'mir> {
                 }
             });
         }
-        let (mut element_locals, pending_locals) = self.element_locals();
         let solved = self.solve_requirements(
             pending
                 .iter()
-                .flat_map(|site| site.requirements.iter().copied())
-                .chain(
-                    pending_locals
-                        .iter()
-                        .flat_map(|local| local.requirements.iter().copied()),
-                ),
+                .flat_map(|site| site.requirements.iter().copied()),
         );
-        for element_local::PendingLocal {
-            position,
-            requirements,
-        } in pending_locals
-        {
-            let failure =
-                requirements
-                    .iter()
-                    .find_map(|requirement| match solved.get(requirement) {
-                        Some(Ok(_)) => None,
-                        Some(Err(route)) => Some(*route),
-                        None => Some(HazardRoute::Dynamic),
-                    });
-            if let (Some(route), Some(local)) = (failure, element_locals.get_mut(position)) {
-                local.verdict = ElementLocalVerdict::Released(RangeHazard::Write(route));
-            }
-        }
-        let mut views = ViewTable::new();
-        for local in &element_locals {
-            if local.verdict == ElementLocalVerdict::View {
-                views
-                    .entry(local.body)
-                    .or_default()
-                    .insert(local.local, local.list);
-            }
-        }
         for PendingSite { read, requirements } in pending {
             let mut bindings = 0u32;
             let mut failure = None;
@@ -1092,8 +1057,6 @@ impl<'mir> Analysis<'mir> {
             release,
             walks,
             sites,
-            element_locals,
-            views,
             stored_reads: self.stored_reads(),
         }
     }
@@ -1252,7 +1215,7 @@ impl<'mir> Analysis<'mir> {
             Some(Type::List(_))
         );
         match self.written {
-            Written::Lists => is_list,
+            Written::Lists => self.may_be_list(ty),
             Written::Collections => !is_list,
             Written::Removals => self.may_be_erased_list(ty),
         }
@@ -1260,15 +1223,59 @@ impl<'mir> Analysis<'mir> {
 
     /// Whether a store into a property of a value of type `ty` is a write that
     /// counts: a property of a record is an entry (`totals.sum = 1`), one of a
-    /// class instance is its own field.
+    /// class instance is its own field. One of a list is its length or an element
+    /// that a text names.
     fn counts_property(&self, ty: Option<TypeId>) -> bool {
         match self.written {
-            Written::Lists => false,
+            Written::Lists => self.may_be_list(ty),
             Written::Collections => !matches!(
                 ty.and_then(|known| self.mir.types.get(known)),
                 Some(Type::Class { .. })
             ),
             Written::Removals => self.may_be_erased_list(ty),
+        }
+    }
+
+    /// Whether a value of type `ty` may be a list, unless the type rules it out.
+    /// The match names every type, so that one added later has to answer.
+    ///
+    /// A tuple is one: `const xs: number[] = pair` shares its buffer. A dictionary
+    /// is not: a list that is cast to one is copied into it.
+    fn may_be_list(&self, ty: Option<TypeId>) -> bool {
+        let Some(known) = ty.and_then(|id| self.mir.types.get(id)) else {
+            return true;
+        };
+        match known {
+            Type::List(_)
+            | Type::Tuple(_)
+            | Type::Unknown
+            | Type::PyValue
+            | Type::TypeParam { .. }
+            | Type::Mapped(_)
+            | Type::IndexedAccess { .. } => true,
+            Type::Optional(inner, _) => self.may_be_list(Some(*inner)),
+            Type::Union(arms) => arms.iter().any(|arm| self.may_be_list(Some(*arm))),
+            Type::Class { name, .. } => !self.not_lists.contains(name),
+            Type::Bool
+            | Type::Int
+            | Type::PyInt
+            | Type::Float
+            | Type::FixedInt(_)
+            | Type::BigInt
+            | Type::String
+            | Type::PyStr
+            | Type::Variants(_)
+            | Type::Symbol
+            | Type::PropKey
+            | Type::Never
+            | Type::None(_)
+            | Type::Set(_)
+            | Type::Dict(..)
+            | Type::JsMap(..)
+            | Type::Function(_)
+            | Type::Future(_)
+            | Type::Generator { .. }
+            | Type::GeneratorResult { .. } => false,
         }
     }
 
@@ -1292,7 +1299,28 @@ impl<'mir> Analysis<'mir> {
     /// count.
     fn written_operands<'v>(&self, body: &BodyFacts<'_>, value: &'v Rvalue) -> Vec<&'v Operand> {
         match self.written {
-            Written::Lists => rvalue_mutated_list_operands(value),
+            Written::Lists => {
+                // The other receiver of `Reflect.set` is the object it writes.
+                let other = if let Rvalue::ReflectSet { receiver, .. } = value {
+                    receiver.as_ref()
+                } else {
+                    None
+                };
+                rvalue_mutated_list_operands(value)
+                    .into_iter()
+                    .chain(
+                        value
+                            .mutated_receiver()
+                            .into_iter()
+                            .chain(other)
+                            .filter(|operand| {
+                                operand
+                                    .local()
+                                    .is_none_or(|local| self.may_be_list(body.local_ty(local)))
+                            }),
+                    )
+                    .collect()
+            }
             Written::Collections => value
                 .mutated_receiver()
                 .into_iter()
@@ -1367,7 +1395,12 @@ impl<'mir> Analysis<'mir> {
                     self.rvalue_effect(frame, value, &mut effect);
                 }
                 Statement::DictEntryUpdate { base, value, .. } => {
-                    if self.written == Written::Collections {
+                    let counts = match self.written {
+                        Written::Lists => self.may_be_list(frame.body.local_ty(*base)),
+                        Written::Collections => true,
+                        Written::Removals => false,
+                    };
+                    if counts {
                         Self::mutate_local(frame, *base, &mut effect);
                     }
                     self.rvalue_effect(frame, value, &mut effect);
@@ -1424,14 +1457,14 @@ impl<'mir> Analysis<'mir> {
         let mut effect = Effect::default();
         if let Some(Statement::AssignPlace { place, value }) = statement {
             self.place_write(frame, place, &mut effect);
-            for operand in rvalue_mutated_list_operands(value) {
+            for operand in self.written_operands(frame.body, value) {
                 Self::mutate(frame, operand, &mut effect);
             }
         } else if let Some(
             Statement::Assign { value, .. } | Statement::DictEntryUpdate { value, .. },
         ) = statement
         {
-            for operand in rvalue_mutated_list_operands(value) {
+            for operand in self.written_operands(frame.body, value) {
                 Self::mutate(frame, operand, &mut effect);
             }
         }
@@ -1441,6 +1474,11 @@ impl<'mir> Analysis<'mir> {
 
     /// A read of a field stored as an accessor runs its getter.
     fn getter_read(&self, frame: Frame<'_, '_>, operand: &Operand, effect: &mut Effect) {
+        if let Some(place) = operand.place()
+            && self.key_runs_code(frame.body, place)
+        {
+            effect.top.insert(HazardRoute::Dynamic);
+        }
         if let Operand::Copy(place) | Operand::Move(place) = operand
             && let Some(getter) = self.accessor(frame.body, place)
         {
@@ -1483,8 +1521,41 @@ impl<'mir> Analysis<'mir> {
         })
     }
 
+    /// Whether the key of `place` is an object that says itself which property it
+    /// names. TypeScript lets no other object than an untyped one be a key.
+    fn key_runs_code(&self, body: &BodyFacts<'_>, place: &Place) -> bool {
+        let (Place::Index { index, .. }
+        | Place::Global {
+            projection: GlobalProjection::Index { index, .. },
+            ..
+        }) = place
+        else {
+            return false;
+        };
+        self.is_own_key(body, index)
+    }
+
+    /// Whether `key`, made the name of a property, may run a conversion the source
+    /// wrote.
+    fn is_own_key(&self, body: &BodyFacts<'_>, key: &Operand) -> bool {
+        let Some(place) = key.place() else {
+            return false;
+        };
+        let ty = self.place_ty(body, place);
+        match ty.and_then(|known| self.mir.types.get(known)) {
+            Some(Type::Unknown) => true,
+            Some(Type::Class { name, .. }) => {
+                self.converting_classes.contains(name) || self.comparing_classes.contains(name)
+            }
+            _ => false,
+        }
+    }
+
     /// The write a projected assignment makes.
     fn place_write(&self, frame: Frame<'_, '_>, place: &Place, effect: &mut Effect) {
+        if self.key_runs_code(frame.body, place) {
+            effect.top.insert(HazardRoute::Dynamic);
+        }
         match place {
             Place::Index { base, .. } if self.counts_store(frame.body.local_ty(*base)) => {
                 Self::mutate_local(frame, *base, effect);
@@ -1531,51 +1602,97 @@ impl<'mir> Analysis<'mir> {
         let converts_in_source = rvalue_converted_operands(value)
             .into_iter()
             .any(|operand| self.converts_in_source(frame.body, operand));
-        if converts_in_source {
-            // An object's own `toString`, `valueOf`, `toJSON` or `__str__`:
-            // the value picks it at run time.
+        let compares_in_source = !self.comparing_classes.is_empty()
+            && rvalue_compared_operands(value)
+                .into_iter()
+                .any(|operand| self.compares_in_source(frame.body, operand));
+        // A `Map` takes its keys as they are.
+        let is_map = |operand: &Operand| {
+            let ty = self.operand_ty(frame.body, operand);
+            matches!(
+                ty.and_then(|known| self.mir.types.get(known)),
+                Some(Type::JsMap(..))
+            )
+        };
+        let names_in_source = rvalue_property_key(value)
+            .is_some_and(|(object, key)| !is_map(object) && self.is_own_key(frame.body, key));
+        if converts_in_source || compares_in_source || names_in_source {
+            // An object's own `toString`, `valueOf`, `toJSON`, `__str__` or
+            // `__eq__`: the value picks it at run time.
             effect.top.insert(HazardRoute::Dynamic);
         }
-        if let Rvalue::ClosureCall { callee, args } = value {
-            self.invoke(
-                frame,
-                callee,
-                Some(Bound {
+        let types = &self.mir.types;
+        let runs_unnamed = match Runs::by(value) {
+            Runs::Nothing => false,
+            Runs::Invokes(callee, args) => {
+                let bound = args.map(|given| Bound {
                     frame: &frame,
-                    args,
-                }),
-                effect,
-            );
-        } else if let Rvalue::ClosureCallSpread { callee, .. }
-        | Rvalue::ClosureCallRest { callee, .. } = value
-        {
-            self.invoke(frame, callee, None, effect);
-        } else if matches!(
-            value,
-            Rvalue::OptionalMethod { .. }
-                | Rvalue::UnionMethod { .. }
-                | Rvalue::BoundMethod { .. }
-                | Rvalue::BoundField { .. }
-                | Rvalue::ExternalClassInstance { .. }
-                | Rvalue::Await(..)
-                | Rvalue::GeneratorYield { .. }
-        ) {
-            // Dispatch on a receiver, a getter through a bound, an imported
-            // constructor, a suspension: the code that runs is not named here.
-            effect.top.insert(HazardRoute::Dynamic);
-        } else if rvalue_runs_source_code(value) {
-            let called = rvalue_called_operands(value);
-            if called.is_empty() {
-                // A stated side effect with no operand to follow (a
-                // constructor by name, an async op).
-                effect.top.insert(HazardRoute::Dynamic);
+                    args: given,
+                });
+                self.invoke(frame, callee, bound, effect);
+                false
             }
-            for operand in called {
-                if self.may_be_callable(frame.body, operand) {
-                    self.invoke(frame, operand, None, effect);
+            Runs::Calls(called) => {
+                for operand in called {
+                    if self.may_be_callable(frame.body, operand) {
+                        self.invoke(frame, operand, None, effect);
+                    }
                 }
+                false
             }
+            Runs::OwnGetters(read) => self.stored_getters && self.is_object(frame.body, &read),
+            Runs::Accessors(read) => self.erased_getters && self.is_object(frame.body, &read),
+            Runs::Member(receiver, field) => self
+                .operand_ty(frame.body, receiver)
+                .is_none_or(|ty| self.getters.read_may_run(types, ty, ReadKey::Named(field))),
+            Runs::Element(receiver, index) => {
+                let key = ReadKey::of_operand(types, index, |local| frame.body.local_ty(local));
+                self.operand_ty(frame.body, receiver)
+                    .is_none_or(|ty| self.getters.read_may_run(types, ty, key))
+            }
+            Runs::Anything => true,
+        };
+        if runs_unnamed {
+            effect.top.insert(HazardRoute::Dynamic);
         }
+    }
+
+    /// The type of `operand`; `None` where it is not known.
+    fn operand_ty(&self, body: &BodyFacts<'_>, operand: &Operand) -> Option<TypeId> {
+        self.place_ty(body, operand.place()?)
+    }
+
+    /// Whether one of `operands` may be an object with properties of its own.
+    fn is_object(&self, body: &BodyFacts<'_>, operands: &[&Operand]) -> bool {
+        operands.iter().any(|operand| {
+            operand.place().is_some_and(|place| {
+                let ty = self.place_ty(body, place);
+                !matches!(
+                    ty.and_then(|known| self.mir.types.get(known)),
+                    Some(
+                        Type::Bool
+                            | Type::Int
+                            | Type::PyInt
+                            | Type::Float
+                            | Type::FixedInt(_)
+                            | Type::BigInt
+                            | Type::String
+                            | Type::PyStr
+                            | Type::Symbol
+                            | Type::PropKey
+                            | Type::None(_)
+                    )
+                )
+            })
+        })
+    }
+
+    /// Whether comparing `operand` may run a comparison the source wrote.
+    fn compares_in_source(&self, body: &BodyFacts<'_>, operand: &Operand) -> bool {
+        operand.place().is_some_and(|place| {
+            self.place_ty(body, place)
+                .is_none_or(|known| self.type_runs(known, &self.comparing_classes, 0))
+        })
     }
 
     /// Whether converting `operand` to a primitive may run a conversion the
@@ -1585,7 +1702,7 @@ impl<'mir> Analysis<'mir> {
             Operand::Const(_) => false,
             Operand::Copy(place) | Operand::Move(place) => self
                 .place_ty(body, place)
-                .is_none_or(|known| self.type_converts_in_source(known, 0)),
+                .is_none_or(|known| self.type_runs(known, &self.converting_classes, 0)),
         }
     }
 
@@ -1620,10 +1737,10 @@ impl<'mir> Analysis<'mir> {
     }
 
     /// Whether a value of type `ty`, or one it holds, may bring its own
-    /// conversion: a dynamic or generic value, or an instance of a class with a
-    /// conversion method in its hierarchy.
-    fn type_converts_in_source(&self, ty: TypeId, depth: usize) -> bool {
-        let inner = |item: &TypeId| self.type_converts_in_source(*item, depth.saturating_add(1));
+    /// conversion or comparison: a dynamic or generic value, or an instance of one
+    /// of `classes`, which have such a method in their hierarchy.
+    fn type_runs(&self, ty: TypeId, classes: &HashSet<Symbol>, depth: usize) -> bool {
+        let inner = |item: &TypeId| self.type_runs(*item, classes, depth.saturating_add(1));
         if depth > RESOLUTION_DEPTH {
             return true;
         }
@@ -1647,7 +1764,7 @@ impl<'mir> Analysis<'mir> {
             Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => inner(item),
             Some(Type::Dict(key, value) | Type::JsMap(key, value)) => inner(key) || inner(value),
             Some(Type::Tuple(items) | Type::Union(items)) => items.iter().any(inner),
-            Some(Type::Class { name, .. }) => self.converting_classes.contains(name),
+            Some(Type::Class { name, .. }) => classes.contains(name),
             _ => true,
         }
     }
@@ -2100,11 +2217,11 @@ impl<'mir> Analysis<'mir> {
     }
 
     /// Whether `list` of `body` is a list the body minted and never handed to
-    /// anything that could keep it or pass it on: its every use reads an
-    /// element or the length, walks it with a callback that is not given the
-    /// list ([`Self::walks_privately`]), or passes it to a static callee that
-    /// only reads it and keeps no handle (which also rules out handing it to a
-    /// callback).
+    /// anything that could keep it or pass it on: every use of every variable that
+    /// names it reads an element or the length, walks it with a callback that is
+    /// not given the list ([`Self::walks_privately`]), or passes it to a static
+    /// callee that only reads it and keeps no handle (which also rules out handing
+    /// it to a callback). A list that is copied to a second variable is not one.
     ///
     /// No code but the body's own statements can name such a list, so no code
     /// a statement runs can write it.
@@ -2121,21 +2238,39 @@ impl<'mir> Analysis<'mir> {
         {
             return false;
         }
-        let names = |operand: &Operand| operand.local() == Some(list);
+        // Every variable that may hold the list: `const other = list` names it too.
+        let named: HashSet<LocalId> = (0..)
+            .map(LocalId)
+            .zip(&body.origins)
+            .filter(|(_, held)| !held.is_disjoint(origins))
+            .map(|(local, _)| local)
+            .collect();
+        let names = |operand: &Operand| operand.local().is_some_and(|local| named.contains(&local));
         let mut published = false;
         for_each_site(body.blocks, |_, statement_at, terminator_at| {
             if published {
                 return;
             }
             if let Some(statement) = statement_at {
-                // The length or an element of the list, read and nothing else.
-                let only_reads = statement.value().is_some_and(|value| {
-                    matches!(value, Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } if names(operand))
-                        || self.walks_privately(body, value, list)
-                });
+                // A move leaves the list one name.
+                if matches!(
+                    statement,
+                    Statement::Assign {
+                        value: Rvalue::Use(Operand::Move(Place::Local(_))),
+                        ..
+                    }
+                ) {
+                    return;
+                }
+                let only_reads = statement
+                    .value()
+                    .map(|value| self.only_reads(body, value, list));
                 statement.reads(|read| match read {
-                    Read::Base(local) => published |= local == list,
-                    Read::Operand(operand) => published |= names(operand) && !only_reads,
+                    Read::Base(local) => published |= named.contains(&local),
+                    Read::Operand(operand) => {
+                        published |= names(operand)
+                            && !only_reads.as_ref().is_some_and(|only| only(operand));
+                    }
                 });
             }
             if let Some(terminator) = terminator_at {
@@ -2161,9 +2296,10 @@ impl<'mir> Analysis<'mir> {
                         callee: Callee::Op(value, _),
                         ..
                     } => {
-                        let only_reads = self.walks_privately(body, value, list);
-                        value.reads(|operand| published |= names(operand) && !only_reads);
-                        terminator.reads(|operand| published |= names(operand) && !only_reads);
+                        let only_reads = self.only_reads(body, value, list);
+                        value.reads(|operand| published |= names(operand) && !only_reads(operand));
+                        terminator
+                            .reads(|operand| published |= names(operand) && !only_reads(operand));
                     }
                     Terminator::Call { .. }
                     | Terminator::Goto(_)
@@ -2178,6 +2314,19 @@ impl<'mir> Analysis<'mir> {
             }
         });
         !published
+    }
+
+    /// Whether an operand of `value` that names a list has its length read and
+    /// nothing else, or is `list` where `value` walks it privately.
+    fn only_reads(
+        &self,
+        body: &BodyFacts<'_>,
+        value: &Rvalue,
+        list: LocalId,
+    ) -> impl Fn(&Operand) -> bool + use<> {
+        let measures = matches!(value, Rvalue::Len { .. } | Rvalue::IsEmpty { .. });
+        let walks = self.walks_privately(body, value, list);
+        move |operand| measures || (walks && operand.local() == Some(list))
     }
 
     /// Whether `value` is an array method that walks `list` with a callback
@@ -2312,21 +2461,41 @@ fn accessors(mir: &Mir) -> Accessors {
     found
 }
 
-/// The declared type of each field, by class or interface and field name.
+/// The fields a class or an interface declares, and what it extends.
+type FieldsAndBases<'mir> = (&'mir [MirField], Vec<Symbol>);
+
+/// The declared type of each field, by class or interface and field name. An
+/// inherited field has the type that the nearest base declares.
 fn field_types(mir: &Mir) -> HashMap<Member, TypeId> {
-    let classes = mir.classes.iter().map(|class| (class.name, &class.fields));
-    let interfaces = mir
-        .interfaces
+    let classes = mir
+        .classes
         .iter()
-        .map(|interface| (interface.name, &interface.fields));
-    classes
-        .chain(interfaces)
-        .flat_map(|(owner, fields)| {
-            fields
-                .iter()
-                .map(move |field| ((owner, field.name), field.ty))
-        })
-        .collect()
+        .map(|class| (class.name, (class.fields.as_slice(), class.program_bases())));
+    let interfaces = mir.interfaces.iter().map(|interface| {
+        let parents = interface.extends.iter().map(|heritage| heritage.parent);
+        (
+            interface.name,
+            (interface.fields.as_slice(), parents.collect()),
+        )
+    });
+    let declared: HashMap<Symbol, FieldsAndBases<'_>> = classes.chain(interfaces).collect();
+    let mut found = HashMap::new();
+    for owner in declared.keys() {
+        let mut seen = HashSet::new();
+        let mut open = VecDeque::from([*owner]);
+        while let Some(name) = open.pop_front() {
+            if !seen.insert(name) {
+                continue;
+            }
+            if let Some((fields, bases)) = declared.get(&name) {
+                for field in *fields {
+                    found.entry((*owner, field.name)).or_insert(field.ty);
+                }
+                open.extend(bases);
+            }
+        }
+    }
+    found
 }
 
 /// The names of the members JavaScript and Python convert an object with.
@@ -2339,15 +2508,82 @@ const CONVERSION_MEMBERS: [&str; 6] = [
     "__format__",
 ];
 
-/// The classes an instance of which may run source code when it is converted:
-/// those that declare a conversion member (a method, or a field holding one)
+/// The names of the members Python compares and looks up an object with.
+const COMPARISON_MEMBERS: [&str; 7] = [
+    "__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__", "__hash__",
+];
+
+/// The classes and interfaces that no list is an instance of: a class of the
+/// program that extends none from outside it, and an interface that requires a
+/// member an array does not have.
+fn not_lists(mir: &Mir) -> HashSet<Symbol> {
+    let is_foreign = |name: Symbol| {
+        mir.symbols.source(name).is_none_or(|text| {
+            text != "length"
+                && smelt_stdlib::erased_array_prototype_method(text).is_none()
+                && !smelt_stdlib::is_object_prototype_member(text)
+        })
+    };
+    let declared: HashSet<Symbol> = mir.classes.iter().map(|class| class.name).collect();
+    let bases: HashMap<Symbol, Vec<Symbol>> = mir
+        .classes
+        .iter()
+        .map(|class| {
+            (
+                class.name,
+                class
+                    .base
+                    .iter()
+                    .chain(&class.extra_bases)
+                    .copied()
+                    .collect(),
+            )
+        })
+        .collect();
+    let of_program = |class: &Symbol| {
+        let mut seen = HashSet::new();
+        let mut open = vec![*class];
+        while let Some(name) = open.pop() {
+            if !declared.contains(&name) {
+                return false;
+            }
+            if seen.insert(name) {
+                open.extend(bases.get(&name).into_iter().flatten());
+            }
+        }
+        true
+    };
+    let requires_other = members(mir)
+        .into_iter()
+        .filter(|(_, own)| {
+            own.iter()
+                .any(|(name, needed)| *needed && is_foreign(*name))
+        })
+        .map(|(name, _)| name)
+        .filter(|name| !declared.contains(name));
+    let with_methods = mir
+        .interfaces
+        .iter()
+        .filter(|interface| {
+            interface
+                .methods
+                .iter()
+                .any(|method| is_foreign(method.name))
+        })
+        .map(|interface| interface.name);
+    let classes = declared.iter().copied().filter(of_program);
+    requires_other.chain(with_methods).chain(classes).collect()
+}
+
+/// The classes an instance of which may run source code by one of `members`:
+/// those that declare one (a method, or a field holding one)
 /// and every class related to one by inheritance, since a value of a base
 /// type may be an instance of the class below it.
-fn converting_classes(mir: &Mir) -> HashSet<Symbol> {
+fn classes_with(mir: &Mir, members: &[&str]) -> HashSet<Symbol> {
     let converts = |name: Symbol| {
         mir.symbols
             .source(name)
-            .is_some_and(|text| CONVERSION_MEMBERS.contains(&text))
+            .is_some_and(|text| members.contains(&text))
     };
     let mut found: HashSet<Symbol> = mir
         .classes
@@ -2396,6 +2632,15 @@ fn rvalue_converted_operands(value: &Rvalue) -> Vec<&Operand> {
     match value {
         Rvalue::PrimitiveCast { operand, .. } => vec![operand],
         Rvalue::StringJoin { items, .. } => vec![items],
+        Rvalue::ListSort {
+            list,
+            comparator: None,
+            key: None,
+            ..
+        }
+        | Rvalue::ListSorted {
+            list, key: None, ..
+        } => vec![list],
         Rvalue::GlobalTextPush { piece, .. } => vec![piece],
         Rvalue::JsonStringify {
             value: converted, ..

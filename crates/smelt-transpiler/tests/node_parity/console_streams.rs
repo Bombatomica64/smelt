@@ -7,9 +7,8 @@ use std::process::{Command, Stdio};
 
 use crate::build_fixture;
 use crate::common::{
-    TestResult, cargo_run_manifest_streams, ensure_eq, node_runs_typescript,
-    node_typescript_streams_in_zone, output_within, program_run_limit, with_generated_binary,
-    workspace_root,
+    TestResult, ensure, ensure_eq, node_runs_typescript, node_typescript_streams_in_zone,
+    output_within, program_run_limit, with_generated_binary, workspace_root,
 };
 
 /// Check both streams of fixture `name` against `<name>.stdout` and
@@ -33,8 +32,22 @@ fn verify_streams(name: &str) -> TestResult {
         )?;
         ensure_eq(&node, &expected, format!("Node's streams for {name}"))?;
     }
-    let generated = cargo_run_manifest_streams(&project.path().join("dist/Cargo.toml"))?;
-    ensure_eq(&generated, &expected, format!("the streams of {name}"))
+    with_generated_binary(project.path(), |binary| {
+        let output = output_within(
+            &mut Command::new(binary),
+            program_run_limit(),
+            "the generated program",
+        )?;
+        ensure(output.status.success(), format!("{name} failed"))?;
+        ensure_eq(
+            &(
+                String::from_utf8(output.stdout)?,
+                String::from_utf8(output.stderr)?,
+            ),
+            &expected,
+            format!("the streams of {name}"),
+        )
+    })
 }
 
 /// Behaviour, against Node: `console.error` and `warn` go to standard error,
@@ -53,7 +66,7 @@ fn text_without_a_newline_is_written_at_once() -> TestResult {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let expected = fs::read_to_string(fixtures.join("console_streams.merged"))?;
     let (_, project) = build_fixture("console_streams", &[])?;
-    with_generated_binary(&project.path().join("dist/Cargo.toml"), |binary| {
+    with_generated_binary(project.path(), |binary| {
         let mut merged = Command::new("sh");
         merged.args(["-c", "exec \"$0\" 2>&1"]).arg(binary);
         let output = output_within(&mut merged, program_run_limit(), "the generated program")?;
@@ -98,7 +111,7 @@ fn verify_exit_codes(name: &str, plans: &[(&str, i32)]) -> TestResult {
         }
     }
     let (_, project) = build_fixture(name, &[])?;
-    with_generated_binary(&project.path().join("dist/Cargo.toml"), |binary: &Path| {
+    with_generated_binary(project.path(), |binary: &Path| {
         for (plan, code) in plans {
             ensure_eq(
                 &exit_code_with_no_reader(&mut Command::new(binary), plan)?,

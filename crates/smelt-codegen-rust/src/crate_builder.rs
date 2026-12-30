@@ -80,11 +80,12 @@ fn emit_settled_source(
 
 /// Emits Rust source code while allowing callers to route free functions.
 ///
-/// The router receives each already-emitted free function exactly once. Returning
+/// The router answers for each free function, and the same each time it is asked. Returning
 /// `Some(source)` keeps the function in the crate root; returning `None` lets the
 /// caller store it elsewhere, such as in source-shaped sibling modules.
 ///
-/// The program is written once, under its plan. A use of the erased runtime the
+/// The program is written under its plan, again only where a body must copy the
+/// elements it reads ([`EmitContext::copy_elements_of`]). A use of the erased runtime the
 /// plan does not expect is an error (`RuntimeDemand::carrier`), and so is a name
 /// of it in the text of a program without one.
 pub(crate) fn emit_root(
@@ -93,11 +94,27 @@ pub(crate) fn emit_root(
     startup: crate::startup::Startup,
     mut route_free_function: impl FnMut(&MirFunction, &EmitContext) -> FreeFunctionHome,
 ) -> Result<EmittedRoot, EmitError> {
-    let mir = program.mir();
-    let context = PlannedContext::for_emission(mir, program.plan(), startup)?;
+    loop {
+        let context = PlannedContext::for_emission(program.mir(), program.plan(), startup.clone())?;
+        let copying = context.bodies_copying_elements();
+        let written = write_root(program.mir(), &context, allocator, &mut route_free_function);
+        // Each round adds a body, so the rounds end.
+        if written.is_ok() || context.bodies_copying_elements() == copying {
+            return written;
+        }
+    }
+}
+
+/// Writes the crate root once; see [`emit_root`].
+fn write_root(
+    mir: &Mir,
+    context: &PlannedContext,
+    allocator: GeneratedAllocator,
+    route_free_function: &mut impl FnMut(&MirFunction, &EmitContext) -> FreeFunctionHome,
+) -> Result<EmittedRoot, EmitError> {
     let (header, body, module_functions, erasures) =
-        CrateBuilder::with_prelude(mir, &context, allocator)?
-            .emit_free_functions(&mut route_free_function)?
+        CrateBuilder::with_prelude(mir, context, allocator)?
+            .emit_free_functions(route_free_function)?
             .emit_class_impls()?
             .emit_bound_traits()?
             .flush_hoisted_items()
@@ -646,15 +663,18 @@ impl CrateBuilder<'_, HoistedItemsWritten> {
         );
         let end = crate::startup::print_end(self.context);
         if throws {
-            let main = crate::startup::fallible_main(self.context, "");
-            self.out
-                .push_str(&format!("\n{main}{start}{calls}{end}Ok(())\n}}\n"));
+            self.out.push_str(&format!(
+                "\n{}{start}{calls}{end}Ok(())\n}}\n",
+                crate::startup::main_opening(self.context, "", true)
+            ));
         } else if calls.is_empty() {
             // A library: the manifest runs no module.
             self.out.push_str("\nfn main() {}\n");
         } else {
-            self.out
-                .push_str(&format!("\nfn main() {{\n{start}{calls}{end}}}\n"));
+            self.out.push_str(&format!(
+                "\n{}{start}{calls}{end}}}\n",
+                crate::startup::main_opening(self.context, "", false)
+            ));
         }
         Ok(())
     }

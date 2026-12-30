@@ -35,6 +35,8 @@ pub enum PyCollectionCtor {
     RangeChecked,
     /// A tuple of any length: `[items: list[T]]`, a list nothing else holds.
     Tuple,
+    /// A frozen set: `[members: set[T]]`, a set nothing else holds.
+    FrozenSet,
 }
 
 impl PyCollectionCtor {
@@ -47,7 +49,8 @@ impl PyCollectionCtor {
             | Self::DefaultDict
             | Self::OrderedDict
             | Self::Range
-            | Self::Tuple => "new",
+            | Self::Tuple
+            | Self::FrozenSet => "new",
             Self::RangeChecked => "checked",
             Self::CounterFromCounts => "from_counts",
         }
@@ -72,6 +75,7 @@ impl PyCollectionCtor {
             Self::Range => "range",
             Self::RangeChecked => "range_checked",
             Self::Tuple => "tuple",
+            Self::FrozenSet => "frozenset",
         }
     }
 }
@@ -126,7 +130,8 @@ pub enum PyCollectionMethod {
     /// `d.maxlen`: `[]`, an optional `int`.
     MaxLen,
     /// A deque's elements, or a mapping's `items()` pairs: `[]`, a new list.
-    /// A tuple's items: the list that holds them, which nothing writes to.
+    /// A tuple's items, or a frozen set's: the list or the set that holds them,
+    /// which nothing writes to.
     Items,
     /// A mapping's or counter's keys in order: `[]`, a new list.
     Keys,

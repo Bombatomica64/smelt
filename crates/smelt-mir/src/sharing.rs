@@ -13,9 +13,12 @@
 //! passes it has a clash, and `Sharing.reads_same` that it then reads what the
 //! program with a copy at every site reads.
 
+use std::rc::Rc;
+
 mod check;
 mod clauses;
 mod decide;
+mod facts;
 mod measure;
 mod runs;
 mod search;
@@ -23,9 +26,12 @@ mod signatures;
 mod table;
 mod translate;
 mod uses;
+mod views;
 
+pub use facts::Facts;
 pub use measure::{Lender, Measured, Tried, measure};
-pub use table::{Class, Handed, Least, Obstacle, Position, Row, Table, Witness, lent_parameters};
+pub use table::{Class, Handed, Least, Obstacle, Position, References, Row, Table, Witness};
+pub use views::{BodyViews, LoanEnd, View, Views};
 
 #[cfg(test)]
 mod decide_tests;
@@ -33,6 +39,8 @@ mod decide_tests;
 mod shared_cases;
 #[cfg(test)]
 mod translate_tests;
+#[cfg(test)]
+mod views_tests;
 
 /// A name of one function: a local, a parameter, or the place that a store, a
 /// `return` or an argument fills. Numbered in each function, parameters first.
@@ -40,9 +48,21 @@ pub(crate) type Name = usize;
 
 /// A place that hands a value on. Numbered over the whole program.
 pub(crate) type Site = usize;
+/// A site, the name it fills and the one it reads.
+pub(crate) type Handing = (Site, Name, Name);
 
 /// A function of the program.
 pub(crate) type Function = usize;
+
+/// One step on the way from a name to a part of what it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Key {
+    /// Through a handle that others may hold too: the part is in no variable.
+    Behind,
+}
+
+/// The way from a name to a part of what it holds. Empty for the whole value.
+pub(crate) type Path = Vec<Key>;
 
 /// One step of a block.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,9 +80,9 @@ pub(crate) enum Step {
     /// Only a value Rust holds in the variable itself changes this way. A write
     /// through a handle that several names share is a [`Step::Look`]: every
     /// holder has to see it.
-    Change(Name),
-    /// The program looks at the value.
-    Look(Name),
+    Change(Name, Path),
+    /// The program looks at the value, or at a part of it.
+    Look(Name, Path),
     /// `to = from`.
     Site {
         /// Its number.
@@ -72,6 +92,23 @@ pub(crate) enum Step {
         /// The name read.
         from: Name,
     },
+    /// `to = ` the part of `from` at `path`. Without a copy `to` is a guard: it
+    /// refers to the part, and what it was reached through stays borrowed.
+    Part {
+        /// Its number, one of the same row as [`Step::Site`].
+        site: Site,
+        /// The name filled.
+        to: Name,
+        /// The name whose part is read.
+        from: Name,
+        /// The way to the part.
+        path: Path,
+    },
+    /// The parts taken at these sites may be written here.
+    ///
+    /// The check takes this from the program and cannot find one left out:
+    /// `docs/sharing.md`, "What is trusted".
+    Ends(Rc<[Site]>),
     /// A call that hands over what the names hold, in the order of the
     /// parameters.
     Call {
@@ -86,18 +123,35 @@ impl Step {
     /// The name this step gives a value.
     pub(crate) const fn fills(&self) -> Option<Name> {
         match self {
-            Self::Fresh { name, .. } | Self::Site { to: name, .. } => Some(*name),
-            Self::Change(_) | Self::Look(_) | Self::Call { .. } => None,
+            Self::Fresh { name, .. }
+            | Self::Site { to: name, .. }
+            | Self::Part { to: name, .. } => Some(*name),
+            Self::Change(..) | Self::Look(..) | Self::Ends(_) | Self::Call { .. } => None,
+        }
+    }
+
+    /// The site this step is, with the name it fills and the one it reads.
+    pub(crate) const fn hands(&self) -> Option<Handing> {
+        match self {
+            Self::Site { site, to, from } | Self::Part { site, to, from, .. } => {
+                Some((*site, *to, *from))
+            }
+            Self::Fresh { .. }
+            | Self::Change(..)
+            | Self::Look(..)
+            | Self::Ends(_)
+            | Self::Call { .. } => None,
         }
     }
 
     /// The names whose value this step uses.
     pub(crate) fn uses(&self) -> &[Name] {
         match self {
-            Self::Fresh { .. } => &[],
-            Self::Change(name) | Self::Look(name) | Self::Site { from: name, .. } => {
-                std::slice::from_ref(name)
-            }
+            Self::Fresh { .. } | Self::Ends(_) => &[],
+            Self::Change(name, _)
+            | Self::Look(name, _)
+            | Self::Site { from: name, .. }
+            | Self::Part { from: name, .. } => std::slice::from_ref(name),
             Self::Call { args, .. } => args,
         }
     }

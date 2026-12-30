@@ -365,7 +365,8 @@ impl FunctionEmitter<'_> {
             Rvalue::PyJsonDumps {
                 value: json_value,
                 indent,
-            } => self.py_json_dumps_expr(json_value, indent.as_ref()),
+                refusable: _,
+            } => self.py_json_dumps_expr(json_value, indent.as_ref(), false),
             Rvalue::PyExceptionArgs { exception } => {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".args()"))
@@ -506,9 +507,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyListStoreAt { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
-            | Rvalue::PyParseArgs { .. }
-            | Rvalue::PyProcessRun { .. }
-            | Rvalue::PyStdinRead
             | Rvalue::JsonParse { .. } => Err(EmitError::new(
                 "internal: a fallible operation reached the assignment path",
             )),
@@ -538,8 +536,6 @@ impl FunctionEmitter<'_> {
             Rvalue::ProcessEnvRead { name } => {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
-            Rvalue::PyArgv => Ok(RustExpr::atom("smelt_py_argv()")),
-            Rvalue::PyEnviron => Ok(RustExpr::atom("smelt_py_environ()")),
             Rvalue::ProcessEnv => Ok(RustExpr::atom("smelt_process_env()")),
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
             Rvalue::ConsoleValue => {
@@ -911,17 +907,15 @@ impl FunctionEmitter<'_> {
                 pad,
             } => self.string_pad_expr(*op, operand, target_len, pad),
             Rvalue::StringPredicate { op, operand } => self.string_predicate_expr(*op, operand),
-            Rvalue::RegexIsMatch {
-                op,
-                pattern,
-                haystack,
-            } => self.regex_is_match_expr(*op, pattern, haystack),
+            Rvalue::RegexIsMatch { pattern, haystack } => {
+                self.regex_is_match_expr(pattern, haystack)
+            }
             Rvalue::RegexReplace {
-                op,
                 pattern,
                 haystack,
                 replacement,
-            } => self.regex_replace_expr(*op, pattern, haystack, replacement),
+                ..
+            } => self.regex_replace_expr(pattern, haystack, replacement),
             Rvalue::RegexReplaceCallback {
                 op,
                 pattern,

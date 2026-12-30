@@ -372,7 +372,7 @@ build = false
     )?;
     fs::write(
         project_path.join("src/other.py"),
-        "def unannotated(value) -> int:\n    return 1\n",
+        "def unannotated(value):\n    return value.anything\n",
     )?;
     let manifest = utf8_path(&project_path.join("Smelt.toml"))?;
     let json = smelt(&[
@@ -394,7 +394,7 @@ build = false
     )?;
     for blocker in [
         "smelt::specialization-required",
-        "must have an explicit type annotation",
+        "must have an explicit return type annotation",
     ] {
         ensure(
             json.contains(blocker),

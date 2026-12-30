@@ -7,12 +7,12 @@ use std::time::Instant;
 use serde::Serialize;
 use smelt_hir::Symbol;
 
-use super::Step;
 use super::decide::{Decision, Search, decide};
-use super::runs::{Prices, copied_today, estimate};
+use super::facts::Facts;
+use super::runs::{Prices, copied_today, estimate, second_choice};
 use super::search::{Cost, Method};
 use super::signatures::Taken;
-use super::table::{Handed, MOST, Position, Witness, lent_parameters, model_of, rows};
+use super::table::{Handed, MOST, Position, Program, References, Witness, rows};
 use super::translate::{Model, Outside, Spot};
 use crate::format::{statement_text, terminator_text};
 use crate::{LocalKind, Mir};
@@ -116,7 +116,7 @@ pub struct Measured {
     pub parameters: BTreeMap<String, usize>,
     /// Each way the answer was looked for.
     pub tried: Vec<Tried>,
-    /// How long the answer takes that a build asks for ([`lent_parameters`]), in
+    /// How long the answer takes that a build asks for ([`References::of`]), in
     /// milliseconds.
     pub build_milliseconds: u128,
 }
@@ -125,7 +125,10 @@ pub struct Measured {
 /// is called from outside.
 #[must_use]
 pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: bool) -> Measured {
-    let (model, signatures) = model_of(mir, shared, library);
+    let handles = &shared.iter().copied().collect();
+    let Program {
+        model, signatures, ..
+    } = Program::of(mir, handles, library, &Facts::of(mir, handles));
     let mut outside: BTreeMap<String, usize> = BTreeMap::new();
     for (_, reason) in &model.outside {
         count(&mut outside, reason.text());
@@ -139,7 +142,7 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
     let today = copied_today(&model);
     let prices = Prices {
         runs: &runs,
-        today: &today,
+        second: &second_choice(&model, &today),
     };
     for (least, weight) in [
         ("sites", prices.sites_first()),
@@ -152,7 +155,7 @@ pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: b
         (sites.saturating_add(1), all.saturating_add(*times))
     });
     let start = Instant::now();
-    let _lent = lent_parameters(mir, shared, library);
+    let _references = References::of(mir, handles, library, &Facts::of(mir, handles));
     Measured {
         build_milliseconds: start.elapsed().as_millis(),
         sites: model.sites.len(),
@@ -339,10 +342,10 @@ fn ends(model: &Model) -> BTreeMap<usize, Ends> {
     let mut ends = BTreeMap::new();
     for (body, kinds) in model.program.iter().zip(&model.kind) {
         for step in body.blocks.iter().flat_map(|block| &block.steps) {
-            if let Step::Site { site, to, from } = step
-                && let (Some(giver), Some(taker)) = (kinds.get(*from), kinds.get(*to))
+            if let Some((site, to, from)) = step.hands()
+                && let (Some(giver), Some(taker)) = (kinds.get(from), kinds.get(to))
             {
-                ends.insert(*site, (*giver, *taker));
+                ends.insert(site, (*giver, *taker));
             }
         }
     }

@@ -414,6 +414,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -1220,12 +1221,9 @@ fn main() {
     let mut _smelt_tmp_42: bool;
     let mut _smelt_tmp_43: SmeltRegExp;
     let mut _smelt_tmp_44: bool;
-    let mut _smelt_tmp_49: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> bool>;
     let mut _smelt_tmp_50: SmeltList<JsString>;
     let mut _smelt_tmp_51: JsString;
-    let mut _smelt_tmp_53: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> bool>;
     let mut _smelt_tmp_54: bool;
-    let mut _smelt_tmp_56: ::std::rc::Rc<dyn Fn(JsString, f64, &SmeltList<JsString>) -> bool>;
     let mut _smelt_tmp_57: bool;
     let _smelt_tmp_6: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_7: bool = _smelt_tmp_6.is_match(smelt_text!("0a1b"));
@@ -1279,11 +1277,6 @@ fn main() {
     }
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(matched))); };
     words = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("alpha").clone(), smelt_text!("beta").clone(), smelt_text!("gamma").clone(), smelt_text!("delta").clone()]; smelt_list_items });
-    _smelt_tmp_49 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
-    _smelt_tmp_2
-    });
     _smelt_tmp_50 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
@@ -1291,22 +1284,12 @@ fn main() {
     }); let smelt_array = &words; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_51 = JsString::join(_smelt_tmp_50.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_51)); };
-    _smelt_tmp_53 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_5.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
-    _smelt_tmp_2
-    });
     _smelt_tmp_54 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_5.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
     _smelt_tmp_2
     }); let smelt_array = &words; let smelt_value = smelt_array.borrow().iter().enumerate().all(|(smelt_index, smelt_item)| (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array)); smelt_value };
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_54)); };
-    _smelt_tmp_56 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_6.with(|smelt_value| smelt_value.borrow().clone());
-    let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
-    _smelt_tmp_2
-    });
     _smelt_tmp_57 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_6.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);

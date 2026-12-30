@@ -282,13 +282,8 @@ mod tests {
         return_ty: smelt_hir::TypeId,
     ) -> FunctionType {
         FunctionType {
-            params,
             rest,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         }
     }
 

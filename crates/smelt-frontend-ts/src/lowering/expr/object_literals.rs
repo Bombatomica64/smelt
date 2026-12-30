@@ -307,15 +307,11 @@ impl ModuleBuilder<'_> {
                     self.erase_with(ErasureReason::UnmodeledType, "object literal getter")
                 });
             let getter = if let Expression::FunctionExpression(function) = &object_property.value {
-                let getter_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    params: Vec::new(),
-                    rest: None,
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty: unknown_ty,
-                    is_async: false,
-                    may_throw: false,
-                }));
+                let getter_ty = self
+                    .ctx
+                    .krate
+                    .types
+                    .intern(Type::Function(FunctionType::new(Vec::new(), unknown_ty)));
                 self.function_expression_value(
                     function,
                     Some(getter_ty),

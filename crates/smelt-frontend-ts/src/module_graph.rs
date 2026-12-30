@@ -143,12 +143,16 @@ pub struct ModuleRecord {
     /// The top-level `let`s and `var`s of the module.
     reassignable: HashSet<String>,
     /// The imports of the module that name a `let` or `var` of another
-    /// module, once every module is recorded
+    /// module, and the globals the program declares, which any module can set,
+    /// once every module is recorded
     /// ([`ModuleGraph::copy_changing_default_imports`]).
-    changing_imports: HashSet<String>,
+    changing_names: HashSet<String>,
     /// Whether this is a declaration file with no import or export: its
     /// declarations are globals of the whole program.
     ambient: bool,
+    /// The variables and functions it says the global object has, for the whole
+    /// program (`declare global { var x }`).
+    global_values: HashSet<String>,
     /// Whether the module uses `export =`, whose names are the members of a
     /// value: which names it exports cannot be read off the source text.
     export_assignment: bool,
@@ -514,6 +518,14 @@ impl ModuleGraph {
         self.global_types().home(&public)
     }
 
+    /// Whether a module of the crate says the global object has a variable or a
+    /// function `name`.
+    pub(crate) fn declares_global_value(&self, name: &str) -> bool {
+        self.modules
+            .values()
+            .any(|record| record.global_values.contains(name))
+    }
+
     /// Whether `module` declares types for the whole program.
     pub(crate) fn declares_globals(&self, module: &ModuleKey) -> bool {
         self.modules
@@ -618,6 +630,11 @@ impl ModuleGraph {
     /// statement runs, which a later assignment to `x` does not change. Runs
     /// once every module is recorded.
     pub(crate) fn copy_changing_default_imports(&mut self) {
+        let globals = self
+            .modules
+            .values()
+            .flat_map(|record| &record.global_values)
+            .collect::<HashSet<_>>();
         let changing = self
             .modules
             .iter()
@@ -634,7 +651,14 @@ impl ModuleGraph {
                                 })
                         )
                     })
-                    .map(|(local, _)| local.clone())
+                    .map(|(local, _)| local)
+                    .chain(
+                        globals
+                            .iter()
+                            .copied()
+                            .filter(|name| !record.imports.contains_key(*name)),
+                    )
+                    .cloned()
                     .collect::<HashSet<_>>();
                 (key.clone(), names)
             })
@@ -642,11 +666,11 @@ impl ModuleGraph {
             .collect::<Vec<_>>();
         for (key, names) in changing {
             if let Some(record) = self.modules.get_mut(&key) {
-                record.changing_imports = names;
+                record.changing_names = names;
                 if record
                     .default_copy
                     .as_ref()
-                    .is_some_and(|local| record.changing_imports.contains(local))
+                    .is_some_and(|local| record.changing_names.contains(local))
                 {
                     record.copy_default();
                 }
@@ -1658,6 +1682,7 @@ impl ModuleRecord {
             record.collect_initialization(statement);
         }
         record.ambient = declaration_file && !module_syntax;
+        record.global_values = record.declared_global_values(program, &shapes);
         declared.retain(|name| !shapes.globals.values().any(|global| global == name));
         record.collect_shapes(shapes, &mut declared);
         record.type_declarations = TypeDeclaration::collect(program);
@@ -1684,11 +1709,46 @@ impl ModuleRecord {
         record
     }
 
+    /// The variables and functions `program` declares for the whole program, of
+    /// which `shapes` says what stood in a `declare global` block.
+    fn declared_global_values(
+        &self,
+        program: &Program<'_>,
+        shapes: &ModuleShapes,
+    ) -> HashSet<String> {
+        let mut declared = Vec::new();
+        for statement in &program.body {
+            match statement {
+                Statement::VariableDeclaration(variable) if variable.declare || self.ambient => {
+                    for declarator in &variable.declarations {
+                        declared.extend(
+                            (declarator.id.get_binding_identifiers().iter())
+                                .map(|binding| binding.name.as_str()),
+                        );
+                    }
+                }
+                Statement::FunctionDeclaration(function) if function.declare || self.ambient => {
+                    declared.extend(function.id.iter().map(|id| id.name.as_str()));
+                }
+                _ => {}
+            }
+        }
+        if self.ambient {
+            return declared.into_iter().map(str::to_owned).collect();
+        }
+        shapes
+            .globals
+            .iter()
+            .filter(|(_, local)| declared.contains(&local.as_str()))
+            .map(|(public, _)| public.clone())
+            .collect()
+    }
+
     /// Take what the whole graph decided about this module
     /// ([`ModuleGraph::copy_changing_default_imports`]) from its `recorded`
     /// record.
     pub(crate) fn adopt_graph_facts(&mut self, recorded: &Self) {
-        self.changing_imports.clone_from(&recorded.changing_imports);
+        self.changing_names.clone_from(&recorded.changing_names);
         if recorded.exports.get(DEFAULT_EXPORT)
             == Some(&ExportEntry::Local(DEFAULT_EXPORT.to_owned()))
         {
@@ -1697,9 +1757,9 @@ impl ModuleRecord {
     }
 
     /// Whether evaluating `expression` reads a `let` or `var`, the module's
-    /// own or an imported one.
+    /// own or an imported one, or a declared global.
     fn reads_changing(&self, expression: &Expression<'_>) -> bool {
-        reads_any(expression, &self.reassignable) || reads_any(expression, &self.changing_imports)
+        reads_any(expression, &self.reassignable) || reads_any(expression, &self.changing_names)
     }
 
     /// Make `export default x` a binding of its own, a copy of `x`.
@@ -2432,7 +2492,7 @@ fn take_variable<'a>(
 
 /// Whether `declarator` does something where it stands that a module must do
 /// there: it runs code, takes a value apart, leaves the binding `undefined` for
-/// a later assignment, or reads a `let` or `var` of the module, whose value
+/// a later assignment, or reads a `let`, a `var` or a declared global, whose value
 /// later may not be the one the binding was initialized with.
 fn evaluates_in_place(declarator: &VariableDeclarator<'_>, record: &ModuleRecord) -> bool {
     !initializes_its_binding(declarator)

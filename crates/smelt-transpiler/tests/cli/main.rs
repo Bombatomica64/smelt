@@ -10,9 +10,8 @@
 //! cargo test -p smelt-transpiler --test cli hir_cli_core_tests::
 //! ```
 //!
-//! The parity suites and the two binaries whose tests share one process
-//! (`hir_cli_cross_language_tests`, `cross_language_matrix_tests`; see
-//! `scripts/ci_test_shard.py`) stay separate binaries.
+//! The parity suites and the cross-language ones (`hir_cli_cross_language_tests`,
+//! `cross_language_matrix_tests`) stay separate binaries.
 
 #[path = "../common/mod.rs"]
 mod common;

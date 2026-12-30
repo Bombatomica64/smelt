@@ -135,22 +135,12 @@ fn callback_return_can_bind_a_type_parameter() {
     let float = types.intern(Type::Float);
     let type_param = types.intern(Type::TypeParam { name: Symbol(0) });
     let declared = types.intern(Type::Function(FunctionType {
-        params: Vec::new(),
-        rest: None,
         required_params: Some(0),
-        mutable_params: Vec::new(),
-        return_ty: type_param,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(Vec::new(), type_param)
     }));
     let actual = types.intern(Type::Function(FunctionType {
-        params: Vec::new(),
-        rest: None,
         required_params: Some(0),
-        mutable_params: Vec::new(),
-        return_ty: float,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(Vec::new(), float)
     }));
     let mir = mir_with_types(types);
     let own = HashSet::from([Symbol(0)]);
@@ -280,22 +270,12 @@ fn function_arity_mismatch_is_unsupported() {
     let float = types.intern(Type::Float);
     let type_param = types.intern(Type::TypeParam { name: Symbol(0) });
     let declared = types.intern(Type::Function(FunctionType {
-        params: vec![type_param],
-        rest: None,
         required_params: Some(1),
-        mutable_params: Vec::new(),
-        return_ty: float,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(vec![type_param], float)
     }));
     let actual = types.intern(Type::Function(FunctionType {
-        params: vec![float, float],
-        rest: None,
         required_params: Some(2),
-        mutable_params: Vec::new(),
-        return_ty: float,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(vec![float, float], float)
     }));
     let mir = mir_with_types(types);
     let own = HashSet::from([Symbol(0)]);
@@ -319,22 +299,12 @@ fn shorter_callback_binds_declared_positions() {
     let string = types.intern(Type::String);
     let type_param = types.intern(Type::TypeParam { name: Symbol(0) });
     let declared = types.intern(Type::Function(FunctionType {
-        params: vec![type_param, float],
-        rest: None,
         required_params: Some(2),
-        mutable_params: Vec::new(),
-        return_ty: type_param,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(vec![type_param, float], type_param)
     }));
     let actual = types.intern(Type::Function(FunctionType {
-        params: vec![string],
-        rest: None,
         required_params: Some(1),
-        mutable_params: Vec::new(),
-        return_ty: string,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(vec![string], string)
     }));
     let mir = mir_with_types(types);
     let own = HashSet::from([Symbol(0)]);
@@ -368,12 +338,8 @@ fn a_throwing_callback_binds_a_non_throwing_slot() {
     let function = |params: Vec<TypeId>, return_ty, may_throw| {
         Type::Function(FunctionType {
             required_params: Some(params.len()),
-            params,
-            rest: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
             may_throw,
+            ..FunctionType::new(params, return_ty)
         })
     };
     let full_slot = types.intern(function(vec![string], type_param, false));
@@ -504,13 +470,8 @@ fn omitted_arguments_contribute_no_evidence() {
     let float = types.intern(Type::Float);
     let type_param = types.intern(Type::TypeParam { name: Symbol(0) });
     let callback = types.intern(Type::Function(FunctionType {
-        params: vec![type_param],
-        rest: None,
         required_params: Some(1),
-        mutable_params: Vec::new(),
-        return_ty: float,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(vec![type_param], float)
     }));
     let mut mir = mir_with_types(types);
     let callee = function_with_params(0, &[Symbol(0)], &[callback], float);
@@ -532,13 +493,8 @@ fn concrete_direct_argument_outweighs_an_erased_callback_argument() {
     let declared_list = types.intern(Type::List(type_param));
     let actual_list = types.intern(Type::List(float));
     let declared_callback = types.intern(Type::Function(FunctionType {
-        params: vec![type_param],
-        rest: None,
         required_params: Some(1),
-        mutable_params: Vec::new(),
-        return_ty: float,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(vec![type_param], float)
     }));
     let mut mir = mir_with_types(types);
     let callee = function_with_params(
@@ -679,22 +635,12 @@ fn substitution_walks_every_supported_constructor() {
         return_ty: string,
     });
     let function_param = types.intern(Type::Function(FunctionType {
-        params: vec![param],
-        rest: None,
         required_params: Some(1),
-        mutable_params: Vec::new(),
-        return_ty: param,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(vec![param], param)
     }));
     let function_float = types.intern(Type::Function(FunctionType {
-        params: vec![float],
-        rest: None,
         required_params: Some(1),
-        mutable_params: Vec::new(),
-        return_ty: float,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(vec![float], float)
     }));
     let mir = mir_with_types(types);
     let bindings = concrete_binding(Symbol(0), float);

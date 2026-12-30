@@ -251,13 +251,11 @@ impl ModuleBuilder<'_> {
                                 .contextual_function_type(annotated_ty)
                                 .map_or(unknown, |function| function.return_ty);
                             self.ctx.krate.types.intern(Type::Function(FunctionType {
-                                params: vec![unknown; arrow.params.items.len()],
-                                rest: None,
-                                required_params: None,
-                                mutable_params: Vec::new(),
-                                return_ty,
                                 is_async: arrow.r#async,
-                                may_throw: false,
+                                ..FunctionType::new(
+                                    vec![unknown; arrow.params.items.len()],
+                                    return_ty,
+                                )
                             }))
                         })
                 } else {
@@ -509,13 +507,9 @@ impl ModuleBuilder<'_> {
                     }
                 });
             Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
-                rest: None,
                 required_params: Some(required_params),
-                mutable_params: Vec::new(),
-                return_ty,
                 is_async: function.r#async,
-                may_throw: false,
+                ..FunctionType::new(params, return_ty)
             })))
         })();
         self.pop_type_parameter_scope();

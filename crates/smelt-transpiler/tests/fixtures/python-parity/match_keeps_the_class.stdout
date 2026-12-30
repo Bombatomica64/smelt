@@ -1,0 +1,8 @@
+frozenset set list
+frozenset 1 set tuple other
+one [1] many set [3] tuple
+rest [2, 3] two 4 5 none other (7, 8, 9)
+first 1 tuple
+a (1, 2) 1 2 no
+None one 1 t (1, 2) (1, 2)
+f [1] no o 3 no l 1 no t 5 no

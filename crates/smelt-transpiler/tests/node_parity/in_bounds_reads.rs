@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, smelt_bin::smelt_bin, workspace_root};
 use crate::verified_program;
 
 /// Behaviour, against Node: a read emitted as `xs.borrow()[i]` lets go of the
@@ -205,12 +205,12 @@ fn linked_list_stores() -> TestResult {
 /// Checks how many reads and stores of each body of a fixture are proven in bounds. A body
 /// is named as the MIR text heads it: `fn NAME` or `closure ClosureId(N)`.
 fn ensure_marks(fixture: &str, expected: &[(&str, usize)]) -> TestResult {
-    let path = format!(
-        "{}/tests/fixtures/node-parity/{fixture}.ts",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let dump = Command::new(env!("CARGO_BIN_EXE_smelt"))
-        .args(["dump-mir", &path])
+    let path = workspace_root()?.join(format!(
+        "crates/smelt-transpiler/tests/fixtures/node-parity/{fixture}.ts"
+    ));
+    let dump = Command::new(smelt_bin()?)
+        .arg("dump-mir")
+        .arg(path)
         .output()?;
     let mir = String::from_utf8(dump.stdout)?;
     for (name, marks) in expected {

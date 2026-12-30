@@ -33,13 +33,20 @@ impl ModuleBuilder<'_> {
     /// `Fraction(1, 3)` after `from fractions import Fraction`, `fractions.Fraction`,
     /// `sys.version_info`. It names the API, where the generic fallback would only say
     /// that the call or name is not understood. `None` when `callee` does not
-    /// reach through an import, or reaches a module of this program.
+    /// reach through an import, reaches a module of this program, or is a
+    /// member of a variable the library table has (`sys.stdout.name`).
     pub(super) fn unmapped_import_use(&self, callee: &Expr, span: Span) -> Option<SmeltError> {
         let path = match callee {
             Expr::Name(name) => self.qualified_import_path(name.id.as_str(), &[])?,
             Expr::Attribute(attribute) => self.qualified_attribute(attribute)?,
             _ => return None,
         };
+        let is_of_variable = path.match_indices('.').any(|(end, _)| {
+            path.get(..end).is_some_and(|owner| smelt_stdlib::py_library_variable(owner).is_some())
+        });
+        if is_of_variable {
+            return None;
+        }
         let module = path.split('.').next().unwrap_or(&path);
         if self.ctx.krate.modules.iter().any(|candidate| {
             candidate.name.split('.').next() == Some(module)
@@ -124,24 +131,19 @@ impl ModuleBuilder<'_> {
             ));
         }
         let given = self.expression(&call.arguments.args[0], body)?;
-        // A dictionary of a `TypedDict` is written as the dictionary it is.
-        let value = if self.holds_typed_dict(Self::expr_ty(body, given)) {
-            let any = self.intern_type(Type::PyValue);
-            self.at_dynamic_slot(given, any, body)?
-        } else {
-            given
-        };
         let indent = match call.arguments.keywords.first() {
             Some(keyword) => self.json_indent_text(&keyword.value, body)?,
             None => None,
         };
-        let value_ty = Self::expr_ty(body, value);
-        if !self.is_json_serializable_type(value_ty) {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "json.dumps() value must be JSON-serializable",
-            ));
-        }
+        let value_ty = Self::expr_ty(body, given);
+        // Of any other type, what the value holds is asked when it is written: a
+        // key or a part that JSON has no text for raises `TypeError` there.
+        let value = if self.is_json_serializable_type(value_ty) && !self.holds_typed_dict(value_ty) {
+            given
+        } else {
+            let any = self.python_value(smelt_hir::ErasureReason::SourceUnknown, self.span(call.arguments.args[0].range()), "json.dumps");
+            self.at_dynamic_slot(given, any, body)?
+        };
         if self.contains_set_type(value_ty) {
             // CPython raises `TypeError: Object of type set is not JSON
             // serializable`; encoding it as an array printed a value CPython
@@ -151,9 +153,10 @@ impl ModuleBuilder<'_> {
                 "json.dumps() of a set raises TypeError in CPython",
             ));
         }
+        let refusable = self.holds_python_value(Self::expr_ty(body, value));
         let ty = self.intern_type(Type::PyStr);
         Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::PyJsonDumps { value, indent },
+            kind: ExprKind::PyJsonDumps { value, indent, refusable },
             ty,
             span: self.span(call.range()),
         })))
@@ -205,21 +208,17 @@ impl ModuleBuilder<'_> {
             ));
         }
         // Python declares that it answers `Any`.
-        let ty = type_hint.filter(|&slot| !self.holds_typed_dict(slot)).unwrap_or_else(|| self.intern_type(Type::PyValue));
-        if !self.is_json_serializable_type(ty) || self.holds_write_only_json(ty) {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "json.loads() destination type must be JSON-compatible",
-            ));
-        }
+        let asked = type_hint.unwrap_or_else(|| self.intern_type(Type::PyValue));
         // `json.loads` builds lists and dicts only: a tuple or set
         // destination would hold a value the program can never receive.
-        if self.contains_set_type(ty) || self.contains_tuple_type(ty) {
+        if self.contains_set_type(asked) || self.contains_tuple_type(asked) {
             return Err(SmeltError::unsupported(
                 self.span(call.range()),
                 "json.loads() never returns a tuple or a set",
             ));
         }
+        // A type that JSON text does not say how to read is read from the value.
+        let ty = if self.is_json_serializable_type(asked) && !self.holds_write_only_json(asked) && !self.holds_typed_dict(asked) { asked } else { self.intern_type(Type::PyValue) };
         // What stands at `Any` is made of these two, which a typed name of a
         // part then reads.
         let any = self.intern_type(Type::PyValue);
@@ -237,115 +236,6 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.range()),
         })))
-    }
-
-    /// Lower Python `re.search`, `re.match`, and `re.fullmatch` calls to boolean regex matches.
-    pub(super) fn re_module_call_expression(
-        &mut self,
-        call: &ruff_python_ast::ExprCall,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Some(rule) = self.stdlib_call_rule(call) else {
-            return Ok(None);
-        };
-        let op = match rule {
-            RuleId::PyReSearch => RegexMatchOp::Search,
-            RuleId::PyReMatch => RegexMatchOp::Match,
-            RuleId::PyReFullMatch => RegexMatchOp::FullMatch,
-            _ => return Ok(None),
-        };
-        if call.arguments.args.len() != 2 || !call.arguments.keywords.is_empty() {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "re.search/match/fullmatch currently require pattern and text arguments only",
-            ));
-        }
-        let pattern = self.expression(&call.arguments.args[0], body)?;
-        let haystack = self.expression(&call.arguments.args[1], body)?;
-        if self.ctx.krate.types.get(Self::expr_ty(body, pattern)) != Some(&Type::PyStr)
-            || self.ctx.krate.types.get(Self::expr_ty(body, haystack)) != Some(&Type::PyStr)
-        {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "re.search/match/fullmatch require string pattern and text arguments",
-            ));
-        }
-        let ty = self.intern_type(Type::Bool);
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::RegexIsMatch {
-                op,
-                pattern,
-                haystack,
-            },
-            ty,
-            span: self.span(call.range()),
-        })))
-    }
-
-    /// Lower Python `re.sub` and `re.split` calls to regex-backed Rust operations.
-    pub(super) fn re_expanded_call_expression(
-        &mut self,
-        call: &ruff_python_ast::ExprCall,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let callee = self.qualified_callee(call);
-        let Some(member) = callee.as_deref().and_then(|callee| callee.strip_prefix("re.")) else {
-            return Ok(None);
-        };
-        match member {
-            "escape" if call.arguments.keywords.is_empty() && call.arguments.args.len() == 1 => {
-                let text = self.expression(&call.arguments.args[0], body)?;
-                self.require_string_exprs(&[text], body, call.range())?;
-                let ty = self.intern_type(Type::PyStr);
-                Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::PyStrCall { op: smelt_hir::PyStrOp::RegexEscape, args: vec![text] },
-                    ty,
-                    span: self.span(call.range()),
-                })))
-            }
-            "sub" => {
-                if call.arguments.args.len() != 3 || !call.arguments.keywords.is_empty() {
-                    return Err(SmeltError::unsupported(
-                        self.span(call.range()),
-                        "re.sub() currently supports pattern, replacement, and text arguments only",
-                    ));
-                }
-                let pattern = self.expression(&call.arguments.args[0], body)?;
-                let replacement = self.expression(&call.arguments.args[1], body)?;
-                let haystack = self.expression(&call.arguments.args[2], body)?;
-                self.require_string_exprs(&[pattern, replacement, haystack], body, call.range())?;
-                let ty = self.intern_type(Type::PyStr);
-                Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::RegexReplace {
-                        op: StringReplaceOp::All,
-                        pattern,
-                        haystack,
-                        replacement,
-                    },
-                    ty,
-                    span: self.span(call.range()),
-                })))
-            }
-            "split" => {
-                if call.arguments.args.len() != 2 || !call.arguments.keywords.is_empty() {
-                    return Err(SmeltError::unsupported(
-                        self.span(call.range()),
-                        "re.split() currently supports pattern and text arguments only",
-                    ));
-                }
-                let pattern = self.expression(&call.arguments.args[0], body)?;
-                let haystack = self.expression(&call.arguments.args[1], body)?;
-                self.require_string_exprs(&[pattern, haystack], body, call.range())?;
-                let str_ty = self.intern_type(Type::PyStr);
-                let ty = self.intern_type(Type::List(str_ty));
-                Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::RegexSplit { pattern, haystack },
-                    ty,
-                    span: self.span(call.range()),
-                })))
-            }
-            _ => Ok(None),
-        }
     }
 
     /// Lower a small chrono-backed Python `datetime.datetime.*` subset.
@@ -496,7 +386,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Ensure HIR expressions have string type.
-    pub(super) fn require_string_exprs(
+    fn require_string_exprs(
         &self,
         exprs: &[smelt_hir::ExprId],
         body: &Body,

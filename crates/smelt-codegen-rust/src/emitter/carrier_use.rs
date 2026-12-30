@@ -596,11 +596,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::OptionalMethod { .. }
             | Rvalue::ParseIntRadix { .. }
             | Rvalue::ProcessArgv
-            | Rvalue::PyArgv
-            | Rvalue::PyParseArgs { .. }
-            | Rvalue::PyProcessRun { .. }
-            | Rvalue::PyStdinRead
-            | Rvalue::PyEnviron
             | Rvalue::ProcessEnv
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessStream { .. }

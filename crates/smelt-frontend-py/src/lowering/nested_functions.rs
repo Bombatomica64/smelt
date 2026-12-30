@@ -254,14 +254,9 @@ impl ModuleBuilder<'_> {
     /// The type of the closure a nested `def` becomes.
     fn nested_type(&mut self, signature: &NestedSignature<'_>, result: &NestedResult) -> TypeId {
         self.intern_type(Type::Function(FunctionType {
-            params: signature.params.clone(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: result.answered,
-            is_async: result.is_async,
-            may_throw: false,
-        }))
+is_async: result.is_async,
+..FunctionType::new(signature.params.clone(), result.answered)
+}))
     }
 
     /// The parameters of a nested `def`, without the values of its defaults.
@@ -298,9 +293,7 @@ impl ModuleBuilder<'_> {
     fn nested_param_ty(&mut self, param: &ruff_python_ast::Parameter) -> Result<TypeId, SmeltError> {
         match param.annotation.as_deref() {
             Some(annotation) => self.annotation_to_hir(annotation),
-            None => self.resolved_param_ty(param).ok_or_else(|| {
-                SmeltError::type_constraint(self.span(param.range), "nested closure parameters must have explicit type annotations")
-            }),
+            None => Ok(self.unannotated_param_ty(param)),
         }
     }
 
@@ -355,6 +348,7 @@ impl ModuleBuilder<'_> {
             this.scope.locals = locals;
             this.scope.narrowed = narrowed;
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
+            this.scope.named_values = Self::named_values(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             this.scope.local_callbacks = callbacks;

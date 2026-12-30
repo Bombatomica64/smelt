@@ -31,5 +31,10 @@ runs:
       if: ${{ inputs.cache == 'true' }}
       uses: Swatinem/rust-cache@v2
       with:
+        # Include Cargo.toml in the prefix key because Swatinem/rust-cache hashes
+        # Cargo.lock and rustc, not [profile.*] tables: without this, a profile
+        # change gets an exact key hit on stale artifacts, prints "Cache up-to-date."
+        # and never saves the rebuilt dependencies.
+        prefix-key: v1-rust-${{ hashFiles('Cargo.toml') }}
         shared-key: ${{ inputs.shared-key }}
         save-if: ${{ inputs.save-if }}

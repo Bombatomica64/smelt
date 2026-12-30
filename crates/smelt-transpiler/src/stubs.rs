@@ -546,7 +546,8 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                     ),
                 );
                 let is_row = is_typed_dict(class);
-                let is_declared = |name: &str| !(is_row && smelt_hir::is_typed_dict_member(name));
+                let is_declared =
+                    |member: &str| !(is_row && smelt_hir::is_typed_dict_member(member));
                 let fields = class.fields.iter();
                 for field in fields.filter(|field| is_declared(symbol_name(krate, field.name))) {
                     push_fmt(
@@ -923,6 +924,21 @@ fn any_length_tuple_item(
         .filter(|_| symbol_name(krate, name) == smelt_stdlib::PY_TUPLE_CLASS_NAME)
 }
 
+/// The item type of a Python `frozenset`.
+fn frozen_set_item(
+    krate: &Crate,
+    name: smelt_hir::Symbol,
+    args: &[smelt_hir::TypeId],
+) -> Option<smelt_hir::TypeId> {
+    if symbol_name(krate, name) != smelt_stdlib::PY_FROZEN_SET_CLASS_NAME {
+        return None;
+    }
+    match krate.types.get(*args.first()?) {
+        Some(&Type::Set(item)) => Some(item),
+        _ => None,
+    }
+}
+
 /// Render a HIR type as TypeScript.
 fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
     match krate.types.get(ty) {
@@ -942,6 +958,11 @@ fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
             if let Some(item) = any_length_tuple_item(krate, *name, args) =>
         {
             format!("ReadonlyArray<{}>", ts_type(krate, item))
+        }
+        Some(Type::Class { name, args })
+            if let Some(item) = frozen_set_item(krate, *name, args) =>
+        {
+            format!("ReadonlySet<{}>", ts_type(krate, item))
         }
         Some(Type::Class { name, args }) if !args.is_empty() => {
             let listed = args
@@ -1085,6 +1106,11 @@ fn py_type_as(krate: &Crate, ty: smelt_hir::TypeId, detail: PyDetail) -> String 
             if let Some(item) = any_length_tuple_item(krate, *name, args) =>
         {
             format!("tuple[{}, ...]", py_type(krate, item))
+        }
+        Some(Type::Class { name, args })
+            if let Some(item) = frozen_set_item(krate, *name, args) =>
+        {
+            format!("frozenset[{}]", py_type(krate, item))
         }
         // The items of a `TypeVarTuple` and the parameters of a `ParamSpec` are
         // one tuple here, and not in the source.

@@ -91,7 +91,7 @@ struct Standing<'a> {
 }
 
 impl<'a> Standing<'a> {
-    /// No copy, every parameter lent and every local owned.
+    /// No copy, and a reference wherever one is possible.
     fn new(model: &'a Model) -> Self {
         let mut named = vec![BTreeSet::new(); model.settled.len()];
         for (function, kinds) in model.kind.iter().enumerate() {
@@ -104,23 +104,20 @@ impl<'a> Standing<'a> {
         let mut home = vec![0; model.sites.len()];
         for (function, body) in model.program.iter().enumerate() {
             for step in body.blocks.iter().flat_map(|block| &block.steps) {
-                match step {
-                    Step::Site { site, .. } => {
-                        if let Some(known) = home.get_mut(*site) {
-                            *known = function;
+                let site = step.hands().map(|(site, ..)| site);
+                if let Some(known) = site.and_then(|number| home.get_mut(number)) {
+                    *known = function;
+                }
+                // How a callee takes its arguments matters to the caller.
+                if let Step::Call {
+                    function: callee, ..
+                } = step
+                {
+                    for kind in model.kind.get(*callee).into_iter().flatten() {
+                        if let Some(functions) = named.get_mut(*kind) {
+                            functions.insert(function);
                         }
                     }
-                    // How a callee takes its arguments matters to the caller.
-                    Step::Call {
-                        function: callee, ..
-                    } => {
-                        for kind in model.kind.get(*callee).into_iter().flatten() {
-                            if let Some(functions) = named.get_mut(*kind) {
-                                functions.insert(function);
-                            }
-                        }
-                    }
-                    Step::Fresh { .. } | Step::Change(_) | Step::Look(_) => {}
                 }
             }
         }
@@ -137,14 +134,16 @@ impl<'a> Standing<'a> {
         standing
     }
 
-    /// The value of a choice that nothing decides. A parameter is lent: the kinds
-    /// of the parameters come first, one for each. Any other name owns.
+    /// The value of a choice that nothing decides, and the one taken where two
+    /// answers cost the same: no copy, and a reference. A copy is then made where
+    /// a value is kept and not where it is read, so a way that keeps nothing makes
+    /// none.
     fn usual(&self, choice: Choice) -> bool {
         match choice {
             Choice::Copies(_) => false,
             Choice::Owns(kind) => {
                 let settled = self.model.settled.get(kind).copied().flatten();
-                settled.unwrap_or(kind >= self.model.parameters)
+                settled.unwrap_or(false)
             }
         }
     }

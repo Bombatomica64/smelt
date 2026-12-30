@@ -1017,7 +1017,7 @@ impl ::std::ops::Not for SmeltPyInt {
 //~ `json.dumps` writes an `int` as its exact decimal digits, and a dict key
 //~ as those digits quoted, at every magnitude.
 impl SmeltPyJson for SmeltPyInt {
-    fn py_json(&self, out: &mut String) {
+    fn py_json(&self, out: &mut SmeltPyJsonText) {
         // @smelt:if int_bools
         if let Self::Bool(flag) = self {
             flag.py_json(out);
@@ -1033,7 +1033,7 @@ impl SmeltPyJson for SmeltPyInt {
 }
 
 impl SmeltPyJsonKey for SmeltPyInt {
-    fn py_json_key(&self, out: &mut String) {
+    fn py_json_key(&self, out: &mut SmeltPyJsonText) {
         out.push('"');
         // @smelt:if int_bools
         if let Self::Bool(flag) = self {

@@ -31,8 +31,8 @@
     reason = "MIR structs are constructed across workspace crates during lowering and tests"
 )]
 
-/// Which temporaries only name a field for the operation after them.
 pub mod absent_locals;
+pub mod arm_fields;
 pub mod borrow_region;
 /// What the branches a run took say of the locals.
 pub mod branch_facts;
@@ -62,6 +62,7 @@ pub mod list_borrow;
 pub mod list_escape;
 /// Which variables can be an enum of the texts they are declared with.
 pub mod literal_variants;
+pub mod loan;
 /// HIR-to-MIR lowering pipeline.
 mod lower;
 /// Which reads of an optional value a presence test proves.
@@ -364,7 +365,7 @@ mod tests {
 
         assert!(output.contains(" = copy %"), "{output}");
         let captured = output
-            .split_once("closure ClosureId(0) [copy ")
+            .split_once("closure ClosureId(0) [move ")
             .and_then(|(_, rest)| rest.split_once(']'))
             .map_or("", |(local, _)| local);
         assert!(captured.starts_with('%'), "{output}");

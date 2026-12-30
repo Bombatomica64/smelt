@@ -60,5 +60,3 @@ interned types
   t5 = fn() -> Counter
   t6 = Unknown
   t7 = fn() -> Counter
-  t8 = fn() -> Float
-  t9 = fn() -> None

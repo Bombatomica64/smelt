@@ -23,7 +23,7 @@ fn counted (FuncId(2)) -> Future<Float>
     %1 temp: fn(fn(Float) -> None) -> None
     %2 temp: Future<Float>
   bb0:
-    %1 = closure ClosureId(2) [copy %0]
+    %1 = closure ClosureId(2) [move %0]
     %2 = async_promise(move %1)
     return move %2
 
@@ -33,7 +33,7 @@ fn maybe (FuncId(3)) -> Future<Optional<Float>>
     %1 temp: fn(fn(Optional<Float>) -> None) -> None
     %2 temp: Future<Optional<Float>>
   bb0:
-    %1 = closure ClosureId(3) [copy %0]
+    %1 = closure ClosureId(3) [move %0]
     %2 = async_promise(move %1)
     return move %2
 
@@ -121,7 +121,7 @@ closure ClosureId(0) -> None
     %1 temp: fn() -> None
     %2 temp: None
   bb0:
-    %1 = closure ClosureId(1) [copy %0]
+    %1 = closure ClosureId(1) [move %0]
     %2 = call fn0(move %1) -> bb1
   bb1:
     return move %2

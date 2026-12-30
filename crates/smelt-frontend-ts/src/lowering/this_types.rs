@@ -14,9 +14,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use oxc::ast::ast::{ClassElement, Expression, TSType, TSTypePredicateName};
-use smelt_hir::{
-    Body, Expr, ExprId, ExprKind, FunctionType, MethodSig, Symbol, Type, TypeId, TypeParamDef,
-};
+use smelt_hir::{Body, Expr, ExprId, ExprKind, MethodSig, Symbol, Type, TypeId, TypeParamDef};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -97,15 +95,8 @@ impl ModuleBuilder<'_> {
 
     /// The function type of a method signature.
     pub(in crate::lowering) fn signature_function_type(&mut self, method: &MethodSig) -> TypeId {
-        self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: method.params.iter().map(|param| param.ty).collect(),
-            rest: method.rest,
-            required_params: method.required_params,
-            mutable_params: Vec::new(),
-            return_ty: method.return_ty,
-            is_async: method.is_async,
-            may_throw: false,
-        }))
+        let ty = Type::Function(method.function_type());
+        self.ctx.krate.types.intern(ty)
     }
 
     /// Whether a `this` annotation of the class being lowered has been read, which

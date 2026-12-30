@@ -347,13 +347,10 @@ impl ModuleBuilder<'_> {
                 self.mutable_params_from_returned_tuple_state(&lowered_params, return_ty);
             let required_params = Some(Self::formal_parameters_required_count(params));
             Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params: lowered_params,
                 rest: rest_index,
                 required_params,
                 mutable_params,
-                return_ty,
-                is_async: false,
-                may_throw: false,
+                ..FunctionType::new(lowered_params, return_ty)
             })))
         }
     }

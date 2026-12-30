@@ -112,6 +112,19 @@ is written at once in both.
 ### Values of the library
 
 Listed on 2026-12-28. `Path.parents` prints as a tuple, not as `<PosixPath.parents>`, and a file name that is not UTF-8 has
-each wrong byte replaced. An `OSError` the program makes keeps its arguments as
-their texts: `e.filename` of `OSError(2, "gone", Path("f"))` is a `str`, and `e.errno` of `OSError("a", "b")`, which is no
-number, is `None`.
+each wrong byte replaced. The `filename` of an error that `shutil.rmtree(path)` raises, or that the program makes with a
+`Path` (`OSError(2, "gone", Path("f"))`), is a `str`, where CPython gives back the `Path`. `e.errno` of `OSError("a", "b")`,
+which is no number, is `None`.
+
+A positional argument of `argparse` with `nargs="*"`, `type=int` and a text as its default (`default="6"`) holds `6` when
+the command line gives it no word. CPython runs `type` on a default that is a text everywhere but there, and leaves `'6'`.
+
+`stdout` or `stderr` of a finished process (`subprocess.run`) that the call did not capture raises a `TypeError` when the
+program reads it. CPython answers `None`.
+
+A pattern of `re` that names a character (`\N{EM DASH}`) does not run: Smelt says so where the program writes the pattern, and
+raises a `re.PatternError` for one made at run time. One pattern may not refer to groups in either case both with `re.ASCII`
+and without it (`(?i)(a)(?a:\1)`). Where a part that can be empty is repeated without a limit, a group may tell the last text it
+took and not the empty one after it (`(x*)*`), and a lazy part may take more (`(?:.??)*b` on `abab` ends at 4, in CPython at 2).
+
+A flag of `re` held in an `int` (`def f(flags: int)`) prints as its number, `2`. CPython prints `re.IGNORECASE`.

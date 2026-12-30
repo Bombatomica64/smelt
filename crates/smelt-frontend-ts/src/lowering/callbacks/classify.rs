@@ -473,15 +473,14 @@ impl ModuleBuilder<'_> {
         expected_param_tys: &[smelt_hir::TypeId],
     ) -> ForwardingCallback {
         let unknown_ty = self.erase_with(ErasureReason::UntypedPackage, "opaque member callback");
-        let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: expected_param_tys.to_vec(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: unknown_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let function_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(
+                expected_param_tys.to_vec(),
+                unknown_ty,
+            )));
         ForwardingCallback {
             target: ForwardTarget::Opaque { ty: function_ty },
             arity: expected_param_tys.len(),

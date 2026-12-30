@@ -12,7 +12,7 @@ use super::runs::Prices;
 use super::search::{Cost, Method};
 use super::table::witness_of;
 use super::translate::{Model, Spot};
-use super::{Answer, Block, Body, Step};
+use super::{Answer, Block, Body, Key, Step};
 use crate::{BlockId, BodyOwner, FuncId};
 
 /// The first number of a place that makes a value.
@@ -34,6 +34,7 @@ pub(super) fn open_model(program: Vec<Body>, names: &[usize], sites: usize) -> M
         operand: 0,
         local: None,
         copies: false,
+        asks: false,
     };
     Model {
         program,
@@ -186,17 +187,27 @@ fn body(
         for _ in 0..=numbers.below(3) {
             let name = numbers.below(names);
             let other = numbers.below(names);
-            block.steps.push(match numbers.below(6) {
+            block.steps.push(match numbers.below(8) {
                 0 => Step::Fresh {
                     place: FIRST_PLACE + 100 * (index + 1) + block.steps.len(),
                     name,
                 },
-                1 => Step::Change(name),
-                2 => Step::Look(name),
+                1 => Step::Change(name, Vec::new()),
+                2 => Step::Look(name, Vec::new()),
                 3 if callee.is_some() => Step::Call {
                     function: callee.unwrap_or(0),
                     args: vec![name, other],
                 },
+                4 if *sites < 5 => {
+                    *sites += 1;
+                    Step::Part {
+                        site: *sites - 1,
+                        to: name,
+                        from: other,
+                        path: vec![Key::Behind],
+                    }
+                }
+                5 if *sites > 0 => Step::Ends([numbers.below(*sites)].into()),
                 _ if *sites < 5 && name != other => {
                     *sites += 1;
                     Step::Site {
@@ -205,10 +216,12 @@ fn body(
                         from: other,
                     }
                 }
-                _ => Step::Look(name),
+                _ => Step::Look(name, Vec::new()),
             });
         }
-        block.steps.push(Step::Look(numbers.below(names)));
+        block
+            .steps
+            .push(Step::Look(numbers.below(names), Vec::new()));
         for _ in 0..numbers.below(3) {
             block.next.push(numbers.below(count));
         }
@@ -250,7 +263,7 @@ fn compare_programs(seed: u64) -> Result<(), String> {
 fn prices(runs: [u64; 3], today: [bool; 3]) -> Vec<Cost> {
     let prices = Prices {
         runs: &runs,
-        today: &today,
+        second: &today.map(|copies| !copies),
     };
     prices.sites_first()
 }
@@ -294,10 +307,10 @@ fn either_copies(first: usize) -> Body {
             to: 2,
             from: 1,
         },
-        Step::Change(2),
-        Step::Change(0),
-        Step::Look(2),
-        Step::Look(0),
+        Step::Change(2, Vec::new()),
+        Step::Change(0, Vec::new()),
+        Step::Look(2, Vec::new()),
+        Step::Look(0, Vec::new()),
     ];
     let next = Vec::new();
     Body {
@@ -317,10 +330,10 @@ fn has_to_copy(site: usize) -> Body {
             to: 1,
             from: 0,
         },
-        Step::Change(1),
-        Step::Change(0),
-        Step::Look(1),
-        Step::Look(0),
+        Step::Change(1, Vec::new()),
+        Step::Change(0, Vec::new()),
+        Step::Look(1, Vec::new()),
+        Step::Look(0, Vec::new()),
     ];
     let next = Vec::new();
     Body {
@@ -361,7 +374,7 @@ fn a_copy_stays_where_it_is_today_between_equals() -> Result<(), String> {
     for today in [[true, false], [false, true]] {
         let prices = Prices {
             runs: &[1, 1],
-            today: &today,
+            second: &today.map(|copies| !copies),
         };
         for weight in [prices.sites_first(), prices.runs_first()] {
             compare(&model, &weight)?;

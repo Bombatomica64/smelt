@@ -46,5 +46,6 @@ Typedness must report concrete values, reads and calls with zero erasures.
 Both Python CI tools must compile. Their executables run against the same inputs
 as CPython. Package selection uses this checkout's Cargo metadata and covers
 affected packages, a workspace-wide change and an ignored change. The ranking
-command compares two saved traces. The gate requires successful exits and
-matching stdout, stderr and output files, including appended GitHub outputs.
+command compares two saved traces. The help and four lines the parser
+refuses run too. The gate requires the same exit status, stdout, stderr and
+output files, including appended GitHub outputs.

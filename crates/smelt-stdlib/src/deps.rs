@@ -8,10 +8,8 @@ pub enum BackendDependency {
     Reqwest,
     /// `serde_json` for generated JSON parsing and serialization.
     SerdeJson,
-    /// `regex` and `fancy-regex` for Python `re` matching.
+    /// `fancy-regex` for Python `re` matching.
     Regex,
-    /// Command line parsing for Python argparse.
-    Clap,
     /// `regress` for JavaScript `RegExp`: ECMAScript syntax and semantics,
     /// matched over UTF-16 code units (`utf16` feature).
     Regress,
@@ -216,11 +214,10 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 22] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,
-        Self::Clap,
         Self::Regress,
         Self::Rand,
         Self::Chrono,
@@ -270,15 +267,9 @@ impl BackendDependency {
                 ];
                 CRATES
             }
-            Self::Clap => {
-                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("clap", "4")];
-                CRATES
-            }
             Self::Regex => {
-                const CRATES: &[CrateRequirement] = &[
-                    CrateRequirement::plain("regex", "1"),
-                    CrateRequirement::plain("fancy-regex", "0.14"),
-                ];
+                const CRATES: &[CrateRequirement] =
+                    &[CrateRequirement::plain("fancy-regex", "0.22")];
                 CRATES
             }
             Self::Regress => {
@@ -424,7 +415,7 @@ mod tests {
         );
         assert_eq!(
             BackendDependency::Regex.cargo_dependency(),
-            "regex = \"1\"\nfancy-regex = \"0.14\"\n"
+            "fancy-regex = \"0.22\"\n"
         );
         assert_eq!(
             BackendDependency::Uuid.cargo_dependency(),

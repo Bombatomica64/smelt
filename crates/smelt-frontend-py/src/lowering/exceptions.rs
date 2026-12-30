@@ -632,7 +632,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(key, value)) => self.has_python_text(*key) && self.has_python_text(*value),
             // A class instance shows its `__repr__` inside a container, or
             // what `object` writes: its class and its address.
-            Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() || self.any_length_item(ty).is_some() => {
+            Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() || self.is_immutable_container(ty) => {
                 let items = args.clone();
                 items.iter().all(|arg| self.has_python_text(*arg))
             }
@@ -660,7 +660,7 @@ impl ModuleBuilder<'_> {
             || self.holds_protocol_value(ty)
             || self.has_object_text(ty)
             || self.py_collection_item_type(ty).is_some()
-            || self.any_length_item(ty).is_some()
+            || self.is_immutable_container(ty)
             || self.holds_type_param(ty) && self.has_python_text(ty)
     }
 
@@ -1211,6 +1211,9 @@ impl ModuleBuilder<'_> {
         }
         if let Some(told) = self.os_error_attribute(exception, attr, body)? {
             return Ok(told);
+        }
+        if let Some(function) = smelt_stdlib::py_library_exception_attribute(attr.attr.as_str()) {
+            return self.library_method_op(function, vec![exception], span, body);
         }
         if attr.attr.as_str() != "args" {
             return Err(SmeltError::unsupported(

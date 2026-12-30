@@ -45,7 +45,17 @@ impl FunctionEmitter<'_> {
     ) -> bool {
         op == BinOp::Add
             && self.mir.types.get(dest_ty) == Some(&Type::Unknown)
-            && (self.has_dynamic_shape(left) || self.has_dynamic_shape(right))
+            && (self.may_be_dynamic(left) || self.may_be_dynamic(right))
+    }
+
+    /// Whether the value of an operand decides what a `+` does with it: it is
+    /// erased, or it is an erased value that may be absent, as the `k` of
+    /// `const [k, v] = untyped` is.
+    fn may_be_dynamic(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Optional(inner, _)) => self.may_be_dynamic(*inner),
+            _ => self.has_dynamic_shape(ty),
+        }
     }
 
     /// The concatenation `op` is, if it is one.

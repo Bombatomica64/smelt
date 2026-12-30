@@ -609,7 +609,10 @@ impl Vars {
             }
             // Exact: an integer local is within 2^53.
             Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToFloat | PrimitiveCastOp::ToJsNumber,
+                op:
+                    PrimitiveCastOp::ToFloat
+                    | PrimitiveCastOp::ToJsNumber
+                    | PrimitiveCastOp::NumberOfAny,
                 operand,
             } => self
                 .local_term(operand.local()?, false)
@@ -1155,7 +1158,8 @@ fn whole_value(value: &Rvalue, vars: &Vars, is_counted: impl Fn(LocalId) -> bool
             integral_constant(constant).map(|integer| integer >= 0)
         }
         Rvalue::PrimitiveCast {
-            op: PrimitiveCastOp::ToFloat | PrimitiveCastOp::ToJsNumber,
+            op:
+                PrimitiveCastOp::ToFloat | PrimitiveCastOp::ToJsNumber | PrimitiveCastOp::NumberOfAny,
             operand,
         } => vars
             .widths

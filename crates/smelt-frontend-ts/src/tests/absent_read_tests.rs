@@ -330,7 +330,6 @@ fn an_unproven_read_is_refused_wherever_its_value_is_taken() -> Result<(), Strin
         ("console.log(s < \"b\");", "s <"),
         ("console.log(x && 3);", "x &&"),
         ("console.log(-x);", "x)"),
-        ("console.log(x ** 2);", "x **"),
         ("console.log([x].length);", "x]"),
     ] {
         let source = format!("{header}{body}{footer}");
@@ -361,7 +360,7 @@ fn an_unproven_read_is_refused_wherever_its_value_is_taken() -> Result<(), Strin
 fn an_unproven_read_in_a_context_defined_on_undefined_is_accepted() -> Result<(), String> {
     accepted(ts!("function f(): void {\n\
          console.log(typeof x, x === undefined, x != null, `${x}`, String(x), x);\n\
-         console.log(x + 1, x - 1, x * 2, x / 2, x % 2, x > 0, x | 0, x + \"a\", \"a\" + s);\n\
+         console.log(x + 1, x - 1, x * 2, x / 2, x % 2, x ** 2, 2 ** x, x > 0, x | 0, x + \"a\", \"a\" + s);\n\
          console.log(!x, x ? 1 : 2, x ?? 7, s || \"d\");\n\
          if (s) { console.log(s); }\n\
          try { console.log(s.length); } catch { console.log(\"thrown\"); }\n\

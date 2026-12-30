@@ -743,13 +743,8 @@ impl ModuleBuilder<'_> {
             .krate
             .types
             .intern(Type::Function(smelt_hir::FunctionType {
-                params: vec![unknown],
-                rest: None,
                 required_params: Some(1),
-                mutable_params: Vec::new(),
-                return_ty: unknown,
-                is_async: false,
-                may_throw: false,
+                ..smelt_hir::FunctionType::new(vec![unknown], unknown)
             }));
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::DateTimezoneContext { timezone },

@@ -25,8 +25,7 @@ use crate::common;
 use std::{fs, path::Path};
 
 use common::{
-    TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, ensure_node_agrees,
-    ensure_python_agrees, smelt_in,
+    TempProject, TestResult, ensure, ensure_build_prints, ensure_node_agrees, ensure_python_agrees,
 };
 
 /// Writes a one-entry project at `root` around the files of `sources`.
@@ -43,12 +42,6 @@ fn write_project(root: &Path, entry: &str, sources: &[(&str, &str)]) -> TestResu
         ),
     )?;
     Ok(())
-}
-
-/// Builds the project at `root` and returns what the generated program prints.
-fn build_and_run(root: &Path) -> TestResult<String> {
-    smelt_in(root, &["build"])?;
-    cargo_run_manifest(&root.join("dist/Cargo.toml"))
 }
 
 /// JavaScript `+` over `any` operands, every `ToPrimitive` outcome.
@@ -93,10 +86,9 @@ fn dynamic_addition_follows_javascript() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &DYNAMIC_ADD_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        DYNAMIC_ADD_OUTPUT,
         "the dynamic-addition program's output",
     )?;
     // Type preservation: the erased carrier only where `+` is decided at run
@@ -167,10 +159,9 @@ fn bigint_ordered_against_an_erased_value_follows_javascript() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &BIGINT_RELATIONAL_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        BIGINT_RELATIONAL_OUTPUT,
         "the bigint-relational program's output",
     )?;
     let generated = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
@@ -219,10 +210,9 @@ fn optional_builtin_calls_on_any_receiver() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &OPTIONAL_RECEIVER_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        OPTIONAL_RECEIVER_OUTPUT,
         "the optional-receiver program's output",
     )
 }
@@ -247,10 +237,9 @@ fn record_members_named_like_map_methods_are_members() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.ts", &sources)?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &RECORD_MEMBERS_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        RECORD_MEMBERS_OUTPUT,
         "the record-members program's output",
     )
 }
@@ -316,12 +305,7 @@ fn python_sets_match_cpython() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.py", &[("main.py", PYTHON_SETS)])?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &PYTHON_SETS_OUTPUT.to_owned(),
-        "the python-sets program's output",
-    )
+    ensure_build_prints(root, PYTHON_SETS_OUTPUT, "the python-sets program's output")
 }
 
 /// A `bool` put into an `Any` and read as an `int`.
@@ -360,10 +344,9 @@ fn a_bool_read_as_an_int_matches_cpython() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
     write_project(root, "main.py", &[("main.py", PYTHON_BOOL_READ_AS_INT)])?;
-    let output = build_and_run(root)?;
-    ensure_eq(
-        &output,
-        &PYTHON_BOOL_READ_AS_INT_OUTPUT.to_owned(),
+    ensure_build_prints(
+        root,
+        PYTHON_BOOL_READ_AS_INT_OUTPUT,
         "the output of the program that reads a bool as an int",
     )
 }

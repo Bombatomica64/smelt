@@ -64,7 +64,7 @@ fn declarations_keep_every_kind_of_generic() -> TestResult {
 /// constructor stops where one of Smelt's own parameters stands between two keys.
 #[test]
 fn a_typed_dict_is_declared_by_its_keys() -> TestResult {
-    let rows = r#"
+    let rows = r"
 from typing import NotRequired, TypedDict
 
 
@@ -78,7 +78,7 @@ class Row(TypedDict):
 
 class Wide(Row):
     size: float
-"#;
+";
     let main = r#"
 import json
 from typing import Any

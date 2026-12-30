@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 15442,
+      "concrete": 15444,
       "generic": 680,
-      "erased": 5815
+      "erased": 5806
     },
     "reads": {
       "concrete": 373,
@@ -1660,7 +1660,7 @@
       "values": {
         "concrete": 89,
         "generic": 7,
-        "erased": 99
+        "erased": 87
       },
       "reads": {
         "concrete": 2,
@@ -2117,9 +2117,9 @@
     },
     "packages/remeda/src/internal/purryOrderRules.ts": {
       "values": {
-        "concrete": 26,
+        "concrete": 27,
         "generic": 0,
-        "erased": 77
+        "erased": 79
       },
       "reads": {
         "concrete": 1,
@@ -4310,9 +4310,9 @@
     },
     "packages/remeda/src/mergeDeep.ts": {
       "values": {
-        "concrete": 11,
+        "concrete": 12,
         "generic": 0,
-        "erased": 15
+        "erased": 16
       },
       "reads": {
         "concrete": 1,

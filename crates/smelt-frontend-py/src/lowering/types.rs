@@ -201,6 +201,12 @@ impl ModuleBuilder<'_> {
         self.resolved_spelling_to_hir(&spelling)
     }
 
+    /// The type of a parameter without an annotation: what `ty` resolves for it,
+    /// else any value.
+    fn unannotated_param_ty(&mut self, p: &ruff_python_ast::Parameter) -> TypeId {
+        self.resolved_param_ty(p).unwrap_or_else(|| self.python_value(smelt_hir::ErasureReason::MissingAnnotation, self.span(p.range), p.name.as_str()))
+    }
+
     /// Lower a `ty`-resolved type *spelling* (a canonical Python type string
     /// such as `"int"`, `"list[int]"`, or `"str | None"`) to a HIR [`TypeId`].
     ///
@@ -672,12 +678,16 @@ impl ModuleBuilder<'_> {
             }
             "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
             // Without its arguments a container is one of any values.
-            "list" | "List" | "dict" | "Dict" | "set" | "Set" | "tuple" | "Tuple" if !self.items.contains_key(name) => {
+            "list" | "List" | "dict" | "Dict" | "set" | "Set" | "frozenset" | "FrozenSet" | "tuple" | "Tuple" if !self.items.contains_key(name) => {
                 let any = self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, name);
                 Ok(match name {
                     "list" | "List" => self.intern_type(Type::List(any)),
                     "dict" | "Dict" => self.intern_type(Type::Dict(any, any)),
                     "set" | "Set" => self.intern_type(Type::Set(any)),
+                    "frozenset" | "FrozenSet" => {
+                        let members = self.intern_type(Type::Set(any));
+                        self.frozen_set(members)
+                    }
                     _ => self.any_length_tuple(any),
                 })
             }
@@ -721,6 +731,11 @@ impl ModuleBuilder<'_> {
             "set" | "Set" => {
                 let item = self.annotation_to_hir(&sub.slice)?;
                 Ok(self.intern_type(Type::Set(item)))
+            }
+            "frozenset" | "FrozenSet" => {
+                let item = self.annotation_to_hir(&sub.slice)?;
+                let members = self.intern_type(Type::Set(item));
+                Ok(self.frozen_set(members))
             }
             "dict" | "Dict" => {
                 let (k, v) = two_type_args(&sub.slice, span)?;
@@ -785,15 +800,7 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let return_ty = self.annotation_to_hir(return_expr)?;
-                Ok(self.intern_type(Type::Function(FunctionType {
-                    params,
-                    rest: None,
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty,
-                    is_async: false,
-                    may_throw: false,
-                })))
+                Ok(self.intern_type(Type::Function(FunctionType::new(params, return_ty))))
             }
             // A generator: its yield type, nothing sent in, nothing returned.
             "Iterator" | "Generator" => self.generator_annotation(sub, type_name, span),

@@ -18,7 +18,7 @@ use crate::common;
 use std::{fs, path::Path, process::Command};
 
 use common::{
-    NODE_ORACLE, TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq,
+    NODE_ORACLE, TempProject, TestResult, ensure, ensure_eq, ensure_program_prints,
     node_runs_typescript, node_typescript_stdout, utf8_path,
 };
 use sha2::{Digest, Sha256};
@@ -298,8 +298,8 @@ fn untyped_counts() -> TestResult<UnknownCounts> {
 /// Run the generated program and, when `node` is available, compare it with
 /// Node running the original program on the installed JavaScript.
 fn ensure_generated_program_matches_node(root: &Path) -> TestResult {
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"25\n55\n".to_owned(), "generated program stdout")?;
+    let expected = "25\n55\n";
+    ensure_program_prints(root, expected, "generated program stdout")?;
     if !node_runs_typescript() {
         return missing_prerequisite("typed package oracle", NODE_ORACLE);
     }
@@ -316,8 +316,8 @@ fn ensure_generated_program_matches_node(root: &Path) -> TestResult {
         "src/main.ts",
     )?;
     ensure_eq(
-        &stdout,
-        &node,
+        &node.as_str(),
+        &expected,
         "generated program vs node on the installed JavaScript",
     )
 }
@@ -588,8 +588,7 @@ fn laid_new_files_import_each_other() -> TestResult {
     let run = build(root, &[])?;
     ensure(run.success, format!("build failed:\n{}", run.stderr))?;
     ensure_eq(&sound_lines(&run.stderr), &vec![DOT_SOUND_NOTE], "the note")?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &"25\n55\n".to_owned(), "generated program stdout")
+    ensure_program_prints(root, "25\n55\n", "generated program stdout")
 }
 
 /// A typed version whose text Smelt's frontend rejects stops the build with an

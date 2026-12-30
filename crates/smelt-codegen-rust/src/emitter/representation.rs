@@ -339,6 +339,13 @@ impl<'emit> FunctionEmitter<'emit> {
             });
         }
         if let Some(host) = self.stdlib_class_of_symbol(name)?.and_then(host_type) {
+            // `ArgumentParser` holds the options of the program.
+            if !args.is_empty() && self.is_py_library_symbol(name)? {
+                return Ok(Representation::Collection {
+                    container: host,
+                    args,
+                });
+            }
             return Ok(Representation::Native(host));
         }
         Ok(
