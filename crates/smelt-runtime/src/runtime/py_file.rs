@@ -2,6 +2,33 @@
 // bound to it: it closes when `close` says so, when its `with` ends, or when
 // the last name lets it go, and what waits to be written is written then.
 
+// @smelt:item smelt_py_handle when py_handle
+macro_rules! smelt_py_handle {
+    ($file:ident, $empty:expr) => {
+        //~ One object is equal to itself only.
+        impl PartialEq for $file { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.0, &other.0) } }
+        impl Eq for $file {}
+        // @smelt:if js_keyed
+        impl SmeltJsKeyEq for $file { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+        // @smelt:end
+        impl ::std::hash::Hash for $file { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::rc::Rc::as_ptr(&self.0).hash(state); } }
+        impl ::std::fmt::Debug for $file { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) } }
+        impl ::std::fmt::Display for $file { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) } }
+        //~ What a variable holds before its first store: a closed one.
+        impl Default for $file { fn default() -> Self { Self(::std::rc::Rc::new($empty)) } }
+        // @smelt:if unknown
+        // @smelt:if py_value
+        impl IntoSmeltUnknown for $file { fn into_smelt_unknown(self) -> SmeltUnknown { smelt_py_value_into_erased(self.into_py_value()) } }
+        impl SmeltFromUnknown for $file { fn smelt_from_unknown(value: SmeltUnknown) -> Self { smelt_py_carried(value).unwrap_or_default() } }
+        // @smelt:else
+//=         impl IntoSmeltUnknown for $file { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.py_repr().into()) } }
+//=         impl SmeltFromUnknown for $file { fn smelt_from_unknown(_value: SmeltUnknown) -> Self { Self::default() } }
+        // @smelt:end
+        // @smelt:end
+    };
+}
+// @smelt:item-end
+
 // @smelt:item SmeltPyFile when py_file
 /// The system's side of an open file.
 #[allow(dead_code)]
@@ -14,7 +41,19 @@ struct SmeltPyFile {
     limit: usize,
     can_read: bool,
     can_write: bool,
+    // @smelt:if py_standard_files
+    //~ The program's standard output or error, whose text joins what `print`
+    //~ writes; none for any other file.
+    printed: Option<SmeltPyPrinted>,
+    // @smelt:end
 }
+
+// @smelt:if py_standard_files
+/// Where `print` writes.
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+enum SmeltPyPrinted { Output, Error }
+// @smelt:end
 
 #[allow(dead_code)]
 impl SmeltPyFile {
@@ -34,15 +73,33 @@ impl SmeltPyFile {
         if file.metadata().is_ok_and(|found| found.is_dir()) { return Err(failed(::std::io::Error::from_raw_os_error(21))); }
         if has('a') { let _ = ::std::io::Seek::seek(&mut file, ::std::io::SeekFrom::End(0)); }
         let limit = match buffering { 0 | 1 => 0, 2.. => usize::try_from(buffering).unwrap_or(Self::LIMIT), _ => Self::LIMIT };
-        Ok(Self { file, name, waiting: Vec::new(), limit, can_read, can_write })
+        Ok(Self { file, name, waiting: Vec::new(), limit, can_read, can_write, /*@if py_standard_files*/printed: None, /*@end*/})
     }
 
+    // @smelt:if py_standard_files
+    //~ The program's standard input, or where it prints.
+    fn standard(name: &str, stream: &impl ::std::os::fd::AsFd, printed: Option<SmeltPyPrinted>) -> Self {
+        //~ A stream that is closed reads nothing, and takes everything.
+        let file = stream.as_fd().try_clone_to_owned().map(::std::fs::File::from).or_else(|_| ::std::fs::File::options().read(true).write(true).open("/dev/null"));
+        let file = file.expect("the program has a standard stream");
+        Self { file, name: name.to_owned(), waiting: Vec::new(), limit: 0, can_read: printed.is_none(), can_write: printed.is_some(), printed }
+    }
+    // @smelt:end
+
     fn write(&mut self, bytes: &[u8]) -> Result<(), Box<dyn ::std::error::Error>> {
+        // @smelt:if py_standard_files
+        match self.printed {
+            Some(SmeltPyPrinted::Output) => { smelt_print(format_args!("{}", String::from_utf8_lossy(bytes))); return Ok(()); }
+            Some(SmeltPyPrinted::Error) => { smelt_print_error(format_args!("{}", String::from_utf8_lossy(bytes))); return Ok(()); }
+            None => {}
+        }
+        // @smelt:end
         self.waiting.extend_from_slice(bytes);
         if self.waiting.len() > self.limit { self.flush() } else { Ok(()) }
     }
 
     fn flush(&mut self) -> Result<(), Box<dyn ::std::error::Error>> {
+        /*@if py_standard_files*/ if self.printed.is_some() { smelt_flush_print(); } /*@end*/
         while !self.waiting.is_empty() {
             match ::std::io::Write::write(&mut self.file, &self.waiting) {
                 //~ No space left on the device.
@@ -82,6 +139,14 @@ impl SmeltPyFile {
         count.map(|count| count > 0).map_err(|error| smelt_py_os_error(&error, None, None))
     }
 
+    //~ The number the system knows the file by.
+    fn number(&self) -> i32 {
+        // @smelt:if py_standard_files
+        if let Some(number) = ["<stdin>", "<stdout>", "<stderr>"].iter().position(|name| *name == self.name) { return i32::try_from(number).unwrap_or(0); }
+        // @smelt:end
+        ::std::os::fd::AsRawFd::as_raw_fd(&self.file)
+    }
+
     //~ Moves to `target` from where `whence` says; `unread` bytes were read
     //~ ahead of the program.
     fn seek(&mut self, target: i64, whence: i64, unread: usize) -> Result<u64, Box<dyn ::std::error::Error>> {
@@ -116,6 +181,14 @@ fn smelt_py_read_size(size: &Option<SmeltPyInt>) -> Option<usize> { size.as_ref(
 #[derive(Clone)]
 #[allow(dead_code)]
 struct SmeltPyTextFile(::std::rc::Rc<SmeltPyTextState>);
+
+// @smelt:if py_standard_files
+thread_local! {
+    static SMELT_PY_STDIN: SmeltPyTextFile = SmeltPyTextFile::standard(SmeltPyFile::standard("<stdin>", &::std::io::stdin(), None), "r");
+    static SMELT_PY_STDOUT: SmeltPyTextFile = SmeltPyTextFile::standard(SmeltPyFile::standard("<stdout>", &::std::io::stdout(), Some(SmeltPyPrinted::Output)), "w");
+    static SMELT_PY_STDERR: SmeltPyTextFile = SmeltPyTextFile::standard(SmeltPyFile::standard("<stderr>", &::std::io::stderr(), Some(SmeltPyPrinted::Error)), "w");
+}
+// @smelt:end
 
 /// What the names bound to one text file share.
 #[allow(dead_code)]
@@ -229,6 +302,17 @@ impl SmeltPyTextFile {
         Ok(Self(state))
     }
 
+    // @smelt:if py_standard_files
+    fn standard(file: SmeltPyFile, mode: &str) -> Self {
+        let name = file.name.clone();
+        let open = SmeltPyOpenText { file, bytes: Vec::new(), text: String::new(), at: 0, is_at_end: false, is_looping: false };
+        Self(::std::rc::Rc::new(SmeltPyTextState { name, mode: mode.to_owned(), encoding: "utf-8".to_owned(), format: SmeltPyTextFormat::PLAIN, by_lines: false, open: ::std::cell::RefCell::new(Some(open)) }))
+    }
+    fn stdin() -> Self { SMELT_PY_STDIN.with(Clone::clone) }
+    fn stdout() -> Self { SMELT_PY_STDOUT.with(Clone::clone) }
+    fn stderr() -> Self { SMELT_PY_STDERR.with(Clone::clone) }
+    // @smelt:end
+
     //~ What `run` answers for the open file.
     fn with<T>(&self, run: impl FnOnce(&mut SmeltPyOpenText, SmeltPyTextFormat) -> Result<T, Box<dyn ::std::error::Error>>) -> Result<T, Box<dyn ::std::error::Error>> {
         run(self.0.open.borrow_mut().as_mut().ok_or_else(smelt_py_closed_file)?, self.0.format)
@@ -314,7 +398,7 @@ impl SmeltPyTextFile {
     fn writable(&self) -> Result<bool, Box<dyn ::std::error::Error>> { self.with(|open, _| Ok(open.file.can_write)) }
     fn seekable(&self) -> Result<bool, Box<dyn ::std::error::Error>> { self.with(|open, _| Ok(::std::io::Seek::stream_position(&mut open.file.file).is_ok())) }
     fn isatty(&self) -> Result<bool, Box<dyn ::std::error::Error>> { self.with(|open, _| Ok(::std::io::IsTerminal::is_terminal(&open.file.file))) }
-    fn fileno(&self) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { self.with(|open, _| Ok(::std::os::fd::AsRawFd::as_raw_fd(&open.file.file).into())) }
+    fn fileno(&self) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { self.with(|open, _| Ok(open.file.number().into())) }
     fn enter(&self) -> Result<Self, Box<dyn ::std::error::Error>> { self.with(|_, _| Ok(()))?; Ok(self.clone()) }
     fn exit(&self) -> Result<(), Box<dyn ::std::error::Error>> { self.close() }
     /// What the end of one name of the file does: nothing while another is left.
@@ -435,30 +519,6 @@ impl SmeltPyBinaryFile {
 
 impl SmeltPyRepr for SmeltPyBinaryFile { fn py_repr(&self) -> String { format!("<_io.{} name={}>", self.0.class_name, self.0.name.py_repr()) } }
 
-macro_rules! smelt_py_file_object {
-    ($file:ident, $empty:expr) => {
-        //~ One file is equal to itself only.
-        impl PartialEq for $file { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.0, &other.0) } }
-        impl Eq for $file {}
-        // @smelt:if js_keyed
-        impl SmeltJsKeyEq for $file { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
-        // @smelt:end
-        impl ::std::hash::Hash for $file { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { ::std::rc::Rc::as_ptr(&self.0).hash(state); } }
-        impl ::std::fmt::Debug for $file { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) } }
-        impl ::std::fmt::Display for $file { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) } }
-        //~ What a variable holds before its first store: a closed file.
-        impl Default for $file { fn default() -> Self { Self(::std::rc::Rc::new($empty)) } }
-        // @smelt:if unknown
-        // @smelt:if py_value
-        impl IntoSmeltUnknown for $file { fn into_smelt_unknown(self) -> SmeltUnknown { smelt_py_value_into_erased(self.into_py_value()) } }
-        impl SmeltFromUnknown for $file { fn smelt_from_unknown(value: SmeltUnknown) -> Self { smelt_py_carried(value).unwrap_or_default() } }
-        // @smelt:else
-//=         impl IntoSmeltUnknown for $file { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.py_repr().into()) } }
-//=         impl SmeltFromUnknown for $file { fn smelt_from_unknown(_value: SmeltUnknown) -> Self { Self::default() } }
-        // @smelt:end
-        // @smelt:end
-    };
-}
-smelt_py_file_object!(SmeltPyTextFile, SmeltPyTextState { name: String::new(), mode: String::new(), encoding: String::new(), format: SmeltPyTextFormat::PLAIN, by_lines: false, open: ::std::cell::RefCell::new(None) });
-smelt_py_file_object!(SmeltPyBinaryFile, SmeltPyBinaryState { name: String::new(), mode: String::new(), class_name: "BufferedReader", open: ::std::cell::RefCell::new(None) });
+smelt_py_handle!(SmeltPyTextFile, SmeltPyTextState { name: String::new(), mode: String::new(), encoding: String::new(), format: SmeltPyTextFormat::PLAIN, by_lines: false, open: ::std::cell::RefCell::new(None) });
+smelt_py_handle!(SmeltPyBinaryFile, SmeltPyBinaryState { name: String::new(), mode: String::new(), class_name: "BufferedReader", open: ::std::cell::RefCell::new(None) });
 // @smelt:item-end

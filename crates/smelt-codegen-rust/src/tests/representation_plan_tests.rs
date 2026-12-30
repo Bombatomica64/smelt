@@ -37,9 +37,9 @@ fn plan_of(mir: &Mir) -> RepresentationPlan {
     let Ok(settled) = SettledProgram::of(mir) else {
         panic!("settling failed");
     };
-    let Ok(plan) =
-        RepresentationPlan::decide(settled.mir(), references(settled.mir(), CrateKind::Library))
-    else {
+    let views = settled.planned_views();
+    let found = references(settled.mir(), &views.views, CrateKind::Library);
+    let Ok(plan) = RepresentationPlan::decide(settled.mir(), views, found) else {
         panic!("planning failed");
     };
     plan

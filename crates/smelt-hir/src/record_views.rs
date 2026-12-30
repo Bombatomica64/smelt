@@ -157,6 +157,37 @@ pub fn nested_arm(types: &TypeInterner, items: &[TypeId]) -> Option<(usize, Type
     records.next().filter(|_| records.next().is_none())
 }
 
+/// Whether a property stored at `held` may be read at `wanted` as the records it holds.
+///
+/// Each is seen as another type: those of [`nested_records`], and an arm of a union that
+/// is a record where `wanted` has another record arm.
+///
+/// Which arm a record enters depends on its properties, which are not asked here, so
+/// this holds of more than codegen shows in place.
+#[must_use]
+pub fn may_hold_records_seen(types: &TypeInterner, held: TypeId, wanted: TypeId) -> bool {
+    let is_record = |ty: &TypeId| matches!(types.get(*ty), Some(Type::Class { .. }));
+    let enters = |arm: &TypeId, items: &[TypeId]| {
+        items.contains(arm) || is_record(arm) && items.iter().any(is_record)
+    };
+    if held == wanted {
+        return false;
+    }
+    match (types.get(held), types.get(wanted)) {
+        (Some(Type::Optional(stored, own)), Some(Type::Optional(seen, asked))) => {
+            own == asked && may_hold_records_seen(types, *stored, *seen)
+        }
+        (Some(Type::Union(_) | Type::Class { .. }), Some(Type::Optional(seen, _))) => {
+            may_hold_records_seen(types, held, *seen)
+        }
+        (Some(Type::Union(arms)), Some(Type::Union(items))) => {
+            arms.iter().all(|arm| enters(arm, items))
+        }
+        (Some(Type::Class { .. }), Some(Type::Union(items))) => enters(&held, items),
+        _ => nested_records(types, held, wanted).is_some(),
+    }
+}
+
 /// The most pairs of records [`seen_as`] follows. A generic record may hold itself
 /// at ever larger type arguments (`Box<T>` a `Box<Box<T>>`), which is a new pair
 /// each time.

@@ -213,12 +213,6 @@ pub enum RuleId {
     PyJsonDumps,
     /// Python `json.loads(text)`.
     PyJsonLoads,
-    /// Python `re.search(pattern, text)`.
-    PyReSearch,
-    /// Python `re.match(pattern, text)`.
-    PyReMatch,
-    /// Python `re.fullmatch(pattern, text)`.
-    PyReFullMatch,
     /// Python `random.random()`.
     PyRandomRandom,
     /// Python `random.randint(start, end)`.

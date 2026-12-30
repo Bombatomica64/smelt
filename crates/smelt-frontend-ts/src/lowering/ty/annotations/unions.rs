@@ -275,13 +275,9 @@ impl ModuleBuilder<'_> {
                 let rest_list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
                 let return_ty = self.unknown_type(NotNewErasure::ErasedUpstream); // not a new erasure: same mixed-arity decision recorded for the rest item above
                 let unified = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    params: vec![rest_list_ty],
                     rest: Some(0),
                     required_params: Some(0),
-                    mutable_params: Vec::new(),
-                    return_ty,
-                    is_async: false,
-                    may_throw: false,
+                    ..FunctionType::new(vec![rest_list_ty], return_ty)
                 }));
                 if nullish.is_empty() {
                     return unified;

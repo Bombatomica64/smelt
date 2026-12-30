@@ -168,8 +168,9 @@ name of a generator owns.
 
 Each of these is a copy whatever the answer says, or keeps the treatment it has:
 
-- a value read out of a **field behind a handle**, a dictionary or a **module variable**, which go on holding it, and an element
-  that goes to a place that keeps it: an element is never moved out, so there is nothing to decide;
+- a value read out of a **field behind a handle**, a dictionary or a **module variable**, which go on holding it, and an
+  element (`xs[0]`, `xs?.[0]` and an item of a pattern alike) that goes to a place that keeps it: an element is never
+  moved out, so there is nothing to decide;
 - a variable that a **closure** holds too: the closure may write it whenever it runs. This is stricter than Rust
   where nothing uses the variable after the closure is made, and the closure could take it. The MIR of a closure
   does not say so, and the emitter may write one closure twice;
@@ -302,3 +303,34 @@ them (29 December 2026, `scripts/forced_parity.py`).
 - **A field held in the variable itself.** Its last read takes it out
   ([`design/move-on-last-use.md`](design/move-on-last-use.md), "A part of a variable"). What is left is lent to a
   function, or read by a conversion.
+
+## Considered, not built: a record copied because nothing can tell
+
+`const p: Plain = raw`, where `raw` has no static type, makes `Plain` a record stored by reference, because `p` is
+the object of `raw` (`untyped_builds.rs`). A copy would do where the program cannot tell it from the object. Storage
+is chosen per type, so the question is asked of every value of the record in the whole program, and of all it holds.
+A copy can be told by:
+
+| What tells it | Where it happens |
+| --- | --- |
+| 1. a write or a removal of a declared property, on either side | also in callbacks and in code called through a value |
+| 2. its identity | `===`, `includes`, a key of a `Map`, `Object.freeze`, `instanceof`, `WeakRef` |
+| 3. a read of the whole object | made `unknown`, seen as another type, spread, cloned, printed, as JSON; handed to code outside the program |
+| 4. a getter or a `Proxy` | it runs once for a copy, and at each read otherwise; a write to a prototype counts too |
+| 5. when a wrong value throws | a copy checks every property at once, the object only the one that is read |
+
+Counted on 29 December 2026, over the records that this rule alone stores by reference:
+
+| Program | In the library | In its tests only | Library records that pass 1 to 4 | Also 5 |
+| --- | --- | --- | --- | --- |
+| es-toolkit | 1 | 0 | 0 (installs property descriptors) | 0 |
+| Hono | 3 | 0 | 2 | 1 |
+| Remeda | 1 | 0 | 0 (makes accessors) | 0 |
+| date-fns | 1 | 0 | 1 | 0 |
+| ts-pattern | 0 | 21 | 0 | 0 |
+| radash | 0 | 0 | 0 | 0 |
+
+Row 5 leaves the one record whose only property is `unknown`: a value read out of an untyped object may have a wrong
+type in any other. So the fact, with its proof and a table of what each operation observes, would free three records at
+most, and one with the timing of errors kept. A use where nobody else holds `raw` is cheaper to see
+and can be looked at alone, if building such records ever costs a program time.

@@ -1,0 +1,29 @@
+17 File exists library_os_and_sys_files/deep
+[Errno 2] No such file or directory: 'library_os_and_sys_files/no/where'
+['a.txt', 'deep']
+library_os_and_sys_files ['a.txt', 'deep']
+'written by print-3\n'
+OSError Directory not empty
+False
+none None
+True True
+yes yes
+gone
+KeyError 'SMELT_NO_SUCH'
+first
+second
+7 <stdout> <stderr> <stdin>
+third
+fourth
+fifth
+True False 1
+''
+1 [] 9223372036854775807 linux
+/ : '\n' . .. /dev/null
+ended None True
+ended 3 True
+ended 'text' True
+SystemExit() True
+4
+body
+finally

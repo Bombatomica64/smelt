@@ -58,6 +58,7 @@ mod declared_types;
 mod error;
 mod generator_params;
 mod global_declarations;
+mod global_targets;
 mod host_classes;
 mod ident;
 mod loaded_modules;

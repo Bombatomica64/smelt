@@ -1,0 +1,24 @@
+A-B
+raised no x
+1 5 False 1 2 5
+1! 5
+7 None True 1 8 none
+7! None
+key ['some', 'value'] Key ('Key', 'some value') ('Key', 'some value')
+some value=Key key some value
+'NoneType' object has no attribute 'strip'
+can only concatenate str (not "NoneType") to str
+no such group
+bad missing ), unterminated subpattern at position 0
+bad multiple repeat at position 2
+bad bad character range b-a at position 1
+bad missing ), unterminated subpattern at position 2 (line 2, column 1)
+['one', 'two'] one,two [('12', 4), ('3', 0)]
+['a', 'b', 'c'] ['a', '-', 'b'] a-b
+A 1
+B 2
+True {re.compile('a'): 1} True True
+['Pattern', 'Match', 'str'] re.compile('(?P<key>\\w+)\\s*:\\s*(?P<value>.*)', re.IGNORECASE)
+> a
+> b -a-b--d- ['ok'] ['', 'a', ' ', 'b', '']
+['a.bbb'] <re.Match object; span=(1, 4), match='a.b'>

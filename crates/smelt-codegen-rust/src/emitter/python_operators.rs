@@ -30,12 +30,15 @@ const ORDERS: [(&str, &str, &str, &str); 4] = [
 
 /// Each measure: its Rust name, its method, and the trait's where a type
 /// parameter asks it.
-const MEASURES: [(&str, &str, Option<&str>); 5] = [
+const MEASURES: [(&str, &str, Option<&str>); 8] = [
     ("Len", "__len__", Some("smelt_len")),
     ("Abs", "__abs__", Some("smelt_abs")),
     ("Neg", "__neg__", None),
     ("Pos", "__pos__", None),
     ("Invert", "__invert__", None),
+    ("Int", "__int__", None),
+    ("Float", "__float__", None),
+    ("Index", "__index__", None),
 ];
 
 /// Whose method answers an arithmetic operator, in the order of

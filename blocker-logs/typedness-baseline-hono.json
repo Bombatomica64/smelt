@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14513,
-      "generic": 351,
-      "erased": 3253
+      "concrete": 14540,
+      "generic": 352,
+      "erased": 3251
     },
     "reads": {
       "concrete": 2224,
@@ -81,8 +81,8 @@
     },
     "src/context.ts": {
       "values": {
-        "concrete": 269,
-        "generic": 47,
+        "concrete": 273,
+        "generic": 48,
         "erased": 26
       },
       "reads": {
@@ -115,7 +115,7 @@
     },
     "src/helper/dev/index.ts": {
       "values": {
-        "concrete": 92,
+        "concrete": 100,
         "generic": 3,
         "erased": 15
       },
@@ -183,7 +183,7 @@
     },
     "src/hono-base.ts": {
       "values": {
-        "concrete": 283,
+        "concrete": 286,
         "generic": 71,
         "erased": 100
       },
@@ -540,9 +540,9 @@
     },
     "src/request.ts": {
       "values": {
-        "concrete": 114,
+        "concrete": 116,
         "generic": 21,
-        "erased": 59
+        "erased": 60
       },
       "reads": {
         "concrete": 42,
@@ -710,9 +710,9 @@
     },
     "src/router/reg-exp-router/prepared-router.ts": {
       "values": {
-        "concrete": 221,
+        "concrete": 223,
         "generic": 25,
-        "erased": 54
+        "erased": 53
       },
       "reads": {
         "concrete": 50,
@@ -729,7 +729,7 @@
       "values": {
         "concrete": 572,
         "generic": 0,
-        "erased": 122
+        "erased": 120
       },
       "reads": {
         "concrete": 96,
@@ -744,7 +744,7 @@
     },
     "src/router/reg-exp-router/router.ts": {
       "values": {
-        "concrete": 166,
+        "concrete": 168,
         "generic": 80,
         "erased": 32
       },
@@ -813,7 +813,7 @@
     "src/router/smart-router/router.ts": {
       "values": {
         "concrete": 26,
-        "generic": 19,
+        "generic": 20,
         "erased": 19
       },
       "reads": {
@@ -863,8 +863,8 @@
     },
     "src/router/trie-router/node.ts": {
       "values": {
-        "concrete": 162,
-        "generic": 57,
+        "concrete": 166,
+        "generic": 56,
         "erased": 9
       },
       "reads": {
@@ -1237,7 +1237,7 @@
     },
     "src/utils/mime.ts": {
       "values": {
-        "concrete": 33,
+        "concrete": 35,
         "generic": 0,
         "erased": 0
       },

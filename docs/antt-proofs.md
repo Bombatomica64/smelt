@@ -72,9 +72,10 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
-| `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `fallback_sound` and `fallback_typed`: `o.v ?? other`, or a default, of a value read at the answer's type and the absences it replaces (`Uses::fallback_slots`) answers what JavaScript does, of the answer's type, and `default_keeps_null`: the two differ where a `null` is kept; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read |
+| `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `fallback_sound` and `fallback_typed`: `o.v ?? other`, or a default, of a value read at the answer's type and the absences it replaces (`Uses::fallback_slots`) answers what JavaScript does, of the answer's type, and `default_keeps_null`: the two differ where a `null` is kept; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read. A `TypedDict` (`typed_dicts.rs` of the Python front end) rests on `named_key_sound`, `open_key_sound` and `part_stays_open` with nothing beside the record: a declared key is its field and any other is in `smelt_rest`. `order_sound`: whatever keys were added and removed, `smelt_order` lists each key the fields say is there once, and no other, so its text and a loop agree with a read. `opens_sound`: a record whose signature holds exactly the property's type needs the question only where the program deletes by a key that may be the name (`OpenKeys::leave_stray`), since every other computed write then fits the field |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 | `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
+| `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 | `Requests` | `grows_from` and `embeds` in `instances.rs`: a body that asks for its own function at a type one asked for before is embedded in does not get it | `asking_ends`: every way of asking ends, whatever the bodies ask for. `taken_sound`: what the check takes is what the theorem calls taken |
 
@@ -165,8 +166,9 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **for `Default`, what a default value makes**: that `walk_default` names every record the generated
   `Default` of a type builds (a missed one is a stack overflow), and that no read of `this` comes before
   the place `construction.rs` calls its first use;
-- for `Seen`, how each property is answered: that `slot_of` says `Stored` only where an accessor reads and writes the
-  property itself, and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
+- for `Seen`, how each property is answered: that `slots` in `structural_views/nested.rs` says `Stored` only where an
+  accessor reads and writes the property itself, or the property holds an instance read as a class above; that a property
+  that holds a union of records has a pair for every arm and every arm it enters (`held_records`); and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
   on the number of pairs only ever answers `copied`;
 - for `Plain`, the reading of the program (`plain_text/definitions.rs`): that every assignment, call, `return`, capture
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
@@ -196,11 +198,19 @@ The proofs do not show that the Rust is correct. Trusted are:
   A store that a runtime function makes on its own counts as one without a type. That a captured local gets one value is
   `SharedLocals` and `single_write`: a second write that they miss would give the older function;
 - for `Open`: that every write by a computed key, and every view, goes through the methods `live_view.rs` writes for the
-  record (`smelt_field_set`), which put a declared name in its field and any other key in the open part; and that
+  record (`smelt_field_set`), that `removed_keys` sees every operation that takes a property out of an object and
+  `untyped_writes` every one that writes through a value of no static type, that
+  those methods put a declared name in its field and any other key in the open part; and that
   `keyed_locals` hands the record itself only to operations on one entry; that `Uses::slots` (`wide_reads.rs`) calls a
   use one of any value only where the operation asks nothing of the type; and that the front end notes every answer it
   takes from the type of a property (`Body::note_typed_answer`). A mistake there loses a write or reads an old
-  one: a **wrong value**;
+  one: a **wrong value**. For a `TypedDict`: that every store of a key that may be missing goes through its `set_` method, every
+  removal through `remove_`, and that a dictionary read from a value of no static type (`take_entries`) splits its keys
+  the same way. `tests/python_parity/typed_dicts.rs` runs these against CPython;
+- for `Moved`: that every access to the dictionary asks the struct first or takes the entries back (`js_map.rs`), and that
+  `stores_through_a_wider_name` (`wide_stores.rs`) finds every place where a dictionary may be read as a `TypedDict`,
+  a call of the program's own code through a dynamic value included. In a program where it finds none the read makes a
+  copy, so a place it misses loses a write: a **wrong value**;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -368,7 +378,8 @@ The Rust test is `the_loan_answers_the_shared_cases` in `loan.rs`.
 ```
 
 - `table`: `[a, b, slot]`, a property of `b` and how an object of type `a` answers it: `"stored"`, `"apart"` when
-  nothing does, or `[c, d]` when it holds a `c` that is read as a `d`.
+  nothing does, or `[c, d]` when it holds a `c` that is read as a `d`. A property that holds a union of records has a
+  row for each.
 - `pair`: the object's type and the one it is seen as.
 - `answer`: `"viewed"` if it is the same object there, `"copied"` if it is converted. `"viewed"` where the file says
   `"copied"` is Rust that does not compile, or a **wrong value**.
@@ -598,11 +609,15 @@ answer, and asks both searches.
 ### `open.json`
 
 ```json
-{"name": "a_computed_key_may_be_the_name", "open": true, "wide": false, "answer": "checked"}
+{"name": "a_computed_key_may_be_the_name", "open": true, "whole": false, "removes": false, "wide": false,
+ "answer": "checked"}
 ```
 
 - `open`: the type of the object has an index signature beside the named property.
-- `wide`: some other view of the object may write the property at another type, or delete it.
+- `whole`: the property is of the signature's type, so what a computed key writes fits it.
+- `removes`: the program deletes by a key that may be the name.
+- `wide`: some other view of the object may write the property at another type, or delete it; so may a write through a
+  value of no static type (`OpenKeys::write_untyped`), unless what it stores is known to be of the property's type.
 - `answer`: `"direct"` if a read of the property may take what its field holds, `"checked"` if it asks first whether
   a value is kept beside the record. `"direct"` where the file says `"checked"` is a **wrong value**.
 
@@ -868,6 +883,14 @@ With the paths of fields (2026-12-29):
 | `Sharing`: a store into a part ends the use of every part | `not_store`, `used_later` | not counted |
 | `Sharing`: everything inside a cell is inside every other | `covered_at` | 5 |
 
+In `Moved` (2026-12-29):
+
+| Planted | Refused at |
+| --- | --- |
+| a write the struct cannot hold is kept; it takes the entries back out of the struct; every write through the dictionary is dropped | `given_content`, all three |
+| the read does not look at the entries | `take_content` |
+| nothing counts as refused | `given_content` |
+
 In `Open` (2026-12-27). Each was refused by the theorem named.
 
 | Planted | Refused at |
@@ -882,6 +905,26 @@ In `Open` (2026-12-27). Each was refused by the theorem named.
 | a use of any value that asks first | `whole_sound` |
 | a wider slot that takes every value | `wider_sound` |
 | the declared type answering for a value kept beside the record | `answer_sound` |
+| a removal that leaves the key listed; one that takes out every other listing too | `count_removed`, both |
+| a key added and not listed; one listed again when it is there already | `order_sound`, both |
+
+In which records `Open` asks about (2026-12-29). Each was refused by `opens_sound` or the lemma beside it, and by a shared case.
+
+| Planted |
+| --- |
+| a delete is ignored where the property is of the signature's type |
+| the signature's type is ignored; it counts only where the program deletes |
+
+And in the Rust, where the fixtures see it:
+
+| Planted | Seen by |
+| --- | --- |
+| a delete by a computed key leaves nothing (`OpenKeys::remove`) | `open_field_removed` |
+| a write through a value of no static type always fits (`OpenKeys::write_untyped`) | `open_field_untyped` |
+| what the signature holds always fits (`OpenKeys::hold`) | `open_classes` |
+| a declared name taken as none, in a read; in a write | `open_classes`, `open_records`, both |
+| `Object.assign` that writes the declared names only | `open_field_written`, `open_field_untyped` |
+| `Object.assign` of a literal that something else holds writes only what it states, or writes every key (`copied_entries`) | unit test `an_assigned_literal_writes_its_own_entries` |
 
 Planted defects in `Loan` (2026-12-29, each restored after):
 

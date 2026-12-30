@@ -871,12 +871,14 @@ def render_keys(case):
 
 def render_open(case):
     """The AnTT type of one case of open.json: may a read of a named property take what its field holds?"""
-    only_keys(case, ("name", "open", "wide", "answer"))
-    if not isinstance(case["open"], bool) or not isinstance(case["wide"], bool):
-        raise CaseError("whether a type has a signature or a wider view is `true` or `false`")
+    facts = ("open", "whole", "removes", "wide")
+    only_keys(case, ("name", *facts, "answer"))
+    if not all(isinstance(case[fact], bool) for fact in facts):
+        raise CaseError("what a program does with a record is `true` or `false`")
     if case["answer"] not in OPEN_ANSWERS:
         raise CaseError(f"`{case['answer']}` is no answer")
-    return f"Open.plan {str(case['open']).lower()} {str(case['wide']).lower()} ≡ Open.{case['answer']}"
+    signed, whole, removes, wide = (str(case[fact]).lower() for fact in facts)
+    return f"Open.plan (Open.opens {signed} {whole} {removes}) {wide} ≡ Open.{case['answer']}"
 
 
 def render_called(case):

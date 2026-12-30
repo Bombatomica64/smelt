@@ -17,7 +17,8 @@ const entries = value as Entry<string>[];
 
     assert!(
         source.contains(
-            "let entries: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_src = "
+            "entries = Into::<SmeltList<_>>::into({ let smelt_src = "
+        ) && source.contains("let entries: SmeltList<SmeltUnknown>;"
         ) && source.contains(
             "SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(), smelt_values.storage())"
         ),

@@ -85,16 +85,28 @@ use smelt_mir::{
     Constant, HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
 };
 
+use crate::structural_views::StructuralViews;
+
 /// Compute the set of class symbols that must be emitted as reference classes.
 ///
 /// Scans every MIR function for the V1 classification triggers documented on
 /// this module. The result is consulted by the emitter to choose between the
 /// handle-newtype representation and the current by-value struct.
-pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
+pub(crate) fn reference_classes(mir: &Mir, views: &StructuralViews) -> HashSet<Symbol> {
     // A record viewed as another record type, and the type it is viewed as:
     // one object behind two static types (`crate::structural_views`).
-    let views = crate::structural_views::StructuralViews::plan(mir);
     references_with(mir, views.participants().collect())
+}
+
+/// The `TypedDict`s that a dictionary of no static type can be read as: the
+/// dictionary's other names then work on the instance.
+fn typed_dicts_read_from_dictionaries(mir: &Mir) -> impl Iterator<Item = Symbol> {
+    let has_other_names = smelt_mir::wide_stores::stores_through_a_wider_name(mir);
+    let dicts = mir
+        .classes
+        .iter()
+        .filter(move |class| has_other_names && class.dictionary_takers().next().is_some());
+    dicts.map(|class| class.name)
 }
 
 /// The records shared for a reason other than a structural view, which is what
@@ -128,6 +140,7 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     collect_compared_instance_triggers(mir, &compared, &mut references);
     references.extend(compared);
     references.extend(crate::class_equality::identity_equal_classes(mir));
+    references.extend(typed_dicts_read_from_dictionaries(mir));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
     // An instance that can lose a field is the one object every holder reads.
@@ -139,6 +152,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     );
     // A value such a property cannot hold is kept beside the object's cell.
     references.extend(crate::absent_properties::kept_absences(mir).into_keys());
+    // The object behind such a record owns properties its type does not declare.
+    references.extend(crate::untyped_builds::records(mir));
     collect_virtual_slot_triggers(mir, &mut references);
     collect_override_triggers(mir, &mut references);
     // An object of a multiple-inheritance hierarchy is viewed as each of its
@@ -2040,10 +2055,9 @@ pub(crate) fn is_callable_shape(mir: &Mir, interface: &smelt_mir::MirInterface) 
 /// Whether some property of `interface` is stored as an accessor: an object
 /// literal supplies it through `get f()` (`accessor_prelude`).
 ///
-/// Accessor storage is spelled on the by-value struct only; the shared-cell
-/// record has plain fields, which would freeze a getter at the value it had
-/// when the record was built. Such a shape is therefore not lifted by
-/// [`collect_view_flow_triggers`], and is not a live record.
+/// Such a shape is not lifted by [`collect_view_flow_triggers`]: an erased view of its
+/// by-value struct has the getter itself, not a value of it. Read from an object without
+/// a static type (`crate::untyped_builds`) it is stored by reference all the same.
 pub(crate) fn has_accessor_fields(mir: &Mir, interface: &smelt_mir::MirInterface) -> bool {
     mir.accessor_fields
         .iter()

@@ -811,6 +811,21 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         }
     }
 
+    /// Copies the item `value` reads out of a list that may lack it, to a place of
+    /// type `ty`: `xs?.[0]` leaves the item in its list, as `xs[0]` does.
+    fn item_kept(&mut self, value: &Rvalue, ty: Option<TypeId>) {
+        let Rvalue::OptionalIndex { receiver, .. } = value else {
+            return;
+        };
+        if ty.is_none_or(|held| is_plain(self.source.mir, held)) {
+            return;
+        }
+        // The result comes after the operands.
+        self.reads(receiver);
+        self.spot.copies = true;
+        self.model.outside.push((self.spot, Outside::Container));
+    }
+
     /// Looks at every one of `parts`.
     ///
     /// After the write of the same operation: Rust holds what an operation looks
@@ -833,6 +848,8 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 if !self.names_again(*dest, value) && !self.names_element(*dest, value) {
                     if !self.reads_an_arm(*dest, value) {
                         self.operation(value, Vec::new());
+                        let ty = self.body.local_decl(*dest).map(|decl| decl.ty);
+                        self.item_kept(value, ty);
                     }
                     if let Some(name) = self.named(*dest) {
                         self.fresh(name);
@@ -934,6 +951,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             self.operand(key, true, &mut looks);
         }
         let given_back = value.and_then(|stored| self.operands(stored, &mut looks));
+        if let Statement::AssignPlace { place, value: item } = statement {
+            self.item_kept(item, place_ty(self.source.mir, self.body, place));
+        }
         self.ends();
         if let Some((name, path)) = self.part_replaced(statement) {
             self.step(Step::Store(name, path));

@@ -92,6 +92,11 @@ fn smelt_define_property(target: &SmeltUnknown, key: &JsString, descriptor: &Sme
 // @smelt:end
     let known = smelt_has_own_property(target, &*key.to_string_lossy());
     let held = if known { smelt_property_holder(target).map_or(SMELT_OPEN_PROPERTY, |id| smelt_property_attributes(id, key.as_js_str())) } else { SmeltPropertyAttributes { writable: false, enumerable: false, configurable: false } };
+// @smelt:if boxed_primitives
+    let name = key.to_string_lossy();
+    let is_character = matches!(target, SmeltUnknown::Object(object) if smelt_boxed_string_own_property(object, &name));
+    let held = if is_character { SmeltPropertyAttributes { writable: false, enumerable: name != "length", configurable: false } } else { held };
+// @smelt:end
     let asks = |flag: &str, held: bool| if entry.contains_key(flag) { smelt_erased_truthy(&smelt_get_object_field(entry, flag)) } else { held };
     let accessor = entry.contains_key("get") || entry.contains_key("set");
     let attributes = SmeltPropertyAttributes { writable: accessor || asks("writable", held.writable), enumerable: asks("enumerable", held.enumerable), configurable: asks("configurable", held.configurable) };
@@ -100,6 +105,8 @@ fn smelt_define_property(target: &SmeltUnknown, key: &JsString, descriptor: &Sme
         let rewrites = !held.writable && (attributes.writable || value.as_ref().is_some_and(|value| !smelt_js_same_value(value, &smelt_index_key(target, &SmeltUnknown::String(key.clone())))));
         if accessor || attributes.configurable || attributes.enumerable != held.enumerable || rewrites { return Err(format!("Cannot redefine property: {}", key.to_string_lossy())); }
     }
+    //~ A definition that asks for what the character is already has nothing to store.
+    /*@if boxed_primitives*/if is_character { return Ok(()); }/*@end*/
     let stored = if accessor { Some(smelt_defined_accessor(target, key, entry, known)) } else if known { value } else { Some(value.unwrap_or(SmeltUnknown::Undefined)) };
     if let Some(stored) = stored {
         match target {

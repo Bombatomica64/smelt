@@ -6,6 +6,7 @@ use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
 
 use super::{PropertyKey, StrayProperties};
+use crate::opt::optimize;
 use crate::{Mir, lower_hir};
 
 /// Fails the test with `message`.
@@ -13,13 +14,15 @@ fn fail(message: String) -> ! {
     std::panic::resume_unwind(Box::new(message))
 }
 
-/// The MIR of `source`.
+/// The optimized MIR of `source`, which is what the code generator asks about.
 fn lowered(source: &str) -> Mir {
     let mut ctx = HirCtx::new();
     if let Err(errors) = to_hir(source, FileId(0), &mut ctx) {
         fail(format!("HIR: {errors:?}"));
     }
-    lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")))
+    let mut mir = lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")));
+    optimize(&mut mir);
+    mir
 }
 
 /// Whether reading `v` of the first parameter of the function `read` of `source`
@@ -158,15 +161,46 @@ fn a_wider_dictionary_shares_its_entries() {
     }
 }
 
+/// `Object.assign` through `any` writes the entries an object literal states, at the
+/// types it states; an object that something else holds may have any other entry.
+#[test]
+fn an_assigned_literal_writes_its_own_entries() {
+    for (write, expected) in [
+        ("Object.assign(o, { v: 2 });", false),
+        ("Object.assign(o, { w: 'a' });", false),
+        ("Object.assign(o, { v: 'a' });", true),
+        ("Object.assign(o, { w: 'a' }, { v: 'a' });", true),
+        (
+            "const from: { w: string; v?: string } = { w: 'a' }; from.v = 'a'; Object.assign(o, from);",
+            true,
+        ),
+        ("o.v = 2;", false),
+        ("o.v = 'a';", true),
+    ] {
+        let source = format!(
+            "interface Own {{ [key: string]: number; v: number }}\n\
+             function set(o: any): void {{ {write} }}\n\
+             function read(o: Own) {{ return o.v; }}\n"
+        );
+        assert_eq!(read_can_throw(&source), expected, "{write}");
+    }
+}
+
 /// The shared cases of `proofs/cases/open.json`, which `AnTT` runs on the model:
 /// a named property is read past its field exactly where a key the program
 /// computes, or a view with a wider type, may have written it.
 #[test]
 fn a_named_property_of_an_open_record_is_checked() {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "the facts of a shared case, one for each field of the file"
+    )]
     #[derive(serde::Deserialize)]
     struct Case {
         name: String,
         open: bool,
+        whole: bool,
+        removes: bool,
         wide: bool,
         answer: String,
     }
@@ -178,16 +212,19 @@ fn a_named_property_of_an_open_record_is_checked() {
         .unwrap_or_else(|error| fail(error.to_string()));
     assert!(!cases.cases.is_empty());
     for case in cases.cases {
-        let signature = if case.open {
-            "[key: string]: number | string; "
-        } else {
-            ""
+        let signature = match (case.open, case.whole) {
+            (true, true) => "[key: string]: number; ",
+            (true, false) => "[key: string]: number | string; ",
+            (false, _) => "",
         };
+        let removal = if case.removes { "delete o[key];" } else { "" };
         let write = if case.wide { "o.v = 'a';" } else { "" };
         let source = format!(
             "interface Own {{ {signature}v: number }}\n\
              interface Wide {{ v: number | string }}\n\
+             interface Bag {{ [key: string]: number; other: number }}\n\
              function set(o: Wide): void {{ {write} }}\n\
+             function drop(o: Bag, key: string): void {{ {removal} }}\n\
              function read(o: Own) {{ return o.v; }}\n"
         );
         assert_eq!(

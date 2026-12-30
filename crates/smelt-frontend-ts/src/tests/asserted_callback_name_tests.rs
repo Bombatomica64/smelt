@@ -67,7 +67,7 @@ export const parsed = texts.map(Number as any);
 "),
         &mut ctx,
     )?;
-    ensure!(crate_has_cast(&ctx, PrimitiveCastOp::ToJsNumber));
+    ensure!(crate_has_cast(&ctx, PrimitiveCastOp::NumberOfAny));
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     Ok(())
 }

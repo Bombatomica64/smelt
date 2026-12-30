@@ -81,7 +81,7 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     #48: Tag = {#44: #45, #46: #47}
     #49: List<Tag> = [#38, #43, #48]
     #50: List<Tag> = %3
-    #51: Todo = record_spread {id: #18, title: #31, done: #22, owner: #33, tags: #50, pair: #28} copies [note: #29] sources [#16]
+    #51: Todo = record_spread {id: #18, title: #31, done: #22, owner: #33, tags: #50, pair: #28} copies [note: #29] sources [#16] written [None, Some(Symbol(4)), Some(Symbol(6)), Some(Symbol(7))]
     #52: Todo = %4
     #53: String = json_stringify #52
     #54: None = @14(console_log)

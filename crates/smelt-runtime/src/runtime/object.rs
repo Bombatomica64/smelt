@@ -231,6 +231,9 @@ impl SmeltObject {
     //~ the copy has its key order, undeclared properties and integrity level.
     #[allow(dead_code)]
     fn smelt_adopt<T: SmeltLiveObject + Clone + 'static>(&self, record: &T) {
+// @smelt:if accessors
+        record.smelt_take_accessors(self);
+// @smelt:end
         let live = self.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object));
         if let Some(object) = live {
             if object.smelt_live_become(::std::rc::Rc::new(record.clone())) {

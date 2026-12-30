@@ -5,10 +5,12 @@
 -- The object is a record: a named property has a field of its declared type. A key the program computes may be
 -- that name, and is written at the type of the signature, or deleted. A value the field cannot hold is kept
 -- beside the record. A value is a number here, which says what it is; `fits` says whether the field can hold it.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Nat use suc_inj
 from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub data Place : Type 0 where
   field : ℕ → Place  -- in the field
@@ -38,6 +40,63 @@ plan opened wide = cond (opened || wide) checked direct
 pub data Read : Type 0 where
   value : ℕ → Read
   throws : Read
+
+-- Which records need the question (`OpenKeys::leave_stray`). `signed`: the type has an index signature. `whole`: the
+-- property is of the signature's type, or of that and an absence. `removes`: the program deletes by a key that may be
+-- the name. With a signature alone a computed key writes only values that the field holds.
+unfoldable pub opens : Bool → Bool → Bool → Bool
+opens signed whole removes = cond signed (cond whole removes true) false
+
+mod _ (fits : ℕ → Bool) (signed whole removes wide : Bool) where
+  pub data Ran : Option ℕ → Place → Type 0 where
+    built : (v : ℕ) → fits v ≡ true → Ran (some v) (field v)
+    typed : {held : Option ℕ} {at : Place} (v : ℕ) → Ran held at → fits v ≡ true → Ran (some v) (field v)
+    keyed : {held : Option ℕ} {at : Place} (v : ℕ) → Ran held at → signed ≡ true
+        → (whole ≡ true → fits v ≡ true) → Ran (some v) (put fits v)
+    viewed : {held : Option ℕ} {at : Place} (v : ℕ) → Ran held at → wide ≡ true → Ran (some v) (put fits v)
+    deleted : {held : Option ℕ} {at : Place} → Ran held at → signed ≡ true → removes ≡ true → Ran none gone
+    hidden : {held : Option ℕ} {at : Place} → Ran held at → wide ≡ true → Ran none gone
+
+or_right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or_right true b e = refl
+or_right false b e = e
+
+removal_opens : (signed whole removes : Bool) → signed ≡ true → removes ≡ true → opens signed whole removes ≡ true
+unfolding opens
+removal_opens true true removes s r = r
+removal_opens true false removes s r = refl
+removal_opens false whole removes s r = absurd (grind_qf s)
+
+or_left : (a b : Bool) → a ≡ true → (a || b) ≡ true
+or_left true b e = refl
+or_left false b e = absurd (grind_qf e)
+
+in_place : (fits : ℕ → Bool) (v : ℕ) → fits v ≡ true → field v ≡ put fits v
+unfolding put
+in_place fits v f = grind_qf f
+
+-- Every run of such a program is one that `plan` was asked about: what it does is among what `opens` allows.
+pub opens_sound : (fits : ℕ → Bool) (signed whole removes wide : Bool) {held : Option ℕ} {at : Place}
+    → Ran fits signed whole removes wide held at → Run fits (opens signed whole removes) wide held at
+unfolding opens
+opens_sound fits signed whole removes wide (built v f) = built v f
+opens_sound fits signed whole removes wide (typed v r f) = typed v (opens_sound fits signed whole removes wide r) f
+opens_sound fits signed whole removes wide (viewed v r w) =
+  keyed v (opens_sound fits signed whole removes wide r) (or_right (opens signed whole removes) wide w)
+opens_sound fits signed whole removes wide (deleted r s d) =
+  deleted (opens_sound fits signed whole removes wide r)
+    (or_left (opens signed whole removes) wide (removal_opens signed whole removes s d))
+opens_sound fits signed whole removes wide (hidden r w) =
+  deleted (opens_sound fits signed whole removes wide r) (or_right (opens signed whole removes) wide w)
+opens_sound fits signed true removes wide (keyed v r s f) =
+  subst (λ p. Run fits (opens signed true removes) wide (some v) p) (in_place fits v (f refl))
+    (typed v (opens_sound fits signed true removes wide r) (f refl))
+opens_sound fits signed false removes wide (keyed v r s f) =
+  keyed v (opens_sound fits signed false removes wide r) (or_left (opens signed false removes) wide (partly signed s))
+  where
+    partly : (b : Bool) → b ≡ true → opens b false removes ≡ true
+    partly true e = refl
+    partly false e = absurd (grind_qf e)
 
 -- what a checked read gives, and a write by the name after it needs no more than the field
 unfoldable pub asks : Place → Read
@@ -339,7 +398,95 @@ handle_key_sound itself declared others beside fields part k same b new =
   open_key_sound declared beside fields part k b new
 handle_key_sound seen declared others beside fields part k same b new = absurd (grind_qf (not_itself same))
 
+-- The order of the keys of a `TypedDict` (`write_order` and `write_optional_key` in
+-- crates/smelt-frontend-py/src/lowering/typed_dicts.rs). A field, or the `bool` beside it, says whether the
+-- dictionary has a key, and the list `smelt_order` says when it was added. The text of the dictionary, a loop over it
+-- and its copy follow the list, a read and `in` ask the field, so the two must name the same keys.
+
+-- how often `k` is in a list whose first key it is or is not
+unfoldable pub tally : Bool → ℕ → ℕ
+tally true n = suc n
+tally false n = n
+
+unfoldable pub count : (ℕ → ℕ → Bool) → List ℕ → ℕ → ℕ
+count same [] k = zero
+count same (j ∷ js) k = tally (same j k) (count same js k)
+
+-- the list without the first `k` in it: Python's `list.remove`
+unfoldable pub removes : (ℕ → ℕ → Bool) → List ℕ → ℕ → List ℕ
+removes same [] k = []
+removes same (j ∷ js) k = cond (same j k) js (j ∷ removes same js k)
+
+-- what the program has done: the keys the fields say are there, and the list. `built` is a display, which writes a
+-- list of the keys it gives. An assignment to a key that is there changes neither.
+mod _ (same : ℕ → ℕ → Bool) where
+  pub data Kept : (ℕ → Bool) → List ℕ → Type 0 where
+    built : (has : ℕ → Bool) (keys : List ℕ) → ((j : ℕ) → count same keys j ≡ tally (has j) zero) → Kept has keys
+    added : {has : ℕ → Bool} {keys : List ℕ} (k : ℕ) → Kept has keys → ((j : ℕ) → same k j ≡ true → has j ≡ false)
+        → Kept (λ j. same k j || has j) (keys ++ (k ∷ []))
+    taken_out : {has : ℕ → Bool} {keys : List ℕ} (k : ℕ) → Kept has keys → same k k ≡ true
+        → ((j : ℕ) → same k j ≡ true → has j ≡ true)
+        → Kept (λ j. cond (same k j) false (has j)) (removes same keys k)
+
+swapped : (a b : Bool) (n : ℕ) → tally a (tally b n) ≡ tally b (tally a n)
+unfolding tally
+swapped true true n = refl
+swapped true false n = refl
+swapped false true n = refl
+swapped false false n = refl
+
+count_added : (same : ℕ → ℕ → Bool) (keys : List ℕ) (k j : ℕ)
+    → count same (keys ++ (k ∷ [])) j ≡ tally (same k j) (count same keys j)
+unfolding count
+count_added same [] k j = refl
+count_added same (x ∷ xs) k j =
+  ap (tally (same x j)) (count_added same xs k j) ∙ swapped (same x j) (same k j) (count same xs j)
+
+-- Taking out a key that is in the list takes it out once, and no other.
+count_removed : (same : ℕ → ℕ → Bool) (alike : (i k j : ℕ) → same i k ≡ true → same i j ≡ same k j)
+    (keys : List ℕ) (k j n : ℕ) → count same keys k ≡ suc n
+    → tally (same k j) (count same (removes same keys k) j) ≡ count same keys j
+unfolding count removes tally
+count_removed same alike [] k j n e = absurd (grind_qf e)
+count_removed same alike (x ∷ xs) k j n e = go (λ h. count_removed same alike xs k j n h) (same x k) refl e
+  where
+    go : (count same xs k ≡ suc n → tally (same k j) (count same (removes same xs k) j) ≡ count same xs j)
+        → (b : Bool) → same x k ≡ b → tally b (count same xs k) ≡ suc n
+        → tally (same k j) (count same (cond b xs (x ∷ removes same xs k)) j) ≡ tally (same x j) (count same xs j)
+    go rest true q h = ap (λ b. tally b (count same xs j)) (sym (alike x k j q))
+    go rest false q h =
+      swapped (same k j) (same x j) (count same (removes same xs k) j)
+        ∙ ap (tally (same x j)) (rest h)
+
+add_told : (b has : Bool) → (b ≡ true → has ≡ false) → tally b (tally has zero) ≡ tally (b || has) zero
+unfolding tally
+add_told true true e = absurd (grind_qf (e refl))
+add_told true false e = refl
+add_told false has e = refl
+
+remove_told : (b has : Bool) (m : ℕ) → (b ≡ true → has ≡ true) → tally b m ≡ tally has zero
+    → m ≡ tally (cond b false has) zero
+unfolding tally
+remove_told true true m e h = suc_inj h
+remove_told true false m e h = absurd (grind_qf (e refl))
+remove_told false has m e h = h
+
+once : tally true zero ≡ suc zero
+unfolding tally
+once = refl
+
+-- Whatever ran, the list has each key the dictionary has, once, and no other.
+pub order_sound : (same : ℕ → ℕ → Bool) (alike : (i k j : ℕ) → same i k ≡ true → same i j ≡ same k j)
+    {has : ℕ → Bool} {keys : List ℕ} → Kept same has keys → (j : ℕ) → count same keys j ≡ tally (has j) zero
+order_sound same alike (built has keys told) j = told j
+order_sound same alike (added {has} {keys} k r new) j =
+  count_added same keys k j ∙ ap (tally (same k j)) (order_sound same alike r j) ∙ add_told (same k j) (has j) (new j)
+order_sound same alike (taken_out {has} {keys} k r own there) j =
+  let known = order_sound same alike r k ∙ ap (λ b. tally b zero) (there k own) in
+  remove_told (same k j) (has j) (count same (removes same keys k) j) (there j)
+    (count_removed same alike keys k j zero (known ∙ once) ∙ order_sound same alike r j)
+
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
-unfolding plan
+unfolding opens plan
 runs = tt

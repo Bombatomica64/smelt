@@ -8,6 +8,8 @@
     {"name": "unlike_two_reads_on", "table": [["a", "b", ["c", "d"]], ["c", "d", ["e", "f"]], ["e", "f", "apart"]], "pair": ["a", "b"], "answer": "copied"},
     {"name": "two_that_hold_each_other", "table": [["a", "b", ["c", "d"]], ["c", "d", ["a", "b"]], ["c", "d", "stored"]], "pair": ["a", "b"], "answer": "viewed"},
     {"name": "unlike_elsewhere", "table": [["a", "b", "stored"], ["c", "d", "apart"]], "pair": ["a", "b"], "answer": "viewed"},
-    {"name": "seen_the_other_way", "table": [["a", "b", ["a", "b"]], ["b", "a", "apart"]], "pair": ["a", "b"], "answer": "viewed"}
+    {"name": "seen_the_other_way", "table": [["a", "b", ["a", "b"]], ["b", "a", "apart"]], "pair": ["a", "b"], "answer": "viewed"},
+    {"name": "a_property_of_two_records", "table": [["a", "b", ["c", "d"]], ["a", "b", ["e", "f"]], ["c", "d", "stored"], ["e", "f", "stored"]], "pair": ["a", "b"], "answer": "viewed"},
+    {"name": "a_property_of_two_records_one_unlike", "table": [["a", "b", ["c", "d"]], ["a", "b", ["e", "f"]], ["c", "d", "stored"], ["e", "f", "apart"]], "pair": ["a", "b"], "answer": "copied"}
   ]
 }

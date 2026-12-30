@@ -594,82 +594,30 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Converts a regex boolean match operation to Rust text using the `fancy-regex` crate.
-    ///
-    /// The emitted expression compiles the pattern at the call site so the dependency stays
-    /// interchangeable with a future cached-regex helper module.
-    ///
-    /// `fancy-regex` rather than `regex`: both JavaScript and Python patterns
-    /// use look-around and backreferences, which the `regex` crate rejects at
-    /// compile time — `/\((?!\?:)/.test(s)` (Hono's reg-exp router) panicked
-    /// with "look-around ... is not supported". `fancy-regex` delegates every
-    /// pattern without those features to `regex` itself, so simple patterns
-    /// match exactly as before, and it ships with the `regex` dependency (see
-    /// `smelt_stdlib::deps`). A backtracking-limit error at match time answers
-    /// "no match", as the `SmeltRegExp` runtime already does.
+    /// Whether `haystack` holds a match of `pattern`, a `RegExp` (`SmeltRegExp`):
+    /// the TypeScript frontend lowers only a stateless `test` to this.
     pub(super) fn regex_is_match_expr(
         &self,
-        op: smelt_hir::RegexMatchOp,
         pattern: &Operand,
         haystack: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        // A JavaScript pattern is a `RegExp` on `regress` (`SmeltRegExp`); the
-        // frontend only lowers a stateless `test` here, which is a search.
-        if self.indexes_utf16() {
-            let regexp_text = self.regexp_operand_expr(pattern)?;
-            let haystack_text = self.string_like_operand_expr(haystack, "regex match")?;
-            return Ok(regexp_text.postfix(format!(
-                ".is_match({haystack_text})",
-                haystack_text = haystack_text.looked_at().delimited()
-            )));
-        }
-        let pattern_text =
-            self.host_utf8_text(self.string_like_operand_expr(pattern, "regex match")?);
-        let haystack_text =
-            self.host_utf8_text(self.string_like_operand_expr(haystack, "regex match")?);
-        let regex_text = RustExpr::atom(format!(
-            "fancy_regex::Regex::new({pattern_text}).expect(\"regex compile failed\")",
-            pattern_text = pattern_text.looked_at().delimited()
-        ));
-        Ok(match op {
-            smelt_hir::RegexMatchOp::Search => {
-                regex_text.postfix(format!(".is_match({haystack_text}).unwrap_or(false)", haystack_text = haystack_text.looked_at().delimited()))
-            }
-            smelt_hir::RegexMatchOp::Match => {
-                regex_text.postfix(format!(
-                    ".find({haystack_text}).ok().flatten().is_some_and(|smelt_m| smelt_m.start() == 0)", haystack_text = haystack_text.looked_at().delimited()
-                ))
-            }
-            smelt_hir::RegexMatchOp::FullMatch => {
-                regex_text.postfix(format!(
-                    ".find(&{haystack_text}).ok().flatten().is_some_and(|smelt_m| smelt_m.start() == 0 && smelt_m.end() == {haystack_text}.len())", haystack_text = haystack_text.tight()
-                ))
-            }
-        })
+        let regexp_text = self.regexp_operand_expr(pattern)?;
+        let haystack_text = self.string_like_operand_expr(haystack, "regex match")?;
+        Ok(regexp_text.postfix(format!(
+            ".is_match({haystack_text})",
+            haystack_text = haystack_text.looked_at().delimited()
+        )))
     }
 
-    /// Converts a regex replacement operation to Rust text using the `regex` crate.
+    /// `haystack` with the matches of `pattern`, a `RegExp`, replaced by the text
+    /// `replacement` expands to: ECMA-262 `@@replace`, all of them when the pattern
+    /// has the `g` flag.
     pub(super) fn regex_replace_expr(
         &self,
-        op: smelt_hir::StringReplaceOp,
         pattern: &Operand,
         haystack: &Operand,
         replacement: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        // A Python pattern is `re` syntax, matched by `fancy-regex`.
-        if !self.indexes_utf16() {
-            let force_all = matches!(op, smelt_hir::StringReplaceOp::All);
-            self.require_string_operands(&[pattern, haystack, replacement], "regex replace")?;
-            let pattern_text = self.string_like_operand_expr(pattern, "regex replace")?;
-            let haystack_text = self.string_like_operand_expr(haystack, "regex replace")?;
-            let replacement_text = self.string_like_operand_expr(replacement, "regex replace")?;
-            return Ok(RustExpr::chain(format!(
-                "smelt_py_regex_replace({pattern_text}, {haystack_text}, {replacement_text}, {force_all})",
-                pattern_text = pattern_text.looked_at().delimited(),
-                haystack_text = haystack_text.looked_at().delimited(),
-                replacement_text = replacement_text.looked_at().delimited()
-            )));
-        }
         let regex_text = self.regexp_operand_expr(pattern)?;
         let haystack_text = self.string_like_operand_expr(haystack, "regex replace")?;
         let replacement_text = self.string_like_operand_expr(replacement, "regex replace")?;
@@ -837,38 +785,19 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// Converts a regex split operation to Rust text using the `fancy-regex` crate.
-    ///
-    /// A backtracking-limit error on one piece drops that piece, the same
-    /// no-match answer the other `fancy-regex` sites give.
+    /// The parts of `haystack` between the matches of `pattern`, a `RegExp`:
+    /// ECMA-262 `@@split`.
     pub(super) fn regex_split_expr(
         &self,
         pattern: &Operand,
         haystack: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        // A JavaScript pattern splits with ECMA-262 `@@split` (`SmeltRegExp`).
-        if self.indexes_utf16() {
-            let regexp_text = self.regexp_operand_expr(pattern)?;
-            let haystack_text = self.string_like_operand_expr(haystack, "regex split")?;
-            return Ok(regexp_text.postfix(format!(
-                ".split_string({haystack_text})",
-                haystack_text = haystack_text.looked_at().delimited()
-            )));
-        }
-        self.require_string_operands(&[pattern, haystack], "regex split")?;
-        let regex_text = RustExpr::atom(format!(
-            "fancy_regex::Regex::new(&{}).expect(\"regex compile failed\")",
-            self.operand_expr(pattern)?.tight()
-        ));
-        let haystack_text = self.operand_expr(haystack)?;
-        Ok(RustExpr::atom_on(
-            &regex_text,
-            format!(
-                "{regex_text}.split({haystack_text}).filter_map(Result::ok).map(str::to_owned).collect::<Vec<_>>()",
-                regex_text = regex_text.tight(),
-                haystack_text = haystack_text.looked_at().delimited()
-            ),
-        ))
+        let regexp_text = self.regexp_operand_expr(pattern)?;
+        let haystack_text = self.string_like_operand_expr(haystack, "regex split")?;
+        Ok(regexp_text.postfix(format!(
+            ".split_string({haystack_text})",
+            haystack_text = haystack_text.looked_at().delimited()
+        )))
     }
 
     /// `receiver.match(pattern)` / `receiver.search(pattern)` on an erased

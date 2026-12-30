@@ -1,0 +1,10 @@
+{'name': 'a', 'count': 0, 'parts': [1, 2.5, None], 'nothing': None} {'name': 'b', 'count': 2, 'parts': [1, 2.5, None], 'more': {'yes': True}, 'nothing': None}
+{'library': 'x', 'reason': None, 'changed': 3} {'library': 'y', 'reason': 'late', 'ratio': 0.5, 'names': ['a']}
+[None, 1, 'two', 2.5, 3] 5
+TWO
+['4', 'a']
+{'a': 1, 2: 3} 2
+{'a': 3, 'b': 3}
+XXX
+3 {'a': 1, 'b': 2, 'c': True}
+{'start': 0, 'text': 'module', 'k': 1}

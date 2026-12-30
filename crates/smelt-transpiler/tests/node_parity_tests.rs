@@ -3086,6 +3086,13 @@ fn flat_depth_typed() -> TestResult {
     verify_node_parity("flat_depth_typed")
 }
 
+/// `flat` of a `T[]`: an item is an array only when `T` is one at the call. The
+/// list came back as it was.
+#[test]
+fn flat_of_a_type_parameter() -> TestResult {
+    verify_node_parity("flat_of_a_type_parameter")
+}
+
 /// Methods of an object literal reading their own `this` are bound to the
 /// record the literal builds (decision A1): through an unannotated binding, an
 /// interface factory and parameter, array elements, a nested literal and an

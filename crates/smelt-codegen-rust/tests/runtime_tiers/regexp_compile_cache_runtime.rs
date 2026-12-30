@@ -13,8 +13,8 @@
 //! `Clone` preserves *both* (the slot is an `Rc<RefCell<usize>>`), so handing every
 //! use a clone of one cached instance would fuse distinct source objects and let
 //! one call site's `/g` scan position leak into another's. Only the pure half is
-//! shared: the compiled `fancy_regex` automaton, a function of the pattern text
-//! alone, memoized per thread in `SMELT_REGEX_CACHE`.
+//! shared: the compiled `regress` automaton, a function of the pattern text
+//! alone, memoized per thread in `SMELT_REGRESS_CACHE`.
 //!
 //! These tests pin the part a string golden cannot: that after the memo, `/g`
 //! scanning still behaves like JavaScript. `lastIndex` must advance across
