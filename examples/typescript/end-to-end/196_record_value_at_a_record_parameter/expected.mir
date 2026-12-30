@@ -67,7 +67,7 @@ fn main (FuncId(2)) -> None
   bb2:
     %4 = call fn1(copy %0) -> bb3
   bb3:
-    %5 = call @console_log(move %4, move %0.field1) -> bb4
+    %5 = call @console_log(move %4, copy %0.field1) -> bb4
   bb4:
     return undefined
 

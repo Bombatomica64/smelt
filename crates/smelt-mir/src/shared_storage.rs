@@ -76,6 +76,7 @@ pub fn is_scalar(types: &TypeInterner, ty: TypeId) -> bool {
                 | Type::BigInt
                 | Type::Float
                 | Type::String
+                | Type::Variants(_)
                 | Type::PyStr
                 | Type::Symbol
                 | Type::None(_)
@@ -103,6 +104,7 @@ pub fn dict_key_uses_js_key_map(types: &TypeInterner, key_ty: TypeId) -> bool {
             | Type::FixedInt(_)
             | Type::BigInt
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr,
         ) => false,
         Some(Type::Float | Type::PyValue) => true,

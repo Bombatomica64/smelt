@@ -81,6 +81,9 @@ pub struct Crate {
     /// them until a value has the type.
     #[serde(default)]
     pub mentioned_shapes: Vec<crate::Interface>,
+    /// The unions of string literals the source declares values at.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub literal_texts: crate::literal_texts::LiteralTextNotes,
     /// Record fields that some object literal supplies through a `get`
     /// accessor, as `(record name, field name)`.
     ///

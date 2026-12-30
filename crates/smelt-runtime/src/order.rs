@@ -220,6 +220,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltErasedFunction"),
     Entry::Blank("this_channel"),
     Entry::Item("SmeltThisBinding"),
+    Entry::Item("smelt_called_on"),
     Entry::Blank("unknown & write_through"),
     Entry::Item("smelt_object_write_through"),
     Entry::Item("SmeltLiveObject"),
@@ -235,6 +236,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_class_with_side"),
     Entry::Item("smelt_side_get"),
     Entry::Item("smelt_stray_refuse"),
+    Entry::Item("smelt_refuse_claim"),
     Entry::Item("smelt_stray_check"),
     Entry::Item("smelt_admitting"),
     Entry::Item("smelt_stray_clone"),
@@ -322,6 +324,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_SmeltUnknown_for_wide_tuples"),
     Entry::Item("impl_serde_for_JsString"),
     Entry::Item("smelt_text"),
+    Entry::Item("smelt_variants"),
     Entry::Item("impl_serde_Serialize_for_SmeltUnknown"),
     Entry::Item("smelt_json_stringify"),
     Entry::Item("smelt_json_quote"),
@@ -446,6 +449,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("impl_SmeltInspect_for_erased_containers"),
     Entry::Item("smelt_inspect_class"),
     Entry::Item("impl_SmeltInspect_for_SmeltMatch"),
+    Entry::Item("smelt_inspect_variants"),
     Entry::Item("smelt_convert_erased"),
 ];
 

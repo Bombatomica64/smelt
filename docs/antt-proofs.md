@@ -53,7 +53,6 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means. `walk_checks.rs` asks the same summary, counting writes to maps, sets, records and dicts, whether a loop leaves what it walks alone: it then steps over the storage itself, and a Python one drops its size check. Counting only the writes that can take a property away, it asks whether a `for...in` may skip the test that its key is still there |
 | `Captures` | `reassigned_after` in `capture_paths.rs`: may a closure copy the variable it captures? | `copied_sound`: after `copied`, whatever the body runs next leaves the captured variable as it was. `older_kept`: a variable that has started anew leaves the older one alone. The body then gives its own up at its last read, as any other local (`GivenUp` in `flow_graph/liveness.rs`) |
 | `Loan` | `loan.rs`: may a value read out of cells that others share be read in place instead of copied? | `place_sound`: where the answer is `place`, no borrowed cell is written while the value may still be used, by the body, a call or code that runs while it waits, so nothing panics; and each holds what it held at the read. `used_held`: every use is at such a point. Which kinds of write end the loan is a parameter |
-| `Parts` | `part_on_last_use.rs` with `flow_graph/parts.rs`: may a field or a tuple item be moved out of a variable that is read later? | `reads_find`: where the notes follow from each other, every read of a part finds it in the variable, whatever ran before: another turn of a loop, a branch or a handler. `noted_there`: so does every part noted at a place. `taken_gone`: a part that is not noted is gone after its read, so the notes are needed |
 | `Compared` | `lists_only_compared` in `compared_lists.rs`: may a list read out of an erased array, or the lists of a dictionary read out of an erased object, hold copies of their elements? | `compared_sound`: where every statement between the conversion and the operation that reads the list only builds a value, the operation reads what the array held at the conversion. `dictionary_sound`: the same for the array at every key of a dictionary. `acting_differs`: one other statement is enough for the two to differ. That the statements the Rust lists as building write no list is tested, not proved |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
@@ -75,6 +74,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
 | `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `fallback_sound` and `fallback_typed`: `o.v ?? other`, or a default, of a value read at the answer's type and the absences it replaces (`Uses::fallback_slots`) answers what JavaScript does, of the answer's type, and `default_keeps_null`: the two differ where a `null` is kept; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read. A `TypedDict` (`typed_dicts.rs` of the Python front end) rests on `named_key_sound`, `open_key_sound` and `part_stays_open` with nothing beside the record: a declared key is its field and any other is in `smelt_rest`. `order_sound`: whatever keys were added and removed, `smelt_order` lists each key the fields say is there once, and no other, so its text and a loop agree with a read. `opens_sound`: a record whose signature holds exactly the property's type needs the question only where the program deletes by a key that may be the name (`OpenKeys::leave_stray`), since every other computed write then fits the field |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
+| `Variants` | `held_texts` and `holds_only` in `literal_variants.rs`: which variables and properties of a union of string literals may be a Rust enum | `variants_sound`: where the plan answers `variants`, whatever is stored there, under any other name it has, is one of the texts of its union, at every point of every run, for any run-time data and whatever order the statements run in and however often. `decide_sound`: the same for the texts the compiler finds. A text a program casts, reads from outside or writes through a wider type is not taken on trust: it makes the variable a string. `spelled_back`: an enum value gives its text back, and `same_variant`: two are the same exactly where the texts are, so `===`, `switch` and keys may use the enum |
 | `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
 | `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
@@ -113,8 +113,9 @@ There is no axiom and no hole. Notes on the edges:
   whole number that `a / b` reaches, and it is above `a / b` by at most a part in 2^53. IEEE 754 gives both.
 - A parameter needs no rule of its own. A call is an edge from the arguments to the parameters, and
   `Flow.invariant` holds for any graph.
-| `Sharing` | the model of `sharing.rs` in `smelt-mir`: which values are handed on without a copy, and which elements of a shared list are read in place ([`sharing.md`](sharing.md)) | `shares_as_copies`, `reads_same`: a program whose answer has no clash on any path reads at every look what it reads when every site copies, whatever others write into the parts that `ends` names |
-| `Settled` | `settled` in `sharing/check.rs`: the check of a whole answer | `settled_valid`: what it accepts has no clash on any path, whatever notes it is given. The notes of a block may leave out a reference that nothing uses from there on (`only`) |
+| `Sharing` | the model of `sharing.rs` in `smelt-mir`: which values, and which fields of them, are handed on without a copy, and which elements of a shared list are read in place ([`sharing.md`](sharing.md)) | `shares_as_copies`, `reads_same`: a program whose answer has no clash on any path reads at every look what it reads when every site copies, whatever others write into the parts that `ends` names |
+| `Settled` | `settled` in `sharing/check.rs`: the check of a whole answer | `settled_valid`: what it accepts has no clash on any path, whatever notes it is given. The notes of a block may leave out a reference that nothing uses from there on (`only`), and may say of one that it points anywhere inside a cell (`deep`), which ends the notes of `y = y.next` in a loop. `last_need`: where a reference is the last to need a part (`leaving`), nothing else reads the part later, so a local that cannot be a reference in the generated code takes it out |
+| `Places` | what the paths of fields add to `Sharing` | `whole_valid`, `whole_reads_same`: a program that names whole variables only is asked what the model without paths asked, so what was proved for it still holds. `beside_owned`, `beside_lent`: parts beside each other are never in each other's way. `overlap_owned`, `overlap_lent`: a part and one inside it always are, whichever way round. `stored_unused`: after a store into a part nothing uses what was there. `lent_part_changed`, `lent_part_stored`, `lent_part_moved`, `moved_part_read`, `stored_through`, `moved_through`: without the clash named, a program that reads a wrong value would pass, for any two paths that overlap |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 
 ## What stays trusted
@@ -154,9 +155,6 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Installed`: that `module_references.rs` lists every function a statement or a body names, that a function is
   called only by code that was given it, and that a member with one assignment is never deleted (`prototype_members.rs`
   leaves the others to the prototype object). A mistake there calls a member that Node says is not there;
-- for `Parts`: that the liveness of `flow_graph` gives notes that follow from each other, along the edges of a call that
-  throws too, and that it counts every read of the whole variable as one of each part. A mistake there is a use of a
-  moved value, which rustc refuses: never a wrong value;
 - for `Captures`: which statement assigns a variable or starts it anew, that the closure itself does not write it
   (that is another reason to share the cell);
 - for `Copies`: that a `number` local which no closure captures changes only where a statement or a call defines it,
@@ -173,10 +171,15 @@ The proofs do not show that the Rust is correct. Trusted are:
   accessor reads and writes the property itself, or the property holds an instance read as a class above; that a property
   that holds a union of records has a pair for every arm and every arm it enters (`held_records`); and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
   on the number of pairs only ever answers `copied`;
-- for `Plain`, the reading of the program (`plain_text/definitions.rs`): that every assignment, call, `return`, capture
+- for `Plain`, the reading of the program (`definitions.rs`): that every assignment, call, `return`, capture
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
   come from (`slice`, `trim`, `repeat`, `toUpperCase`, `join`, NFC and NFD add no `%` of their own; NFKC can, so it
   counts as a text from elsewhere, and so does everything that is not listed);
+- for `Variants`, the reading of the program: that every assignment, call, `return`, capture, literal, spread and
+  constructor that gives a variable or a property a text is among its definitions (`definitions.rs`,
+  `definitions/record_fields.rs`), that a test finds what `definitions/tested_texts.rs` says, and that `other_names.rs` in
+  codegen names every other type an object is seen at. Whoever calls an exported function gives a parameter a value of its
+  Rust type;
 - for `Requests`, Kruskal's theorem: among endlessly many types made by finitely many constructors, one is embedded in
   a later one. The theorem takes it as its premise `Full`, so it is not an axiom. Also trusted: that a program has
   finitely many constructors (`same_label` counts a record the compiler made by the names of its fields), and that a
@@ -211,7 +214,7 @@ The proofs do not show that the Rust is correct. Trusted are:
   removal through `remove_`, and that a dictionary read from a value of no static type (`take_entries`) splits its keys
   the same way. `tests/python_parity/typed_dicts.rs` runs these against CPython;
 - for `Moved`: that every access to the dictionary asks the struct first or takes the entries back (`js_map.rs`), and that
-  `stores_through_a_wider_name` (`wide_stores.rs`) finds every place where a dictionary may be read as a `TypedDict`,
+  `stores_through_a_wider_name` (`seen_at.rs`) finds every place where a dictionary may be read as a `TypedDict`,
   a call of the program's own code through a dynamic value included. In a program where it finds none the read makes a
   copy, so a place it misses loses a write: a **wrong value**;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
@@ -407,6 +410,23 @@ The Rust test is `the_records_seen_in_place_are_those_of_the_shared_cases` in `s
 
 The Rust test is `the_calls_that_print_are_those_of_the_shared_cases` in `plain_text/tests.rs`.
 
+### `variants.json`
+
+```json
+{"name": "property_given_in_the_other", "unions": {"a.mode": ["fast", "slow"], "b.mode": ["fast", "slow"]},
+ "definitions": [["a.mode", {"text": "fast"}], ["b.mode", null]], "views": [["a", "b"]], "asked": "a.mode", "answer": "text"}
+```
+
+- `unions`: the variables, each with the texts of its declared union. `a.mode` is a property of a record of its own.
+- `definitions`: `[variable, text]`, the assignments of the program, which run in any order. A text is
+  `{"text": "..."}` as written, the name of a variable, `{"tested": [...]}` for one from elsewhere that a test found to be
+  one of these, or `null` for one from elsewhere.
+- `views` (optional): two records that an object goes between.
+- `answer`: `"variants"` if `asked` may be an enum of its union, `"text"` if it stays a string. `"variants"` where the file
+  says `"text"` is a **wrong value**.
+
+The Rust test is `the_enums_are_those_of_the_shared_cases` in `literal_variants/tests.rs`.
+
 ### `int32.json`
 
 The Rust test is `the_prover_answers_the_shared_cases` in `int32/shared_cases.rs`. There are three kinds of case.
@@ -598,9 +618,15 @@ The Rust test is `requests_are_taken_as_the_shared_cases_say` in `instances/test
 ### `sharing.json`
 
 `functions` hold a program: `params`, the names that `owns` lists as owners, and `blocks`, each with its
-steps and the blocks that may come next. A step is `["fresh", x]`, `["change", x]`, `["look", x]`,
-`["site", s, y, x]` for `y = x`, or `["call", f, [x, ..]]`, where `f` is the position of a function. `copies`
-are the sites that copy, and `answer` is `valid` or `clash`.
+steps and the blocks that may come next. A step is
+
+- `["fresh", x]`, a new value for `x`;
+- `["change", p]`, `["store", p]`, `["look", p]`: a part changes in place, is replaced, or is read;
+- `["site", s, y, p]` for `y = p`, and `["part", s, y, p]` where `y` takes what is behind the handle at `p`;
+- `["ends", [s, ..]]`: what was taken at these sites from behind a handle may be written;
+- `["call", f, [x, ..]]`, where `f` is the position of a function.
+
+`p` is a name and the numbers of the fields on the way, `x.0.1`, or a name alone. `copies` are the sites that copy, and `answer` is `valid` or `clash`.
 
 A case may say what the `fewest` copies cost, with `weights` for sites that do not cost 1 and
 `conflicts`, sets of sites of which one has to copy, each with its amount. The Rust test tries every
@@ -684,6 +710,30 @@ In `Plain` (2026-12-25):
 | the set is not checked at the end | `plain_sound` | 0: enough rounds ran |
 | only the first definition of a variable takes it out, which the check at the end makes sound | none | 2 |
 | one round, which the check at the end makes sound | none | 1: `given_two_away_from_another`, added for it |
+
+In `Variants` (2026-12-30):
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| a text from elsewhere counts as one of the union | `gives_sound` | 0: the rounds find it |
+| a tested text without what the test found | `gives_sound` | 0: the rounds find it |
+| a read whose texts are not compared with the union | `fits_at` | 4 |
+| a new object whose text is not checked | `made_fine` | 0: the rounds find it |
+| a write under another name of the object, not counted | `written_fine` | 0: the rounds find it |
+| an object handed on without its new name | `handed_fine` | 0: the rounds find it |
+| an answer that is always `variants` | `variants_sound` | 11 |
+
+The same rule in Rust, with one mistake at a time (2026-12-30). Each was caught by the unit tests of
+`literal_variants`, not by a proof, which is about the model:
+
+| Planted in the Rust rule | Tests that fail |
+| --- | --- |
+| any text is dropped where a variable is read | 11 |
+| a tested text brings in nothing | 2 |
+| the records an object goes between are not joined | 3 |
+| a class constructed as `new this(..)` is not seen | 1 |
+| a property left unset is not seen | 1 |
+| what a generic function answers is not looked at | 3 |
 
 In `Requests` (2026-12-27). What `embeds` says is not what the theorem is about, so only the cases see the first five:
 
@@ -859,6 +909,29 @@ fail too.
 And in the Rust of `check.rs`: the first six fail the shared cases, and all but the temporary fail the random programs
 of `decide_tests.rs` too. Notes that do not follow, of the references or of the later uses, are refused by
 `check/notes_tests.rs`, which hands the check notes that say too little.
+
+With the paths of fields (2026-12-29):
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| a note that stands for all inside a cell goes on one field further | `reaches` | 1 |
+| a note of one cell taken for one of all inside it | `noted_by` | 0: the notes of the cases are the least ones |
+| the site of a guard ignored between two notes | `stood` | 0: the same |
+| the notes keep no name | `noted_only` | 0: the same |
+| a reference needs only what is around its cell, not what is inside | `resting_noted` | 4 |
+| a part that is used is found only from above | `hits_by` | 2 |
+| what is left out of a use asked at the wrong path | `hits_by` | 0: no path left out is around the region, so the two paths ask the same |
+| the use of what is around a stored part left out | `used_now` | 2 |
+| what is around a stored part used with all that is in it | `around_has` | 8 |
+| a note of a path alone taken for one of all further in | `noted_in` | 0: the notes of the cases are the least ones |
+| `Sharing`: a store uses what lies beside the part too | `used_now`, `stored_in_moved` | not counted |
+| a store into a part ends the use of the whole | `used_later` | 1 |
+| a store into a part not checked | `stores_apart` | 2 |
+| a store through a reference | `alters_own` | 1 |
+| a move of a part asked of the whole variable | `moves_apart` | 12 |
+| `Sharing`: a guard does not need what is inside the cell it was taken from | `guarded`, `rests_covers` | 1 |
+| `Sharing`: a store into a part ends the use of every part | `not_store`, `used_later` | not counted |
+| `Sharing`: everything inside a cell is inside every other | `covered_at` | 5 |
 
 In `Moved` (2026-12-29):
 

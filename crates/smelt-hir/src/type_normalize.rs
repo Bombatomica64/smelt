@@ -124,6 +124,17 @@ pub fn peel_optional(types: &TypeInterner, ty: TypeId) -> (TypeId, bool, bool) {
     (base, undefined, null)
 }
 
+/// Whether one look at a value says whether it is a `ty`: a primitive, a union of
+/// them, or one that may be absent.
+#[must_use]
+pub fn is_checked_at_once(types: &TypeInterner, ty: TypeId) -> bool {
+    match types.get(peel_optional(types, ty).0) {
+        Some(Type::Float | Type::String | Type::Bool | Type::BigInt) => true,
+        Some(Type::Union(members)) => members.iter().all(|own| is_checked_at_once(types, *own)),
+        _ => false,
+    }
+}
+
 /// Wrap `base` in the canonical optional layers for the given absences (see
 /// [`optional_with`]); `base` itself when it admits neither.
 ///
@@ -283,6 +294,7 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
         | Type::BigInt
         | Type::Float
         | Type::String
+        | Type::Variants(_)
         | Type::PyStr
         | Type::Symbol
         | Type::PropKey

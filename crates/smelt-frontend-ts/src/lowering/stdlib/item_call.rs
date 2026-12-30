@@ -252,6 +252,12 @@ impl ModuleBuilder<'_> {
         // An overload's return may fall back to the implementation's, which
         // can spell the parts of a callable view; no call binds those.
         let return_ty = self.view_parts_at_bound(&callee.type_params, return_ty);
+        let stated = return_ty;
+        let return_ty = if self.is_claim(callee.return_ty, stated) {
+            callee.return_ty
+        } else {
+            return_ty
+        };
         let callee = body.push_expr(Expr {
             kind: ExprKind::Item(
                 callee.item,
@@ -265,7 +271,24 @@ impl ModuleBuilder<'_> {
             ty: return_ty,
             span,
         });
-        self.call_after_dropped_arguments(call_expr, dropped_before_call, span, body)
+        let value =
+            self.call_after_dropped_arguments(call_expr, dropped_before_call, span, body)?;
+        // The body the call reaches may find no entry, which the checker does not say.
+        if instance.is_some()
+            && matches!(
+                self.ctx.krate.types.get(return_ty),
+                Some(Type::Optional(..))
+            )
+            && self.checker_says_present(call.span.start, call.span.end)
+        {
+            self.note_asserted_present(value, body);
+        }
+        Ok(if stated == return_ty {
+            value
+        } else {
+            let asked = self.claim_at((call.span.start, call.span.end), stated);
+            self.claim(value, asked, span, body)
+        })
     }
 
     /// The overload's indexed return (`T[K]`), evaluated for this call, where

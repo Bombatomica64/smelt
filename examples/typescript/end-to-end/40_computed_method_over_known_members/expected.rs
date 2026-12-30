@@ -739,6 +739,32 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
+/// Makes an enum the text of each of its arms.
+macro_rules! smelt_variants {
+    ($name:ident { $first:ident = $first_text:tt $(, $arm:ident = $text:tt)* }) => {
+        #[allow(dead_code)]
+        impl $name {
+            /// Its text.
+            pub const fn as_str(self) -> &'static str {
+                match self { Self::$first => $first_text, $(Self::$arm => $text),* }
+            }
+            /// Whether that is the empty text.
+            pub const fn is_empty(self) -> bool { self.as_str().is_empty() }
+            /// Its text, as the program holds one.
+            fn text(self) -> JsString {
+                match self { Self::$first => smelt_text!($first_text).clone(), $(Self::$arm => smelt_text!($text).clone()),* }
+            }
+            /// The one with this text. A test of the program found it to be one of them.
+            fn of_text<T: PartialEq<str> + ?Sized>(text: &T) -> Self {
+                if *text == *$first_text { return Self::$first; }
+                $(if *text == *$text { return Self::$arm; })*
+                unreachable!("a text outside the union")
+            }
+        }
+        impl Default for $name { fn default() -> Self { Self::$first } }
+        impl ::std::fmt::Display for $name { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(self.as_str()) } }
+    };
+}
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -801,22 +827,36 @@ struct Body {
 struct Counter {
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HeadOrTail {
+    Head,
+    Tail,
+}
+smelt_variants!(HeadOrTail { Head = "head", Tail = "tail" });
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum JsonOrRawOrText {
+    Json,
+    Raw,
+    Text,
+}
+smelt_variants!(JsonOrRawOrText { Json = "json", Raw = "raw", Text = "text" });
+
 fn main() {
     let body: Body;
     let counter: Counter;
     let _smelt_tmp_2: Body = Body::new();
     body = _smelt_tmp_2;
-    let _smelt_tmp_3: JsString = read(&body, smelt_text!("json"));
+    let _smelt_tmp_3: JsString = read(&body, JsonOrRawOrText::Json);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_3)); };
-    let _smelt_tmp_5: JsString = read(&body, smelt_text!("text"));
+    let _smelt_tmp_5: JsString = read(&body, JsonOrRawOrText::Text);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    let _smelt_tmp_7: JsString = read(&body, smelt_text!("raw"));
+    let _smelt_tmp_7: JsString = read(&body, JsonOrRawOrText::Raw);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
     let _smelt_tmp_9: Counter = Counter::new();
     counter = _smelt_tmp_9;
-    let _smelt_tmp_10: f64 = count(&counter, smelt_text!("head"));
+    let _smelt_tmp_10: f64 = count(&counter, HeadOrTail::Head);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_10))); };
-    let _smelt_tmp_12: f64 = count(&counter, smelt_text!("tail"));
+    let _smelt_tmp_12: f64 = count(&counter, HeadOrTail::Tail);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_12))); };
     return;
 }
@@ -857,16 +897,16 @@ impl Counter {
 
 use super::*;
 
-pub(crate) fn read(body: &Body, key: &JsString) -> JsString {
+pub(crate) fn read(body: &Body, key: JsonOrRawOrText) -> JsString {
     let mut _smelt_tmp_3: JsString;
     let _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: JsString;
-    let _smelt_tmp_2: bool = key == "json";
+    let _smelt_tmp_2: bool = key == JsonOrRawOrText::Json;
     if _smelt_tmp_2 {
     let _smelt_tmp_4: JsString = body.json();
     _smelt_tmp_3 = _smelt_tmp_4;
     } else {
-    _smelt_tmp_5 = key == "text";
+    _smelt_tmp_5 = key == JsonOrRawOrText::Text;
     if _smelt_tmp_5 {
     let _smelt_tmp_7: JsString = body.text();
     _smelt_tmp_6 = _smelt_tmp_7;
@@ -879,9 +919,9 @@ pub(crate) fn read(body: &Body, key: &JsString) -> JsString {
     return _smelt_tmp_3;
 }
 
-pub(crate) fn count(counter: &Counter, key: &JsString) -> f64 {
+pub(crate) fn count(counter: &Counter, key: HeadOrTail) -> f64 {
     let mut _smelt_tmp_3: f64;
-    let _smelt_tmp_2: bool = key == "head";
+    let _smelt_tmp_2: bool = key == HeadOrTail::Head;
     if _smelt_tmp_2 {
     let _smelt_tmp_4: f64 = counter.head();
     _smelt_tmp_3 = _smelt_tmp_4;

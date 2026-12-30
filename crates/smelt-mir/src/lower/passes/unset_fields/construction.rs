@@ -54,7 +54,11 @@ type SettledClass = (Symbol, HashSet<Symbol>);
 
 /// The class `function` constructs and the fields its constructor settles;
 /// `None` for a function that is no constructor.
-pub(super) fn settled_fields(mir: &Mir, function: &MirFunction) -> Option<SettledClass> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared with an analysis of the finished program, and with no other crate"
+)]
+pub(crate) fn settled_fields(mir: &Mir, function: &MirFunction) -> Option<SettledClass> {
     let HirOrigin::ClassConstructor { class, .. } = function.origin else {
         return None;
     };

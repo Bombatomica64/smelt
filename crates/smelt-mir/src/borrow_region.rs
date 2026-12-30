@@ -339,6 +339,7 @@ impl Names<'_> {
                     | Type::FixedInt(_)
                     | Type::BigInt
                     | Type::String
+                    | Type::Variants(_)
                     | Type::PyStr
                     | Type::None(_)
             )

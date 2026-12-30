@@ -41,9 +41,10 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    Absence, BinOp, PrimitiveCastOp, Symbol, Type, TypeArgumentValue, TypeId,
-    type_normalize::peel_optional,
+    Absence, AsyncOp, BinOp, PrimitiveCastOp, Symbol, Type, TypeArgumentValue, TypeId,
+    type_normalize::{is_checked_at_once, peel_optional},
 };
+use smelt_stdlib::is_typed_array_class_name;
 
 use crate::{
     BasicBlock, BlockId, BodyOwner, BuiltinFn, Callee, GlobalProjection, LocalDecl, LocalId,
@@ -51,6 +52,7 @@ use crate::{
 };
 
 use super::super::LoweringFacts;
+use crate::sharing::Held;
 
 /// Per temporary that holds a narrowed read, a wider type of the place: the
 /// declared one, or that without its absences.
@@ -67,48 +69,125 @@ pub(in crate::lower) fn keep_declared_types(mir: &mut Mir, facts: &LoweringFacts
     // First at the declared type itself, then, where a test excluded the
     // absence too, at the declared type without it: `wide(o.v)` takes any
     // `number | string`, and `o.v` of a `{ v?: number | string }` is one.
-    for with_absence in [true, false] {
-        let records = Records::of(mir);
-        let widened: Vec<(BodyOwner, DeclaredTypes)> = facts
-            .reads
-            .iter()
-            .filter_map(|(owner, reads)| {
-                let wide = wide_types(mir, *owner, &reads.narrowed, with_absence);
-                let kept = accepted_reads(mir, &records, *owner, wide, &|_, _| false);
-                (!kept.is_empty()).then_some((*owner, kept))
-            })
-            .collect();
-        for (owner, reads) in widened {
-            if let Some((locals, blocks)) = body_mut(mir, owner) {
-                widen(locals, blocks, &reads, with_absence);
-            }
+    for whole in [true, false] {
+        read_as(mir, facts, (Asks::Value, whole), |uses, _, narrowed| {
+            wide_types(uses, narrowed, whole)
+        });
+    }
+    let is_erased = |own: &(LocalId, TypeId)| mir.types.get(own.1) == Some(&Type::Unknown);
+    if !facts
+        .reads
+        .values()
+        .any(|reads| reads.narrowed.iter().any(is_erased))
+    {
+        return;
+    }
+    // `const x: number | undefined = get(o, k)`, where the checker says `number`, takes
+    // the `undefined` of an absent key: an erased value that is still narrow is read at
+    // the type of a slot that takes more than the narrow type does.
+    let mut tried = true;
+    let mut choice = 0_usize;
+    while std::mem::take(&mut tried) {
+        read_as(
+            mir,
+            facts,
+            (Asks::Value, false),
+            |uses, blocks, narrowed| {
+                let wide = slot_types(uses, blocks, narrowed, choice);
+                tried |= !wide.is_empty();
+                wide
+            },
+        );
+        choice = choice.saturating_add(1);
+    }
+    // `get(o, k) - 1` of an absent key is `NaN`, as JavaScript converts it.
+    for asks in [Asks::Number, Asks::Addend] {
+        read_as(mir, facts, (asks, false), |uses, _, narrowed| {
+            let is_number = |local| uses.is_number(&Operand::Copy(Place::Local(local)));
+            let numbers = uses.erased(narrowed).filter(|(local, _)| is_number(*local));
+            numbers.collect()
+        });
+    }
+}
+
+/// In each body, reads those of the `candidates` as wide which every use `asks` for so
+/// ([`widen`]).
+fn read_as(
+    mir: &mut Mir,
+    facts: &LoweringFacts,
+    how: (Asks, bool),
+    mut candidates: impl FnMut(&Uses<'_>, &[BasicBlock], &[(LocalId, TypeId)]) -> DeclaredTypes,
+) {
+    let widened: Vec<(BodyOwner, DeclaredTypes)> = {
+        let program = &*mir;
+        let records = Records::of(program);
+        let bodies = facts.reads.iter().filter_map(|(owner, reads)| {
+            let body = program.body(*owner)?;
+            let uses = Uses {
+                mir: program,
+                records: &records,
+                locals: body.locals,
+                result: result_type(program, *owner)?,
+                yielded: yielded_type(program, *owner),
+                reads: DeclaredTypes::new(),
+                kept: &|_, _| false,
+                asks: how.0,
+            };
+            let wide = candidates(&uses, body.blocks, &reads.narrowed);
+            let kept = taken_reads(
+                Uses {
+                    reads: wide,
+                    ..uses
+                },
+                body.blocks,
+            );
+            (!kept.is_empty()).then_some((*owner, kept))
+        });
+        bodies.collect()
+    };
+    for (owner, reads) in widened {
+        if let Some((locals, blocks)) = body_mut(mir, owner) {
+            widen(locals, blocks, &reads, how);
         }
     }
 }
 
+/// Of the types of slots that take more than an erased value of `narrowed` was read at,
+/// the one at `choice`.
+fn slot_types(
+    uses: &Uses<'_>,
+    blocks: &[BasicBlock],
+    narrowed: &[(LocalId, TypeId)],
+    choice: usize,
+) -> DeclaredTypes {
+    let mut erased = uses.erased(narrowed).peekable();
+    if erased.peek().is_none() {
+        return DeclaredTypes::new();
+    }
+    let handed = HandedTo::of(uses, blocks);
+    let types = &uses.mir.types;
+    erased
+        .filter_map(|(local, _)| {
+            let wider = handed.wider_types(local).into_iter();
+            let ty = wider
+                .filter(|ty| is_checked_at_once(types, *ty))
+                .nth(choice)?;
+            Some((local, ty))
+        })
+        .collect()
+}
+
 /// The type to try for each of `reads` that is still narrow: the declared one,
 /// or the declared one without its absences.
-fn wide_types(
-    mir: &Mir,
-    owner: BodyOwner,
-    reads: &[(LocalId, TypeId)],
-    with_absence: bool,
-) -> DeclaredTypes {
-    let Some(body) = mir.body(owner) else {
-        return HashMap::new();
-    };
-    let present = |ty| peel_optional(&mir.types, ty).0;
+fn wide_types(uses: &Uses<'_>, reads: &[(LocalId, TypeId)], whole: bool) -> DeclaredTypes {
     reads
         .iter()
         .filter_map(|(local, declared)| {
-            let held = body.locals.get(local.index())?.ty;
-            let wide = if with_absence {
-                *declared
-            } else {
-                present(*declared)
-            };
-            let is_narrow = present(held) != present(*declared);
-            (is_narrow && (with_absence || (wide != *declared && present(held) == held)))
+            let held = uses.local_type(*local)?;
+            let without = uses.present(*declared);
+            let wide = if whole { *declared } else { without };
+            let is_narrow = uses.present(held) != without;
+            (is_narrow && (whole || (wide != *declared && uses.present(held) == held)))
                 .then_some((*local, wide))
         })
         .collect()
@@ -137,13 +216,10 @@ pub(super) fn accepted_reads(
     reads: DeclaredTypes,
     kept: KeptProperties<'_>,
 ) -> DeclaredTypes {
-    if reads.is_empty() {
-        return reads;
-    }
     let (Some(body), Some(result)) = (mir.body(owner), result_type(mir, owner)) else {
         return HashMap::new();
     };
-    let mut uses = Uses {
+    let uses = Uses {
         mir,
         records,
         locals: body.locals,
@@ -151,10 +227,20 @@ pub(super) fn accepted_reads(
         yielded: yielded_type(mir, owner),
         reads,
         kept,
+        asks: Asks::Value,
     };
-    let carriers = Carriers::collect(&mut uses, body.blocks);
+    taken_reads(uses, body.blocks)
+}
+
+/// The reads of `uses` each use of which asks for the value so, with the temporaries
+/// that collect them.
+fn taken_reads(mut uses: Uses<'_>, blocks: &[BasicBlock]) -> DeclaredTypes {
+    if uses.reads.is_empty() {
+        return uses.reads;
+    }
+    let carriers = Carriers::collect(&mut uses, blocks);
     let mut refused = HashSet::new();
-    for block in body.blocks {
+    for block in blocks {
         for statement in &block.statements {
             if !carriers.is_step(statement) {
                 uses.refuse_in_statement(statement, &mut refused);
@@ -346,6 +432,7 @@ pub(super) fn conversions(mir: &Mir, records: &Records<'_>, owner: BodyOwner) ->
         yielded: yielded_type(mir, owner),
         reads: DeclaredTypes::new(),
         kept: &|_, _| false,
+        asks: Asks::Value,
     };
     let mut found = Vec::new();
     for block in body.blocks {
@@ -398,6 +485,21 @@ pub(super) enum Slot {
     Any,
     /// A value of one of these types.
     Arms(Arms),
+    /// The number JavaScript converts the value to.
+    Number,
+    /// The same, except that a text is joined: an operand of `+`.
+    Addend,
+}
+
+/// How the uses of a read ask for its value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Asks {
+    /// As it is ([`Slot::Any`], [`Slot::Arms`]).
+    Value,
+    /// Converted to a number ([`Slot::Number`]).
+    Number,
+    /// Converted to a number, by a `+` too ([`Slot::Addend`]).
+    Addend,
 }
 
 /// The types a slot admits, one by one.
@@ -482,6 +584,8 @@ pub(super) struct Uses<'mir> {
     pub(super) reads: DeclaredTypes,
     /// The properties whose object may hold another value than one of their type.
     pub(super) kept: KeptProperties<'mir>,
+    /// What the uses of `reads` are to ask for.
+    pub(super) asks: Asks,
 }
 
 impl Uses<'_> {
@@ -629,18 +733,30 @@ impl Uses<'_> {
     /// their declared type.
     ///
     /// A read that finds another value counts as one no slot takes: the index
-    /// `xs[t]` reads is a number, whatever takes the element.
+    /// `xs[t]` reads is converted to a number, whatever takes the element.
     fn refuse_but(
         &self,
         mut needed: Vec<LocalId>,
         slots: &[(&Operand, Slot)],
         refused: &mut HashSet<LocalId>,
     ) {
-        for (operand, slot) in slots {
+        let indexes = slots.iter().filter_map(|(own, _)| {
+            let Place::Index { base, index, .. } = own.place()? else {
+                return None;
+            };
+            let named = self.names_a_property(self.local_type(*base)?);
+            Some((&**index, if named { &Slot::Any } else { &Slot::Number }))
+        });
+        for (operand, slot) in slots.iter().map(|(own, slot)| (*own, slot)).chain(indexes) {
             if let Some((local, declared)) = self.read(operand)
                 && match slot {
-                    Slot::Any => true,
-                    Slot::Arms(arms) => self.admits(arms, declared, self.local_type(local)),
+                    Slot::Any => self.asks == Asks::Value,
+                    Slot::Arms(arms) => {
+                        self.asks == Asks::Value
+                            && self.admits(arms, declared, self.local_type(local))
+                    }
+                    Slot::Number => self.asks != Asks::Value,
+                    Slot::Addend => self.asks == Asks::Addend,
                 }
                 && let Some(at) = needed.iter().position(|own| *own == local)
             {
@@ -813,7 +929,7 @@ impl Uses<'_> {
 
     /// The slots `computed` hands its operands to, when it is assigned to a local
     /// of type `dest`. An operand that is not here is one the operation needs at
-    /// the type it has.
+    /// the type it has; it takes one of [`Slot::Number`] as a number.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "an operation that is not here computes with its operands"
@@ -870,24 +986,55 @@ impl Uses<'_> {
             | Rvalue::ListFill {
                 list, value: item, ..
             }
-            | Rvalue::ListContains { list, item }
-            | Rvalue::ListSearch { list, item, .. }
             | Rvalue::SetAdd { set: list, item }
-            | Rvalue::SetContains { set: list, item }
             | Rvalue::DictSet {
                 dict: list,
                 value: item,
                 ..
-            } => self.element_slots(self.operand_type(list), vec![item]),
-            Rvalue::ListUnshift { list, items } | Rvalue::ListSplice { list, items, .. } => self
-                .element_slots(
-                    self.operand_type(list),
-                    items
-                        .iter()
-                        .filter(|item| !item.spread)
-                        .map(|item| &item.value)
-                        .collect(),
-                ),
+            } => Self::and_converted(
+                computed,
+                self.element_slots(self.operand_type(list), vec![item]),
+            ),
+            Rvalue::ListContains { list, item }
+            | Rvalue::ListSearch { list, item, .. }
+            | Rvalue::SetContains { set: list, item }
+            | Rvalue::SetRemove {
+                set: list, item, ..
+            }
+            | Rvalue::DictContainsKey {
+                dict: list,
+                key: item,
+                ..
+            }
+            | Rvalue::DictRemoveKey {
+                dict: list,
+                key: item,
+            }
+            | Rvalue::DictGet {
+                dict: list,
+                key: item,
+                default: None,
+            } => {
+                let sought = self.sought_slot(list, item).map(|slot| (item, slot));
+                Self::and_converted(computed, sought.into_iter().collect())
+            }
+            Rvalue::OptionalIndex {
+                receiver, index, ..
+            } if self.is_held(index)
+                && self
+                    .operand_type(receiver)
+                    .is_some_and(|ty| self.names_a_property(ty)) =>
+            {
+                vec![(index, Slot::Any)]
+            }
+            Rvalue::ListUnshift { list, items } | Rvalue::ListSplice { list, items, .. } => {
+                let single = items.iter().filter(|item| !item.spread);
+                let stored = single.map(|item| &item.value).collect();
+                Self::and_converted(
+                    computed,
+                    self.element_slots(self.operand_type(list), stored),
+                )
+            }
             Rvalue::GlobalSet { global, value } => self
                 .mir
                 .global(*global)
@@ -966,11 +1113,74 @@ impl Uses<'_> {
                 rhs,
             } => [(lhs, rhs), (rhs, lhs)]
                 .into_iter()
-                .filter(|(text, other)| self.is_text(text) && self.converts_to_text(other))
-                .map(|(_, other)| (other, Slot::Any))
+                .filter_map(|(own, other)| {
+                    if self.is_text(own) {
+                        self.converts_to_text(other).then_some((other, Slot::Any))
+                    } else {
+                        self.is_number(own).then_some((other, Slot::Addend))
+                    }
+                })
                 .collect(),
-            _ => Vec::new(),
+            // `n.toFixed(d)` runs on the number itself, and converts `d`.
+            Rvalue::NumericFormat { digits, .. } => {
+                digits.iter().map(|own| (own, Slot::Number)).collect()
+            }
+            Rvalue::NumericToStringRadix { radix, .. } => vec![(radix, Slot::Number)],
+            Rvalue::NumberToLocaleString { .. } => Vec::new(),
+            _ => Self::and_converted(computed, Vec::new()),
         }
+    }
+
+    /// `slots`, and one of [`Slot::Number`] for each other operand that `computed`
+    /// computes with. One that it holds on to ([`Held`]) is not converted: it is
+    /// needed at the type it has, except where the operation makes a number of it first.
+    fn and_converted<'use_>(
+        computed: &'use_ Rvalue,
+        mut slots: Vec<(&'use_ Operand, Slot)>,
+    ) -> Vec<(&'use_ Operand, Slot)> {
+        let held = Held::by(computed);
+        let makes_numbers = matches!(
+            computed,
+            Rvalue::TypedArrayNew { .. }
+                | Rvalue::ByteArrayOp { .. }
+                | Rvalue::AsyncOp {
+                    op: AsyncOp::Sleep | AsyncOp::SetTimeout | AsyncOp::SetInterval,
+                    ..
+                }
+        );
+        computed.reads(|operand| {
+            let is_named = slots.iter().any(|(own, _)| std::ptr::eq(*own, operand));
+            if !is_named && (makes_numbers || !held.holds(operand)) {
+                slots.push((operand, Slot::Number));
+            }
+        });
+        slots
+    }
+
+    /// Whether the text of any value names an entry of the collection type `collection`.
+    fn names_a_property(&self, collection: TypeId) -> bool {
+        let types = &self.mir.types;
+        matches!(types.get(self.present(collection)), Some(Type::Dict(key, _))
+            if types.get(*key) == Some(&Type::String))
+    }
+
+    /// The slot of `sought`, which an operation looks for among the items or the keys of
+    /// `collection`. Like `===`, it takes any value: one of no type they have is not found.
+    fn sought_slot(&self, collection: &Operand, sought: &Operand) -> Option<Slot> {
+        let held = self.present(self.operand_type(collection)?);
+        let (Type::List(own) | Type::Set(own) | Type::Dict(own, _) | Type::JsMap(own, _)) =
+            self.mir.types.get(held)?
+        else {
+            // The text of any value names a property.
+            return self.is_held(sought).then_some(Slot::Any);
+        };
+        Some(
+            if self.is_held(sought) && is_checked_at_once(&self.mir.types, *own) {
+                Slot::Any
+            } else {
+                self.slot(*own, None)
+            },
+        )
     }
 
     /// The slots of `optional ?? fallback`, which answers a `dest`: either is the
@@ -1035,6 +1245,21 @@ impl Uses<'_> {
             .into_iter()
             .filter_map(|item| Some((item, self.element_slot(self.present(collection?))?)))
             .collect()
+    }
+
+    /// Those of `narrowed` that read an erased value at another type.
+    fn erased(&self, narrowed: &[(LocalId, TypeId)]) -> impl Iterator<Item = (LocalId, TypeId)> {
+        let is_erased = |ty| self.mir.types.get(ty) == Some(&Type::Unknown);
+        narrowed.iter().copied().filter(move |(local, declared)| {
+            is_erased(*declared) && self.local_type(*local).is_some_and(|own| !is_erased(own))
+        })
+    }
+
+    /// Whether `operand` has the type of a JavaScript number.
+    fn is_number(&self, operand: &Operand) -> bool {
+        let held = self.operand_type(operand);
+        matches!(operand, Operand::Const(crate::Constant::Float(_)))
+            || held.is_some_and(|ty| self.mir.types.get(ty) == Some(&Type::Float))
     }
 
     /// Whether `operand` is a read to give the type of a Python value of no
@@ -1194,6 +1419,17 @@ impl Uses<'_> {
     /// The slot `collection[index]` is.
     fn index_slot(&self, collection: TypeId, index: &Operand) -> Option<Slot> {
         let held = self.present(collection);
+        // An item of a typed array is a number of its kind, whatever is stored.
+        if let Some(Type::Class { name, .. }) = self.mir.types.get(held)
+            && !self.records.0.contains_key(name)
+            && self
+                .mir
+                .symbols
+                .source(*name)
+                .is_some_and(is_typed_array_class_name)
+        {
+            return Some(Slot::Number);
+        }
         let Some(Type::Tuple(items)) = self.mir.types.get(held) else {
             return self.element_slot(held);
         };
@@ -1314,50 +1550,157 @@ impl Uses<'_> {
     }
 }
 
-/// Gives each of `reads` its wide type, in its declaration and where it is read.
+/// Has each of `reads` take the value its uses ask for: at its wide type, in its
+/// declaration too, which is `whole` when it is the declared one; or as a number.
 fn widen(
     locals: &mut [LocalDecl],
     blocks: &mut [BasicBlock],
     reads: &DeclaredTypes,
-    keeps_absence: bool,
+    (asks, whole): (Asks, bool),
 ) {
-    for (local, wide) in reads {
-        if let Some(decl) = locals.get_mut(local.index()) {
-            decl.ty = *wide;
+    if asks == Asks::Value {
+        for (local, wide) in reads {
+            if let Some(decl) = locals.get_mut(local.index()) {
+                decl.ty = *wide;
+            }
         }
     }
+    let read_wide = |read: &mut Rvalue, wide: TypeId| {
+        let (Rvalue::UnknownCast { value, .. } | Rvalue::ClaimedRead { value, .. }) = read else {
+            return;
+        };
+        if whole {
+            *read = Rvalue::Use(value.clone());
+        } else if asks == Asks::Number {
+            *read = Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: value.clone(),
+            };
+        } else if let Rvalue::ClaimedRead { adds, .. } = read
+            && asks == Asks::Addend
+        {
+            *adds = true;
+        } else if let Rvalue::UnknownCast { target, .. } | Rvalue::ClaimedRead { target, .. } = read
+        {
+            *target = wide;
+        }
+    };
     for block in blocks {
+        for statement in &mut block.statements {
+            if let Statement::Assign { dest, value } = statement
+                && matches!(value, Rvalue::ClaimedRead { .. })
+                && let Some(wide) = reads.get(dest)
+            {
+                read_wide(value, *wide);
+            }
+        }
         // Inside a `try` the narrowing is a call of its own, for its throw. One
         // that only an absence can still make throw stays one.
-        let Some(Terminator::Call {
+        if let Some(Terminator::Call {
             callee: Callee::Op(op, rendered),
             dest,
             target,
             ..
         }) = &mut block.terminator
-        else {
-            continue;
-        };
-        let Some(wide) = reads.get(dest) else {
-            continue;
-        };
-        if let Rvalue::UnknownCast {
-            value,
-            target: asserted,
-        } = op.as_mut()
+            && matches!(
+                **op,
+                Rvalue::UnknownCast { .. } | Rvalue::ClaimedRead { .. }
+            )
+            && let Some(wide) = reads.get(dest)
         {
-            if keeps_absence {
-                let read = Statement::Assign {
-                    dest: *dest,
-                    value: Rvalue::Use(value.clone()),
-                };
+            read_wide(op, *wide);
+            if whole {
                 let next = Terminator::Goto(*target);
-                block.statements.push(read);
+                let answer = Statement::Assign {
+                    dest: *dest,
+                    value: (**op).clone(),
+                };
+                block.statements.push(answer);
                 block.terminator = Some(next);
-            } else {
-                *asserted = *wide;
+            } else if asks == Asks::Value {
                 *rendered = rendered.and(Some(*wide));
             }
         }
+    }
+}
+
+/// The slots each temporary of a body is handed to, and the temporaries it is
+/// copied to.
+pub(super) struct HandedTo<'uses> {
+    /// What the uses of the body are judged by.
+    uses: &'uses Uses<'uses>,
+    /// By temporary, the slots with types of their own, in order.
+    slots: HashMap<LocalId, Vec<Arms>>,
+    /// By temporary, the made-up ones it is copied to.
+    copies: HashMap<LocalId, Vec<LocalId>>,
+}
+
+impl<'uses> HandedTo<'uses> {
+    /// Those of the body with `blocks`.
+    pub(super) fn of(uses: &'uses Uses<'uses>, blocks: &[BasicBlock]) -> Self {
+        let mut slots: HashMap<LocalId, Vec<Arms>> = HashMap::new();
+        let mut copies: HashMap<LocalId, Vec<LocalId>> = HashMap::new();
+        let mut note = |found: Vec<(&Operand, Slot)>| {
+            for (operand, slot) in found {
+                if let (Some(source), Slot::Arms(arms)) = (operand.local(), slot) {
+                    slots.entry(source).or_default().push(arms);
+                }
+            }
+        };
+        for block in blocks {
+            for statement in &block.statements {
+                note(uses.statement_slots(statement));
+                if let Statement::Assign {
+                    dest,
+                    value: Rvalue::Use(operand),
+                } = statement
+                    && let Some(source) = operand.local()
+                    && uses
+                        .locals
+                        .get(dest.index())
+                        .is_some_and(|decl| uses.is_made_up(decl))
+                {
+                    copies.entry(source).or_default().push(*dest);
+                }
+            }
+            if let Some(terminator) = &block.terminator {
+                note(uses.terminator_slots(terminator));
+            }
+        }
+        Self {
+            uses,
+            slots,
+            copies,
+        }
+    }
+
+    /// The types of the slots the temporary `carrier` is handed to, by itself or by
+    /// the temporaries it is copied to, that take more than it does: the last ones
+    /// first.
+    pub(super) fn wider_types(&self, carrier: LocalId) -> Vec<TypeId> {
+        let Some(own) = self.uses.local_type(carrier) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        let mut held = vec![carrier];
+        let mut at = 0_usize;
+        while let Some(source) = held.get(at).copied() {
+            at = at.saturating_add(1);
+            for arms in self.slots.get(&source).into_iter().flatten() {
+                if self.uses.is_wider(arms, own)
+                    && let Some(ty) = arms.ty
+                    && !found.contains(&ty)
+                {
+                    found.push(ty);
+                }
+            }
+            for copy in self.copies.get(&source).into_iter().flatten() {
+                if !held.contains(copy) {
+                    held.push(*copy);
+                }
+            }
+        }
+        found.reverse();
+        found
     }
 }

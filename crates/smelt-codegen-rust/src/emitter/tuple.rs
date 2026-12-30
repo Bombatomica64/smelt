@@ -175,8 +175,16 @@ impl FunctionEmitter<'_> {
         // comes out as stored, which a field of a generic record declares
         // whatever the record is instantiated at.
         let read = self.operand_borrow_expr(tuple)?.part(index);
-        let item = match tuple.local() {
-            Some(local) => self.taken_apart(tuple, (local, index), (read, *item_ty))?,
+        let part = match tuple.place() {
+            Some(Place::Local(base)) => Some((*base, index.to_string())),
+            Some(Place::Field { base, field }) => {
+                let name = self.context.names().field_text(self.mir, *field);
+                Some((*base, format!("{name}.{index}")))
+            }
+            _ => None,
+        };
+        let item = match part {
+            Some(named) => self.taken_apart(tuple, named, (read, *item_ty))?,
             None => read.cloned_value(),
         };
         self.rendered_at_type(&item, *item_ty, dest_ty, &self.render_scope())

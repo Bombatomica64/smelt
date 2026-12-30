@@ -1,0 +1,44 @@
+null + 1 1
+true + 1 2
+undefined + 1 NaN
+1 + undefined NaN
+both NaN
+undefined > 1 false
+undefined <= 1 false
+null < 1 true
+text * 2 42
+text - 2 19
+null / 2 0
+undefined % 2 NaN
+null ** 2 0
+Math.max NaN
+Math.floor NaN
+Math.sqrt 3
+Math.abs 0
+Math.hypot 5
+minus NaN
+minus null 1
+plus NaN
+plus text 5
+increment NaN
+add to 2
+or a number NaN
+template undefined years
+text + age: undefined
++ text undefined!
+sum 42
+compared true
+n undefined
+twice threw true
+not -1
+or 0 7
+shift 0
+isNaN true
+Number NaN
+slice abc
+repeat abab
+digits 1
+list slice 2
+index undefined
+switch other
+toFixed threw true

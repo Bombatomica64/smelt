@@ -39,6 +39,10 @@
 //! environment, argv, stdin or files outside their project folder are run every
 //! time: their key is not [`Key::repeatable`]. The local cache still remembers
 //! that this text passed, to answer whether an edit changed it.
+//!
+//! With the local cache on, `smelt build` also finds there what the host runtime
+//! answered when it ran the definition-time code of the same project
+//! ([`ParityStores::share_evaluations`]).
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -67,7 +71,7 @@ use super::{TestResult, nested_rustc};
 /// Bump this whenever the test harness changes how generated crates are built
 /// or invoked (`build_generated_artifacts`, `BuildSlot`, `CARGO_INCREMENTAL`,
 /// default flags or environment in `tests/common/mod.rs`).
-const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v3";
+const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v4";
 
 /// The helpers that build and run generated crates, hashed into the manifest
 /// header: a pull request that edits them reads no result `main` recorded with
@@ -215,6 +219,9 @@ impl CheckKind {
 /// The local cache directory of the checks that are not [`Key::repeatable`].
 const UNREPEATABLE: &str = "unrepeatable";
 
+/// The local cache directory of [`ParityStores::share_evaluations`].
+const EVALUATED: &str = "evaluated";
+
 /// What identifies a check.
 struct Key {
     /// SHA-256 over everything the harness knows of the check.
@@ -360,6 +367,43 @@ impl ParityStores {
             known_only: var("SMELT_PARITY_KNOWN_ONLY").is_some_and(|value| value == "1"),
             ..Self::default()
         }
+    }
+
+    /// Gives the build of `project_root` the answers the host runtime gave to an
+    /// earlier build of the same project.
+    ///
+    /// Running a project's definition-time code means starting `CPython`, and its
+    /// answer depends on no other part of the compiler. (Node runs that of
+    /// TypeScript, which no program of the suites has.) `smelt` keeps the answer
+    /// in the project, under a key of the program and the guest; this puts that
+    /// folder where the next temporary project finds it, one for each text of all
+    /// the project's files and of the evaluator's sources. A program that may not
+    /// answer the same twice gets none.
+    pub(crate) fn share_evaluations(&self, project_root: &Path) -> TestResult {
+        static EVALUATOR: OnceLock<Option<String>> = OnceLock::new();
+        let sources_hash = EVALUATOR.get_or_init(|| {
+            let sources = super::workspace_root()
+                .ok()?
+                .join("crates/smelt-specialize");
+            hash_files(&collect_files_recursive(&sources, &["tests"]).ok()?)
+        });
+        let (Some(root), Some(evaluator)) = (&self.cache, sources_hash) else {
+            return Ok(());
+        };
+        let files = collect_files_recursive(project_root, &["dist", SPECIALIZATION_RECORDS])?;
+        let records = project_root.join(SPECIALIZATION_RECORDS);
+        let has_python = files
+            .iter()
+            .any(|(path, _)| Path::new(path).extension().is_some_and(|kind| kind == "py"));
+        if !has_python || project_files_are_impure(&files) || records.exists() {
+            return Ok(());
+        }
+        let project = hash_files(&files).ok_or("a project of too many files")?;
+        let shared = root.join(EVALUATED).join(evaluator).join(project);
+        fs::create_dir_all(&shared)?;
+        fs::create_dir(&records)?;
+        std::os::unix::fs::symlink(shared, records.join("specialization-cache"))?;
+        Ok(())
     }
 
     /// Runs `verify` (build, run and compare a generated crate) unless the same
@@ -845,6 +889,13 @@ fn hash_crate_key(
     Some(hex::encode(hasher.finalize()))
 }
 
+/// The SHA-256 of a sorted list of `(relative_path, bytes)` entries.
+fn hash_files(files: &[FileEntry]) -> Option<String> {
+    let mut hasher = Sha256::new();
+    hash_file_list(&mut hasher, files)?;
+    Some(hex::encode(hasher.finalize()))
+}
+
 /// Hashes a sorted list of `(relative_path, bytes)` entries.
 fn hash_file_list(hasher: &mut Sha256, files: &[FileEntry]) -> Option<()> {
     hash_u64(hasher, u64::try_from(files.len()).ok()?);
@@ -1012,12 +1063,21 @@ fn cargo_toml_has_impure_dep(manifest: &str) -> bool {
 fn normalize_and_check_rust(source: &str, project_root: &str, tz_explicit: bool) -> (String, bool) {
     let mut out = String::with_capacity(source.len());
     let mut is_pure = true;
-    for line in source.lines() {
-        let names_project = !project_root.is_empty() && line.contains(project_root);
-        if !line.trim().starts_with("// source: ") {
-            // Any non-comment reference to the temporary project directory means
-            // the generated program embeds a scratch path and may access disk.
-            is_pure &= !names_project && !rust_line_is_impure(line, tz_explicit);
+    let mut mentions = source.match_indices(project_root).peekable();
+    let mut end = 0_usize;
+    for whole_line in source.split_inclusive('\n') {
+        end = end.saturating_add(whole_line.len());
+        let line = whole_line.lines().next().unwrap_or_default();
+        let mut names_project = false;
+        while mentions.next_if(|(at, _)| *at < end).is_some() {
+            names_project = !project_root.is_empty();
+        }
+        // Any non-comment reference to the temporary project directory means
+        // the generated program embeds a scratch path and may access disk.
+        if (names_project || rust_line_is_impure(line, tz_explicit))
+            && !line.trim().starts_with("// source: ")
+        {
+            is_pure = false;
         }
         if names_project {
             out.push_str(&line.replace(project_root, "<project>"));
@@ -1041,6 +1101,14 @@ fn normalize_and_check_rust(source: &str, project_root: &str, tz_explicit: bool)
 /// Any `SystemTime::now` or `Instant::now` outside those fixed prelude lines
 /// marks the crate uncacheable.
 fn rust_line_is_impure(line: &str, tz_explicit: bool) -> bool {
+    // Each name below has one of these in it, and few lines do.
+    if !line.contains(':')
+        || !["std::", "rand", "::now"]
+            .iter()
+            .any(|part| line.contains(part))
+    {
+        return false;
+    }
     if line.contains("std::net::")
         || line.contains("std::process::Command")
         || line.contains("std::io::stdin")
@@ -1179,6 +1247,7 @@ fn prune_to_budget(root: &Path, max_bytes: u64) -> io::Result<()> {
         CheckKind::Crate.bucket(),
         CheckKind::Oracle.bucket(),
         UNREPEATABLE,
+        EVALUATED,
     ] {
         let bucket_dir = root.join(bucket);
         if !bucket_dir.is_dir() {
@@ -1319,6 +1388,46 @@ mod tests {
         ensure(
             k1 != test_key(p1.path(), "UTC", "node-parity-zone"),
             "dependency feature change must miss",
+        )
+    }
+
+    /// The folder a build of a project with `source` keeps its evaluations in.
+    fn shared_folder(stores: &ParityStores, source: &str) -> TestResult<Option<PathBuf>> {
+        let project = TempProject::new()?;
+        write_pure_fixture(project.path(), "", "")?;
+        fs::write(project.path().join("src/main.py"), source)?;
+        stores.share_evaluations(project.path())?;
+        let link = project
+            .path()
+            .join(SPECIALIZATION_RECORDS)
+            .join("specialization-cache");
+        Ok(fs::read_link(link).ok())
+    }
+
+    #[test]
+    fn projects_of_one_text_share_their_evaluations() -> TestResult {
+        let cache = TempProject::new()?;
+        let stores = stores_from(&[("SMELT_PARITY_CACHE", cache.path())]);
+        let first = shared_folder(&stores, "class A:\n    x = 1\n")?;
+        ensure(first.is_some(), "a repeatable project must have a folder")?;
+        ensure_eq(
+            &first,
+            &shared_folder(&stores, "class A:\n    x = 1\n")?,
+            "the same text must find what the first build left",
+        )?;
+        ensure(
+            first != shared_folder(&stores, "class A:\n    x = 2\n")?,
+            "another text must not",
+        )?;
+        ensure_eq(
+            &shared_folder(&stores, "import time\nclass A:\n    x = time.time()\n")?,
+            &None,
+            "a program that reads the clock must be evaluated each time",
+        )?;
+        ensure_eq(
+            &shared_folder(&ParityStores::default(), "class A:\n    x = 1\n")?,
+            &None,
+            "without the local cache nothing is shared",
         )
     }
 

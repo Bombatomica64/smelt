@@ -99,7 +99,7 @@ pub(crate) fn storage_of_type(
     ty: TypeId,
 ) -> Option<ExtrasStorage> {
     match mir.types.get(ty) {
-        Some(Type::Class { name, args }) if args.is_empty() => storage(mir, context, *name),
+        Some(Type::Class { name, .. }) => storage(mir, context, *name),
         _ => None,
     }
 }

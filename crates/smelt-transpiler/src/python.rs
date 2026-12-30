@@ -82,12 +82,13 @@ pub(crate) fn module_names(
     named.collect()
 }
 
-/// Reads the classes of the Python modules `sources`, before any is lowered.
-/// `taken` are the names of the program's TypeScript types. No container keeps the
-/// members of the classes `left_out`.
+/// Reads the classes of the Python modules `sources` of the project in
+/// `project_dir`, before any is lowered. `taken` are the names of the program's
+/// TypeScript types. No container keeps the members of the classes `left_out`.
 #[cfg(feature = "python")]
 pub(crate) fn read_program_classes(
     sources: &[&ManifestSource],
+    project_dir: &std::path::Path,
     taken: &HashSet<String>,
     left_out: &BTreeSet<String>,
 ) -> PyProgramClasses {
@@ -104,7 +105,7 @@ pub(crate) fn read_program_classes(
         distinct.text_of(&source.path.display().to_string(), &source.source)
     });
     std::rc::Rc::new(
-        smelt_frontend_py::ProgramClasses::read(texts.clone())
+        smelt_frontend_py::ProgramClasses::read(texts.clone(), project_dir)
             .with_distinct_classes(distinct)
             .with_module_names(module_names(sources))
             .with_decorators(decorators)
@@ -495,6 +496,7 @@ pub(crate) const fn program_decorators(_sources: &[&ManifestSource]) -> ProgramD
 #[cfg(not(feature = "python"))]
 pub(crate) const fn read_program_classes(
     _sources: &[&ManifestSource],
+    _project_dir: &std::path::Path,
     _taken: &HashSet<String>,
     _left_out: &BTreeSet<String>,
 ) -> PyProgramClasses {

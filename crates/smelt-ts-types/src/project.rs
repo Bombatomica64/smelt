@@ -27,7 +27,7 @@ use tsrs_core::tspath::Path as TsPath;
 use tsrs_core::{CompilerOptions, Context, P, Tristate};
 use tsrs_diagnostics::Message;
 use tsrs_tsoptions::{self as tsoptions, ParseConfigHost, ParsedCommandLine};
-use tsrs_vfs::{FS, bundled, vfstest};
+use tsrs_vfs::{FS, bundled, cachedvfs, vfstest};
 
 use crate::TsTypesError;
 use crate::layered_fs::ROOT;
@@ -538,7 +538,10 @@ fn static_base_files() -> &'static StaticBaseFiles {
             entries.push((full, (*text).to_owned()));
         }
         StaticBaseFiles {
-            fs: Arc::new(vfstest::from_map(entries, true)),
+            // The files never change, and every program asks for the same ones:
+            // each import of `@types/node` looks for a package in each directory
+            // above it.
+            fs: Arc::new(cachedvfs::from(vfstest::from_map(entries, true))),
             paths,
         }
     })

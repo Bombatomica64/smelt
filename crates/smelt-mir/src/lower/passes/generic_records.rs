@@ -208,6 +208,7 @@ mod tests {
                 ty: declared_field,
                 visibility: Visibility::Public,
                 optional: false,
+                span: Span::new(smelt_hir::FileId(0), 0, 0),
             }],
             methods: Vec::new(),
             decode_facts: Vec::new(),

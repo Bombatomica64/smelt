@@ -24,7 +24,8 @@
 //! # Scope
 //!
 //! A type the rule cannot copy faithfully is refused at the call with a
-//! blocker naming it, rather than aliased: a generic record, a class that extends
+//! blocker naming it, rather than aliased: a generic class related to another, a view
+//! that may hold a generic record, a class that extends
 //! one the program does not declare, and any type below one. An instance held as a base class is copied as
 //! the class it was built as: each class of such a hierarchy has a function that
 //! copies its cell, and the memo knows the cell. A structural-view target
@@ -45,6 +46,9 @@ use smelt_mir::{Mir, MirField, Operand};
 
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::runtime_demand::Need;
+use crate::structural_views::{
+    instance_args_text, own_generics_text, own_impl_generics_text, record_type_params,
+};
 
 /// The most items a tuple the runtime copies has (`smelt_clone_tuple!`).
 const MAX_TUPLE_ARITY: usize = 8;
@@ -56,6 +60,8 @@ const COPY: &str = "smelt_copy";
 pub(crate) struct CloneRecord {
     /// The Rust type name.
     rust_name: String,
+    /// Its declared type parameters, and those its Rust type has (`crate::generic_elision`).
+    type_params: Vec<(Symbol, bool)>,
     /// The data fields, copied one by one.
     fields: Vec<MirField>,
     /// Shared-cell storage (`struct Name(Rc<RefCell<NameInner>>)`).
@@ -95,13 +101,12 @@ pub(crate) fn clone_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol,
         let (fields, eligible) = match decl {
             crate::names::TypeDecl::Interface(interface) => (
                 crate::classes::effective_interface_fields(mir, interface),
-                interface.type_params.is_empty(),
+                views_name_their_type(mir, context, symbol),
             ),
             crate::names::TypeDecl::Class(class) => (
                 copied_class_fields(mir, class),
-                class.type_params.is_empty()
-                    && (context.is_reference_class(symbol)
-                        || crate::classes::own_virtual_slot_names(mir, class).is_empty())
+                (context.is_reference_class(symbol)
+                    || crate::classes::own_virtual_slot_names(mir, class).is_empty())
                     && has_copyable_relatives(mir, context, symbol)
                     && !mir.symbols.get(symbol).is_some_and(|source| {
                         smelt_stdlib::typescript_stdlib_class(source)
@@ -109,17 +114,26 @@ pub(crate) fn clone_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol,
                     }),
             ),
         };
-        if !eligible {
+        let cells = hierarchy_cells(mir, context, symbol);
+        let declared = record_type_params(mir, symbol);
+        if !eligible || !(cells.is_empty() || declared.is_empty()) {
             continue;
         }
+        let carried = context
+            .type_param_elision()
+            .retain_carried(symbol, declared.clone());
         records.insert(
             symbol,
             CloneRecord {
                 rust_name: planned.as_str().to_owned(),
+                type_params: declared
+                    .into_iter()
+                    .map(|param| (param, carried.contains(&param)))
+                    .collect(),
                 fields,
                 reference: context.is_reference_class(symbol),
                 polymorphic: context.is_polymorphic_class(symbol),
-                cells: hierarchy_cells(mir, context, symbol),
+                cells,
                 json_extras: crate::json_extras::storage(mir, context, symbol),
                 viewed: context.structural_views().implementors(symbol).to_vec(),
                 strays: context.strays().stores_any(symbol),
@@ -127,6 +141,16 @@ pub(crate) fn clone_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol,
         );
     }
     records
+}
+
+/// Whether each record a handle of `target` may hold tells the type the handle has:
+/// one with type parameters of its own does not name their arguments.
+fn views_name_their_type(mir: &Mir, context: &EmitContext, target: Symbol) -> bool {
+    context
+        .structural_views()
+        .implementors(target)
+        .iter()
+        .all(|source| record_type_params(mir, *source).is_empty())
 }
 
 /// The data fields of `class`. A virtual method slot is none: the copy binds its own
@@ -140,8 +164,8 @@ fn copied_class_fields(mir: &Mir, class: &smelt_mir::MirClass) -> Vec<MirField> 
 }
 
 /// Whether the classes related to `class` leave its instances a layout this module
-/// copies: each is declared by the program with at most one base, and none has type
-/// parameters or a converting view.
+/// copies: each is declared by the program with at most one base, and none has a
+/// converting view, or type parameters where another is related to it.
 fn has_copyable_relatives(mir: &Mir, context: &EmitContext, class: Symbol) -> bool {
     let bases = mir.class_mro(class);
     let is_related =
@@ -156,7 +180,7 @@ fn has_copyable_relatives(mir: &Mir, context: &EmitContext, class: Symbol) -> bo
             .iter()
             .filter(|other| is_related(other.name))
             .all(|other| {
-                other.type_params.is_empty()
+                (other.type_params.is_empty() || other.name == class)
                     && other.extra_bases.is_empty()
                     && !(context.is_polymorphic_class(other.name)
                         && context.structural_views().is_target(other.name))
@@ -202,21 +226,37 @@ pub(crate) fn emit_structured_clone_support(
     ordered.sort_by(|left, right| left.1.rust_name.cmp(&right.1.rust_name));
     let mut text = String::new();
     for (symbol, record) in ordered {
+        let args = record
+            .type_params
+            .iter()
+            .map(|(name, _)| emitter.type_id(Type::TypeParam { name: *name }))
+            .collect::<Result<_, _>>()?;
         let ty = emitter.type_id(Type::Class {
             name: *symbol,
-            args: Vec::new(),
+            args,
         })?;
         if !emitter.structured_cloneable_in(ty, &records, &mut HashSet::new())? {
             continue;
         }
         text.push('\n');
+        let params = record.type_params.iter();
+        let carried: Vec<Symbol> = params
+            .filter_map(|(name, is_carried)| is_carried.then_some(*name))
+            .collect();
+        let item = FunctionEmitter::for_generated_item(
+            mir,
+            context,
+            function,
+            carried.iter().copied().collect(),
+        )?;
         let slots = match crate::classes::find_class(mir, *symbol) {
-            Some(class) => emitter.bind_own_virtual_slots_expr(class, ty, COPY)?,
+            Some(class) => item.bind_own_virtual_slots_expr(class, ty, COPY)?,
             None => None,
         };
         text.push_str(&record_impl_text(
             (mir, context),
             (*symbol, record),
+            &item.held_bounds(&carried)?,
             slots.as_ref(),
         )?);
     }
@@ -247,13 +287,7 @@ pub(crate) fn emit_structured_clone_support(
             function,
             params.iter().copied().collect(),
         )?;
-        let bounds = params
-            .into_iter()
-            .map(|param| {
-                let ident = crate::names::type_param(item.symbol_name(param)?);
-                Ok(format!("{ident}: SmeltStructuredClone"))
-            })
-            .collect::<Result<Vec<_>, EmitError>>()?;
+        let bounds = item.held_bounds(&params)?;
         text.push('\n');
         text.push_str(&union_impl_text(
             &item.union_impl_generics(declared)?,
@@ -332,14 +366,17 @@ const CELL_CLONE_FN: &str = "smelt_cloned_cell";
 fn record_impl_text(
     (mir, context): (&Mir, &EmitContext),
     (symbol, record): (Symbol, &CloneRecord),
+    bounds: &str,
     slots: Option<&RustExpr>,
 ) -> Result<String, EmitError> {
     let name = &record.rust_name;
+    let generics = own_impl_generics_text(mir, context, symbol)?;
+    let args = own_generics_text(mir, context, symbol)?;
     if !record.cells.is_empty() {
         return hierarchy_impl_text(mir, context, record, slots);
     }
     let mut text = format!(
-        "impl SmeltStructuredClone for {name} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n"
+        "impl{generics} SmeltStructuredClone for {name}{args}{bounds} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n"
     );
     let field_names: Vec<String> = record
         .fields
@@ -355,15 +392,23 @@ fn record_impl_text(
                 mir,
                 context,
                 (*concrete, symbol),
-                "",
+                &instance_args_text(mir, context, *concrete, symbol)?,
                 &RustExpr::bound("smelt_copy"),
             )?;
+            // Which arguments a handle of a generic record has, its type tells.
+            let found_copy = if args.is_empty() {
+                format!("return Ok({seen});")
+            } else {
+                format!(
+                    "let smelt_seen = {seen}; if let Some(smelt_seen) = (&smelt_seen as &dyn ::std::any::Any).downcast_ref::<Self>() {{ return Ok(smelt_seen.clone()); }}"
+                )
+            };
             text.push_str(&format!(
-                "        if {found} {{ let smelt_copy = {own}.smelt_clone_in(memo)?; return Ok({seen}); }}\n"
+                "        if {found} {{ let smelt_copy = {own}.smelt_clone_in(memo)?; {found_copy} }}\n"
             ));
         }
         text.push_str(&format!(
-            "        let smelt_own = self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner>>().expect(\"a view holds one of its records\");\n"
+            "        let smelt_own = self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner{args}>>().expect(\"a view holds one of its records\");\n"
         ));
     }
     let (source, copied) = if view_target {
@@ -385,7 +430,7 @@ fn record_impl_text(
                     symbol,
                     symbol,
                     &format!(
-                        "::std::rc::Rc::<::std::cell::RefCell<{name}Inner>>::clone(&smelt_cell)"
+                        "::std::rc::Rc::<::std::cell::RefCell<{name}Inner{args}>>::clone(&smelt_cell)"
                     )
                 )?
             ));
@@ -435,12 +480,7 @@ fn record_impl_text(
 
 /// `impl SmeltStructuredClone` for the concrete union enum `name`, generic as
 /// `generics` says where `bounds` hold: each member is copied as itself.
-fn union_impl_text(generics: &str, name: &str, bounds: &[String], arity: usize) -> String {
-    let held = if bounds.is_empty() {
-        String::new()
-    } else {
-        format!(" where {}", bounds.join(", "))
-    };
+fn union_impl_text(generics: &str, name: &str, bounds: &str, arity: usize) -> String {
     let mut arms = String::new();
     for index in 0..arity {
         arms.push_str(&format!(
@@ -448,11 +488,28 @@ fn union_impl_text(generics: &str, name: &str, bounds: &[String], arity: usize) 
         ));
     }
     format!(
-        "impl{generics} SmeltStructuredClone for {name}{held} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n        Ok(match self {{\n{arms}        }})\n    }}\n}}\n"
+        "impl{generics} SmeltStructuredClone for {name}{bounds} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n        Ok(match self {{\n{arms}        }})\n    }}\n}}\n"
     )
 }
 
 impl FunctionEmitter<'_> {
+    /// The `where` clause by which a value of each of the type parameters `params`
+    /// has a copy, or nothing.
+    fn held_bounds(&self, params: &[Symbol]) -> Result<String, EmitError> {
+        let bounds = params
+            .iter()
+            .map(|param| {
+                let ident = crate::names::type_param(self.symbol_name(*param)?);
+                Ok(format!("{ident}: SmeltStructuredClone"))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        Ok(if bounds.is_empty() {
+            String::new()
+        } else {
+            format!(" where {}", bounds.join(", "))
+        })
+    }
+
     /// `structuredClone(operand)` of a typed value. `can_throw` selects the
     /// fallible form, whose `Result` the caller propagates; otherwise the
     /// value holds no function and the copy cannot fail.
@@ -533,6 +590,7 @@ impl FunctionEmitter<'_> {
             | Type::FixedInt(smelt_hir::IntWidth::I32)
             | Type::Bool
             | Type::String
+            | Type::Variants(_)
             | Type::None(_) => true,
             // An erased value is copied by the erased helper, which the
             // program carries when it clones an erased value itself.
@@ -555,6 +613,10 @@ impl FunctionEmitter<'_> {
                     && self.structured_cloneable_in(*item, records, visiting)?
             }
             Type::Function(_) => self.is_callable_handle(ty)?,
+            // One of the record whose impl is judged, which says so
+            // ([`Self::held_bounds`]): the frontend leaves a value typed by one of a
+            // function to the erased helper.
+            Type::TypeParam { .. } => true,
             Type::Union(members) if self.concrete_union_members(ty).is_some() => {
                 self.all_cloneable(members, records, visiting)?
             }
@@ -566,7 +628,7 @@ impl FunctionEmitter<'_> {
                 ) {
                     return Ok(true);
                 }
-                let Some(record) = records.get(name).filter(|_| args.is_empty()) else {
+                let Some(record) = records.get(name) else {
                     return Ok(false);
                 };
                 if !visiting.insert(ty) {
@@ -579,6 +641,8 @@ impl FunctionEmitter<'_> {
                         args: Vec::new(),
                     })?);
                 }
+                let params = record.type_params.iter().zip(args);
+                held.extend(params.filter_map(|((_, carried), arg)| carried.then_some(*arg)));
                 self.all_cloneable(&held, records, visiting)?
             }
             _ => false,

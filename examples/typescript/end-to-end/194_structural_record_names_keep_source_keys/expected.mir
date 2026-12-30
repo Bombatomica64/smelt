@@ -6,7 +6,7 @@ fn snake (FuncId(0)) -> SmeltRecordeb2c9e7c403ea014
     %0 param input: SmeltRecordb0f9eed1febccdc3
     %1 temp: SmeltRecordeb2c9e7c403ea014
   bb0:
-    %1 = {"user_id": move %0.field1, "first_name": move %0.field2}
+    %1 = {"user_id": copy %0.field1, "first_name": copy %0.field2}
     return move %1
 
 fn camel (FuncId(1)) -> SmeltRecordb0f9eed1febccdc3
@@ -14,7 +14,7 @@ fn camel (FuncId(1)) -> SmeltRecordb0f9eed1febccdc3
     %0 param input: SmeltRecordeb2c9e7c403ea014
     %1 temp: SmeltRecordb0f9eed1febccdc3
   bb0:
-    %1 = {"userId": move %0.field4, "firstName": move %0.field5}
+    %1 = {"userId": copy %0.field4, "firstName": copy %0.field5}
     return move %1
 
 fn main (FuncId(2)) -> None
@@ -45,7 +45,7 @@ fn main (FuncId(2)) -> None
   bb3:
     %1 = move %8
     %9 = json_stringify copy %1
-    %10 = move %1.field1 * 2.0
+    %10 = copy %1.field1 * 2.0
     %11 = call @console_log_format(move %9, move %10) -> bb4
   bb4:
     return undefined

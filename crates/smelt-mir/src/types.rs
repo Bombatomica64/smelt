@@ -114,6 +114,15 @@ pub struct Mir {
     pub symbols: smelt_hir::SymbolInterner,
     /// Original source spellings for symbols that were normalized internally.
     pub names: smelt_hir::OriginalNameTable,
+    /// [`smelt_hir::Crate::literal_texts`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub literal_texts: smelt_hir::literal_texts::LiteralTextNotes,
+    /// Those a function declares to return, or its promise to settle to.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub literal_answers: std::collections::BTreeMap<FuncId, smelt_hir::literal_texts::LiteralTexts>,
+    /// The literal unions that are enums, which [`smelt_hir::Type::Variants`] names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<smelt_hir::literal_texts::TextUnion>,
     /// Record fields stored as accessors; see
     /// [`smelt_hir::Crate::accessor_fields`].
     #[serde(default)]
@@ -268,6 +277,9 @@ impl Mir {
             types,
             symbols,
             names,
+            literal_texts: Vec::new(),
+            literal_answers: std::collections::BTreeMap::new(),
+            variants: Vec::new(),
             accessor_fields: Vec::new(),
             container_classes: Vec::new(),
             has_module_states: false,
@@ -614,8 +626,8 @@ pub struct MirDescriptor {
     pub data_descriptor: bool,
     /// Whether the descriptor is bound on the constructor.
     pub is_static: bool,
-    /// Concrete descriptor instance state.
-    pub value_fields: Vec<smelt_hir::DescriptorValueField>,
+    /// What the descriptor's own fields hold. One left out has its default.
+    pub value_fields: Vec<(Symbol, Constant)>,
 }
 
 /// MIR representation of an interface definition.
@@ -651,6 +663,8 @@ pub struct MirField {
     /// instance owns every declared field).
     #[serde(default)]
     pub optional: bool,
+    /// Its declaration, which [`Mir::literal_texts`] may say more of.
+    pub span: Span,
 }
 
 /// MIR representation of a materialized class-level field.
@@ -1215,6 +1229,8 @@ pub enum Constant {
     /// A JavaScript string constant holding a lone surrogate, as its UTF-16
     /// code units (see `smelt_hir::Literal::StringUnits`).
     StringUnits(Vec<u16>),
+    /// The arm of a [`smelt_hir::Type::Variants`] with this text.
+    Variant(u32, String),
     /// JavaScript symbol constant.
     Symbol(String),
     /// JavaScript `undefined` constant.
@@ -1236,6 +1252,7 @@ impl Constant {
             Self::PyInt(_) => Type::PyInt,
             Self::String(_) if language == Language::Python => Type::PyStr,
             Self::String(_) | Self::StringUnits(_) => Type::String,
+            Self::Variant(union, _) => Type::Variants(*union),
             Self::None | Self::Undefined => Type::None(self.absence(language)?),
             Self::Symbol(_) => Type::Symbol,
         };
@@ -1678,6 +1695,19 @@ pub enum Callee {
     /// initialised receiver. The `FuncId` names the BASE constructor, whose
     /// body codegen re-emits over the derived `Self`.
     BaseInit(FuncId),
+}
+
+impl Callee {
+    /// How many of a call's arguments come before the one for the first parameter: a
+    /// base initializer is given the instance first, which is no parameter of the
+    /// constructor it names.
+    #[must_use]
+    pub const fn leading_arguments(&self) -> usize {
+        match self {
+            Self::BaseInit(_) => 1,
+            Self::Static(..) | Self::Indirect(_) | Self::Builtin(_) | Self::Op(..) => 0,
+        }
+    }
 }
 
 /// How a `console` call reads its arguments.

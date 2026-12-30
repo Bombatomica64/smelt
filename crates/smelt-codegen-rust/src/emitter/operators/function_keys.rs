@@ -236,8 +236,12 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         form: FunctionKeyForm,
     ) -> Result<String, EmitError> {
-        let text = self.operand_expr(operand)?;
         let hold = self.function_hold(operand)?;
+        let text = if hold == FunctionHold::Handle {
+            self.operand_value_place_expr(operand)?
+        } else {
+            self.operand_expr(operand)?
+        };
         if form == FunctionKeyForm::Token {
             return Ok(Self::function_token(hold, &text));
         }

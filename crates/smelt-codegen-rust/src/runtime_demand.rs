@@ -181,6 +181,8 @@ declare_needs! {
     /// the JavaScript string runtime converts through it, and a Python program
     /// calls it on its own `String`s.
     StringToNumber,
+    /// The enums of the program's unions of string literals.
+    Variants,
     /// The `JsString` UTF-16 string type and its borrowed `JsStr` view.
     JsString,
     /// `JsNull`, the Rust type of a value typed exactly `null`.
@@ -507,6 +509,8 @@ declare_needs! {
     ThisChannel,
     /// A read of that channel.
     ThisRead,
+    /// A method taken as a value, which asks its call for the instance.
+    MethodReceivers,
     /// Receiver validation for a Promise static read as a callable.
     PromiseReceiver,
     /// JavaScript `[[Construct]]` through a function value.
@@ -584,6 +588,9 @@ declare_needs! {
     NullishTest,
     /// `IntoSmeltUnknown::smelt_is_null`: which of the two it is, for `===`.
     NullTest,
+    /// The error of a call's answer that is not what the checker says
+    /// (`smelt_refuse_claim`, `Rvalue::ClaimedRead`).
+    ClaimedRead,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -985,6 +992,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
+    (Need::ClaimedRead, &[Need::Unknown]),
     // The error of a module is a thrown value, caught across an unwind too.
     (Need::ModuleState, &[Need::Timers, Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
@@ -1045,6 +1053,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::ThisChannel, &[Need::Unknown]),
     (Need::ThisRead, &[Need::ThisChannel]),
+    // A receiver that is no such instance fails to convert, which is caught.
+    (Need::MethodReceivers, &[Need::ThisRead, Need::PanicRoute]),
     (Need::PromiseReceiver, &[Need::Construct]),
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
@@ -1567,7 +1577,7 @@ impl RuntimeDemand {
         if mir.has_module_states {
             demand.add(Need::ModuleState);
         }
-        if smelt_mir::wide_stores::stores_through_a_wider_name(mir) {
+        if views.has_wider_names() {
             demand.add(Need::PyWide);
         }
         // A record built from a function known only at run time takes its name
@@ -1794,6 +1804,12 @@ impl RuntimeDemand {
         let names_exit = mir.symbols.lookup_rendered("SystemExit", "SystemExit");
         if demand.has(Need::PyException) && names_exit.is_some() {
             demand.add(Need::PyExit);
+        }
+        // A method taken as a value runs on the receiver its call names, where
+        // some call, a closure's included, names one.
+        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
+        {
+            demand.add(Need::MethodReceivers);
         }
         // A class converts itself under a directive by its own methods. What
         // its own type cannot draw or convert is erased, which only a program
@@ -2083,6 +2099,7 @@ impl RuntimeDemand {
         }
         match value {
             Constant::Symbol(_) => self.add(Need::Symbol),
+            Constant::Variant(..) => self.add(Need::Variants),
             Constant::BigInt(_) => self.add(Need::BigInt),
             Constant::String(text)
                 if language == smelt_hir::Language::Python && text.contains("\\N{") =>
@@ -2314,6 +2331,7 @@ impl RuntimeDemand {
                 Type::String => self.add(Need::JsString),
                 Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
+                Type::Variants(_) => self.add(Need::Variants),
                 Type::Dict(key, _) if record_keys.use_smelt_record(&mir.types, *key) => {
                     self.add(Need::Record);
                 }
@@ -3272,6 +3290,7 @@ impl RuntimeDemand {
                         mir.types.get(item),
                         Some(
                             Type::String
+                                | Type::Variants(_)
                                 | Type::PyStr
                                 | Type::Bool
                                 | Type::Int

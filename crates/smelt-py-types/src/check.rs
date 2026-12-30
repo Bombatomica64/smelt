@@ -5,22 +5,21 @@
 //! opposite: every source of the program checked together, so an import
 //! between two of the program's modules resolves, and every error ty reports.
 //!
-//! [`check_sources`] lays the program's sources out in a fresh temporary
-//! directory at their paths relative to the project root, makes each source's
-//! directory that is not itself a package (has no `__init__.py`) a first-party
-//! search root, the way `python path/to/main.py` puts `path/to` on `sys.path`,
+//! [`check_sources`] lays the program's sources out in a directory in memory, at
+//! their paths relative to the project root, makes each source's directory that
+//! is not itself a package (has no `__init__.py`) a first-party search root, the way `python path/to/main.py` puts `path/to` on `sys.path`,
 //! and runs ty's own whole-file check on each source.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 use ruff_db::diagnostic::Severity;
 use ruff_db::files::system_path_to_file;
-use ruff_db::system::{OsSystem, SystemPathBuf};
+use ruff_db::system::{SystemPath, SystemPathBuf};
 use ty_python_semantic::Db as _;
 
-use crate::db::SmeltTyDb;
+use crate::db::{self, SmeltTyDb};
 
 /// One Python source of the program to check.
 #[derive(Debug, Clone, Copy)]
@@ -75,8 +74,8 @@ pub struct CheckDiagnostic {
 /// relative imports.
 ///
 /// # Errors
-/// Returns an error when the temporary program cannot be written or ty cannot
-/// open one of its files; never for an ill-typed program.
+/// Returns an error when ty cannot open one of the program's files; never for an
+/// ill-typed program.
 pub fn check_sources(
     sources: &[CheckSource<'_>],
     declarations: &[CheckSource<'_>],
@@ -85,26 +84,27 @@ pub fn check_sources(
     if sources.is_empty() {
         return Ok(Vec::new());
     }
-    let program = LaidProgram::write(sources, declarations, project_root)?;
-    let mut diagnostics = Vec::new();
-    for (source, location) in sources.iter().zip(&program.locations) {
-        let file = system_path_to_file(&program.db, location).context("resolve file in ty db")?;
-        for diagnostic in program.db.check_file(file) {
-            let severity = match diagnostic.severity() {
-                Severity::Error | Severity::Fatal => CheckSeverity::Error,
-                Severity::Warning => CheckSeverity::Warning,
-                Severity::Hint | Severity::Info => continue,
-            };
-            diagnostics.push(CheckDiagnostic {
-                path: source.path.to_path_buf(),
-                offset: diagnostic.range().map(|range| range.start().to_u32()),
-                rule: diagnostic.id().to_string(),
-                message: diagnostic.concise_message().to_string(),
-                severity,
-            });
+    ask_program(sources, declarations, project_root, |db, locations| {
+        let mut diagnostics = Vec::new();
+        for (source, location) in sources.iter().zip(locations) {
+            let file = system_path_to_file(db, location).context("resolve file in ty db")?;
+            for diagnostic in db.check_file(file) {
+                let severity = match diagnostic.severity() {
+                    Severity::Error | Severity::Fatal => CheckSeverity::Error,
+                    Severity::Warning => CheckSeverity::Warning,
+                    Severity::Hint | Severity::Info => continue,
+                };
+                diagnostics.push(CheckDiagnostic {
+                    path: source.path.to_path_buf(),
+                    offset: diagnostic.range().map(|range| range.start().to_u32()),
+                    rule: diagnostic.id().to_string(),
+                    message: diagnostic.concise_message().to_string(),
+                    severity,
+                });
+            }
         }
-    }
-    Ok(diagnostics)
+        Ok(diagnostics)
+    })
 }
 
 /// The types ty finds in each of `sources`, one program, in their order: an
@@ -112,67 +112,54 @@ pub fn check_sources(
 /// for what is recorded.
 ///
 /// # Errors
-/// Returns an error when the temporary program cannot be written or ty cannot
-/// open one of its files; never for an ill-typed program.
+/// Returns an error when ty cannot open one of the program's files; never for an
+/// ill-typed program.
 pub fn resolve_program_types(
     sources: &[CheckSource<'_>],
     project_root: &Path,
 ) -> Result<Vec<crate::ResolvedModuleTypes>> {
-    let program = LaidProgram::write(sources, &[], project_root)?;
-    program
-        .locations
-        .iter()
-        .map(|location| crate::file_types(&program.db, location))
-        .collect()
-}
-
-/// A program written to a directory of its own, for ty to read.
-struct LaidProgram {
-    /// The database ty reads it through.
-    db: SmeltTyDb,
-    /// Where each source is, in their order.
-    locations: Vec<SystemPathBuf>,
-    /// Removes the directory at the end.
-    _guard: crate::TempDirGuard,
-}
-
-impl LaidProgram {
-    /// Write `sources`, and `declarations` beside them, at their paths relative
-    /// to `project_root`.
-    fn write(
-        sources: &[CheckSource<'_>],
-        declarations: &[CheckSource<'_>],
-        project_root: &Path,
-    ) -> Result<Self> {
-        let dir = crate::unique_temp_dir();
-        std::fs::create_dir_all(&dir).context("create ty check project dir")?;
-        let guard = crate::TempDirGuard(dir.clone());
-        // The directory of a bare `Smelt.toml` is the empty path, which `absolute`
-        // refuses; it is the current one.
-        let base = std::path::absolute(project_root.join("."))
-            .unwrap_or_else(|_| project_root.to_path_buf());
-        let mut laid = Vec::with_capacity(sources.len());
-        for (index, source) in sources.iter().chain(declarations).enumerate() {
-            let relative = relative_location(source.path, &base, index);
-            let location = dir.join(&relative);
-            if let Some(parent) = location.parent() {
-                std::fs::create_dir_all(parent).context("create ty check source dir")?;
-            }
-            std::fs::write(&location, source.text).context("write ty check source")?;
-            laid.push(location);
-        }
-        let roots = search_roots(&dir, laid.iter().map(PathBuf::as_path))?;
-        // Declarations are read, not checked: they are generated, not the program's.
-        laid.truncate(sources.len());
-        let system_root = utf8_path(dir)?;
-        let db = SmeltTyDb::with_roots(OsSystem::new(&system_root), roots)?;
-        let locations = laid.into_iter().map(utf8_path).collect::<Result<_>>()?;
-        Ok(Self {
-            db,
-            locations,
-            _guard: guard,
-        })
+    if sources.is_empty() {
+        return Ok(Vec::new());
     }
+    ask_program(sources, &[], project_root, |db, locations| {
+        locations
+            .iter()
+            .map(|location| crate::file_types(db, location))
+            .collect()
+    })
+}
+
+/// The directory a program is laid out in.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "a private module shares it with the crate root"
+)]
+pub(crate) const PROGRAM_ROOT: &str = "/program";
+
+/// Asks `question` of the program made of `sources`, and of `declarations`
+/// beside them. It gets where each source is, in their order.
+fn ask_program<T>(
+    sources: &[CheckSource<'_>],
+    declarations: &[CheckSource<'_>],
+    project_root: &Path,
+    question: impl FnOnce(&SmeltTyDb, &[SystemPathBuf]) -> Result<T>,
+) -> Result<T> {
+    // The directory of a bare `Smelt.toml` is the empty path, which `absolute`
+    // refuses; it is the current one.
+    let base =
+        std::path::absolute(project_root.join(".")).unwrap_or_else(|_| project_root.to_path_buf());
+    let mut locations = Vec::with_capacity(sources.len());
+    let mut files = BTreeMap::new();
+    for (index, source) in sources.iter().chain(declarations).enumerate() {
+        let relative = relative_location(source.path, &base, index);
+        let location = utf8_path(Path::new(PROGRAM_ROOT).join(relative))?;
+        files.insert(location.clone(), source.text.to_owned());
+        locations.push(location);
+    }
+    let roots = search_roots(&files);
+    // Declarations are read, not checked: they are generated, not the program's.
+    locations.truncate(sources.len());
+    db::ask(files, roots, |db| question(db, &locations))
 }
 
 /// Where a source is laid out inside the temporary program.
@@ -201,21 +188,19 @@ fn relative_location(path: &Path, base: &Path, index: usize) -> PathBuf {
         )
 }
 
-/// The first-party search roots of the laid-out program: its root, then every
+/// The first-party search roots of the program `files`: its root, then every
 /// directory holding a source that is not a package (no `__init__.py`).
-fn search_roots<'path>(
-    root: &Path,
-    locations: impl Iterator<Item = &'path Path>,
-) -> Result<Vec<SystemPathBuf>> {
-    let directories = locations
-        .filter_map(Path::parent)
-        .filter(|directory| *directory != root && !directory.join("__init__.py").is_file())
-        .map(Path::to_path_buf)
+fn search_roots(files: &BTreeMap<SystemPathBuf, String>) -> Vec<SystemPathBuf> {
+    let root = SystemPathBuf::from(PROGRAM_ROOT);
+    let directories = files
+        .keys()
+        .filter_map(|file| file.parent())
+        .filter(|directory| {
+            **directory != *root && !files.contains_key(&directory.join("__init__.py"))
+        })
+        .map(SystemPath::to_path_buf)
         .collect::<BTreeSet<_>>();
-    std::iter::once(root.to_path_buf())
-        .chain(directories)
-        .map(utf8_path)
-        .collect()
+    std::iter::once(root).chain(directories).collect()
 }
 
 /// `path` as ty's UTF-8 path type.
@@ -246,6 +231,60 @@ mod tests {
             .map(|(path, (_, text))| CheckSource { path, text })
             .collect::<Vec<_>>();
         check_sources(&sources, &[], root)
+    }
+
+    /// The rules `files` break, in the order ty reports them.
+    fn broken_rules(files: &[(&str, &str)]) -> Result<Vec<String>> {
+        let rules = check(files)?.into_iter().map(|found| found.rule);
+        Ok(rules.collect())
+    }
+
+    /// The programs of one thread share a database, and each sees only its own
+    /// files: not a module, a package, a directory or a stand-in for a module of
+    /// the standard library that the program before it had.
+    #[test]
+    fn a_program_sees_nothing_of_the_one_before_it() -> Result<()> {
+        let nothing = Vec::<String>::new();
+        let users = [
+            ("main.py", "from util import twice\nprint(twice(2))\n"),
+            ("main.py", "from pkg.inner import twice\nprint(twice(2))\n"),
+            ("main.py", "import pkg\nprint(pkg)\n"),
+        ];
+        let util = "def twice(x: int) -> int:\n    return x * 2\n";
+        for user in users {
+            let owned = [
+                user,
+                ("util.py", util),
+                ("pkg/__init__.py", ""),
+                ("pkg/inner.py", util),
+            ];
+            assert_eq!(broken_rules(&owned)?, nothing, "{user:?} with its modules");
+            assert_eq!(broken_rules(&[user])?, ["import-not-found"], "{user:?}");
+        }
+        let greets = ("main.py", "import colorsys\nprint(colorsys.greeting)\n");
+        let own = [greets, ("colorsys.py", "greeting = \"hi\"\n")];
+        assert_eq!(broken_rules(&own)?, nothing);
+        assert_eq!(broken_rules(&[greets])?, ["missing-attribute"]);
+        Ok(())
+    }
+
+    /// The types of a program are the same whatever was asked before.
+    #[test]
+    fn an_answer_does_not_depend_on_earlier_questions() -> Result<()> {
+        let root = Path::new("/smelt-check-project");
+        let path = root.join("main.py");
+        let text =
+            "def pick(flag: bool):\n    return 1 if flag else \"one\"\n\nchosen = pick(True)\n";
+        let source = CheckSource { path: &path, text };
+        let types =
+            || Ok::<_, anyhow::Error>(format!("{:?}", resolve_program_types(&[source], root)?));
+        let first = std::thread::scope(|scope| scope.spawn(types).join())
+            .map_err(|panic| anyhow!("the question panicked: {panic:?}"))??;
+        let other = "def pick() -> str | int:\n    return \"one\"\n";
+        assert_eq!(broken_rules(&[("main.py", other)])?, Vec::<String>::new());
+        assert_eq!(types()?, first);
+        assert_eq!(types()?, first);
+        Ok(())
     }
 
     /// A well-typed program reports no error.

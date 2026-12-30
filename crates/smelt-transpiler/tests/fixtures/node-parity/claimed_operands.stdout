@@ -1,0 +1,40 @@
+miss splice [ [ 2, 3, 4 ], [ 1 ] ]
+miss splice2 [ [ 1, 2, 3, 4 ], [] ]
+miss fill [ 9, 9, 9, 9 ]
+miss with [ 9, 2, 3, 4 ]
+miss from [ 0, true, 0 ]
+miss u8 0
+miss f64 NaN,NaN,NaN
+miss sub 4
+miss slice8 4
+miss buf 0
+miss box NaN
+miss Number NaN
+miss Boolean false
+miss from len 0
+miss code 1
+miss date false
+miss record [ 'false', 'undefined', 'true', '1' ]
+miss numkey [ 'false', 'undefined' ]
+miss list none
+miss timer
+ok splice [ [ 1, 2, 4 ], [ 3 ] ]
+ok splice2 [ [ 1, 4 ], [ 2, 3 ] ]
+ok fill [ 1, 2, 9, 9 ]
+ok with [ 1, 2, 9, 4 ]
+ok from [ 2, true, 2 ]
+ok u8 2
+ok f64 2,2,2
+ok sub 2
+ok slice8 2
+ok buf 2
+ok box 2
+ok Number 2
+ok Boolean true
+ok from len 2
+ok code 1
+ok date true
+ok record [ 'true', '5', 'true', '0' ]
+ok numkey [ 'true', '5' ]
+ok list c
+ok timer

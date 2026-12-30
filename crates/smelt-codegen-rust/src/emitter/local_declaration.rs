@@ -67,7 +67,12 @@ impl FunctionEmitter<'_> {
         if let Some(view) = self.element_view_type(local, ty)? {
             return Ok(view);
         }
-        self.rendered_type(ty)
+        let own = self.rendered_type(ty)?;
+        Ok(if self.refers_to_a_part(local) {
+            RustType::raw(format!("&{own}"))
+        } else {
+            own
+        })
     }
 
     /// The value a local's declaration is seeded with before its first

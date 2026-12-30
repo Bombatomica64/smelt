@@ -100,6 +100,7 @@ mod derive_impls;
 pub(crate) mod destination_instances;
 pub(crate) mod dict_adoption;
 mod emitter;
+mod enum_writer;
 mod erased_list_alias;
 mod error;
 mod function_arguments;
@@ -127,6 +128,7 @@ mod module_map;
 pub(crate) mod names;
 mod object_text;
 mod options;
+pub(crate) mod other_names;
 mod packed_calls;
 pub(crate) mod param_scopes;
 mod parted_containers;
@@ -168,6 +170,7 @@ pub(crate) mod union_storage;
 pub(crate) mod untyped_builds;
 pub(crate) mod untyped_fields;
 pub(crate) mod untyped_records;
+mod variant_enums;
 pub(crate) mod view_retarget;
 mod viewed_handles;
 
@@ -208,7 +211,7 @@ pub use options::{
 };
 
 pub use parted_containers::parted_classes;
-pub use prepared::{PreparedProgram, SettledProgram, with_facts_of};
+pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, with_facts_of};
 
 /// Measure how much of optimized MIR reaches Rust typed.
 ///
@@ -256,7 +259,11 @@ pub fn vec_list_locals(
     EmitError,
 > {
     let settled = SettledProgram::of(mir)?;
-    Ok(emitter::vec_list_locals_by_function(settled.mir()))
+    let has_strays = settled.planned_views().views.has_wider_names();
+    Ok(emitter::vec_list_locals_by_function(
+        settled.mir(),
+        has_strays,
+    ))
 }
 
 /// The classes whose instances the Rust backend emits as handles: every holder of

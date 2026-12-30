@@ -919,7 +919,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(unary.span.start, unary.span.end);
         let operand = self.numeric_primitive_operand(operand, span, body);
         let operand_ty = Self::expr_ty(body, operand);
-        if self.is_numeric_like_type(operand_ty) {
+        if self.is_numeric_like_type(operand_ty) && self.claimed_answer(operand, body).is_none() {
             return Ok(operand);
         }
         if !self.primitive_cast_accepts_operand(PrimitiveCastOp::ToJsNumber, operand_ty) {
@@ -1559,7 +1559,7 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Int | Type::PyInt | Type::Float | Type::FixedInt(_)) => kinds.number = true,
             Some(Type::BigInt) => kinds.bigint = true,
-            Some(Type::String | Type::PyStr) => kinds.string = true,
+            Some(Type::String | Type::Variants(_) | Type::PyStr) => kinds.string = true,
             Some(Type::Bool) => kinds.boolean = true,
             Some(Type::Symbol) => kinds.symbol = true,
             // A property key is a string or a symbol.

@@ -4590,6 +4590,13 @@ fn smelt_bind_this(callee: SmeltUnknown, receiver: SmeltUnknown) -> SmeltUnknown
         other => other,
     }
 }
+/// The instance a call of a method taken as a value names (`f.call(other)`), if it names one: else the method runs on the one it was read from.
+fn smelt_called_on<T: SmeltFromUnknown>() -> Option<T> {
+    match smelt_take_this() {
+        SmeltUnknown::Undefined | SmeltUnknown::Null => None,
+        receiver => Some(SmeltFromUnknown::smelt_from_unknown(receiver)),
+    }
+}
 
 /// Forward a property write on an erased class view to the instance it stands for.
 fn smelt_object_write_through(map: &SmeltObject, key: &str, value: &SmeltUnknown) { if let Some(SmeltUnknown::Function(setter)) = map.get("__smelt_method:__smelt_set_field") { let _ = setter(vec![SmeltUnknown::String(key.into()), value.clone()]); } }
@@ -8092,15 +8099,15 @@ impl TableRouter {
     return;
     }
     fn count(&self, pairs: SmeltList<(JsString, JsString)>) -> f64 {
-    let mut lookup: JsString;
-    let mut p: JsString;
+    let mut lookup: &JsString;
+    let mut p: &JsString;
     let mut _smelt_tmp_11: JsString;
     let mut _smelt_tmp_12: f64;
     let mut n: f64 = 0.0;
     for (_smelt_tmp_6, __smelt_for_item) in pairs.borrow().iter().enumerate() {
-    lookup = (*__smelt_for_item).0.clone();
-    p = (*__smelt_for_item).1.clone();
-    _smelt_tmp_11 = lookup + &p;
+    lookup = &(*__smelt_for_item).0;
+    p = &(*__smelt_for_item).1;
+    _smelt_tmp_11 = lookup.clone() + p;
     _smelt_tmp_12 = _smelt_tmp_11.len() as f64;
     n = n + _smelt_tmp_12;
     }

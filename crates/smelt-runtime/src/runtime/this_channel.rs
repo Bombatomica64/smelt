@@ -107,3 +107,13 @@ fn smelt_bind_this(callee: SmeltUnknown, receiver: SmeltUnknown) -> SmeltUnknown
     }
 }
 // @smelt:item-end
+
+// @smelt:item smelt_called_on when method_receivers
+/// The instance a call of a method taken as a value names (`f.call(other)`), if it names one: else, and where what it names is no such instance (`{ upper: f.upper }`), the method runs on the one it was read from.
+fn smelt_called_on<T: SmeltFromUnknown>() -> Option<T> {
+    match smelt_take_this() {
+        SmeltUnknown::Undefined | SmeltUnknown::Null => None,
+        receiver => smelt_converted(|| SmeltFromUnknown::smelt_from_unknown(receiver)).ok(),
+    }
+}
+// @smelt:item-end
