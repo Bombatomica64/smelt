@@ -551,8 +551,13 @@ impl Range<'_> {
         let ways = &self.flow.ways;
         let assigns: Vec<bool> = self.points.iter().map(|point| point.reads).collect();
         // Where the local may not have been assigned yet: there is nothing to give back.
-        let mut unfilled = self.flow.reached(0, &assigns);
-        *unfilled.first_mut()? = true;
+        let unfilled = if is_set(&assigns, 0) {
+            vec![false; assigns.len()]
+        } else {
+            let mut found = self.flow.reached(0, &assigns);
+            *found.first_mut()? = true;
+            found
+        };
         let (live, ends) = loop {
             let live = loan::live(&self.points, &self.flow.ways);
             let mut ends = Vec::new();
@@ -564,8 +569,8 @@ impl Range<'_> {
                 }
                 let is_filled = point.reads || !is_set(&unfilled, index);
                 for next in following.iter().filter(|next| !is_set(&live, **next)) {
-                    let end = is_filled.then(|| self.end_between(index, *next, &live));
-                    match end.flatten() {
+                    let given_back = is_filled.then(|| self.end_between(index, *next, &live));
+                    match given_back.flatten() {
                         Some(end) if ends.contains(&end) => {}
                         Some(end) => ends.push(end),
                         None => held_on.push(*next),
