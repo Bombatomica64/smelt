@@ -27,7 +27,7 @@ use tsrs_core::tspath::Path as TsPath;
 use tsrs_core::{CompilerOptions, Context, P, Tristate};
 use tsrs_diagnostics::Message;
 use tsrs_tsoptions::{self as tsoptions, ParseConfigHost, ParsedCommandLine};
-use tsrs_vfs::{FS, bundled, vfstest};
+use tsrs_vfs::{FS, bundled, cachedvfs, vfstest};
 
 use crate::TsTypesError;
 use crate::layered_fs::ROOT;
@@ -238,6 +238,22 @@ fn program_path_of(location: &str) -> String {
         "{ROOT}/{}",
         normalize_segments(&location.replace('\\', "/"))
     )
+}
+
+/// The path and the text of the library's declarations of what a decorator is
+/// told (`lib.decorators.d.ts`), which every program the checker reads has.
+#[must_use]
+pub fn decorator_declarations() -> Option<(String, &'static str)> {
+    let path = format!("{}/lib.decorators.d.ts", bundled::lib_path());
+    let text = bundled::embedded_file(&path)?;
+    Some((path, text))
+}
+
+/// Whether the file at `path` is a declaration file of the library, which the
+/// checker has already.
+#[must_use]
+pub fn is_library_file(path: &str) -> bool {
+    path.starts_with(&bundled::lib_path())
 }
 
 /// One source file to analyse.
@@ -538,7 +554,10 @@ fn static_base_files() -> &'static StaticBaseFiles {
             entries.push((full, (*text).to_owned()));
         }
         StaticBaseFiles {
-            fs: Arc::new(vfstest::from_map(entries, true)),
+            // The files never change, and every program asks for the same ones:
+            // each import of `@types/node` looks for a package in each directory
+            // above it.
+            fs: Arc::new(cachedvfs::from(vfstest::from_map(entries, true))),
             paths,
         }
     })

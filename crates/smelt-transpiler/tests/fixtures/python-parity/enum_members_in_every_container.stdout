@@ -1,0 +1,8 @@
+[False, True]
+["a=<Color.BLUE: 'blue'>"]
+2
+True False
+[False, True]
+1 [<Color.RED: 'red'>, 'red']
+True True
+[<Color.RED: 'red'>, 'plain'] 2 [True, False]

@@ -69,6 +69,7 @@ use smelt_mir::Mir;
 
 pub(crate) mod absent_properties;
 mod accessor_prelude;
+mod added_properties;
 mod argument_lists;
 pub(crate) mod base_init;
 mod bigint_prelude;
@@ -132,6 +133,7 @@ mod options;
 pub(crate) mod other_names;
 mod packed_calls;
 pub(crate) mod param_scopes;
+mod parted_containers;
 pub(crate) mod place_types;
 mod prepared;
 mod presence_storage;
@@ -170,6 +172,7 @@ pub(crate) mod union_instances;
 pub(crate) mod union_storage;
 pub(crate) mod untyped_builds;
 pub(crate) mod untyped_fields;
+pub(crate) mod untyped_names;
 pub(crate) mod untyped_records;
 mod variant_enums;
 pub(crate) mod view_retarget;
@@ -211,7 +214,8 @@ pub use options::{
     CrateKind, EmitOptions, GeneratedAllocator, PackageMetadata, ReleaseProfile, RustEdition,
 };
 
-pub use prepared::{PreparedProgram, SettledProgram, with_facts_of};
+pub use parted_containers::parted_classes;
+pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of};
 
 /// Measure how much of optimized MIR reaches Rust typed.
 ///

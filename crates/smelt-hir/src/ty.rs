@@ -973,11 +973,21 @@ impl TypeInterner {
         self.lookup(rewritten)
     }
 
-    /// Drop the late types: a consumer that asked about them holds none any more,
-    /// and [`Self::all`] stays what the program spells when the next type is
-    /// interned.
-    pub fn forget_late(&mut self) {
-        self.late = LateTypes::default();
+    /// How many late types there are.
+    #[must_use]
+    pub fn late_count(&self) -> usize {
+        self.late.0.len()
+    }
+
+    /// Drop the late types after the first `kept`: a consumer that asked about them
+    /// holds none any more, and [`Self::all`] stays what the program spells when the
+    /// next type is interned. A pass may have written the first ones into the program.
+    pub fn forget_late_after(&mut self, kept: usize) {
+        let mut late = std::mem::take(&mut self.late).0.into_vec();
+        late.truncate(kept);
+        for ty in late {
+            self.late.0.push(ty);
+        }
     }
 
     /// Move the late tail into `types`, keeping every late id's meaning.
@@ -1142,10 +1152,25 @@ mod tests {
         let mut types = TypeInterner::default();
         types.intern(Type::String);
         let late = types.intern_late(Type::Float);
-        types.forget_late();
+        types.forget_late_after(0);
         assert_eq!(types.get(late), None);
         types.intern(Type::Bool);
         assert_eq!(types.all(), [Type::String, Type::Bool]);
+    }
+
+    /// The program may name the late types that were there before.
+    #[test]
+    fn an_earlier_late_type_is_not_forgotten() {
+        let mut types = TypeInterner::default();
+        types.intern(Type::String);
+        let early = types.intern_late(Type::Float);
+        let count = types.late_count();
+        let late = types.intern_late(Type::Int);
+        types.forget_late_after(count);
+        assert_eq!(types.get(early), Some(&Type::Float));
+        assert_eq!(types.get(late), None);
+        types.intern(Type::Bool);
+        assert_eq!(types.all(), [Type::String, Type::Float, Type::Bool]);
     }
 
     /// Interning after a late type keeps the late id's meaning and gives the

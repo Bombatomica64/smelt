@@ -215,7 +215,7 @@ impl FunctionEmitter<'_> {
             scope,
         )?;
         let store = self.descriptor_setter_on(
-            &RustExpr::path("smelt_setter_receiver"),
+            (&RustExpr::path("smelt_setter_receiver"), source),
             owner,
             &written,
             false,

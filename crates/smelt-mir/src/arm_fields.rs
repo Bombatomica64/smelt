@@ -1,14 +1,14 @@
-//! Which narrowings of a union only serve to read one plain field.
+//! Which narrowings of a union only serve to read one field.
 //!
 //! `if (event.kind === "paid") total += event.amount` narrows `event` to one
-//! arm of its union and reads a number there:
+//! arm of its union, or to several, and reads a field there:
 //!
 //! ```text
 //! %4 = cast %1 as Paid
 //! %5 = add %3, %4.amount
 //! ```
 //!
-//! A hand port matches on the union by reference and takes the number out of
+//! A hand port matches on the union by reference and takes the field out of
 //! the arm; it makes no second record. This module says for which narrowings
 //! that is the same program. Both who counts the copies ([`crate::sharing`])
 //! and who writes the Rust ask it, so a value that is only narrowed this way
@@ -18,19 +18,20 @@
 //!
 //! The narrowed record is a temporary, assigned once and read once, that no
 //! closure sees, and what is read of it is a field that every admitted arm
-//! declares with the same type, a text, a number or a boolean. The field is
-//! taken where the narrowing was, so nothing that runs between the two can
-//! change it.
+//! declares. The field is taken where the narrowing was, so nothing that runs
+//! between the two can change it: the record would have been copied there, and
+//! the copy's field is the same copy of the field.
 //!
 //! An arm that is an instance of a class, or a handle, is left out: the field is
-//! behind it.
+//! behind it. So is a field whose read does more than copy it: a getter, one that
+//! may be missing, a function that is called on its record.
 
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 
 use crate::flow_graph::liveness::private_locals;
-use crate::{BodyOwner, LocalId, Mir, MirBody, Place, Rvalue, Statement};
+use crate::{BodyOwner, LocalId, Mir, MirBody, Operand, Place, Rvalue, Statement};
 
 /// A narrowing that only serves to read one field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,8 +42,6 @@ pub struct ArmField {
     pub target: TypeId,
     /// The field that is read.
     pub field: Symbol,
-    /// The type of the field on every one of those arms.
-    pub ty: TypeId,
 }
 
 /// A local, and the type it is narrowed to.
@@ -104,25 +103,28 @@ fn in_body(mir: &Mir, handles: &HashSet<Symbol>, body: MirBody<'_>) -> BodyArmFi
             None
         }
     };
-    for value in statements().filter_map(reader) {
-        value.reads(|operand| {
-            if let Some(Place::Field { base, field }) = operand.place()
-                && let Some(&(source, target)) = casts.get(base)
-                && once.contains(base)
-                && private.contains(*base)
-                && body.local_decl(*base).is_some_and(|decl| decl.ty == target)
-                && let Some(arms) = union_of(source)
-                && let Some(ty) = field_of_arms(mir, handles, arms, target, *field)
-            {
-                let read = ArmField {
-                    source,
-                    target,
-                    field: *field,
-                    ty,
-                };
-                found.insert(*base, read);
-            }
-        });
+    let mut reads = |operand: &Operand| {
+        if let Some(Place::Field { base, field }) = operand.place()
+            && let Some(&(source, target)) = casts.get(base)
+            && once.contains(base)
+            && private.contains(*base)
+            && body.local_decl(*base).is_some_and(|decl| decl.ty == target)
+            && let Some(arms) = union_of(source)
+            && arms_store(mir, handles, arms, target, *field)
+        {
+            let read = ArmField {
+                source,
+                target,
+                field: *field,
+            };
+            found.insert(*base, read);
+        }
+    };
+    for value in statements().filter_map(Statement::value) {
+        value.reads(&mut reads);
+    }
+    for terminator in body.blocks.iter().filter_map(|it| it.terminator.as_ref()) {
+        terminator.reads(&mut reads);
     }
     found
 }
@@ -141,65 +143,39 @@ fn narrowing(statement: &Statement) -> Option<(LocalId, Narrowed)> {
     }
 }
 
-/// The operation of `statement`, if it takes a field of its operands as a plain
-/// value.
-fn reader(statement: &Statement) -> Option<&Rvalue> {
-    let (Statement::Assign { value, .. }
-    | Statement::AssignPlace {
-        place: Place::Local(_),
-        value,
-    }) = statement
-    else {
-        return None;
-    };
-    matches!(
-        value,
-        Rvalue::Binary { .. } | Rvalue::Struct { .. } | Rvalue::Dict(_) | Rvalue::Use(_)
-    )
-    .then_some(value)
-}
-
-/// The type of `field` on every arm that `target` admits, if `target` is some of
-/// `arms` and not all, each a plain record.
-fn field_of_arms(
+/// Whether every arm that `target` admits is a plain record that stores `field`, and
+/// `target` is some of `arms` and not all.
+fn arms_store(
     mir: &Mir,
     handles: &HashSet<Symbol>,
     arms: &[TypeId],
     target: TypeId,
     field: Symbol,
-) -> Option<TypeId> {
-    let admitted = if let Type::Union(admitted) = mir.types.get(target)? {
-        admitted.as_slice()
-    } else {
-        std::slice::from_ref(&target)
+) -> bool {
+    let admitted = match mir.types.get(target) {
+        Some(Type::Union(admitted)) => admitted.as_slice(),
+        _ => std::slice::from_ref(&target),
     };
-    if admitted.len() >= arms.len() || !admitted.iter().all(|arm| arms.contains(arm)) {
-        return None;
-    }
-    let mut types = admitted
-        .iter()
-        .map(|arm| plain_field(mir, handles, *arm, field));
-    let ty = types.next()??;
-    types.all(|other| other == Some(ty)).then_some(ty)
+    admitted.len() < arms.len()
+        && admitted
+            .iter()
+            .all(|arm| arms.contains(arm) && stores(mir, handles, *arm, field))
 }
 
-/// The type of `field` on the plain record `arm`, if it is copied out on its own.
-fn plain_field(mir: &Mir, handles: &HashSet<Symbol>, arm: TypeId, field: Symbol) -> Option<TypeId> {
-    let Type::Class { name, args } = mir.types.get(arm)? else {
-        return None;
+/// Whether `arm` is a plain record out of which `field` is copied on its own.
+fn stores(mir: &Mir, handles: &HashSet<Symbol>, arm: TypeId, field: Symbol) -> bool {
+    let Some(Type::Class { name, .. }) = mir.types.get(arm) else {
+        return false;
     };
-    if !args.is_empty()
-        || mir.has_class(*name)
+    let own = (*name, field);
+    if mir.has_class(*name)
         || handles.contains(name)
-        || mir.presence_fields.contains(&(*name, field))
+        || mir.presence_fields.contains(&own)
+        || mir.accessor_fields.contains(&own)
     {
-        return None;
+        return false;
     }
-    let fields = &mir.interface_named(*name)?.fields;
-    let ty = fields.iter().rfind(|own| own.name == field)?.ty;
-    matches!(
-        mir.types.get(ty),
-        Some(Type::String | Type::Float | Type::Bool)
-    )
-    .then_some(ty)
+    let record = mir.interface_named(*name);
+    let declared = record.and_then(|it| it.fields.iter().rfind(|known| known.name == field));
+    declared.is_some_and(|known| !matches!(mir.types.get(known.ty), Some(Type::Function(_)) | None))
 }

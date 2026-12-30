@@ -18,6 +18,8 @@ Rules:
   blocker-report  every tracked report in blocker-logs/ is listed in its README
   library-name    the compiler names a probed library only in the host-module
                   registry, so no rule fires for one library's spelling
+  unreached-file  every `.rs` file of a crate is reached from one of its targets by a
+                  `mod` line or a path, so none is silently left out of the build
   hand-clone      the emitter copies an operand only through
                   `RustExpr::cloned_value`, which knows when it is owned already
 """
@@ -86,6 +88,21 @@ HAND_CLONE = re.compile(
     r"|(?<!\w)\((?:\{(?:\w*_text)?\})\)\.clone\(\)"
     r'|"\.clone\(\)'
 )
+
+
+# How one source file names another: `mod name;`, and a path in `#[path]`, `include!`
+# or `include_str!`.
+MODULE_LINE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r#)?(\w+)\s*;", re.MULTILINE)
+INLINE_MODULE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*\{", re.MULTILINE)
+RUST_PATH = re.compile(r'"([^"\n]+\.rs)"')
+
+# The folders cargo finds targets in, by the manifest key that turns each off.
+TARGET_FOLDERS = {
+    "autobins": "src/bin",
+    "autotests": "tests",
+    "autobenches": "benches",
+    "autoexamples": "examples",
+}
 
 
 def is_test_source(path):
@@ -284,6 +301,58 @@ def hand_clone_violations(sources):
     return found
 
 
+def target_roots(root, manifest, sources):
+    """The files cargo starts a target of the crate in `root` from."""
+    package = manifest.get("package", {})
+    kinds = ("bin", "test", "bench", "example")
+    named = [entry for kind in kinds for entry in manifest.get(kind, [])]
+    paths = [entry.get("path") for entry in [*named, manifest.get("lib", {})]]
+    given = [path for path in [*paths, package.get("build")] if isinstance(path, str)]
+    roots = {posixpath.normpath(posixpath.join(root, path)) for path in given}
+    found = [r"src/(lib|main)\.rs", r"build\.rs"]
+    for flag, folder in TARGET_FOLDERS.items():
+        if package.get(flag, True):
+            found.append(folder + r"/([^/]+|[^/]+/main)\.rs")
+    automatic = re.compile(re.escape(root) + "/(" + "|".join(found) + r")\Z")
+    return roots | {path for path in sources if automatic.match(path)}
+
+
+def unreached_file_violations(sources, manifests):
+    """A source file that no target of any crate reaches.
+
+    `manifests` maps a crate's repo-relative directory to its parsed Cargo.toml. A `mod`
+    line is looked up beside the file, in the folder of its name, and below the inline
+    modules around it, so a name found in the wrong one of these is let through.
+    """
+    pending = [
+        path
+        for root, manifest in manifests.items()
+        for path in target_roots(root, manifest, sources)
+    ]
+    reached = set()
+    while pending:
+        path = pending.pop()
+        if path in reached or path not in sources:
+            continue
+        reached.add(path)
+        text = sources[path]
+        folder, own = posixpath.dirname(path), posixpath.splitext(path)[0]
+        inline = INLINE_MODULE.findall(text)
+        folders = [folder, own, *(f"{base}/{name}" for base in (folder, own) for name in inline)]
+        for name in MODULE_LINE.findall(text):
+            pending += [f"{base}/{name}{end}" for base in folders for end in (".rs", "/mod.rs")]
+        pending += [
+            posixpath.normpath(posixpath.join(folder, target)) for target in RUST_PATH.findall(text)
+        ]
+    return [
+        f"{path}: no target reaches this file, so nothing compiles it and no test in it runs. "
+        f"Add `mod {posixpath.basename(posixpath.splitext(path)[0])};` to its parent module, "
+        f"or delete the file."
+        for path in sorted(sources)
+        if path not in reached and "/fixtures/" not in path
+    ]
+
+
 def tracked_files():
     """Every file git tracks, by repo-relative path."""
     listing = subprocess.run(
@@ -329,6 +398,14 @@ def load_crate_roots():
     return roots
 
 
+def load_manifests():
+    """Each crate's directory with its parsed Cargo.toml."""
+    return {
+        path.parent.relative_to(ROOT).as_posix(): tomllib.loads(path.read_text(encoding="utf-8"))
+        for path in sorted((ROOT / "crates").glob("*/Cargo.toml"))
+    }
+
+
 def main():
     """Run every rule over the repository."""
     sources = load_sources()
@@ -352,6 +429,7 @@ def main():
         )
         + library_name_violations(sources, probed_libraries())
         + hand_clone_violations(sources)
+        + unreached_file_violations(sources, load_manifests())
     )
     for violation in violations:
         print(violation)

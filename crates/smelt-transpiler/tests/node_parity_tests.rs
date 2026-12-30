@@ -4784,7 +4784,8 @@ fn telemetry_batch() -> TestResult {
     let tally = generated_fn_body(&program, "tally(")?;
     let changing = generated_fn_body(&program, "changing(")?;
     ensure(
-        changing.contains("reading = readings.borrow()[_smelt_tmp_4].clone();")
+        changing.contains("drop(reading);\n    _smelt_tmp_8 = replace();")
+            && changing.contains("_smelt_tmp_9 = match reading_1 {")
             && !changing.contains("readings.borrow().iter()"),
         format!("the subscriber can replace a slot through an alias:\n{changing}"),
     )?;
@@ -4795,7 +4796,7 @@ fn telemetry_batch() -> TestResult {
             && tally.contains("match &(*reading)")
             && !tally.contains(".cloned()")
             && !tally.contains("(*reading)).clone()")
-            && tally.contains("=> value.value,")
+            && tally.contains("=> smelt_union_arm.value,")
             && !tally.contains("reading.clone()")
             && !tally.contains("SmeltUnknown"),
         format!("read primitive fields through the tagged record:\n{tally}"),

@@ -304,6 +304,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::GlobalSet { .. }
             | Rvalue::Await(_)
             | Rvalue::UnknownCast { .. }
+            | Rvalue::ClaimedRead { .. }
             | Rvalue::PropertyReadAt { .. }
             | Rvalue::BoxPrimitive { .. }
             | Rvalue::PresentValue { .. }

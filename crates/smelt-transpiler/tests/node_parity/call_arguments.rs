@@ -43,3 +43,19 @@ fn calls_that_answer_nothing_run() -> TestResult {
         "the answer should keep its type",
     )
 }
+
+/// Behaviour, against Node: `f.call(receiver, ...args)` passes what follows the
+/// receiver, a tuple as its elements and a list as many as the parameters
+/// take; the receiver never fills a parameter where an argument is left out.
+///
+/// Type preservation, on the same source: a function given a receiver keeps its
+/// own type.
+#[test]
+fn receiver_call_arguments() -> TestResult {
+    let program = verified_program("receiver_call_arguments", &[])?;
+    ensure(
+        program
+            .contains("let smelt_bound: ::std::rc::Rc<dyn Fn(f64, Option<JsString>) -> JsString>"),
+        format!("a function with a receiver is erased in:\n{program}"),
+    )
+}

@@ -1,0 +1,6 @@
+[<Color.RED: 'red'>, <Color.BLUE: 'blue'>] 2
+[<Color.RED: 'red'>, <Color.BLUE: 'blue'>, 'x'] 2
+[<Color.RED: 'red'>, <Color.BLUE: 'blue'>, 'y'] 2
+[<Color.RED: 'red'>, <Color.BLUE: 'blue'>, 'w', 'v'] 2 [2, 0]
+[<Color.RED: 'red'>, <Color.BLUE: 'blue'>, 'u'] 2
+[<Color.RED: 'red'>, <Color.BLUE: 'blue'>, 't', <Color.BLUE: 'blue'>] 3

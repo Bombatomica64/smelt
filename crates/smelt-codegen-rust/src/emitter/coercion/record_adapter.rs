@@ -525,10 +525,23 @@ impl FunctionEmitter<'_> {
         // The source is read once per field, so it is bound once: `value_text`
         // may be a call, and re-evaluating it per field would both duplicate
         // its effects and move any by-value argument more than once.
+        let target_name = self.type_rust_name(*name)?;
+        let record = if self.context.is_reference_class(*name) {
+            let inner = crate::class_polymorphism::inner_literal(
+                self.mir,
+                self.context,
+                *name,
+                &field_text,
+            )?;
+            format!(
+                "{target_name}({})",
+                cases::new_cell(self.context, *name, &inner)?
+            )
+        } else {
+            format!("{target_name} {{ {} }}", field_text.join(", "))
+        };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_host_value = {value_text}; {} {{ {} }} }}",
-            self.type_rust_name(*name)?,
-            field_text.join(", "),
+            "{{ let smelt_host_value = {value_text}; {record} }}",
             value_text = value_text.delimited()
         )))
     }

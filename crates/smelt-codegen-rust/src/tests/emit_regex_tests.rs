@@ -287,21 +287,13 @@ for (const { index } of matches) {
     assert_eq!(
         rust_fn(&source, "main"),
         r#"fn main() {
-let mut __smelt_for_item: SmeltMatch;
+let matches: SmeltList<SmeltMatch>;
 let mut index: f64;
-let mut _smelt_tmp_7: usize;
-let mut _smelt_tmp_8: bool;
 let pattern: SmeltRegExp = smelt_regex!(",|\\.", "gu");
-let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(smelt_text!("a,b.c")));
-let mut _smelt_tmp_6: usize = 0;
-loop {
-_smelt_tmp_7 = matches.len();
-_smelt_tmp_8 = _smelt_tmp_6 < _smelt_tmp_7;
-if !(_smelt_tmp_8) { break; }
-__smelt_for_item = matches.borrow()[_smelt_tmp_6].clone();
-index = __smelt_for_item.index();
+matches = Into::<SmeltList<_>>::into(pattern.match_all_indices(smelt_text!("a,b.c")));
+for (_smelt_tmp_6, __smelt_for_item) in matches.borrow().iter().enumerate() {
+index = (*__smelt_for_item).index();
 let _ = { smelt_console_log(format_args!("{}", smelt_console_number(index))); };
-_smelt_tmp_6 = _smelt_tmp_6 + 1;
 }
 return;
 }"#
@@ -365,37 +357,29 @@ for (const found of matches) {
     assert_eq!(
         rust_fn(&source, "main"),
         r#"fn main() {
-let mut found: SmeltMatch;
+let matches: SmeltList<SmeltMatch>;
 let mut whole: Option<JsString>;
 let mut letter: Option<JsString>;
 let mut digit: Option<JsString>;
 let mut full: Option<JsString>;
 let mut first: Option<JsString>;
-let mut _smelt_tmp_11: usize;
-let mut _smelt_tmp_12: bool;
 let mut _smelt_tmp_14: SmeltMatch;
 let pattern: SmeltRegExp = smelt_regex!("(?<letter>[a-z])(\\d)?", "g");
-let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(smelt_text!("a1 b")));
-let mut _smelt_tmp_10: usize = 0;
-loop {
-_smelt_tmp_11 = matches.len();
-_smelt_tmp_12 = _smelt_tmp_10 < _smelt_tmp_11;
-if !(_smelt_tmp_12) { break; }
-found = matches.borrow()[_smelt_tmp_10].clone();
-whole = found.group_owned(0.0 as usize);
-_smelt_tmp_14 = found.clone();
+matches = Into::<SmeltList<_>>::into(pattern.match_all_indices(smelt_text!("a1 b")));
+for (_smelt_tmp_10, found) in matches.borrow().iter().enumerate() {
+whole = (*found).group_owned(0.0 as usize);
+_smelt_tmp_14 = (*found).clone();
 letter = _smelt_tmp_14.named_group_owned("letter");
-digit = found.group_owned(2.0 as usize);
-full = found.group_owned(0.0 as usize);
-first = found.group_owned(1.0 as usize);
+digit = (*found).group_owned(2.0 as usize);
+full = (*found).group_owned(0.0 as usize);
+first = (*found).group_owned(1.0 as usize);
 let _ = { smelt_console_log(format_args!("{}", match &whole { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", match &digit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", match &full { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
 let _ = { smelt_console_log(format_args!("{}", match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-let _ = { smelt_console_log(format_args!("{}", smelt_console_number(found.index()))); };
-let _ = { smelt_console_log(format_args!("{}", found.input_owned().clone())); };
-_smelt_tmp_10 = _smelt_tmp_10 + 1;
+let _ = { smelt_console_log(format_args!("{}", smelt_console_number((*found).index()))); };
+let _ = { smelt_console_log(format_args!("{}", (*found).input_owned().clone())); };
 }
 return;
 }"#

@@ -15,9 +15,35 @@
 // (`router.match(..)`) installs a thunk, so the instance's erased view
 // is built only if the callee actually reads `this`.
 // @smelt:item SmeltThisBinding when this_channel
-/// What `this` is bound to: an erased receiver, or the erasure of a concrete one, run on first read.
+/// What `this` is bound to: an erased receiver, or a concrete one, erased when first read as such.
 #[derive(Clone)]
-enum SmeltThisBinding { Value(SmeltUnknown), Deferred(::std::rc::Rc<dyn Fn() -> SmeltUnknown>) }
+enum SmeltThisBinding { Value(SmeltUnknown), Deferred(::std::rc::Rc<dyn SmeltReceiver>) }
+
+#[allow(dead_code)]
+impl SmeltThisBinding {
+    /// The receiver as an erased value.
+    fn erased(&self) -> SmeltUnknown {
+        match self { Self::Value(receiver) => receiver.clone(), Self::Deferred(receiver) => receiver.erased() }
+    }
+
+    /// The receiver itself, where a call installed an instance of `T`.
+    fn instance<T: Clone + 'static>(&self) -> Option<T> {
+        match self { Self::Value(_) => None, Self::Deferred(receiver) => receiver.instance().downcast_ref::<T>().cloned() }
+    }
+}
+
+/// A concrete receiver, and its erased view once something read it.
+trait SmeltReceiver {
+    fn erased(&self) -> SmeltUnknown;
+    fn instance(&self) -> &dyn ::std::any::Any;
+}
+
+struct SmeltTypedReceiver<T, E> { instance: T, erase: E, view: ::std::cell::OnceCell<SmeltUnknown> }
+
+impl<T: Clone + 'static, E: Fn(T) -> SmeltUnknown> SmeltReceiver for SmeltTypedReceiver<T, E> {
+    fn erased(&self) -> SmeltUnknown { self.view.get_or_init(|| (self.erase)(self.instance.clone())).clone() }
+    fn instance(&self) -> &dyn ::std::any::Any { &self.instance }
+}
 
 thread_local! {
     //~ Receiver installed by the innermost active call, `undefined` when none.
@@ -35,8 +61,11 @@ impl Drop for SmeltThisGuard {
 }
 
 /// Install `receiver` as `this` until the returned guard is dropped.
-fn smelt_push_this(receiver: SmeltUnknown) -> SmeltThisGuard {
-    SmeltThisGuard { previous: SMELT_THIS.with(|slot| slot.replace(SmeltThisBinding::Value(receiver))) }
+fn smelt_push_this(receiver: SmeltUnknown) -> SmeltThisGuard { smelt_push_binding(SmeltThisBinding::Value(receiver)) }
+
+/// Install `binding`, the receiver of another frame, as `this` until the returned guard is dropped.
+fn smelt_push_binding(binding: SmeltThisBinding) -> SmeltThisGuard {
+    SmeltThisGuard { previous: SMELT_THIS.with(|slot| slot.replace(binding)) }
 }
 
 /// The empty receiver snapshot a member-read temporary starts with (see the
@@ -48,8 +77,8 @@ fn smelt_push_no_this() -> SmeltThisGuard { smelt_push_this(SmeltUnknown::Undefi
 
 /// Install a concrete receiver as `this`, erased by `erase` only when first read.
 #[allow(dead_code)]
-fn smelt_push_this_lazy(erase: ::std::rc::Rc<dyn Fn() -> SmeltUnknown>) -> SmeltThisGuard {
-    SmeltThisGuard { previous: SMELT_THIS.with(|slot| slot.replace(SmeltThisBinding::Deferred(erase))) }
+fn smelt_push_this_lazy<T: Clone + 'static>(instance: T, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltThisGuard {
+    smelt_push_binding(SmeltThisBinding::Deferred(::std::rc::Rc::new(SmeltTypedReceiver { instance, erase, view: ::std::cell::OnceCell::new() })))
 }
 
 //~ A FRAME takes its receiver at entry. JavaScript passes `this` to a call
@@ -61,10 +90,8 @@ fn smelt_push_this_lazy(erase: ::std::rc::Rc<dyn Fn() -> SmeltUnknown>) -> Smelt
 //~ body makes without installing a receiver -- a plain `f()`, a callback a
 //~ helper invokes -- sees `undefined`, typed or erased.
 /// Take the receiver installed for this frame, leaving `undefined` for the calls its body makes.
-fn smelt_take_this() -> SmeltUnknown {
-    let receiver = smelt_this();
-    SMELT_THIS.with(|slot| { *slot.borrow_mut() = SmeltThisBinding::Value(SmeltUnknown::Undefined); });
-    receiver
+fn smelt_take_this() -> SmeltThisBinding {
+    SMELT_THIS.with(|slot| slot.replace(SmeltThisBinding::Value(SmeltUnknown::Undefined)))
 }
 
 /// Discard the receiver installed for this frame, without forcing a deferred erasure.
@@ -75,14 +102,7 @@ fn smelt_reset_this() {
 /// Read the `this` receiver installed by the innermost active call.
 fn smelt_this() -> SmeltUnknown {
     let binding = SMELT_THIS.with(|slot| slot.borrow().clone());
-    match binding {
-        SmeltThisBinding::Value(receiver) => receiver,
-        SmeltThisBinding::Deferred(erase) => {
-            let receiver = erase();
-            SMELT_THIS.with(|slot| { *slot.borrow_mut() = SmeltThisBinding::Value(receiver.clone()); });
-            receiver
-        }
-    }
+    binding.erased()
 }
 
 /// Bind a receiver to an erased callable, as `Function.prototype.bind` does.
@@ -104,6 +124,18 @@ fn smelt_bind_this(callee: SmeltUnknown, receiver: SmeltUnknown) -> SmeltUnknown
             _ => SmeltUnknown::Object(object),
         },
         other => other,
+    }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_called_on when method_receivers
+/// The instance a call of a method taken as a value names (`f.call(other)`), if it names one: else, and where what it names is no such instance (`{ upper: f.upper }`), the method runs on the one it was read from.
+fn smelt_called_on<T: SmeltFromUnknown + Clone + 'static>() -> Option<T> {
+    let binding = smelt_take_this();
+    if let Some(instance) = binding.instance() { return Some(instance); }
+    match binding.erased() {
+        SmeltUnknown::Undefined | SmeltUnknown::Null => None,
+        receiver => smelt_converted(|| SmeltFromUnknown::smelt_from_unknown(receiver)).ok(),
     }
 }
 // @smelt:item-end

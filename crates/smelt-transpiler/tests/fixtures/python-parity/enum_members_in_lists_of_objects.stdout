@@ -1,0 +1,9 @@
+[<Color.RED: 'red'>] {<Color.RED: 'red'>: True, 'm': True} [<Color.RED: 'red'>, <Color.RED: 'red'>, 'm'] None
+['RED'] [<Color.RED: 'red'>]
+[(<Color.RED: 'red'>, 1)] [(0, <Color.RED: 'red'>)]
+{<Color.RED: 'red'>: 3} {<Color.RED: 'red'>}
+[<Color.RED: 'red'>]
+[<Color.RED: 'red'>, 'z'] True
+['z'] ('z',) frozenset({'z'})
+['a', 'b', <Color.RED: 'red'>] ['a', 'b', <Color.RED: 'red'>] [<Color.RED: 'red'>, 'b', 'a']
+['a', 'b', 'z'] 1

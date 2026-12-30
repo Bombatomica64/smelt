@@ -6,7 +6,7 @@ module examples/typescript/end-to-end/190_type_parameter_scope_ends_with_its_cla
     fn twice owner Module
   exprs
     #0: String = "x"
-    #1: Holder<String> = new Holder<#4 = type 7>(#0)
+    #1: Holder<String> = new Holder<#4 = type 8>(#0)
     #2: fn() -> String = #1.read
     #3: fn() -> String = bind_this #2, #1
     #4: String = closure_call #3()
@@ -27,10 +27,11 @@ interned types
   t2 = Float
   t3 = fn(Float) -> Float
   t4 = Holder<T>
-  t5 = fn() -> T
-  t6 = None
-  t7 = String
-  t8 = Holder<String>
-  t9 = fn() -> String
+  t5 = Unknown
+  t6 = fn() -> T
+  t7 = None
+  t8 = String
+  t9 = Holder<String>
   t10 = fn() -> String
-  t11 = fn(Float) -> Float
+  t11 = fn() -> String
+  t12 = fn(Float) -> Float

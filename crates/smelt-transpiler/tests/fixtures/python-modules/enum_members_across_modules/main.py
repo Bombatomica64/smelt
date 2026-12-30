@@ -27,6 +27,10 @@ def main() -> None:
         isinstance(pick(shelf, False), Color),
         pick(shelf, True).upper(),
     )
+    names = shelf.names
+    names.append("last")
+    levels.paint(names)
+    print(shelf.names, len(names), levels.PAINTED)
     print(
         isinstance(shelf.first, levels.Color),
         repr(shelf.first),

@@ -95,9 +95,13 @@ pub(crate) fn prepare(
     let artifacts = manifest_dir.join(".smelt");
     prepare_in(
         &Host {
-            cache: SpecializationArtifactStore::new(artifacts.join("specialization-cache")),
+            cache: SpecializationArtifactStore::new(
+                artifacts.join("specialization-cache"),
+                &manifest_dir,
+            ),
             package: SpecializationArtifactStore::new(
                 output_dir.join(".smelt").join("specialization"),
+                &manifest_dir,
             ),
             artifacts,
             project_root: manifest_dir,
@@ -124,8 +128,14 @@ pub(crate) fn prepare_file(
     let artifacts = scratch.path().canonicalize()?;
     prepare_in(
         &Host {
-            cache: SpecializationArtifactStore::new(artifacts.join("specialization-cache")),
-            package: SpecializationArtifactStore::new(artifacts.join("specialization")),
+            cache: SpecializationArtifactStore::new(
+                artifacts.join("specialization-cache"),
+                &project_root,
+            ),
+            package: SpecializationArtifactStore::new(
+                artifacts.join("specialization"),
+                &project_root,
+            ),
             artifacts,
             project_root,
             fallback: None,
@@ -308,17 +318,6 @@ fn prepare_python(
     let policy = sandbox_policy(host, &python, false);
     let project = ProjectRoot::new(project_root)?;
     let hashes = invalidation_hashes(&project, graph, &policy)?;
-    let key = SpecializationCacheKey::compute(&CacheKeyInput::new(
-        HostLanguage::Python,
-        runtime_version,
-        hashes.clone(),
-        &policy,
-        &project,
-    ))?;
-    if let Some(manifest) = load_cached(&host.cache, &host.package, HostLanguage::Python, &key)? {
-        return Ok(Batch::Cached(manifest));
-    }
-
     let import_paths = python_import_roots(graph);
     let modules = candidates
         .iter()
@@ -332,6 +331,26 @@ fn prepare_python(
             })
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    let asked = import_paths
+        .iter()
+        .map(|path| project.relative(path))
+        .chain(
+            modules
+                .iter()
+                .map(|module| format!("{} = {}", module.name, project.relative(&module.path))),
+        )
+        .collect();
+    let key = SpecializationCacheKey::compute(&CacheKeyInput::new(
+        HostLanguage::Python,
+        runtime_version,
+        hashes.clone(),
+        asked,
+        project.portable_policy(&policy),
+    ))?;
+    if let Some(manifest) = load_cached(&host.cache, &host.package, HostLanguage::Python, &key)? {
+        return Ok(Batch::Cached(manifest));
+    }
+
     let answer = PythonSpecializer::new(host.backend()).specialize(&PythonSpecializationRequest {
         smelt_version: env!("CARGO_PKG_VERSION").to_owned(),
         python_executable: python,
@@ -401,8 +420,11 @@ fn prepare_typescript(
         HostLanguage::TypeScript,
         host_runtime_version,
         hashes.clone(),
-        &policy,
-        &project,
+        candidates
+            .iter()
+            .map(|source| project.relative(&source.canonical))
+            .collect(),
+        project.portable_policy(&policy),
     ))?;
     if let Some(manifest) = load_cached(&host.cache, &host.package, HostLanguage::TypeScript, &key)?
     {
@@ -546,7 +568,7 @@ fn invalidation_hashes(
         .map(|name| root.join(name)),
     )?;
     let environment = hash_bytes(&serde_json::to_vec(&policy.environment)?);
-    let policy_hash = hash_bytes(&serde_json::to_vec(policy)?);
+    let policy_hash = hash_bytes(&serde_json::to_vec(&project.portable_policy(policy))?);
     Ok(HashInputs {
         source: source.clone(),
         dependencies,

@@ -24,9 +24,9 @@ interned types
   t0 = P
   t1 = String
   t2 = fn(String) -> String
-  t3 = GCtx
-  t4 = GCtx<String>
-  t5 = fn(GCtx<String>) -> String
-  t6 = GCtx<P>
+  t3 = GCtx<String>
+  t4 = fn(GCtx<String>) -> String
+  t5 = GCtx<P>
+  t6 = Unknown
   t7 = None
   t8 = fn(GCtx<String>) -> String

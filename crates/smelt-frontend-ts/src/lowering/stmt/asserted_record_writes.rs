@@ -282,7 +282,9 @@ impl ModuleBuilder<'_> {
     /// The record a keyed write targets: `local` seen through one or more
     /// assertions to a dynamic keyed view (`as any`, `as unknown`, `as
     /// Record<string, unknown>`, `as unknown as Record<..>`), where `local`
-    /// holds a declared record type with fields. `None` for anything else.
+    /// holds a declared record type with fields. An open record is one without an
+    /// assertion too: its keys may name what it does not declare
+    /// (`HirCtx::open_records`). `None` for anything else.
     fn asserted_record(&mut self, object: &Expression<'_>, body: &Body) -> Option<AssertedRecord> {
         let mut inner = peel(object, Wrappers::Parens);
         let mut asserted = false;
@@ -302,14 +304,14 @@ impl ModuleBuilder<'_> {
             asserted = true;
             inner = peel(expression, Wrappers::Parens);
         }
-        if !asserted {
-            return None;
-        }
         let Expression::Identifier(ident) = peel(inner, Wrappers::Parens) else {
             return None;
         };
         let local = self.scope.lookup(ident.name.as_str())?;
         let ty = Self::local_ty(body, local);
+        if !asserted && !self.is_open_record(ty) {
+            return None;
+        }
         let Some(Type::Class { name, args }) = self.ctx.krate.types.get(ty).cloned() else {
             return None;
         };

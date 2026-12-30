@@ -1,0 +1,9 @@
+a12 b11
+a21 a22 Cannot read private member #made from an object whose class did not declare it b21 2 1
+a32 TypeError bb2 TypeError a32 TypeError
+a34 TypeError 2 2 a32 TypeError
+a44 TypeError 4 12 12
+a51 a52,a54 b51 40 10
+TypeError TypeError TypeError
+a59 TypeError TypeError TypeError
+a512 a515 a516 b52

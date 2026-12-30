@@ -164,7 +164,7 @@ impl FunctionEmitter<'_> {
 
     /// [`Self::dynamic_function_name_expr`] of a function of type `ty` already
     /// rendered to `text`.
-    fn registered_function_name(
+    pub(super) fn registered_function_name(
         &self,
         text: &RustExpr,
         ty: TypeId,

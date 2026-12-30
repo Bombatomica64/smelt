@@ -1,0 +1,7 @@
+[<Color.RED: 'red'>, 'x'] [<Color.RED: 'red'>, 'x']
+[<Color.RED: 'red'>, 'y', 'z'] [<Color.RED: 'red'>, 'y', 'z']
+[<Color.RED: 'red'>, 'w'] [<Color.RED: 'red'>, 'w']
+[<Color.RED: 'red'>, <Color.RED: 'red'>]
+[('a', [<Color.RED: 'red'>, <Color.RED: 'red'>])]
+[<Color.RED: 'red'>, <Color.RED: 'red'>]
+[('a', [<Color.RED: 'red'>, <Color.RED: 'red'>])]

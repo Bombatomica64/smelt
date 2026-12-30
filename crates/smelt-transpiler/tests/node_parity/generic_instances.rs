@@ -868,3 +868,22 @@ fn a_tested_element_of_a_type_parameter_is_an_option() -> TestResult {
 fn a_widened_instance_answers_a_camel_case_method() -> TestResult {
     verified_program("camel_case_method_of_a_widened_class", &[]).map(|_| ())
 }
+
+/// Rule: `structuredClone` of an instance of a generic record or class copies each field
+/// at the type the instance has it.
+///
+/// Behaviour, against Node: nested instances, one object seen twice, a cycle, a
+/// property the type does not declare, a value of a type parameter, and a function
+/// inside, which throws. Type preservation: a copy is made by the record's own impl,
+/// not through an untyped value.
+#[test]
+fn structured_clone_of_a_generic_record() -> TestResult {
+    let program = verified_program("structured_clone_of_a_generic_record", &[])?;
+    for name in ["Box_<T>", "Pair<A, B>", "Tree<T>", "Cell<T>"] {
+        ensure(
+            program.contains(&format!("> SmeltStructuredClone for {name} where")),
+            format!("`{name}` has a copy of its own:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

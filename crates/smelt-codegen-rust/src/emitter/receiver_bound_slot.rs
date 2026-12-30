@@ -103,7 +103,7 @@ impl FunctionEmitter<'_> {
         // erasure calls it instead of inlining the class's whole erased view
         // into each slot (which multiplied a class with many callable fields
         // by its own erasure size, once per slot).
-        let erase = "::std::clone::Clone::clone(&smelt_bound_receiver).into_smelt_unknown()";
+        let erase = "smelt_bound_receiver.into_smelt_unknown()";
         let args = (0..self.slot_arity(target_field)?)
             .map(|index| format!("smelt_slot_arg_{index}"))
             .collect::<Vec<_>>()
@@ -111,7 +111,7 @@ impl FunctionEmitter<'_> {
         Ok(RustExpr::atom(format!(
             "{{ let smelt_slot_receiver = smelt_struct_value.clone(); \
              let smelt_slot: {ty} = ::std::rc::Rc::new(move |{args}| {{ \
-             let _smelt_this_guard = smelt_push_this_lazy({{ let smelt_bound_receiver = smelt_slot_receiver.clone(); ::std::rc::Rc::new(move || {erase}) }}); \
+             let _smelt_this_guard = smelt_push_this_lazy(smelt_slot_receiver.clone(), |smelt_bound_receiver| {erase}); \
              let smelt_slot_callee = {callee}; \
              (smelt_slot_callee)({args}) }}); smelt_slot }}",
             ty = self.rendered_type(target_field.ty)?,
