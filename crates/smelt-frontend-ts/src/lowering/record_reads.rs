@@ -687,7 +687,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// The source text at `span`, of this module.
-    fn source_at(&self, span: Span) -> String {
+    pub(in crate::lowering) fn source_at(&self, span: Span) -> String {
         let bounds = usize::try_from(span.start)
             .ok()
             .zip(usize::try_from(span.end).ok());

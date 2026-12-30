@@ -2,12 +2,13 @@
 
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::support::source_spelling;
+use smelt_hir::ErasureReason;
 use std::path::Path;
 
 use super::{
-    Allocator, Body, Expr, ExprKind, Expression, Field, FunctionType, Item, Literal,
-    MethodDefinitionKind, ModuleBuilder, ParseOptions, Parser, SmeltError, SourceType, Span,
-    SpecializationData, Statement, Type, Visibility,
+    Allocator, Body, Expr, ExprKind, Expression, Field, FunctionOwner, FunctionType, Item, Literal,
+    LocalDecl, MethodDefinitionKind, ModuleBuilder, ParseOptions, Parser, SmeltError, SourceType,
+    Span, SpecializationData, Statement, Type, Visibility,
 };
 
 /// Returns specialization data for one exact TypeScript source path.
@@ -276,7 +277,7 @@ impl ModuleBuilder<'_> {
                         }
                         let function_name = self.ctx.krate.symbols.get(candidate_function.name)?;
                         let owner_name = match candidate_function.owner {
-                            smelt_hir::FunctionOwner::ClassMethod { method, .. } => {
+                            FunctionOwner::ClassMethod { method, .. } => {
                                 self.ctx.krate.symbols.get(method)
                             }
                             _ => None,
@@ -296,7 +297,7 @@ impl ModuleBuilder<'_> {
                             &format!("capture '{name}' has no lowered source callable"),
                         )
                     })?;
-                Ok((name.clone(), item))
+                Ok((name.clone(), self.function_of_method(item)?))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let previous = capture_items
@@ -338,6 +339,81 @@ impl ModuleBuilder<'_> {
                 ),
             )
         })
+    }
+
+    /// The function JavaScript has for the method `item`: it takes its instance
+    /// from its call (`value.call(this, name)`), not as a first parameter. Any
+    /// other function is its own.
+    fn function_of_method(
+        &mut self,
+        item: smelt_hir::ItemId,
+    ) -> Result<smelt_hir::ItemId, SmeltError> {
+        let Item::Function(method) = self.item_ref(item) else {
+            return Ok(item);
+        };
+        let FunctionOwner::ClassMethod { class, .. } = method.owner else {
+            return Ok(item);
+        };
+        let mut function = method.clone();
+        let span = function.span;
+        let receiver = function.params.remove(0);
+        let mut body = Body::new(None, span);
+        let untyped = self.erase_with(ErasureReason::RuntimeNarrowing, "this");
+        let this = body.push_expr(Expr {
+            kind: ExprKind::ThisRead,
+            ty: untyped,
+            span,
+        });
+        let converted = body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value: this,
+                target: receiver.ty,
+            },
+            ty: receiver.ty,
+            span,
+        });
+        let mut args = vec![self.called_on_instance(receiver.ty, converted, span, &mut body)];
+        for param in &mut function.params {
+            param.local = body.push_local(LocalDecl {
+                name: Some(param.name),
+                ty: param.ty,
+                mutable: false,
+                span: param.span,
+            });
+            body.params.push(param.local);
+            args.push(body.push_expr(Expr {
+                kind: ExprKind::Local(param.local),
+                ty: param.ty,
+                span: param.span,
+            }));
+        }
+        let callee = body.push_expr(Expr {
+            kind: ExprKind::Item(item, smelt_hir::TypeArguments::SYNTHESIZED_USE),
+            ty: self.item_expr_type(item, span)?,
+            span,
+        });
+        let call = body.push_expr(Expr {
+            kind: ExprKind::Call { callee, args },
+            ty: function.return_ty,
+            span,
+        });
+        body.push_stmt(smelt_hir::Stmt::Return(Some(call)));
+        let of_class = self.ctx.class_type_params.get(&class).cloned();
+        function
+            .type_params
+            .splice(0..0, of_class.unwrap_or_default());
+        function.name =
+            self.intern_synthesized_name(&format!("__smelt_function_of_method_{}", item.0));
+        function.rest = function.rest.map(|rest| rest.saturating_sub(1));
+        function.required_params = function
+            .required_params
+            .map(|required| required.saturating_sub(1));
+        function.is_async = false;
+        function.body = Some(self.ctx.krate.push_body(body));
+        function.owner = FunctionOwner::Module;
+        let function = self.ctx.krate.push_item(Item::Function(function));
+        self.lifted_functions.insert(function);
+        Ok(function)
     }
 
     /// Inserts ordered instance initializer calls into a constructor body.
@@ -486,7 +562,7 @@ impl ModuleBuilder<'_> {
             (class.static_fields.as_slice(), class.base)
         };
         let named = |field: &&smelt_hir::StaticField| {
-            super::support::source_spelling(&self.ctx.krate, field.name) == Some(member_key)
+            source_spelling(&self.ctx.krate, field.name) == Some(member_key)
         };
         if let Some(field) = own_fields.iter().find(named) {
             return Some((field.clone(), true));
@@ -1138,7 +1214,7 @@ impl ModuleBuilder<'_> {
             // The manifest marks an intentional dynamic-metadata / source
             // `unknown` boundary; record it rather than interning silently.
             smelt_specialize::StaticType::DynamicMetadata => {
-                return self.erase(smelt_hir::ErasureReason::DynamicMetadata);
+                return self.erase(ErasureReason::DynamicMetadata);
             }
         };
         self.ctx.krate.types.intern(lowered)

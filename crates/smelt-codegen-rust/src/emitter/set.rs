@@ -284,7 +284,7 @@ impl FunctionEmitter<'_> {
                 if !matches!(self.mir.types.get(dest_ty), Some(Type::Bool)) {
                     return Err(EmitError::new("set delete destination must be bool"));
                 }
-                Ok(removed)
+                self.where_sought(set, item, removed, &RustExpr::path("false"))
             }
             smelt_hir::SetRemoveOp::Discard => {
                 if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {

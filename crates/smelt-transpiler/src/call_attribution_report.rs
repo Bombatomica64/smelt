@@ -306,7 +306,7 @@ fn attribute(
     let emittable = lowering::lower_to_emittable_mir(&lowered.krate)?;
     let mut erasures = lowered.krate.erasures.clone();
     erasures.extend(emittable.settled);
-    let settled = smelt_codegen_rust::SettledProgram::of(&emittable.mir)?;
+    let settled = smelt_codegen_rust::SettledProgram::of_planned(&emittable.mir)?;
     let program = settled.prepare_for(kind)?;
     let attributions = program.attribute_calls(&erasures)?;
     let measured = program.measure_typedness()?;

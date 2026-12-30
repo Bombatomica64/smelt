@@ -72,25 +72,106 @@ console.log(example.title);
 console.log(example.initialized);
 "#;
 
+/// Replacements that hand their instance to the method they captured.
+const CAPTURED_METHOD_SOURCE: &str = r#"
+function identity(value: any, _context: any): any {
+    return value;
+}
+
+function wrap(value: any, _context: any): any {
+    return function (this: any, name: string): string {
+        return "wrapped " + value.call(this, name);
+    };
+}
+
+function applied(value: any, _context: any): any {
+    return function (this: any, name: string): string {
+        return "applied " + value.apply(this, [name]);
+    };
+}
+
+function held(value: any, _context: any): any {
+    return function (this: any, name: string): string {
+        const run = value;
+        return "held " + run.call(this, name) + run.call(this, "again");
+    };
+}
+
+@identity
+export class Counter {
+    calls: number = 0;
+
+    @wrap
+    greet(name: string): string {
+        return "hello " + name;
+    }
+
+    @wrap
+    count(name: string): string {
+        this.calls += 1;
+        return name + " " + this.calls;
+    }
+
+    @applied
+    add(name: string): string {
+        this.calls += 10;
+        return name + " " + this.calls;
+    }
+
+    @held
+    twice(name: string): string {
+        this.calls += 100;
+        return name + " " + this.calls;
+    }
+}
+
+const one: Counter = new Counter();
+const two: Counter = new Counter();
+console.log(one.greet("smelt"), one.count("a"), one.count("b"), two.count("c"));
+console.log(one.add("d"), two.twice("e"));
+console.log(one.calls, two.calls);
+"#;
+
 #[test]
 fn decorated_members_match_node_output() -> ParityResult {
-    const TEST: &str = "decorated_members_match_node_output";
+    specialized_output_matches_node(
+        "decorated_members_match_node_output",
+        DECORATED_MEMBER_SOURCE,
+        assert_manifest_invariants,
+    )
+}
+
+#[test]
+fn captured_methods_run_on_the_instance_of_their_call() -> ParityResult {
+    specialized_output_matches_node(
+        "captured_methods_run_on_the_instance_of_their_call",
+        CAPTURED_METHOD_SOURCE,
+        |_| Ok(()),
+    )
+}
+
+/// Runs `source` in Node and through the specializer, and compares the output.
+fn specialized_output_matches_node(
+    test: &str,
+    source: &str,
+    check_manifest: fn(&SpecializationManifest) -> ParityResult,
+) -> ParityResult {
     let Some(node) = discovered_executable("node", &["/usr/bin/node", "/usr/local/bin/node"])
     else {
-        return missing_prerequisite(TEST, "node executable");
+        return missing_prerequisite(test, "node executable");
     };
     let Some(tsc) = discovered_executable("tsc", &["/usr/local/bin/tsc", "/usr/bin/tsc"]) else {
-        return missing_prerequisite(TEST, "tsc (TypeScript compiler)");
+        return missing_prerequisite(test, "tsc (TypeScript compiler)");
     };
     let backend = LinuxBubblewrapBackend::discover();
     if backend.availability() != BackendAvailability::Available {
-        return missing_prerequisite(TEST, "bubblewrap hard sandbox (bwrap + prlimit)");
+        return missing_prerequisite(test, "bubblewrap hard sandbox (bwrap + prlimit)");
     }
 
     let project = tempfile::tempdir()?;
     let source_path = project.path().join("fixture.ts");
     let emitted_dir = project.path().join("dist");
-    fs::write(&source_path, DECORATED_MEMBER_SOURCE)?;
+    fs::write(&source_path, source)?;
     compile_typescript(&tsc, &source_path, &emitted_dir)?;
     let emitted_path = emitted_dir.join("fixture.js");
     let source_map_path = emitted_dir.join("fixture.js.map");
@@ -110,8 +191,8 @@ fn decorated_members_match_node_output() -> ParityResult {
         hashes: fixture_hashes(),
         sandbox_policy: fixture_policy(project.path(), &node),
     })?;
-    assert_manifest_invariants(&manifest)?;
-    emit_and_compare(&manifest, &source_path, &expected, project.path())
+    check_manifest(&manifest)?;
+    emit_and_compare(&manifest, source, &source_path, &expected, project.path())
 }
 
 /// Asserts the specialization manifest carries the decorator provenance the
@@ -163,13 +244,14 @@ fn assert_manifest_invariants(manifest: &SpecializationManifest) -> ParityResult
 /// crate, runs it, and asserts its stdout matches the canonical Node output.
 fn emit_and_compare(
     manifest: &SpecializationManifest,
+    source: &str,
     source_path: &Path,
     expected: &str,
     project: &Path,
 ) -> ParityResult {
     let mut ctx = HirCtx::new();
     to_hir_with_options(
-        DECORATED_MEMBER_SOURCE,
+        source,
         FileId(0),
         source_path.to_string_lossy().as_ref(),
         &mut ctx,

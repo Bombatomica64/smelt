@@ -331,7 +331,12 @@ impl StrayPlan {
             }
         }
         plan.find_in_dictionaries(mir, views);
-        plan.find_in_open_records(mir);
+        let keys = OpenKeys::of(mir);
+        plan.find_in_open_records(mir, &keys);
+        for (record, written) in &views.other_names().written {
+            plan.stored
+                .extend(written.iter().map(|field| (record.0, field.0)));
+        }
         for (record, absent) in crate::absent_properties::kept_absences(mir) {
             plan.stored
                 .extend(absent.into_iter().map(|field| (record.0, field.0)));
@@ -557,8 +562,7 @@ impl StrayPlan {
 
     /// Add the named properties of every record with an index signature that a key the
     /// program computes may leave without a value of their type.
-    fn find_in_open_records(&mut self, mir: &Mir) {
-        let keys = OpenKeys::of(mir);
+    fn find_in_open_records(&mut self, mir: &Mir, keys: &OpenKeys<'_>) {
         for record in crate::classify::open_records(mir) {
             let Some(Type::Dict(_, value)) = mir
                 .index_dictionary(record)
@@ -704,12 +708,17 @@ fn classes_without_view(mir: &Mir, views: &StructuralViews) -> HashSet<Symbol> {
 }
 
 /// The classes some object of which is both one of them and a `record`: its
-/// ancestors, itself and the subclasses of any of those.
+/// ancestors, itself and the subclasses of any of those. One the program does not
+/// declare (`Error`) has no properties of its own to share.
 fn hierarchy(mir: &Mir, record: Symbol) -> Vec<Symbol> {
     if crate::classes::find_class(mir, record).is_none() {
         return Vec::new();
     }
-    let above: HashSet<Symbol> = mir.class_mro(record).into_iter().collect();
+    let above: HashSet<Symbol> = mir
+        .class_mro(record)
+        .into_iter()
+        .filter(|class| crate::classes::find_class(mir, *class).is_some())
+        .collect();
     mir.classes
         .iter()
         .map(|class| class.name)

@@ -338,9 +338,9 @@ fn arms_left_by_two_tests() -> TestResult {
 fn values_under_given_keys() -> TestResult {
     let program = verified_program("values_under_given_keys", &[])?;
     ensure(
-        program.contains("Record<f64> = map_values(")
-            && program.contains("Record<JsString> = map_values("),
-        "a result of new values is a dictionary of them",
+        program.contains("Record<f64> = map_values_at_0(")
+            && program.contains("Record<JsString> = map_values_at_1("),
+        "a result of new values is a dictionary of them, from a body at the object's type",
     )
 }
 

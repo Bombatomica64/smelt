@@ -347,6 +347,18 @@ pub(in crate::lowering) fn returned_expression_spans(
     returned.spans
 }
 
+/// The spans of the expressions `arrow` itself returns.
+pub(in crate::lowering) fn arrow_returned_spans(
+    arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
+) -> Vec<(u32, u32)> {
+    if let Some(value) = arrow.get_expression() {
+        return vec![(value.span().start, value.span().end)];
+    }
+    let mut returned = ReturnedExpressions::default();
+    returned.visit_arrow_function_body(&arrow.body);
+    returned.spans
+}
+
 /// The spans of the expressions a function body returns, outside nested
 /// functions and classes (whose `return`s are their own).
 #[derive(Default)]

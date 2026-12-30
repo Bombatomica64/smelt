@@ -653,7 +653,7 @@ impl<'mir> Places<'mir> {
             (Type::Union(arms), _) => {
                 let taken_as = self.node(target).ty;
                 for position in 0..arms.len() {
-                    if !is_bound && self.is_left_out(arms, position, taken_as) {
+                    if self.is_left_out(arms, position, taken_as) {
                         continue;
                     }
                     if let Some(arm) = self.part_of(&from, position)
@@ -722,6 +722,8 @@ impl<'mir> Places<'mir> {
 
     /// Whether a value in the arm at `position` of the union `arms` is never taken as
     /// `target`, which is some of those arms: it is narrowed away, and taking it throws.
+    /// What the objects of a record are told apart by does not depend on its type
+    /// arguments. An arm that is a type parameter can be any object.
     fn is_left_out(&self, arms: &[TypeId], position: usize, target: TypeId) -> bool {
         let types = &self.mir.types;
         let kept = match types.get(target) {
@@ -734,18 +736,31 @@ impl<'mir> Places<'mir> {
         let Some(Type::Class { name: from, .. }) = types.get(*arm) else {
             return false;
         };
+        let is_one_of = |all: &[TypeId], wanted: TypeId| {
+            all.iter()
+                .any(|own| *own == wanted || self.is_same_record(*own, wanted))
+        };
+        let is_any = |own: &TypeId| matches!(types.get(*own), Some(Type::TypeParam { .. }));
         kept.len() < arms.len()
-            && !kept.contains(arm)
-            && !self.is_generic(*arm)
+            && !is_one_of(kept, *arm)
+            && !arms.iter().any(is_any)
             && kept.iter().all(|other| {
-                arms.contains(other)
-                    && !self.is_generic(*other)
+                is_one_of(arms, *other)
                     && match types.get(*other) {
                         Some(Type::Class { name: to, .. }) => self.mir.never_enters(*from, *to),
                         Some(Type::String | Type::List(_) | Type::Set(_) | Type::Tuple(_)) => true,
                         kind => self.is_empty(kind),
                     }
             })
+    }
+
+    /// Whether both types are of one record, whatever their type arguments.
+    fn is_same_record(&self, one: TypeId, other: TypeId) -> bool {
+        let types = &self.mir.types;
+        matches!(
+            (types.get(one), types.get(other)),
+            (Some(Type::Class { name, .. }), Some(Type::Class { name: wanted, .. })) if name == wanted
+        )
     }
 
     /// Whether a value of `arm`, one of the types of a union, may be what `other` holds.

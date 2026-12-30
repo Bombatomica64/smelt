@@ -452,11 +452,69 @@ impl ModuleBuilder<'_> {
     /// one). Without an index signature
     /// TypeScript accepts a computed read of a record only with a key typed
     /// as its keys, so a `string` key here is a `keyof` key.
+    ///
+    /// Nor is a record that may own more than it declares (`HirCtx::open_records`)
+    /// read so: its keys name those properties too ([`Self::open_record_read`]).
     pub(in crate::lowering) fn keyof_record_read_type(
         &mut self,
         object: TypeId,
         key: TypeId,
     ) -> Option<TypeId> {
+        if self.is_open_record(object) {
+            return None;
+        }
+        let read = self.declared_properties_type(object, key)?;
+        let entry = (object, read);
+        if !self.ctx.krate.keyed_record_reads.contains(&entry) {
+            self.ctx.krate.keyed_record_reads.push(entry);
+        }
+        Some(read)
+    }
+
+    /// Whether an object of the record type `object` may own properties that the type
+    /// does not declare.
+    pub(in crate::lowering) fn is_open_record(&self, object: TypeId) -> bool {
+        let krate = &self.ctx.krate;
+        matches!(krate.types.get(object), Some(Type::Class { name, .. })
+            if krate.symbols.get(*name).is_some_and(|own| self.ctx.open_records.contains(own)))
+    }
+
+    /// `read`, the erased read of a record of type `object` at a key of type `key`, as
+    /// a claim that it is one of the declared properties, where an object of that type
+    /// may own others (`claimed_results`):
+    ///
+    /// ```ts
+    /// const point: Point = { x: 1, y: 2, label: "t" } as Labelled;
+    /// for (const key of Object.keys(point) as (keyof Point)[]) point[key];
+    /// ```
+    ///
+    /// The last read is the text `"t"`, which TypeScript calls a `number`.
+    pub(in crate::lowering) fn open_record_read(
+        &mut self,
+        read: smelt_hir::ExprId,
+        (object, key): (TypeId, TypeId),
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if !self.is_open_record(object) {
+            return read;
+        }
+        let Some(declared) = self.declared_properties_type(object, key) else {
+            return read;
+        };
+        if !self.is_claim(Self::expr_ty(body, read), declared) {
+            return read;
+        }
+        let span = Self::body_expr_span(body, read);
+        let claimed = self
+            .checker_primitive_call_type(span.start, span.end)
+            .filter(|named| self.type_accepts_all_of(declared, *named))
+            .unwrap_or(declared);
+        self.claim(read, claimed, span, body)
+    }
+
+    /// The join of the types of the properties a record `object` declares, where a key
+    /// of type `key` names one of them; see [`Self::keyof_record_read_type`].
+    fn declared_properties_type(&mut self, object: TypeId, key: TypeId) -> Option<TypeId> {
         let key = self.type_param_constraint_or_self(key);
         if !matches!(
             self.ctx.krate.types.get(key),
@@ -484,12 +542,7 @@ impl ModuleBuilder<'_> {
             })
         });
         self.ctx.krate.erasures.truncate(records_before);
-        let read = read?;
-        let entry = (object, read);
-        if !self.ctx.krate.keyed_record_reads.contains(&entry) {
-            self.ctx.krate.keyed_record_reads.push(entry);
-        }
-        Some(read)
+        read
     }
 
     /// `lowered`, the value of `expression`, at the type of the properties its

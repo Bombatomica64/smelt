@@ -601,15 +601,21 @@ impl ModuleBuilder<'_> {
                 let (None, Some(init)) = (&declarator.type_annotation, &declarator.init) else {
                     continue;
                 };
+                let Some(&recorded) = self.module_globals.get(name) else {
+                    continue;
+                };
+                let slot = self.mutable_global_items.get(name).copied();
+                let span = self.span(binding.span.start, binding.span.end);
+                if let Some(item) = slot
+                    && self.reserved_item(name, span).is_none()
+                {
+                    self.view_claim_in_slot(item, recorded, init);
+                }
                 if matches!(init, Expression::ArrowFunctionExpression(_))
-                    || !self
-                        .module_globals
-                        .get(name)
-                        .is_some_and(|&ty| is_unknown(self, ty))
+                    || !is_unknown(self, recorded)
                 {
                     continue;
                 }
-                let slot = self.mutable_global_items.get(name).copied();
                 if slot.is_none() && item_reads.contains(name) {
                     continue;
                 }
@@ -621,6 +627,7 @@ impl ModuleBuilder<'_> {
                 }
                 self.module_globals.insert(name.to_owned(), ty);
                 if let Some(item) = slot
+                    && !self.ctx.assertion_view_slots.contains_key(&item)
                     && let Some(Item::MutableGlobal(global)) = self
                         .ctx
                         .krate

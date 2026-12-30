@@ -20,7 +20,10 @@
 //! enumerated and marked, never dropped.
 
 use smelt_hir::{Span, Symbol, TypeArguments};
-use smelt_mir::{BasicBlock, BuiltinFn, Callee, FuncId, LocalId, Operand, Rvalue, Terminator};
+use smelt_mir::{
+    BuiltinFn, Callee, FuncId, LocalId, MirBody, Operand, Rvalue, Terminator,
+    answers_claimed_at_once,
+};
 
 /// What one call calls, as MIR spells it.
 #[derive(Clone, Copy)]
@@ -95,7 +98,8 @@ pub(super) struct CallSite<'mir> {
     /// The type arguments its source gives the callee; `None` for a callee that
     /// is a value or an operation, which takes none.
     pub(super) type_args: Option<&'mir TypeArguments>,
-    /// The local the result lands in; `None` when it is stored in a place.
+    /// The local the result lands in, that of the read where the answer is claimed at once
+    /// ([`answers_claimed_at_once`]); `None` when it is stored in a place.
     pub(super) dest: Option<LocalId>,
     /// How the typedness metric classifies the call besides its result;
     /// `None` for a call the metric does not count.
@@ -187,11 +191,9 @@ fn rvalue_call(rvalue: &Rvalue) -> Option<(Callable<'_>, Vec<&Operand>, Option<T
 }
 
 /// Visit every call of a body, in block order.
-pub(super) fn for_each_call<'mir>(
-    blocks: &'mir [BasicBlock],
-    mut visit: impl FnMut(CallSite<'mir>),
-) {
-    for block in blocks {
+pub(super) fn for_each_call<'mir>(body: MirBody<'mir>, mut visit: impl FnMut(CallSite<'mir>)) {
+    let claimed = answers_claimed_at_once(body.view());
+    for block in body.blocks {
         for statement in &block.statements {
             let Some((callable, args, through)) = statement.value().and_then(rvalue_call) else {
                 continue;
@@ -246,7 +248,7 @@ pub(super) fn for_each_call<'mir>(
             callable,
             args: arguments,
             type_args,
-            dest: Some(*dest),
+            dest: Some(claimed.get(dest).copied().unwrap_or(*dest)),
             counted,
             handled: unwind.is_some(),
             block_span: block.span,

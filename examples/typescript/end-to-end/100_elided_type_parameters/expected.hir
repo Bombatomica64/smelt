@@ -100,9 +100,10 @@ interned types
   t18 = Cell<String>
   t19 = Pair<Float, String>
   t20 = Route<Method>
-  t21 = None
-  t22 = Cell<T>
-  t23 = Pair<Carried, Dropped>
-  t24 = fn(Session<Float>) -> String
-  t25 = Nullable<fn(Session<Float>) -> String>
-  t26 = fn() -> Float
+  t21 = Unknown
+  t22 = None
+  t23 = Cell<T>
+  t24 = Pair<Carried, Dropped>
+  t25 = fn(Session<Float>) -> String
+  t26 = Nullable<fn(Session<Float>) -> String>
+  t27 = fn() -> Float

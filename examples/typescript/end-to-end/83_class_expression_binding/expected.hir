@@ -117,6 +117,7 @@ interned types
   t11 = Counter
   t12 = List<String>
   t13 = Boxed<T>
-  t14 = fn(Float) -> Float
-  t15 = List<Float>
-  t16 = Bool
+  t14 = Unknown
+  t15 = fn(Float) -> Float
+  t16 = List<Float>
+  t17 = Bool

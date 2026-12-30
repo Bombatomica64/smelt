@@ -2,12 +2,17 @@
 //! types and predeclared function items, so a body can call a function declared
 //! further down.
 
-use super::super::checker_types::iterator_shape::returned_expression_spans;
+use super::super::checker_types::iterator_shape::{
+    arrow_returned_spans, returned_expression_spans,
+};
 use super::super::support::is_implemented_overload_signature;
 use super::super::{AssertionNarrowing, ModuleBuilder, RestParam};
 use crate::{CloserResults, OverloadSignature, SmeltError};
 use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
+use oxc::span::GetSpan;
 use smelt_hir::{ErasureReason, Function, FunctionOwner, FunctionType, Item, Param, Type};
+use smelt_ts_model::TsTypeKind;
+use smelt_ts_model::model::TsDeferredKind;
 use std::collections::HashSet;
 
 impl ModuleBuilder<'_> {
@@ -432,7 +437,12 @@ impl ModuleBuilder<'_> {
                 let span = self.span(return_type.span.start, return_type.span.end);
                 return Ok(Some(self.erased_element_type(declared, span)));
             }
-            return Ok(Some(self.unrelated_return(function, declared)));
+            if function.r#async || function.generator {
+                return Ok(Some(declared));
+            }
+            let returned = returned_expression_spans(function);
+            let annotation = return_type.type_annotation.span();
+            return Ok(Some(self.unrelated_return(&returned, annotation, declared)));
         }
         if let Some(signature) = self.functions.last_overload(name_text) {
             let last_return = signature.return_ty;
@@ -454,9 +464,24 @@ impl ModuleBuilder<'_> {
         Ok(None)
     }
 
-    /// What `function` returns when it is declared to return its own type
-    /// parameter and no `return` in it has anything to do with that parameter:
-    /// the union of the types they return; `declared` otherwise.
+    /// The type `arrow` returns where its annotation lowers to `declared`
+    /// ([`Self::unrelated_return`]).
+    pub(in crate::lowering) fn annotated_arrow_return(
+        &mut self,
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
+        annotation: &oxc::ast::ast::TSType<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        let declared = self.ts_type_to_hir(annotation)?;
+        if arrow.r#async {
+            return Ok(declared);
+        }
+        let returned = arrow_returned_spans(arrow);
+        Ok(self.unrelated_return(&returned, annotation.span(), declared))
+    }
+
+    /// What a function returns when its annotation says nothing about the values it
+    /// returns: the union of the types they have; `declared` otherwise. `returned` are
+    /// the expressions it returns, and `annotation` is where its return is declared.
     ///
     /// ```ts
     /// function sumOf<T extends bigint[] | number[]>(data: T): T[number] {
@@ -469,31 +494,41 @@ impl ModuleBuilder<'_> {
     /// returns the number `0` for an empty `bigint[]`. No concrete type is
     /// assignable to a type parameter, so TypeScript let the `return` through
     /// unchecked and the declaration says nothing about the value.
+    ///
+    /// Nor is one to a conditional type that is still open, where `declared` is erased:
+    ///
+    /// ```ts
+    /// function words<S extends string>(text: S): string extends S ? string[] : Words<S> {
+    ///   const found: string[] = text.split(" "); // @ts-expect-error
+    ///   return found;
+    /// }
+    /// ```
+    ///
+    /// A `found as Words<S>` is of the open type itself, so the return stays erased: such
+    /// a cast may be false. An object may have more than its type says, and stays too.
     fn unrelated_return(
         &mut self,
-        function: &oxc::ast::ast::Function<'_>,
+        returned: &[(u32, u32)],
+        annotation: oxc::span::Span,
         declared: smelt_hir::TypeId,
     ) -> smelt_hir::TypeId {
-        if function.r#async
-            || function.generator
-            || !matches!(
-                self.ctx.krate.types.get(declared),
-                Some(Type::TypeParam { .. } | Type::Mapped(_))
-            )
-        {
-            return declared;
-        }
+        let is_open = match self.ctx.krate.types.get(declared) {
+            Some(Type::TypeParam { .. } | Type::Mapped(_)) => false,
+            Some(Type::Unknown) if self.annotates_open_condition(annotation) => true,
+            _ => return declared,
+        };
         let mut arms = Vec::new();
-        for (start, end) in returned_expression_spans(function) {
+        for (start, end) in returned {
             let ty = self
                 .ts_facts
-                .and_then(|facts| facts.type_id_at(&self.path, start, end))
+                .and_then(|facts| facts.type_id_at(&self.path, *start, *end))
                 .and_then(|id| self.checker_type_spelled(id));
             match ty {
                 Some(ty)
-                    if !self.type_mentions_unknown(ty)
-                        && !self.type_mentions_type_param(ty)
-                        && !self.type_mentions_void(ty) =>
+                    if !(self.type_mentions_unknown(ty)
+                        || self.type_mentions_type_param(ty)
+                        || self.type_mentions_void(ty)
+                        || is_open && self.type_holds_object(ty)) =>
                 {
                     match self.ctx.krate.types.get(ty).cloned() {
                         Some(Type::Union(items)) => arms.extend(items),
@@ -509,6 +544,38 @@ impl ModuleBuilder<'_> {
             [] => declared,
             [only] => *only,
             _ => self.ctx.krate.types.intern(Type::Union(arms)),
+        }
+    }
+
+    /// Whether the checker leaves the type written at `annotation` a conditional type.
+    fn annotates_open_condition(&self, annotation: oxc::span::Span) -> bool {
+        self.ts_facts
+            .and_then(|facts| facts.type_node_at(&self.path, annotation.start, annotation.end))
+            .is_some_and(|ty| matches!(ty.kind, TsTypeKind::Deferred(TsDeferredKind::Conditional)))
+    }
+
+    /// Whether a value of type `ty` may be or hold an object with properties.
+    fn type_holds_object(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::List(_) | Type::Tuple(_) | Type::Optional(..) | Type::Union(_)) => {
+                let mut parts = self
+                    .ctx
+                    .krate
+                    .types
+                    .get(ty)
+                    .into_iter()
+                    .flat_map(Type::children);
+                parts.any(|part| self.type_holds_object(part))
+            }
+            Some(
+                Type::Bool
+                | Type::Float
+                | Type::BigInt
+                | Type::String
+                | Type::Symbol
+                | Type::None(_),
+            ) => false,
+            _ => true,
         }
     }
 

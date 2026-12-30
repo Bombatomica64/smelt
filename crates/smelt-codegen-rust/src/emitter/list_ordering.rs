@@ -141,7 +141,7 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("sort key must be a closure"));
         };
         let (sort, less) = self.py_less(target, function_ty.return_ty);
-        let unwrap_throw = if function_ty.may_throw {
+        let unwrap_throw = if self.function_value_call_is_fallible(function_ty) {
             ".unwrap_or_else(|error: Box<dyn ::std::error::Error>| smelt_panic_throw(error))"
         } else {
             ""

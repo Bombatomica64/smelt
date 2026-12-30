@@ -1,0 +1,5 @@
+Row(names=['a', <Color.RED: 'red'>], label=<Color.RED: 'red'>) ['a', <Color.RED: 'red'>]
+['a', <Color.RED: 'red'>, 'l']
+['a', <Color.RED: 'red'>, 'l', <Color.RED: 'red'>] [<Color.RED: 'red'>]
+'a' [<Color.RED: 'red'>, 'l', <Color.RED: 'red'>]
+8 [<Color.RED: 'red'>, 'l']

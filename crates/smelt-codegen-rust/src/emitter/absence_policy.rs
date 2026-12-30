@@ -979,7 +979,7 @@ pub(crate) fn emit_absence_policies(mir: &Mir, context: &EmitContext) -> Result<
         let target = emitter.rendered_type(ty)?;
         let erased = emitter.erase_rendered(&RustExpr::path("value"), ty)?;
         // Which absent value a type that can hold one holds is what its erasure says.
-        let null_test = if !context.demand().has(crate::runtime_demand::Need::NullTest) {
+        let null_test = if !context.demand().has(Need::NullTest) {
             String::new()
         } else if emitter.can_be_null(ty) {
             format!(

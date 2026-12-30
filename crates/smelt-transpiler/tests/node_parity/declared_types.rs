@@ -214,3 +214,10 @@ fn class_identity() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a union alias names a generic interface declared below
+/// it without arguments, whose defaults it takes. It was Rust that does not compile.
+#[test]
+fn an_alias_may_leave_out_the_arguments_of_a_later_interface() -> TestResult {
+    verified_program("alias_of_defaulted_interface", &[]).map(drop)
+}

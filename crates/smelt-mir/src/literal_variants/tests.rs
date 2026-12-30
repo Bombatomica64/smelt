@@ -589,6 +589,24 @@ export function make(): Base {{ return new Car('fast'); }}
     }
 }
 
+/// The type arguments of a class do not matter for what its objects are told apart by.
+#[test]
+fn the_objects_of_a_generic_class_keep_their_own_properties() {
+    let source = |narrowed: &str| {
+        format!(
+            "class Crate<T> {{ constructor(public held: T, public mode: Mode) {{}} }}
+class Dot {{ constructor(public size: string) {{}} }}
+export function f(one: Crate<number> | Dot): string {{ return one instanceof Crate ? one.mode : one.size; }}
+export function g<T>(one: Crate<T> | {narrowed}): string {{ return one instanceof Crate ? one.mode : '-'; }}
+export function h(): string {{ return f(new Crate(1, 'fast')) + g(new Crate('a', 'slow')) + f(new Dot('x')); }}
+"
+        )
+    };
+    assert_eq!(property_enums(&source("Dot"), "mode"), ["fast|slow"]);
+    // A value of `T` can be any object, a `Crate` that something else made too.
+    assert_eq!(property_enums(&source("T"), "mode"), ["string"]);
+}
+
 /// An object that has all the other type asks for can be taken as it.
 #[test]
 fn an_object_of_a_union_that_fits_another_brings_its_text() {

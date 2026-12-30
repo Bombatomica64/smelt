@@ -531,3 +531,15 @@ fn smelt_py_re_escape(text: &str) -> String {
     out
 }
 // @smelt:item-end
+
+// @smelt:item smelt_py_named_character when py_re & py_character_names
+/// The characters that the texts of the program name (`\N{EM DASH}`), none for a name
+/// Unicode does not have.
+const SMELT_PY_CHARACTER_NAMES: &[(&str, Option<char>)] = &[
+// @smelt:slot py_character_names
+];
+/// The row of `name`, when a text of the program has it.
+fn smelt_py_named_character(name: &str) -> Option<&'static (&'static str, Option<char>)> {
+    SMELT_PY_CHARACTER_NAMES.iter().find(|(known, _)| known.eq_ignore_ascii_case(name))
+}
+// @smelt:item-end
