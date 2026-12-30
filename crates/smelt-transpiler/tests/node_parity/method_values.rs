@@ -73,3 +73,18 @@ fn a_method_value_runs_on_the_receiver_of_its_call() -> TestResult {
 fn an_arrow_read_as_a_value_keeps_its_this() -> TestResult {
     verify_node_parity("arrows_keep_their_this")
 }
+
+/// Behaviour, against Node: a method or an arrow field handed straight to a
+/// list operation (`map`, `filter`, `reduce`, `sort`, `some`, `find`,
+/// `forEach`) is called for each element, and what it throws reaches the `try`
+/// around the operation. It was refused unless a variable held it first.
+///
+/// Type preservation: the method is stored at its own function type.
+#[test]
+fn a_method_is_a_list_callback() -> TestResult {
+    let program = verified_program("methods_as_list_callbacks", &[])?;
+    ensure(
+        program.contains("smelt_receiver.even(smelt_arg0)) as ::std::rc::Rc<dyn Fn(f64) -> bool>"),
+        format!("a method handed to a list operation is erased in:\n{program}"),
+    )
+}
