@@ -26,3 +26,13 @@ try:
     print(urlparse("https://[bad]/").path)
 except ValueError:
     print("bad address")
+
+print(forms.quote("/a b+c*~%&é"))
+print(forms.quote_plus("/a b+c*~%&é", safe="/"))
+print(forms.urlencode(forms.parse_qsl("x=first&blank=&x=a%2Bb", keep_blank_values=True)))
+print(forms.urlencode({"clé": "value /", "blank": "", "a b": "*~+"}, safe="/"))
+pairs = [("a", "1"), ("a", "2")]
+fields = {"a": "x y", "b": "z"}
+print(forms.urlencode(pairs, doseq=True))
+print(forms.urlencode(fields))
+print(forms.urlencode([]) == forms.urlencode({}) == "")

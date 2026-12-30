@@ -16,3 +16,10 @@ two
 a+b c&x=%zz a b+c&x=�
 bad field
 bad address
+/a%20b%2Bc%2A~%25%26%C3%A9
+/a+b%2Bc%2A~%25%26%C3%A9
+x=first&blank=&x=a%2Bb
+cl%C3%A9=value+/&blank=&a+b=%2A~%2B
+a=1&a=2
+a=x+y&b=z
+True

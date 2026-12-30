@@ -72,6 +72,30 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
     ).only_answers(),
     PyLibraryRow::new(
         Function,
+        "urllib.parse.urlencode",
+        "(query: list[tuple[str, str]], doseq: bool = False, safe: str = '') -> str",
+        "SmeltPyParseResult::encode_pairs",
+    ).only_answers().never_raises(),
+    PyLibraryRow::new(
+        Function,
+        "urllib.parse.urlencode",
+        "(query: dict[str, str], doseq: bool = False, safe: str = '') -> str",
+        "SmeltPyParseResult::encode_map",
+    ).only_answers().never_raises(),
+    PyLibraryRow::new(
+        Function,
+        "urllib.parse.quote",
+        "(string: str, safe: str = '/') -> str",
+        "SmeltPyParseResult::quote",
+    ).only_answers().never_raises(),
+    PyLibraryRow::new(
+        Function,
+        "urllib.parse.quote_plus",
+        "(string: str, safe: str = '') -> str",
+        "SmeltPyParseResult::quote_plus",
+    ).only_answers().never_raises(),
+    PyLibraryRow::new(
+        Function,
         "urllib.parse.unquote",
         "(string: str) -> str",
         "SmeltPyParseResult::unquote",

@@ -605,6 +605,22 @@ impl ModuleBuilder<'_> {
         let Some(wanted) = self.library_type(&argument.annotation) else { return true };
         let wants_function = matches!(self.ctx.krate.types.get(wanted), Some(Type::Function(_)));
         let value = argument.value.as_ref();
+        // A mapping and a sequence can have the same call syntax. Resolve
+        // their overloads without evaluating a nested library call twice.
+        if matches!(self.ctx.krate.types.get(wanted), Some(Type::Dict(..) | Type::List(_))) {
+            let wants_dict = matches!(self.ctx.krate.types.get(wanted), Some(Type::Dict(..)));
+            match value {
+                Expr::Dict(_) | Expr::DictComp(_) => return wants_dict,
+                Expr::List(_) | Expr::ListComp(_) => return !wants_dict,
+                _ => {}
+            }
+            let actual = self.static_receiver_type(value, body).or_else(|| self.library_static_type(value, body));
+            match actual.and_then(|ty| self.ctx.krate.types.get(ty)) {
+                Some(Type::Dict(..)) => return wants_dict,
+                Some(Type::List(_)) => return !wants_dict,
+                _ => {}
+            }
+        }
         let known = match value {
             Expr::Lambda(_) => return wants_function,
             Expr::StringLiteral(_) | Expr::FString(_) => Some(Type::PyStr),

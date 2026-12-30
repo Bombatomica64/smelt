@@ -194,6 +194,58 @@ impl SmeltPyParseResult {
         result
     }
 
+    fn quote(text: &str, safe: &str) -> String {
+        Self::escape(text, safe, false)
+    }
+
+    fn quote_plus(text: &str, safe: &str) -> String {
+        Self::escape(text, safe, true)
+    }
+
+    fn escape(text: &str, safe: &str, plus: bool) -> String {
+        let mut result = String::with_capacity(text.len());
+        for byte in text.bytes() {
+            // Python follows RFC 3986 for '*' and '~'. Only ASCII bytes
+            // from the caller's safe set can pass through unchanged.
+            match byte {
+                b' ' => result.push_str(if plus {
+                    "+"
+                } else if safe.contains(' ') {
+                    " "
+                } else {
+                    "%20"
+                }),
+                b'~' => result.push('~'),
+                b if b.is_ascii() && safe.contains(char::from(b)) => result.push(char::from(b)),
+                b'*' => result.push_str("%2A"),
+                _ => result.extend(::url::form_urlencoded::byte_serialize(&[byte])),
+            }
+        }
+        result
+    }
+
+    // Both signatures have scalar string values, so doseq never expands them.
+    fn encode_pairs(query: &SmeltList<(String, String)>, _doseq: bool, safe: &str) -> String {
+        Self::encode(query.iter(), safe)
+    }
+
+    fn encode_map(query: &SmeltRecord<String, String>, _doseq: bool, safe: &str) -> String {
+        Self::encode(query.iter(), safe)
+    }
+
+    fn encode(pairs: impl Iterator<Item = (String, String)>, safe: &str) -> String {
+        let mut result = String::new();
+        for (key, value) in pairs {
+            if !result.is_empty() {
+                result.push('&');
+            }
+            result.push_str(&Self::quote_plus(&key, safe));
+            result.push('=');
+            result.push_str(&Self::quote_plus(&value, safe));
+        }
+        result
+    }
+
     fn unquote(text: &str) -> String {
         if !text.contains('%') {
             return text.to_owned();
