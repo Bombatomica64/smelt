@@ -8,22 +8,32 @@ use crate::rust::RustExpr;
 /// `js_text` says whether the constant is JavaScript's: a string constant is
 /// then a `JsString` rather than a Python `str` (`String`), and `None` is the
 /// `null` literal (`JsNull`) rather than Python's `None` (`()`).
-pub(crate) fn constant_expr(constant: &Constant, js_text: bool) -> RustExpr {
-    match constant {
+pub(crate) fn constant_expr(
+    constant: &Constant,
+    js_text: bool,
+    context: &EmitContext,
+) -> Result<RustExpr, EmitError> {
+    Ok(match constant {
+        Constant::Variant(union, text) => context
+            .names()
+            .variants(*union)?
+            .arm(text)
+            .map(RustExpr::path)
+            .ok_or_else(|| EmitError::new("internal: a text outside its union"))?,
         Constant::Bool(value) => RustExpr::path(value.to_string()),
         Constant::Int(value) => number_literal(value.to_string(), *value < 0),
         Constant::BigInt(digits) => crate::bigint_prelude::literal_expr(digits),
         Constant::PyInt(digits) => crate::py_int::literal_expr(digits),
         Constant::Float(value) => {
             if value.is_infinite() {
-                return if value.is_sign_negative() {
+                return Ok(if value.is_sign_negative() {
                     RustExpr::atom("f64::NEG_INFINITY")
                 } else {
                     RustExpr::atom("f64::INFINITY")
-                };
+                });
             }
             if value.is_nan() {
-                return RustExpr::atom("f64::NAN");
+                return Ok(RustExpr::atom("f64::NAN"));
             }
             if value.fract() == 0.0 {
                 number_literal(format!("{value:.1}"), value.is_sign_negative())
@@ -42,7 +52,7 @@ pub(crate) fn constant_expr(constant: &Constant, js_text: bool) -> RustExpr {
         Constant::Undefined => RustExpr::unit(),
         Constant::None if js_text => RustExpr::js_null(),
         Constant::None => RustExpr::unit(),
-    }
+    })
 }
 
 /// A number literal: a primary, unless the sign makes it a unary expression.

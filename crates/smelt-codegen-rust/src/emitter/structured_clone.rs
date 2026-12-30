@@ -590,6 +590,7 @@ impl FunctionEmitter<'_> {
             | Type::FixedInt(smelt_hir::IntWidth::I32)
             | Type::Bool
             | Type::String
+            | Type::Variants(_)
             | Type::None(_) => true,
             // An erased value is copied by the erased helper, which the
             // program carries when it clones an erased value itself.

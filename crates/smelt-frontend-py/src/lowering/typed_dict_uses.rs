@@ -76,7 +76,7 @@ impl ModuleBuilder<'_> {
                 Some(&Type::Optional(present, _)) if !entry.is_required && entry.flag.is_none() => present,
                 _ => stored,
             };
-            self.type_aliases.insert(foreign_entry_type(&entry.owner, &entry.field), TypeAliasDef { ty, params: Vec::new() });
+            self.type_aliases.insert(foreign_entry_type(&entry.owner, &entry.field), TypeAliasDef::of(ty));
         }
         known.written(module)
     }

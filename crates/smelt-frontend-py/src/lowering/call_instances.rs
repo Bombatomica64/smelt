@@ -910,7 +910,7 @@ impl ModuleBuilder<'_> {
     /// A name that an annotation can give the type `ty`.
     fn type_named(&mut self, ty: TypeId) -> String {
         let name = format!("__smelt_type_{}", ty.0);
-        self.type_aliases.insert(name.clone(), TypeAliasDef { ty, params: Vec::new() });
+        self.type_aliases.insert(name.clone(), TypeAliasDef::of(ty));
         name
     }
 }

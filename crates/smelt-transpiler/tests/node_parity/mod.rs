@@ -92,6 +92,7 @@ mod later_types;
 mod list_arguments;
 mod list_copies;
 mod list_identity;
+mod literal_unions;
 mod live_record_arguments;
 mod loaded_modules;
 mod loops;

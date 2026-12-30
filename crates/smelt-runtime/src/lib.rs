@@ -147,6 +147,7 @@ mod runtime {
     include!("runtime/list.rs");
     include!("runtime/live_view.rs");
     include!("runtime/keyed_record.rs");
+    include!("runtime/variants.rs");
     include!("runtime/record_view.rs");
     include!("runtime/math.rs");
     include!("runtime/number_format.rs");

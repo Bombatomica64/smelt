@@ -217,7 +217,7 @@ fn main (FuncId(7)) -> None
   bb16:
     %48 = {"key": "c", "value": none}
     %49 = json_stringify move %48
-    %50 = call @console_log_format(move %46, move %47, move %7, move %49) -> bb17
+    %50 = call @console_log(move %46, move %47, move %7, move %49) -> bb17
   bb17:
     %7 = "done"
     %51 = move %7

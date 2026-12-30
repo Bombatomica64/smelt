@@ -5532,6 +5532,52 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
+/// Makes an enum the text of each of its arms.
+macro_rules! smelt_variants {
+    ($name:ident { $first:ident = $first_text:tt $(, $arm:ident = $text:tt)* }) => {
+        #[allow(dead_code)]
+        impl $name {
+            /// Its text.
+            pub const fn as_str(self) -> &'static str {
+                match self { Self::$first => $first_text, $(Self::$arm => $text),* }
+            }
+            /// Whether that is the empty text.
+            pub const fn is_empty(self) -> bool { self.as_str().is_empty() }
+            /// Its text, as the program holds one.
+            fn text(self) -> JsString {
+                match self { Self::$first => smelt_text!($first_text).clone(), $(Self::$arm => smelt_text!($text).clone()),* }
+            }
+            /// The one with this text. A test of the program found it to be one of them.
+            fn of_text<T: PartialEq<str> + ?Sized>(text: &T) -> Self {
+                if *text == *$first_text { return Self::$first; }
+                $(if *text == *$text { return Self::$arm; })*
+                unreachable!("a text outside the union")
+            }
+        }
+        impl Default for $name { fn default() -> Self { Self::$first } }
+        impl ::std::fmt::Display for $name { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(self.as_str()) } }
+        impl IntoSmeltUnknown for $name {
+            fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.text()) }
+        }
+        impl SmeltFromUnknown for $name {
+            fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::of_text(&<JsString as SmeltFromUnknown>::smelt_from_unknown(value)) }
+        }
+        impl SmeltJsStrictEq for $name { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
+        impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+        impl serde::Serialize for $name {
+            fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer { serializer.serialize_str(self.as_str()) }
+        }
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error> where D: serde::Deserializer<'de> {
+                match <String as serde::Deserialize>::deserialize(deserializer)?.as_str() {
+                    $first_text => Ok(Self::$first),
+                    $($text => Ok(Self::$arm),)*
+                    other => Err(serde::de::Error::unknown_variant(other, &[$first_text $(, $text)*])),
+                }
+            }
+        }
+    };
+}
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6294,6 +6340,13 @@ impl SmeltFromUnknown for SmeltRecord55750ecd7df14898 {
         result
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mode {
+    A,
+    B,
+}
+smelt_variants!(Mode { A = "a", B = "b" });
 fn main() {
     let same: JsString;
     let modes: SmeltList<JsString>;
@@ -6313,8 +6366,9 @@ fn main() {
     let _smelt_tmp_49: f64;
     let _smelt_tmp_56: SmeltList<f64>;
     let _smelt_tmp_58: JsString;
-    let mode: JsString = smelt_text!("b").clone();
-    let _smelt_tmp_9: JsString = echo(mode.clone());
+    let mode: Mode = Mode::B;
+    let _smelt_tmp_60: JsString = mode.text();
+    let _smelt_tmp_9: JsString = echo(_smelt_tmp_60.clone());
     same = _smelt_tmp_9;
     let _smelt_tmp_10: JsString = describe(&same);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
@@ -6324,7 +6378,7 @@ fn main() {
     let _smelt_tmp_15: JsString = pick(smelt_text!("a").clone(), smelt_text!("b").clone(), false);
     let _smelt_tmp_16: JsString = describe(&_smelt_tmp_15);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    let _smelt_tmp_18: SmeltList<JsString> = wrap(&mode);
+    let _smelt_tmp_18: SmeltList<JsString> = wrap(mode);
     modes = _smelt_tmp_18;
     _smelt_tmp_20 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: JsString = describe(&closure_arg_0);
@@ -6395,14 +6449,18 @@ pub(crate) fn pick(first: JsString, second: JsString, use_first: bool) -> JsStri
     return _smelt_tmp_3;
 }
 
-pub(crate) fn wrap(text: &JsString) -> SmeltList<JsString> {
-    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![text.clone(), text.clone()]; smelt_list_items });
+pub(crate) fn wrap(text: Mode) -> SmeltList<JsString> {
+    let _smelt_tmp_2: JsString = text.text();
+    let _smelt_tmp_3: JsString = text.text();
+    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_2.clone(), _smelt_tmp_3.clone()]; smelt_list_items });
     return _smelt_tmp_1;
 }
 
-pub(crate) fn tagged(tag: JsString) -> SmeltRecord55750ecd7df14898 {
-    let _smelt_tmp_1: f64 = tag.len() as f64;
-    let _smelt_tmp_2: SmeltRecord55750ecd7df14898 = SmeltRecord55750ecd7df14898 { tag: tag, size: _smelt_tmp_1 };
+pub(crate) fn tagged(tag: Mode) -> SmeltRecord55750ecd7df14898 {
+    let _smelt_tmp_3: JsString = tag.text();
+    let _smelt_tmp_1: f64 = _smelt_tmp_3.len() as f64;
+    let _smelt_tmp_4: JsString = tag.text();
+    let _smelt_tmp_2: SmeltRecord55750ecd7df14898 = SmeltRecord55750ecd7df14898 { tag: _smelt_tmp_4, size: _smelt_tmp_1 };
     return _smelt_tmp_2;
 }
 

@@ -131,9 +131,12 @@ struct Lookups {
     multiple_inheritance_hierarchy: std::collections::HashSet<Symbol>,
 }
 
-/// Lazily built [`Lookups`], which never serialize and never survive a clone.
+/// Lazily built answers, which never serialize and never survive a clone.
 #[derive(Default)]
-pub struct MirIndex(OnceLock<Lookups>);
+pub struct MirIndex {
+    /// The lookups.
+    lookups: OnceLock<Lookups>,
+}
 
 impl Clone for MirIndex {
     fn clone(&self) -> Self {
@@ -150,7 +153,7 @@ impl std::fmt::Debug for MirIndex {
 impl Mir {
     /// The lookups, built on first use.
     fn lookups(&self) -> &Lookups {
-        self.index.0.get_or_init(|| {
+        self.index.lookups.get_or_init(|| {
             Lookups {
                 // A program with a duplicate never gets here (lowering and the
                 // validator both reject it); should one be built by hand, the
@@ -296,6 +299,22 @@ impl Mir {
     pub fn interface_named(&self, name: Symbol) -> Option<&MirInterface> {
         self.interfaces
             .get(*self.lookups().names.interfaces.get(&name)?)
+    }
+
+    /// Whether `arms` name every value of type `ty`: each text of an enum of texts.
+    #[must_use]
+    pub fn arms_name_all(&self, ty: smelt_hir::TypeId, arms: &[crate::MatchArm]) -> bool {
+        let Some(smelt_hir::Type::Variants(union)) = self.types.get(ty) else {
+            return false;
+        };
+        let number = usize::try_from(*union).ok();
+        let found = number.and_then(|index| self.variants.get(index));
+        found.is_some_and(|own| {
+            own.texts().iter().all(|text| {
+                let mut labels = arms.iter().map(|arm| &arm.label);
+                labels.any(|label| matches!(label, crate::Constant::Variant(_, one) if one == text))
+            })
+        })
     }
 
     /// Whether a class is named `name`.

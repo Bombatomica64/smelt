@@ -65,6 +65,11 @@ mod function_slots;
 /// Whole-program MIR analyses that run after core HIR lowering.
 mod passes;
 pub use passes::read_kept_values;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared with an analysis of the finished program, and with no other crate"
+)]
+pub(crate) use passes::unset_fields::settled_fields;
 
 use context::{FunctionSpec, LoweringCtx, LoweringShared};
 use generics::{InterfaceFlattening, lower_effective_interface_fields};
@@ -343,6 +348,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // Carry FileId -> path across the HIR/MIR boundary so a later diagnostic
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
+    mir.literal_texts.clone_from(&krate.literal_texts);
     mir.container_classes.clone_from(&krate.container_classes);
     mir.has_module_states = krate
         .modules
@@ -427,6 +433,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .iter()
         .filter_map(|item| item_functions.get(item).copied())
         .collect();
+    mir.literal_answers = declared_answers(krate, &item_functions);
     mir.python_methods = krate
         .python_methods
         .iter()
@@ -555,6 +562,38 @@ fn assign_function_ids(
         }
     }
     Ok(item_functions)
+}
+
+/// The literal unions each function declares to return. An async one declares a promise:
+/// what counts is the value that settles to.
+fn declared_answers(
+    krate: &smelt_hir::Crate,
+    functions: &FunctionIds,
+) -> std::collections::BTreeMap<FuncId, smelt_hir::literal_texts::LiteralTexts> {
+    if krate.literal_texts.is_empty() {
+        return std::collections::BTreeMap::new();
+    }
+    let noted: HashMap<_, _> = krate
+        .literal_texts
+        .iter()
+        .map(|(at, own)| (at, own))
+        .collect();
+    let items = krate.items.iter().zip(0_u32..);
+    items
+        .filter_map(|(item, index)| {
+            let smelt_hir::Item::Function(function) = item else {
+                return None;
+            };
+            let texts = noted.get(&function.span)?;
+            let answer = if function.is_async {
+                let (_, settled) = texts.inside.iter().find(|(part, _)| *part == 0)?;
+                settled
+            } else {
+                texts
+            };
+            Some((*functions.get(&smelt_hir::ItemId(index))?, answer.clone()))
+        })
+        .collect()
 }
 
 /// Item-resolution tables shared by every body lowering.
@@ -772,6 +811,7 @@ fn lower_class_table_entry(
                 ty: field.ty,
                 visibility: field.visibility,
                 optional: false,
+                span: field.span,
             })
             .collect(),
         static_fields: class
@@ -924,6 +964,7 @@ fn lower_interface_table_entry(
                 ty: field.ty,
                 visibility: field.visibility,
                 optional: field.optional,
+                span: field.span,
             })
             .collect(),
         methods: interface.methods.clone(),
