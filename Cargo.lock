@@ -3106,6 +3106,7 @@ dependencies = [
  "indexmap",
  "insta",
  "proptest",
+ "ruff_unicode_names2",
  "rustc-hash",
  "serde",
  "serde_json",

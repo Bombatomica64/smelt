@@ -540,12 +540,14 @@ impl FunctionEmitter<'_> {
             _ => &[present],
         };
         let scope = self.render_scope();
+        let (answer, is_owned) = self.claimed_answer(value)?;
         let mut arms = String::new();
         for member in members {
             let Some(kind) = self.primitive_kind(*member) else {
                 return Err(EmitError::new("a claimed type is made of primitives"));
             };
             let held = match kind {
+                _ if is_owned => "smelt_value",
                 "Number" | "Bool" => "*smelt_value",
                 _ => "smelt_value.clone()",
             };
@@ -572,16 +574,22 @@ impl FunctionEmitter<'_> {
             // Most places that ask for a boolean only test it: `filter((o) => get(o, k))`.
             arms.push_str("SmeltUnknown::Null | SmeltUnknown::Undefined => false, ");
         } else if adds {
-            arms.push_str("SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined => f64::NAN, SmeltUnknown::Bool(smelt_value) => f64::from(u8::from(*smelt_value)), ");
+            let held = if is_owned {
+                "smelt_value"
+            } else {
+                "*smelt_value"
+            };
+            arms.push_str(&format!("SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined => f64::NAN, SmeltUnknown::Bool(smelt_value) => f64::from(u8::from({held})), "));
         } else if let Some(message) = missing.filter(|_| !undefined) {
             arms.push_str(&format!(
                 "SmeltUnknown::Undefined => smelt_throw_builtin_error(\"TypeError\", {message:?}.to_owned()), "
             ));
         }
         Ok(RustExpr::atom(format!(
-            "match {} {{ {arms}smelt_other => smelt_refuse_claim({:?}, smelt_other) }}",
-            self.operand_expr(value)?.looked_at().delimited(),
+            "match {} {{ {arms}smelt_other => smelt_refuse_claim({:?}, {}smelt_other) }}",
+            answer.delimited(),
             self.js_type_name(target),
+            if is_owned { "&" } else { "" },
         )))
     }
 

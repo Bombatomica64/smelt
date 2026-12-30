@@ -1,0 +1,12 @@
+<re.Match object; span=(0, 3), match='a\u2014b'> \w\N{EM DASH}\w re.compile('\\w\\N{EM DASH}\\w')
+'a - b - c'
+['\u2014', '\u20ac']
+['\u2014', '\u2013']
+['\xe9']
+['\n\x07', '\uac00\u4e00']
+['5\u20ac']
+undefined character name 'NO SUCH SIGN' at position 1
+undefined character name 'NO SUCH SIGN' at position 2 undefined character name 'EM_DASH' at position 1
+missing { at position 2, missing character name at position 3
+SNOWMAN
+['\\N{EM DASH}']

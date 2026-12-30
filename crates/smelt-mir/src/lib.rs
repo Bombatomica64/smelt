@@ -36,6 +36,8 @@ pub mod arm_fields;
 pub mod borrow_region;
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
+/// Which answers are read at a claimed type where their call is written.
+mod claimed_answers;
 /// Closure construction sites, the source of capture `source_local`s.
 mod closure_sites;
 /// Which converted lists are compared once and gone.
@@ -96,6 +98,7 @@ mod validate;
 pub mod wide_stores;
 pub mod written_parameters;
 
+pub use claimed_answers::answers_claimed_at_once;
 pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
 };

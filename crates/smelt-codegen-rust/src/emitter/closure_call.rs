@@ -57,7 +57,27 @@ impl FunctionEmitter<'_> {
         // so binding a receiver never costs the callable its static
         // shape. Only an already-erased callee goes through the free
         // function, which also handles a callable OBJECT receiver.
-        let callee_ty = self.operand_ty(callee)?;
+        // A method read off an instance is made the function the bind answers.
+        let method = self.typed_method_value(callee, dest_ty, &self.render_scope())?;
+        let callee_ty = if method.is_some() {
+            dest_ty
+        } else {
+            self.operand_ty(callee)?
+        };
+        // An override that takes any arguments, read off the slot of a method
+        // that names its own, is converted before the receiver is installed.
+        if let (Some(Type::Function(held)), Some(Type::Function(taken))) =
+            (self.mir.types.get(callee_ty), self.mir.types.get(dest_ty))
+            && !self.is_erased_unknown_rest_function(held)
+            && self.is_erased_unknown_rest_function(taken)
+            && !taken.may_throw
+        {
+            let converted = self.value_at_type(callee, dest_ty)?;
+            return Ok(converted.postfix(format!(
+                ".smelt_bind_this({receiver_text})",
+                receiver_text = receiver_text.delimited()
+            )));
+        }
         // A callable OBJECT (a callable interface's struct, such as es-toolkit's
         // `DebouncedFunction<F>`) carries its receiver on a copy whose call slot
         // installs it: `debounced.apply(this, args)` then passes `this`
@@ -213,16 +233,20 @@ impl FunctionEmitter<'_> {
             } else {
                 direct_call
             };
-            let bound = RustExpr::atom(format!(
-                "{{ let smelt_bound_callee = {callee};                          {bind_receiver}                          let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{                          let _smelt_this_guard = {install};                          {forwarded} }}); smelt_bound }}",
-                callee = self.operand_expr(callee)?.cloned_value().tight(),
+            let (measured, recorded) = self.bound_target_record(callee, callee_ty, &function)?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_bound_callee = {callee};{measured}                          {bind_receiver}                          let smelt_bound: {ty} = ::std::rc::Rc::new(move |{params}| {{                          let _smelt_this_guard = {install};                          {forwarded} }}); {recorded} }}",
+                callee = match method {
+                    Some(value) => value,
+                    None => self.operand_expr(callee)?.cloned_value(),
+                }
+                .tight(),
                 // `impl Trait` is illegal in a `let` annotation, and the
                 // annotation is precisely what drives parameter inference
                 // here, so the boxed `dyn` spelling is required.
                 ty = self.rendered_type(callee_ty)?,
                 forwarded = forwarded.delimited(),
-            ));
-            return self.record_bound_target(callee, &function, bound);
+            )));
         }
         {
             Ok(RustExpr::chain(format!(

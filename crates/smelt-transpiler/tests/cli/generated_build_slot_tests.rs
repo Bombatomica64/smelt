@@ -9,9 +9,14 @@
 //! new crate's target directory. Dropping the slot removes the crate's own
 //! units, so the next crate always compiles its own sources.
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::Path,
+    process::Command,
+    time::{Duration, UNIX_EPOCH},
+};
 
-use crate::common::{self, BuildSlot, TempProject, TestResult, ensure_eq};
+use crate::common::{self, BuildSlot, TempProject, TestResult, ensure_eq, resolution_period};
 
 /// A Cargo profile generated crates are built in.
 struct Profile {
@@ -51,7 +56,7 @@ fn probe_crate(root: &Path, message: &str) -> TestResult {
 /// `pool` and runs it.
 fn build_and_run(pool: &Path, manifest: &Path, profile: &Profile) -> TestResult<String> {
     let mut slot = BuildSlot::acquire_from(pool, 1, manifest)?;
-    let mut build = Command::new("cargo");
+    let mut build = common::nested_cargo();
     build
         .args(["build", "--quiet", "--profile", profile.name])
         .arg("--manifest-path")
@@ -138,7 +143,7 @@ fn a_reused_slot_keeps_the_dependency_builds() -> TestResult {
             ),
         )?;
         let mut slot = BuildSlot::acquire_from(pool.path(), 1, &manifest)?;
-        let mut build = Command::new("cargo");
+        let mut build = common::nested_cargo();
         // Colour would put escape codes inside the line looked for below.
         build
             .args(["build", "--color", "never", "--manifest-path"])
@@ -154,4 +159,84 @@ fn a_reused_slot_keeps_the_dependency_builds() -> TestResult {
         &vec![true, false],
         "only the first crate compiles the shared dependency",
     )
+}
+
+/// A manifest is resolved once: a crate with the same manifest text gets the
+/// lock file the first one resolved to, and any other manifest gets none.
+#[test]
+fn a_manifest_reuses_the_lock_it_resolved_to() -> TestResult {
+    let (pool, first, same, other) = (
+        TempProject::new()?,
+        TempProject::new()?,
+        TempProject::new()?,
+        TempProject::new()?,
+    );
+    for project in [&first, &same, &other] {
+        probe_crate(project.path(), "program")?;
+    }
+    let other_manifest = other.path().join("Cargo.toml");
+    let text = fs::read_to_string(&other_manifest)?;
+    fs::write(&other_manifest, format!("{text}\n[dependencies]\n"))?;
+
+    let lock = first.path().join("Cargo.lock");
+    fs::write(&lock, "resolved\n")?;
+    let manifest = first.path().join("Cargo.toml");
+    BuildSlot::acquire_from(pool.path(), 1, &manifest)?.keep_lock(&manifest)?;
+
+    let mut lent = Vec::new();
+    for project in [&same, &other] {
+        let borrower = project.path().join("Cargo.toml");
+        BuildSlot::acquire_from(pool.path(), 1, &borrower)?.lend_lock(&borrower)?;
+        lent.push(fs::read_to_string(project.path().join("Cargo.lock")).ok());
+    }
+    ensure_eq(
+        &lent,
+        &vec![Some("resolved\n".to_owned()), None],
+        "the lock goes to the crate with the same manifest only",
+    )?;
+    // A crate that has a lock file keeps it.
+    let owner = same.path().join("Cargo.toml");
+    fs::write(same.path().join("Cargo.lock"), "its own\n")?;
+    BuildSlot::acquire_from(pool.path(), 1, &owner)?.lend_lock(&owner)?;
+    ensure_eq(
+        &fs::read_to_string(same.path().join("Cargo.lock"))?.as_str(),
+        &"its own\n",
+        "a crate's own lock file stays",
+    )
+}
+
+/// A CI run never reads what another run, or another attempt of it, resolved: a
+/// broken release of a dependency must not hide behind a kept lock file.
+#[test]
+fn a_resolution_lasts_one_ci_attempt_or_one_day() -> TestResult {
+    let period = |run: Option<&str>, attempt: &str, hours: u64| {
+        resolution_period(
+            |name| match name {
+                "GITHUB_RUN_ID" => run.map(str::to_owned),
+                "GITHUB_RUN_ATTEMPT" => Some(attempt.to_owned()),
+                _ => None,
+            },
+            UNIX_EPOCH + Duration::from_secs(hours * 60 * 60),
+        )
+    };
+    let ci = period(Some("7"), "1", 1)?;
+    let local = period(None, "", 1)?;
+    ensure_eq(
+        &period(Some("7"), "1", 30)?,
+        &ci,
+        "one attempt, however long",
+    )?;
+    ensure_eq(&period(None, "", 23)?, &local, "one day")?;
+    let next_day = period(None, "", 25)?;
+    let others = [
+        &period(Some("7"), "2", 1)?,
+        &period(Some("8"), "1", 1)?,
+        &local,
+    ];
+    ensure_eq(
+        &others.contains(&&ci),
+        &false,
+        "another attempt, another run and a local build",
+    )?;
+    ensure_eq(&(next_day == local), &false, "the next day")
 }

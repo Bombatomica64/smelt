@@ -423,6 +423,26 @@ fn erased_number_conversion_call_is_a_boundary() {
 }
 
 #[test]
+fn claimed_read_is_a_boundary() {
+    let check = r#"match pipe(text, steps) { SmeltUnknown::String(v) => v, other => smelt_refuse_claim("string", &other) };"#;
+    let line = format!("    word = {check}");
+    assert_eq!(
+        line_category(&line, false),
+        Category::LegitimateBoundary,
+        "the read checks the runtime tag of what was answered"
+    );
+    // The check covers its own statement only: the answer held first, or beside it.
+    let held = "    let answer: SmeltUnknown = pipe(text, steps);";
+    assert_eq!(line_category(held, false), Category::AvoidableErasure);
+    let beside = format!("{line} let kept: SmeltUnknown = b.clone();");
+    assert_eq!(
+        classify_occurrences(&beside, false).last(),
+        Some(&Category::AvoidableErasure),
+        "erased storage beside a check must stay avoidable"
+    );
+}
+
+#[test]
 fn this_receiver_channel_is_a_boundary() {
     // One erased callable reached through two structurally unrelated
     // receivers. `capped` is created once, with one fixed Rust signature,

@@ -376,6 +376,8 @@ declare_needs! {
     PyFile,
     /// Python's `re` (`py_re.rs`).
     PyRe,
+    /// The characters a text of the program names (`\N{EM DASH}`), for `re`.
+    PyCharacterNames,
     /// Python's `os`, and the variables of `sys` but its files (`py_system.rs`).
     PySystem,
     /// `sys.stdin`, `sys.stdout` and `sys.stderr` as files (`py_file.rs`).
@@ -505,6 +507,8 @@ declare_needs! {
     ThisChannel,
     /// A read of that channel.
     ThisRead,
+    /// A method taken as a value, which asks its call for the instance.
+    MethodReceivers,
     /// Receiver validation for a Promise static read as a callable.
     PromiseReceiver,
     /// JavaScript `[[Construct]]` through a function value.
@@ -1047,6 +1051,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::ThisChannel, &[Need::Unknown]),
     (Need::ThisRead, &[Need::ThisChannel]),
+    // A receiver that is no such instance fails to convert, which is caught.
+    (Need::MethodReceivers, &[Need::ThisRead, Need::PanicRoute]),
     (Need::PromiseReceiver, &[Need::Construct]),
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
@@ -1797,6 +1803,12 @@ impl RuntimeDemand {
         if demand.has(Need::PyException) && names_exit.is_some() {
             demand.add(Need::PyExit);
         }
+        // A method taken as a value runs on the receiver its call names, where
+        // some call, a closure's included, names one.
+        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
+        {
+            demand.add(Need::MethodReceivers);
+        }
         // A class converts itself under a directive by its own methods. What
         // its own type cannot draw or convert is erased, which only a program
         // with the carrier has.
@@ -2086,6 +2098,11 @@ impl RuntimeDemand {
         match value {
             Constant::Symbol(_) => self.add(Need::Symbol),
             Constant::BigInt(_) => self.add(Need::BigInt),
+            Constant::String(text)
+                if language == smelt_hir::Language::Python && text.contains("\\N{") =>
+            {
+                self.add(Need::PyCharacterNames);
+            }
             // A Python `int` literal is the arbitrary-precision `int` runtime.
             Constant::PyInt(_) => self.add(Need::PyInt),
             Constant::String(_) | Constant::StringUnits(_)

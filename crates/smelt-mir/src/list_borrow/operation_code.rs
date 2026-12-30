@@ -115,6 +115,7 @@ impl<'v> Runs<'v> {
 
             Rvalue::ConcatSpread { value }
             | Rvalue::UnknownCast { value, .. }
+            | Rvalue::ClaimedRead { value, .. }
             | Rvalue::PropertyReadAt { read: value, .. }
             | Rvalue::DictCopy { dict: value }
             | Rvalue::DictProjection { dict: value, .. }
@@ -193,7 +194,6 @@ impl<'v> Runs<'v> {
             | Rvalue::NumericFormat { .. }
             | Rvalue::ParseIntRadix { .. }
             | Rvalue::PrimitiveCast { .. }
-            | Rvalue::ClaimedRead { .. }
             | Rvalue::StringCase { .. }
             | Rvalue::StringIsWellFormed { .. }
             | Rvalue::StringToWellFormed { .. }
