@@ -44,12 +44,9 @@
 //!
 //! # Batch model
 //!
-//! Smelt is a batch compiler; `ty` is incremental. The simplest correct
-//! integration is a fresh [`db::SmeltTyDb`] per resolved module. The source is
-//! materialized into a temporary directory and checked through an `OsSystem`;
-//! default analysis settings and ty's vendored typeshed provide the remainder
-//! of the environment. Reuse/caching is a later optimization, not a correctness
-//! concern.
+//! Smelt is a batch compiler; `ty` is incremental. The program's sources are laid
+//! out in memory and asked about through one database per thread ([`db`]), so what
+//! ty learns of typeshed, and of a program it checked, is not computed again.
 
 #![expect(
     clippy::wildcard_enum_match_arm,
@@ -65,10 +62,10 @@ pub use check::{
     CheckDiagnostic, CheckSeverity, CheckSource, check_sources, resolve_program_types,
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use ruff_db::files::system_path_to_file;
 use ruff_db::parsed::parsed_module;
-use ruff_db::system::{OsSystem, SystemPathBuf};
+use ruff_db::system::SystemPathBuf;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{Expr, ExprContext, Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
@@ -109,6 +106,9 @@ pub struct ResolvedModuleTypes {
     /// display that is neither a literal nor another display → its resolved
     /// type spelling.
     display_items: HashMap<u32, String>,
+    /// Start offset of a dict display → the resolved spelling of its type, that of
+    /// the slot it is written in where it fits there.
+    dict_displays: HashMap<u32, String>,
 }
 
 impl ResolvedModuleTypes {
@@ -173,6 +173,16 @@ impl ResolvedModuleTypes {
     pub fn display_item_type_at(&self, offset: u32) -> Option<&str> {
         self.display_items.get(&offset).map(String::as_str)
     }
+
+    /// Return the resolved type spelling of the dict display that starts at byte
+    /// `offset` (`Row` for the display in `row: Row = {"id": 1}`), if `ty` resolved
+    /// one.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn dict_display_type_at(&self, offset: u32) -> Option<&str> {
+        self.dict_displays.get(&offset).map(String::as_str)
+    }
 }
 
 /// Resolve, via `ty`, the return and parameter types of every function/method
@@ -181,42 +191,26 @@ impl ResolvedModuleTypes {
 /// `module_stem` is the file stem used for the temporary `.py` file (e.g.
 /// `"main"`); it only affects `ty`'s module naming, not the result keys.
 ///
-/// The source is written into a fresh temporary directory and checked with a
-/// local ty database over an `OsSystem`. A resolved type is recorded only
+/// A resolved type is recorded only
 /// when `ty` produces a *representable, concrete* spelling — dynamic/unknown
 /// results (`Unknown`, `Any`, `Never`, unresolved imports) are intentionally
 /// dropped so the frontend keeps them as an explicit boundary rather than
 /// silently widening to a catch-all.
 ///
 /// # Errors
-/// Returns an error if the temporary project cannot be created or `ty` cannot
-/// open the file. A `ty` *checker* error on the file is not fatal: it yields an
-/// empty result so the caller falls back to annotation-based lowering.
+/// Returns an error if `ty` cannot open the file. A `ty` *checker* error on the
+/// file is not fatal: it yields an empty result so the caller falls back to
+/// annotation-based lowering.
 pub fn resolve_module_types(source: &str, module_stem: &str) -> Result<ResolvedModuleTypes> {
-    let dir = unique_temp_dir();
-    std::fs::create_dir_all(&dir).context("create ty resolution project dir")?;
-    // Clean up defensively even if a later step fails; ignore removal errors.
-    // Constructed before any fallible step so the directory is always removed.
-    let guard = TempDirGuard(dir.clone());
-
     let stem = if module_stem.is_empty() {
         "smelt_module"
     } else {
         module_stem
     };
-    let file_path = dir.join(format!("{stem}.py"));
-    std::fs::write(&file_path, source).context("write ty resolution source")?;
-
-    let root = SystemPathBuf::from_path_buf(dir)
-        .map_err(|original| anyhow!("non-UTF-8 temp dir path: {}", original.display()))?;
-    let system = OsSystem::new(&root);
-    let db = SmeltTyDb::new(system, root)?;
-
-    let file_system_path = SystemPathBuf::from_path_buf(file_path)
-        .map_err(|original| anyhow!("non-UTF-8 source path: {}", original.display()))?;
-    let resolved = file_types(&db, &file_system_path)?;
-    drop(guard);
-    Ok(resolved)
+    let root = SystemPathBuf::from(check::PROGRAM_ROOT);
+    let path = root.join(format!("{stem}.py"));
+    let files = std::iter::once((path.clone(), source.to_owned())).collect();
+    db::ask(files, vec![root], |db| file_types(db, &path))
 }
 
 /// The types ty finds in the file at `path` of `db`.
@@ -246,28 +240,6 @@ fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleType
     Ok(collector.resolved)
 }
 
-/// Best-effort temporary directory removal on drop.
-struct TempDirGuard(std::path::PathBuf);
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        // Best-effort cleanup; a leftover temp dir is harmless.
-        drop(std::fs::remove_dir_all(&self.0));
-    }
-}
-
-/// Build a unique temporary directory path for one resolution.
-///
-/// The process id plus a monotonic counter keeps concurrent resolutions (and
-/// repeated runs in the same process) from colliding.
-fn unique_temp_dir() -> std::path::PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    std::env::temp_dir().join(format!("smelt-ty-resolve-{pid}-{seq}"))
-}
-
 /// Walks a module's statements, recording `ty`-resolved return/parameter types.
 ///
 /// Nested functions and class methods are visited too, so closures/methods
@@ -275,7 +247,7 @@ fn unique_temp_dir() -> std::path::PathBuf {
 /// type is derived only from the `return` statements in *its own* body, not
 /// those of nested functions (see [`FunctionReturnVisitor`]).
 struct TypeCollector<'a, 'db> {
-    /// `ty` project database used to display resolved types.
+    /// `ty` database used to display resolved types.
     db: &'db SmeltTyDb,
     /// Program context a resolved `Type` is rendered against (ty 0.0.10+).
     environment: &'a ProgramEnvironment<'db>,
@@ -356,6 +328,40 @@ impl TypeCollector<'_, '_> {
             self.resolved
                 .display_items
                 .insert(item.start().to_u32(), spelling);
+        }
+    }
+
+    /// Record the type of `expr`, a dict display, or of each dictionary that `expr`,
+    /// a call, spreads or makes an instance of a class from (`Row(given, **more)`).
+    fn record_dictionaries(&mut self, expr: &Expr) {
+        match expr {
+            Expr::Dict(_) => {
+                if let Some(ty) = expr.inferred_type(self.model)
+                    && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+                {
+                    self.resolved
+                        .dict_displays
+                        .insert(expr.start().to_u32(), spelling);
+                }
+            }
+            Expr::Call(call) => {
+                for keyword in &call.arguments.keywords {
+                    if keyword.arg.is_none() {
+                        self.record_item(&keyword.value);
+                    }
+                }
+                if !call.arguments.args.is_empty()
+                    && matches!(
+                        call.func.inferred_type(self.model),
+                        Some(Type::ClassLiteral(_) | Type::GenericAlias(_))
+                    )
+                {
+                    for given in &call.arguments.args {
+                        self.record_item(given);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -509,6 +515,7 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
             }
         }
         self.record_display_items(expr);
+        self.record_dictionaries(expr);
         self.record_put_items(expr);
         walk_expr(self, expr);
     }
@@ -521,7 +528,7 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
 /// those returns belong to the inner callable, which is recorded separately by
 /// the enclosing [`TypeCollector`].
 struct FunctionReturnVisitor<'a, 'db> {
-    /// `ty` project database used to display resolved types.
+    /// `ty` database used to display resolved types.
     db: &'db SmeltTyDb,
     /// Program context a resolved `Type` is rendered against (ty 0.0.10+).
     environment: &'a ProgramEnvironment<'db>,
@@ -910,6 +917,39 @@ mod tests {
         assert_eq!(at("\"a\"")?, None);
         assert_eq!(at("[str")?, None);
         assert_eq!(at("3]")?, None);
+        Ok(())
+    }
+
+    /// A dict display has the type of the `TypedDict` it is written for, and what
+    /// it spreads its own.
+    #[test]
+    fn resolves_the_types_of_dictionaries() -> Result<()> {
+        let src = "from typing import TypedDict\nclass Row(TypedDict, total=False):\n    a: int\ndef f(row: Row, plain: dict[str, int], key: str) -> Row:\n    one: Row = {**row, key: 1}\n    two = {**plain}\n    three = Row(**one)\n    return {\"a\": 2}\n";
+        let resolved = resolve_module_types(src, "m")?;
+        let offset = |text: &str| -> Result<u32> {
+            Ok(u32::try_from(src.find(text).context("find the text")?)?)
+        };
+        assert_eq!(
+            resolved.dict_display_type_at(offset("{**row")?),
+            Some("Row")
+        );
+        assert_eq!(
+            resolved.display_item_type_at(offset("row, key")?),
+            Some("Row")
+        );
+        assert_eq!(
+            resolved.dict_display_type_at(offset("{**plain")?),
+            Some("dict[str, int]")
+        );
+        assert_eq!(
+            resolved.display_item_type_at(offset("plain}")?),
+            Some("dict[str, int]")
+        );
+        assert_eq!(resolved.display_item_type_at(offset("one)")?), Some("Row"));
+        assert_eq!(
+            resolved.dict_display_type_at(offset("{\"a\": 2")?),
+            Some("Row")
+        );
         Ok(())
     }
 }

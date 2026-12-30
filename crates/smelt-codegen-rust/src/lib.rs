@@ -69,6 +69,7 @@ use smelt_mir::Mir;
 
 pub(crate) mod absent_properties;
 mod accessor_prelude;
+mod added_properties;
 mod argument_lists;
 pub(crate) mod base_init;
 mod bigint_prelude;
@@ -100,6 +101,7 @@ mod derive_impls;
 pub(crate) mod destination_instances;
 pub(crate) mod dict_adoption;
 mod emitter;
+mod enum_writer;
 mod erased_list_alias;
 mod error;
 mod function_arguments;
@@ -127,8 +129,10 @@ mod module_map;
 pub(crate) mod names;
 mod object_text;
 mod options;
+pub(crate) mod other_names;
 mod packed_calls;
 pub(crate) mod param_scopes;
+mod parted_containers;
 pub(crate) mod place_types;
 mod prepared;
 mod presence_storage;
@@ -164,8 +168,11 @@ mod typed_array_prelude;
 pub(crate) mod union_arm_fit;
 pub(crate) mod union_instances;
 pub(crate) mod union_storage;
+pub(crate) mod untyped_builds;
 pub(crate) mod untyped_fields;
+pub(crate) mod untyped_names;
 pub(crate) mod untyped_records;
+mod variant_enums;
 pub(crate) mod view_retarget;
 mod viewed_handles;
 
@@ -205,7 +212,8 @@ pub use options::{
     CrateKind, EmitOptions, GeneratedAllocator, PackageMetadata, ReleaseProfile, RustEdition,
 };
 
-pub use prepared::{PreparedProgram, SettledProgram, asking_kept_properties};
+pub use parted_containers::parted_classes;
+pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of};
 
 /// Measure how much of optimized MIR reaches Rust typed.
 ///
@@ -253,7 +261,11 @@ pub fn vec_list_locals(
     EmitError,
 > {
     let settled = SettledProgram::of(mir)?;
-    Ok(emitter::vec_list_locals_by_function(settled.mir()))
+    let has_strays = settled.planned_views().views.has_wider_names();
+    Ok(emitter::vec_list_locals_by_function(
+        settled.mir(),
+        has_strays,
+    ))
 }
 
 /// The classes whose instances the Rust backend emits as handles: every holder of
@@ -266,9 +278,11 @@ pub fn handle_classes(
     mir: &Mir,
 ) -> Result<std::collections::HashSet<smelt_hir::Symbol>, EmitError> {
     let settled = SettledProgram::of(mir)?;
-    Ok(classify::reference_classes(settled.mir())
-        .into_iter()
-        .collect())
+    Ok(
+        classify::reference_classes(settled.mir(), &settled.planned_views().views)
+            .into_iter()
+            .collect(),
+    )
 }
 
 /// Tests for the code generator.

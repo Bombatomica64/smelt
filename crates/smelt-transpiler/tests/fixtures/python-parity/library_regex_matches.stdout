@@ -1,0 +1,10 @@
+A none 2 no value -
+a=1 a=1 a 1 0 3 (0, 3) ('a', '1') 2
+b= b= b None 4 -1 (4, 6) ('b', None) 1
+c=33 c=33 c 33 7 11 (7, 11) ('c', '33') 2
+['1', '22'] [('a', '1'), ('b', '')] ['a', 'a']
+a<1>b<2> # 22 ['a', 'b', 'c'] ['a', ',', None, 'b', None, ';', 'c']
+abbcbb aBcB ('bbb', 3)
+a\.b\*c \d+ 42 re.compile('\\d+', re.IGNORECASE|re.MULTILINE) re.compile('x') None <re.Match object; span=(1, 2), match='a'>
+{'a': {'k': 'a', 'v': 'x'}, 'b': {'k': 'b', 'v': None}}
+ok

@@ -208,7 +208,14 @@ impl FunctionEmitter<'_> {
             // `this` is dynamically scoped: the receiver is whatever the
             // innermost active call installed, so the read is a runtime channel
             // read rather than a local. See `Rvalue::BindThis` for the install.
-            Rvalue::ThisRead => Ok(RustExpr::chain(self.this_read_text())),
+            // The instance a call installed, when it is one of the class asked for.
+            Rvalue::ThisRead => Ok(RustExpr::chain(match self.asked_instance(dest_ty) {
+                Some(class_ty) => format!(
+                    "smelt_frame_this.instance::<{}>()",
+                    self.rendered_type(class_ty)?
+                ),
+                None => self.this_read_text().to_owned(),
+            })),
             // Overwritten by the literal's method right after the record is
             // built; the field type's default is never observed.
             Rvalue::MethodPlaceholder => self.default_value(dest_ty),
@@ -365,7 +372,8 @@ impl FunctionEmitter<'_> {
             Rvalue::PyJsonDumps {
                 value: json_value,
                 indent,
-            } => self.py_json_dumps_expr(json_value, indent.as_ref()),
+                refusable: _,
+            } => self.py_json_dumps_expr(json_value, indent.as_ref(), false),
             Rvalue::PyExceptionArgs { exception } => {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".args()"))
@@ -506,9 +514,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyListStoreAt { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
-            | Rvalue::PyParseArgs { .. }
-            | Rvalue::PyProcessRun { .. }
-            | Rvalue::PyStdinRead
             | Rvalue::JsonParse { .. } => Err(EmitError::new(
                 "internal: a fallible operation reached the assignment path",
             )),
@@ -538,8 +543,6 @@ impl FunctionEmitter<'_> {
             Rvalue::ProcessEnvRead { name } => {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
-            Rvalue::PyArgv => Ok(RustExpr::atom("smelt_py_argv()")),
-            Rvalue::PyEnviron => Ok(RustExpr::atom("smelt_py_environ()")),
             Rvalue::ProcessEnv => Ok(RustExpr::atom("smelt_process_env()")),
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
             Rvalue::ConsoleValue => {
@@ -736,6 +739,15 @@ impl FunctionEmitter<'_> {
                 }
             }
             Rvalue::PropertyKept { object, field } => self.property_kept(object, *field),
+            Rvalue::ClaimedRead {
+                value: answer,
+                target,
+                missing,
+                adds,
+            } => {
+                let taken = self.claimed_read(answer, *target, missing.as_deref(), *adds)?;
+                self.rendered_at_type(&taken, *target, dest_ty, &self.render_scope())
+            }
             Rvalue::PropertyReadAt {
                 read,
                 field,
@@ -911,17 +923,15 @@ impl FunctionEmitter<'_> {
                 pad,
             } => self.string_pad_expr(*op, operand, target_len, pad),
             Rvalue::StringPredicate { op, operand } => self.string_predicate_expr(*op, operand),
-            Rvalue::RegexIsMatch {
-                op,
-                pattern,
-                haystack,
-            } => self.regex_is_match_expr(*op, pattern, haystack),
+            Rvalue::RegexIsMatch { pattern, haystack } => {
+                self.regex_is_match_expr(pattern, haystack)
+            }
             Rvalue::RegexReplace {
-                op,
                 pattern,
                 haystack,
                 replacement,
-            } => self.regex_replace_expr(*op, pattern, haystack, replacement),
+                ..
+            } => self.regex_replace_expr(pattern, haystack, replacement),
             Rvalue::RegexReplaceCallback {
                 op,
                 pattern,
@@ -962,7 +972,8 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(&text, bool_ty, dest_ty, &self.render_scope())
             }
             Rvalue::SetContains { set, item } => {
-                let text = self.set_contains_expr(set, item)?;
+                let found = self.set_contains_expr(set, item)?;
+                let text = self.where_sought(set, item, found, &RustExpr::path("false"))?;
                 let bool_ty = self.type_id(Type::Bool)?;
                 self.rendered_at_type(&text, bool_ty, dest_ty, &self.render_scope())
             }
@@ -1161,16 +1172,31 @@ impl FunctionEmitter<'_> {
                 self.tuple_slice_expr(tuple, *start, *end, dest_ty)
             }
             Rvalue::DictContainsKey { dict, key, lookup } => {
-                self.dict_contains_key_expr(dict, key, *lookup)
+                let found = self.dict_contains_key_expr(dict, key, *lookup)?;
+                self.where_sought(dict, key, found, &RustExpr::path("false"))
             }
             Rvalue::DictSet {
                 dict,
                 key,
                 value: dict_value,
             } => self.dict_set_expr(dict, key, dict_value, dest_ty),
-            Rvalue::DictRemoveKey { dict, key } => self.dict_remove_key_expr(dict, key, dest_ty),
+            Rvalue::DictRemoveKey { dict, key } => {
+                let removed = self.dict_remove_key_expr(dict, key, dest_ty)?;
+                // `delete` answers `true` for a key the object never had.
+                let is_map = matches!(
+                    self.mir.types.get(self.operand_ty(dict)?),
+                    Some(Type::JsMap(..))
+                );
+                let absent = RustExpr::path(if is_map { "false" } else { "true" });
+                self.where_sought(dict, key, removed, &absent)
+            }
             Rvalue::DictGet { dict, key, default } => {
-                self.dict_get_expr(dict, key, default.as_ref(), dest_ty)
+                let found = self.dict_get_expr(dict, key, default.as_ref(), dest_ty)?;
+                let absent = match default {
+                    Some(given) => self.value_at_type(given, dest_ty)?,
+                    None => self.absent_value_at(dest_ty, smelt_hir::Absence::Undefined)?,
+                };
+                self.where_sought(dict, key, found, &absent)
             }
             Rvalue::DictSetDefault { dict, key, default } => {
                 self.dict_setdefault_expr(dict, key, default, dest_ty)
@@ -1229,7 +1255,8 @@ impl FunctionEmitter<'_> {
                 entries,
                 copies,
                 sources,
-            } => self.record_spread_expr(entries, copies, sources, dest_ty),
+                written,
+            } => self.record_spread_expr(entries, copies, (sources, written), dest_ty),
             Rvalue::DictProjection { op, dict } => self.dict_projection_expr(*op, dict),
             Rvalue::CollectionIterator {
                 op,

@@ -71,7 +71,7 @@ async fn with_deadline (FuncId(6)) -> String
   bb0:
     %2 = call fn8(copy %0) -> bb1
   bb1:
-    %3 = closure ClosureId(0) [copy %0]
+    %3 = closure ClosureId(0) [move %0]
     %1 = async_then(move %2, move %3)
     %5 = call fn5() -> bb2
   bb2:
@@ -135,7 +135,7 @@ async fn run (FuncId(7)) -> None
     switch move %17 ? bb6 : bb8
   bb6:
     %1 = copy %14[copy %15]!inb
-    %2 = tuple_index move %1, 0
+    %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
     %20 = "" + move %2
     %21 = move %20 + "="

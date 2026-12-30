@@ -16,7 +16,7 @@ fn label (FuncId(1)) -> String
     %0 param this: User
     %1 temp: String
   bb0:
-    %1 = move %0.field1 + move %0.field2
+    %1 = copy %0.field1 + copy %0.field2
     return move %1
 
 fn main (FuncId(2)) -> None

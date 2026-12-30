@@ -13,6 +13,7 @@ impl FunctionEmitter<'_> {
         dest: LocalId,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        self.give_back_before(callee, out)?;
         let _reads = self.enter_statement(Some(dest));
         let local = self.local_decl(dest)?;
         let name = self.local_name(dest)?;
@@ -67,7 +68,9 @@ impl FunctionEmitter<'_> {
         if self.local_is_vec_list(dest) {
             call_text = call_text.into_vec_elements();
         }
-        if self.assign_escaping_result(dest, &call_text, out)? {
+        if self.hold_claimed_answer(dest, &call_text)
+            || self.assign_escaping_result(dest, &call_text, out)?
+        {
             return Ok(());
         }
         let mutability = if self.local_binding_needs_mut(dest) {

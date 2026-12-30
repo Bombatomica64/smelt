@@ -708,15 +708,7 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::ExprId {
         let param_tys = params.iter().map(|param| param.ty).collect::<Vec<_>>();
         let body_id = self.ctx.krate.push_body(generator);
-        let closure_ty = self.intern_type(Type::Function(FunctionType {
-            params: param_tys,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: generator_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self.intern_type(Type::Function(FunctionType::new(param_tys, generator_ty)));
         body.push_expr(HirExpr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params,

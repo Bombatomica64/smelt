@@ -1,0 +1,14 @@
+bab: a, b none
+yy: yy
+gave 5 ValueError negative wrong arguments wrong arguments
+'int' object is not callable 'str' object is not callable 'NoneType' object is not callable 'list' object is not callable
+gave 42 1
+gave 2
+[1, 2, 'pushed'] 3
+10 ['a', 'b', 'c']
+2 4
+evaluated one
+evaluated two
+onetwo
+4
+none

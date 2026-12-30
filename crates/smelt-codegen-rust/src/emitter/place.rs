@@ -73,8 +73,9 @@ impl<'mir> FunctionEmitter<'mir> {
             // subclass's type (`redeclared_field`). Writes build their target
             // in `assignment_place_target`, never here.
             Place::Field { base, field } => {
+                // The variable holds the field, and this is the only read of it.
                 if self.union_projection(*base).is_some() {
-                    return self.local_value(*base);
+                    return Ok(self.local_value(*base)?.given_up());
                 }
                 let stored_read = self.field_place_expr(*base, *field)?;
                 let (read, _) =
@@ -225,19 +226,8 @@ impl<'mir> FunctionEmitter<'mir> {
             )));
         }
         let descriptor_value = self.descriptor_value(getter_class, descriptor)?;
-        let arguments = getter
-            .params
-            .iter()
-            .skip(1)
-            .enumerate()
-            .map(|(index, _)| {
-                if index == 0 {
-                    base_text.cloned_value()
-                } else {
-                    RustExpr::atom("Default::default()")
-                }
-            })
-            .collect::<Vec<_>>()
+        let arguments = self
+            .descriptor_arguments(getter, (base_text, base_ty))?
             .join(", ");
         Ok(Some(fallible_read(
             descriptor_value.postfix(format!(".{method_name}({arguments})")),
@@ -296,7 +286,7 @@ impl<'mir> FunctionEmitter<'mir> {
         };
         let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         self.descriptor_setter_on(
-            base_text,
+            (base_text, receiver_ty),
             (owner, descriptor),
             &rendered,
             self.function.can_throw,
@@ -305,12 +295,12 @@ impl<'mir> FunctionEmitter<'mir> {
     }
 
     /// The statement that calls the setter of `descriptor`, a property of the
-    /// class `owner`, on the instance `base_text` with the value `rendered` of
-    /// the property's written type. A throwing setter's error propagates with
-    /// `?` when `propagate`, and takes the panic route otherwise.
+    /// class `owner`, on the instance `base_text` of type `base_ty` with the value
+    /// `rendered` of the property's written type. A throwing setter's error
+    /// propagates with `?` when `propagate`, and takes the panic route otherwise.
     pub(super) fn descriptor_setter_on(
         &self,
-        base_text: &RustExpr,
+        (base_text, base_ty): (&RustExpr, TypeId),
         (owner, descriptor): (&MirClass, &MirDescriptor),
         rendered: &RustExpr,
         propagate: bool,
@@ -352,23 +342,7 @@ impl<'mir> FunctionEmitter<'mir> {
             ));
         }
         let descriptor_value = self.descriptor_value(setter_class, descriptor)?;
-        let mut arguments = setter
-            .params
-            .iter()
-            .skip(1)
-            .enumerate()
-            .map(|(index, parameter)| {
-                if index == 0 {
-                    if self.parameter_needs_mutable_reference_in(setter, *parameter) {
-                        format!("&mut {base_text}", base_text = base_text.tight())
-                    } else {
-                        base_text.cloned_value().into_string()
-                    }
-                } else {
-                    "Default::default()".to_owned()
-                }
-            })
-            .collect::<Vec<_>>();
+        let mut arguments = self.descriptor_arguments(setter, (base_text, base_ty))?;
         if let Some(last) = arguments.last_mut() {
             rendered.as_str().clone_into(last);
         }
@@ -377,6 +351,35 @@ impl<'mir> FunctionEmitter<'mir> {
             arguments.join(", "),
             descriptor_value = descriptor_value.tight()
         ))
+    }
+
+    /// What the method `callee` of a descriptor is given for the instance
+    /// `base_text` of type `base_ty`, at the type `callee` declares for it, and the
+    /// default of each parameter after it.
+    fn descriptor_arguments(
+        &self,
+        callee: &MirFunction,
+        (base_text, base_ty): (&RustExpr, TypeId),
+    ) -> Result<Vec<String>, EmitError> {
+        let mut parameters = callee.params.iter().skip(1);
+        let Some(instance) = parameters.next().copied() else {
+            return Ok(Vec::new());
+        };
+        let given = if self.parameter_needs_mutable_reference_in(callee, instance) {
+            format!("&mut {base_text}", base_text = base_text.tight())
+        } else {
+            let declared = self.function_local_decl(callee, instance)?.ty;
+            let value = self.rendered_at_type(
+                &base_text.cloned_value(),
+                base_ty,
+                declared,
+                &self.render_scope(),
+            )?;
+            self.given_to(callee, Some(instance), value).into_string()
+        };
+        Ok(std::iter::once(given)
+            .chain(parameters.map(|_| "Default::default()".to_owned()))
+            .collect())
     }
 
     /// The class type a descriptor of `field` is looked up on for a place
@@ -537,11 +540,12 @@ impl<'mir> FunctionEmitter<'mir> {
         let fields = descriptor
             .value_fields
             .iter()
-            .map(|field| {
+            .map(|(name, value)| {
                 Ok(format!(
                     "{}: {}",
-                    self.context.names().field_text(self.mir, field.name),
-                    descriptor_literal_expr(&field.value).delimited()
+                    self.context.names().field_text(self.mir, *name),
+                    self.operand_expr(&Operand::Const(value.clone()))?
+                        .delimited()
                 ))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
@@ -1049,11 +1053,7 @@ impl<'mir> FunctionEmitter<'mir> {
         if matches!(self.mir.types.get(index_ty), Some(Type::Symbol)) {
             return Ok(RustExpr::atom("usize::MAX"));
         }
-        let index_text = if matches!(self.mir.types.get(index_ty), Some(Type::Int | Type::Float)) {
-            self.operand_expr(index)?
-        } else {
-            self.value_at_type(index, self.type_id(Type::Float)?)?
-        };
+        let index_text = self.subscript_number_expr(index, index_ty)?;
         let normalize = match negative {
             NegativeIndex::FromEnd => {
                 format!(
@@ -1074,6 +1074,24 @@ impl<'mir> FunctionEmitter<'mir> {
         Ok(RustExpr::atom(format!(
             "{{ {normalize} {usize_conversion} }}"
         )))
+    }
+
+    /// The number a subscript key is. The key `3n` is the text `3`, as the key `3`
+    /// is, where arithmetic has no number for a `bigint`.
+    pub(super) fn subscript_number_expr(
+        &self,
+        index: &Operand,
+        index_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if matches!(self.mir.types.get(index_ty), Some(Type::Int | Type::Float)) {
+            return self.operand_expr(index);
+        }
+        let float = self.type_id(Type::Float)?;
+        if self.context.needs_bigint() && self.may_be_untyped_bigint(index_ty) {
+            self.primitive_cast_expr(smelt_hir::PrimitiveCastOp::NumberOfAny, index, float)
+        } else {
+            self.value_at_type(index, float)
+        }
     }
 
     /// The element position a JavaScript subscript key names, as an `i64`
@@ -1521,7 +1539,7 @@ impl<'mir> FunctionEmitter<'mir> {
             {
                 let scrutinee = self.erased_to_inspect(&index_text.cloned_value(), index_ty)?;
                 RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {scrutinee} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Number), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), scrutinee = scrutinee.delimited()
+                    "match {scrutinee} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Key), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Key), scrutinee = scrutinee.delimited()
                 )))
             }
             _ => RustExpr::atom("f64::NAN"),
@@ -1576,31 +1594,6 @@ impl<'mir> FunctionEmitter<'mir> {
             key_value = key_value.delimited(),
             element_read = element_read.delimited()
         ))))
-    }
-}
-
-/// Converts a statically materialized descriptor literal to Rust source.
-fn descriptor_literal_expr(literal: &smelt_hir::Literal) -> RustExpr {
-    match literal {
-        smelt_hir::Literal::Bool(boolean) => RustExpr::path(boolean.to_string()),
-        smelt_hir::Literal::Int(integer) => RustExpr::opaque(integer.to_string()),
-        smelt_hir::Literal::BigInt(digits) => crate::bigint_prelude::literal_expr(digits),
-        smelt_hir::Literal::Float(number) => {
-            if number.is_nan() {
-                RustExpr::atom("f64::NAN")
-            } else if number.is_infinite() && number.is_sign_positive() {
-                RustExpr::atom("f64::INFINITY")
-            } else if number.is_infinite() {
-                RustExpr::atom("f64::NEG_INFINITY")
-            } else {
-                RustExpr::chain(format!("{number:?}"))
-            }
-        }
-        smelt_hir::Literal::String(text) => RustExpr::string_literal(text),
-        smelt_hir::Literal::StringUnits(units) => RustExpr::js_string_units_literal(units),
-        smelt_hir::Literal::Symbol(_)
-        | smelt_hir::Literal::Undefined
-        | smelt_hir::Literal::None => RustExpr::atom("Default::default()"),
     }
 }
 
@@ -2277,6 +2270,11 @@ impl FunctionEmitter<'_> {
                 // the INDEX operand of the same read already does.
                 // Without it the arms read `expected SmeltUnion127,
                 // found SmeltUnknown` (6 of the router slice's errors).
+                let base_text = self.erased_to_inspect(&self.local_value(base)?, base_ty)?;
+                self.unknown_index_expr(&base_text, index)
+            }
+            // So is a class that is held erased (`String`).
+            Some(Type::Class { .. }) if self.is_erased_class_type(base_ty) => {
                 let base_text = self.erased_to_inspect(&self.local_value(base)?, base_ty)?;
                 self.unknown_index_expr(&base_text, index)
             }

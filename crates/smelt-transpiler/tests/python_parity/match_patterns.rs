@@ -12,7 +12,7 @@ use crate::verified_program;
 fn sequence_patterns() -> TestResult {
     let program = verified_program("sequence_patterns")?;
     ensure(
-        program.contains("fn point(p: &(SmeltPyInt, SmeltPyInt))"),
+        program.contains("fn point(p: (SmeltPyInt, SmeltPyInt))"),
         "a matched tuple lost its type",
     )
 }
@@ -36,4 +36,24 @@ fn pattern_guards_and_captures() -> TestResult {
 #[test]
 fn scalars_beside_containers() -> TestResult {
     verified_program("scalars_beside_containers").map(drop)
+}
+
+/// Behaviour, against `CPython`: a subject keeps its class. `case tuple()` and
+/// `case frozenset()` find a tuple of any length and a frozen set, a capture binds
+/// the container itself, and a sequence pattern reads its items.
+///
+/// Type preservation: what an optional holds is matched as that, not through the
+/// erased form of it.
+#[test]
+fn match_keeps_the_class() -> TestResult {
+    let program = verified_program("match_keeps_the_class")?;
+    let own = program
+        .split("fn maybe_own(")
+        .nth(1)
+        .and_then(|rest| rest.split("\npub").next())
+        .unwrap_or_default();
+    ensure(
+        own.contains("o ") && !own.contains("into_smelt_unknown"),
+        "the instance an optional holds was erased to match it",
+    )
 }

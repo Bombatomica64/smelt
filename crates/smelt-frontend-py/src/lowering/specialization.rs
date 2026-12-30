@@ -343,6 +343,10 @@ impl ModuleBuilder<'_> {
         &self,
         name: &str,
     ) -> Option<&smelt_specialize::ClassDefinition> {
+        // A `TypedDict` is lowered as another class than the one `CPython` makes.
+        if self.typed_dicts.classes.contains_key(name) {
+            return None;
+        }
         let written = self.program_classes.distinct_classes().written_name(name);
         let source_name = written.as_deref().unwrap_or(name);
         self.specialization
@@ -566,7 +570,14 @@ impl ModuleBuilder<'_> {
             .into_iter()
             .map(|(name, field_value)| {
                 let field_node = self.materialized_value(field_value, span)?.clone();
-                let (literal, ty) = Self::materialized_primitive(&field_node.value, span)?;
+                let (literal, ty) =
+                    Self::materialized_primitive(&field_node.value).ok_or_else(|| {
+                        SmeltError::native_specialization_adapter_required(
+                            span,
+                            "python.descriptor-state",
+                            "descriptor state contains a non-primitive field",
+                        )
+                    })?;
                 Ok(smelt_hir::DescriptorValueField {
                     name: self.intern_name(&name),
                     value: literal,
@@ -663,34 +674,27 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
-    /// Converts one graph payload to a concrete HIR primitive.
-    fn materialized_primitive(
-        payload: &smelt_specialize::GraphValueKind,
-        span: Span,
-    ) -> Result<(Literal, Type), SmeltError> {
-        match payload {
+    /// The literal a value of the graph is, and its type; `None` for a value that is
+    /// not one primitive.
+    fn materialized_primitive(payload: &smelt_specialize::GraphValueKind) -> Option<(Literal, Type)> {
+        Some(match payload {
             // Python has one absent value, `None`; a JavaScript `undefined`
             // reaching a Python program is the same `None`.
             smelt_specialize::GraphValueKind::Null | smelt_specialize::GraphValueKind::Undefined => {
-                Ok((Literal::None, Type::UNDEFINED))
+                (Literal::None, Type::UNDEFINED)
             }
-            smelt_specialize::GraphValueKind::Bool(boolean) => {
-                Ok((Literal::Bool(*boolean), Type::Bool))
+            smelt_specialize::GraphValueKind::Bool(boolean) => (Literal::Bool(*boolean), Type::Bool),
+            smelt_specialize::GraphValueKind::Int(digits) => {
+                let literal = digits
+                    .parse::<i64>()
+                    .map_or_else(|_| Literal::BigInt(digits.clone()), Literal::Int);
+                (literal, Type::PyInt)
             }
-            smelt_specialize::GraphValueKind::Int(integer) => integer
-                .parse::<i64>()
-                .map(|parsed| (Literal::Int(parsed), Type::PyInt))
-                .map_err(|error| {
-                    SmeltError::unsupported(
-                        span,
-                        format!("materialized descriptor integer is too large: {error}"),
-                    )
-                }),
             smelt_specialize::GraphValueKind::Float(number) => {
-                Ok((Literal::Float(*number), Type::Float))
+                (Literal::Float(*number), Type::Float)
             }
             smelt_specialize::GraphValueKind::String(text) => {
-                Ok((Literal::String(text.clone()), Type::PyStr))
+                (Literal::String(text.clone()), Type::PyStr)
             }
             smelt_specialize::GraphValueKind::Bytes(_)
             | smelt_specialize::GraphValueKind::Tuple(_)
@@ -700,14 +704,8 @@ impl ModuleBuilder<'_> {
             | smelt_specialize::GraphValueKind::Enum { .. }
             | smelt_specialize::GraphValueKind::Instance { .. }
             | smelt_specialize::GraphValueKind::ClassRef { .. }
-            | smelt_specialize::GraphValueKind::FunctionRef(_) => {
-                Err(SmeltError::native_specialization_adapter_required(
-                    span,
-                    "python.descriptor-state",
-                    "descriptor state contains a non-primitive field",
-                ))
-            }
-        }
+            | smelt_specialize::GraphValueKind::FunctionRef(_) => return None,
+        })
     }
 
     /// Renames property getter/setter methods to collision-free Rust methods.
@@ -1213,19 +1211,16 @@ impl ModuleBuilder<'_> {
                     return_ty = self.future_type(return_ty);
                 }
                 Type::Function(FunctionType {
-                    params,
-                    rest: signature.parameters.iter().position(|parameter| {
+rest: signature.parameters.iter().position(|parameter| {
                         matches!(
                             parameter.kind,
                             smelt_specialize::ParameterKind::VariadicPositional
                         )
                     }),
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty,
-                    is_async: signature.is_async,
-                    may_throw: signature.throws,
-                })
+is_async: signature.is_async,
+may_throw: signature.throws,
+..FunctionType::new(params, return_ty)
+})
             }
             smelt_specialize::StaticType::DynamicMetadata => {
                 // A specialized signature carries no source span; the record
@@ -1459,33 +1454,14 @@ impl ModuleBuilder<'_> {
         value_id: smelt_specialize::ValueId,
         span: Span,
     ) -> Result<ItemId, SmeltError> {
-        let node = self.materialized_value(value_id, span)?.clone();
-        let (literal, ty) = match node.value {
-            smelt_specialize::GraphValueKind::Null | smelt_specialize::GraphValueKind::Undefined => {
-                (Literal::None, Type::UNDEFINED)
-            }
-            smelt_specialize::GraphValueKind::Bool(boolean) => (Literal::Bool(boolean), Type::Bool),
-            smelt_specialize::GraphValueKind::Int(integer) => (
-                Literal::Int(integer.parse::<i64>().map_err(|error| {
-                    SmeltError::unsupported(
-                        span,
-                        format!("materialized integer is too large: {error}"),
-                    )
-                })?),
-                Type::PyInt,
-            ),
-            smelt_specialize::GraphValueKind::Float(number) => {
-                (Literal::Float(number), Type::Float)
-            }
-            smelt_specialize::GraphValueKind::String(text) => (Literal::String(text), Type::PyStr),
-            _ => {
-                return Err(SmeltError::native_specialization_adapter_required(
-                    span,
-                    "python.capture-value",
-                    "this concrete capture shape is not yet representable as a HIR constant",
-                ));
-            }
-        };
+        let node = self.materialized_value(value_id, span)?;
+        let (literal, ty) = Self::materialized_primitive(&node.value).ok_or_else(|| {
+            SmeltError::native_specialization_adapter_required(
+                span,
+                "python.capture-value",
+                "this concrete capture shape is not yet representable as a HIR constant",
+            )
+        })?;
         let type_id = self.intern_type(ty);
         let mut body = Body::new(None, span);
         let expr = body.push_expr(HirExpr {

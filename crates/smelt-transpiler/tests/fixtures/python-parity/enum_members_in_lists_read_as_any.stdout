@@ -1,0 +1,12 @@
+[['a', <Color.BLUE: 'blue'>], ['b', <Color.RED: 'red'>], [<Color.RED: 'red'>]] ['a', <Color.BLUE: 'blue'>] ['b', <Color.RED: 'red'>]
+['a', <Color.BLUE: 'blue'>, 'end']
+('x', <Color.BLUE: 'blue'>) {'k': <Color.RED: 'red'>}
+() {}
+<Color.RED: 'red'> ['x', <Color.BLUE: 'blue'>, <Color.RED: 'red'>]
+'n' [<Color.RED: 'red'>]
+[(<Color.RED: 'red'>, ['x', <Color.BLUE: 'blue'>, <Color.RED: 'red'>]), ('n', [<Color.RED: 'red'>])] [<Color.RED: 'red'>, 'n']
+{'a': {'b': [<Color.RED: 'red'>, 'c'], 'd': [<Color.BLUE: 'blue'>]}} RED
+2 [<Color.RED: 'red'>, 'z'] True True
+{<Color.RED: 'red'>: 2} 2 2 [<Color.RED: 'red'>] [(<Color.RED: 'red'>, 2)]
+<Color.RED: 'red'> ['p', <Color.BLUE: 'blue'>]
+'a', <Color.BLUE: 'blue'>, 'end' 1

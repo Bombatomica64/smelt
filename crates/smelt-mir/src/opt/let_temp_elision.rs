@@ -608,34 +608,12 @@ mod tests {
         entry.statements = statements;
         entry.terminator = Some(Terminator::Return(copy(USER)));
         Mir {
-            container_classes: Vec::new(),
-            has_module_states: false,
             functions: vec![function],
-            classes: Vec::new(),
-            interfaces: Vec::new(),
-            closures: Vec::new(),
-            globals: Vec::new(),
-            file_paths: std::collections::HashMap::new(),
-            types,
-            symbols: smelt_hir::SymbolInterner::default(),
-            names: smelt_hir::OriginalNameTable::default(),
-            accessor_fields: Vec::default(),
-            stored_getters: crate::GetterNames::default(),
-            declared_getters: crate::GetterNames::default(),
-            accessor_names: crate::GetterNames::default(),
-            keyed_record_reads: Vec::default(),
-            objects_convert_themselves: false,
-            presence_fields: Vec::default(),
-            json_extras_records: Vec::default(),
-            inherited_member_types: Vec::new(),
-            constructible_function_items: std::collections::BTreeSet::new(),
-            declared_item_values: std::collections::BTreeMap::new(),
-            private_functions: std::collections::BTreeSet::new(),
-            python_methods: std::collections::BTreeMap::new(),
-            test_plans: Vec::new(),
-            argument_lists_settled: false,
-            function_instances: Vec::new(),
-            index: crate::index::MirIndex::default(),
+            ..Mir::new(
+                types,
+                smelt_hir::SymbolInterner::default(),
+                smelt_hir::OriginalNameTable::default(),
+            )
         }
     }
 
@@ -824,15 +802,9 @@ mod tests {
     fn declines_when_function_typed() {
         assert_declined(|mir| {
             let float = mir.functions[0].locals[0].ty;
-            let callable = mir.types.intern(Type::Function(FunctionType {
-                params: Vec::new(),
-                rest: None,
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty: float,
-                is_async: false,
-                may_throw: false,
-            }));
+            let callable = mir
+                .types
+                .intern(Type::Function(FunctionType::new(Vec::new(), float)));
             mir.functions[0].locals[1].ty = callable;
             mir.functions[0].locals[2].ty = callable;
         });

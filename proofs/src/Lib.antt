@@ -1,3 +1,4 @@
+pub mod Added
 pub mod Answer
 pub mod Bound
 pub mod Called
@@ -25,8 +26,11 @@ pub mod Int32
 pub mod Integers
 pub mod Interval
 pub mod Keys
+pub mod Loan
+pub mod Moved
+pub mod Names
 pub mod Open
-pub mod Parts
+pub mod Places
 pub mod Plain
 pub mod Presence
 pub mod Point
@@ -42,4 +46,5 @@ pub mod Table
 pub mod Tuples
 pub mod Turns
 pub mod TypeTests
+pub mod Variants
 pub mod View

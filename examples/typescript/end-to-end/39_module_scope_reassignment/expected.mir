@@ -178,7 +178,7 @@ closure ClosureId(0) -> fn(String) -> Float
     %1 temp: fn(String) -> Float
   bb0:
     %0 = 10.0
-    %1 = closure ClosureId(1) [copy %0]
+    %1 = closure ClosureId(1) [move %0]
     return move %1
 
 closure ClosureId(1) -> Float
@@ -198,7 +198,7 @@ closure ClosureId(2) -> fn(String) -> Float
     %1 temp: fn(String) -> Float
   bb0:
     %0 = 20.0
-    %1 = closure ClosureId(3) [copy %0]
+    %1 = closure ClosureId(3) [move %0]
     return move %1
 
 closure ClosureId(3) -> Float
@@ -218,7 +218,7 @@ closure ClosureId(4) -> fn(String) -> Float
     %1 temp: fn(String) -> Float
   bb0:
     %0 = 30.0
-    %1 = closure ClosureId(5) [copy %0]
+    %1 = closure ClosureId(5) [move %0]
     return move %1
 
 closure ClosureId(5) -> Float
@@ -238,7 +238,7 @@ closure ClosureId(6) -> fn(String) -> Float
     %1 temp: fn(String) -> Float
   bb0:
     %0 = 40.0
-    %1 = closure ClosureId(7) [copy %0]
+    %1 = closure ClosureId(7) [move %0]
     return move %1
 
 closure ClosureId(7) -> Float

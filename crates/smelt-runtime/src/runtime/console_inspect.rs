@@ -1082,6 +1082,7 @@ fn smelt_convert_erased(value: &SmeltUnknown, ctx: &mut SmeltInspectContext, dep
         SmeltInspectStyle::Json => smelt_erased_json(value, ctx),
         SmeltInspectStyle::Text | SmeltInspectStyle::Number if depth > 0 && matches!(value, SmeltUnknown::Undefined | SmeltUnknown::Null) => String::new(),
         SmeltInspectStyle::Number if matches!(value, SmeltUnknown::Symbol(_)) => "NaN".to_owned(),
+        /*@if bigint*/SmeltInspectStyle::Number if let SmeltUnknown::BigInt(value) = value => format!("{value}{}", if depth == 0 { "n" } else { "" }),/*@end*/
         SmeltInspectStyle::Number if !matches!(value, SmeltUnknown::Array(_)) => smelt_number_to_string(smelt_unknown_to_number(value)),
         SmeltInspectStyle::Text | SmeltInspectStyle::Number => smelt_erased_to_js_string(value).to_string_lossy(),
         SmeltInspectStyle::Shallow if depth == 0 && converts_itself => smelt_erased_to_js_string(value).to_string_lossy(),

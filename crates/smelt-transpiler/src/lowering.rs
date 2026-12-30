@@ -10,12 +10,13 @@
 
 use std::{
     borrow::Borrow,
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
 
 use serde::Serialize;
+use smelt_codegen_rust::PlannedMir;
 use smelt_frontend_ts::{DeclaredTypeName, ModuleKey, ScannedTypeNames};
 use smelt_hir::{FileId, ModuleId};
 use smelt_stdlib::DiagnosticCategory;
@@ -425,17 +426,29 @@ pub(crate) struct ReadyLowering {
     report: CheckReport,
 }
 
+/// What a lowered program tells about its sources, for lowering them again.
+#[derive(Default)]
+struct Learned {
+    /// The Python classes whose members no container keeps as they are.
+    left_out: BTreeSet<String>,
+    /// The records whose objects may own properties their type does not declare.
+    open_records: BTreeSet<String>,
+}
+
 /// Runs what every lowering does first, in the order it must happen: the
 /// seed scan, then the predeclaration pass, so no module body lowers before
 /// the crate-wide facts exist.
 fn prepare_run<'run>(
     run: &'run ManifestLowering,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    learned: &Learned,
 ) -> Result<Prepared<'run>, Box<dyn std::error::Error>> {
     let ordered = run.sources.iter().collect::<Vec<_>>();
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
     let lowering = SeededLowering::new(seed)
         .in_project(&run.project_dir)
+        .leaving_out(&learned.left_out)
+        .with_open_records(&learned.open_records)
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
@@ -445,11 +458,70 @@ fn lower_run(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
 ) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
+    lower_agreeing(run, inputs).1
+}
+
+/// [`lower_run`], and what had to be learned for it. Two things are known of the lowered
+/// program alone, and the sources are lowered again with them.
+///
+/// A container keeps the members of an `Enum` as they are where the program asks for
+/// them, and the places one container goes to must agree on that
+/// (`smelt_codegen_rust::parted_classes`). Where they do not, or where the program does
+/// not lower with it, the program is lowered again without: its containers then hold what
+/// their types say.
+///
+/// A record that is read at a computed key may own properties it does not declare
+/// (`smelt_codegen_rust::open_records`). Which objects a program makes, and what it adds
+/// to them, does not depend on how it is lowered, so that is asked until it is known.
+fn lower_agreeing(
+    run: &ManifestLowering,
+    inputs: ModuleInputs<'_>,
+) -> (Learned, Result<LoweredCrate, Box<dyn std::error::Error>>) {
+    let mut learned = Learned::default();
+    loop {
+        let prepared = match prepare_run(run, inputs.ts_facts, &learned) {
+            Ok(prepared) => prepared,
+            Err(error) => return (learned, Err(error)),
+        };
+        let kept = prepared.lowering.classes_in_containers();
+        let lowered = lower_prepared(run, inputs, prepared);
+        let asks_records = learned.open_records.is_empty()
+            && lowered
+                .as_ref()
+                .is_ok_and(|whole| !whole.krate.keyed_record_reads.is_empty());
+        let mir = lowered
+            .as_ref()
+            .ok()
+            .filter(|_| asks_records || !kept.is_empty())
+            .and_then(|whole| lower(&whole.krate).ok());
+        let open_records = mir
+            .as_ref()
+            .filter(|_| asks_records)
+            .map_or_default(smelt_codegen_rust::open_records);
+        let parted = match &mir {
+            _ if kept.is_empty() => kept,
+            Some(settled) => smelt_codegen_rust::parted_classes(settled, &kept),
+            None => kept,
+        };
+        if parted.is_empty() && open_records.is_empty() {
+            return (learned, lowered);
+        }
+        learned.left_out.extend(parted);
+        learned.open_records.extend(open_records);
+    }
+}
+
+/// Lowers every source of `run`, which `prepared` is ready for.
+fn lower_prepared(
+    run: &ManifestLowering,
+    inputs: ModuleInputs<'_>,
+    prepared: Prepared<'_>,
+) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
     timing::measure("manifest.frontend_lower", || {
         let Prepared {
             ordered,
             mut lowering,
-        } = prepare_run(run, inputs.ts_facts)?;
+        } = prepared;
         let mut modules = Vec::new();
         let mut source_modules = vec![None; run.sources.len()];
         for ((source, file_id), name) in ordered.iter().zip(&run.file_ids).zip(&run.module_names) {
@@ -536,11 +608,16 @@ impl ReadyLowering {
         erasure: Option<&crate::erasure::ErasureSettings>,
     ) -> Result<Vec<ManifestDiagnostic>, Box<dyn std::error::Error>> {
         let _quiet = QuietPanics::install();
+        let inputs = self.module_inputs();
+        let mut prepared = prepare_run(&self.run, inputs.ts_facts, &Learned::default())?;
+        if !prepared.lowering.classes_in_containers().is_empty() {
+            let (learned, _) = lower_agreeing(&self.run, inputs);
+            prepared = prepare_run(&self.run, inputs.ts_facts, &learned)?;
+        }
         let Prepared {
             ordered,
             lowering: predeclared,
-        } = prepare_run(&self.run, self.ts_check.facts.as_ref())?;
-        let inputs = self.module_inputs();
+        } = prepared;
         let mut lowering = RecoverableLowering::new(predeclared);
         let mut diagnostics = Vec::new();
         for (source, file_id) in ordered.iter().zip(&self.run.file_ids) {
@@ -714,13 +791,13 @@ impl Drop for QuietPanics {
 pub(crate) fn lower_to_optimized_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<smelt_mir::Mir, Box<dyn std::error::Error>> {
-    lower_to_emittable_mir(krate).map(|lowered| lowered.mir)
+    lower_to_emittable_mir(krate).map(|lowered| lowered.mir.into_mir())
 }
 
 /// The optimized MIR as crate emission reads it.
 pub(crate) struct EmittableMir {
     /// The optimized MIR, implicit generics settled.
-    pub(crate) mir: smelt_mir::Mir,
+    pub(crate) mir: PlannedMir,
     /// The `explicit-any` erasures of the implicit type parameters settled
     /// back to the erased carrier.
     pub(crate) settled: Vec<smelt_hir::ErasureRecord>,
@@ -732,20 +809,45 @@ pub(crate) struct EmittableMir {
 /// optimized MIR reads it settled, so the generated crate and the typedness
 /// measurement see the same program.
 ///
-/// Whether a property can hold a value its type does not have is known of the
-/// lowered program alone. One that can is asked for what its type answered at
-/// first, so the program is lowered again (`smelt_codegen_rust::asking_kept_properties`).
+/// Whether a property can hold a value its type does not have, or have a getter its
+/// record does not tell of, is known of the lowered program alone. Where one does, the
+/// program is lowered again with that (`smelt_codegen_rust::with_facts_of`).
+///
+/// It is asked before it is optimized, so that only the lowering runs twice. Settling
+/// its types can leave a value without one that had a type parameter, so it is asked
+/// once more after that; what it told before is not new any more.
 pub(crate) fn lower_to_emittable_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
-    let lowered = lower_and_settle(krate)?;
-    smelt_codegen_rust::asking_kept_properties(krate, &lowered.mir)
-        .map_or(Ok(lowered), |asking| lower_and_settle(&asking))
+    let mut lowered = PlannedMir::from(lower(krate)?);
+    let told = facts_of(krate, &lowered);
+    if let Some(asking) = &told {
+        lowered = lower(asking)?.into();
+    }
+    let settled = optimize_and_settle(lowered.into_mir())?;
+    facts_of(told.as_ref().unwrap_or(krate), &settled.mir)
+        .map_or(Ok(settled), |asking| optimize_and_settle(lower(&asking)?))
 }
 
-/// Lowers `krate`, optimizes it and settles its types.
-fn lower_and_settle(krate: &smelt_hir::Crate) -> Result<EmittableMir, Box<dyn std::error::Error>> {
-    let mut mir = smelt_mir::compile_observed(krate, timing::report)
+/// [`smelt_codegen_rust::with_facts_of`], timed.
+fn facts_of(krate: &smelt_hir::Crate, mir: &PlannedMir) -> Option<smelt_hir::Crate> {
+    let start = std::time::Instant::now();
+    let told = smelt_codegen_rust::with_facts_of(krate, mir);
+    timing::report("mir.facts", start.elapsed());
+    told
+}
+
+/// Lowers `krate`.
+fn lower(krate: &smelt_hir::Crate) -> Result<smelt_mir::Mir, io::Error> {
+    smelt_mir::lower_observed(krate, timing::report)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
+}
+
+/// Optimizes `lowered` and settles its types.
+fn optimize_and_settle(
+    lowered: smelt_mir::Mir,
+) -> Result<EmittableMir, Box<dyn std::error::Error>> {
+    let mut mir = smelt_mir::optimize_observed(lowered, timing::report)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
     let mut settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);
     settled.extend(
@@ -757,7 +859,10 @@ fn lower_and_settle(krate: &smelt_hir::Crate) -> Result<EmittableMir, Box<dyn st
     smelt_codegen_rust::settle_destination_instances(&mut mir);
     smelt_codegen_rust::settle_declared_values(&mut mir);
     smelt_mir::drop_unused_records(&mut mir);
-    Ok(EmittableMir { mir, settled })
+    Ok(EmittableMir {
+        mir: mir.into(),
+        settled,
+    })
 }
 
 /// Whether panic messages are currently silenced on this thread.

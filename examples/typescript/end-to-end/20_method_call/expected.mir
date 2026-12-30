@@ -16,7 +16,7 @@ fn sum (FuncId(1)) -> Float
     %0 param this: Point
     %1 temp: Float
   bb0:
-    %1 = move %0.field1 + move %0.field2
+    %1 = copy %0.field1 + copy %0.field2
     return move %1
 
 fn main (FuncId(2)) -> None

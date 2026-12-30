@@ -56,7 +56,7 @@ fn planned_views(ts: &str) -> (Vec<String>, Vec<String>) {
         }
     }
     pairs.sort();
-    let mut references: Vec<String> = classify::reference_classes(&mir)
+    let mut references: Vec<String> = classify::reference_classes(&mir, &views)
         .into_iter()
         .map(name)
         .collect();
@@ -703,7 +703,7 @@ fn a_union_field_is_stored_in_the_generic_enum() {
 fn a_union_field_at_a_function_is_the_instance_at_unknown() {
     let (source, read) = union_field("T | string", "() => number", "");
     assert!(source.contains("held: SmeltUnion"), "{source}");
-    assert!(read.contains("c: &Cell<SmeltUnknown>"), "{read}");
+    assert!(read.contains("c: Cell<SmeltUnknown>"), "{read}");
 }
 
 /// A union field that stays erased, because the program also has the record at
@@ -897,6 +897,25 @@ fn an_equality_and_a_fallback_read_a_stray_absence() {
         rust_fn(&typed, "fallback").contains("3.0"),
         "the fallback is the answer: {typed}"
     );
+}
+
+/// A use that only looks at such a property reads it in the object's cell, as
+/// it does any other. The check that may throw stays where the program reads,
+/// so a property read before other code runs is still copied there.
+#[test]
+fn a_stray_property_is_looked_at_in_its_cell() {
+    let source = source_for(
+        "interface Named { label: string }\n\
+         function rename(n: any, value: any): void { n.label = value; }\n\
+         function size(n: Named): number { return n.label.length; }\n\
+         function late(n: Named): number { const own = n.label; console.log(1); return own.length; }\n\
+         function run(): void { const n: Named = { label: \"a\" }; rename(n, 1); size(n); late(n); }\n",
+    );
+    let size = rust_fn(&source, "size");
+    assert!(size.contains("smelt_typed_read("), "{size}");
+    assert!(!size.contains(".clone()"), "{size}");
+    let late = rust_fn(&source, "late");
+    assert!(late.contains(".label.clone();"), "{late}");
 }
 
 /// A class's objects may be read at any type of its hierarchy, so a property

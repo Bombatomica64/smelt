@@ -383,14 +383,9 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::ExprId {
         let span = usize::try_from(closure_body.0).ok().and_then(|index| self.ctx.krate.bodies.get(index)).map_or(body.blocks[0].span, |lowered| lowered.blocks[0].span);
         let ty = self.intern_type(Type::Function(FunctionType {
-            params: params.iter().map(|param| param.ty).collect(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async,
-            may_throw: false,
-        }));
+is_async,
+..FunctionType::new(params.iter().map(|param| param.ty).collect(), return_ty)
+}));
         body.push_expr(HirExpr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params,

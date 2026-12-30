@@ -27,6 +27,8 @@ struct InstanceMethod<'mir> {
     function: Cow<'mir, MirFunction>,
     /// The function a call of it is, with the types the instance gives it.
     written: smelt_hir::FunctionType,
+    /// Whether a call can name another instance for it to run on.
+    takes_receiver: bool,
 }
 
 /// The statements that make a method's closure one function with every other
@@ -184,24 +186,38 @@ impl FunctionEmitter<'_> {
         let answered = self.substitute_type_params_late(function.return_ty, &instance);
         let is_promise = function.is_async && !function.is_generator;
         let written = smelt_hir::FunctionType {
-            params,
             // The method's own counts the receiver, the argument list does not.
             rest: function.rest.and_then(|rest| rest.checked_sub(1)),
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: if is_promise {
-                self.type_id(Type::Future(answered))?
-            } else {
-                answered
-            },
-            is_async: false,
             may_throw: function.can_throw && !function.is_generator && !is_promise,
+            ..smelt_hir::FunctionType::new(
+                params,
+                if is_promise {
+                    self.type_id(Type::Future(answered))?
+                } else {
+                    answered
+                },
+            )
         };
         Ok(Some(InstanceMethod {
             class,
             function,
             written,
+            takes_receiver: self.method_takes_receiver(class, method, receiver_ty),
         }))
+    }
+
+    /// Whether the method `method` of `class`, taken as a value off an instance of
+    /// type `instance_ty`, runs on the receiver its call names: it asks for one,
+    /// and an instance comes back from its erasure, as a call's receiver does.
+    pub(super) fn method_takes_receiver(
+        &self,
+        class: Symbol,
+        method: Symbol,
+        instance_ty: TypeId,
+    ) -> bool {
+        self.context.demand().has(Need::MethodReceivers)
+            && smelt_mir::this_channel::method_asks_for_receiver(self.mir, class, method)
+            && record_coercion::type_round_trips_unknown(self.mir, self.context, instance_ty)
     }
 
     /// The call of `found`, named `method`, on the captured instance with the
@@ -216,7 +232,13 @@ impl FunctionEmitter<'_> {
         let name = self.method_rust_name(method)?;
         let turbofish = self.absence_turbofish(function, &[], function.params.len())?;
         let args = self.passed_to_method(function, &found.written.params, owned)?;
-        Ok(RustExpr::chain(format!("{RECEIVER}.{name}{turbofish}({args})")).owned())
+        // Taken before the arguments convert, which may call something.
+        let receiver = if found.takes_receiver {
+            format!("smelt_called_on().as_ref().unwrap_or(&{RECEIVER})")
+        } else {
+            RECEIVER.to_owned()
+        };
+        Ok(RustExpr::chain(format!("{receiver}.{name}{turbofish}({args})")).owned())
     }
 
     /// The instance `receiver_text` of `class`, for a closure to keep.

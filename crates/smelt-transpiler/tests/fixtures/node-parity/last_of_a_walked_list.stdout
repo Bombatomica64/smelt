@@ -1,0 +1,12 @@
+r32 r3 b32 r1>r1;r1>r2;r2>r3;
+q 4 m1
+ms1 no1
+b none
+b! c!
+b! c!
+a c c
+bbb4 x1
+start>a;a>b;b start
+a c none
+b a c
+loud1 c0

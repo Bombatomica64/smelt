@@ -204,3 +204,29 @@ fn updates_of_every_mapping() -> TestResult {
 fn percent_of_any_length_tuples() -> TestResult {
     verified_program("percent_of_any_length_tuples").map(drop)
 }
+
+/// Behaviour, against `CPython`: `json` reads into and writes from values whose type
+/// says little, and a parameter without an annotation takes any value.
+#[test]
+fn json_of_any_shape() -> TestResult {
+    verified_program("json_of_any_shape").map(drop)
+}
+
+/// A value of no static type is called, as a function, an instance and what is no function.
+#[test]
+fn any_values_called() -> TestResult {
+    verified_program("any_values_called").map(drop)
+}
+
+/// `int` and `float` of a value of no static type: by what it holds, by the method its
+/// class writes, or the `TypeError` of `CPython`.
+#[test]
+fn int_and_float_of_any() -> TestResult {
+    verified_program("int_and_float_of_any").map(drop)
+}
+
+/// A typed container given as one of any values is the caller's own.
+#[test]
+fn containers_of_any_given() -> TestResult {
+    verified_program("containers_of_any_given").map(drop)
+}

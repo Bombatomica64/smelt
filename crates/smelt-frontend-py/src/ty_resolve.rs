@@ -62,11 +62,11 @@ impl ResolvedTypes {
         }
     }
 
-    /// Resolve the modules of one program together, each by its path and its
-    /// source, so that what one imports from another has its type. Empty when
-    /// `ty` fails, or without the `ty` feature.
+    /// Resolve the modules of the program in `project` together, each by its path
+    /// and its source, so that what one imports from another has its type. Empty
+    /// when `ty` fails, or without the `ty` feature.
     #[must_use]
-    pub(crate) fn of_program(modules: &[(String, String)]) -> Vec<Self> {
+    pub(crate) fn of_program(modules: &[(String, String)], project: &std::path::Path) -> Vec<Self> {
         #[cfg(feature = "ty")]
         {
             let sources = modules
@@ -76,8 +76,7 @@ impl ResolvedTypes {
                     text,
                 })
                 .collect::<Vec<_>>();
-            let root = common_directory(sources.iter().map(|source| source.path));
-            smelt_py_types::resolve_program_types(&sources, &root).map_or_else(
+            smelt_py_types::resolve_program_types(&sources, project).map_or_else(
                 |_| Vec::new(),
                 |found| {
                     found
@@ -89,7 +88,7 @@ impl ResolvedTypes {
         }
         #[cfg(not(feature = "ty"))]
         {
-            let _ = modules;
+            let _ = (modules, project);
             Vec::new()
         }
     }
@@ -178,6 +177,21 @@ impl ResolvedTypes {
         }
     }
 
+    /// Return the `ty`-resolved type spelling of the dict display that starts at
+    /// `offset`, if any: that of the slot it is written in where it fits there.
+    #[must_use]
+    pub(crate) fn dict_display_type_at(&self, offset: TextSize) -> Option<&str> {
+        #[cfg(feature = "ty")]
+        {
+            self.inner.as_ref()?.dict_display_type_at(offset.to_u32())
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, offset);
+            None
+        }
+    }
+
     /// Return the `ty`-resolved type spelling of the object that a call made
     /// with keywords calls, or whose member it calls, if any. The arguments
     /// start at `offset`.
@@ -195,25 +209,4 @@ impl ResolvedTypes {
             None
         }
     }
-}
-
-/// The innermost directory that all of `paths` are in.
-#[cfg(feature = "ty")]
-fn common_directory<'path>(
-    paths: impl Iterator<Item = &'path std::path::Path>,
-) -> std::path::PathBuf {
-    let directories = paths.map(|path| {
-        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        absolute
-            .parent()
-            .map_or_else(std::path::PathBuf::new, std::path::Path::to_path_buf)
-    });
-    let shared = |one: std::path::PathBuf, other: std::path::PathBuf| {
-        let same = one
-            .components()
-            .zip(other.components())
-            .take_while(|(left, right)| left == right);
-        same.map(|(part, _)| part).collect()
-    };
-    directories.reduce(shared).unwrap_or_default()
 }

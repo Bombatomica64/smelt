@@ -121,10 +121,15 @@ impl FunctionEmitter<'_> {
         }
         match operand {
             Operand::Copy(place) => {
+                if let Place::Field { base, .. } = place
+                    && self.is_copy_type(self.place_ty(place)?)
+                {
+                    return self.number_left_in_place(*base, &self.place_expr(place)?);
+                }
                 if matches!(
                     self.mir.types.get(self.place_ty(place)?),
                     Some(Type::Function(_))
-                )
+                ) && !self.place_reads_element_view(place)
                     // A reference-class field read already clones the value out of
                     // the borrowed cell, so it is owned; a second `.clone()` would
                     // be redundant.
@@ -139,10 +144,6 @@ impl FunctionEmitter<'_> {
                     || self.place_type_is_copy_scalar(place)?
                 {
                     self.place_expr(place)
-                } else if let Place::Field { base, .. } = place
-                    && self.is_copy_type(self.place_ty(place)?)
-                {
-                    self.number_left_in_place(*base, &self.place_expr(place)?)
                 } else {
                     Ok(self.place_expr(place)?.cloned_value())
                 }
@@ -178,7 +179,7 @@ impl FunctionEmitter<'_> {
                 let is_function = matches!(
                     self.mir.types.get(self.place_ty(place)?),
                     Some(Type::Function(_))
-                );
+                ) && !self.place_reads_element_view(place);
                 let read = self.place_expr(place)?;
                 Ok(if is_reference && !is_scalar && !is_function {
                     read.cloned_value()
@@ -188,14 +189,14 @@ impl FunctionEmitter<'_> {
                     read
                 })
             }
-            Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
+            Operand::Const(constant) => constant_expr(constant, self.indexes_utf16(), self.context),
         }
     }
 
     /// Whether a move out of `place` has to copy the value, because its Rust
     /// binding only reaches it through a reference (a shared capture cell, a
     /// possibly-unbound binding, a borrowed parameter, an element view).
-    fn move_reads_through_reference(&self, place: &Place) -> Result<bool, EmitError> {
+    pub(super) fn move_reads_through_reference(&self, place: &Place) -> Result<bool, EmitError> {
         Ok(self.place_reads_through_shared_capture(place)
             || self.place_reads_element_view(place)
             || self.place_reads_named_field(place)
@@ -348,9 +349,16 @@ impl FunctionEmitter<'_> {
 
     /// Whether a value of `ty` lowers to a `Copy` Rust type: a number, a boolean,
     /// `null` or `undefined`, and an optional or a tuple of such values.
-    fn is_copy_type(&self, ty: TypeId) -> bool {
+    pub(super) fn is_copy_type(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
-            Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::None(_)) => true,
+            Some(
+                Type::Bool
+                | Type::Int
+                | Type::Float
+                | Type::FixedInt(_)
+                | Type::Variants(_)
+                | Type::None(_),
+            ) => true,
             Some(Type::Optional(item, _)) => self.is_copy_type(*item),
             Some(Type::Tuple(items)) => items.iter().all(|item| self.is_copy_type(*item)),
             _ => false,
@@ -365,10 +373,7 @@ impl FunctionEmitter<'_> {
     /// lowers to a type whose `Copy`-ness depends on its parameters, and a wrong
     /// answer here would emit a move out of a borrowed place.
     fn place_type_is_copy_scalar(&self, place: &Place) -> Result<bool, EmitError> {
-        Ok(matches!(
-            self.mir.types.get(self.place_ty(place)?),
-            Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_))
-        ))
+        Ok(self.passes_by_copy(self.place_ty(place)?))
     }
 
     /// Render one argument for a parameter the callee takes by shared reference.
@@ -514,9 +519,15 @@ impl FunctionEmitter<'_> {
         {
             return Ok(field);
         }
+        // So is a field that each arm of a union stores.
+        if let Operand::Copy(place) | Operand::Move(place) = operand
+            && let Some(field) = self.borrowed_union_field_expr(place)?
+        {
+            return Ok(field);
+        }
         match operand {
             Operand::Copy(place) | Operand::Move(place) => self.place_expr(place),
-            Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
+            Operand::Const(constant) => constant_expr(constant, self.indexes_utf16(), self.context),
         }
     }
 
@@ -691,6 +702,7 @@ impl FunctionEmitter<'_> {
             Operand::Const(Constant::PyInt(_)) => self.type_id(Type::PyInt),
             Operand::Const(Constant::String(_)) => self.type_id(self.text_type()),
             Operand::Const(Constant::StringUnits(_)) => self.type_id(Type::String),
+            Operand::Const(Constant::Variant(union, _)) => self.type_id(Type::Variants(*union)),
             Operand::Const(Constant::Symbol(_)) => self.type_id(Type::Symbol),
         }
     }

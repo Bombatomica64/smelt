@@ -44,7 +44,7 @@ impl ModuleBuilder<'_> {
     /// The method's own type parameters are in scope only while its signature
     /// lowers, so that a later item of the module does not resolve a same-named
     /// type to the method's parameter.
-    pub(super) fn method_signature_function_type(
+    pub(in crate::lowering) fn method_signature_function_type(
         &mut self,
         method: &oxc::ast::ast::MethodDefinition<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
@@ -121,13 +121,10 @@ impl ModuleBuilder<'_> {
             None => None,
         };
         Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
             rest,
             required_params: Some(required_params),
-            mutable_params: Vec::new(),
-            return_ty,
             is_async: method.value.r#async,
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         })))
     }
 

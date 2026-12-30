@@ -67,7 +67,7 @@ closure ClosureId(0) -> fn(String) -> String
     %0 param steps: List<String>
     %1 temp: fn(String) -> String
   bb0:
-    %1 = closure ClosureId(1) [copy %0]
+    %1 = closure ClosureId(1) [move %0]
     return move %1
 
 closure ClosureId(1) -> String
@@ -78,7 +78,7 @@ closure ClosureId(1) -> String
     %3 temp: fn(Float) -> String
     %4 temp: String
   bb0:
-    %3 = closure ClosureId(2) [copy %0, copy %1, copy %2]
+    %3 = closure ClosureId(2) [move %0, copy %1, copy %2]
     %2 = move %3
     %4 = closure_call copy %2(0.0)
     return move %4
@@ -113,7 +113,7 @@ closure ClosureId(3) -> fn(String) -> String
     %0 param parts: List<String>
     %1 temp: fn(String) -> String
   bb0:
-    %1 = closure ClosureId(4) [copy %0]
+    %1 = closure ClosureId(4) [move %0]
     return move %1
 
 closure ClosureId(4) -> String
@@ -124,7 +124,7 @@ closure ClosureId(4) -> String
     %3 temp: fn() -> String
     %4 temp: String
   bb0:
-    %3 = closure ClosureId(5) [copy %0, copy %1]
+    %3 = closure ClosureId(5) [move %0, copy %1]
     %2 = move %3
     %4 = closure_call move %2()
     return move %4
@@ -175,7 +175,7 @@ closure ClosureId(6) -> fn(String) -> fn(String) -> String
     %0 param prefix: String
     %1 temp: fn(String) -> fn(String) -> String
   bb0:
-    %1 = closure ClosureId(7) [copy %0]
+    %1 = closure ClosureId(7) [move %0]
     return move %1
 
 closure ClosureId(7) -> fn(String) -> String
@@ -184,7 +184,7 @@ closure ClosureId(7) -> fn(String) -> String
     %1 user prefix: String
     %2 temp: fn(String) -> String
   bb0:
-    %2 = closure ClosureId(8) [copy %1, copy %0]
+    %2 = closure ClosureId(8) [copy %1, move %0]
     return move %2
 
 closure ClosureId(8) -> String
@@ -206,7 +206,7 @@ closure ClosureId(9) -> fn(Float) -> Float
     %2 temp: fn(Float) -> Float
   bb0:
     %1 = 2.0
-    %2 = closure ClosureId(10) [copy %0, copy %1]
+    %2 = closure ClosureId(10) [move %0, move %1]
     return move %2
 
 closure ClosureId(10) -> Float

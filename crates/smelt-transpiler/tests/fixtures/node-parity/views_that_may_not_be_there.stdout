@@ -1,0 +1,6 @@
+: f! missing! f! f! f! f0 f1 f! f! f! f! y! f! f! f! f! f!0 f!f!! f!f! f!turn0! f/f1
+a: a! a! a! a! a! a1 a2 a! a! f! a! y! a! f! a! at! a!1 a!a!! a!f! a!turn0! a/a2
+a,bb,skip: skip! skip! a! long! skip! skip3 skip4 bb! a! f! skip! y! skip! f! skip! skipt! skip!1 skip!skip!! skip!bb! skip!turn0! skip/skip4
+a,stop,ccc: ccc! ccc! a! long! stop caught! ccc3 ccc4 ccc! a! f! ccc! y! ccc! f! ccc! ccct! ccc!1 ccc!ccc!! ccc!stop! ccc!turn0! ccc/ccc4
+a,bad: threw bad threw bad a! long! threw bad bad0 threw bad threw bad a! f! threw bad y! threw bad f! threw bad badt! threw bad threw bad threw bad threw bad bad/bad3
+f!f b!b

@@ -6,17 +6,36 @@
 //! operand a reference does.
 //!
 //! The match names every operation. There is no `_` arm: one added later does not
-//! compile until it is given an answer. A wrong answer changes no result. A value
+//! compile until it is given an answer. For copies a wrong answer changes no result: a value
 //! taken for looked at that is held on to is cloned by the emitter where it is
 //! used, and one taken for held on to is copied without need.
+//!
+//! The reads of a claimed number ask here too (`lower/passes/wide_reads.rs`): an
+//! operand that is held on to is never the number JavaScript converts a missing value
+//! to. There an operand taken for looked at stores that `NaN` instead of throwing.
 
 use smelt_hir::{BinOp, DictProjectionOp, PrimitiveCastOp, SetProjectionOp};
 
 use crate::{Operand, Rvalue};
 
+/// Whether `operation` makes its result of what a value it is given holds, and
+/// keeps no more of it: it can read that where another list keeps the value.
+pub(super) const fn takes_contents(operation: &Rvalue) -> bool {
+    matches!(
+        operation,
+        Rvalue::ListConcat { .. }
+            | Rvalue::ListSlice { .. }
+            | Rvalue::ListCopy { .. }
+            | Rvalue::SetProjection { .. }
+            | Rvalue::DictProjection { .. }
+            | Rvalue::Binary { .. }
+            | Rvalue::UnknownCast { .. }
+    )
+}
+
 /// The operands an operation holds on to.
 #[derive(Clone, Debug)]
-pub(super) enum Held<'mir> {
+pub enum Held<'mir> {
     /// None: it only looks at them.
     None,
     /// Every one.
@@ -27,7 +46,8 @@ pub(super) enum Held<'mir> {
 
 impl<'mir> Held<'mir> {
     /// Whether `operand`, one of the operation's, is held on to.
-    pub(super) fn holds(&self, operand: &Operand) -> bool {
+    #[must_use]
+    pub fn holds(&self, operand: &Operand) -> bool {
         match self {
             Self::None => false,
             Self::All => true,
@@ -40,7 +60,8 @@ impl<'mir> Held<'mir> {
         clippy::too_many_lines,
         reason = "one arm for each answer; every operation is named in one"
     )]
-    pub(super) fn by(operation: &'mir Rvalue) -> Self {
+    #[must_use]
+    pub fn by(operation: &'mir Rvalue) -> Self {
         match operation {
             // It stores them, hands them on, or its result is one of them.
             Rvalue::Use(_)
@@ -62,6 +83,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::BindThis { .. }
             | Rvalue::BindOwnThis { .. }
             | Rvalue::ConcatSpread { .. }
+            | Rvalue::CallableObjectAssign { .. }
             | Rvalue::HttpCreateServer { .. }
             | Rvalue::HttpCreateFetchServer { .. }
             | Rvalue::ResponseNew { .. }
@@ -73,6 +95,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::HostGlobalWrite { .. }
             | Rvalue::BoxPrimitive { .. }
             | Rvalue::UnknownCast { .. }
+            | Rvalue::ClaimedRead { .. }
             | Rvalue::PropertyReadAt { .. }
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::SetPrototypeOf { .. }
@@ -180,21 +203,10 @@ impl<'mir> Held<'mir> {
             Rvalue::ListReduce { initial, .. } => Self::These(initial.iter().collect()),
             Rvalue::DictSet { key, value, .. } => Self::These([key, value].into()),
             Rvalue::DictSetDefault { key, default, .. } => Self::These([key, default].into()),
-            Rvalue::CallableObjectAssign {
-                callable, props, ..
-            } => Self::These(
-                std::iter::once(callable)
-                    .chain(props.iter().map(|(_, held)| held))
-                    .collect(),
-            ),
             Rvalue::RecordSpread { entries, .. } => {
                 Self::These(entries.iter().map(|(_, held)| held).collect())
             }
             Rvalue::VitestMockLastResolvedWith { expected, .. } => Self::These([expected].into()),
-            // A default comes back as the field it is for; the words are read.
-            Rvalue::PyParseArgs { values, error, .. } => {
-                Self::These(values.iter().chain(error).collect())
-            }
 
             // It is given none.
             Rvalue::GlobalGet { .. }
@@ -209,9 +221,6 @@ impl<'mir> Held<'mir> {
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessEnv
             | Rvalue::ProcessArgv
-            | Rvalue::PyArgv
-            | Rvalue::PyEnviron
-            | Rvalue::PyStdinRead
             | Rvalue::ConsoleValue
             | Rvalue::ProcessStream { .. }
             | Rvalue::DateNow
@@ -233,7 +242,6 @@ impl<'mir> Held<'mir> {
 
             // It looks: the result is made by it, or read out of one of them.
             Rvalue::Binary { .. }
-            | Rvalue::PyProcessRun { .. }
             | Rvalue::Unary { .. }
             | Rvalue::BoundField { .. }
             | Rvalue::GlobalTextPush { .. }

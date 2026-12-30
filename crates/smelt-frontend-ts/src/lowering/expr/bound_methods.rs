@@ -90,6 +90,19 @@ impl ModuleBuilder<'_> {
         if function.generator {
             return None;
         }
+        // A method that declares its `this` runs on any object of that type
+        // (`target.get.call(instance)`), not only on this record.
+        let written = if property.method {
+            property.span
+        } else {
+            function.span
+        };
+        if self
+            .ts_facts
+            .is_some_and(|facts| facts.declares_receiver(&self.path, written.start, written.end))
+        {
+            return None;
+        }
         let hint = object_hint?;
         if !matches!(self.ctx.krate.types.get(hint), Some(Type::Class { .. })) {
             return None;
@@ -155,15 +168,11 @@ impl ModuleBuilder<'_> {
                 .intern(Type::None(smelt_hir::Absence::Undefined));
             (vec![value_ty], nothing)
         };
-        let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let function_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(params, return_ty)));
         Some((function.as_ref(), field, function_ty))
     }
 

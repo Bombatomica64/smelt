@@ -4,19 +4,27 @@
 //! is done with every value it hands on: a borrow, a move, or a copy. A copy has
 //! a [`Witness`]: what is in the way of doing without it, and where.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::BuildHasher;
 
 use serde::Serialize;
 use smelt_hir::Symbol;
 
-use super::clauses::{Choice, Judged};
+#[cfg(test)]
+use super::Step;
+use super::check::{EXACT_FIELDS, leaving};
+use super::clauses::{Choice, Judged, Points};
 use super::decide::{Decision, Search, decide};
-use super::runs::{Prices, copied_today, estimate};
+use super::facts::Facts;
+use super::runs::{Prices, copied_today, estimate, rank};
 use super::search::Method;
 use super::signatures::{Exports, Signatures};
+use super::size::sizes;
 use super::translate::{Model, Outside, Source, Spot};
-use super::{Body, Name, Site, Step};
+use super::views::{self, Views};
+use super::{Answer, Body, Name, Site};
+use crate::stored_fields::StoredFields;
 use crate::written_parameters::Parameter;
 use crate::{BlockId, BodyOwner, LocalId, Mir};
 
@@ -132,42 +140,136 @@ pub struct Table {
     runs: u64,
 }
 
-/// The parameters of functions that `mir` is to take by reference, whose `shared`
-/// classes have handles for instances. A `library` is called from outside.
-///
-/// It is [`Table::of`] without what only a report reads: what is in the way of each
-/// copy, and what shows the answer to be the cheapest.
-///
-/// `None` if no answer is right: then every parameter is taken by value.
-#[must_use]
-pub fn lent_parameters(
-    mir: &Mir,
-    shared: &HashSet<Symbol, impl BuildHasher>,
-    library: bool,
-) -> Option<HashSet<Parameter>> {
-    let (model, _) = model_of(mir, shared, library);
-    let (runs, today) = (estimate(&model), copied_today(&model));
-    let prices = Prices {
-        runs: &runs,
-        today: &today,
-    };
-    let search = Search {
-        method: Method::BranchAndBound,
-        most: MOST,
-        weight: &prices.sites_first(),
-        certify: false,
-    };
-    let answer = decide(&model, search)?.answer;
-    let bodies = mir.functions.iter().zip(&model.names).enumerate();
-    let mut lent = HashSet::new();
-    for (row, (function, names)) in bodies {
-        let params = function.params.iter().filter(|param| {
-            let name = names.get(*param);
-            name.is_some_and(|it| !answer.owns(row, *it))
-        });
-        lent.extend(params.map(|param| (function.id, *param)));
+/// What the generated code refers to where it is.
+#[derive(Clone, Debug, Default)]
+pub struct References {
+    /// The parameters of functions that are taken by reference.
+    pub lent: HashSet<Parameter>,
+    /// The locals that refer to an element of a list.
+    pub views: Views,
+    /// The reads of a part of a variable that take it out ([`super::moves`]).
+    pub(super) moved: Vec<(BodyOwner, Position)>,
+}
+
+impl References {
+    /// The references of `mir`, whose classes `handles` have handles for instances.
+    /// A `library` is called from outside.
+    ///
+    /// It is [`Table::of`] without what only a report reads: what is in the way of
+    /// each copy, and what shows the answer to be the cheapest.
+    ///
+    /// `None` if no answer is right: then every parameter is taken by value, and
+    /// every element is copied.
+    #[must_use]
+    pub fn of(mir: &Mir, handles: &HashSet<Symbol>, library: bool, facts: &Facts) -> Option<Self> {
+        let mut program = Program::of(mir, handles, library, facts);
+        let runs = estimate(&program.model);
+        let (decision, views) = program.decided(mir, &runs, Least::Sites)?;
+        let bodies = mir.functions.iter().zip(&program.model.names).enumerate();
+        let mut lent = HashSet::new();
+        for (row, (function, names)) in bodies {
+            let params = function.params.iter().filter(|param| {
+                let name = names.get(*param);
+                name.is_some_and(|it| !decision.answer.owns(row, *it))
+            });
+            lent.extend(params.map(|param| (function.id, *param)));
+        }
+        Some(Self {
+            lent,
+            views,
+            moved: parts_moved(&program.model, &decision.answer),
+        })
     }
-    Some(lent)
+}
+
+/// The reads that take a part out of its variable under `answer`.
+fn parts_moved(model: &Model, answer: &Answer) -> Vec<(BodyOwner, Position)> {
+    let sites = leaving(&model.program, answer, model.uses()).into_iter();
+    let spots = sites.filter_map(|site| model.sites.get(site));
+    spots.map(|spot| (spot.owner, spot.position())).collect()
+}
+
+/// A program as the model sees it, and what the model does not say of it.
+pub(super) struct Program<'a> {
+    /// The model.
+    pub model: Model,
+    /// How its parameters are taken.
+    pub signatures: Signatures,
+    /// What other analyses say of it.
+    facts: &'a Facts,
+    /// How much a copy at each site copies.
+    pub sizes: Vec<u64>,
+}
+
+impl<'a> Program<'a> {
+    /// The model of `mir`, whose classes `handles` have handles for instances. A
+    /// `library` is called from outside.
+    pub(super) fn of(
+        mir: &Mir,
+        handles: &HashSet<Symbol>,
+        library: bool,
+        facts: &'a Facts,
+    ) -> Self {
+        let exports = if library {
+            Exports::Outside
+        } else {
+            Exports::Inside
+        };
+        let signatures = Signatures::of(mir, handles, exports);
+        let model = Model::of(Source {
+            mir,
+            shared: handles,
+            signatures: &signatures,
+            facts,
+            stored: &StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
+        });
+        Self {
+            sizes: sizes(mir, handles, &model),
+            model,
+            signatures,
+            facts,
+        }
+    }
+
+    /// The cheapest answer in which every view gives its list back in time, with
+    /// the views. A local whose view cannot is settled to own what it is given.
+    fn decided(&mut self, mir: &Mir, runs: &[u64], least: Least) -> Option<(Decision, Views)> {
+        let rank = rank(&self.model, &copied_today(&self.model));
+        let prices = Prices {
+            runs,
+            size: &self.sizes,
+            rank: &rank,
+        };
+        let weight = match least {
+            Least::Sites => prices.sites_first(),
+            Least::Runs => prices.runs_first(),
+        };
+        let search = Search {
+            method: Method::BranchAndBound,
+            most: MOST,
+            weight: &weight,
+            certify: false,
+            exact: EXACT_FIELDS,
+        };
+        loop {
+            let decision = decide(&self.model, search)?;
+            let decided = views::Decided {
+                mir,
+                model: &self.model,
+                answer: &decision.answer,
+                facts: self.facts,
+            };
+            match decided.views() {
+                Ok(found) => return Some((decision, found)),
+                // Each time some open choice is settled, so this ends.
+                Err(refused) => {
+                    for kind in refused {
+                        *self.model.settled.get_mut(kind)? = Some(true);
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl Table {
@@ -182,26 +284,14 @@ impl Table {
         library: bool,
         least: Least,
     ) -> Option<Self> {
-        let (model, _) = model_of(mir, shared, library);
-        let (runs, today) = (estimate(&model), copied_today(&model));
-        let prices = Prices {
-            runs: &runs,
-            today: &today,
-        };
-        let weight = match least {
-            Least::Sites => prices.sites_first(),
-            Least::Runs => prices.runs_first(),
-        };
-        let search = Search {
-            method: Method::BranchAndBound,
-            most: MOST,
-            weight: &weight,
-            certify: false,
-        };
-        let decision = decide(&model, search)?;
+        let handles = &shared.iter().copied().collect();
+        let facts = Facts::of(mir, handles);
+        let mut program = Program::of(mir, handles, library, &facts);
+        let runs = estimate(&program.model);
+        let (decision, _) = program.decided(mir, &runs, least)?;
         let copies = decision.answer.copies.iter().zip(&runs);
         Some(Self {
-            rows: rows(&model, &decision),
+            rows: rows(&program.model, &decision),
             functions: mir.functions.len(),
             runs: copies
                 .filter(|(is_copy, _)| **is_copy)
@@ -240,30 +330,10 @@ impl Table {
     }
 }
 
-/// The model of `mir`, and how its parameters are taken.
-pub(super) fn model_of(
-    mir: &Mir,
-    shared: &HashSet<Symbol, impl BuildHasher>,
-    library: bool,
-) -> (Model, Signatures) {
-    let handles = &shared.iter().copied().collect();
-    let exports = if library {
-        Exports::Outside
-    } else {
-        Exports::Inside
-    };
-    let signatures = Signatures::of(mir, handles, exports);
-    let model = Model::of(Source {
-        mir,
-        shared: handles,
-        signatures: &signatures,
-    });
-    (model, signatures)
-}
-
 /// The rows of the bodies of `model`.
 pub(super) fn rows(model: &Model, decision: &Decision) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::with_capacity(model.program.len());
+    let owned = &decision.owned_kinds(model);
     for (function, names) in model.names.iter().enumerate() {
         let lent = names
             .iter()
@@ -273,6 +343,7 @@ pub(super) fn rows(model: &Model, decision: &Decision) -> Vec<Row> {
         let body = Decided {
             model,
             decision,
+            owned,
             function,
         };
         rows.push(Row {
@@ -306,6 +377,8 @@ struct Decided<'a> {
     model: &'a Model,
     /// What is decided for it.
     decision: &'a Decision,
+    /// Whether the names of each kind own.
+    owned: &'a [bool],
     /// The body.
     function: usize,
 }
@@ -314,19 +387,30 @@ impl Decided<'_> {
     /// What is done with every value the body hands on.
     fn handed(self) -> BTreeMap<Position, Handed> {
         let answer = &self.decision.answer;
-        let Some(body) = self.model.program.get(self.function) else {
+        let (Some(body), Some(uses)) = (
+            self.model.program.get(self.function),
+            self.model.uses().get(self.function),
+        ) else {
             return BTreeMap::new();
         };
         let mut handed = BTreeMap::new();
-        for step in body.blocks.iter().flat_map(|block| &block.steps) {
-            let Step::Site { site, to, .. } = *step else {
+        let Some(judged) = self.judged(&answer.copies) else {
+            return handed;
+        };
+        let starts = OnceCell::new();
+        let blocks = body.blocks.iter().enumerate();
+        let steps = blocks.flat_map(|(home, block)| block.steps.iter().map(move |it| (home, it)));
+        for (home, step) in steps {
+            let Some((site, to, _)) = step.hands() else {
                 continue;
             };
             let Some(spot) = self.model.sites.get(site) else {
                 continue;
             };
             let how = if answer.copies(site) {
-                Handed::Copy(self.witness(body, site).unwrap_or_else(|| Witness {
+                let known = starts.get_or_init(|| judged.starts(body, uses));
+                let found = self.witness((body, site), (home, known));
+                Handed::Copy(found.unwrap_or_else(|| Witness {
                     obstacle: Obstacle::Referred,
                     at: spot.position(),
                 }))
@@ -340,19 +424,31 @@ impl Decided<'_> {
         handed
     }
 
+    /// The body under the answer, but for which sites copy.
+    fn judged<'b>(self, copies: &'b [bool]) -> Option<Judged<'b>>
+    where
+        Self: 'b,
+    {
+        Some(Judged {
+            kind: self.model.kind.get(self.function)?,
+            owns: self.owned,
+            copies,
+            kinds: &self.model.kind,
+            exact: EXACT_FIELDS,
+        })
+    }
+
     /// What goes wrong when `site` alone does without its copy. The answer has the
     /// fewest copies, so something does.
-    fn witness(self, body: &Body, site: Site) -> Option<Witness> {
+    ///
+    /// `known` is where the references point at the start of each block under the
+    /// answer, with the block of `site`.
+    fn witness(self, (body, site): (&Body, Site), known: (usize, &[Points])) -> Option<Witness> {
         let uses = self.model.uses().get(self.function)?;
         let mut copies = self.decision.answer.copies.clone();
         *copies.get_mut(site)? = false;
-        let judged = Judged {
-            kind: self.model.kind.get(self.function)?,
-            owns: &self.decision.owned_kinds(self.model),
-            copies: &copies,
-            kinds: &self.model.kind,
-        };
-        let clash = judged.clashes(body, uses).into_iter().next()?;
+        let judged = self.judged(&copies)?;
+        let clash = judged.clashes_from(body, uses, known).into_iter().next()?;
         let is_settled = |(choice, _): &(Choice, bool)| match choice {
             Choice::Owns(kind) => {
                 *kind < self.model.parameters
@@ -385,10 +481,9 @@ impl Decided<'_> {
                 continue;
             };
             let mut steps = block.steps.iter().enumerate().skip(from);
-            let met =
-                steps.find(|(_, step)| step.uses().contains(&name) || step.fills() == Some(name));
+            let met = steps.find(|(_, step)| step.is_use_of(name) || step.fills() == Some(name));
             match met {
-                Some((position, step)) if step.uses().contains(&name) => {
+                Some((position, step)) if step.is_use_of(name) => {
                     return Some(places.get(index)?.get(position)?.position());
                 }
                 Some(_) => {}
@@ -429,16 +524,22 @@ impl Outside {
 /// What is in the way of doing without the copy at `site`.
 #[cfg(test)]
 pub(super) fn witness_of(model: &Model, decision: &Decision, site: Site) -> Option<Witness> {
-    (0..model.program.len()).find_map(|function| {
-        let body = model.program.get(function)?;
-        let mut steps = body.blocks.iter().flat_map(|block| &block.steps);
-        let is_here =
-            steps.any(|step| matches!(step, Step::Site { site: other, .. } if *other == site));
+    let owned = &decision.owned_kinds(model);
+    let mut bodies = model.program.iter().zip(model.uses()).enumerate();
+    bodies.find_map(|(function, (body, uses))| {
+        let has_site = |step: &Step| step.hands().is_some_and(|(other, ..)| other == site);
+        let blocks = body.blocks.iter();
+        let home = blocks
+            .take_while(|block| !block.steps.iter().any(has_site))
+            .count();
+        body.blocks.get(home)?;
         let decided = Decided {
             model,
             decision,
+            owned,
             function,
         };
-        is_here.then(|| decided.witness(body, site)).flatten()
+        let starts = decided.judged(&decision.answer.copies)?.starts(body, uses);
+        decided.witness((body, site), (home, &starts))
     })
 }

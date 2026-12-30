@@ -8,6 +8,7 @@ mod stdlib;
 mod stdlib_dispatch;
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::path::Path;
 
 use indexmap::IndexMap;
@@ -22,16 +23,19 @@ use ruff_text_size::{Ranged, TextRange};
 use smelt_hir::instances::{
     Definition, Given, GivenParameter, InstanceId, InstanceKey, Outcome, ParameterKind, Unresolved,
 };
+use smelt_hir::literal_texts::{LiteralTexts, TextUnion};
 use smelt_hir::{
     AsyncOp, BinOp, Body, CaptureMode, Class, ClassKind, ClassProtocol, ClosureCapture, ConstItem,
     DictProjectionOp, Expr as HirExpr, ExprKind, Field, FileId, Function, FunctionOwner,
     FunctionType, Import, Item, ItemId, Language, ListCallbackOp, Literal, LocalDecl, MatchArm,
     MethodSig, Module, ModuleId, NumericExtremaOp, NumericPredicateOp, NumericRoundOp,
     NumericUnaryFuncOp, Param, ParamSig, Pattern as HirPattern, PrimitiveCastOp, PropertyLookup,
-    PyInstanceTarget, PyNumericOp, PythonDivisionOp, RegexMatchOp, SetProjectionOp, SourceFile,
-    Span, Stmt as HirStmt, StringAffixOp, StringCaseOp, StringPredicateOp, StringReplaceOp,
-    StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, UnaryOp, Visibility,
+    PyInstanceTarget, PyNumericOp, PythonDivisionOp, SetProjectionOp, SourceFile, Span,
+    Stmt as HirStmt, StringAffixOp, StringCaseOp, StringPredicateOp, StringReplaceOp,
+    StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, TypedDictMethods, UnaryOp,
+    Visibility,
 };
+use smelt_runtime::python_pattern::PatternGroups;
 use smelt_stdlib::RuleId;
 
 use crate::helpers::{
@@ -79,6 +83,19 @@ pub(crate) struct TypeAliasDef {
     /// subscripted use (`Result[int, str]`) supplies them: as declared
     /// (PEP 695), else by first appearance.
     params: Vec<Symbol>,
+    /// The string literals it is a union of, if it is one.
+    texts: Option<TextUnion>,
+}
+
+impl TypeAliasDef {
+    /// A name for `ty`, which has no parameters.
+    const fn of(ty: TypeId) -> Self {
+        Self {
+            ty,
+            params: Vec::new(),
+            texts: None,
+        }
+    }
 }
 
 /// What the builder knows about a module's source before lowering it.
@@ -116,8 +133,10 @@ pub(crate) struct ModuleBuilder<'ctx> {
     path: String,
     /// Whether this module is the program entry (`__name__ == "__main__"`).
     is_entry: bool,
-    /// The module docstring, available to command descriptions.
+    /// The docstring of this module (`__doc__`).
     module_doc: Option<String>,
+    /// The name of the record of the module's command line options, if it has one.
+    options_record: Option<String>,
     /// Shared HIR context being populated.
     ctx: &'ctx mut HirCtx,
     /// State owned by the function body being lowered; swapped wholesale by
@@ -228,6 +247,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     class_match_args: HashMap<Symbol, Vec<String>>,
     /// The names the module body binds exactly once (`single_binding_names`).
     module_single_binding: HashSet<String>,
+    /// The values the module body gives to its names: a pattern of `re` is
+    /// known by them (`lowering/library_patterns.rs`).
+    module_named_values: NamedValues,
     /// The names the module body, or a function by `global`, binds again
     /// (`rebound_names`).
     module_rebound: HashSet<String>,
@@ -283,6 +305,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// User exception classes of this module, each with its chain: its own
     /// name, then each base up to `BaseException`.
     exception_classes: HashMap<String, Vec<String>>,
+    /// The `TypedDict`s of the program.
+    typed_dicts: std::rc::Rc<TypedDicts>,
     /// The `typing.NamedTuple` classes of this module, each with its field
     /// names in declaration order (see `lowering/named_tuple.rs`).
     named_tuple_fields: HashMap<String, Vec<String>>,
@@ -353,10 +377,6 @@ impl FnKind {
 /// panicked indexing the module body.
 #[derive(Debug, Clone, Default)]
 struct FnScope {
-    /// Declarations of local argument parsers up to this statement.
-    parsers: HashMap<String, smelt_hir::PyParser>,
-    /// Evaluated parser configuration, indexed by the declaration.
-    parser_values: HashMap<String, Vec<(smelt_hir::LocalId, TypeId)>>,
     /// In-scope locals by source name.
     locals: HashMap<String, smelt_hir::LocalId>,
     /// Those of them that a `:=` gave a value.
@@ -377,6 +397,8 @@ struct FnScope {
     /// The names this function binds exactly once, which an `isinstance`
     /// narrowing may name (see `lowering/narrowing.rs`).
     single_binding: HashSet<String>,
+    /// The values this function gives to its names.
+    named_values: NamedValues,
     /// The names only this function's own statements store to: a test of one
     /// holds until the next store to it.
     own_names: HashSet<String>,
@@ -527,6 +549,9 @@ pub(crate) struct KwArgParam {
     index: usize,
     /// Value type accepted by each source-language keyword argument.
     value_ty: TypeId,
+    /// Whether `value_ty` is the type of the dictionary itself, a `TypedDict` that says the
+    /// type of each keyword (`**kwargs: Unpack[Row]`).
+    is_typed_dict: bool,
 }
 
 /// Python top-level function variadic parameters represented after lowering.
@@ -646,6 +671,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             path,
             is_entry: false,
             module_doc: None,
+            options_record: None,
             ctx,
             scope: FnScope::default(),
             items,
@@ -687,6 +713,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_class_bases: Vec::new(),
             class_match_args: HashMap::new(),
             module_single_binding: HashSet::new(),
+            module_named_values: NamedValues::new(),
             module_rebound: HashSet::new(),
             unlowered_class_bases: HashMap::new(),
             class_type_params: HashMap::new(),
@@ -706,6 +733,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             resolved_types: analysis.resolved_types,
             bindings: analysis.bindings,
             exception_classes: HashMap::new(),
+            typed_dicts: std::rc::Rc::default(),
             named_tuple_fields: HashMap::new(),
             exception_constructors: HashMap::new(),
             exception_args_getters: HashMap::new(),
@@ -766,18 +794,15 @@ impl<'ctx> ModuleBuilder<'ctx> {
         as_entry: bool,
     ) -> Result<ModuleId, Vec<SmeltError>> {
         self.is_entry = as_entry;
-        self.module_doc = parsed.body.first().and_then(|stmt| {
-            let Stmt::Expr(first) = stmt else { return None };
-            let Expr::StringLiteral(text) = first.value.as_ref() else {
-                return None;
-            };
-            Some(text.value.to_str().to_owned())
-        });
+        self.module_doc = crate::docstring::of(&parsed.body);
+        self.options_record = crate::command_line::record_of(&parsed.body);
         self.enter_program(std::rc::Rc::clone(&self.ctx.program_classes));
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
         let running = without_checker_blocks(parsed);
-        let checked = running.as_ref().unwrap_or(parsed);
+        let imported = running.as_ref().unwrap_or(parsed);
+        let structured = self.with_typed_dicts_written(imported);
+        let checked = structured.as_ref().unwrap_or(imported);
         let aliased = with_methods_written(checked);
         let methodical = aliased.as_ref().unwrap_or(checked);
         let declining = self.with_declining_methods(methodical);
@@ -817,6 +842,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.replay_unattributed_output(&mut body);
         self.scope.is_module = true;
         self.module_single_binding = Self::single_binding_names(&[], &module.body);
+        self.module_named_values = Self::named_values(&[], &module.body);
+        self.scope
+            .named_values
+            .clone_from(&self.module_named_values);
         self.scope.own_names = Self::own_names(&[], &module.body);
         self.names_bound_from_inside = Self::name_stores(&module.body)
             .1
@@ -863,6 +892,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             *slot = self.declare_module_stmt(stmt, module, &mut hir_module, &mut errors);
         }
         self.defer_bodies = BodyLowering::Eager;
+        self.note_literal_texts(module);
         self.register_module_namespace(&hir_module);
         self.queue_waiting_bodies(parsed);
         self.lower_deferred_bodies(&mut errors);
@@ -1106,6 +1136,8 @@ include!("lowering/empty_containers.rs");
 include!("lowering/pytest.rs");
 // Type annotation lowering helpers.
 include!("lowering/types.rs");
+
+include!("lowering/literal_texts.rs");
 // Instantiating a generic declaration at one use of it.
 include!("lowering/type_bindings.rs");
 // What a value of a type parameter with a bound can do.
@@ -1143,13 +1175,12 @@ include!("lowering/literals.rs");
 include!("lowering/dict_merge.rs");
 include!("lowering/call.rs");
 // Collection constructor and list/set/dict helpers.
-include!("lowering/subprocess.rs");
-include!("lowering/argparse.rs");
 include!("lowering/list.rs");
 // Classes, builtins and methods named as callbacks.
 include!("lowering/callable_references.rs");
 // Tuples of any length (`*args`, `tuple[T, ...]`).
 include!("lowering/any_length_tuples.rs");
+include!("lowering/frozen_sets.rs");
 // `*xs` and `**d` at a call, and values only their slot types.
 include!("lowering/packed_arguments.rs");
 // Calls whose argument count only the run tells.
@@ -1191,8 +1222,12 @@ include!("lowering/stdlib_py_collections.rs");
 include!("lowering/library.rs");
 // Values that act when the last name of them goes.
 include!("lowering/let_go.rs");
+include!("lowering/library_patterns.rs");
 // `typing.NamedTuple` classes: tuple indexing, unpacking, `_replace`, `_asdict`.
 include!("lowering/named_tuple.rs");
+// `typing.TypedDict` classes, written as classes with a field per key.
+include!("lowering/typed_dicts.rs");
+include!("lowering/typed_dict_uses.rs");
 // Member access and constant import lowering helpers.
 include!("lowering/member.rs");
 

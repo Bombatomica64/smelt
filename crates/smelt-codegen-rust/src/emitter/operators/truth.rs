@@ -151,7 +151,7 @@ impl FunctionEmitter<'_> {
             Some(Type::PyInt) => Truth::Python { is_int: true },
             Some(Type::PyValue) => Truth::Python { is_int: false },
             Some(Type::Float) => Truth::Number,
-            Some(Type::String | Type::PyStr) => Truth::Text,
+            Some(Type::String | Type::PyStr | Type::Variants(_)) => Truth::Text,
             Some(Type::PropKey) => Truth::Key,
             Some(Type::None(_)) => Truth::Never,
             Some(Type::Union(_)) => self.union_truth(stored)?,

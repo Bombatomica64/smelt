@@ -19,13 +19,13 @@
 //!
 //! * The operand is a bare [`Place::Local`]. An `Index` place keeps its `Copy`,
 //!   since Rust moves nothing out of a collection by its index; a `Field` place is
-//!   [`super::PartOnLastUse`]'s.
+//!   [`crate::sharing`]'s.
 //! * `x` is dead in the live-out set at that program point (real backward
 //!   liveness over the CFG, so loop back-edges keep loop-carried values alive).
 //! * `x` is read exactly once in the containing statement/terminator. This
 //!   sidesteps within-statement use ordering (e.g. `x + x`) conservatively.
-//! * `x` is convertible: not captured by any closure (a by-reference capture
-//!   keeps the local live past its textual use). A parameter is convertible
+//! * `x` is convertible: not captured by a closure, but for the settled run
+//!   below. A parameter is convertible
 //!   like any local: whether its Rust binding is the value or a borrow of it
 //!   (`&self`, `&T`, `&mut T`) is the emitter's ABI decision, and the emitter
 //!   copies a move out of a borrowed binding.
@@ -46,60 +46,88 @@
 //! until those have run: [`MoveOnLastUse::settled`] runs once after them, and
 //! also moves the reads that [`super::CapturedOperands`] adds.
 //!
+//! # Captured variables
+//!
+//! A closure made in the body has the variables it captures from then on. One
+//! that keeps its value is the closure's own, and the body's reads of it are as
+//! those of any other local: the closure takes it if the body does not read it
+//! again, and so does the last read after the closure.
+//!
+//! One that a closure writes ([`SharedLocals`]) is a cell that the closures and
+//! the body share. The last closure takes the body's handle if the body does not
+//! read it again; a read copies what is in the cell. One that the body assigns
+//! again ([`crate::capture_paths::reassigned_after`]) stays the body's.
+//!
+//! Only [`MoveOnLastUse::settled`] moves them: a pass that takes a move for the
+//! end of the variable would forget the closure.
+//!
 //! The same liveness answers which assignments nothing reads, so the pass also
 //! drops those: see [`super::unread_value`].
 
 use crate::flow_graph::LocalSet;
-use crate::flow_graph::liveness::{Liveness, Point, private_locals};
+use crate::flow_graph::liveness::{GivenUp, Liveness, Point, private_locals};
 use crate::{BasicBlock, GlobalProjection, LocalId, Mir, Operand, Place, Read, ReadMut};
 
 use super::Pass;
+use super::shared_locals::SharedLocals;
 use super::unread_value::{Effects, drop_unread, for_each_body};
 
 /// Rewrites the last `Copy` use of an owned local into a `Move`, and drops the
 /// assignments nothing reads.
 #[derive(Debug, Default)]
 pub struct MoveOnLastUse {
-    /// Whether index keys move too: see the module docs.
-    keys: bool,
+    /// Whether index keys and captured variables move too: see the module docs.
+    settled: bool,
 }
 
 impl MoveOnLastUse {
     /// The pass for a program no other pass will rewrite.
     pub(super) const fn settled() -> Self {
-        Self { keys: true }
+        Self { settled: true }
     }
 }
 
 impl Pass for MoveOnLastUse {
     /// Applies the pass to `mir`, returning true if it was modified.
     fn run(&self, mir: &mut Mir) -> bool {
+        let shared = self.settled.then(|| SharedLocals::of(mir));
         for_each_body(mir, |blocks, effects, captures| {
-            run_body(blocks, effects, captures, self.keys)
+            run_body(blocks, effects, captures, shared.as_ref())
         })
     }
 }
 
 /// Apply the pass to one function or closure body. `captures` are the body's
 /// locals whose storage outlives the body: they never move, and something else
-/// can read them. `keys` says whether index keys move. Returns true if modified.
+/// can read them. The settled run, which moves index keys and captured variables too, is
+/// told which of them closures write (`shared`). Returns true if modified.
 fn run_body(
     blocks: &mut [BasicBlock],
     effects: &Effects<'_>,
     captures: &[LocalId],
-    keys: bool,
+    shared: Option<&SharedLocals>,
 ) -> bool {
+    let settled = shared.is_some();
     let local_count = effects.locals.len();
     let mut changed = false;
     loop {
         let private = private_locals(blocks, local_count, captures);
+        let given_up = shared.map_or_else(
+            || GivenUp::only(&private),
+            |facts| {
+                let written = facts.of_body(effects.owner);
+                GivenUp::of(blocks, local_count, captures, |local| {
+                    written.is_some_and(|locals| locals.contains(&local))
+                })
+            },
+        );
         let liveness = Liveness::of(blocks, local_count);
         let mut holds_unread = false;
         for block in blocks.iter_mut() {
             // A move reads what the copy read, so the liveness still holds.
             liveness.walk_back(block, |point, live| match point {
                 Point::Terminator(terminator) => {
-                    let mut last = LastUses::new(live, &private, keys);
+                    let mut last = LastUses::new(live, given_up.by_terminators(), settled);
                     terminator.reads(|operand| last.offer(operand));
                     terminator.read_locals(|local| last.count(local));
                     terminator.reads_mut(|operand| changed |= last.rewrite(operand));
@@ -110,8 +138,8 @@ fn run_body(
                             && !live.contains(dest)
                             && effects.none(dest, value);
                     }
-                    let mut last = LastUses::new(live, &private, keys);
-                    if keys {
+                    let mut last = LastUses::new(live, given_up.by(statement), settled);
+                    if settled {
                         statement.reads(|read| {
                             if let Read::Operand(operand) = read {
                                 last.offer(operand);
@@ -146,8 +174,8 @@ fn run_body(
 struct LastUses<'a> {
     /// What is live after it.
     live: &'a LocalSet,
-    /// The locals only this body reads.
-    private: &'a LocalSet,
+    /// The locals the body gives up.
+    movable: &'a LocalSet,
     /// Whether index keys move.
     keys: bool,
     /// The locals copied here for the last time, with how often it reads each.
@@ -156,10 +184,10 @@ struct LastUses<'a> {
 
 impl<'a> LastUses<'a> {
     /// No operand yet.
-    const fn new(live: &'a LocalSet, private: &'a LocalSet, keys: bool) -> Self {
+    const fn new(live: &'a LocalSet, movable: &'a LocalSet, keys: bool) -> Self {
         Self {
             live,
-            private,
+            movable,
             keys,
             candidates: Vec::new(),
         }
@@ -174,7 +202,7 @@ impl<'a> LastUses<'a> {
             self.offer(key);
         }
         if let Operand::Copy(Place::Local(local)) = operand
-            && self.private.contains(*local)
+            && self.movable.contains(*local)
             && !self.live.contains(*local)
             && !self.candidates.iter().any(|(other, _)| other == local)
         {

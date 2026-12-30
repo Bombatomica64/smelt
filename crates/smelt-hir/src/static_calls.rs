@@ -93,9 +93,9 @@ use crate::instances::{InstanceKey, Outcome};
 use crate::type_tests;
 use crate::{
     AsyncOp, BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate,
-    Expr, ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId, Language, Literal,
-    LocalDecl, LocalId, MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeArgument,
-    TypeArgumentValue, TypeArguments, TypeId, UnresolvedTypeArgument,
+    DictProjectionOp, Expr, ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId,
+    Language, Literal, LocalDecl, LocalId, MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol,
+    Type, TypeArgument, TypeArgumentValue, TypeArguments, TypeId, UnresolvedTypeArgument,
 };
 
 /// How many nested helper calls one rewritten call may evaluate through.
@@ -300,7 +300,8 @@ fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
 ///
 /// Nor are the parameters of a function declared elsewhere that the body calls:
 /// what it takes as `any` is typed here. Nor what a `yield` gives that nothing
-/// reads.
+/// reads, nor the untyped view `Object.keys(o)` takes of an object only to name its
+/// properties.
 ///
 /// Neither is what a `catch` binds or a rejection handler is given, nor the type
 /// `admitted`, which holds that: anything can be thrown, so its type is not
@@ -339,11 +340,12 @@ fn mentions_erased(
         return true;
     }
     let callees = declared_callees(body, &reached.exprs);
-    let discarded = discarded_yields(body);
+    let mut without_a_use = discarded_yields(body);
+    without_a_use.extend(views_read_for_their_keys(body, &reached.exprs));
     reached
         .exprs
         .iter()
-        .filter(|expr| !discarded.contains(expr))
+        .filter(|expr| !without_a_use.contains(expr))
         .any(|expr| {
             let Some(node) = body.exprs.get(expr.0 as usize) else {
                 return true;
@@ -365,6 +367,27 @@ fn mentions_erased(
                     _ => false,
                 }
         })
+}
+
+/// Those of `exprs` that see an object as a dictionary where another only lists the
+/// names of its properties.
+fn views_read_for_their_keys(body: &Body, exprs: &[ExprId]) -> Vec<ExprId> {
+    exprs
+        .iter()
+        .filter_map(|expr| match body.expression(*expr)?.kind {
+            ExprKind::DictProjection {
+                op: DictProjectionOp::Keys | DictProjectionOp::OwnNames | DictProjectionOp::ForInKeys,
+                dict,
+            } => Some(dict),
+            _ => None,
+        })
+        .filter(|dict| {
+            matches!(
+                body.expression(*dict).map(|view| &view.kind),
+                Some(ExprKind::UnknownCast { .. } | ExprKind::TypeAssert { .. })
+            )
+        })
+        .collect()
 }
 
 /// The `yield`s of `body` whose value nothing reads.
@@ -1955,13 +1978,8 @@ impl Builder<'_> {
         body.id = body_id;
         self.new_bodies.push(body);
         let ty = self.krate.types.intern(Type::Function(FunctionType {
-            params: param_types,
-            rest: None,
             required_params: closure.required_params,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(param_types, return_ty)
         }));
         Some(self.caller.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {
@@ -2035,16 +2053,7 @@ fn write(krate: &mut Crate, target: &mut Target<'_>, value: &Value) -> Option<Ex
             let Some(Item::Function(function)) = krate.items.get(item.0 as usize) else {
                 return None;
             };
-            let function_ty = Type::Function(FunctionType {
-                params: function.params.iter().map(|param| param.ty).collect(),
-                rest: None,
-                required_params: function.required_params,
-                mutable_params: Vec::new(),
-                return_ty: function.return_ty,
-                is_async: function.is_async,
-                may_throw: false,
-            });
-            let function_ty = krate.types.intern(function_ty);
+            let function_ty = krate.types.intern(Type::Function(function.function_type()));
             let args = args
                 .iter()
                 .map(|arg| write(krate, target, arg))

@@ -435,6 +435,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -1714,9 +1715,9 @@ impl Greeter {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move || {
-    let _smelt_tmp_1: JsString = smelt_text!("base:").clone() + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().name).clone());
+    let _smelt_tmp_1: JsString = smelt_text!("base:").clone() + &(*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().name;
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!(":");
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().msg).clone());
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &(*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().msg;
     _smelt_tmp_3
     }
 });
@@ -1741,9 +1742,9 @@ impl SmartGreeter {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move || {
-    let _smelt_tmp_1: JsString = smelt_text!("base:").clone() + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().name).clone());
+    let _smelt_tmp_1: JsString = smelt_text!("base:").clone() + &(*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().name;
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!(":");
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &(((*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().msg).clone());
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &(*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().msg;
     _smelt_tmp_3
     }
 });

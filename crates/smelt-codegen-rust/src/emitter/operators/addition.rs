@@ -45,7 +45,17 @@ impl FunctionEmitter<'_> {
     ) -> bool {
         op == BinOp::Add
             && self.mir.types.get(dest_ty) == Some(&Type::Unknown)
-            && (self.has_dynamic_shape(left) || self.has_dynamic_shape(right))
+            && (self.may_be_dynamic(left) || self.may_be_dynamic(right))
+    }
+
+    /// Whether the value of an operand decides what a `+` does with it: it is
+    /// erased, or it is an erased value that may be absent, as the `k` of
+    /// `const [k, v] = untyped` is.
+    fn may_be_dynamic(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Optional(inner, _)) => self.may_be_dynamic(*inner),
+            _ => self.has_dynamic_shape(ty),
+        }
     }
 
     /// The concatenation `op` is, if it is one.
@@ -148,6 +158,14 @@ impl FunctionEmitter<'_> {
                 units = self.local_value(*local)?.tight()
             )));
         }
+        // A text in an object is lent from its cell, also through the guard that the
+        // accessor of a view answers.
+        if let Some(place) = piece.place()
+            && self.is_text_type(self.operand_ty(piece)?)
+            && let Some(field) = self.borrowed_field_expr(place)?
+        {
+            return Ok(field.looked_at());
+        }
         let text = self.string_like_operand_expr(piece, "string addition")?;
         Ok(
             if text.has_clone_tail() && !self.operand_renders_as_shared_reference(piece) {
@@ -231,6 +249,7 @@ impl FunctionEmitter<'_> {
                         | Type::Int
                         | Type::FixedInt(_)
                         | Type::BigInt
+                        | Type::Variants(_)
                         | Type::String
                         | Type::Bool
                 )

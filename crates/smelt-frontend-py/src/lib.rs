@@ -360,6 +360,22 @@ pub struct FrontendOptions<'manifest> {
     pub is_entry: bool,
 }
 
+/// The name of the next record of command line options in `krate`.
+fn options_record(krate: &HirCrate) -> String {
+    let names = krate.items.iter().filter_map(|item| match item {
+        smelt_hir::Item::Class(class) => krate.symbols.get(class.name),
+        _ => None,
+    });
+    let made = names
+        .filter(|name| name.starts_with(command_line::RECORD))
+        .count();
+    if made == 0 {
+        command_line::RECORD.to_owned()
+    } else {
+        format!("{}{made}", command_line::RECORD)
+    }
+}
+
 /// Reusable lowering context — one per crate, shared across files.
 #[derive(Debug)]
 pub struct HirCtx {
@@ -477,6 +493,8 @@ pub fn to_hir_with_options(
     let text = distinct.text_of(path, source);
     let mut module_ast = parse_module(text, file_id)?;
     chained_assignment::split(&mut module_ast.body);
+    command_line::declare(&mut module_ast.body, &options_record(&ctx.krate));
+    exits::raise(&mut module_ast.body);
     dict_slots::declare_held_classes(&mut module_ast.body);
     let specialization = lowering::specialization_for_path(path, text, options.specialization);
     // Resolve Python types via `ty` (no-op unless the `ty` feature is enabled).
@@ -514,9 +532,12 @@ fn is_generated_stub_file(path: &str, source: &str) -> bool {
 
 pub(crate) mod attribute_accessors;
 mod chained_assignment;
+mod command_line;
 mod dict_slots;
 pub(crate) mod distinct_classes;
+mod docstring;
 pub(crate) mod enum_class;
+mod exits;
 pub(crate) mod helpers;
 pub(crate) mod kept_members;
 pub(crate) mod lowering;

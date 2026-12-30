@@ -36,7 +36,7 @@
 //! # Python
 //!
 //! A Python container given a value of another type through an `Any`
-//! ([`crate::wide_stores`]) raises for that one value, so no check of the whole
+//! ([`crate::seen_at`]) raises for that one value, so no check of the whole
 //! container stands for its reads: `xs[0]` answers an `int` while `xs[2]` holds
 //! a `str`. Each statement that reads a typed container other code can reach is
 //! made a call with the handler's unwind edge.
@@ -107,7 +107,7 @@ pub(in crate::lower) fn check_list_reads(
     }
     let foreign = ForeignValues {
         views: has_erased_lists(mir),
-        wide_stores: crate::wide_stores::stores_through_a_wider_name(mir),
+        wide_stores: crate::seen_at::stores_through_a_wider_name(mir),
     };
     if !foreign.views && !foreign.wide_stores {
         return Ok(());
@@ -167,7 +167,7 @@ pub(in crate::lower) fn check_list_reads(
 struct ForeignValues {
     /// Through an erased view of a list ([`has_erased_lists`]).
     views: bool,
-    /// Through a dynamic value of a Python program ([`crate::wide_stores`]).
+    /// Through a dynamic value of a Python program ([`crate::seen_at`]).
     wide_stores: bool,
 }
 
@@ -657,6 +657,7 @@ fn element_operands(value: &Rvalue) -> Vec<&Operand> {
     | Rvalue::ListIterator { list: read, .. }
     | Rvalue::SetUpdate { other: read, .. }
     | Rvalue::DictUpdate { other: read, .. }
+    | Rvalue::DictClear { dict: read }
     | Rvalue::OptionalIndex { receiver: read, .. }
     | Rvalue::PrimitiveCast { operand: read, .. } = value
     {

@@ -190,7 +190,8 @@ function nested(groups: number[][], limit: number): boolean[] {
     let skip = ".iter().enumerate().filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1))";
     assert!(source.contains(&format!("{skip}.filter_map")), "{source}");
     assert!(source.contains(&format!("{skip}.any")), "{source}");
-    assert!(source.contains("limit.clone()"), "{source}");
+    // A number needs no copy: `move` copies it.
+    assert!(!source.contains("limit.clone()"), "{source}");
     assert!(!source.contains("smelt_array.clone().clone()"), "{source}");
     assert!(!source.contains(".clone().clone()"), "{source}");
 }

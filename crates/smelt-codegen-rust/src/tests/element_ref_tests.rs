@@ -25,10 +25,7 @@ function sumBy<T>(items: readonly T[], getValue: (item: T, index: number) => num
 fn an_element_handed_to_an_outside_callback_is_looked_at_in_place() {
     let source = source_for(&SUM_BY.replace("function sumBy", "export function sumBy"));
     let body = emitted_function_body(&source, "fn sum_by<");
-    assert!(
-        body.contains("get_value(&(*items.element_ref(i, || "),
-        "{body}"
-    );
+    assert!(body.contains("get_value(&items.borrow()[i], "), "{body}");
     assert!(!body.contains(".cloned()"), "{body}");
 }
 

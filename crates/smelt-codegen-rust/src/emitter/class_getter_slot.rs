@@ -62,6 +62,20 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The conversions of the accessor field `field` of the record `record`.
+    pub(super) fn accessor_conversions(
+        &self,
+        record: smelt_hir::Symbol,
+        field: &MirField,
+        scope: &RenderScope,
+    ) -> Result<crate::accessor_prelude::AccessorConversions, EmitError> {
+        Ok(crate::accessor_prelude::AccessorConversions {
+            value_ty: self.rendered_type(field.ty)?.to_string(),
+            erase: self.erased_accessor_value(record, field)?,
+            recover: self.extract_rendered(&RustExpr::bound("smelt_value"), field.ty, scope)?,
+        })
+    }
+
     /// The erased form of `smelt_value`, a value of the accessor field `field`
     /// of record `record`.
     fn erased_accessor_value(
@@ -97,11 +111,7 @@ impl FunctionEmitter<'_> {
         stored: &RustExpr,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let conversions = crate::accessor_prelude::AccessorConversions {
-            value_ty: self.rendered_type(field.ty)?.to_string(),
-            erase: self.erased_accessor_value(record, field)?,
-            recover: self.extract_rendered(&RustExpr::bound("smelt_value"), field.ty, scope)?,
-        };
+        let conversions = self.accessor_conversions(record, field, scope)?;
         let live = crate::accessor_prelude::of_object_expr(
             object,
             self.symbol_source_name(field.name)?,
@@ -205,7 +215,7 @@ impl FunctionEmitter<'_> {
             scope,
         )?;
         let store = self.descriptor_setter_on(
-            &RustExpr::path("smelt_setter_receiver"),
+            (&RustExpr::path("smelt_setter_receiver"), source),
             owner,
             &written,
             false,

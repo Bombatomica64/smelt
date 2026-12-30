@@ -206,7 +206,7 @@ impl ModuleBuilder<'_> {
                     let result = (|| {
                         let contextual = hinted_function
                             .as_ref()
-                            .and_then(|function_ty| function_ty.params.get(index).copied());
+                            .and_then(|hinted| this.contextual_param_type_at(hinted, index));
                         let Some((ty, default_initializer)) =
                             this.function_expression_param_abi(param, contextual)?
                         else {
@@ -597,13 +597,10 @@ impl ModuleBuilder<'_> {
         }
         .unwrap_or(unknown);
         self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
             rest,
             required_params: Some(Self::required_parameter_count(&function.params)),
-            mutable_params: Vec::new(),
-            return_ty,
             is_async: function.r#async,
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         }))
     }
 
@@ -639,7 +636,7 @@ impl ModuleBuilder<'_> {
                 .or_else(|| {
                     hinted
                         .as_ref()
-                        .and_then(|function_ty| function_ty.params.get(index).copied())
+                        .and_then(|hinted| self.contextual_param_type_at(hinted, index))
                 })
                 .unwrap_or(unknown);
             let name = match &param.pattern {

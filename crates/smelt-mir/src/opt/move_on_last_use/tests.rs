@@ -76,13 +76,74 @@ fn a_key_a_handler_reads_stays() {
     }
 }
 
-/// The closure reads its capture whenever it runs, here after the write.
+/// The closure has the key for itself.
 #[test]
-fn a_captured_key_stays() {
+fn a_captured_key_moves() {
     assert_keys(
         "export function f(r: Record<string, string>, n: number): () => string { const k = name(n); const g = () => k + \"!\"; r[k] = \"v\"; return g; }\n",
-        &["copy"],
+        &["move"],
     );
+}
+
+/// The closure and the body share the key: one of them assigns it once the
+/// closure is made.
+#[test]
+fn a_captured_key_that_changes_stays() {
+    for change in ["k = name(n); r[k] = \"v\";", "g(); r[k] = \"v\";"] {
+        assert_keys(
+            &format!(
+                "export function f(r: Record<string, string>, n: number): () => string {{ let k = name(n); const g = () => {{ {} return k + \"!\"; }}; {change} return g; }}\n",
+                if change.starts_with('g') {
+                    "k += \"x\";"
+                } else {
+                    ""
+                }
+            ),
+            &["copy"],
+        );
+    }
+}
+
+/// What the closures made in `f` with the body `body` get of its variable `k`.
+fn captured(body: &str) -> Vec<String> {
+    let dump = dump_of_f(&optimized(&format!(
+        "declare function name(n: number): string;\nexport function f(n: number): unknown {{ {body} }}\n"
+    )));
+    dump.split(" = closure ")
+        .skip(1)
+        .filter_map(|made| made.split_once('['))
+        .filter_map(|(_, captures)| captures.split_whitespace().next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The last closure takes the variable, also one the closures write.
+#[test]
+fn the_last_closure_takes_what_it_captures() {
+    assert_eq!(captured("const k = name(n); return () => k;"), ["move"]);
+    assert_eq!(
+        captured("const k = name(n); const a = () => k; const b = () => k + k; return [a, b];"),
+        ["copy", "move"]
+    );
+    assert_eq!(
+        captured(
+            "let k = name(n); const a = () => { k += \"x\"; }; const b = () => k; return [a, b];"
+        ),
+        ["copy", "move"]
+    );
+}
+
+/// The body reads the variable again, in the next turn or by its own name, or
+/// assigns it.
+#[test]
+fn a_closure_copies_what_the_body_still_uses() {
+    for body in [
+        "const k = name(n); const g = () => k; return [g, k];",
+        "const k = name(n); const all: unknown[] = []; for (const m of [1, 2]) { all.push(() => k); } return all;",
+        "let k = name(n); const g = () => k; k = \"x\"; return g;",
+    ] {
+        assert_eq!(captured(body), ["copy"], "{body}");
+    }
 }
 
 /// A captured variable the call can write is read before the call

@@ -8,8 +8,8 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::common::{
-    PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, output_within,
-    program_run_limit, python_runs_corpus, smelt_in, workspace_root,
+    PYTHON_ORACLE, TempProject, TestResult, ensure, ensure_build_prints, output_within,
+    program_run_limit, python_runs_corpus, workspace_root,
 };
 use smelt_specialize::prereq::missing_prerequisite;
 
@@ -83,13 +83,7 @@ pub(super) fn verified_modules_sources(name: &str) -> TestResult<String> {
     let root = project.path();
     copy_modules(&fixture, &root.join("src"))?;
     fs::write(root.join("Smelt.toml"), MANIFEST)?;
-    smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout.as_str(),
-        &expected.as_str(),
-        format!("{name}: generated Rust stdout"),
-    )?;
+    ensure_build_prints(root, &expected, format!("{name}: generated Rust stdout"))?;
     let mut sources = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         sources.push_str(&fs::read_to_string(entry?.path())?);

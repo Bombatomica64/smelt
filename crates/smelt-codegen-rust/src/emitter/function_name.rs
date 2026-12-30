@@ -164,7 +164,7 @@ impl FunctionEmitter<'_> {
 
     /// [`Self::dynamic_function_name_expr`] of a function of type `ty` already
     /// rendered to `text`.
-    fn registered_function_name(
+    pub(super) fn registered_function_name(
         &self,
         text: &RustExpr,
         ty: TypeId,
@@ -433,26 +433,9 @@ impl FunctionEmitter<'_> {
             return None;
         }
         let writes: Vec<&Rvalue> = self
-            .function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .filter_map(|statement| {
-                if let Statement::Assign { dest, value } = statement
-                    && *dest == local
-                {
-                    return Some(value);
-                }
-                if let Statement::AssignPlace {
-                    place: Place::Local(dest),
-                    value,
-                } = statement
-                    && *dest == local
-                {
-                    return Some(value);
-                }
-                None
-            })
+            .definitions_of(local)
+            .filter(|(_, statement)| statement.assigned_local().is_some())
+            .filter_map(|(_, statement)| statement.value())
             .collect();
         // A dict entry bound to the local is a write the index counts and this
         // scan does not; it disqualifies the local.
@@ -563,7 +546,9 @@ impl FunctionEmitter<'_> {
             let stored = match read {
                 // A member the function owns is a present key; one it does
                 // not own is absent.
-                Some(own) if presence => crate::presence_storage::present_expr(&own),
+                Some(own) if presence => crate::presence_storage::present_expr(
+                    &self.record_field_value_at_slot_abi(own.into_string(), target, &field)?,
+                ),
                 None if presence => RustExpr::path(crate::presence_storage::ABSENT),
                 Some(own) if accessor => crate::accessor_prelude::constant_expr(&own),
                 Some(own) => {

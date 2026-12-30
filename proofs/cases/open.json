@@ -1,9 +1,11 @@
 {
   "_format": "docs/antt-proofs.md, 'Shared cases'",
   "cases": [
-    {"name": "only_the_name_writes", "open": false, "wide": false, "answer": "direct"},
-    {"name": "a_computed_key_may_be_the_name", "open": true, "wide": false, "answer": "checked"},
-    {"name": "a_wider_view_writes", "open": false, "wide": true, "answer": "checked"},
-    {"name": "both", "open": true, "wide": true, "answer": "checked"}
+    {"name": "only_the_name_writes", "open": false, "whole": false, "removes": true, "wide": false, "answer": "direct"},
+    {"name": "a_computed_key_may_be_the_name", "open": true, "whole": false, "removes": false, "wide": false, "answer": "checked"},
+    {"name": "a_computed_key_writes_what_fits", "open": true, "whole": true, "removes": false, "wide": false, "answer": "direct"},
+    {"name": "a_computed_key_deletes", "open": true, "whole": true, "removes": true, "wide": false, "answer": "checked"},
+    {"name": "a_wider_view_writes", "open": false, "whole": false, "removes": false, "wide": true, "answer": "checked"},
+    {"name": "both", "open": true, "whole": true, "removes": true, "wide": true, "answer": "checked"}
   ]
 }

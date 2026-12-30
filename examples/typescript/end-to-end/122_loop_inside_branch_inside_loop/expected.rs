@@ -371,6 +371,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -871,6 +872,7 @@ fn main() {
     let mut _smelt_tmp_60: JsString;
     let mut _smelt_tmp_62: f64;
     let mut _smelt_tmp_63: f64;
+    let mut p_1: JsString;
     let mut out: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     let mut i: usize = 0;
     let len: usize = 3;
@@ -951,7 +953,8 @@ fn main() {
     if _smelt_tmp_55 {
     _smelt_tmp_56 = { let smelt_push_item = smelt_text!("star").clone(); seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };
     } else {
-    _smelt_tmp_57 = { let smelt_push_item = p; seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };
+    p_1 = p;
+    _smelt_tmp_57 = { let smelt_push_item = p_1; seen.borrow_mut().push(smelt_push_item); seen.len() as f64 };
     }
     _smelt_tmp_52 = _smelt_tmp_52 + 1;
     continue;

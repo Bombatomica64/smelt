@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 15442,
+      "concrete": 15192,
       "generic": 680,
-      "erased": 5815
+      "erased": 5904
     },
     "reads": {
-      "concrete": 373,
+      "concrete": 323,
       "generic": 42,
-      "erased": 737
+      "erased": 758
     },
     "calls": {
-      "concrete": 3062,
+      "concrete": 2954,
       "generic": 77,
-      "erased": 1506
+      "erased": 1602
     }
   },
   "test_files": [
@@ -366,9 +366,9 @@
     },
     "packages/remeda/src/ceil.test.ts": {
       "values": {
-        "concrete": 183,
+        "concrete": 173,
         "generic": 0,
-        "erased": 29
+        "erased": 39
       },
       "reads": {
         "concrete": 6,
@@ -376,9 +376,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 53,
+        "concrete": 43,
         "generic": 0,
-        "erased": 0
+        "erased": 10
       }
     },
     "packages/remeda/src/ceil.ts": {
@@ -468,19 +468,19 @@
     },
     "packages/remeda/src/clone.test.ts": {
       "values": {
-        "concrete": 277,
+        "concrete": 279,
         "generic": 0,
-        "erased": 127
+        "erased": 153
       },
       "reads": {
-        "concrete": 126,
+        "concrete": 123,
         "generic": 0,
-        "erased": 60
+        "erased": 75
       },
       "calls": {
-        "concrete": 29,
+        "concrete": 24,
         "generic": 0,
-        "erased": 5
+        "erased": 10
       }
     },
     "packages/remeda/src/clone.ts": {
@@ -536,9 +536,9 @@
     },
     "packages/remeda/src/conditional.test.ts": {
       "values": {
-        "concrete": 26,
+        "concrete": 24,
         "generic": 0,
-        "erased": 48
+        "erased": 51
       },
       "reads": {
         "concrete": 0,
@@ -546,9 +546,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 5,
+        "concrete": 3,
         "generic": 0,
-        "erased": 18
+        "erased": 20
       }
     },
     "packages/remeda/src/conditional.ts": {
@@ -672,9 +672,9 @@
     },
     "packages/remeda/src/defaultTo.test.ts": {
       "values": {
-        "concrete": 57,
+        "concrete": 54,
         "generic": 0,
-        "erased": 25
+        "erased": 28
       },
       "reads": {
         "concrete": 0,
@@ -682,9 +682,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 13,
+        "concrete": 10,
         "generic": 0,
-        "erased": 4
+        "erased": 7
       }
     },
     "packages/remeda/src/defaultTo.ts": {
@@ -1182,9 +1182,9 @@
     },
     "packages/remeda/src/findIndex.test.ts": {
       "values": {
-        "concrete": 28,
+        "concrete": 26,
         "generic": 0,
-        "erased": 2
+        "erased": 4
       },
       "reads": {
         "concrete": 0,
@@ -1192,9 +1192,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 6,
+        "concrete": 4,
         "generic": 0,
-        "erased": 0
+        "erased": 2
       }
     },
     "packages/remeda/src/findIndex.ts": {
@@ -1250,9 +1250,9 @@
     },
     "packages/remeda/src/findLastIndex.test.ts": {
       "values": {
-        "concrete": 36,
+        "concrete": 34,
         "generic": 0,
-        "erased": 2
+        "erased": 4
       },
       "reads": {
         "concrete": 0,
@@ -1260,9 +1260,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 7,
+        "concrete": 5,
         "generic": 0,
-        "erased": 0
+        "erased": 2
       }
     },
     "packages/remeda/src/findLastIndex.ts": {
@@ -1284,9 +1284,9 @@
     },
     "packages/remeda/src/first.test.ts": {
       "values": {
-        "concrete": 139,
+        "concrete": 110,
         "generic": 2,
-        "erased": 50
+        "erased": 85
       },
       "reads": {
         "concrete": 0,
@@ -1294,9 +1294,9 @@
         "erased": 12
       },
       "calls": {
-        "concrete": 35,
+        "concrete": 16,
         "generic": 0,
-        "erased": 13
+        "erased": 32
       }
     },
     "packages/remeda/src/first.ts": {
@@ -1335,9 +1335,9 @@
     },
     "packages/remeda/src/firstBy.ts": {
       "values": {
-        "concrete": 7,
+        "concrete": 6,
         "generic": 5,
-        "erased": 7
+        "erased": 8
       },
       "reads": {
         "concrete": 0,
@@ -1345,16 +1345,16 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 1,
+        "concrete": 0,
         "generic": 1,
-        "erased": 2
+        "erased": 3
       }
     },
     "packages/remeda/src/flat.test.ts": {
       "values": {
-        "concrete": 268,
+        "concrete": 266,
         "generic": 0,
-        "erased": 65
+        "erased": 67
       },
       "reads": {
         "concrete": 0,
@@ -1362,9 +1362,9 @@
         "erased": 8
       },
       "calls": {
-        "concrete": 47,
+        "concrete": 45,
         "generic": 0,
-        "erased": 15
+        "erased": 17
       }
     },
     "packages/remeda/src/flat.ts": {
@@ -1386,9 +1386,9 @@
     },
     "packages/remeda/src/flatMap.test.ts": {
       "values": {
-        "concrete": 65,
+        "concrete": 64,
         "generic": 0,
-        "erased": 13
+        "erased": 14
       },
       "reads": {
         "concrete": 0,
@@ -1396,9 +1396,9 @@
         "erased": 4
       },
       "calls": {
-        "concrete": 12,
+        "concrete": 11,
         "generic": 0,
-        "erased": 4
+        "erased": 5
       }
     },
     "packages/remeda/src/flatMap.ts": {
@@ -1420,9 +1420,9 @@
     },
     "packages/remeda/src/floor.test.ts": {
       "values": {
-        "concrete": 183,
+        "concrete": 173,
         "generic": 0,
-        "erased": 29
+        "erased": 39
       },
       "reads": {
         "concrete": 6,
@@ -1430,9 +1430,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 53,
+        "concrete": 43,
         "generic": 0,
-        "erased": 0
+        "erased": 10
       }
     },
     "packages/remeda/src/floor.ts": {
@@ -1592,7 +1592,7 @@
       "values": {
         "concrete": 114,
         "generic": 0,
-        "erased": 94
+        "erased": 93
       },
       "reads": {
         "concrete": 5,
@@ -1660,7 +1660,7 @@
       "values": {
         "concrete": 89,
         "generic": 7,
-        "erased": 99
+        "erased": 87
       },
       "reads": {
         "concrete": 2,
@@ -1796,7 +1796,7 @@
       "values": {
         "concrete": 62,
         "generic": 0,
-        "erased": 45
+        "erased": 49
       },
       "reads": {
         "concrete": 0,
@@ -1879,9 +1879,9 @@
     },
     "packages/remeda/src/hasSubObject.ts": {
       "values": {
-        "concrete": 29,
+        "concrete": 28,
         "generic": 0,
-        "erased": 12
+        "erased": 13
       },
       "reads": {
         "concrete": 1,
@@ -1889,9 +1889,9 @@
         "erased": 3
       },
       "calls": {
-        "concrete": 6,
+        "concrete": 5,
         "generic": 0,
-        "erased": 1
+        "erased": 2
       }
     },
     "packages/remeda/src/identity.test.ts": {
@@ -2032,9 +2032,9 @@
     },
     "packages/remeda/src/internal/heap.ts": {
       "values": {
-        "concrete": 29,
+        "concrete": 28,
         "generic": 8,
-        "erased": 1
+        "erased": 2
       },
       "reads": {
         "concrete": 0,
@@ -2042,9 +2042,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 4,
+        "concrete": 3,
         "generic": 3,
-        "erased": 0
+        "erased": 1
       }
     },
     "packages/remeda/src/internal/lazyDataLastImpl.ts": {
@@ -2117,9 +2117,9 @@
     },
     "packages/remeda/src/internal/purryOrderRules.ts": {
       "values": {
-        "concrete": 26,
+        "concrete": 27,
         "generic": 0,
-        "erased": 77
+        "erased": 79
       },
       "reads": {
         "concrete": 1,
@@ -2882,17 +2882,17 @@
     },
     "packages/remeda/src/internal/words.ts": {
       "values": {
-        "concrete": 85,
+        "concrete": 47,
         "generic": 0,
         "erased": 0
       },
       "reads": {
-        "concrete": 2,
+        "concrete": 1,
         "generic": 0,
         "erased": 0
       },
       "calls": {
-        "concrete": 10,
+        "concrete": 5,
         "generic": 0,
         "erased": 0
       }
@@ -3205,7 +3205,7 @@
     },
     "packages/remeda/src/isEmpty.test.ts": {
       "values": {
-        "concrete": 14,
+        "concrete": 15,
         "generic": 0,
         "erased": 2
       },
@@ -3215,16 +3215,16 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 5,
+        "concrete": 6,
         "generic": 0,
         "erased": 0
       }
     },
     "packages/remeda/src/isEmpty.ts": {
       "values": {
-        "concrete": 6,
+        "concrete": 17,
         "generic": 0,
-        "erased": 5
+        "erased": 7
       },
       "reads": {
         "concrete": 0,
@@ -3817,9 +3817,9 @@
     },
     "packages/remeda/src/join.test.ts": {
       "values": {
-        "concrete": 36,
+        "concrete": 28,
         "generic": 0,
-        "erased": 14
+        "erased": 30
       },
       "reads": {
         "concrete": 0,
@@ -3827,9 +3827,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 8,
+        "concrete": 0,
         "generic": 0,
-        "erased": 2
+        "erased": 10
       }
     },
     "packages/remeda/src/join.ts": {
@@ -3919,9 +3919,9 @@
     },
     "packages/remeda/src/length.test.ts": {
       "values": {
-        "concrete": 21,
+        "concrete": 19,
         "generic": 0,
-        "erased": 13
+        "erased": 15
       },
       "reads": {
         "concrete": 0,
@@ -3929,9 +3929,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 4,
+        "concrete": 2,
         "generic": 0,
-        "erased": 2
+        "erased": 4
       }
     },
     "packages/remeda/src/length.ts": {
@@ -4123,9 +4123,9 @@
     },
     "packages/remeda/src/mean.test.ts": {
       "values": {
-        "concrete": 28,
+        "concrete": 27,
         "generic": 0,
-        "erased": 7
+        "erased": 8
       },
       "reads": {
         "concrete": 0,
@@ -4133,9 +4133,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 11,
+        "concrete": 10,
         "generic": 0,
-        "erased": 1
+        "erased": 2
       }
     },
     "packages/remeda/src/mean.ts": {
@@ -4157,9 +4157,9 @@
     },
     "packages/remeda/src/meanBy.test.ts": {
       "values": {
-        "concrete": 54,
+        "concrete": 51,
         "generic": 0,
-        "erased": 10
+        "erased": 13
       },
       "reads": {
         "concrete": 2,
@@ -4167,9 +4167,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 10,
+        "concrete": 7,
         "generic": 0,
-        "erased": 3
+        "erased": 6
       }
     },
     "packages/remeda/src/meanBy.ts": {
@@ -4191,9 +4191,9 @@
     },
     "packages/remeda/src/median.test.ts": {
       "values": {
-        "concrete": 28,
+        "concrete": 27,
         "generic": 0,
-        "erased": 7
+        "erased": 8
       },
       "reads": {
         "concrete": 0,
@@ -4201,9 +4201,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 11,
+        "concrete": 10,
         "generic": 0,
-        "erased": 1
+        "erased": 2
       }
     },
     "packages/remeda/src/median.ts": {
@@ -4310,9 +4310,9 @@
     },
     "packages/remeda/src/mergeDeep.ts": {
       "values": {
-        "concrete": 11,
+        "concrete": 12,
         "generic": 0,
-        "erased": 15
+        "erased": 16
       },
       "reads": {
         "concrete": 1,
@@ -4361,9 +4361,9 @@
     },
     "packages/remeda/src/nthBy.test.ts": {
       "values": {
-        "concrete": 146,
+        "concrete": 142,
         "generic": 0,
-        "erased": 80
+        "erased": 84
       },
       "reads": {
         "concrete": 0,
@@ -4371,9 +4371,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 48,
+        "concrete": 44,
         "generic": 0,
-        "erased": 32
+        "erased": 36
       }
     },
     "packages/remeda/src/nthBy.ts": {
@@ -4446,9 +4446,9 @@
     },
     "packages/remeda/src/omit.ts": {
       "values": {
-        "concrete": 9,
+        "concrete": 7,
         "generic": 0,
-        "erased": 18
+        "erased": 20
       },
       "reads": {
         "concrete": 0,
@@ -4456,9 +4456,9 @@
         "erased": 3
       },
       "calls": {
-        "concrete": 2,
+        "concrete": 0,
         "generic": 0,
-        "erased": 2
+        "erased": 4
       }
     },
     "packages/remeda/src/omitBy.test.ts": {
@@ -4531,9 +4531,9 @@
     },
     "packages/remeda/src/only.test.ts": {
       "values": {
-        "concrete": 30,
+        "concrete": 29,
         "generic": 0,
-        "erased": 8
+        "erased": 9
       },
       "reads": {
         "concrete": 0,
@@ -4541,9 +4541,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 12,
+        "concrete": 11,
         "generic": 0,
-        "erased": 1
+        "erased": 2
       }
     },
     "packages/remeda/src/only.ts": {
@@ -4667,9 +4667,9 @@
     },
     "packages/remeda/src/pathOr.test.ts": {
       "values": {
-        "concrete": 43,
+        "concrete": 38,
         "generic": 0,
-        "erased": 14
+        "erased": 19
       },
       "reads": {
         "concrete": 0,
@@ -4677,14 +4677,14 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 10,
+        "concrete": 5,
         "generic": 0,
-        "erased": 2
+        "erased": 7
       }
     },
     "packages/remeda/src/pathOr.ts": {
       "values": {
-        "concrete": 8,
+        "concrete": 9,
         "generic": 0,
         "erased": 11
       },
@@ -4720,7 +4720,7 @@
       "values": {
         "concrete": 4,
         "generic": 0,
-        "erased": 12
+        "erased": 13
       },
       "reads": {
         "concrete": 0,
@@ -4769,9 +4769,9 @@
     },
     "packages/remeda/src/pipe.test.ts": {
       "values": {
-        "concrete": 119,
+        "concrete": 115,
         "generic": 0,
-        "erased": 49
+        "erased": 53
       },
       "reads": {
         "concrete": 0,
@@ -4779,21 +4779,21 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 29,
+        "concrete": 27,
         "generic": 0,
-        "erased": 8
+        "erased": 10
       }
     },
     "packages/remeda/src/pipe.ts": {
       "values": {
-        "concrete": 73,
+        "concrete": 77,
         "generic": 0,
-        "erased": 25
+        "erased": 38
       },
       "reads": {
-        "concrete": 17,
+        "concrete": 11,
         "generic": 0,
-        "erased": 6
+        "erased": 12
       },
       "calls": {
         "concrete": 4,
@@ -4837,9 +4837,9 @@
     },
     "packages/remeda/src/product.test.ts": {
       "values": {
-        "concrete": 47,
+        "concrete": 42,
         "generic": 0,
-        "erased": 10
+        "erased": 15
       },
       "reads": {
         "concrete": 0,
@@ -4847,9 +4847,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 16,
+        "concrete": 11,
         "generic": 0,
-        "erased": 1
+        "erased": 6
       }
     },
     "packages/remeda/src/product.ts": {
@@ -4871,9 +4871,9 @@
     },
     "packages/remeda/src/prop.test.ts": {
       "values": {
-        "concrete": 236,
+        "concrete": 221,
         "generic": 0,
-        "erased": 5
+        "erased": 20
       },
       "reads": {
         "concrete": 0,
@@ -4881,14 +4881,14 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 41,
+        "concrete": 26,
         "generic": 0,
-        "erased": 2
+        "erased": 17
       }
     },
     "packages/remeda/src/prop.ts": {
       "values": {
-        "concrete": 14,
+        "concrete": 15,
         "generic": 0,
         "erased": 10
       },
@@ -5007,9 +5007,9 @@
     },
     "packages/remeda/src/randomInteger.test.ts": {
       "values": {
-        "concrete": 90,
+        "concrete": 91,
         "generic": 0,
-        "erased": 19
+        "erased": 17
       },
       "reads": {
         "concrete": 0,
@@ -5017,9 +5017,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 22,
+        "concrete": 24,
         "generic": 0,
-        "erased": 8
+        "erased": 6
       }
     },
     "packages/remeda/src/randomInteger.ts": {
@@ -5109,9 +5109,9 @@
     },
     "packages/remeda/src/rankBy.test.ts": {
       "values": {
-        "concrete": 30,
+        "concrete": 24,
         "generic": 0,
-        "erased": 14
+        "erased": 20
       },
       "reads": {
         "concrete": 1,
@@ -5119,9 +5119,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 6,
+        "concrete": 0,
         "generic": 0,
-        "erased": 6
+        "erased": 12
       }
     },
     "packages/remeda/src/rankBy.ts": {
@@ -5143,9 +5143,9 @@
     },
     "packages/remeda/src/reduce.test.ts": {
       "values": {
-        "concrete": 30,
+        "concrete": 29,
         "generic": 0,
-        "erased": 1
+        "erased": 2
       },
       "reads": {
         "concrete": 0,
@@ -5153,9 +5153,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 4,
+        "concrete": 3,
         "generic": 0,
-        "erased": 0
+        "erased": 1
       }
     },
     "packages/remeda/src/reduce.ts": {
@@ -5211,9 +5211,9 @@
     },
     "packages/remeda/src/round.test.ts": {
       "values": {
-        "concrete": 187,
+        "concrete": 175,
         "generic": 0,
-        "erased": 31
+        "erased": 43
       },
       "reads": {
         "concrete": 6,
@@ -5221,9 +5221,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 55,
+        "concrete": 43,
         "generic": 0,
-        "erased": 0
+        "erased": 12
       }
     },
     "packages/remeda/src/round.ts": {
@@ -5313,9 +5313,9 @@
     },
     "packages/remeda/src/setPath.test.ts": {
       "values": {
-        "concrete": 110,
+        "concrete": 111,
         "generic": 0,
-        "erased": 16
+        "erased": 15
       },
       "reads": {
         "concrete": 20,
@@ -5323,9 +5323,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 13,
+        "concrete": 14,
         "generic": 0,
-        "erased": 1
+        "erased": 0
       }
     },
     "packages/remeda/src/setPath.ts": {
@@ -5517,9 +5517,9 @@
     },
     "packages/remeda/src/sortedIndexBy.test.ts": {
       "values": {
-        "concrete": 216,
+        "concrete": 202,
         "generic": 3,
-        "erased": 50
+        "erased": 64
       },
       "reads": {
         "concrete": 5,
@@ -5527,9 +5527,9 @@
         "erased": 13
       },
       "calls": {
-        "concrete": 19,
+        "concrete": 5,
         "generic": 0,
-        "erased": 1
+        "erased": 15
       }
     },
     "packages/remeda/src/sortedIndexBy.ts": {
@@ -5619,9 +5619,9 @@
     },
     "packages/remeda/src/sortedLastIndexBy.test.ts": {
       "values": {
-        "concrete": 216,
+        "concrete": 202,
         "generic": 3,
-        "erased": 50
+        "erased": 64
       },
       "reads": {
         "concrete": 5,
@@ -5629,9 +5629,9 @@
         "erased": 13
       },
       "calls": {
-        "concrete": 19,
+        "concrete": 5,
         "generic": 0,
-        "erased": 1
+        "erased": 15
       }
     },
     "packages/remeda/src/sortedLastIndexBy.ts": {
@@ -5823,9 +5823,9 @@
     },
     "packages/remeda/src/stringToPath.test.ts": {
       "values": {
-        "concrete": 137,
+        "concrete": 263,
         "generic": 0,
-        "erased": 146
+        "erased": 20
       },
       "reads": {
         "concrete": 0,
@@ -5833,26 +5833,26 @@
         "erased": 10
       },
       "calls": {
-        "concrete": 18,
+        "concrete": 81,
         "generic": 0,
-        "erased": 73
+        "erased": 10
       }
     },
     "packages/remeda/src/stringToPath.ts": {
       "values": {
-        "concrete": 217,
+        "concrete": 25,
         "generic": 0,
-        "erased": 2
+        "erased": 0
       },
       "reads": {
-        "concrete": 45,
+        "concrete": 5,
         "generic": 0,
         "erased": 0
       },
       "calls": {
-        "concrete": 8,
+        "concrete": 1,
         "generic": 0,
-        "erased": 1
+        "erased": 0
       }
     },
     "packages/remeda/src/subtract.test.ts": {
@@ -5891,9 +5891,9 @@
     },
     "packages/remeda/src/sum.test.ts": {
       "values": {
-        "concrete": 34,
+        "concrete": 30,
         "generic": 0,
-        "erased": 9
+        "erased": 13
       },
       "reads": {
         "concrete": 0,
@@ -5901,9 +5901,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 13,
+        "concrete": 9,
         "generic": 0,
-        "erased": 1
+        "erased": 5
       }
     },
     "packages/remeda/src/sum.ts": {
@@ -5925,9 +5925,9 @@
     },
     "packages/remeda/src/sumBy.test.ts": {
       "values": {
-        "concrete": 71,
+        "concrete": 65,
         "generic": 0,
-        "erased": 23
+        "erased": 29
       },
       "reads": {
         "concrete": 0,
@@ -5935,9 +5935,9 @@
         "erased": 2
       },
       "calls": {
-        "concrete": 14,
+        "concrete": 9,
         "generic": 0,
-        "erased": 4
+        "erased": 9
       }
     },
     "packages/remeda/src/sumBy.ts": {
@@ -6316,9 +6316,9 @@
     },
     "packages/remeda/src/toKebabCase.ts": {
       "values": {
-        "concrete": 13,
+        "concrete": 14,
         "generic": 0,
-        "erased": 4
+        "erased": 2
       },
       "reads": {
         "concrete": 0,
@@ -6326,9 +6326,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 3,
+        "concrete": 4,
         "generic": 0,
-        "erased": 2
+        "erased": 1
       }
     },
     "packages/remeda/src/toLowerCase.test.ts": {
@@ -6384,9 +6384,9 @@
     },
     "packages/remeda/src/toSnakeCase.ts": {
       "values": {
-        "concrete": 13,
+        "concrete": 14,
         "generic": 0,
-        "erased": 4
+        "erased": 2
       },
       "reads": {
         "concrete": 0,
@@ -6394,9 +6394,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 3,
+        "concrete": 4,
         "generic": 0,
-        "erased": 2
+        "erased": 1
       }
     },
     "packages/remeda/src/toTitleCase.test.ts": {
@@ -6571,7 +6571,7 @@
     },
     "packages/remeda/src/uniqueBy.test.ts": {
       "values": {
-        "concrete": 23,
+        "concrete": 24,
         "generic": 0,
         "erased": 62
       },
@@ -6673,9 +6673,9 @@
     },
     "packages/remeda/src/when.test.ts": {
       "values": {
-        "concrete": 86,
+        "concrete": 85,
         "generic": 0,
-        "erased": 103
+        "erased": 104
       },
       "reads": {
         "concrete": 0,
@@ -6683,9 +6683,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 12,
+        "concrete": 11,
         "generic": 0,
-        "erased": 48
+        "erased": 49
       }
     },
     "packages/remeda/src/when.ts": {

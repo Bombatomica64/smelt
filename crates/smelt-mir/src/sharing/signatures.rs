@@ -121,6 +121,7 @@ pub(super) fn is_handle(mir: &Mir, shared: &HashSet<Symbol>, ty: TypeId) -> bool
             | Type::FixedInt(_)
             | Type::BigInt
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr
             | Type::Symbol
             | Type::PropKey
@@ -201,6 +202,9 @@ fn protocol_methods(protocol: &MirClassProtocol) -> Vec<FuncId> {
         MirClassProtocol::PyException { args, context, .. } => {
             std::iter::once(args).chain(context).collect()
         }
+        MirClassProtocol::PyTypedDict { as_dict, dynamic } => std::iter::once(as_dict)
+            .chain(dynamic.iter().flat_map(smelt_hir::TypedDictMethods::all))
+            .collect(),
     }
 }
 

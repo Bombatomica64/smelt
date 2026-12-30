@@ -571,6 +571,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -2650,11 +2651,12 @@ impl SmeltObject {
     fn smelt_adopt<T: SmeltLiveObject + Clone + 'static>(&self, record: &T) {
         let live = self.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object));
         if let Some(object) = live {
+            let entries = self.iter().collect();
             if object.smelt_live_become(::std::rc::Rc::new(record.clone())) {
-                smelt_live_adopt(record, self.id, self.iter().collect());
+                smelt_live_adopt(record, self.id, entries);
                 return;
             }
-            smelt_live_shape(record, self.iter().collect());
+            smelt_live_shape(record, entries);
             return;
         }
         if !self.store.is_adoptable() { return; }
@@ -3860,6 +3862,33 @@ fn smelt_abort_method(object: SmeltObject, method: &str) -> SmeltUnknown { let m
 /// carries a host marker and has no OWN member of that name.
 fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.store.borrow().has_internal_keys() || object.contains_key(name) { return None; }  if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } None }
 
+/// The walk of the `Map` or `Set` that `value` is: from a position, the next item and the
+/// position it is at. A `Map` gives `[key, value]` pairs.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn smelt_collection_steps(value: &SmeltUnknown) -> Option<impl FnMut(usize) -> Option<(usize, SmeltUnknown)> + 'static + use<>> {
+    let SmeltUnknown::Object(object) = value else { return None };
+    let (map, store) = [("__smelt_map", true), ("__smelt_set", false)].into_iter().find_map(|(marker, map)| match object.get(marker) { Some(SmeltUnknown::Array(store)) => Some((map, store)), _ => None })?;
+    
+    let mut given: Vec<SmeltUnknown> = Vec::new();
+    Some(move |from: usize| {
+        let key_of = |item: &SmeltUnknown| match item { SmeltUnknown::Array(entry) if map => entry.get(0).unwrap_or(SmeltUnknown::Undefined), item => item.clone() };
+        let mut at = 0;
+        while let Some(last) = given.last() {
+            if let Some(held) = (0..from.min(store.len())).rev().find(|at| store.get(*at).is_some_and(|item| key_of(&item).same_js_key(last))) { at = held.saturating_add(1); break; }
+            given.pop();
+        }
+        let item = store.get(at)?;
+        given.push(key_of(&item));
+        Some((at, item))
+    })
+}
+/// The iterator of a `Map` or a `Set`, each item as `shown` gives it.
+fn smelt_erased_collection_iterator(value: &SmeltUnknown, shown: impl Fn(SmeltUnknown) -> SmeltUnknown + 'static) -> SmeltUnknown {
+    let mut steps = smelt_collection_steps(value);
+    let mut from = 0_usize;
+    smelt_erased_live_iterator(move || { let (at, item) = steps.as_mut()?(from)?; from = at.saturating_add(1); Some(shown(item)) })
+}
+
 /// A live, single-pass erased iterator over `step`.
 fn smelt_erased_live_iterator(step: impl FnMut() -> Option<SmeltUnknown> + 'static) -> SmeltUnknown {
     let step = ::std::rc::Rc::new(::std::cell::RefCell::new(step));
@@ -3956,11 +3985,13 @@ fn smelt_live_field_name(name: &'static str) -> JsString {
 thread_local! {
     static SMELT_OPEN_SHAPES: ::std::cell::RefCell<SmeltAddressTable<SmeltOpenShape>> = ::std::cell::RefCell::new(SmeltAddressTable::new());
     static SMELT_SHAPES_KEEP: ::std::cell::Cell<bool> = const { ::std::cell::Cell::new(false) };
+    static SMELT_SHAPES_EXIST: ::std::cell::Cell<bool> = const { ::std::cell::Cell::new(false) };
 }
 
 impl SmeltOpenShape {
     fn keeps(&self) -> bool { !self.extras.is_empty() || !self.deleted.is_empty() }
     fn changed<R>(&mut self, write: impl FnOnce(&mut Self) -> R) -> R {
+        SMELT_SHAPES_EXIST.with(|exist| exist.set(true));
         let answer = write(self);
         if self.keeps() { SMELT_SHAPES_KEEP.with(|keep| keep.set(true)); }
         answer
@@ -4030,6 +4061,7 @@ fn smelt_open_shape_write<R>(object: &dyn SmeltLiveObject, write: impl FnOnce(&m
 
 /// The value of the data key `key` of the record behind a view, if it has one.
 fn smelt_live_get(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) -> Option<SmeltUnknown> {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_get(&source, key); }
     let key = key.as_js_str();
     let open = smelt_open_shape_read(object.smelt_live_address(), |shape| {
         if let Some((_, value)) = shape.extras.iter().find(|(name, _)| name.as_js_str() == key) { return Some(Some(value.clone())); }
@@ -4042,6 +4074,7 @@ fn smelt_live_get(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
 /// Write the data key `key` of the record behind a view: into its field when
 /// the record type declares it, else as an undeclared property of the object.
 fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText, value: SmeltUnknown) {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_set(&source, key, value); }
     let key = key.as_js_str();
     let declared = object.smelt_field_names().iter().any(|name| key == **name);
     let filled = !object.smelt_fields_always_present() && (declared || object.smelt_has_open_part()) && smelt_live_get(object, key).is_none();
@@ -4074,6 +4107,7 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
 
 /// Delete the data key `key` of the record behind a view.
 fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_remove(&source, key); }
     let key = key.as_js_str();
     if smelt_live_get(object, key).is_none() { return; }
     let dictionary = object.smelt_dynamic_entries().is_some();
@@ -4090,6 +4124,7 @@ fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl Smel
 
 /// Every data property of the record behind a view, in the object's own-key order.
 fn smelt_live_entries(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<(JsString, SmeltUnknown)> {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_entries(&source); }
     let fields = smelt_live_present(&**object);
     let Some((order, extras, deleted)) = smelt_open_shape_read(object.smelt_live_address(), |shape| (shape.order.clone(), shape.extras.clone(), shape.deleted.clone())) else { return fields };
     let mut fields = fields.into_iter().filter(|(key, _)| !deleted.contains(key) && !extras.iter().any(|(name, _)| name == key)).map(Some).collect::<Vec<_>>();
@@ -4105,6 +4140,7 @@ fn smelt_live_entries(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<(JsStr
 
 /// The data keys of the record behind a view, in the object's own-key order.
 fn smelt_live_keys(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<JsString> {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_keys(&source); }
     if object.smelt_fields_always_present() && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() {
         return object.smelt_field_names().iter().map(|name| smelt_live_field_name(name)).collect();
     }
@@ -4190,6 +4226,7 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V>
     fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.record.store).cast::<()>() as usize }
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { &self.record }
     fn smelt_live_become(&self, record: ::std::rc::Rc<dyn SmeltLiveObject>) -> bool {
+        if let Some(source) = self.smelt_live_source() { return source.smelt_live_become(record); }
         if !self.record.store.is_adoptable() { return false; }
         let erase = ::std::rc::Rc::clone(&self.erase);
         *self.record.store.live.borrow_mut() = Some(SmeltLiveLink { object: record, key: |name| name, wrap: ::std::rc::Rc::new(V::smelt_from_unknown), unwrap: ::std::rc::Rc::new(move |value| erase(value)), same: |_, _| false, apply: |store, entries, same| store.resync(entries, same), keeps: |_| false });
@@ -4306,6 +4343,7 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
 /// The `TypeError` message for writing `key` on `target` in strict code, when
 /// `target` is a value that holds no property: an absent one, or a primitive.
 fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<String> {
+    
     
     let key = key.to_string_lossy();
     let name = match smelt_own_symbol_key_value(&key) { Some(SmeltUnknown::Symbol(symbol)) => smelt_symbol_to_string(&symbol), _ => key };
@@ -4425,6 +4463,7 @@ fn smelt_written_accessor(object: &SmeltObject, key: &JsString) -> Option<SmeltO
 #[allow(dead_code)]
 fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: SmeltUnknown) {
     let key: JsString = key.into();
+    
     let installs = matches!(&value, SmeltUnknown::Object(new) if smelt_is_accessor(new));
     let Some(accessor) = (!installs).then(|| smelt_written_accessor(object, &key)).flatten() else {
         object.insert(key, value);
@@ -4525,16 +4564,12 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
         && (!weak_map || matches!(field, "get" | "has" | "set" | "delete"))
     {
         let entry_store = pairs.clone();
-        let pairs = pairs.into_vec();
-        let entry_at = |pair: &SmeltUnknown| -> Option<(SmeltUnknown, SmeltUnknown)> { let SmeltUnknown::Array(entry) = pair else { return None }; let mut entry = entry.clone().into_vec().into_iter(); match (entry.next(), entry.next()) { (Some(key), Some(value)) => Some((key, value)), _ => None } };
-        let entries = pairs.iter().filter_map(entry_at).collect::<Vec<_>>();
         match field {
-            "keys" => { let source = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let pair = store.get(index)?; index = index.saturating_add(1); let SmeltUnknown::Array(entry) = pair else { return Some(SmeltUnknown::Undefined) }; let entry = entry.into_vec(); Some(entry.first().map_or(SmeltUnknown::Undefined, Clone::clone)) })) })); }
-            "values" => { let source = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let pair = store.get(index)?; index = index.saturating_add(1); let SmeltUnknown::Array(entry) = pair else { return Some(SmeltUnknown::Undefined) }; let entry = entry.into_vec(); Some(entry.get(1).map_or(SmeltUnknown::Undefined, Clone::clone)) })) })); }
-            "entries" => { let source = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let pair = store.get(index)?; index = index.saturating_add(1); let SmeltUnknown::Array(entry) = pair else { return Some(SmeltUnknown::Undefined) }; let entry = entry.into_vec(); Some(SmeltUnknown::Array(SmeltArray::new(entry))) })) })); }
+            "keys" | "values" => { let view = SmeltUnknown::Object(map.clone()); let part = usize::from(field == "values"); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, move |item| match item { SmeltUnknown::Array(entry) => entry.get(part).unwrap_or(SmeltUnknown::Undefined), _ => SmeltUnknown::Undefined })))); }
+            "entries" => { let view = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, |item| match item { SmeltUnknown::Array(entry) => SmeltUnknown::Array(SmeltArray::new(entry.into_vec())), item => item })))); }
             "get" => { let store = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(store.iter().find(|pair| smelt_map_entry_key_is(pair, &needle)).and_then(|pair| match pair { SmeltUnknown::Array(entry) => entry.get(1), _ => None }).unwrap_or(SmeltUnknown::Undefined)) })); }
             "has" => { let store = entry_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(SmeltUnknown::Bool(store.iter().any(|pair| smelt_map_entry_key_is(&pair, &needle)))) })); }
-            "forEach" => { let entries = entries.clone(); let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() { for (key, value) in entries.clone() { callback(vec![value, key, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
+            "forEach" => { let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() && let Some(mut next_item) = smelt_collection_steps(&receiver) { let mut from = 0_usize; while let Some((at, item)) = next_item(from) { from = at.saturating_add(1); if let SmeltUnknown::Array(entry) = item { let part = |at: usize| entry.get(at).unwrap_or(SmeltUnknown::Undefined); callback(vec![part(1), part(0), receiver.clone()])?; } } } Ok(SmeltUnknown::Undefined) })); }
             "set" => { let store = entry_store.clone(); let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let mut args = args.into_iter(); let key = args.next().unwrap_or(SmeltUnknown::Undefined); let value = args.next().unwrap_or(SmeltUnknown::Undefined); let existing = store.iter().position(|pair| smelt_map_entry_key_is(&pair, &key)); let entry = SmeltUnknown::Array(vec![key, value].into()); match existing { Some(index) => store.set_index(index, entry), None => store.push(entry) } Ok(receiver.clone()) })); }
             "delete" => { let store = entry_store.clone(); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); let kept = store.iter().filter(|pair| !smelt_map_entry_key_is(pair, &needle)).collect::<Vec<_>>(); let removed = kept.len() != store.len(); store.replace_all(kept); Ok(SmeltUnknown::Bool(removed)) })); }
             "clear" => { let store = entry_store.clone(); return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { store.replace_all(Vec::new()); Ok(SmeltUnknown::Undefined) })); }
@@ -4546,14 +4581,13 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
         && (!weak_set || matches!(field, "add" | "has" | "delete"))
     {
         let member_store = members.clone();
-        let members = members.into_vec();
         match field {
-            "values" | "keys" | "entries" => { let source = member_store; let pairs = field == "entries"; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let store = source.clone(); let mut index = 0_usize; Ok(smelt_erased_live_iterator(move || { let member = store.get(index)?; index = index.saturating_add(1); Some(if pairs { SmeltUnknown::Array(SmeltArray::new(::std::vec![member.clone(), member])) } else { member }) })) })); }
+            "values" | "keys" | "entries" => { let view = SmeltUnknown::Object(map.clone()); let pairs = field == "entries"; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| Ok(smelt_erased_collection_iterator(&view, move |member| if pairs { SmeltUnknown::Array(SmeltArray::new(::std::vec![member.clone(), member])) } else { member })))); }
             "has" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); Ok(SmeltUnknown::Bool(store.iter().any(|member| member.same_js_key(&needle)))) })); }
             "add" => { let store = member_store; let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let value = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); if !store.iter().any(|member| member.same_js_key(&value)) { store.push(value); } Ok(receiver.clone()) })); }
             "delete" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let needle = args.into_iter().next().unwrap_or(SmeltUnknown::Undefined); let kept = store.iter().filter(|member| !member.same_js_key(&needle)).collect::<Vec<_>>(); let removed = kept.len() != store.len(); store.replace_all(kept); Ok(SmeltUnknown::Bool(removed)) })); }
             "clear" => { let store = member_store; return SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { store.replace_all(Vec::new()); Ok(SmeltUnknown::Undefined) })); }
-            "forEach" => { let members = members.clone(); let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() { for member in members.clone() { callback(vec![member.clone(), member, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
+            "forEach" => { let receiver = SmeltUnknown::Object(map.clone()); return SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if let Some(SmeltUnknown::Function(callback)) = args.into_iter().next() && let Some(mut next_item) = smelt_collection_steps(&receiver) { let mut from = 0_usize; while let Some((at, member)) = next_item(from) { from = at.saturating_add(1); callback(vec![member.clone(), member, receiver.clone()])?; } } Ok(SmeltUnknown::Undefined) })); }
             _ => {}
         }
     }
@@ -5844,6 +5878,52 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
+/// Makes an enum the text of each of its arms.
+macro_rules! smelt_variants {
+    ($name:ident { $first:ident = $first_text:tt $(, $arm:ident = $text:tt)* }) => {
+        #[allow(dead_code)]
+        impl $name {
+            /// Its text.
+            pub const fn as_str(self) -> &'static str {
+                match self { Self::$first => $first_text, $(Self::$arm => $text),* }
+            }
+            /// Whether that is the empty text.
+            pub const fn is_empty(self) -> bool { self.as_str().is_empty() }
+            /// Its text, as the program holds one.
+            fn text(self) -> JsString {
+                match self { Self::$first => smelt_text!($first_text).clone(), $(Self::$arm => smelt_text!($text).clone()),* }
+            }
+            /// The one with this text. A test of the program found it to be one of them.
+            fn of_text<T: PartialEq<str> + ?Sized>(text: &T) -> Self {
+                if *text == *$first_text { return Self::$first; }
+                $(if *text == *$text { return Self::$arm; })*
+                unreachable!("a text outside the union")
+            }
+        }
+        impl Default for $name { fn default() -> Self { Self::$first } }
+        impl ::std::fmt::Display for $name { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(self.as_str()) } }
+        impl IntoSmeltUnknown for $name {
+            fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.text()) }
+        }
+        impl SmeltFromUnknown for $name {
+            fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::of_text(&<JsString as SmeltFromUnknown>::smelt_from_unknown(value)) }
+        }
+        impl SmeltJsStrictEq for $name { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
+        impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+        impl serde::Serialize for $name {
+            fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer { serializer.serialize_str(self.as_str()) }
+        }
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error> where D: serde::Deserializer<'de> {
+                match <String as serde::Deserialize>::deserialize(deserializer)?.as_str() {
+                    $first_text => Ok(Self::$first),
+                    $($text => Ok(Self::$arm),)*
+                    other => Err(serde::de::Error::unknown_variant(other, &[$first_text $(, $text)*])),
+                }
+            }
+        }
+    };
+}
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -6652,7 +6732,7 @@ struct Video(::std::rc::Rc<::std::cell::RefCell<VideoInner>>);
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct VideoInner {
-    type_: JsString,
+    type_: Video_1,
     id: f64,
     content: SmeltRecord2257120b23142496,
 }
@@ -6684,12 +6764,12 @@ impl SmeltLiveObject for Video {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "type" { smelt_object_entries.push(("type", SmeltUnknown::String((smelt_object_value.0.borrow().type_.clone()).into()))); } else if key == "id" { smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); } else if key == "content" { smelt_object_entries.push(("content", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().content.clone()))); }
+        if key == "type" { smelt_object_entries.push(("type", smelt_object_value.0.borrow().type_.into_smelt_unknown())); } else if key == "id" { smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); } else if key == "content" { smelt_object_entries.push(("content", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().content.clone()))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "type" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match smelt_not_null(value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; self.0.borrow_mut().type_ = smelt_field_value; return Ok(()); }
+        if key == "type" { let smelt_field_value = <Video_1 as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown()); self.0.borrow_mut().type_ = smelt_field_value; return Ok(()); }
         if key == "id" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match smelt_seen_not_null(&value, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; self.0.borrow_mut().id = smelt_field_value; return Ok(()); }
         if key == "content" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = __smelt_from_unknown_record_0((value).into_smelt_unknown()); self.0.borrow_mut().content = smelt_field_value; return Ok(()); }
         Err(value)
@@ -6699,7 +6779,7 @@ impl SmeltLiveObject for Video {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("type", SmeltUnknown::String((smelt_object_value.0.borrow().type_.clone()).into()))); smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); smelt_object_entries.push(("content", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().content.clone())));
+        smelt_object_entries.push(("type", smelt_object_value.0.borrow().type_.into_smelt_unknown())); smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); smelt_object_entries.push(("content", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().content.clone())));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6733,7 +6813,7 @@ impl SmeltFromUnknown for Video {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Video", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "type") { smelt_result.0.borrow_mut().type_ = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Video", "type"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "type") { smelt_result.0.borrow_mut().type_ = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("value", "Video", "type"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "id") { smelt_result.0.borrow_mut().id = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Video", "id"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "content") { let _smelt_conv_frame = smelt_conv_enter("Video", "content"); smelt_result.0.borrow_mut().content = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("SmeltRecord2257120b23142496", "Video", "content"); }
         smelt_object.smelt_adopt(&smelt_result);
@@ -6836,7 +6916,7 @@ struct Post(::std::rc::Rc<::std::cell::RefCell<PostInner>>);
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct PostInner {
-    type_: JsString,
+    type_: Post_1,
     id: f64,
     content: SmeltRecord968560a5e083af63,
 }
@@ -6868,12 +6948,12 @@ impl SmeltLiveObject for Post {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "type" { smelt_object_entries.push(("type", SmeltUnknown::String((smelt_object_value.0.borrow().type_.clone()).into()))); } else if key == "id" { smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); } else if key == "content" { smelt_object_entries.push(("content", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().content.clone()))); }
+        if key == "type" { smelt_object_entries.push(("type", smelt_object_value.0.borrow().type_.into_smelt_unknown())); } else if key == "id" { smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); } else if key == "content" { smelt_object_entries.push(("content", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().content.clone()))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "type" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match smelt_not_null(value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; self.0.borrow_mut().type_ = smelt_field_value; return Ok(()); }
+        if key == "type" { let smelt_field_value = <Post_1 as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown()); self.0.borrow_mut().type_ = smelt_field_value; return Ok(()); }
         if key == "id" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match smelt_seen_not_null(&value, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; self.0.borrow_mut().id = smelt_field_value; return Ok(()); }
         if key == "content" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = __smelt_from_unknown_record_2((value).into_smelt_unknown()); self.0.borrow_mut().content = smelt_field_value; return Ok(()); }
         Err(value)
@@ -6883,7 +6963,7 @@ impl SmeltLiveObject for Post {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("type", SmeltUnknown::String((smelt_object_value.0.borrow().type_.clone()).into()))); smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); smelt_object_entries.push(("content", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().content.clone())));
+        smelt_object_entries.push(("type", smelt_object_value.0.borrow().type_.into_smelt_unknown())); smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); smelt_object_entries.push(("content", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().content.clone())));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6917,19 +6997,30 @@ impl SmeltFromUnknown for Post {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Post", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "type") { smelt_result.0.borrow_mut().type_ = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Post", "type"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "type") { smelt_result.0.borrow_mut().type_ = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("value", "Post", "type"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "id") { smelt_result.0.borrow_mut().id = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Post", "id"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "content") { let _smelt_conv_frame = smelt_conv_enter("Post", "content"); smelt_result.0.borrow_mut().content = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("SmeltRecord968560a5e083af63", "Post", "content"); }
         smelt_object.smelt_adopt(&smelt_result);
         smelt_result
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Post_1 {
+    Post,
+}
+smelt_variants!(Post_1 { Post = "post" });
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Video_1 {
+    Video,
+}
+smelt_variants!(Video_1 { Video = "video" });
 fn main() {
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_1: SmeltRecord2257120b23142496 = SmeltRecord2257120b23142496(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord2257120b23142496Inner { src: smelt_text!("clip.mp4").clone() })));
-    let _smelt_tmp_2: Video = Video(::std::rc::Rc::new(::std::cell::RefCell::new(VideoInner { type_: smelt_text!("video").clone(), id: 3.0, content: _smelt_tmp_1 })));
+    let _smelt_tmp_2: Video = Video(::std::rc::Rc::new(::std::cell::RefCell::new(VideoInner { type_: Video_1::Video, id: 3.0, content: _smelt_tmp_1 })));
     let _smelt_tmp_3: SmeltRecord968560a5e083af63 = SmeltRecord968560a5e083af63(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord968560a5e083af63Inner { body: smelt_text!("yo").clone(), video: _smelt_tmp_2 })));
-    let post: Post = Post(::std::rc::Rc::new(::std::cell::RefCell::new(PostInner { type_: smelt_text!("post").clone(), id: 2.0, content: _smelt_tmp_3 })));
+    let post: Post = Post(::std::rc::Rc::new(::std::cell::RefCell::new(PostInner { type_: Post_1::Post, id: 2.0, content: _smelt_tmp_3 })));
     let _smelt_tmp_5: SmeltRecord<JsString, SmeltUnknown> = match (smelt_not_null(post.clone(), "object")).into_smelt_unknown() { SmeltUnknown::Object(smelt_value) => smelt_value.smelt_shared_record(), SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit])))).collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() };
     let _smelt_tmp_6: SmeltList<JsString> = Into::<SmeltList<_>>::into(smelt_host_buffer_record_index_keys(&_smelt_tmp_5).unwrap_or_else(|| _smelt_tmp_5.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_5, smelt_key)).collect::<Vec<_>>()));
     let _smelt_tmp_7: JsString = JsString::join(_smelt_tmp_6.borrow().iter(), smelt_text!(","));
@@ -6948,5 +7039,5 @@ fn __smelt_from_unknown_record_2(smelt_value: SmeltUnknown) -> SmeltRecord968560
 }
 
 fn __smelt_from_unknown_record_1(smelt_value: SmeltUnknown) -> Video {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => { let smelt_rebuilt = Video(::std::rc::Rc::new(::std::cell::RefCell::new(VideoInner { type_: smelt_erased_record_member(&smelt_record_map, "type").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Video", "type"), |smelt_value| match smelt_not_null(smelt_value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }), id: smelt_erased_record_member(&smelt_record_map, "id").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Video", "id"), |smelt_value| match smelt_seen_not_null(&smelt_value, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }), content: smelt_erased_record_member(&smelt_record_map, "content").cloned().map_or_else(|| smelt_throw_missing_record_field("SmeltRecord2257120b23142496", "Video", "content"), |smelt_value| { let _smelt_conv_frame = smelt_conv_enter("Video", "content"); __smelt_from_unknown_record_0((smelt_value).into_smelt_unknown()) }) }))); smelt_record_map.smelt_adopt(&smelt_rebuilt); smelt_rebuilt } } } }, smelt_other => smelt_throw_not_a_record("Video", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => { let smelt_rebuilt = Video(::std::rc::Rc::new(::std::cell::RefCell::new(VideoInner { type_: smelt_erased_record_member(&smelt_record_map, "type").cloned().map_or_else(|| smelt_throw_missing_record_field("value", "Video", "type"), |smelt_value| <Video_1 as SmeltFromUnknown>::smelt_from_unknown((smelt_value).into_smelt_unknown())), id: smelt_erased_record_member(&smelt_record_map, "id").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Video", "id"), |smelt_value| match smelt_seen_not_null(&smelt_value, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }), content: smelt_erased_record_member(&smelt_record_map, "content").cloned().map_or_else(|| smelt_throw_missing_record_field("SmeltRecord2257120b23142496", "Video", "content"), |smelt_value| { let _smelt_conv_frame = smelt_conv_enter("Video", "content"); __smelt_from_unknown_record_0((smelt_value).into_smelt_unknown()) }) }))); smelt_record_map.smelt_adopt(&smelt_rebuilt); smelt_rebuilt } } } }, smelt_other => smelt_throw_not_a_record("Video", &smelt_other) }
 }

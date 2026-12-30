@@ -4,8 +4,8 @@ use crate::{FrontendOptions, HirCtx, SmeltError, to_hir, to_hir_with_options, to
 use smelt_hir::{
     AsyncOp, BinOp, Body, BodyId, BoolFoldOp, ClassProtocol, DictProjectionOp, ExprKind, FileId,
     Item, ItemId, Language, Literal, Module, ModuleId, NumericExtremaOp, NumericPredicateOp,
-    NumericRoundOp, NumericUnaryFuncOp, Pattern, PatternId, PrimitiveCastOp, RegexMatchOp,
-    SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp, Stmt, StringAffixOp, StringCaseOp,
+    NumericRoundOp, NumericUnaryFuncOp, Pattern, PatternId, PrimitiveCastOp, SetBinaryOp,
+    SetProjectionOp, SetRelationOp, SetRemoveOp, Stmt, StringAffixOp, StringCaseOp,
     StringPredicateOp, StringReplaceOp, StringSearchOp, StringTrimSide, Symbol, Type,
 };
 
@@ -333,6 +333,7 @@ mod functools_tests;
 mod itertools_tests;
 mod kept_members_tests;
 mod lang_features_tests;
+mod literal_text_tests;
 mod name_resolution_tests;
 mod packages_tests;
 mod py_collections_tests;
@@ -342,6 +343,7 @@ mod sweep_round3_tests;
 #[cfg(feature = "ty")]
 mod ty_resolution_tests;
 mod type_bindings_tests;
+mod typed_dict_tests;
 // Attributes an instance may be left without.
 mod method_init_tests;
 mod unset_attribute_tests;

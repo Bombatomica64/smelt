@@ -31,11 +31,15 @@
     reason = "MIR structs are constructed across workspace crates during lowering and tests"
 )]
 
-/// Which temporaries only name a field for the operation after them.
 pub mod absent_locals;
+pub mod arm_fields;
 pub mod borrow_region;
+/// What the branches a run took say of the locals.
+pub mod branch_facts;
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
+/// Which answers are read at a claimed type where their call is written.
+mod claimed_answers;
 /// Closure construction sites, the source of capture `source_local`s.
 mod closure_sites;
 /// Which converted lists are compared once and gone.
@@ -44,6 +48,8 @@ mod compared_lists;
 mod compile;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
+/// What defines the text in each variable.
+pub mod definitions;
 pub mod flow_graph;
 /// Compact MIR formatting utilities.
 mod format;
@@ -56,6 +62,9 @@ pub mod index;
 pub mod list_borrow;
 /// Escape analysis for list-typed locals.
 pub mod list_escape;
+/// Which variables can be an enum of the texts they are declared with.
+pub mod literal_variants;
+pub mod loan;
 /// HIR-to-MIR lowering pipeline.
 mod lower;
 /// Which reads of an optional value a presence test proves.
@@ -70,12 +79,17 @@ pub mod presence;
 pub mod reachability;
 /// Record types that can be names of one object.
 pub mod record_storage;
+/// Where a storage is worked on through another name than its own.
+pub mod seen_at;
 /// Which types share their storage when a value of them is copied.
 pub mod shared_storage;
 pub mod sharing;
 /// Properties that may hold a value their declared type does not have.
+mod stored_fields;
 pub mod stray_properties;
 pub mod strong_components;
+/// Which text properties of records are followed as variables.
+pub mod text_fields;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.
@@ -91,15 +105,14 @@ mod types;
 mod unused_records;
 /// MIR validation and diagnostics.
 mod validate;
-/// Whether a Python container can be given a value of another type.
-pub mod wide_stores;
 pub mod written_parameters;
 
+pub use claimed_answers::answers_claimed_at_once;
 pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
 };
 pub use compared_lists::lists_only_compared;
-pub use compile::{CompileError, compile, compile_observed};
+pub use compile::{CompileError, compile, lower_observed, optimize_observed};
 pub use format::{format_compact, type_display};
 pub use getter_names::GetterNames;
 pub use list_escape::{
@@ -356,7 +369,7 @@ mod tests {
 
         assert!(output.contains(" = copy %"), "{output}");
         let captured = output
-            .split_once("closure ClosureId(0) [copy ")
+            .split_once("closure ClosureId(0) [move ")
             .and_then(|(_, rest)| rest.split_once(']'))
             .map_or("", |(local, _)| local);
         assert!(captured.starts_with('%'), "{output}");

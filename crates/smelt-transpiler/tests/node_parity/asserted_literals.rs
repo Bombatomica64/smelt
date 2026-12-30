@@ -11,6 +11,7 @@ fn declared_fields(program: &str, name: &str) -> TestResult<String> {
         format!("struct {name}Inner {{\n"),
         format!("struct {name} {{\n"),
         format!("struct {name}<T> {{\n"),
+        format!("struct {name}Inner<T> {{\n"),
     ]
     .iter()
     .find_map(|head| program.split_once(head)?.1.split("\n}\n").next())
@@ -134,5 +135,44 @@ fn class_own_keys() -> TestResult {
     ensure(
         !program.contains("push((\"stack\".to_owned(), smelt_object_value.stack.clone().map"),
         "an erased exception without a stack has no `stack` entry",
+    )
+}
+
+/// Rule: an object literal asserted to a type owns the properties the type does not
+/// declare too, a getter as a getter.
+///
+/// Behaviour, against Node: JSON, keys, `in`, printing, a spread, `structuredClone`, a
+/// read at another type, and the literal in a list, a map, a record and an optional.
+/// Type preservation: the record keeps its declared field at its type.
+#[test]
+fn a_literal_keeps_what_its_type_does_not_declare() -> TestResult {
+    for fixture in [
+        "literal_undeclared_property",
+        "literal_undeclared_accessor",
+        "literal_undeclared_places",
+    ] {
+        let program = verified_program(fixture, &[])?;
+        let fields = declared_fields(&program, "Sized_")?;
+        ensure(
+            fields.starts_with("size: f64,"),
+            format!("`size` is a number: {fields}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Rule: an instance of a generic record keeps the properties its type does not declare
+/// as a record without type parameters does.
+///
+/// Behaviour, against Node: a literal, `JSON.parse` and an instance made or copied by a
+/// generic function, inside another record and in a list; an instance without such a
+/// property has none. Type preservation: the property of type `T` is stored as a `T`.
+#[test]
+fn an_instance_of_a_generic_record_keeps_what_its_type_does_not_declare() -> TestResult {
+    let program = verified_program("undeclared_properties_of_a_generic_record", &[])?;
+    let fields = declared_fields(&program, "Box_")?;
+    ensure(
+        fields.starts_with("value: T,"),
+        format!("`value` is a `T`: {fields}"),
     )
 }

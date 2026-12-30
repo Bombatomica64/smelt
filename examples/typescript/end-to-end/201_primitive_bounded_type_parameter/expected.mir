@@ -189,7 +189,7 @@ fn tag_all (FuncId(15)) -> List<String>
     %2 temp: fn(T, Float, List<T>) -> String
     %3 temp: List<String>
   bb0:
-    %2 = closure ClosureId(0) [copy %1]
+    %2 = closure ClosureId(0) [move %1]
     %3 = list_map move %0, move %2
     return move %3
 
@@ -287,9 +287,9 @@ fn main (FuncId(16)) -> None
     %23 = call fn3<#9 = dropped-by-lowering>(move %0) -> bb12
   bb12:
     %3 = move %23
-    %24 = call fn6(move %3.field11) -> bb13
+    %24 = call fn6(copy %3.field11) -> bb13
   bb13:
-    %25 = call @console_log(move %24, move %3.field13) -> bb14
+    %25 = call @console_log(move %24, copy %3.field13) -> bb14
   bb14:
     %26 = call fn0<#3 = dropped-by-lowering>("green") -> bb15
   bb15:

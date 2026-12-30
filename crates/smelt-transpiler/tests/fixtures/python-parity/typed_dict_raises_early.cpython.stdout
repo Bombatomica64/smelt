@@ -1,0 +1,6 @@
+read 1
+read 2
+store went on {'id': 'text', 'name': 'n'}
+delete went on {'name': 'n'}
+clear went on {}
+other went on {'id': 7, 'name': 'n'}

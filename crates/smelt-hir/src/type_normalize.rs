@@ -124,6 +124,17 @@ pub fn peel_optional(types: &TypeInterner, ty: TypeId) -> (TypeId, bool, bool) {
     (base, undefined, null)
 }
 
+/// Whether one look at a value says whether it is a `ty`: a primitive, a union of
+/// them, or one that may be absent.
+#[must_use]
+pub fn is_checked_at_once(types: &TypeInterner, ty: TypeId) -> bool {
+    match types.get(peel_optional(types, ty).0) {
+        Some(Type::Float | Type::String | Type::Bool | Type::BigInt) => true,
+        Some(Type::Union(members)) => members.iter().all(|own| is_checked_at_once(types, *own)),
+        _ => false,
+    }
+}
+
 /// Wrap `base` in the canonical optional layers for the given absences (see
 /// [`optional_with`]); `base` itself when it admits neither.
 ///
@@ -231,12 +242,8 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
             let return_ty = normalize_type(types, function.return_ty, options);
             types.intern(Type::Function(FunctionType {
                 params,
-                rest: function.rest,
-                required_params: function.required_params,
-                mutable_params: function.mutable_params,
                 return_ty,
-                is_async: function.is_async,
-                may_throw: function.may_throw,
+                ..function
             }))
         }
         Type::Mapped(base) => {
@@ -287,6 +294,7 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
         | Type::BigInt
         | Type::Float
         | Type::String
+        | Type::Variants(_)
         | Type::PyStr
         | Type::Symbol
         | Type::PropKey
@@ -584,15 +592,10 @@ mod tests {
         let nested_param = types.intern(Type::Optional(optional_float, Absence::Undefined));
         let optional_string = types.intern(Type::Optional(string, Absence::Undefined));
         let nested_return = types.intern(Type::Optional(optional_string, Absence::Undefined));
-        let function = types.intern(Type::Function(FunctionType {
-            params: vec![nested_param],
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: nested_return,
-            is_async: false,
-            may_throw: false,
-        }));
+        let function = types.intern(Type::Function(FunctionType::new(
+            vec![nested_param],
+            nested_return,
+        )));
 
         let normalized = normalize_type(&mut types, function, NormalizeOptions::default());
 

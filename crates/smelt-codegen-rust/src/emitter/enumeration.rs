@@ -107,6 +107,8 @@ impl FunctionEmitter<'_> {
             || !matches!(entry.statements.last()?, Statement::Assign {dest,value: Rvalue::Use(Operand::Const(Constant::Int(0)))} if *dest == index)
             || self.local_uses_shared_capture_storage(index)
             || !self.is_element_view(*item)
+            // The loop holds the list for as long as it runs.
+            || self.is_given_back(*item)
         {
             return None;
         }
@@ -121,6 +123,8 @@ impl FunctionEmitter<'_> {
         if !matches!(exit.terminator, Some(Terminator::Return(_))) {
             return None;
         }
+        // Past the loop its borrow is over, and so is what refers through the item.
+        let through = self.referring_through(*item);
         let mut step = None;
         for block in &self.function.blocks {
             if block.id == *header {
@@ -129,6 +133,13 @@ impl FunctionEmitter<'_> {
             let term = block.terminator.as_ref()?;
             let outside = block.id == entry.id || block.id == exit.id;
             let forbidden = |local| plan.test.contains(&local) || (outside && plan.replaces(local));
+            if outside
+                && through.iter().any(|&id| {
+                    term.reads_local(id) || block.statements.iter().any(|it| it.reads_local(id))
+                })
+            {
+                return None;
+            }
             if term.defs().is_some_and(|id| plan.replaces(id))
                 || [*len, *flag, index, *item]
                     .iter()

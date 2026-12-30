@@ -314,7 +314,7 @@ impl ModuleBuilder<'_> {
             // HOST put on the global object (`declare const __STATIC_CONTENT`),
             // so it is read from the global object rather than fabricated as
             // the declared type's default.
-            if self.ambient_value_declarations.contains(name)
+            if self.names_declared_global(name)
                 && let Some(expr) = self.ambient_global_member_read(name, start, end, body)
             {
                 return Ok(expr);
@@ -519,6 +519,14 @@ impl ModuleBuilder<'_> {
             // The local itself is still read at the type it is held at.
             if let Some(read) = body.expr_at_mut(local_expr) {
                 read.ty = base_ty;
+            }
+            if self
+                .assertion_view(local, body)
+                .is_some_and(|claimed| self.is_claim(base_ty, claimed))
+            {
+                let ty = self.claim_at((start, end), ty);
+                let span = self.span(start, end);
+                return Ok(self.claim(local_expr, ty, span, body));
             }
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::UnknownCast {
@@ -1017,7 +1025,7 @@ impl ModuleBuilder<'_> {
                 outer_body,
             ),
             "Number" => self.builtin_cast_closure_expression(
-                PrimitiveCastOp::ToJsNumber,
+                PrimitiveCastOp::NumberOfAny,
                 Type::Float,
                 span,
                 outer_body,
@@ -1236,15 +1244,11 @@ impl ModuleBuilder<'_> {
         });
         closure_body.push_stmt(Stmt::Return(Some(result)));
         let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: param_tys,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(param_tys, return_ty)));
         outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params,
@@ -1651,11 +1655,27 @@ impl ModuleBuilder<'_> {
             && ambient_globals::global_alias_object_presence(guard_name) == Some(true)
     }
 
+    /// Whether `name` is a value the module, or another one for the whole
+    /// program, `declare`s, and nothing the module binds.
+    fn names_declared_global(&self, name: &str) -> bool {
+        self.ambient_value_declarations.contains(name)
+            || (self.ctx.module_graph.declares_global_value(name)
+                && !self.source_facts.declares_module_value(name)
+                && !self.imports.is_imported_binding(name))
+    }
+
+    /// Whether the program `declare`s the property `name` of the global object,
+    /// and only a host or the program puts it there.
+    pub(in crate::lowering) fn names_declared_member(&self, name: &str) -> bool {
+        (self.ambient_value_declarations.contains(name)
+            || self.ctx.module_graph.declares_global_value(name))
+            && ambient_globals::is_placed_on_global_object(name)
+    }
+
     /// Read an ambient `declare`d name as a member of the global object.
     ///
-    /// Only for a name the profile has no model of
-    /// (`GlobalPresence::Unknown`), that is not itself a global alias or the
-    /// modeled `process`: those keep their modeled value. The read is
+    /// Only for a name [`ambient_globals::is_placed_on_global_object`]. The
+    /// read is
     /// `globalThis.name` — **a dynamic boundary**: whatever the program or
     /// host stored there is only known at run time, see
     /// [`ExprKind::GlobalObject`] — narrowed to the DECLARED type by a checked
@@ -1668,14 +1688,18 @@ impl ModuleBuilder<'_> {
         end: u32,
         body: &mut Body,
     ) -> Option<smelt_hir::ExprId> {
-        if smelt_stdlib::global_member_presence(name) != smelt_stdlib::GlobalPresence::Unknown
-            || matches!(name, "structuredClone" | "fetch" | "process")
-            || ambient_globals::is_global_alias_name(name)
+        if !ambient_globals::is_placed_on_global_object(name)
             || self.imports.is_global_object_alias(name)
         {
             return None;
         }
         let span = self.span(start, end);
+        // Another module's declaration spells its type in that module's names;
+        // the checker has the type here.
+        let declared = self.module_globals.get(name).copied().or_else(|| {
+            let id = (self.ts_facts?).type_id_at(&self.path, start, end)?;
+            self.checker_type_spelled(id)
+        });
         // not a new erasure: read off the erased global object (recorded in global_object_value_expression), then narrowed to the declared type
         let unknown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
         let receiver = self.global_object_value_expression(start, end, body);
@@ -1687,18 +1711,20 @@ impl ModuleBuilder<'_> {
             ty: unknown_ty,
             span,
         });
-        let declared = self.module_globals.get(name).copied().unwrap_or(unknown_ty);
-        if matches!(self.ctx.krate.types.get(declared), Some(Type::Unknown)) {
-            return Some(value);
-        }
-        Some(body.push_expr(Expr {
+        let Some(declared) =
+            declared.filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)))
+        else {
+            return Some(self.read_of_set_global(name, value, span, body));
+        };
+        let value = body.push_expr(Expr {
             kind: ExprKind::UnknownCast {
                 value,
                 target: declared,
             },
             ty: declared,
             span,
-        }))
+        });
+        Some(self.read_of_set_global(name, value, span, body))
     }
 
     /// Build the value of a bare global-object reference (`globalThis`,
@@ -1917,16 +1943,14 @@ impl ModuleBuilder<'_> {
         closure_body.push_stmt(Stmt::Return(Some(result)));
         let body = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: std::iter::once(first)
-                .chain(extra.iter().copied())
-                .map(|(_, ty)| ty)
-                .collect(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
             may_throw,
+            ..FunctionType::new(
+                std::iter::once(first)
+                    .chain(extra.iter().copied())
+                    .map(|(_, ty)| ty)
+                    .collect(),
+                return_ty,
+            )
         }));
         outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
@@ -1965,15 +1989,11 @@ impl ModuleBuilder<'_> {
         });
         closure_body.push_stmt(Stmt::Return(Some(result)));
         let body = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: Vec::new(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(Vec::new(), return_ty)));
         outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params: Vec::new(),
@@ -2313,18 +2333,10 @@ impl ModuleBuilder<'_> {
             function.required_params
         };
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: function
-                .params
-                .iter()
-                .take(wrapped_params_len)
-                .map(|param| param.ty)
-                .collect(),
+            params: closure_params.iter().map(|param| param.ty).collect(),
             rest,
             required_params,
-            mutable_params: Vec::new(),
-            return_ty: function.return_ty,
-            is_async: function.is_async,
-            may_throw: false,
+            ..function.function_type()
         }));
         Ok(outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
@@ -2676,7 +2688,7 @@ impl ModuleBuilder<'_> {
     /// IDs into the target body while preserving crate-global references
     /// (items, types, symbols, closure bodies). The only shapes rejected here
     /// are the ones that genuinely point into the source body's local arenas —
-    /// `Local` variables and statement `Block`s — because those cannot move to
+    /// `Local` variables and `Block`s with statements — because those cannot move to
     /// another body by expression cloning alone.
     pub(in crate::lowering) fn clone_const_body_expr(
         source_body: &Body,
@@ -2691,6 +2703,34 @@ impl ModuleBuilder<'_> {
                 "const expression is missing",
             )
         })?;
+        // A block of expressions (the check in front of a read of a global)
+        // names nothing of the body it stands in.
+        if let ExprKind::Block(block) = expr.kind
+            && let Some(block) = source_body.block_at(block)
+            && let Some(tail) = block.tail
+            && let Some(steps) = block
+                .stmts
+                .iter()
+                .map(|stmt| match source_body.stmt_at(*stmt) {
+                    Some(Stmt::Expr(step)) => Some(*step),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            let copy = target_body.push_block(expr.span);
+            for step in steps {
+                let step = Self::clone_const_body_expr(source_body, step, target_body)?;
+                target_body.push_stmt_to_block(copy, Stmt::Expr(step));
+            }
+            let tail = Self::clone_const_body_expr(source_body, tail, target_body)?;
+            if let Some(copied) = target_body.block_at_mut(copy) {
+                copied.tail = Some(tail);
+            }
+            return Ok(target_body.push_expr(Expr {
+                kind: ExprKind::Block(copy),
+                ..expr
+            }));
+        }
         if matches!(expr.kind, ExprKind::Local(_) | ExprKind::Block(_)) {
             return Err(SmeltError::unsupported(
                 expr.span,
@@ -2830,13 +2870,8 @@ impl ModuleBuilder<'_> {
         closure_body.push_stmt(Stmt::Throw(message));
         let body_id = self.ctx.krate.push_body(closure_body);
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: Vec::new(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: never_ty,
-            is_async: false,
             may_throw: true,
+            ..FunctionType::new(Vec::new(), never_ty)
         }));
         Ok(body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {

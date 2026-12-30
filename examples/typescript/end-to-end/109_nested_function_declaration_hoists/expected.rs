@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -836,13 +837,10 @@ use super::*;
 
 pub(crate) fn scaled(base: f64) -> f64 {
     let scale: f64 = 3.0;
-    let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let scale = scale.clone();
-    move |closure_arg_0: f64| {
+    let _smelt_tmp_3 = ::std::rc::Rc::new(move |closure_arg_0: f64| {
     let _smelt_tmp_2: f64 = closure_arg_0 * scale;
     _smelt_tmp_2
-    }
-});
+    });
     let step = _smelt_tmp_3;
     let _smelt_tmp_4: f64 = (step)(base);
     return _smelt_tmp_4;
@@ -852,7 +850,6 @@ pub(crate) fn count_up(base: f64) -> f64 {
     let smelt_capture_walk: ::std::rc::Rc<::std::cell::RefCell<SmeltBinding<::std::rc::Rc<dyn Fn(f64) -> f64>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltBinding::unbound()));
     let limit: f64 = 3.0;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let limit = limit.clone();
     let smelt_capture_walk = ::std::rc::Rc::downgrade(&smelt_capture_walk);
     move |closure_arg_0: f64| {
     let _smelt_tmp_4: f64;
@@ -877,7 +874,6 @@ pub(crate) fn count_up_hoisted(base: f64) -> f64 {
     let limit: f64 = 4.0;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_climb = ::std::rc::Rc::downgrade(&smelt_capture_climb);
-    let limit = limit.clone();
     move |closure_arg_0: f64| {
     let _smelt_tmp_4: f64;
     let _smelt_tmp_5: f64;

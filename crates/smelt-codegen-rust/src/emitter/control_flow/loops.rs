@@ -550,6 +550,7 @@ impl FunctionEmitter<'_> {
         }
         match &block.terminator {
             Some(Terminator::Goto(target)) => {
+                self.give_back_before(target, out)?;
                 let target_block = self.block(*target)?;
                 self.emit_block_until_goto_inner(target_block, stop, exit, out, visited)
             }
@@ -756,7 +757,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, labels)
+                self.match_label_text_for_scrutinee(&arm.label, labels)?
             ));
             if arm.target != join {
                 self.emit_join_region_arm(arm.target, join, stop, out)?;
@@ -770,7 +771,8 @@ impl FunctionEmitter<'_> {
                 self.emit_join_region_arm(default_block, join, stop, out)?;
                 out.push_str("        }\n");
             }
-            _ => out.push_str("        _ => {}\n"),
+            None if labels.name_all => {}
+            Some(_) | None => out.push_str("        _ => {}\n"),
         }
         match_declared.close();
         out.push_str("    }\n");
@@ -890,6 +892,7 @@ impl FunctionEmitter<'_> {
         }
         match &block.terminator {
             Some(Terminator::Goto(target)) => {
+                self.give_back_before(target, out)?;
                 let target_block = self.block(*target)?;
                 self.emit_loop_branch_inner(
                     target_block,

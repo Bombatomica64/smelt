@@ -4,7 +4,9 @@
 use super::*;
 use crate::emitter::local_binding::{CellUpgrade, LocalBinding, SharedCell};
 use crate::emitter::local_declaration::predeclared_locals_for_function;
-use crate::emitter::{code_unit_locals, keyed_record, typeof_str_locals, vec_list_locals};
+use crate::emitter::{
+    claimed_answer, code_unit_locals, keyed_record, typeof_str_locals, vec_list_locals,
+};
 use crate::rust::RustExpr;
 use crate::rust::RustType;
 use std::borrow::Cow;
@@ -58,6 +60,9 @@ impl<'mir> FunctionEmitter<'mir> {
             .copied()
             .filter(|param| emitter.lends_parameter(function, *param))
             .collect();
+        emitter.predeclare_viewed_lists();
+        let parts = emitter.part_references();
+        emitter.by_reference_param_locals.extend(parts);
         Ok(emitter)
     }
 
@@ -95,7 +100,9 @@ impl<'mir> FunctionEmitter<'mir> {
             closure: None,
             statement: std::cell::Cell::default(),
             element_views: ::std::cell::OnceCell::new(),
+            given_back: ::std::cell::OnceCell::new(),
             compared_lists: ::std::cell::OnceCell::new(),
+            claimed_answers: claimed_answer::ClaimedAnswers::default(),
             copies_elements: std::cell::Cell::new(false),
             named_fields: ::std::cell::OnceCell::new(),
             union_projections: ::std::cell::OnceCell::new(),
@@ -369,10 +376,7 @@ impl<'mir> FunctionEmitter<'mir> {
         // An element view binding reads as the slot it views
         // (`emitter::element_ref`).
         if self.is_element_view(local) {
-            return Ok(RustExpr::atom(format!(
-                "(*{})",
-                self.local_expr(local)?.tight()
-            )));
+            return Ok(RustExpr::viewed(self.local_expr(local)?.tight()));
         }
         match self.local_shared_cell(local)? {
             Some(cell) => Ok(cell.read_expr()),

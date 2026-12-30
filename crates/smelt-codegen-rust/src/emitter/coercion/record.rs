@@ -449,6 +449,7 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
             | Type::Int
             | Type::FixedInt(smelt_hir::IntWidth::I32)
             | Type::Float
+            | Type::Variants(_)
             | Type::String
             | Type::PyStr
             | Type::Unknown
@@ -1178,8 +1179,10 @@ pub(crate) fn record_field_from_unknown_expr(
         })
         .collect::<Result<Vec<_>, _>>()?
         .join(", ");
+    // `(x)` is `x`: a tuple of one element ends in a comma.
+    let comma = if items.len() == 1 { "," } else { "" };
     Ok(RustExpr::atom(format!(
-        "(if let SmeltUnknown::Array(smelt_tuple_values) = {value_text} {{ ({elements}) }} else {{ panic!(\"unknown is not tuple\") }})",
+        "(if let SmeltUnknown::Array(smelt_tuple_values) = {value_text} {{ ({elements}{comma}) }} else {{ panic!(\"unknown is not tuple\") }})",
         value_text = value_text.delimited()
     )))
 }
@@ -1386,7 +1389,11 @@ pub(crate) fn record_field_unknown_expr(
         // A mapped type is stored and rendered as its base.
         Some(Type::Mapped(base)) => record_field_unknown_expr(mir, value_text, *base)?,
         Some(
-            Type::Unknown | Type::IndexedAccess { .. } | Type::Union(_) | Type::TypeParam { .. },
+            Type::Unknown
+            | Type::IndexedAccess { .. }
+            | Type::Union(_)
+            | Type::Variants(_)
+            | Type::TypeParam { .. },
         ) => RustExpr::atom(format!(
             "({value_text}).into_smelt_unknown()",
             value_text = value_text.delimited()

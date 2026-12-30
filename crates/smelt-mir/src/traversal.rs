@@ -164,7 +164,7 @@ macro_rules! define_rvalue_walks {
     ($($table:tt)*) => {
         impl Rvalue {
             /// Visit every operand read by this rvalue, in evaluation order.
-            pub fn reads(&self, mut visit: impl FnMut(&Operand)) {
+            pub fn reads<'own>(&'own self, mut visit: impl FnMut(&'own Operand)) {
                 walk_rvalue_operands!(self, visit, (), $($table)*);
             }
 
@@ -814,6 +814,11 @@ impl<'a> MirBody<'a> {
             locals: self.locals,
             blocks: self.blocks,
         }
+    }
+
+    /// The position of each block.
+    pub(crate) fn positions(self) -> HashMap<BlockId, usize> {
+        self.blocks.iter().map(|block| block.id).zip(0..).collect()
     }
 
     /// The declaration of `local`, if the index is in range.

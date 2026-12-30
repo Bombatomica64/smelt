@@ -53,6 +53,9 @@ pub struct SmeltUrl {
     params: SmeltUrlSearchParams,
 }
 
+//~ What a place of this type holds before its first value is stored: a field
+//~ until the constructor assigns it. No program reads it.
+impl Default for SmeltUrl { fn default() -> Self { Self::parse("about:blank", None).unwrap_or_else(|| unreachable!("`about:blank` is a URL")) } }
 //~ Structural equality over the serialization, which is what
 //~ `expect(a).toEqual(b)` observes on two URLs; `===` compares `id()`.
 impl PartialEq for SmeltUrl { fn eq(&self, other: &Self) -> bool { self.href() == other.href() } }

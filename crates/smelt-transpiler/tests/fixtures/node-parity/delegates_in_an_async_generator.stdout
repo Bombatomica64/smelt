@@ -1,0 +1,26 @@
+sent x
+s in
+fin
+r end
+1 2 end
+fin
+true bye
+p 5
+p 6
+r p
+l 1
+l 2
+r undefined
+w 1
+fin
+g 5
+ps 3
+ps 4
+true
+fin
+true x
+fin
+true y
+w 1
+fin
+done

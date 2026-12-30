@@ -210,34 +210,82 @@ impl ModuleBuilder<'_> {
             }
         };
         let check = self.early_read_check(&early.binding, error, message, span);
+        let call = self.check_call(check, span, body);
+        body.push_stmt_to_block(block, Stmt::Expr(call));
+    }
+
+    /// The call of the function `check`, which takes and answers nothing.
+    fn check_call(&mut self, check: ItemId, span: Span, body: &mut Body) -> ExprId {
         let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         let function = self
             .ctx
             .krate
             .types
             .intern(Type::Function(smelt_hir::FunctionType {
-                params: Vec::new(),
-                rest: None,
                 required_params: Some(0),
-                mutable_params: Vec::new(),
-                return_ty: none,
-                is_async: false,
-                may_throw: false,
+                ..smelt_hir::FunctionType::new(Vec::new(), none)
             }));
         let callee = body.push_expr(Expr {
             kind: ExprKind::Item(check, smelt_hir::TypeArguments::SYNTHESIZED_USE),
             ty: function,
             span,
         });
-        let call = body.push_expr(Expr {
+        body.push_expr(Expr {
             kind: ExprKind::Call {
                 callee,
                 args: Vec::new(),
             },
             ty: none,
             span,
-        });
+        })
+    }
+
+    /// `value`, read of the variable `name` of the global object, after a check
+    /// that it is there: a bare name that nothing set throws.
+    pub(in crate::lowering) fn read_of_set_global(
+        &mut self,
+        name: &str,
+        value: ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> ExprId {
+        let check = if let Some(check) = self.ctx.set_global_checks.get(name) {
+            *check
+        } else {
+            let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+            let mut test = Body::new(None, span);
+            let globals = self.global_object_value_expression(span.start, span.end, &mut test);
+            let key = self.text_literal(name, span, &mut test);
+            let is_set = test.push_expr(Expr {
+                kind: ExprKind::DictContainsKey {
+                    dict: globals,
+                    key,
+                    lookup: smelt_hir::PropertyLookup::PrototypeChain,
+                },
+                ty: bool_ty,
+                span,
+            });
+            let message = format!("{name} is not defined");
+            let named = format!("smelt_check_set__{name}");
+            let check =
+                self.throwing_check(&named, test, is_set, ("ReferenceError", &message), span);
+            self.ctx.set_global_checks.insert(name.to_owned(), check);
+            check
+        };
+        let call = self.check_call(check, span, body);
+        let block = body.push_block(span);
         body.push_stmt_to_block(block, Stmt::Expr(call));
+        if let Some(checked) =
+            (usize::try_from(block.0).ok()).and_then(|at| body.blocks.get_mut(at))
+        {
+            checked.tail = Some(value);
+        }
+        let ty = Self::expr_ty(body, value);
+        body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty,
+            span,
+        })
     }
 
     /// The function that throws an `error` with `message` unless `binding` is
@@ -261,16 +309,36 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         });
+        let named = format!(
+            "smelt_check_initialized__{}__{}",
+            binding.name.replace('.', "_"),
+            self.ctx.krate.items.len()
+        );
+        let check = self.throwing_check(&named, body, evaluated, (error, &key.1), span);
+        self.ctx.early_read_checks.insert(key, check);
+        check
+    }
+
+    /// The function `name` that throws an `error` with `message` unless
+    /// `holds`, of its `body`, does.
+    fn throwing_check(
+        &mut self,
+        name: &str,
+        mut body: Body,
+        holds: ExprId,
+        (error, message): (&str, &str),
+        span: Span,
+    ) -> ItemId {
         let cond = self.unary_bool_expr(
             UnaryOp::Not,
-            evaluated,
+            holds,
             oxc::span::Span::new(span.start, span.end),
             &mut body,
         );
         // Through the panic channel: a valid program never takes it, so it
         // gives no function on the way an error channel or a value
         // (`PanicThrow`).
-        let throw = self.panic_throw_call(error, &key.1, span, &mut body);
+        let throw = self.panic_throw_call(error, message, span, &mut body);
         let then_block = body.push_block(span);
         body.push_stmt_to_block(then_block, Stmt::Expr(throw));
         body.push_stmt(Stmt::If {
@@ -279,13 +347,9 @@ impl ModuleBuilder<'_> {
             else_block: None,
         });
         let body = self.ctx.krate.push_body(body);
-        let name = self.intern_synthesized_name(&format!(
-            "smelt_check_initialized__{}__{}",
-            binding.name.replace('.', "_"),
-            self.ctx.krate.items.len()
-        ));
+        let name = self.intern_synthesized_name(name);
         let return_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-        let check = self.ctx.krate.push_item(Item::Function(Function {
+        self.ctx.krate.push_item(Item::Function(Function {
             name,
             span,
             type_params: Vec::new(),
@@ -298,9 +362,7 @@ impl ModuleBuilder<'_> {
             is_test: false,
             body: Some(body),
             owner: FunctionOwner::Module,
-        }));
-        self.ctx.early_read_checks.insert(key, check);
-        check
+        }))
     }
 
     /// The call throwing a new `class` error with `message` through the panic
@@ -360,12 +422,7 @@ impl ModuleBuilder<'_> {
             .types
             .intern(Type::Function(smelt_hir::FunctionType {
                 required_params: Some(params.len()),
-                params,
-                rest: None,
-                mutable_params: Vec::new(),
-                return_ty,
-                is_async: false,
-                may_throw: false,
+                ..smelt_hir::FunctionType::new(params, return_ty)
             }));
         let callee = body.push_expr(Expr {
             kind: ExprKind::Item(builtin, smelt_hir::TypeArguments::SYNTHESIZED_USE),

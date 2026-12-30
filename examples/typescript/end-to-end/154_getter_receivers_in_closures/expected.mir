@@ -25,7 +25,7 @@ fn present (FuncId(1)) -> List<String>
   bb0:
     %3 = closure ClosureId(0) [copy %0]
     %2 = move %3
-    %4 = closure ClosureId(1) [copy %0, copy %2]
+    %4 = closure ClosureId(1) [move %0, move %2]
     %5 = list_filter move %1, move %4
     return move %5
 
@@ -44,7 +44,7 @@ fn header (FuncId(3)) -> Optional<String>
     %1 param name: String
     %2 temp: Optional<String>
   bb0:
-    %2 = dict_get move %0.field1, move %1, _
+    %2 = dict_get copy %0.field1, move %1, _
     return move %2
 
 fn names (FuncId(4)) -> List<String>
@@ -52,7 +52,7 @@ fn names (FuncId(4)) -> List<String>
     %0 param this: Request
     %1 temp: List<String>
   bb0:
-    %1 = dict_keys move %0.field1
+    %1 = dict_keys copy %0.field1
     return move %1
 
 fn has (FuncId(5)) -> Bool
@@ -61,7 +61,7 @@ fn has (FuncId(5)) -> Bool
     %1 param name: String
     %2 temp: Bool
   bb0:
-    %2 = dict_contains_key move %0.field1, move %1, own
+    %2 = dict_contains_key copy %0.field1, move %1, own
     return move %2
 
 fn new (FuncId(6)) -> Context
@@ -82,14 +82,14 @@ fn __smelt_get_req (FuncId(7)) -> Request
     %3 temp: Bool
     %4 temp: Request
   bb0:
-    %2 = move %0.field8 + 1.0
+    %2 = copy %0.field8 + 1.0
     %0.field8 = move %2
     %3 = copy %0.field18 == none
     switch move %3 ? bb1 : bb2
   bb1:
-    %4 = call fn2(move %0.field19) -> bb3
+    %4 = call fn2(copy %0.field19) -> bb3
   bb2:
-    return move %0.field18
+    return copy %0.field18
   bb3:
     %1 = move %4
     %0.field18 = move %1
@@ -159,7 +159,7 @@ fn main (FuncId(9)) -> None
     %18 = string_join move %17, ","
     %19 = call @console_log(move %18) -> bb11
   bb11:
-    %20 = call @console_log(move %1.field8) -> bb12
+    %20 = call @console_log(copy %1.field8) -> bb12
   bb12:
     return undefined
 

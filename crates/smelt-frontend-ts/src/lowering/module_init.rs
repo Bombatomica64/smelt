@@ -657,6 +657,7 @@ impl ModuleBuilder<'_> {
         if let Some(plan) = std::mem::take(&mut self.test_plan).finish(module.body) {
             self.ctx.krate.test_plans.push(plan);
         }
+        self.settle_slot_reads(first_body);
         self.finish_int32_bodies(first_body, &module.items)
             .map_err(|error| vec![error])?;
         Ok(self.ctx.krate.push_module(module))

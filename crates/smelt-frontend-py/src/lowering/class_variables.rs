@@ -62,6 +62,8 @@ pub struct ProgramClasses {
     /// `(receiver, method)` for every method call: the receiver when it is a
     /// name, else nothing.
     calls: HashSet<(String, String)>,
+    /// The `TypedDict`s of the program.
+    typed_dicts: std::rc::Rc<TypedDicts>,
     /// Whether the program calls function values with unpacked arguments.
     held_calls: HeldCallNames,
     /// Whether the program names an `__eq__` (`super().__eq__(other)`) rather
@@ -79,8 +81,7 @@ pub struct ProgramClasses {
     distinct: crate::distinct_classes::DistinctClasses,
     /// The annotations that keep the object put in their slot.
     kept_members: crate::kept_members::KeptMembers,
-    /// The types `ty` finds in each module of a program of several, with the
-    /// module's path and source.
+    /// The types `ty` finds in each module, with the module's path and source.
     types: Vec<(String, String, crate::ty_resolve::ResolvedTypes)>,
     /// How the classes are related, worked out when first asked.
     hierarchy: std::cell::OnceCell<ClassHierarchy>,
@@ -110,18 +111,27 @@ pub struct ProgramClasses {
 }
 
 impl ProgramClasses {
-    /// Read the Python modules `sources`. One that does not parse is skipped:
-    /// its own lowering reports the error.
+    /// Read the Python modules `modules` of the program in `project`, each its path and
+    /// its source, and the types `ty` finds in them. One that does not parse is
+    /// skipped: its own lowering reports the error.
     #[must_use]
-    pub fn read<'source>(sources: impl IntoIterator<Item = &'source str>) -> Self {
+    pub fn read(modules: Vec<(String, String)>, project: &Path) -> Self {
         let mut program = Self::default();
-        for source in sources {
-            if let Ok(parsed) = ruff_python_parser::parse_module(source) {
-                let aliased = with_methods_written(parsed.syntax());
-                let module = aliased.as_ref().unwrap_or_else(|| parsed.syntax());
-                program.add(ClassAttributeStores::of(module));
-                program.held_calls.read(module);
-            }
+        let parsed = modules.iter().map(|(_, source)| ruff_python_parser::parse_module(source).ok().map(ruff_python_parser::Parsed::into_syntax)).collect::<Vec<_>>();
+        let mut typed_dicts = TypedDicts::read(parsed.iter().flatten());
+        let found = crate::ty_resolve::ResolvedTypes::of_program(&modules, project);
+        for (module, types) in parsed.iter().zip(&found).filter_map(|(module, types)| Some((module.as_ref()?, types))) {
+            typed_dicts.read_displays(module, types);
+        }
+        program.types = modules.into_iter().zip(found).map(|((path, source), types)| (path, source, types)).collect();
+        program.typed_dicts = std::rc::Rc::new(typed_dicts);
+        for written in parsed.iter().flatten() {
+            let structured = program.typed_dicts.written(written);
+            let classes = structured.as_ref().unwrap_or(written);
+            let aliased = with_methods_written(classes);
+            let module = aliased.as_ref().unwrap_or(classes);
+            program.add(ClassAttributeStores::of(module));
+            program.held_calls.read(module);
         }
         program.add_copied_stores();
         program.mark_declining_methods();
@@ -154,28 +164,25 @@ impl ProgramClasses {
         &self.distinct
     }
 
-    /// The same program, with the types of `modules`, each its path and its
-    /// source. One module alone is resolved when it is lowered.
-    #[must_use]
-    pub fn with_types_of(mut self, modules: Vec<(String, String)>) -> Self {
-        if modules.len() > 1 {
-            let found = crate::ty_resolve::ResolvedTypes::of_program(&modules);
-            self.types = modules.into_iter().zip(found).map(|((path, source), types)| (path, source, types)).collect();
-        }
-        self
-    }
-
     /// The types of the module at `path`, when they were found in `source`.
     pub(crate) fn types_of(&self, path: &str, source: &str) -> Option<crate::ty_resolve::ResolvedTypes> {
         self.types.iter().find(|(known, text, _)| known == path && text == source).map(|(_, _, types)| types.clone())
     }
 
     /// The same program, with what the slots of `modules`, each its path and its
-    /// source, keep (`kept_members.rs`).
+    /// source, keep (`kept_members.rs`). No container keeps the classes `left_out`.
     #[must_use]
-    pub fn with_kept_members(mut self, modules: &[(String, String)]) -> Self {
-        self.kept_members = crate::kept_members::KeptMembers::read(modules.iter().map(|(path, source)| (path.as_str(), source.as_str())));
+    pub fn with_kept_members(mut self, modules: &[(String, String)], left_out: &std::collections::BTreeSet<String>) -> Self {
+        let texts = modules.iter().map(|(path, source)| (path.as_str(), source.as_str()));
+        self.kept_members = crate::kept_members::KeptMembers::read(texts, left_out);
         self
+    }
+
+    /// The classes whose instances some container keeps beside the type it is declared
+    /// with.
+    #[must_use]
+    pub const fn classes_in_containers(&self) -> &std::collections::BTreeSet<String> {
+        self.kept_members.contained()
     }
 
     /// The same program, with what its decorators may name.
@@ -368,7 +375,7 @@ impl ModuleBuilder<'_> {
             let mut program = ProgramClasses::default();
             program.add(stores);
             program.add_copied_stores();
-            program.kept_members = crate::kept_members::KeptMembers::of_modules(&[(self.path.clone(), module.clone())]);
+            program.kept_members = crate::kept_members::KeptMembers::of_modules(&[(self.path.clone(), module.clone())], &std::collections::BTreeSet::new());
             self.enter_program(std::rc::Rc::new(program));
         }
     }

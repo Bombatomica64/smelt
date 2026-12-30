@@ -17,8 +17,9 @@ use std::{
 
 use common::{
     NODE_ORACLE, TempProject, TestResult, build_generated_tests, cargo_run_manifest,
-    cargo_test_manifest, ensure, ensure_eq, ensure_program_prints, node_runs_typescript,
-    output_within, program_run_limit, run_generated_tests, smelt_in, tool_missing, workspace_root,
+    cargo_test_manifest, ensure, ensure_eq, ensure_program_prints, nested_cargo,
+    node_runs_typescript, output_within, program_run_limit, remembered, run_generated_tests,
+    smelt_in, tool_missing, workspace_root,
 };
 
 /// The order of the import declarations of each module in `src`.
@@ -566,15 +567,17 @@ fn constants_copying_each_other_through_an_import_cycle() -> TestResult {
             fs::write(root.join(file), text)?;
         }
         smelt_in(root, arguments)?;
-        let Err(error) = cargo_run_manifest(&root.join("dist/Cargo.toml")) else {
-            return Err(format!("`const A{annotation} = B` ran without an error").into());
-        };
-        ensure(
-            error
-                .to_string()
-                .contains("ReferenceError: Cannot access 'A' before initialization"),
-            format!("`const A{annotation} = B`: {error}"),
-        )?;
+        remembered(root, || {
+            let Err(error) = cargo_run_manifest(&root.join("dist/Cargo.toml")) else {
+                return Err(format!("`const A{annotation} = B` ran without an error").into());
+            };
+            ensure(
+                error
+                    .to_string()
+                    .contains("ReferenceError: Cannot access 'A' before initialization"),
+                format!("`const A{annotation} = B`: {error}"),
+            )
+        })?;
     }
     Ok(())
 }
@@ -710,11 +713,13 @@ fn test_files_evaluate_their_imports() -> TestResult {
         );
         fs::write(root.join("Smelt.toml"), manifest)?;
         smelt_in(root, &["build"])?;
-        let printed = cargo_test_manifest(&root.join("dist/Cargo.toml"))?;
-        ensure(
-            printed.contains("test result: ok. 2 passed"),
-            format!("test-file-imports {order:?}: generated tests\n{printed}"),
-        )?;
+        remembered(root, || {
+            let printed = cargo_test_manifest(&root.join("dist/Cargo.toml"))?;
+            ensure(
+                printed.contains("test result: ok. 2 passed"),
+                format!("test-file-imports {order:?}: generated tests\n{printed}"),
+            )
+        })?;
     }
     Ok(())
 }
@@ -735,49 +740,50 @@ fn test_file_importing_the_entry_evaluates_in_node_order() -> TestResult {
         );
         fs::write(root.join("Smelt.toml"), manifest)?;
         smelt_in(root, &["build"])?;
-        let build =
-            build_generated_tests(&mut Command::new("cargo"), &root.join("dist/Cargo.toml"))?;
-        let output = run_generated_tests(build.executables(), |run| {
-            run.arg("--nocapture");
+        remembered(root, || {
+            let build = build_generated_tests(&mut nested_cargo(), &root.join("dist/Cargo.toml"))?;
+            let output = run_generated_tests(build.executables(), |run| {
+                run.arg("--nocapture");
+            })?;
+            let printed = String::from_utf8(output.stdout)?;
+            ensure(
+                output.status.success(),
+                format!("{case} {order:?}: generated tests\n{printed}"),
+            )?;
+            let actual = printed
+                .lines()
+                .find(|line| line.starts_with("ACTUAL "))
+                .ok_or_else(|| format!("{case} {order:?}: no ACTUAL line\n{printed}"))?
+                .to_owned();
+            if !node_runs_typescript() {
+                tool_missing(case, &[NODE_ORACLE])?;
+                return Ok(());
+            }
+            // Node runs the test file's own imports, in its order, and prints the
+            // same value.
+            let test_file = fs::read_to_string(root.join("src/main.test.ts"))?;
+            let mut script = test_file
+                .lines()
+                .filter(|line| line.starts_with("import ") && !line.contains("vitest"))
+                .map(|line| line.replace("\"./", "\"./src/"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            script.push_str("\nconsole.log(\"ACTUAL\", total() + xv);\n");
+            fs::write(root.join("order.ts"), script)?;
+            let mut node = Command::new("node");
+            node.current_dir(root).args([
+                "--experimental-transform-types",
+                "--no-warnings",
+                "order.ts",
+            ]);
+            let node_output = output_within(&mut node, program_run_limit(), case)?;
+            let expected = String::from_utf8(node_output.stdout)?.trim_end().to_owned();
+            ensure_eq(
+                &actual,
+                &expected,
+                format!("{case} {order:?}: test file order against Node"),
+            )
         })?;
-        let printed = String::from_utf8(output.stdout)?;
-        ensure(
-            output.status.success(),
-            format!("{case} {order:?}: generated tests\n{printed}"),
-        )?;
-        let actual = printed
-            .lines()
-            .find(|line| line.starts_with("ACTUAL "))
-            .ok_or_else(|| format!("{case} {order:?}: no ACTUAL line\n{printed}"))?
-            .to_owned();
-        if !node_runs_typescript() {
-            tool_missing(case, &[NODE_ORACLE])?;
-            continue;
-        }
-        // Node runs the test file's own imports, in its order, and prints the
-        // same value.
-        let test_file = fs::read_to_string(root.join("src/main.test.ts"))?;
-        let mut script = test_file
-            .lines()
-            .filter(|line| line.starts_with("import ") && !line.contains("vitest"))
-            .map(|line| line.replace("\"./", "\"./src/"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        script.push_str("\nconsole.log(\"ACTUAL\", total() + xv);\n");
-        fs::write(root.join("order.ts"), script)?;
-        let mut node = Command::new("node");
-        node.current_dir(root).args([
-            "--experimental-transform-types",
-            "--no-warnings",
-            "order.ts",
-        ]);
-        let node_output = output_within(&mut node, program_run_limit(), case)?;
-        let expected = String::from_utf8(node_output.stdout)?.trim_end().to_owned();
-        ensure_eq(
-            &actual,
-            &expected,
-            format!("{case} {order:?}: test file order against Node"),
-        )?;
     }
     Ok(())
 }
@@ -826,11 +832,13 @@ fn modules_that_do_nothing_are_left_out() -> TestResult {
     );
     fs::write(root.join("Smelt.toml"), manifest)?;
     smelt_in(root, &["build"])?;
-    let printed = cargo_test_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure(
-        printed.contains("test result: ok. 2 passed"),
-        format!("{case}: generated tests\n{printed}"),
-    )
+    remembered(root, || {
+        let printed = cargo_test_manifest(&root.join("dist/Cargo.toml"))?;
+        ensure(
+            printed.contains("test result: ok. 2 passed"),
+            format!("{case}: generated tests\n{printed}"),
+        )
+    })
 }
 
 /// An error thrown while a module loads ends the program before the entry
@@ -846,14 +854,16 @@ fn module_behind_an_idle_one_throws_at_load() -> TestResult {
         )?;
     }
     smelt_in(root, &["build"])?;
-    let Err(failure) = cargo_run_manifest(&root.join("dist/Cargo.toml")) else {
-        return Err("the program ends with the module's error".into());
-    };
-    let report = failure.to_string();
-    ensure(
-        report.contains("stdout:\nbefore 2\n\nstderr:") && report.contains("module failed"),
-        format!("the first line printed, then the error: {report}"),
-    )
+    remembered(root, || {
+        let Err(failure) = cargo_run_manifest(&root.join("dist/Cargo.toml")) else {
+            return Err("the program ends with the module's error".into());
+        };
+        let report = failure.to_string();
+        ensure(
+            report.contains("stdout:\nbefore 2\n\nstderr:") && report.contains("module failed"),
+            format!("the first line printed, then the error: {report}"),
+        )
+    })
 }
 
 /// The Python side of [`modules_that_do_nothing_are_left_out`]: import-time
@@ -872,7 +882,9 @@ fn python_modules_that_do_nothing_are_left_out() -> TestResult {
     )?;
     if common::python_runs_corpus() {
         let output = output_within(
-            Command::new("python3").current_dir(root).arg("src/main.py"),
+            Command::new("python3")
+                .current_dir(root)
+                .args(["-B", "src/main.py"]),
             program_run_limit(),
             case,
         )?;

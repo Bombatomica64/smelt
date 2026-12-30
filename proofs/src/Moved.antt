@@ -1,0 +1,112 @@
+-- A dictionary with no static type that is read as a `TypedDict`: `move_to_row` and `giving_back` in
+-- crates/smelt-runtime/src/runtime/py_wide.rs.
+--
+-- The struct takes the entries over and the dictionary reads and writes there from then on, so that both names
+-- stand for one object, as in CPython. A write through the dictionary that leaves something the struct cannot
+-- hold raises, and the entries are what they were. A number says here which entries a dictionary has; `fits` says
+-- whether the struct can hold them: each required key is there, and each value is of its type.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond, false, not, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Store : Type 0 where
+  loose : ℕ → Store  -- the dictionary has its entries itself
+  moved : ℕ → Store  -- the struct has them
+
+-- the entries that either name finds
+unfoldable pub content : Store → ℕ
+content (loose c) = c
+content (moved c) = c
+
+-- the dictionary is read as the struct; where the entries do not fit the read raises
+unfoldable pub take : (ℕ → Bool) → Store → Store
+take fits (loose c) = cond (fits c) (moved c) (loose c)
+take fits (moved c) = moved c
+
+-- a write through the dictionary: `f` takes the entries from before to those after
+unfoldable pub give : (ℕ → Bool) → (ℕ → ℕ) → Store → Store
+give fits f (loose c) = loose (f c)
+give fits f (moved c) = cond (fits (f c)) (moved (f c)) (moved c)
+
+unfoldable pub refuses : (ℕ → Bool) → (ℕ → ℕ) → Store → Bool
+refuses fits f (loose c) = false
+refuses fits f (moved c) = not (fits (f c))
+
+mod _ (fits : ℕ → Bool) where
+  -- what the program has done so far: the entries of CPython's dictionary, and where the generated program has them
+  pub data Run : ℕ → Store → Type 0 where
+    built : (c : ℕ) → Run c (loose c)
+    taken : {held : ℕ} {at : Store} → Run held at → Run held (take fits at)
+    typed : {held c : ℕ} (f : ℕ → ℕ) → Run held (moved c) → fits (f c) ≡ true → Run (f held) (moved (f c))
+    given : {held : ℕ} {at : Store} (f : ℕ → ℕ) → Run held at → refuses fits f at ≡ false → Run (f held) (give fits f at)
+    raised : {held : ℕ} {at : Store} (f : ℕ → ℕ) → Run held at → refuses fits f at ≡ true → Run held (give fits f at)
+
+take_content : (fits : ℕ → Bool) (at : Store) → content (take fits at) ≡ content at
+unfolding take content
+take_content fits (moved c) = refl
+take_content fits (loose c) = go (fits c)
+  where
+    go : (b : Bool) → content (cond b (moved c) (loose c)) ≡ c
+    go true = refl
+    go false = refl
+
+given_content : (fits : ℕ → Bool) (f : ℕ → ℕ) (at : Store) → refuses fits f at ≡ false
+    → content (give fits f at) ≡ f (content at)
+unfolding give content refuses
+given_content fits f (loose c) r = refl
+given_content fits f (moved c) r = go (fits (f c)) r
+  where
+    go : (b : Bool) → not b ≡ false → content (cond b (moved (f c)) (moved c)) ≡ f c
+    go true e = refl
+    go false e = absurd (grind_qf e)
+
+raised_content : (fits : ℕ → Bool) (f : ℕ → ℕ) (at : Store) → refuses fits f at ≡ true
+    → content (give fits f at) ≡ content at
+unfolding give content refuses
+raised_content fits f (loose c) r = absurd (grind_qf r)
+raised_content fits f (moved c) r = go (fits (f c)) r
+  where
+    go : (b : Bool) → not b ≡ true → content (cond b (moved (f c)) (moved c)) ≡ c
+    go true e = absurd (grind_qf e)
+    go false e = refl
+
+-- No write is lost, through whichever name, and one that raises changes nothing.
+pub one_sound : (fits : ℕ → Bool) {held : ℕ} {at : Store} → Run fits held at → content at ≡ held
+unfolding content
+one_sound fits (built c) = refl
+one_sound fits (taken {at = at} r) = take_content fits at ∙ one_sound fits r
+one_sound fits (typed f r e) = ap f (one_sound fits r)
+one_sound fits (given {at = at} f r e) = given_content fits f at e ∙ ap f (one_sound fits r)
+one_sound fits (raised {at = at} f r e) = raised_content fits f at e ∙ one_sound fits r
+
+-- whether the struct, where it has the entries, holds its own type
+unfoldable pub sound : (ℕ → Bool) → Store → Bool
+sound fits (loose c) = true
+sound fits (moved c) = fits c
+
+take_fits : (fits : ℕ → Bool) (at : Store) → sound fits at ≡ true → sound fits (take fits at) ≡ true
+unfolding take sound
+take_fits fits (moved c) s = s
+take_fits fits (loose c) s = go (fits c) refl
+  where
+    go : (b : Bool) → fits c ≡ b → sound fits (cond b (moved c) (loose c)) ≡ true
+    go true e = e
+    go false e = refl
+
+give_fits : (fits : ℕ → Bool) (f : ℕ → ℕ) (at : Store) → sound fits at ≡ true → sound fits (give fits f at) ≡ true
+unfolding give sound
+give_fits fits f (loose c) s = refl
+give_fits fits f (moved c) s = go (fits (f c)) refl
+  where
+    go : (b : Bool) → fits (f c) ≡ b → sound fits (cond b (moved (f c)) (moved c)) ≡ true
+    go true e = e
+    go false e = s
+
+-- Whatever ran, a read by a key of the struct finds a value of the key's type.
+pub row_sound : (fits : ℕ → Bool) {held : ℕ} {at : Store} → Run fits held at → sound fits at ≡ true
+unfolding sound
+row_sound fits (built c) = refl
+row_sound fits (taken {at = at} r) = take_fits fits at (row_sound fits r)
+row_sound fits (typed f r e) = e
+row_sound fits (given {at = at} f r e) = give_fits fits f at (row_sound fits r)
+row_sound fits (raised {at = at} f r e) = give_fits fits f at (row_sound fits r)

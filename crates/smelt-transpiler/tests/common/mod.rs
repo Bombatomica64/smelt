@@ -24,10 +24,12 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use sha2::{Digest as _, Sha256};
 use smelt_specialize::prereq::{locate_executable, missing_prerequisite};
 
 pub(crate) mod parity_cache;
 pub(crate) mod smelt_bin;
+mod smelt_server;
 
 /// Result type used by integration tests.
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -57,21 +59,7 @@ pub(crate) fn workspace_root() -> Result<&'static Path, io::Error> {
 
 /// Runs the `smelt` binary from the workspace root and returns stdout.
 pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
-    let output = Command::new(smelt_bin::smelt_bin()?)
-        .current_dir(workspace_root()?)
-        .args(args)
-        .output()?;
-
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "smelt failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ))
-        .into());
-    }
-
-    Ok(String::from_utf8(output.stdout)?)
+    smelt_in(workspace_root()?, args)
 }
 
 /// Runs the `smelt` binary from `dir` and returns stdout.
@@ -82,21 +70,25 @@ pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
 /// directory — so a test that wants to prove the two are not confused has to
 /// choose the working directory itself.
 pub(crate) fn smelt_in(dir: &Path, args: &[&str]) -> TestResult<String> {
-    let output = Command::new(smelt_bin::smelt_bin()?)
-        .current_dir(dir)
-        .args(args)
-        .output()?;
-
-    if !output.status.success() {
+    let built = match args {
+        ["build"] => Some(dir.to_path_buf()),
+        ["--manifest-path", manifest, "build"] => {
+            dir.join(manifest).parent().map(Path::to_path_buf)
+        }
+        _ => None,
+    };
+    if let Some(project) = built {
+        parity_cache::stores().share_evaluations(&project)?;
+    }
+    let ran = smelt_server::run(smelt_bin::smelt_bin()?, dir, args)?;
+    if !ran.success {
         return Err(io::Error::other(format!(
             "smelt failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+            ran.stdout, ran.stderr
         ))
         .into());
     }
-
-    Ok(String::from_utf8(output.stdout)?)
+    Ok(ran.stdout)
 }
 
 /// Temporary project directory used by integration tests.
@@ -207,6 +199,20 @@ fn nested_rustc() -> OsString {
     })
 }
 
+/// A command for the `cargo` that built this test, when it is still there.
+///
+/// The `cargo` on `PATH` is usually the rustup proxy, which spends more time
+/// finding the toolchain than Cargo then spends on a small command, and may
+/// find another toolchain than [`nested_rustc`].
+pub(crate) fn nested_cargo() -> Command {
+    let built_with = Path::new(env!("CARGO"));
+    if built_with.exists() {
+        Command::new(built_with)
+    } else {
+        Command::new("cargo")
+    }
+}
+
 /// A short stable name of [`nested_rustc`] (a hash of its `rustc -vV`),
 /// computed once per process.
 ///
@@ -256,8 +262,29 @@ pub(crate) struct BuildSlot {
     package: Option<String>,
     /// The Cargo [`Self::apply`] pointed here, `None` while nothing was built.
     cargo: Option<BuildCargo>,
+    /// Where the pool keeps the lock files of the current [`resolution_period`].
+    kept_locks: PathBuf,
     /// The held lock; released when the slot drops.
     _lock: fs::File,
+}
+
+/// How long a dependency resolution is reused: one attempt of a CI run, or one
+/// day elsewhere.
+///
+/// Generated manifests name version ranges, so the newest release that fits is
+/// part of what the suites check. A CI run therefore never reads a resolution
+/// of another run, whatever its caches restore. `var` reads the environment.
+pub(crate) fn resolution_period(
+    var: impl Fn(&str) -> Option<String>,
+    now: SystemTime,
+) -> TestResult<String> {
+    const DAY: u64 = 24 * 60 * 60;
+    if let Some(run) = var("GITHUB_RUN_ID") {
+        let attempt = var("GITHUB_RUN_ATTEMPT").unwrap_or_default();
+        return Ok(format!("run-{run}-{attempt}"));
+    }
+    let seconds = now.duration_since(UNIX_EPOCH)?.as_secs();
+    Ok(format!("day-{}", seconds.div_euclid(DAY)))
 }
 
 /// The Cargo a generated crate was built with. The working directory is part
@@ -301,8 +328,10 @@ impl BuildSlot {
                 .open(root.join(format!("slot{slot}.lock")))?;
             Ok((slot, lock))
         };
+        let period = resolution_period(|name| std::env::var(name).ok(), SystemTime::now())?;
         let held = |slot: usize, lock: fs::File| Self {
             dir: root.join(format!("slot{slot}")),
+            kept_locks: root.join("resolved").join(&period),
             package: fs::read_to_string(manifest)
                 .ok()
                 .and_then(|text| package_name(&text)),
@@ -339,7 +368,46 @@ impl BuildSlot {
             .env("CARGO_BUILD_BUILD_DIR", &self.dir)
             .env("CARGO_TARGET_DIR", crate_dir.join("target"))
             .env("CARGO_INCREMENTAL", "0")
+            .envs(parity_cache::GENERATED_PROFILE.iter().copied())
             .env("RUSTC", nested_rustc());
+    }
+
+    /// Gives the crate of `manifest` the lock file an earlier crate with the
+    /// same manifest text resolved to in this [`resolution_period`], when it has
+    /// none of its own.
+    ///
+    /// Resolving a generated manifest from nothing asks the registry about each
+    /// dependency and costs more than the rest of Cargo's work on the crate. A
+    /// lock only pins versions: Cargo still completes one that does not fit.
+    pub(crate) fn lend_lock(&self, manifest: &Path) -> io::Result<()> {
+        let lock = manifest.with_file_name("Cargo.lock");
+        let kept = self.kept_lock(manifest)?;
+        if !lock.exists() && kept.exists() {
+            fs::copy(kept, lock)?;
+        }
+        Ok(())
+    }
+
+    /// Keeps the lock file `manifest` resolved to for [`Self::lend_lock`].
+    pub(crate) fn keep_lock(&self, manifest: &Path) -> io::Result<()> {
+        let lock = manifest.with_file_name("Cargo.lock");
+        let kept = self.kept_lock(manifest)?;
+        if lock.exists() && !kept.exists() {
+            // Renamed into place: a test process killed while copying must not
+            // leave half a lock file for every later run.
+            let partial = self.dir.with_extension("lock-partial");
+            fs::copy(lock, &partial)?;
+            fs::create_dir_all(&self.kept_locks)?;
+            fs::rename(partial, kept)?;
+        }
+        Ok(())
+    }
+
+    /// Where the pool keeps the lock file of a manifest with `manifest`'s text.
+    fn kept_lock(&self, manifest: &Path) -> io::Result<PathBuf> {
+        let text = fs::read(manifest)?;
+        let name = format!("{}.lock", hex::encode(Sha256::digest(text)));
+        Ok(self.kept_locks.join(name))
     }
 }
 
@@ -390,12 +458,7 @@ impl GeneratedBuild {
 
 /// Runs `cargo run --manifest-path` for a generated crate and returns stdout.
 pub(crate) fn cargo_run_manifest(manifest: &Path) -> TestResult<String> {
-    run_generated_crate(&mut Command::new("cargo"), manifest)
-}
-
-/// Like [`cargo_run_manifest`], returning stdout and stderr.
-pub(crate) fn cargo_run_manifest_streams(manifest: &Path) -> TestResult<(String, String)> {
-    run_generated_crate_streams(&mut Command::new("cargo"), manifest, |_| {})
+    run_generated_crate(&mut nested_cargo(), manifest)
 }
 
 /// Replaces `from`, which must be there once, in the generated `main.rs` of
@@ -422,15 +485,40 @@ pub(crate) fn hold_print_flusher_back(dist: &Path) -> TestResult {
     )
 }
 
-/// Builds the generated crate `manifest` and hands the path of its binary to
-/// `check`, for a test that runs it in more than one way.
+/// Runs `check`, which builds the crate generated in `project_root/dist` and
+/// looks at more than what it prints. It runs each time, since what it asks is
+/// in no key: a pass only tells `scripts/parity.sh changed` that this test
+/// passed on this very crate.
+pub(crate) fn remembered(project_root: &Path, check: impl FnOnce() -> TestResult) -> TestResult {
+    let test = std::thread::current();
+    parity_cache::stores().check_each_time(
+        &parity_cache::CrateRunKeyInput {
+            crate_dir: &project_root.join("dist"),
+            project_root,
+            profile: "dev",
+            comparison_mode: test.name().unwrap_or("unnamed"),
+            args: &[],
+            stdin: &[],
+            env: &[],
+            unset: &[],
+            expected: "",
+        },
+        check,
+    )
+}
+
+/// Builds the crate generated in `project_root/dist` and hands the path of its
+/// binary to `check`, for a test that runs it in its own way ([`remembered`]).
 pub(crate) fn with_generated_binary(
-    manifest: &Path,
+    project_root: &Path,
     check: impl FnOnce(&Path) -> TestResult,
 ) -> TestResult {
-    // `_build` holds the build slot until the runs are over.
-    let (binary, _build) = build_generated_crate(&mut Command::new("cargo"), manifest)?;
-    check(&binary)
+    remembered(project_root, || {
+        let manifest = project_root.join("dist/Cargo.toml");
+        // `_build` holds the build slot until the runs are over.
+        let (binary, _build) = build_generated_crate(&mut nested_cargo(), &manifest)?;
+        check(&binary)
+    })
 }
 
 /// Like [`cargo_run_manifest`], with the generated crate built in its
@@ -438,10 +526,8 @@ pub(crate) fn with_generated_binary(
 /// pins, which an unoptimized build would measure instead of the generated
 /// code's algorithm.
 pub(crate) fn cargo_run_manifest_release(manifest: &Path) -> TestResult<String> {
-    let mut build = build_generated_artifacts(
-        Command::new("cargo").arg("build").arg("--release"),
-        manifest,
-    )?;
+    let mut build =
+        build_generated_artifacts(nested_cargo().arg("build").arg("--release"), manifest)?;
     let binary = build.executables.pop().ok_or_else(|| {
         io::Error::other(format!(
             "cargo built {} but reported no binary",
@@ -614,8 +700,10 @@ pub(crate) fn run_generated_tests(
 /// here affect generated binaries and MUST bump `CRATE_CACHE_SCHEMA` in
 /// `parity_cache.rs`.
 fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<GeneratedBuild> {
+    parity_cache::stores().ensure_may_run()?;
     let mut slot = BuildSlot::acquire(manifest)?;
     slot.apply(command, manifest);
+    slot.lend_lock(manifest)?;
     let output = command
         .arg("--quiet")
         .arg("--message-format=json-render-diagnostics")
@@ -629,6 +717,7 @@ fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResu
         ))
         .into());
     }
+    slot.keep_lock(manifest)?;
     let mut executables = Vec::new();
     for line in String::from_utf8(output.stdout)?.lines() {
         let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -655,15 +744,6 @@ fn run_generated_crate_with(
     manifest: &Path,
     configure: impl FnOnce(&mut Command),
 ) -> TestResult<String> {
-    run_generated_crate_streams(command, manifest, configure).map(|(stdout, _)| stdout)
-}
-
-/// [`run_generated_crate_with`], returning stdout and stderr.
-fn run_generated_crate_streams(
-    command: &mut Command,
-    manifest: &Path,
-    configure: impl FnOnce(&mut Command),
-) -> TestResult<(String, String)> {
     // `_build` holds the build slot until the run is over.
     let (binary, _build) = build_generated_crate(command, manifest)?;
     let mut run = Command::new(&binary);
@@ -678,10 +758,7 @@ fn run_generated_crate_streams(
         .into());
     }
 
-    Ok((
-        String::from_utf8(output.stdout)?,
-        String::from_utf8(output.stderr)?,
-    ))
+    Ok(String::from_utf8(output.stdout)?)
 }
 
 /// Builds a generated crate through `command` (a `cargo` command, possibly
@@ -1044,7 +1121,7 @@ pub(crate) fn cargo_run_manifest_with_env(
     env: &[(&str, &str)],
     unset: &[&str],
 ) -> TestResult<String> {
-    run_generated_crate_with(&mut Command::new("cargo"), manifest, |run| {
+    run_generated_crate_with(&mut nested_cargo(), manifest, |run| {
         for (key, value) in env {
             run.env(key, value);
         }
@@ -1057,7 +1134,7 @@ pub(crate) fn cargo_run_manifest_with_env(
 /// Builds a generated crate's tests, runs them under [`program_run_limit`],
 /// and returns stdout.
 pub(crate) fn cargo_test_manifest(manifest: &Path) -> TestResult<String> {
-    let build = build_generated_tests(&mut Command::new("cargo"), manifest)?;
+    let build = build_generated_tests(&mut nested_cargo(), manifest)?;
     let output = run_generated_tests(build.executables(), |_| {})?;
 
     if !output.status.success() {

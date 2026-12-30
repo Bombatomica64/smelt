@@ -376,6 +376,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -947,14 +948,14 @@ fn main() {
     let _smelt_tmp_10: Init;
     let created: SmeltResponse = SmeltResponse::from_parts(201.0, smelt_text!("Created").clone(), SmeltHeaders::new(), SmeltBody::from_text(smelt_text!("hi")));
     let failed: SmeltResponse = SmeltResponse::from_parts(500.0, smelt_text!("Boom").clone(), SmeltHeaders::new(), SmeltBody::from_text(smelt_text!("no")));
-    let _smelt_tmp_4: JsString = describe(&{ let smelt_host_value = created; Init { status: Some(smelt_host_value.status()), status_text: Some(JsString::from(smelt_host_value.status_text())), ok: Some(smelt_host_value.ok()), label: None } });
+    let _smelt_tmp_4: JsString = describe({ let smelt_host_value = created; Init { status: Some(smelt_host_value.status()), status_text: Some(JsString::from(smelt_host_value.status_text())), ok: Some(smelt_host_value.ok()), label: None } });
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     let _smelt_tmp_6: JsString = describe_maybe(Some({ let smelt_host_value = failed; Init { status: Some(smelt_host_value.status()), status_text: Some(JsString::from(smelt_host_value.status_text())), ok: Some(smelt_host_value.ok()), label: None } }));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     let _smelt_tmp_8: JsString = describe_maybe(None::<Init>);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
     _smelt_tmp_10 = Init { status: Some(7.0), status_text: None::<JsString>, ok: None::<bool>, label: Some(smelt_text!("plain").clone()) };
-    let _smelt_tmp_11: JsString = describe(&_smelt_tmp_10);
+    let _smelt_tmp_11: JsString = describe(_smelt_tmp_10);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     return;
 }
@@ -966,17 +967,17 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn describe(init: &Init) -> JsString {
+pub(crate) fn describe(init: Init) -> JsString {
     let _smelt_tmp_1: f64 = init.status.unwrap_or(0.0);
     let _smelt_tmp_2: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + smelt_text!("/");
-    let _smelt_tmp_4: JsString = init.status_text.clone().unwrap_or(smelt_text!("-").clone());
+    let _smelt_tmp_4: JsString = init.status_text.unwrap_or(smelt_text!("-").clone());
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + smelt_text!("/");
     let _smelt_tmp_7: bool = init.ok.unwrap_or(false);
     let _smelt_tmp_8: JsString = _smelt_tmp_6 + &JsString::from(_smelt_tmp_7.to_string());
     let _smelt_tmp_9: JsString = _smelt_tmp_8 + smelt_text!("/");
-    let _smelt_tmp_10: JsString = init.label.clone().unwrap_or(smelt_text!("none").clone());
+    let _smelt_tmp_10: JsString = init.label.unwrap_or(smelt_text!("none").clone());
     let _smelt_tmp_11: JsString = _smelt_tmp_9 + &_smelt_tmp_10;
     return _smelt_tmp_11;
 }
@@ -986,7 +987,7 @@ pub(crate) fn describe_maybe(init: Option<Init>) -> JsString {
     if _smelt_tmp_1 {
     return smelt_text!("absent").clone();
     } else {
-    let _smelt_tmp_2: JsString = describe(&init.expect("optional value was absent after narrowing"));
+    let _smelt_tmp_2: JsString = describe(init.expect("optional value was absent after narrowing"));
     return _smelt_tmp_2;
     }
 }

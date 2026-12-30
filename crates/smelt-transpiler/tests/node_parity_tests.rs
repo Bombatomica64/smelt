@@ -13,9 +13,9 @@ mod node_parity;
 use std::fs;
 
 use common::{
-    CachedCrateCheck, TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_with_env,
-    ensure, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn, smelt_in,
-    verify_generated_crate_stdout, workspace_root,
+    CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
+    ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn,
+    smelt_in, verify_generated_crate_stdout, with_generated_binary, workspace_root,
 };
 
 /// Build fixture `name` and check its stdout against the golden and Node.
@@ -729,22 +729,19 @@ build = false
 "#,
         )?;
         smelt_in(root, &["build"])?;
-        let output = std::process::Command::new("cargo")
-            .args(["run", "--quiet", "--manifest-path", "dist/Cargo.toml"])
-            .current_dir(root)
-            .env("RUSTFLAGS", "-Awarnings")
-            .output()?;
-        ensure_eq(
-            &output.status.code(),
-            &Some(1_i32),
-            format!("{name}: exit status"),
-        )?;
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        ensure_eq(
-            &stderr.contains(message),
-            &true,
-            format!("{name}: stderr was {stderr}"),
-        )?;
+        with_generated_binary(root, |binary| {
+            let output = std::process::Command::new(binary).output()?;
+            ensure_eq(
+                &output.status.code(),
+                &Some(1_i32),
+                format!("{name}: exit status"),
+            )?;
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            ensure(
+                stderr.contains(message),
+                format!("{name}: stderr was {stderr}"),
+            )
+        })?;
     }
     Ok(())
 }
@@ -986,6 +983,13 @@ fn record_identity_erased_generic() -> TestResult {
 #[test]
 fn console_inspect_layout() -> TestResult {
     verify_node_parity("console_inspect_layout")
+}
+
+/// `console.log` breaks a value over lines at the width at which `util.inspect`
+/// does, and not one character before.
+#[test]
+fn console_line_width() -> TestResult {
+    verify_node_parity("console_line_width")
 }
 
 /// A class stored in a value keeps its identity for `instanceof` and `new`.
@@ -1918,11 +1922,9 @@ fn entry_modules_run_in_order() -> TestResult {
                 "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\n{sources}\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"entries\"\nbuild = false\n"
             ),
         )?;
-        smelt_in(root, &["build"])?;
-        let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-        ensure_eq(
-            &stdout,
-            &expected.to_owned(),
+        ensure_build_prints(
+            root,
+            expected,
             format!("entries `{sources}`: generated Rust stdout"),
         )?;
     }
@@ -1980,11 +1982,9 @@ fn python_entry_runs_imported_module_body() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"pymods\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"app.py\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"pymods\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(
-        &stdout,
-        &"helper body\napp body 2\n".to_owned(),
+    ensure_build_prints(
+        root,
+        "helper body\napp body 2\n",
         "a Python entry's import ran its module body",
     )
 }
@@ -2550,6 +2550,12 @@ fn discriminated_union_narrowing() -> TestResult {
             format!("erased read in a narrowed branch: {line}"),
         )?;
     }
+    // A parameter that is only narrowed to read a field is lent, and the arm is matched
+    // through the reference: the union is never copied for it.
+    ensure(
+        program.contains("fn area(s: &SmeltUnion") && !program.contains("match s.clone()"),
+        "`area` copies the union it only reads".to_owned(),
+    )?;
     Ok(())
 }
 
@@ -3078,6 +3084,13 @@ fn generic_map_keys() -> TestResult {
 #[test]
 fn flat_depth_typed() -> TestResult {
     verify_node_parity("flat_depth_typed")
+}
+
+/// `flat` of a `T[]`: an item is an array only when `T` is one at the call. The
+/// list came back as it was.
+#[test]
+fn flat_of_a_type_parameter() -> TestResult {
+    verify_node_parity("flat_of_a_type_parameter")
 }
 
 /// Methods of an object literal reading their own `this` are bound to the
@@ -4542,7 +4555,7 @@ fn generated_fn_body<'a>(program: &'a str, name: &str) -> Result<&'a str, String
 /// Types and forms: a loop some caller hands a writing callback copies its
 /// element in a block that ends the borrow first (`let smelt_element`); a loop
 /// every caller hands a non-writing callback looks at the element in place
-/// (`element_ref`), the `&T` its generic callback takes, with no copy.
+/// (`&items.borrow()[i]`), the `&T` its generic callback takes, with no copy.
 #[test]
 fn list_element_callback_mutation() -> TestResult {
     let name = "list_element_callback_mutation";
@@ -4557,7 +4570,7 @@ fn list_element_callback_mutation() -> TestResult {
     }
     let pure = generated_fn_body(&program, "sum_pure")?;
     ensure(
-        pure.contains(".element_ref(") && !pure.contains(".cloned()"),
+        pure.contains("(&items.borrow()[i]") && !pure.contains(".clone"),
         format!("`sum_pure` copies its element instead of borrowing it:\n{pure}"),
     )?;
     Ok(())
@@ -4611,11 +4624,11 @@ fn receiver_channel_elision() -> TestResult {
 /// local keeps naming the element it read.
 ///
 /// Types and forms: a local every use of which only looks at the value, over
-/// a list nothing writes while it lives, is a `SmeltElementRef<'_, T>` view of
+/// a list nothing writes while it lives, is a `Ref<'_, T>` view of
 /// the slot (`countBy`, `weightedTotal`: no element copy); a local whose list a
 /// callback pushes to (`labelAll`) or whose own slot is overwritten
-/// (`rotateNames`) while it lives, or that is kept (`keepPositive`), keeps its
-/// copy.
+/// (`rotateNames`) while it lives keeps its copy; one that is kept on some paths
+/// only (`keepPositive`) is copied where it is kept.
 #[test]
 fn list_element_local_view() -> TestResult {
     let name = "list_element_local_view";
@@ -4634,16 +4647,27 @@ fn list_element_local_view() -> TestResult {
     for viewed in ["count_suffix", "weighted_suffix"] {
         let body = generated_fn_body(&program, viewed)?;
         ensure(
-            body.contains("SmeltElementRef<'_,")
-                && body.contains(".element_ref(")
+            body.contains("item: ::std::cell::Ref<'_,")
+                && body.contains("::std::cell::Ref::map(")
                 && !body.contains(".cloned()"),
             format!("`{viewed}` copies its element local instead of viewing it:\n{body}"),
         )?;
     }
-    for copied in ["label_all", "rotate_names", "keep_positive"] {
+    let kept = generated_fn_body(&program, "keep_positive")?;
+    ensure(
+        kept.contains("in items.borrow().iter().enumerate()")
+            && kept.matches(".clone()").count() == 1
+            && kept
+                .lines()
+                .any(|line| line.contains("push") && line.contains(".clone()")),
+        format!("only the push should copy an item:\n{kept}"),
+    )?;
+    for copied in ["label_all", "rotate_names"] {
         let body = generated_fn_body(&program, copied)?;
         ensure(
-            !body.contains("SmeltElementRef") && !body.contains(".iter().enumerate()"),
+            !body.contains("SmeltElementRef")
+                && !body.contains("item: ::std::cell::Ref<")
+                && !body.contains(".iter().enumerate()"),
             format!("`{copied}` views an element its list may lose meanwhile:\n{body}"),
         )?;
     }
@@ -4749,7 +4773,8 @@ fn telemetry_batch() -> TestResult {
     let tally = generated_fn_body(&program, "tally(")?;
     let changing = generated_fn_body(&program, "changing(")?;
     ensure(
-        changing.contains("reading = readings.borrow()[_smelt_tmp_4].clone();")
+        changing.contains("drop(reading);\n    _smelt_tmp_8 = replace();")
+            && changing.contains("_smelt_tmp_9 = match reading_1 {")
             && !changing.contains("readings.borrow().iter()"),
         format!("the subscriber can replace a slot through an alias:\n{changing}"),
     )?;
@@ -4760,7 +4785,7 @@ fn telemetry_batch() -> TestResult {
             && tally.contains("match &(*reading)")
             && !tally.contains(".cloned()")
             && !tally.contains("(*reading)).clone()")
-            && tally.contains("=> value.value,")
+            && tally.contains("=> smelt_union_arm.value,")
             && !tally.contains("reading.clone()")
             && !tally.contains("SmeltUnknown"),
         format!("read primitive fields through the tagged record:\n{tally}"),
@@ -5345,7 +5370,7 @@ fn function_length_residuals() -> TestResult {
 /// and `outer` are record structs (never `SmeltRecord<JsString, _>` or
 /// `SmeltUnknown`; `slot` and `outer`, a declared key merged with a value of
 /// another type, are typed for both: `merged_record_widening`), `grown` is
-/// `counts`' own struct; `bag` and `target` (grown only with numbers, which
+/// `counts`' own struct or a reference to it; `bag` and `target` (grown only with numbers, which
 /// its dictionary holds) keep their dictionaries.
 #[test]
 fn open_record_growth() -> TestResult {
@@ -5377,7 +5402,10 @@ fn open_record_growth() -> TestResult {
         )?;
     }
     ensure(
-        declared("grown") == declared("counts"),
+        declared("grown")
+            .as_deref()
+            .map(|ty| ty.trim_start_matches('&'))
+            == declared("counts").as_deref(),
         "`grown` is not `counts`' record",
     )?;
     for dictionary in ["bag", "target"] {

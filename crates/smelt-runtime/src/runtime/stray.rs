@@ -84,6 +84,14 @@ fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
 }
 // @smelt:item-end
 
+// @smelt:item smelt_refuse_claim when claimed_read
+/// Throw for `held`, what a call answered where its declared type says `expected`.
+#[cold]
+fn smelt_refuse_claim(expected: &str, held: &SmeltUnknown) -> ! {
+    smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {}", smelt_held_text(Some(held))))
+}
+// @smelt:item-end
+
 // @smelt:item smelt_stray_check when strays
 /// Throw when the property `key` of the object at `address` holds a value its
 /// field cannot; `required` when it cannot be missing either.
@@ -137,17 +145,55 @@ thread_local! { static SMELT_KEEPS_RECORDS: ::std::cell::Cell<bool> = const { ::
 /// one with its identity. `cell` answers a `T`'s cell.
 #[allow(dead_code)]
 fn smelt_stand_in<T: SmeltFromUnknown, C: ?Sized + 'static>(value: SmeltUnknown, cell: impl FnOnce(&T) -> ::std::rc::Rc<C>) -> T {
-    let id = match &value { SmeltUnknown::Object(object) => Some(object.id), _ => None };
+    smelt_stand_in_arm(value, |record, object| smelt_stands_for(&cell(record), object))
+}
+/// [`smelt_stand_in`] at a union `T`: `mark` calls [`smelt_stands_for`] with the cell of
+/// the arm, when that is a record.
+#[allow(dead_code)]
+fn smelt_stand_in_arm<T: SmeltFromUnknown>(value: SmeltUnknown, mark: impl FnOnce(&T, SmeltObject)) -> T {
+    let object = match &value { SmeltUnknown::Object(object) => Some(object.clone()), _ => None };
     let record = T::smelt_from_unknown(value);
-    if let Some(id) = id {
-        SMELT_KEEPS_RECORDS.with(|keeps| keeps.set(true));
-        let cell = cell(&record);
-        SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| {
-            if identities.borrow().wants_sweep(&cell) { smelt_sweep_address_table(identities); }
-            identities.borrow_mut().slot(&cell, || id);
-        });
-    }
+    if let Some(object) = object { mark(&record, object); }
     record
+}
+/// Give the record of `cell` the identity of the `object` it was made from.
+fn smelt_stands_for<C: ?Sized + 'static>(cell: &::std::rc::Rc<C>, object: SmeltObject) {
+    SMELT_KEEPS_RECORDS.with(|keeps| keeps.set(true));
+    SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| {
+        if identities.borrow().wants_sweep(cell) { smelt_sweep_address_table(identities); }
+        let mut is_new = false;
+        identities.borrow_mut().slot(cell, || { is_new = true; object.id });
+        if is_new { smelt_note_stand_in(cell, object); }
+    });
+}
+//~ The records that stand in for an object of another type, each with that object.
+thread_local! { static SMELT_STAND_INS: ::std::cell::RefCell<SmeltAddressTable<SmeltObject>> = ::std::cell::RefCell::new(SmeltAddressTable::new()); }
+fn smelt_note_stand_in<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>, object: SmeltObject) {
+    SMELT_STAND_INS.with(|known| {
+        if known.borrow().wants_sweep(cell) { smelt_sweep_address_table(known); }
+        known.borrow_mut().slot(cell, || object);
+    });
+}
+/// The object of another type that the record of `cell` stands in for.
+#[allow(dead_code)]
+#[inline]
+fn smelt_stood_for<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>) -> Option<SmeltUnknown> {
+    if !SMELT_KEEPS_RECORDS.with(::std::cell::Cell::get) { return None; }
+    SMELT_STAND_INS.with(|known| known.borrow().get(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize).cloned()).map(SmeltUnknown::Object)
+}
+/// Call the method `name` of `object`, which a record stands in for, or throw when it
+/// has none.
+#[allow(dead_code)]
+fn smelt_own_method(object: &SmeltUnknown, name: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown {
+    let method = smelt_get_unknown_field(object, name);
+    /*@if this_channel*/let _smelt_this_guard = smelt_push_this(object.clone());/*@end*/
+    smelt_call_erased(method, args, &format!("(intermediate value).{name}"))
+}
+/// The arguments `given`, then those of the rest parameter `rest`.
+#[allow(dead_code)]
+fn smelt_with_rest(mut given: Vec<SmeltUnknown>, rest: SmeltUnknown) -> Vec<SmeltUnknown> {
+    if let SmeltUnknown::Array(rest) = rest { given.extend(rest.into_vec()); }
+    given
 }
 /// What tells the object of a record's cell from any other: its address, until some
 /// record may stand in for another.
@@ -156,7 +202,15 @@ fn smelt_record_identity<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>) -> usize 
 // @smelt:end
 /// The cell of a record whose field `key` is about to be assigned.
 #[allow(dead_code)]
-fn smelt_typed_write<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str) -> &'a ::std::rc::Rc<T> { smelt_stray_clear(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key); cell }
+#[inline]
+fn smelt_typed_write<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str) -> &'a ::std::rc::Rc<T> {
+    smelt_stray_written(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key);
+    cell
+}
+/// The property `key` of the object at `address` is about to be assigned.
+#[allow(dead_code)]
+#[inline]
+fn smelt_stray_written(address: usize, key: &str) { if SMELT_SHAPES_EXIST.with(::std::cell::Cell::get) { smelt_stray_clear(address, key); } }
 /// The property `key` of the object at `address` holds its field's value again.
 fn smelt_stray_clear(address: usize, key: &str) {
     //~ The value is dropped after the table is released: dropping it can run

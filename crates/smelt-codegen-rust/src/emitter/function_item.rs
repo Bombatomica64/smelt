@@ -103,14 +103,11 @@ impl FunctionEmitter<'_> {
                 self.emit_body(out)?;
                 out.push_str("}\n\n");
             }
-            if self.function.can_throw {
-                out.push_str(&crate::startup::fallible_main(
-                    self.context,
-                    visibility_text,
-                ));
-            } else {
-                out.push_str(&format!("{visibility_text}fn main() {{\n"));
-            }
+            out.push_str(&crate::startup::main_opening(
+                self.context,
+                visibility_text,
+                self.function.can_throw,
+            ));
             out.push_str(crate::startup::print_scope(self.context));
             if self.function.is_async {
                 out.push_str(&Self::async_main_runtime_prologue(self.function.can_throw));
@@ -399,6 +396,7 @@ impl FunctionEmitter<'_> {
                 || self.is_local_declared(local)
                 || self.enumeration().is_some_and(|plan| plan.replaces(local))
                 || self.discarded_map_result(local)?
+                || (self.holds_one_closure(local) && !self.closure_binding_is_read(local)?)
             {
                 continue;
             }
@@ -609,6 +607,7 @@ impl FunctionEmitter<'_> {
                     out.push_str(&format!(
                         "    fn {name}{generics}({rendered_params}) -> SmeltFuture<{inner_ret}> {{\n"
                     ));
+                    out.push_str(&self.own_method_prologue(method)?);
                     out.push_str(&self.override_dispatch_prologue()?);
                     return self.emit_async_method_owned_self_body(&inner_ret, out);
                 }
@@ -623,6 +622,7 @@ impl FunctionEmitter<'_> {
                 out.push_str(&format!(
                     "    fn {name}{generics}({rendered_params}) -> {return_text} {{\n"
                 ));
+                out.push_str(&self.own_method_prologue(method)?);
                 // A method a subclass overrides forwards to the override
                 // first (`crate::class_polymorphism`).
                 // A method of a widened class answers a call on a converting
@@ -663,6 +663,7 @@ impl FunctionEmitter<'_> {
             self.binding_uses.reset_self_owned();
             self.emit_shared_parameter_preludes(&mut body)?;
             self.emit_block(self.entry_block()?, &mut body)?;
+            self.check_given_back()?;
             if self.binding_uses.self_owned_used() {
                 out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
             }
@@ -683,6 +684,7 @@ impl FunctionEmitter<'_> {
             }
             self.emit_mutable_local_preludes(out)?;
             self.emit_block(self.entry_block()?, out)?;
+            self.check_given_back()?;
         }
         out.push_str("    }\n");
         Ok(())
@@ -796,6 +798,7 @@ impl FunctionEmitter<'_> {
         self.binding_uses.reset_self_owned();
         self.emit_shared_parameter_preludes(&mut body)?;
         self.emit_block(self.entry_block()?, &mut body)?;
+        self.check_given_back()?;
         if self.binding_uses.self_owned_used() {
             out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
         }

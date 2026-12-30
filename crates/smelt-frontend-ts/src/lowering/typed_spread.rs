@@ -153,6 +153,13 @@ impl ModuleBuilder<'_> {
             ));
         }
         // Committed: from here on every expression is part of the result.
+        let written = pieces
+            .iter()
+            .map(|piece| match piece {
+                Piece::Spread { .. } => None,
+                Piece::Explicit { name, .. } => Some(*name),
+            })
+            .collect();
         // Per target field: the value of the last property that always writes
         // it, then the optional spread sources after it, in source order.
         let mut current: Vec<Option<smelt_hir::ExprId>> = vec![None; target_fields.len()];
@@ -233,7 +240,7 @@ impl ModuleBuilder<'_> {
                         continue;
                     };
                     let field_ty = target_fields.get(slot).map(|field| field.ty);
-                    let value = self.expression_at_slot(&property.value, body, field_ty)?;
+                    let value = self.property_at_slot(&property.value, body, field_ty)?;
                     let value_ty = Self::expr_ty(body, value);
                     let value_name = self.intern_synthesized_name("__smelt_spread_value");
                     let local = self.capture_bind_value(value, value_ty, value_name, span, body);
@@ -274,6 +281,7 @@ impl ModuleBuilder<'_> {
                 entries,
                 copies: copy_pairs,
                 sources: spread_sources,
+                written,
             },
             ty: target,
             span,

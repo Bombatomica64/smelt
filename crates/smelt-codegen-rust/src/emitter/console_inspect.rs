@@ -88,6 +88,7 @@ pub(super) const fn is_printed_scalar(ty: &Type) -> bool {
             | Type::Int
             | Type::FixedInt(smelt_hir::IntWidth::I32)
             | Type::Float
+            | Type::Variants(_)
             | Type::String
             | Type::PyStr
             | Type::None(_)
@@ -629,6 +630,12 @@ pub(crate) fn emit_console_inspect_support(
         context,
         &context.settled_demand(),
     )?;
+    for union in 0..mir.variants.len() {
+        let names = context
+            .names()
+            .variants(compact_index(union, "literal union")?)?;
+        writer.line(format!("smelt_inspect_variants!({});", names.name));
+    }
     let mut text = writer.finish();
     let records = inspect_records(mir, context);
     let mut ordered = records.iter().collect::<Vec<_>>();
@@ -1192,11 +1199,15 @@ impl FunctionEmitter<'_> {
     /// bound, so its values print through the erased carrier their bound
     /// provides. A record backed by a `SmeltJsMap` (its keys are not plain
     /// strings) has no object rendering of its own either; erased, it is the
-    /// object JavaScript prints, keyed by property-key strings.
+    /// object JavaScript prints, keyed by property-key strings. Nor has a union with
+    /// one of these.
     pub(super) fn console_draws_erased(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::GeneratorResult { .. } | Type::TypeParam { .. }) => true,
             Some(Type::Dict(key, _)) if self.dict_uses_js_key_map(*key) => true,
+            Some(Type::Union(arms)) if arms.iter().any(|arm| self.console_draws_erased(*arm)) => {
+                true
+            }
             Some(
                 Type::List(_)
                 | Type::Dict(_, _)

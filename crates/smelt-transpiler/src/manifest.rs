@@ -332,7 +332,33 @@ pub(crate) fn dependency_closure(
     {
         source.project_config = Some(config);
     }
+    collector
+        .sources
+        .extend(decorator_contexts(&collector.sources)?);
     Ok(collector.sources)
+}
+
+/// The library's declarations of the contexts decorators get, as a source of the
+/// program, when one of `sources` uses one: they are plain object types, which
+/// lower as the program's own do.
+fn decorator_contexts(
+    sources: &[ManifestSource],
+) -> Result<Option<ManifestSource>, Box<dyn std::error::Error>> {
+    let named = sources.iter().any(|source| {
+        source.lang.is_typescript()
+            && smelt_frontend_ts::names_decorator_context(
+                &source.source,
+                &source.path.display().to_string(),
+            )
+    });
+    named
+        .then(smelt_ts_types::decorator_declarations)
+        .flatten()
+        .map(|(path, text)| {
+            let lang = SourceLang::TypeScriptDeclaration;
+            scanned_source(PathBuf::from(path), text.to_owned(), lang, None)
+        })
+        .transpose()
 }
 
 /// Returns manifest source indexes in dependency-first order.

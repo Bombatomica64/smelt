@@ -99,7 +99,7 @@ fn main (FuncId(0)) -> None
     switch move %33 ? bb2 : bb4
   bb2:
     %2 = copy %30[copy %31]!inb
-    %3 = tuple_index move %2, 1
+    %3 = tuple_index copy %2, 1
     %4 = tuple_index move %2, 0
     %36 = "" + copy %4
     %37 = move %36 + "="
@@ -148,7 +148,7 @@ fn main (FuncId(0)) -> None
     switch move %60 ? bb12 : bb14
   bb12:
     %9 = copy %57[copy %58]!inb
-    %10 = tuple_index move %9, 1
+    %10 = tuple_index copy %9, 1
     %11 = tuple_index move %9, 0
     %63 = form_data_has copy %0, move %11
     switch move %63 ? bb15 : bb16
@@ -172,7 +172,7 @@ fn main (FuncId(0)) -> None
     switch move %69 ? bb19 : bb21
   bb19:
     %16 = collection_at entries set=false unwritten copy %13[copy %68]
-    %17 = tuple_index move %16, 1
+    %17 = tuple_index copy %16, 1
     %18 = tuple_index move %16, 0
     %72 = "" + move %18
     %73 = move %72 + ":"
@@ -194,7 +194,7 @@ fn main (FuncId(0)) -> None
     switch move %79 ? bb24 : bb26
   bb24:
     %21 = collection_at entries set=false unwritten copy %13[copy %78]
-    %22 = tuple_index move %21, 1
+    %22 = tuple_index copy %21, 1
     %23 = tuple_index move %21, 0
     %19 = len copy %13
     goto bb25

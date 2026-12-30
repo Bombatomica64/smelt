@@ -3,6 +3,7 @@
 use smelt_mir::flow_graph::{FlowGraph, LocalSet};
 
 use super::core::flow_successors;
+use super::taken_captures::StatementPlace;
 use super::*;
 use smelt_hir::FunctionType;
 
@@ -14,12 +15,40 @@ impl FunctionEmitter<'_> {
             .get_or_init(|| self.build_local_write_index())
     }
 
+    /// Adds to `index` the closures that `value`, computed at `place`, writes in
+    /// place of their variables.
+    fn note_callbacks_in_place(
+        &self,
+        value: &Rvalue,
+        place: StatementPlace,
+        index: &mut LocalWriteIndex,
+    ) {
+        // A text is searched with its replacer written at each match.
+        let repeats = matches!(value, Rvalue::RegexReplaceCallback { .. });
+        for callback in local_use::inlined_callback_operands(value) {
+            if let Some(local) = callback.local() {
+                index
+                    .callbacks_in_place
+                    .entry(self.closure_source_local(local))
+                    .or_default()
+                    .push((!repeats).then_some(place));
+            }
+        }
+    }
+
     /// Scan every block once and record the write facts the per-local
     /// mutability queries need (see [`LocalWriteIndex`]).
     fn build_local_write_index(&self) -> LocalWriteIndex {
         let mut index = LocalWriteIndex::default();
         for block in &self.function.blocks {
-            for statement in &block.statements {
+            for (at, statement) in block.statements.iter().enumerate() {
+                if let Some(value) = statement.value() {
+                    let place = StatementPlace {
+                        block: block.id,
+                        statement: at,
+                    };
+                    self.note_callbacks_in_place(value, place, &mut index);
+                }
                 match statement {
                     Statement::Assign { dest, value } => {
                         if let Rvalue::Closure { id, .. } = value
@@ -111,6 +140,17 @@ impl FunctionEmitter<'_> {
                     }
                 }
             }
+            if let Some(Terminator::Call {
+                callee: Callee::Op(value, _),
+                ..
+            }) = &block.terminator
+            {
+                let place = StatementPlace {
+                    block: block.id,
+                    statement: block.statements.len(),
+                };
+                self.note_callbacks_in_place(value, place, &mut index);
+            }
             if let Some(
                 Terminator::Call {
                     unwind: Some(handler),
@@ -177,6 +217,17 @@ impl FunctionEmitter<'_> {
         }
         index.repeat_reachable = repeat_reachable_blocks(self.function);
         index
+    }
+
+    /// Test hook: the locals written twice on some path.
+    #[cfg(test)]
+    pub(crate) fn assigned_again(&self) -> Vec<LocalId> {
+        let again = locals_assigned_again(self.function);
+        let locals = (0..self.function.locals.len()).filter_map(|id| u32::try_from(id).ok());
+        locals
+            .map(LocalId)
+            .filter(|local| again.contains(*local))
+            .collect()
     }
 
     /// Test hook: the indexed repeat-reachable blocks next to the per-block
@@ -623,54 +674,10 @@ impl FunctionEmitter<'_> {
         {
             return false;
         }
-        self.block_may_assign_local_after_assignment(
-            self.function.entry,
-            local,
-            assigned,
-            &mut HashSet::new(),
-        )
-    }
-
-    /// Walk one control-flow path while tracking whether `local` is initialized.
-    pub(super) fn block_may_assign_local_after_assignment(
-        &self,
-        block_id: smelt_mir::BlockId,
-        local: LocalId,
-        mut assigned: bool,
-        seen: &mut HashSet<(smelt_mir::BlockId, bool)>,
-    ) -> bool {
-        if !seen.insert((block_id, assigned)) {
-            return false;
-        }
-        let Some(block) = self.block(block_id).ok() else {
-            return true;
-        };
-        for statement in &block.statements {
-            let writes_local = match statement {
-                Statement::Assign { dest, .. } => *dest == local,
-                Statement::AssignPlace {
-                    place: Place::Local(candidate),
-                    ..
-                } => *candidate == local,
-                Statement::DictEntryUpdate { current, .. } => *current == local,
-                Statement::StorageLive(_) => false,
-                Statement::AssignPlace { .. } => false,
-            };
-            if writes_local {
-                if assigned {
-                    return true;
-                }
-                assigned = true;
-            }
-        }
-        block
-            .terminator
-            .as_ref()
-            .into_iter()
-            .flat_map(Terminator::successors)
-            .any(|successor| {
-                self.block_may_assign_local_after_assignment(successor, local, assigned, seen)
-            })
+        index
+            .assigned_again
+            .get_or_init(|| locals_assigned_again(self.function))
+            .contains(local)
     }
 
     /// Returns whether evaluating `value` mutates `local` in-place.
@@ -956,6 +963,10 @@ pub(super) struct LocalWriteIndex {
     /// (`closure_capture_needs_shared_access`), whatever the closure's own
     /// destination.
     pub(super) shared_capture_locals: HashSet<LocalId>,
+    /// The operations that write a closure in place of its variable
+    /// ([`local_use::inlined_callback_operands`]), by that variable: where
+    /// each is, `None` for one that writes it where it runs more than once.
+    pub(super) callbacks_in_place: HashMap<LocalId, Vec<Option<StatementPlace>>>,
     /// Blocks that lie on a CFG cycle or are reachable from one: the blocks
     /// for which `block_can_repeat || block_is_reached_from_repeating_region`
     /// holds (see [`repeat_reachable_blocks`]).
@@ -963,6 +974,9 @@ pub(super) struct LocalWriteIndex {
     /// Locals an unwind edge writes: the handler local of a `Call` or `Await`
     /// terminator, which receives the thrown value.
     unwind_written: HashSet<LocalId>,
+    /// Locals some path writes with a statement after it assigned them; see
+    /// [`locals_assigned_again`].
+    assigned_again: std::cell::OnceCell<LocalSet>,
     /// Locals with a [`Statement::StorageLive`]: a binding declared in a loop
     /// that a closure captures, whose shared capture cell is replaced by a
     /// fresh one each time the declaration runs, so the cell's own Rust
@@ -990,6 +1004,63 @@ fn repeat_reachable_blocks(function: &MirFunction) -> HashSet<smelt_mir::BlockId
         .into_iter()
         .filter_map(|index| Some(function.blocks.get(index)?.id))
         .collect()
+}
+
+/// The locals of `function` that a statement on some path writes after an
+/// earlier statement of that path, or the call (a parameter), assigned them.
+///
+/// One walk for all of them: the locals assigned on some path into each block
+/// grow until they settle, and a write of one already among them is a second.
+fn locals_assigned_again(function: &MirFunction) -> LocalSet {
+    let mut again = LocalSet::default();
+    let mut on_entry: Vec<Option<LocalSet>> = vec![None; function.blocks.len()];
+    let mut parameters = LocalSet::default();
+    for param in &function.params {
+        parameters.insert(*param);
+    }
+    if let Some(entry) = on_entry.get_mut(function.entry.index()) {
+        *entry = Some(parameters);
+    }
+    let mut pending = vec![function.entry];
+    while let Some(id) = pending.pop() {
+        let Some(block) = function.blocks.get(id.index()) else {
+            continue;
+        };
+        let Some(mut assigned) = on_entry.get(id.index()).cloned().flatten() else {
+            continue;
+        };
+        for statement in &block.statements {
+            if let Statement::Assign { dest: written, .. }
+            | Statement::AssignPlace {
+                place: Place::Local(written),
+                ..
+            }
+            | Statement::DictEntryUpdate {
+                current: written, ..
+            } = statement
+            {
+                if assigned.contains(*written) {
+                    again.insert(*written);
+                }
+                assigned.insert(*written);
+            }
+        }
+        for successor in block.terminator.iter().flat_map(Terminator::successors) {
+            let Some(entry) = on_entry.get_mut(successor.index()) else {
+                continue;
+            };
+            let grew = if let Some(known) = entry {
+                known.union(&assigned)
+            } else {
+                *entry = Some(assigned.clone());
+                true
+            };
+            if grew {
+                pending.push(successor);
+            }
+        }
+    }
+    again
 }
 
 /// Add one to `local`'s write count.

@@ -307,13 +307,8 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn iterable_thunk_type(&mut self, item: TypeId) -> TypeId {
         let iterator = self.collection_iterator_type(item);
         self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: Vec::new(),
-            rest: None,
             required_params: Some(0),
-            mutable_params: Vec::new(),
-            return_ty: iterator,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(Vec::new(), iterator)
         }))
     }
 
@@ -587,14 +582,10 @@ impl ModuleBuilder<'_> {
         let param_tys = params.iter().map(|param| param.ty).collect::<Vec<_>>();
         let required_params = Some(param_tys.len());
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: param_tys,
-            rest: None,
             required_params,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
             // MIR marks a closure whose body can throw (a throwing method).
             may_throw: false,
+            ..FunctionType::new(param_tys, return_ty)
         }));
         Some(outer.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {
@@ -787,15 +778,11 @@ impl ModuleBuilder<'_> {
 
         let param_tys = params.iter().map(|param| param.ty).collect::<Vec<_>>();
         let body_id = self.ctx.krate.push_body(adapter);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: param_tys,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: generator_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(param_tys, generator_ty)));
         let adapter_closure = body.push_expr(Expr {
             kind: ExprKind::Closure(ClosureExpr {
                 params,
@@ -1544,15 +1531,11 @@ impl ModuleBuilder<'_> {
             yield_ty,
             return_ty,
         });
-        let step_fn = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: Vec::new(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: step_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let step_fn = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(Vec::new(), step_ty)));
         if stateful {
             return self
                 .stateful_iterator_literal(object, generator_ty, step_fn, body)

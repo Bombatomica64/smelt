@@ -11,9 +11,8 @@
 //!
 //! The set is:
 //!
-//! - every record a typed decode builds: the plain (non-generic, non-class)
-//!   interfaces reachable from a decode target through its fields, elements,
-//!   union arms, tuple items and dictionary values ([`decode_targets`] are the
+//! - every record a typed decode builds: the plain (non-class) interfaces
+//!   reachable from a decode target through its fields, elements, union arms, tuple items and dictionary values ([`decode_targets`] are the
 //!   targets: a `JSON.parse` with a declared target, and a `json()` body read
 //!   the frontend typed `Promise<T>`);
 //! - closed under the copies that keep an object's own keys: a record value
@@ -32,6 +31,7 @@ use std::collections::BTreeSet;
 
 use smelt_hir::{Symbol, Type, TypeId};
 
+use crate::type_arguments::substitute_late;
 use crate::{BasicBlock, Callee, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator};
 
 /// How far type walks recurse.
@@ -101,13 +101,20 @@ pub fn decode_targets(mir: &Mir) -> Vec<TypeId> {
 /// by symbol id.
 #[must_use]
 pub fn extras_records(mir: &Mir) -> Vec<Symbol> {
-    let targets = decode_targets(mir);
+    records_built_as(mir, &decode_targets(mir))
+}
+
+/// The records an object read at one of the types `targets` is built as, closed
+/// under the copies that keep an object's own keys (see the module docs), sorted
+/// by symbol id.
+#[must_use]
+pub fn records_built_as(mir: &Mir, targets: &[TypeId]) -> Vec<Symbol> {
     if targets.is_empty() {
         return Vec::new();
     }
     let mut found = BTreeSet::new();
     for target in targets {
-        collect_built(mir, target, &mut found, 0);
+        collect_built(mir, *target, &mut found, 0);
     }
     // Close the set under record-to-record copies; each round only adds.
     loop {
@@ -183,23 +190,30 @@ fn collect_built(mir: &Mir, ty: TypeId, found: &mut BTreeSet<u32>, depth: usize)
 }
 
 /// The declared fields `(name, type)` of `ty` when it names a plain record a
-/// decoder or a copy builds as a struct: a non-generic interface that is not
-/// a class.
+/// decoder or a copy builds as a struct: an interface that is not a class. Those of
+/// a generic one have the types they have at its type arguments.
 fn plain_record_fields(mir: &Mir, ty: TypeId) -> Option<RecordFields> {
     let Some(Type::Class { name, args }) = mir.types.get(ty) else {
         return None;
     };
-    if !args.is_empty() || mir.has_class(*name) {
+    if mir.has_class(*name) {
         return None;
     }
     let interface = mir.interface_named(*name)?;
-    interface.type_params.is_empty().then(|| {
+    let params = interface.type_params.iter().map(|param| param.name);
+    let arguments = params.zip(args.iter().copied()).collect();
+    Some(
         interface
             .fields
             .iter()
-            .map(|field| (field.name, field.ty))
-            .collect()
-    })
+            .map(|field| {
+                (
+                    field.name,
+                    substitute_late(&mir.types, field.ty, &arguments),
+                )
+            })
+            .collect(),
+    )
 }
 
 /// Follow one statement or terminator that copies a value into a slot of

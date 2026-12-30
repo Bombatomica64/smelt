@@ -946,14 +946,12 @@ macro_rules! op_group_transcribed {
                 => (format!("global_pattern_{method} {pattern}"));
             /// Test whether a regex pattern matches a string.
             RegexIsMatch {
-                /// Regex match shape to apply.
-                op: [$crate::RegexMatchOp],
                 /// Regex pattern text.
                 pattern: one,
                 /// String value being matched.
                 haystack: one,
             }
-                => (format!("regex_{op} {pattern}, {haystack}"));
+                => (format!("regex_search {pattern}, {haystack}"));
             /// Replace regex matches with a replacement string.
             RegexReplace {
                 /// Replacement operation to apply.
@@ -1431,46 +1429,6 @@ macro_rules! op_group_transcribed {
                 name: [String],
             }
                 => (format!("process_env_read {name:?}"));
-            /// Parse a command line into fields of statically known types.
-            PyParseArgs {
-                /// Statically declared options and positional arguments.
-                parser: [$crate::PyParser],
-                /// Description, help strings and defaults in evaluation order.
-                values: many,
-                /// An explicit parser.error message instead of a parse.
-                error: opt,
-                /// Explicit words, or the shared Python command line.
-                argv: opt,
-            }
-                side_effect(true)
-                fallible(true)
-                call("@py_parse_args".to_owned())
-                => (format!("py_parse_args {parser:?} {values:?} {error:?} {argv:?}"));
-            /// Run a Python command without shell interpretation.
-            PyProcessRun {
-                /// Program followed by its arguments.
-                argv: many,
-                /// Raise on a nonzero exit.
-                check: [bool],
-                /// Which stream the caller reads.
-                output: [$crate::PyProcessOutput],
-            }
-                side_effect(true)
-                fallible(true)
-                call("@py_process_run".to_owned())
-                => (format!("py_process_run {output:?} check={check} [{}]", argv.join(", ")));
-            /// Python's shared argument list, with one program name.
-            PyArgv
-                => ("py_argv".to_owned());
-            /// Read the remaining text from standard input.
-            PyStdinRead
-                side_effect(true)
-                fallible(true)
-                call("@py_stdin_read".to_owned())
-                => ("py_stdin_read".to_owned());
-            /// Python's shared environment mapping, typed `dict[str, str]`.
-            PyEnviron
-                => ("py_environ".to_owned());
             /// `process.env` read as a value: one dictionary for the whole run, which
             /// `ProcessEnvRead` reads too in a program that has it. Typed
             /// `Dict<String, Optional<String>>`.
@@ -2209,8 +2167,18 @@ macro_rules! op_group_transcribed {
                 copies: symbol_pairs,
                 /// Every spread source, in source order.
                 sources: many,
+                /// The properties of the literal in source order: the field an
+                /// explicit one names, or `None` for the next of `sources`.
+                /// JavaScript lists the record's own keys as they were first
+                /// written.
+                written: [Vec<Option<$crate::Symbol>>],
             }
-                => (format!("record_spread {{{}}} copies [{}] sources [{}]", entries.join(", "), copies.join(", "), sources.join(", ")));
+                => (format!(
+                    "record_spread {{{}}} copies [{}] sources [{}] written {written:?}",
+                    entries.join(", "),
+                    copies.join(", "),
+                    sources.join(", ")
+                ));
             /// Return a shallow copy of a dictionary.
             DictCopy {
                 /// Dictionary value to copy.
@@ -3370,6 +3338,28 @@ macro_rules! op_group_transcribed {
                 field: (sym "field"),
             }
                 => (format!("property_kept {object}, {field}"));
+            /// What a call answered, at the type the checker claims for it, one that a
+            /// look at the value decides
+            /// ([`crate::type_normalize::is_checked_at_once`]). Any other value throws
+            /// a `TypeError`.
+            ClaimedRead {
+                /// The answer, of no static type.
+                value: one @ERASED,
+                /// The claimed type.
+                target: (ty),
+                /// The message of the `TypeError` where it is `undefined`.
+                missing: [Option<String>],
+                /// Whether it is an operand of `+` between numbers, which converts
+                /// an absence and a boolean, as JavaScript does.
+                adds: [bool],
+            }
+                fallible(true)
+                call("@claimed_read".to_owned())
+                => (format!(
+                    "claimed_read {value} as {target}{}{}",
+                    if *adds { " in +" } else { "" },
+                    missing.as_ref().map_or_else(String::new, |text| format!(" else {text}"))
+                ));
             /// The value an object holds under a property, at a type wider than the
             /// property's own. A value that type does not have either throws a
             /// `TypeError`.
@@ -3595,11 +3585,19 @@ macro_rules! op_group_transcribed {
                 /// `int` indent is already spelled as that many spaces), or
                 /// none for the one-line form.
                 indent: opt @READ,
+                /// Whether the value may hold one with no JSON form, which
+                /// raises `TypeError`: a part of no static type.
+                refusable: [bool],
             }
-                => (match indent {
-                    Some(indent) => format!("py_json_dumps {value}, indent {indent}"),
-                    None => format!("py_json_dumps {value}"),
-                });
+                fallible(*refusable)
+                call("@py_json_dumps".to_owned())
+                => (
+                    {
+                        let refusable = if *refusable { " (refusable)" } else { "" };
+                        let indent = indent.map_or_else(String::new, |text| format!(", indent {text}"));
+                        format!("py_json_dumps{refusable} {value}{indent}")
+                    }
+                );
             /// Python's `json.loads(text)` decoded into the expression's own
             /// static type (an `int` stays exact at any size); raises
             /// `json.JSONDecodeError` on a malformed document.

@@ -650,7 +650,7 @@ impl ModuleBuilder<'_> {
             let symbol = self
                 .module_qualified_type_name(name)
                 .unwrap_or_else(|| self.intern_type_name(name));
-            self.ctx.class_type_params.entry(symbol).or_insert(lowered);
+            self.ctx.class_type_params.insert(symbol, lowered);
         }
     }
 
@@ -1278,8 +1278,8 @@ impl ModuleBuilder<'_> {
                     });
                 let mut params: Vec<smelt_hir::TypeId> = function
                     .params
-                    .into_iter()
-                    .map(|param| self.substitute_type_params(param, substitutions))
+                    .iter()
+                    .map(|param| self.substitute_type_params(*param, substitutions))
                     .collect();
                 // An argument list instantiated at nothing (`unknown`: no
                 // callback fixed it) is its bound, the erased rest LIST, as it
@@ -1320,12 +1320,10 @@ impl ModuleBuilder<'_> {
                 }
                 self.ctx.krate.types.intern(Type::Function(FunctionType {
                     params,
+                    return_ty,
                     rest,
                     required_params,
-                    mutable_params: Vec::new(),
-                    return_ty,
-                    is_async: function.is_async,
-                    may_throw: false,
+                    ..function
                 }))
             }
             Type::Future(item) => {
@@ -1377,6 +1375,7 @@ impl ModuleBuilder<'_> {
             | Type::BigInt
             | Type::Float
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr
             | Type::Symbol
             | Type::PropKey

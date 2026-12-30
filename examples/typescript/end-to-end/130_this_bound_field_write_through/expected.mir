@@ -28,7 +28,7 @@ fn describe (FuncId(0)) -> String
     %9 = this
     %9.field2 = move %1
     %10 = move %0 + " "
-    %11 = move %10 + copy %2
+    %11 = move %10 + move %2
     %12 = move %11 + " (built)"
     return move %12
 
@@ -90,7 +90,7 @@ fn main (FuncId(2)) -> None throws
     %15 = closure_call move %14("solo")
     %16 = call @console_log(move %15) -> bb7
   bb7:
-    %17 = call @console_log(move %1.field1, move %0.field1) -> bb8
+    %17 = call @console_log(copy %1.field1, copy %0.field1) -> bb8
   bb8:
     return undefined
 

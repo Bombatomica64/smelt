@@ -656,22 +656,7 @@ impl ModuleBuilder<'_> {
             if fields.iter().any(|field| field.name == method.name) {
                 continue;
             }
-            let params = method
-                .params
-                .iter()
-                .map(|param| param.ty)
-                .collect::<Vec<_>>();
-            let mutable_params =
-                self.mutable_params_from_returned_tuple_state(&params, method.return_ty);
-            let function_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
-                rest: method.rest,
-                required_params: method.required_params,
-                mutable_params,
-                return_ty: method.return_ty,
-                is_async: method.is_async,
-                may_throw: false,
-            }));
+            let function_ty = self.finish_interface_call_type(method.function_type());
             fields.push(Field {
                 name: method.name,
                 ty: function_ty,
@@ -805,13 +790,9 @@ impl ModuleBuilder<'_> {
         // not a new erasure: same overload-slot decision recorded for the rest item
         let return_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
         Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![rest_list_ty],
             rest: Some(0),
             required_params: Some(0),
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
+            ..FunctionType::new(vec![rest_list_ty], return_ty)
         })))
     }
 
@@ -1022,12 +1003,10 @@ impl ModuleBuilder<'_> {
                     });
                 }
                 TSSignature::TSMethodSignature(method) => {
-                    if (method.computed && !self.is_resolvable_property_key(&method.key))
-                        || method.this_param.is_some()
-                    {
+                    if method.computed && !self.is_resolvable_property_key(&method.key) {
                         return Err(SmeltError::unsupported(
                             self.span(method.span.start, method.span.end),
-                            "dynamic computed and this-parameter interface methods are not lowered yet",
+                            "dynamic computed interface methods are not lowered yet",
                         ));
                     }
                     let _method_type_params =
@@ -1135,22 +1114,23 @@ impl ModuleBuilder<'_> {
                     })();
                     self.pop_type_parameter_scope();
                     let (return_ty, params, rest_index, required_params) = result?;
-                    if method.optional {
+                    // A method that declares `this` runs on any object of that
+                    // type (`target.get.call(instance)`), so it is a function
+                    // the record holds and not a method of the record.
+                    if method.optional || method.this_param.is_some() {
                         let param_tys = params.iter().map(|param| param.ty).collect::<Vec<_>>();
                         let mutable_params =
                             self.mutable_params_from_returned_tuple_state(&param_tys, return_ty);
                         let function_ty =
                             self.ctx.krate.types.intern(Type::Function(FunctionType {
-                                params: param_tys,
                                 rest: rest_index,
                                 required_params: Some(required_params),
                                 mutable_params,
-                                return_ty,
                                 is_async: matches!(
                                     self.ctx.krate.types.get(return_ty),
                                     Some(Type::Future(_))
                                 ),
-                                may_throw: false,
+                                ..FunctionType::new(param_tys, return_ty)
                             }));
                         // An optional method may be absent, exactly as an
                         // optional property may: its field holds the function
@@ -1158,16 +1138,19 @@ impl ModuleBuilder<'_> {
                         // A bare function slot had to be filled with a default
                         // callback the source never wrote, and `{}` could not
                         // build the record at all.
-                        let field_ty = self
-                            .ctx
-                            .krate
-                            .types
-                            .intern(Type::Optional(function_ty, smelt_hir::Absence::Undefined));
+                        let field_ty = if method.optional {
+                            self.ctx
+                                .krate
+                                .types
+                                .intern(Type::Optional(function_ty, smelt_hir::Absence::Undefined))
+                        } else {
+                            function_ty
+                        };
                         fields.push(Field {
                             name: self.property_key_symbol(&method.key)?,
                             ty: field_ty,
                             visibility: Visibility::Public,
-                            optional: true,
+                            optional: method.optional,
                             span: self.span(method.span.start, method.span.end),
                         });
                         continue;
@@ -1226,12 +1209,7 @@ impl ModuleBuilder<'_> {
                     construct_signatures.push(FunctionType {
                         mutable_params: self
                             .mutable_params_from_returned_tuple_state(&params, return_ty),
-                        params,
-                        rest: None,
-                        required_params: None,
-                        return_ty,
-                        is_async: false,
-                        may_throw: false,
+                        ..FunctionType::new(params, return_ty)
                     });
                 }
             }

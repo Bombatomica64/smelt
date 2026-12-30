@@ -1,0 +1,8 @@
+big big string {"x":"big","y":2} 2
+deep {"from":{"x":"deep","y":2},"name":"l"}
+true true
+5 computed
+wide false wide
+undefined none
+10 {"x":9,"y":8}
+11 {"x":10,"y":8}

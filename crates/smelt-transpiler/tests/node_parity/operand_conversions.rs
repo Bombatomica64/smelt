@@ -91,3 +91,11 @@ fn values_or_holders() -> TestResult {
 fn numbers_of_objects() -> TestResult {
     verify_node_parity("numbers_of_objects")
 }
+
+/// Behaviour, against Node: an untyped `bigint` keeps its value or throws where
+/// arithmetic needs a number, orders exactly beside a number, and is converted by
+/// `Number(x)` and as the key of an element. `big * big` was silently a number.
+#[test]
+fn untyped_bigint_operands() -> TestResult {
+    verified_program("untyped_bigint_operands", &[]).map(drop)
+}

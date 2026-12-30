@@ -104,6 +104,12 @@ impl ModuleBuilder<'_> {
                 ),
             ));
         }
+        // An untyped value may hold a `bigint`, which only `Number(x)` converts.
+        let op = if op == PrimitiveCastOp::ToJsNumber && self.erased_or_union_surface(operand_ty) {
+            PrimitiveCastOp::NumberOfAny
+        } else {
+            op
+        };
         let ty = self.ctx.krate.types.intern(result_ty);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast { op, operand },

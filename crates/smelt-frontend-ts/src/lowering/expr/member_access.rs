@@ -225,15 +225,8 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::TypeId, SmeltError> {
         match self.item_ref(item) {
             Item::Function(function) => {
-                Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    params: function.params.iter().map(|param| param.ty).collect(),
-                    rest: function.rest,
-                    required_params: function.required_params,
-                    mutable_params: Vec::new(),
-                    return_ty: function.return_ty,
-                    is_async: function.is_async,
-                    may_throw: false,
-                })))
+                let ty = Type::Function(function.function_type());
+                Ok(self.ctx.krate.types.intern(ty))
             }
             Item::Class(class) => Ok(self.ctx.krate.types.intern(Type::Class {
                 name: class.name,
@@ -255,6 +248,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let element = &chain.expression;
+        self.note_optional_receivers(element);
         if let Some(expr) = self.chain_after_optional_call(element, body, &mut |this, arena| {
             this.chain_element(element, arena)
         })? {
@@ -1231,15 +1225,11 @@ impl ModuleBuilder<'_> {
         });
         closure_body.push_stmt(Stmt::Return(Some(result)));
         let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![unknown_ty],
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: bool_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(vec![unknown_ty], bool_ty)));
         Some(outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params: vec![Param {
@@ -1518,15 +1508,11 @@ impl ModuleBuilder<'_> {
         };
         closure_body.push_stmt(Stmt::Return(Some(result)));
         let body = self.ctx.krate.push_body(closure_body);
-        let ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: param_tys,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(param_tys, return_ty)));
         outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params,
@@ -1792,15 +1778,11 @@ impl ModuleBuilder<'_> {
         });
         closure_body.push_stmt(Stmt::Return(Some(result)));
         let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: vec![number_ty],
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: bool_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(vec![number_ty], bool_ty)));
         Some(outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params: vec![Param {
@@ -2009,6 +1991,20 @@ impl ModuleBuilder<'_> {
         Ok(self.checker_narrowed_read(member.span, Some(own), read, body))
     }
 
+    /// Whether the read `member` answers `undefined` for an absent object: it is
+    /// written with `?.`, and the lowering of its chain has not found the object
+    /// present already (`pinned_nodes`), where `?.[key]` is `[key]`.
+    fn tests_object(
+        &self,
+        member: &oxc::ast::ast::ComputedMemberExpression<'_>,
+        body: &Body,
+    ) -> bool {
+        member.optional
+            && self
+                .pinned_temp(&member.object)
+                .is_none_or(|(temp, present_ty)| Self::local_ty(body, temp) == present_ty)
+    }
+
     /// Lower a computed member access expression to the place it names, at its
     /// declared type.
     pub(in crate::lowering) fn computed_member(
@@ -2044,6 +2040,7 @@ impl ModuleBuilder<'_> {
         {
             return Ok(expr);
         }
+        let tests_object = self.tests_object(member, body);
         // A bracket read probing an assertion view reads the erased value
         // (see `lowering::assertion_views`).
         let receiver = match self.assertion_view_read(&member.object, body) {
@@ -2051,7 +2048,7 @@ impl ModuleBuilder<'_> {
             None => self.expression(&member.object, body)?,
         };
         let receiver = self.narrowed_receiver(receiver, body);
-        let receiver = if member.optional {
+        let receiver = if tests_object {
             receiver
         } else {
             self.erased_receiver(&member.object, receiver, body)
@@ -2073,7 +2070,7 @@ impl ModuleBuilder<'_> {
         let receiver = self.keyed_receiver(receiver, None, body)?;
         let index = self.expression(&member.expression, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
-        let optional_access = member.optional
+        let optional_access = tests_object
             || matches!(
                 self.ctx.krate.types.get(receiver_ty),
                 Some(Type::Optional(..))
@@ -2111,7 +2108,7 @@ impl ModuleBuilder<'_> {
                 ty: access_receiver_ty,
                 span: self.span(member.object.span().start, member.object.span().end),
             });
-            if member.optional
+            if tests_object
                 && let Some(Type::Tuple(items)) =
                     self.ctx.krate.types.get(access_receiver_ty).cloned()
             {
@@ -2139,11 +2136,16 @@ impl ModuleBuilder<'_> {
         let optional_access = optional_access && Self::expr_ty(body, receiver) == receiver_ty;
         // `o?.[key]` of a declared record is the read of the present record,
         // and `undefined` without one.
-        if optional_access
-            && access_receiver_ty != receiver_ty
-            && let Some(ty) =
-                self.keyof_record_read_type(access_receiver_ty, Self::expr_ty(body, index))
-        {
+        let index_ty = Self::expr_ty(body, index);
+        let declared = optional_access
+            .then(|| self.keyof_record_read_type(access_receiver_ty, index_ty))
+            .flatten();
+        let is_record = declared.is_some() || self.is_open_record(access_receiver_ty);
+        if optional_access && is_record && access_receiver_ty != receiver_ty {
+            let ty = match declared {
+                Some(ty) => ty,
+                None => self.index_type(access_receiver_ty)?,
+            };
             let present = body.push_expr(Expr {
                 kind: ExprKind::TypeAssert { value: receiver },
                 ty: access_receiver_ty,
@@ -2157,8 +2159,11 @@ impl ModuleBuilder<'_> {
                 ty,
                 span: self.span(member.span.start, member.span.end),
             });
+            let read = self.open_record_read(read, (access_receiver_ty, index_ty), body);
             return Ok(self.wrap_optional_receiver_method(receiver, read, member.span, body));
         }
+        // A record that is never absent is read as `o[key]` is.
+        let optional_access = optional_access && !is_record;
         if optional_access {
             let value_ty = self.index_type(access_receiver_ty)?;
             let ty = self.optional_chain_result_type(value_ty);
@@ -2270,7 +2275,6 @@ impl ModuleBuilder<'_> {
                 span: self.span(member.span.start, member.span.end),
             }));
         }
-        let index_ty = Self::expr_ty(body, index);
         if let Some(ty) = self.keyof_record_read_type(access_receiver_ty, index_ty) {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::Index { receiver, index },
@@ -2285,6 +2289,7 @@ impl ModuleBuilder<'_> {
             span: self.span(member.span.start, member.span.end),
         });
         let read = self.record_lookup(read, body);
+        let read = self.open_record_read(read, (access_receiver_ty, index_ty), body);
         Ok(self.checker_tuple_element_read(member.span, member.object.span(), read, body))
     }
 
@@ -2344,7 +2349,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let span = self.span(member.span.start, member.span.end);
-        let optional_access = member.optional
+        let optional_access = self.tests_object(member, body)
             || matches!(
                 self.ctx.krate.types.get(receiver_ty),
                 Some(Type::Optional(..))

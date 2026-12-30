@@ -40,6 +40,7 @@
 //!   text of an `else` branch, which the all-gates-on configuration cannot hold.
 
 pub mod order;
+pub mod python_pattern;
 pub mod source;
 
 /// The runtime as compiled, tested Rust: every family in one flat module, which
@@ -146,6 +147,7 @@ mod runtime {
     include!("runtime/list.rs");
     include!("runtime/live_view.rs");
     include!("runtime/keyed_record.rs");
+    include!("runtime/variants.rs");
     include!("runtime/record_view.rs");
     include!("runtime/math.rs");
     include!("runtime/number_format.rs");
@@ -171,7 +173,14 @@ mod runtime {
     include!("runtime/py_bytes.rs");
     include!("runtime/py_path.rs");
     include!("runtime/py_file.rs");
+    include!("runtime/py_system.rs");
+    include!("runtime/py_argparse.rs");
+    include!("runtime/py_process.rs");
+    include!("runtime/py_shutil.rs");
+    include!("runtime/py_re_syntax.rs");
+    include!("runtime/py_re.rs");
     include!("runtime/py_tuple.rs");
+    include!("runtime/py_frozen_set.rs");
     include!("runtime/py_value.rs");
     include!("runtime/py_value_ops.rs");
     include!("runtime/py_value_methods.rs");

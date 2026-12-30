@@ -251,13 +251,11 @@ impl ModuleBuilder<'_> {
                                 .contextual_function_type(annotated_ty)
                                 .map_or(unknown, |function| function.return_ty);
                             self.ctx.krate.types.intern(Type::Function(FunctionType {
-                                params: vec![unknown; arrow.params.items.len()],
-                                rest: None,
-                                required_params: None,
-                                mutable_params: Vec::new(),
-                                return_ty,
                                 is_async: arrow.r#async,
-                                may_throw: false,
+                                ..FunctionType::new(
+                                    vec![unknown; arrow.params.items.len()],
+                                    return_ty,
+                                )
                             }))
                         })
                 } else {
@@ -509,13 +507,9 @@ impl ModuleBuilder<'_> {
                     }
                 });
             Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
-                rest: None,
                 required_params: Some(required_params),
-                mutable_params: Vec::new(),
-                return_ty,
                 is_async: function.r#async,
-                may_throw: false,
+                ..FunctionType::new(params, return_ty)
             })))
         })();
         self.pop_type_parameter_scope();
@@ -876,6 +870,7 @@ impl ModuleBuilder<'_> {
             let annotated_ty = self.absent_read_widened_binding_type(annotated_ty, value, body);
             let value =
                 value.map(|value| self.keyed_read_into_optional_slot(value, annotated_ty, body));
+            let value = value.map(|value| self.claim_held_by_binding(declarator, value, body));
             let value = value.map(|value| {
                 if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
                     self.collection_iterated_once(declarator, value, body)
@@ -1111,6 +1106,12 @@ impl ModuleBuilder<'_> {
         else {
             return annotated_ty;
         };
+        // A claim is held as what was answered, which can be missing.
+        if annotated_ty.is_none()
+            && value.is_some_and(|value| self.claimed_answer(value, body).is_some())
+        {
+            return None;
+        }
         // `x!` of a value whose type has no absent case asserts nothing, and a
         // value converted to its type (`args[1] as Node[]` of an erased `args`)
         // is one. Only a list element can be missing without its type saying so.
@@ -1325,6 +1326,10 @@ impl ModuleBuilder<'_> {
         let Some(asserted) = self.ctx.assertion_view_slots.get(&item).copied() else {
             return value;
         };
+        if self.is_claim(ty, asserted) {
+            let claimed = self.claim_at((span.start, span.end), asserted);
+            return self.claim(value, claimed, span, body);
+        }
         body.push_expr(smelt_hir::Expr {
             kind: smelt_hir::ExprKind::UnknownCast {
                 value,
@@ -1421,6 +1426,34 @@ impl ModuleBuilder<'_> {
             .iterated_list_at_slot(value, slot, body)?
             .unwrap_or(value);
         Ok(self.present_at_slot(value, slot, body))
+    }
+
+    /// `expression` lowered for a property of an object literal, of type `slot`: a missing
+    /// entry converts there as an argument does ([`Self::missing_at_slot`]). What a closure
+    /// answers stays missing, for its caller to test.
+    pub(in crate::lowering) fn property_at_slot(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &mut Body,
+        slot: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression_at_slot(expression, body, slot)?;
+        self.missing_at_slot(value, slot, body)
+    }
+
+    /// `value`, checked by [`Self::present_at_slot`], with a missing entry converted as
+    /// an argument's is ([`Self::absent_static_at_slot`]). A read of a variable that may
+    /// not be assigned yet stays as it is: what takes the literal accepts or refuses it.
+    pub(in crate::lowering) fn missing_at_slot(
+        &mut self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if self.is_unproven_read(body, value) {
+            return Ok(value);
+        }
+        self.absent_static_at_slot(value, slot, body)
     }
 
     /// A read of the module global `item` (of type `ty`) at `span`.

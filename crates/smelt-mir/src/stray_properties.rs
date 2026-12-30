@@ -29,9 +29,15 @@
 //! from such a value may hold anything there. There, one that `S` does not declare
 //! and `W` has optional is stray-capable without any write.
 //!
-//! So is every named property of a record with an index signature
-//! (`{ [key: string]: number; total: number }`): a computed key may name it, and
-//! `delete` takes any key.
+//! So is a named property of a record with an index signature
+//! (`{ [key: string]: number | string; total: number }`): a computed key may name it
+//! and is written at the signature's type. One of that very type
+//! (`{ [key: string]: number; total: number }`) is only when the program deletes by a
+//! key that may name it.
+//!
+//! So is a property of any record that the program writes through a value of no
+//! static type (`(o as any).v = "s"`), by its name or by a computed key, unless what
+//! it writes is known to be of the property's type.
 //!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
@@ -46,15 +52,17 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::record_views::{nested_records, property_widens};
+use smelt_hir::record_views::{may_hold_records_seen, property_widens};
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, RecordMerge, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
 
+use crate::int_bools::operand_ty;
 use crate::record_storage::{is_named_key, shared_values};
+use crate::seen_at::{Act, SeenAt, Written, seen_at};
 use crate::type_arguments::substitute_and_intern;
 use crate::{
-    Callee, Constant, GlobalProjection, HirOrigin, LocalId, Mir, Operand, Place, Rvalue, Statement,
-    Terminator,
+    BasicBlock, BodyOwner, Callee, Constant, GlobalProjection, HirOrigin, LocalId, Mir, MirBody,
+    Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// The one value of a type that is only an absence: `undefined`, `null`, or an
@@ -88,6 +96,35 @@ impl<'mir> PropertyKey<'mir> {
         } else {
             Self::Computed
         }
+    }
+
+    /// Whether this may be the name of the property `name`.
+    pub(crate) fn names(self, mir: &Mir, name: Symbol) -> bool {
+        match self {
+            Self::Field(symbol) => symbol == name,
+            Self::Named(text) => {
+                mir.names.get(name).or_else(|| mir.symbols.get(name)) == Some(text)
+            }
+            Self::Computed => true,
+        }
+    }
+
+    /// The object that `place` is a part of, by its type, and which part. A whole
+    /// variable is none.
+    pub(crate) fn of_place(
+        mir: &Mir,
+        body: MirBody<'_>,
+        place: &'mir Place,
+    ) -> Option<(TypeId, Self)> {
+        let (object, key) = match place {
+            Place::Local(_) => return None,
+            Place::Field { base, field } => (body.local_decl(*base)?.ty, Self::Field(*field)),
+            Place::Index { base, index, .. } => (body.local_decl(*base)?.ty, Self::of_index(index)),
+            Place::Global { base, projection } => {
+                (mir.global(*base)?.ty, projected_key(projection))
+            }
+        };
+        Some((object, key))
     }
 }
 
@@ -123,14 +160,11 @@ pub fn property_writes(mir: &Mir) -> HashSet<(TypeId, PropertyKey<'_>)> {
         for block in body.blocks {
             for statement in &block.statements {
                 let written = if let Statement::AssignPlace {
-                    place: Place::Global { base, projection },
+                    place: place @ Place::Global { .. },
                     ..
                 } = statement
                 {
-                    usize::try_from(*base)
-                        .ok()
-                        .and_then(|index| mir.globals.get(index))
-                        .map(|global| (global.ty, projected_key(projection)))
+                    PropertyKey::of_place(mir, body, place)
                 } else {
                     written_property(statement).and_then(of_local)
                 };
@@ -158,6 +192,262 @@ pub fn property_writes(mir: &Mir) -> HashSet<(TypeId, PropertyKey<'_>)> {
         }
     }
     writes
+}
+
+/// What a key the program computes can do to the named properties of a record with an
+/// index signature.
+#[derive(Debug)]
+pub struct OpenKeys<'mir> {
+    /// The program.
+    mir: &'mir Mir,
+    /// The keys it may take out of an object.
+    removed: Vec<PropertyKey<'mir>>,
+    /// What it writes in an object without a static type.
+    untyped: HashSet<Written<'mir>>,
+}
+
+impl<'mir> OpenKeys<'mir> {
+    /// Those of `mir`.
+    #[must_use]
+    pub fn of(mir: &'mir Mir) -> Self {
+        // A dynamic value of Python is no record with an index signature.
+        let is_python = |ty: TypeId| mir.types.get(ty) == Some(&Type::PyValue);
+        Self {
+            mir,
+            removed: removed_keys(mir),
+            untyped: seen_at(mir)
+                .into_iter()
+                .filter_map(|seen| match seen.act {
+                    Act::Write(written) if !seen.ty.is_some_and(is_python) => Some(written),
+                    Act::Write(_) | Act::Read | Act::Pass => None,
+                })
+                .collect(),
+        }
+    }
+
+    /// Whether the property `name` of type `ty`, of a record whose signature holds
+    /// values of type `value`, can end without a value of its type: a key the program
+    /// computes gives it one that it does not have, or takes it out. Only a type that is the signature's,
+    /// or that with an absence, is known to hold every value.
+    #[must_use]
+    pub fn leave_stray(&self, name: Symbol, ty: TypeId, value: TypeId) -> bool {
+        !self.hold(ty, value) || self.remove(name)
+    }
+
+    /// What such a key can leave under the property `name` of type `ty`, when that is
+    /// more than its type.
+    fn left(&self, name: Symbol, ty: TypeId, wide: &Left) -> impl Iterator<Item = TypeId> {
+        let written = (!self.hold(ty, wide.value)).then_some(wide.value);
+        let gone = self.remove(name).then_some(wide.gone);
+        written.into_iter().chain(gone)
+    }
+
+    /// Whether the program may give the property `name` a value that is not known to be
+    /// of type `ty` through an object without a static type.
+    #[must_use]
+    pub fn write_untyped(&self, name: Symbol, ty: TypeId) -> bool {
+        self.mir.types.get(ty) != Some(&Type::Unknown)
+            && self.untyped.iter().any(|write| {
+                self.names(write.key, name)
+                    && !write.value.is_some_and(|value| self.hold(ty, value))
+            })
+    }
+
+    /// Whether the program writes in an object without a static type at all.
+    #[must_use]
+    pub fn has_untyped_writes(&self) -> bool {
+        !self.untyped.is_empty()
+    }
+
+    /// Whether every value of type `value` is known to be one of type `ty`.
+    fn hold(&self, ty: TypeId, value: TypeId) -> bool {
+        ty == value || peel_optional(&self.mir.types, ty).0 == value
+    }
+
+    /// Whether the program may take the property `name` out of an object.
+    fn remove(&self, name: Symbol) -> bool {
+        self.removed.iter().any(|key| self.names(*key, name))
+    }
+
+    /// Whether `key` may be the name of the property `name`.
+    fn names(&self, key: PropertyKey<'_>, name: Symbol) -> bool {
+        key.names(self.mir, name)
+    }
+}
+
+/// The types of what a key the program computes can leave under a property.
+#[derive(Debug, Clone, Copy)]
+struct Left {
+    /// The signature's.
+    value: TypeId,
+    /// That of a property which is not there.
+    gone: TypeId,
+}
+
+/// What `body` writes in an object without a static type.
+pub(crate) fn untyped_writes<'mir>(mir: &'mir Mir, body: MirBody<'mir>) -> Vec<SeenAt<'mir>> {
+    let mut writes = Vec::new();
+    let is_untyped = |ty: &TypeId| mir.types.get(*ty) == Some(&Type::Unknown);
+    let single_use = body.view().single_use_temps();
+    for block in body.blocks {
+        let called =
+            called_operation(block).and_then(|value| Some((changed_property(value)?, Some(value))));
+        let stated = block.statements.iter().filter_map(|statement| {
+            written_property(statement).map(|written| (written, statement.value()))
+        });
+        for ((base, key), value) in stated.chain(called) {
+            let declared = body.local_decl(base).map(|decl| decl.ty);
+            let arms = declared.map(|ty| receiver_types(&mir.types, ty));
+            let ty = arms.and_then(|all| all.into_iter().find(is_untyped));
+            if declared.is_some() && ty.is_none() {
+                continue;
+            }
+            let written = match value {
+                Some(Rvalue::DictAssign { sources, .. }) => sources
+                    .iter()
+                    .flat_map(|source| copied_entries(mir, body, source, &single_use))
+                    .collect(),
+                Some(Rvalue::Use(operand)) => vec![Written {
+                    key,
+                    value: known_type(mir, body, operand),
+                }],
+                Some(_) | None => vec![Written { key, value: None }],
+            };
+            writes.extend(written.into_iter().map(|one| SeenAt {
+                slot: Some((body.owner, base)),
+                ty,
+                act: Act::Write(one),
+            }));
+        }
+    }
+    writes
+}
+
+/// The operation that ends `block`, for one that can throw.
+fn called_operation(block: &BasicBlock) -> Option<&Rvalue> {
+    let Some(Terminator::Call {
+        callee: Callee::Op(value, _),
+        ..
+    }) = &block.terminator
+    else {
+        return None;
+    };
+    Some(value)
+}
+
+/// What `Object.assign` writes from `source`. An object literal that nothing else
+/// holds has the entries it states and no more; any other source may have entries under
+/// every key, whose type only a dictionary says.
+fn copied_entries<'mir>(
+    mir: &'mir Mir,
+    body: MirBody<'mir>,
+    source: &Operand,
+    single_use: &HashSet<LocalId>,
+) -> Vec<Written<'mir>> {
+    if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = source
+        && single_use.contains(local)
+        && let Some(entries) = literal_entries(body, *local)
+    {
+        return entries
+            .iter()
+            .map(|(name, value)| Written {
+                key: PropertyKey::of_index(name),
+                value: known_type(mir, body, value),
+            })
+            .collect();
+    }
+    let held = operand_ty(mir, body, source).and_then(|ty| mir.types.get(ty));
+    let value = match held {
+        Some(Type::Dict(_, value)) => Some(*value),
+        Some(_) | None => None,
+    };
+    vec![Written {
+        key: PropertyKey::Computed,
+        value,
+    }]
+}
+
+/// The type of `operand` in `body`, a constant's included.
+fn known_type(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<TypeId> {
+    let Operand::Const(constant) = operand else {
+        return operand_ty(mir, body, operand);
+    };
+    let language = match body.owner {
+        BodyOwner::Function(id) => mir.function(id)?.language,
+        BodyOwner::Closure(id) => mir.closure(id)?.language,
+    };
+    constant.type_in(&mir.types, language)
+}
+
+/// The key and the value of one entry of an object literal.
+type LiteralEntry = (Operand, Operand);
+
+/// The entries of the object literal that `body` puts in `local`, if it puts one there.
+fn literal_entries(body: MirBody<'_>, local: LocalId) -> Option<&[LiteralEntry]> {
+    let mut statements = body.blocks.iter().flat_map(|block| &block.statements);
+    statements.find_map(|statement| match statement {
+        Statement::Assign {
+            dest,
+            value: Rvalue::Dict(entries),
+            ..
+        } if *dest == local => Some(entries.as_slice()),
+        Statement::Assign { .. }
+        | Statement::AssignPlace { .. }
+        | Statement::DictEntryUpdate { .. }
+        | Statement::StorageLive(_) => None,
+    })
+}
+
+/// The keys `mir` may take out of an object: by `delete`, and by any operation that
+/// changes a dictionary in place and is not known to only store.
+fn removed_keys(mir: &Mir) -> Vec<PropertyKey<'_>> {
+    let mut removed = Vec::new();
+    for body in mir.bodies() {
+        for block in body.blocks {
+            for value in block
+                .statements
+                .iter()
+                .filter_map(Statement::value)
+                .chain(called_operation(block))
+            {
+                if !changes_object(mir, &body, value) || only_stores(value) {
+                    continue;
+                }
+                removed.push(changed_property(value).map_or(PropertyKey::Computed, |(_, key)| key));
+            }
+        }
+    }
+    removed
+}
+
+/// Whether the operation `value` only gives properties a value.
+const fn only_stores(value: &Rvalue) -> bool {
+    matches!(
+        value,
+        Rvalue::DictAssign { .. }
+            | Rvalue::DictSet { .. }
+            | Rvalue::DictSetDefault { .. }
+            | Rvalue::DictUpdate { .. }
+            | Rvalue::DictEntryPush { .. }
+            | Rvalue::ReflectSet { .. }
+    )
+}
+
+/// Whether the operation `value` changes the properties of an object in place.
+/// One that no local names may be any.
+fn changes_object(mir: &Mir, body: &MirBody<'_>, value: &Rvalue) -> bool {
+    let changed = match value.mutated_receiver() {
+        Some(Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base))) => {
+            body.local_decl(*base)
+        }
+        Some(_) => return true,
+        None => return matches!(value, Rvalue::DictRemoveKey { .. }),
+    };
+    changed.is_none_or(|decl| {
+        receiver_types(&mir.types, decl.ty)
+            .iter()
+            .any(|ty| !matches!(mir.types.get(*ty), Some(Type::List(_) | Type::Set(_))))
+    })
 }
 
 /// Whether the operation `value` changes a dictionary in place that no local
@@ -381,7 +671,7 @@ impl Seen {
                     && wanted.iter().all(|own| {
                         let mut shown = |held: TypeId| {
                             fits(types, held, own.ty, &mut bound)
-                                || nested_records(types, held, own.ty).is_some()
+                                || may_hold_records_seen(types, held, own.ty)
                         };
                         stored
                             .iter()
@@ -445,7 +735,8 @@ fn fits(
 }
 
 /// Whether `ty` mentions a type parameter.
-pub(crate) fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
+#[must_use]
+pub fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
     types.get(ty).is_some_and(|found| {
         matches!(found, Type::TypeParam { .. })
             || found.children().any(|child| mentions_param(types, child))
@@ -457,7 +748,7 @@ pub(crate) fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
 fn leaves_stray(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
     property_widens(types, held, wide)
         // `next: Link` over `next: Cell`: a `Link` that is no `Cell`.
-        || nested_records(types, held, wide).is_some()
+        || may_hold_records_seen(types, held, wide)
         // `v?: T` over `v: number`: the absence, whatever `T` is.
         || matches!(types.get(wide), Some(Type::Optional(inner, _)) if mentions_param(types, *inner))
             && !matches!(types.get(held), Some(Type::Optional(..) | Type::Unknown))
@@ -528,9 +819,12 @@ impl StrayProperties {
             }
         }
         found.keep_untyped(&mut written);
-        found.keep_open(mir, &mut written);
-        found.store(&written, &records);
-        found.store_open(mir);
+        let keys = OpenKeys::of(mir);
+        found.keep_open(mir, &keys, &mut written);
+        let mut wider = found.by_record(written);
+        found.keep_written_untyped(&keys, &records, &mut wider);
+        found.store(&wider, &records);
+        found.store_open(mir, &keys);
         found
     }
 
@@ -595,10 +889,11 @@ impl StrayProperties {
         }
     }
 
-    /// Adds to `written` every named property of a record with an index
-    /// signature. A key the program computes may be the name of one, and is
-    /// written and deleted at the type the signature states.
-    fn keep_open(&self, mir: &Mir, written: &mut WiderTypes<TypeId>) {
+    /// Adds to `written` the named properties that a computed key may leave without a
+    /// value of their type, of each record with an index signature. Such a key may be
+    /// the name of one, and is written at the type the signature states, or deleted.
+    fn keep_open(&mut self, mir: &Mir, keys: &OpenKeys<'_>, written: &mut WiderTypes<TypeId>) {
+        let gone = self.types.intern(Type::UNDEFINED);
         for (source, seen) in &self.seen {
             let Seen::Record(owner, stored) = seen else {
                 continue;
@@ -609,18 +904,47 @@ impl StrayProperties {
             else {
                 continue;
             };
+            let left = Left {
+                value: *value,
+                gone,
+            };
             for held in stored {
-                written
-                    .entry((*source, held.symbol))
-                    .or_default()
-                    .insert(*value);
+                for wide in keys.left(held.symbol, held.ty, &left) {
+                    written
+                        .entry((*source, held.symbol))
+                        .or_default()
+                        .insert(wide);
+                }
+            }
+        }
+    }
+
+    /// Adds to `written` the properties that a write in an object without a static type
+    /// may leave without a value of their type. Any record may be such an object: codegen
+    /// asks which can, and its properties are among these.
+    fn keep_written_untyped(
+        &mut self,
+        keys: &OpenKeys<'_>,
+        records: &HashMap<Symbol, Record>,
+        written: &mut WiderTypes<Symbol>,
+    ) {
+        if !keys.has_untyped_writes() {
+            return;
+        }
+        let any = self.types.intern(Type::Unknown);
+        for (name, record) in records {
+            for held in &record.properties {
+                if keys.write_untyped(held.symbol, held.ty) {
+                    written.entry((*name, held.symbol)).or_default().insert(any);
+                }
             }
         }
     }
 
     /// Stores what [`Self::keep_open`] finds for the records no value has the type of:
     /// one that only others extend.
-    fn store_open(&mut self, mir: &Mir) {
+    fn store_open(&mut self, mir: &Mir, keys: &OpenKeys<'_>) {
+        let gone = self.types.intern(Type::UNDEFINED);
         for interface in &mir.interfaces {
             let Some(Type::Dict(_, value)) = mir
                 .index_dictionary(interface.name)
@@ -628,12 +952,19 @@ impl StrayProperties {
             else {
                 continue;
             };
+            let left = Left {
+                value: *value,
+                gone,
+            };
             for field in &interface.fields {
-                if field.visibility.is_own_property() {
+                if !field.visibility.is_own_property() {
+                    continue;
+                }
+                for wide in keys.left(field.name, field.ty, &left) {
                     self.stored
                         .entry((interface.name, field.name))
                         .or_default()
-                        .insert(*value);
+                        .insert(wide);
                 }
             }
         }
@@ -720,9 +1051,20 @@ impl StrayProperties {
         }
     }
 
-    /// Stores `written` by record. The classes of one hierarchy are types of one
-    /// object, so what holds of one holds of all.
-    fn store(&mut self, written: &WiderTypes<TypeId>, records: &HashMap<Symbol, Record>) {
+    /// `written` by the name of the record.
+    fn by_record(&self, written: WiderTypes<TypeId>) -> WiderTypes<Symbol> {
+        let mut found = WiderTypes::<Symbol>::new();
+        for ((source, property), wide) in written {
+            if let Some(Seen::Record(name, _)) = self.seen.get(&source) {
+                found.entry((*name, property)).or_default().extend(wide);
+            }
+        }
+        found
+    }
+
+    /// Stores `written`. The classes of one hierarchy are types of one object, so what
+    /// holds of one holds of all.
+    fn store(&mut self, written: &WiderTypes<Symbol>, records: &HashMap<Symbol, Record>) {
         // By class, those that extend it, at any depth, and itself.
         let mut descendants = HashMap::<Symbol, Vec<Symbol>>::new();
         for (name, record) in records {
@@ -730,10 +1072,7 @@ impl StrayProperties {
                 descendants.entry(*ancestor).or_default().push(*name);
             }
         }
-        for ((source, property), wide) in written {
-            let Some(Seen::Record(name, _)) = self.seen.get(source) else {
-                continue;
-            };
+        for ((name, property), wide) in written {
             let relatives = records
                 .get(name)
                 .into_iter()
@@ -837,6 +1176,8 @@ impl StrayProperties {
         read == kept
             || self.types.get(read) == Some(&Type::Unknown)
             || property_widens(&self.types, kept, read)
+            || may_be_missing(&self.types, read)
+                && only_absence(&self.types, kept) == Some(Absence::Undefined)
     }
 }
 

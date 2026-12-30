@@ -36,3 +36,16 @@ fn a_dictionary_view_carries_another_types_value() -> TestResult {
 fn sources_of_other_value_types_merge() -> TestResult {
     verify_node_parity("dictionary_merges")
 }
+
+/// Rule: the copy of a generic function for a dictionary answers `undefined` for a
+/// missing key where its result type is that of an entry.
+///
+/// Type preservation, on the same source: the copy answers an `Option<f64>`.
+#[test]
+fn missing_keys_of_a_generic_read() -> TestResult {
+    let program = verified_program("missing_keys_of_a_generic_read", &[])?;
+    ensure(
+        program.contains("-> Option<f64>"),
+        "a missing key has no place in the result",
+    )
+}

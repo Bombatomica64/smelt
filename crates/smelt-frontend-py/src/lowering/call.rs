@@ -27,11 +27,8 @@ impl ModuleBuilder<'_> {
         if let Expr::Lambda(lambda) = call.func.as_ref() {
             return self.immediate_lambda_call(lambda, call, body);
         }
-        if call.arguments.args.is_empty() && call.arguments.keywords.is_empty()
-            && self.qualified_callee(call).as_deref() == Some("sys.stdin.read")
-        {
-            let ty = self.intern_type(Type::PyStr);
-            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyStdinRead, ty, span }));
+        if let Some(expr) = self.typed_dict_call(call, body, type_hint)? {
+            return Ok(expr);
         }
         if let Some(expr) = self.call_letting_go(call, body, type_hint)? {
             return Ok(expr);
@@ -268,10 +265,15 @@ impl ModuleBuilder<'_> {
     }
 
     /// [`Self::static_receiver_type`], a tuple of any length as itself.
-    fn static_held_type(&mut self, receiver: &Expr, body: &Body) -> Option<TypeId> {
+    fn static_held_type(&mut self, written: &Expr, body: &Body) -> Option<TypeId> {
+        if let Some(item) = self.typed_dict_item_type(written, body) {
+            return Some(item);
+        }
+        let key = self.typed_dict_place(written, body);
+        let receiver = key.as_ref().unwrap_or(written);
         // A test may have proved more of a module variable or an attribute.
-        if let Some(key @ (NarrowKey::Global(_) | NarrowKey::Field(..) | NarrowKey::GlobalField(..))) = self.narrowing_key(receiver)
-            && let Some(proved) = self.scope.narrowed.get(key)
+        if let Some(tested @ (NarrowKey::Global(_) | NarrowKey::Field(..) | NarrowKey::GlobalField(..))) = self.narrowing_key(receiver)
+            && let Some(proved) = self.scope.narrowed.get(tested)
         {
             return Some(proved);
         }
@@ -556,9 +558,6 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.string_predicate_call_expression(call, body)? {
             return Ok(Some(expr));
         }
-        if let Some(expr) = self.re_expanded_call_expression(call, body)? {
-            return Ok(Some(expr));
-        }
         if let Some(expr) = self.string_split_call_expression(call, body)? {
             return Ok(Some(expr));
         }
@@ -655,9 +654,6 @@ impl ModuleBuilder<'_> {
             return Ok(Some(expr));
         }
         if let Some(expr) = self.json_loads_call_expression(call, body, type_hint)? {
-            return Ok(Some(expr));
-        }
-        if let Some(expr) = self.re_module_call_expression(call, body)? {
             return Ok(Some(expr));
         }
         Ok(None)
@@ -1471,12 +1467,12 @@ impl ModuleBuilder<'_> {
         };
         // An `int` beside a generator of `float`s is answered as the `int` it is.
         let hint = item.filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Float)));
-        let default = default_ast.map(|default| self.expression_with_hint(default, body, hint)).transpose()?;
+        let default = default_ast.map(|written| self.expression_with_hint(written, body, hint)).transpose()?;
         if item.is_none() {
             return self.next_of_object((generator, default), call.range(), body).map(Some);
         }
         // Both arguments are evaluated before the generator is resumed.
-        let evaluated_in = default_ast.filter(|default| !default.is_literal_expr()).map(|_| body.push_block(span));
+        let evaluated_in = default_ast.filter(|written| !written.is_literal_expr()).map(|_| body.push_block(span));
         let [resumed, fallback] = [Some(generator), default].map(|argument| argument.map(|value| evaluated_in.map_or(value, |held| self.held_value(value, held, body))));
         let result = self.generator_resume_expression(resumed.unwrap_or(generator), None, smelt_hir::GeneratorResumeKind::Next, fallback, span, body)?;
         Self::block_result(evaluated_in, result, body).map(Some)
@@ -1701,10 +1697,8 @@ impl ModuleBuilder<'_> {
             .vararg
             .map(|meta| {
                 let given = at_run_time.as_ref().map_or_else(|| call.arguments.args.get(meta.after..).unwrap_or_default(), |bound| bound.items.as_slice());
-                let hint = self.callable_type(meta.item_ty)
-                    .filter(|_| !self.mentions_unbound(meta.item_ty, &instantiation))
-                    .map(|_| meta.item_ty);
-                self.packed_arguments(given, hint, body).map(|packed| (meta.item_ty, packed))
+                let callable = (self.callable_type(meta.item_ty).is_some() && !self.mentions_unbound(meta.item_ty, &instantiation)).then_some(meta.item_ty);
+                self.packed_arguments(given, callable, body).map(|packed| (meta.item_ty, packed))
             })
             .transpose()?;
         // What the call says about the callee's type parameters: the type of
@@ -1724,6 +1718,7 @@ impl ModuleBuilder<'_> {
             }
         }
         if let Some(meta) = signature.kwarg
+            && !meta.is_typed_dict
             && self.mentions_unbound(meta.value_ty, &instantiation)
         {
             for supplied in self.keyword_value_types(&extra_keywords, body)? {
@@ -1742,7 +1737,13 @@ impl ModuleBuilder<'_> {
         let mut args = lowered.into_iter().flatten().collect::<Vec<_>>();
         if let Some(meta) = signature.kwarg {
             let value_ty = self.instantiate(meta.value_ty, &instantiation);
-            args.push(self.kwargs_argument(&extra_keywords, value_ty, span, body)?);
+            args.push(if meta.is_typed_dict {
+                let items = extra_keywords.iter().map(|keyword| keyword_item(keyword)).collect();
+                let display = ruff_python_ast::ExprDict { node_index: ruff_python_ast::AtomicNodeIndex::default(), range: call.range(), items };
+                self.typed_dict_made(&display, value_ty, body)?
+            } else {
+                self.kwargs_argument(&extra_keywords, value_ty, span, body)?
+            });
         }
         if let Some(bound) = &at_run_time {
             match args.first_mut() {
@@ -1758,6 +1759,7 @@ impl ModuleBuilder<'_> {
             .map(|param| self.instantiate(*param, &instantiation))
             .collect::<Vec<_>>();
         for ((arg, expected), declared) in args.iter_mut().zip(&expected_types).zip(signature.params) {
+            *arg = self.plain_dict_at(*arg, *expected, body)?;
             *arg = self.tuple_at_slot(*arg, *expected, body)?;
             *arg = self.held_for(*arg, *expected, body);
             *arg = self.tested_read_for(*arg, *expected, body);
@@ -1794,6 +1796,10 @@ impl ModuleBuilder<'_> {
                 if expected != declared {
                     *arg = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: *arg }, ty: *expected, span: arg_span });
                 }
+                continue;
+            }
+            if let Some(shared) = self.shared_container(*arg, *expected, body) {
+                *arg = shared;
                 continue;
             }
             // A value is an `Optional` of its own type (a defaulted
@@ -2016,10 +2022,11 @@ impl ModuleBuilder<'_> {
     fn lambda_argument(
         &mut self,
         lambda: &ruff_python_ast::ExprLambda,
-        param: TypeId,
+        declared_param: TypeId,
         instantiation: &Instantiation,
         body: &mut Body,
     ) -> Result<LoweredClosure, SmeltError> {
+        let param = if self.is_python_value(declared_param) { self.any_lambda_type(lambda) } else { declared_param };
         let Some(declared) = self.callable_type(param).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
@@ -2313,15 +2320,7 @@ impl ModuleBuilder<'_> {
             return Ok(body.push_expr(HirExpr { kind, ty: sig.return_ty, span }));
         }
         // The slot's type, interned exactly as `protocol_def` declared it.
-        let method_ty = self.intern_type(Type::Function(FunctionType {
-            params: sig.params.iter().map(|param| param.ty).collect(),
-            rest: None,
-            required_params: sig.required_params,
-            mutable_params: Vec::new(),
-            return_ty: sig.return_ty,
-            is_async: sig.is_async,
-            may_throw: false,
-        }));
+        let method_ty = self.intern_type(Type::Function(sig.function_type()));
         let callee = body.push_expr(HirExpr {
             kind: ExprKind::Field {
                 receiver,

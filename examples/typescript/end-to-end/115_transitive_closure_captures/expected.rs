@@ -371,6 +371,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -887,7 +888,7 @@ fn main() {
     move |closure_arg_0: JsString| {
     let smelt_capture_walk: ::std::rc::Rc<::std::cell::RefCell<SmeltBinding<::std::rc::Rc<dyn Fn(f64) -> JsString>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltBinding::unbound()));
     let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0_0 = closure_arg_0;
     let smelt_captured_closure_arg_0 = smelt_captured_closure_arg_0.clone();
     let smelt_capture_walk = ::std::rc::Rc::downgrade(&smelt_capture_walk);
     move |closure_arg_0: f64| {
@@ -921,10 +922,9 @@ fn main() {
     let smelt_captured_closure_arg_0 = closure_arg_0.clone();
     move |closure_arg_0: JsString| {
     let _smelt_tmp_3 = ::std::rc::Rc::new({
-    let closure_arg_0 = closure_arg_0.clone();
     let smelt_captured_closure_arg_0 = smelt_captured_closure_arg_0.clone();
     move || {
-    let mut part: JsString;
+    let mut part: ::std::cell::Ref<'_, JsString>;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
     let mut _smelt_tmp_7: bool;
@@ -936,13 +936,13 @@ fn main() {
     _smelt_tmp_5 = smelt_captured_closure_arg_0.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
-    part = smelt_captured_closure_arg_0.borrow()[_smelt_tmp_4].clone();
+    part = ::std::cell::Ref::map(smelt_captured_closure_arg_0.borrow(), |smelt_list| &smelt_list[_smelt_tmp_4]);
     _smelt_tmp_7 = out == "";
     if _smelt_tmp_7 {
-    _smelt_tmp_8 = part;
+    _smelt_tmp_8 = (*part).clone();
     } else {
     _smelt_tmp_9 = out + &closure_arg_0;
-    _smelt_tmp_8 = _smelt_tmp_9 + &part;
+    _smelt_tmp_8 = _smelt_tmp_9 + &(*part);
     }
     out = _smelt_tmp_8;
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
@@ -961,11 +961,11 @@ fn main() {
     let make_joiner = _smelt_tmp_5;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString| -> ::std::rc::Rc<dyn Fn(JsString) -> ::std::rc::Rc<dyn Fn(JsString) -> JsString>> {
     let _smelt_tmp_1 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0 = closure_arg_0;
     move |closure_arg_0: JsString| -> ::std::rc::Rc<dyn Fn(JsString) -> JsString> {
     let _smelt_tmp_2 = ::std::rc::Rc::new({
     let smelt_captured_closure_arg_0 = smelt_captured_closure_arg_0.clone();
-    let smelt_captured_closure_arg_0_0 = closure_arg_0.clone();
+    let smelt_captured_closure_arg_0_0 = closure_arg_0;
     move |closure_arg_0: JsString| {
     let _smelt_tmp_3: JsString = smelt_captured_closure_arg_0.clone() + &closure_arg_0;
     let _smelt_tmp_4: JsString = _smelt_tmp_3 + &smelt_captured_closure_arg_0_0;
@@ -981,8 +981,7 @@ fn main() {
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: f64| -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
     let step: f64 = 2.0;
     let _smelt_tmp_2 = ::std::rc::Rc::new({
-    let smelt_captured_closure_arg_0 = closure_arg_0.clone();
-    let step = step.clone();
+    let smelt_captured_closure_arg_0 = closure_arg_0;
     move |closure_arg_0: f64| {
     let mut _smelt_tmp_5: bool;
     let mut total: f64 = smelt_captured_closure_arg_0;

@@ -5,13 +5,12 @@
 //! context that reads one settled program shares them
 //! (`super::plan::RepresentationPlan`) instead of computing its own.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::Symbol;
-use smelt_mir::borrow_region::FieldNames;
-use smelt_mir::list_borrow::ListBorrowFacts;
 use smelt_mir::narrowing::AssertedOptionals;
+use smelt_mir::sharing::Facts;
 use smelt_mir::written_parameters::WrittenParameters;
 use smelt_mir::{BodyKey, FuncId, LocalId, Mir, ReadOnlyArguments};
 
@@ -23,17 +22,27 @@ pub(super) struct BodyAnalyses {
     /// Per function, the list locals `smelt_mir::list_escape` proves the frame
     /// owns (local, or handed off by a move).
     frame_owned_lists: OnceCell<HashMap<FuncId, HashSet<LocalId>>>,
-    /// Which list element reads may hold their list's borrow.
-    list_borrow_facts: OnceCell<ListBorrowFacts>,
-    /// Which temporaries only name a field for the operation after them.
-    field_names: OnceCell<FieldNames>,
+    /// What the sharing model is made from, which rendering asks too.
+    facts: OnceCell<Facts>,
     /// Which optional locals are asserted present without a test.
     asserted_optionals: OnceCell<AssertedOptionals>,
+    /// The bodies whose element locals are copies because a view could not be
+    /// given back where it must be. Only rendering finds that out, so the
+    /// program is written again with them (`crate::crate_builder::emit_root`).
+    copied_elements: RefCell<HashSet<BodyKey>>,
     /// Which parameters each function writes into.
     written_parameters: OnceCell<WrittenParameters>,
 }
 
 impl BodyAnalyses {
+    /// Those of a program that `facts` is known of.
+    pub(super) fn with(facts: Facts) -> Self {
+        Self {
+            facts: OnceCell::from(facts),
+            ..Self::default()
+        }
+    }
+
     /// See [`super::EmitContext::read_only_arguments`].
     pub(super) fn read_only_arguments(&self, mir: &Mir) -> &ReadOnlyArguments {
         self.read_only_arguments
@@ -74,15 +83,24 @@ impl BodyAnalyses {
             .get_or_init(|| WrittenParameters::of(mir, handles))
     }
 
-    /// See [`super::EmitContext::list_borrow_facts`].
-    pub(super) fn list_borrow_facts(&self, mir: &Mir) -> &ListBorrowFacts {
-        self.list_borrow_facts
-            .get_or_init(|| ListBorrowFacts::compute(mir))
+    /// See [`super::EmitContext::facts`]. The `handles` follow from the program.
+    pub(super) fn facts(&self, mir: &Mir, handles: &HashSet<Symbol>) -> &Facts {
+        self.facts.get_or_init(|| Facts::of(mir, handles))
     }
 
-    /// See [`super::EmitContext::field_names`].
-    pub(super) fn field_names(&self, mir: &Mir) -> &FieldNames {
-        self.field_names.get_or_init(|| FieldNames::compute(mir))
+    /// See [`super::EmitContext::copies_elements`].
+    pub(super) fn copies_elements(&self, body: BodyKey) -> bool {
+        self.copied_elements.borrow().contains(&body)
+    }
+
+    /// See [`super::EmitContext::copy_elements_of`].
+    pub(super) fn copy_elements_of(&self, body: BodyKey) {
+        self.copied_elements.borrow_mut().insert(body);
+    }
+
+    /// See [`super::EmitContext::bodies_copying_elements`].
+    pub(super) fn bodies_copying_elements(&self) -> usize {
+        self.copied_elements.borrow().len()
     }
 
     /// See [`super::EmitContext::asserts_optional`].

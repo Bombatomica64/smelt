@@ -414,6 +414,7 @@ pub trait SmeltJsText {
 
     fn strip_str_prefix(&self, prefix: &str) -> Option<JsStr<'_>> { self.as_js_str().strip_str_prefix(prefix) }
 
+    #[inline]
     fn eq_str(&self, other: &str) -> bool {
         let units = self.as_js_str().0;
         if other.is_ascii() {
@@ -1149,7 +1150,8 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 
 // @smelt:prelude-end — generated program below
 fn main() {
-    let mut found: SmeltMatch;
+    let matches: SmeltList<SmeltMatch>;
+    let mut found: ::std::cell::Ref<'_, SmeltMatch>;
     let mut whole: Option<JsString>;
     let mut letter: Option<JsString>;
     let mut digit: Option<JsString>;
@@ -1168,25 +1170,26 @@ fn main() {
     let mut _smelt_tmp_43: Option<JsString>;
     let mut _smelt_tmp_47: SmeltMatch;
     let pattern: SmeltRegExp = smelt_regex!("(?<letter>[a-z])(\\d)?", "g");
-    let matches: SmeltList<SmeltMatch> = Into::<SmeltList<_>>::into(pattern.match_all_indices(smelt_text!("a1 b c3")));
+    matches = Into::<SmeltList<_>>::into(pattern.match_all_indices(smelt_text!("a1 b c3")));
     let mut _smelt_tmp_13: usize = 0;
     loop {
     _smelt_tmp_14 = matches.len();
     _smelt_tmp_15 = _smelt_tmp_13 < _smelt_tmp_14;
     if !(_smelt_tmp_15) { break; }
-    found = matches.borrow()[_smelt_tmp_13].clone();
-    whole = found.group_owned(0.0 as usize);
-    _smelt_tmp_17 = found.clone();
+    found = ::std::cell::Ref::map(matches.borrow(), |smelt_list| &smelt_list[_smelt_tmp_13]);
+    whole = (*found).group_owned(0.0 as usize);
+    _smelt_tmp_17 = (*found).clone();
     letter = _smelt_tmp_17.named_group_owned("letter");
-    digit = found.group_owned(2.0 as usize);
+    digit = (*found).group_owned(2.0 as usize);
     let _ = { smelt_console_log(format_args!("{}", match &whole { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &digit { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(found.index()))); };
-    let _ = { smelt_console_log(format_args!("{}", found.input_owned().clone())); };
-    full = found.group_owned(0.0 as usize);
-    first = found.group_owned(1.0 as usize);
-    second = found.group_owned(2.0 as usize);
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number((*found).index()))); };
+    let _ = { smelt_console_log(format_args!("{}", (*found).input_owned().clone())); };
+    full = (*found).group_owned(0.0 as usize);
+    first = (*found).group_owned(1.0 as usize);
+    second = (*found).group_owned(2.0 as usize);
+    drop(found);
     let _ = { smelt_console_log(format_args!("{}", match &full { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &first { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &second { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };

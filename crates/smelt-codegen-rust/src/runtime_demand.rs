@@ -181,6 +181,8 @@ declare_needs! {
     /// the JavaScript string runtime converts through it, and a Python program
     /// calls it on its own `String`s.
     StringToNumber,
+    /// The enums of the program's unions of string literals.
+    Variants,
     /// The `JsString` UTF-16 string type and its borrowed `JsStr` view.
     JsString,
     /// `JsNull`, the Rust type of a value typed exactly `null`.
@@ -290,16 +292,6 @@ declare_needs! {
     StreamWrite,
     /// `process.stdout` and `process.stderr` as values.
     ProcessStream,
-    /// Python command-line arguments.
-    PyArgv,
-    /// A command with inherited or captured streams.
-    PyProcessRun,
-    /// Python argument declarations lowered to clap.
-    PyParseArgs,
-    /// A text read from standard input.
-    PyStdinRead,
-    /// Python's os.environ, including the host's TZ.
-    PyEnviron,
     /// `process.env` as a value.
     ProcessEnv,
     /// The global `console` as a value.
@@ -329,8 +321,6 @@ declare_needs! {
     SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
-    /// A Python exit escaping the program body sets its process status.
-    PySystemExit,
     /// The `__context__` of Python exceptions.
     PyExceptionContext,
     /// The class and the traceback of a Python exception as values.
@@ -386,6 +376,26 @@ declare_needs! {
     PyPath,
     /// The files Python's `open` answers (`py_file.rs`).
     PyFile,
+    /// Python's `re` (`py_re.rs`).
+    PyRe,
+    /// The characters a text of the program names (`\N{EM DASH}`), for `re`.
+    PyCharacterNames,
+    /// Python's `os`, and the variables of `sys` but its files (`py_system.rs`).
+    PySystem,
+    /// `sys.stdin`, `sys.stdout` and `sys.stderr` as files (`py_file.rs`).
+    PyStandardFiles,
+    /// The status a `SystemExit` ends the program with (`py_system.rs`).
+    PyExit,
+    /// Python's `argparse` (`py_argparse.rs`).
+    PyArgparse,
+    /// Python's `subprocess`.
+    PyProcess,
+    /// Python's `shutil` and the functions of `tempfile` (`py_shutil.rs`).
+    PyShutil,
+    /// Python's `tempfile.TemporaryDirectory`.
+    PyTemporary,
+    /// What a Python object that equals only itself has (`smelt_py_handle!`).
+    PyHandle,
     /// What an `OSError` of a failed system call tells (`py_exception.rs`).
     PyOsError,
     /// The evaluation of a module code asks for while it runs (`SmeltModule`),
@@ -395,6 +405,8 @@ declare_needs! {
     ListOrder,
     /// A Python tuple of any length (`py_tuple.rs`).
     PyTuple,
+    /// Python's `frozenset` (`py_frozen_set.rs`).
+    PyFrozenSet,
     /// The checks of a Python call bound at run time (`py_call_binding.rs`).
     PyCallBinding,
     /// The calls of a Python function value whose argument count only the run
@@ -411,6 +423,8 @@ declare_needs! {
     /// The methods of a `SmeltPyValue`, its items and its iteration
     /// (`py_value_methods.rs`).
     PyValueMethods,
+    /// A `TypedDict` in a slot of no static type is a `dict` (`py_value.rs`).
+    PyTypedDict,
     /// A container can be given a value its static type does not have, through
     /// a name of a wider type, and keeps it (`py_wide.rs`).
     PyWide,
@@ -495,6 +509,8 @@ declare_needs! {
     ThisChannel,
     /// A read of that channel.
     ThisRead,
+    /// A method taken as a value, which asks its call for the instance.
+    MethodReceivers,
     /// Receiver validation for a Promise static read as a callable.
     PromiseReceiver,
     /// JavaScript `[[Construct]]` through a function value.
@@ -572,6 +588,9 @@ declare_needs! {
     NullishTest,
     /// `IntoSmeltUnknown::smelt_is_null`: which of the two it is, for `===`.
     NullTest,
+    /// The error of a call's answer that is not what the checker says
+    /// (`smelt_refuse_claim`, `Rvalue::ClaimedRead`).
+    ClaimedRead,
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
@@ -636,11 +655,10 @@ declare_needs! {
     /// A value of type `RegExp`. The erased carrier brings the `SmeltRegExp`
     /// runtime along by itself, for a method called on an erased text.
     RegexpValues,
-    /// A regex op both languages lower to. Its dialect is its body's source
-    /// language: [`RuntimeDemand::scan_body_in`] resolves it to [`Need::DepRegex`]
-    /// in a Python body and [`Need::DepRegress`] in a TypeScript one, and it is
-    /// never left set.
-    RegexOps,
+    /// Splitting a text: a TypeScript separator may be a `RegExp`, so
+    /// [`RuntimeDemand::scan_body_in`] resolves this to [`Need::DepRegress`] in a
+    /// TypeScript body and drops it in a Python one. It is never left set.
+    TextSplit,
     /// The `rand` crate.
     DepRand,
     /// The `chrono` crate.
@@ -672,7 +690,7 @@ const _: () = assert!(
 );
 
 /// The number of `u128` words [`RuntimeDemand`]'s bitset spans.
-const DEMAND_WORDS: usize = 2;
+const DEMAND_WORDS: usize = 3;
 
 /// The declared dependency graph: a family on the left is written against every
 /// family on the right, so demanding it demands them.
@@ -821,6 +839,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyTypedParams, &[Need::PyValue]),
+    (Need::PyTypedDict, &[Need::PyValueMethods, Need::Record]),
     // A container raises Python's lookup errors (`smelt_py_key_error` is the
     // checked dict read's), counts in `int`s, prints through `repr`, and hands
     // out its contents as identity-bearing lists.
@@ -845,7 +864,62 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (
         Need::PyFile,
-        &[Need::PyText, Need::PyOsError, Need::PyInt, Need::SmeltList],
+        &[
+            Need::PyHandle,
+            Need::PyText,
+            Need::PyOsError,
+            Need::PyInt,
+            Need::SmeltList,
+        ],
+    ),
+    (
+        Need::PySystem,
+        &[
+            Need::PyText,
+            Need::PyOsError,
+            Need::PyInt,
+            Need::SmeltList,
+            Need::Record,
+        ],
+    ),
+    (Need::PyStandardFiles, &[Need::PyFile, Need::PyPrint]),
+    (Need::PyExit, &[Need::PyException, Need::PyInt]),
+    (
+        Need::PyProcess,
+        &[Need::PySystem, Need::PyBytes, Need::PyValue, Need::PyRepr],
+    ),
+    (
+        Need::PyShutil,
+        &[
+            Need::PySystem,
+            Need::PyPath,
+            Need::PyOsError,
+            Need::PyValue,
+            Need::PyRepr,
+            Need::PrimSet,
+        ],
+    ),
+    (Need::PyTemporary, &[Need::PyShutil, Need::PyHandle]),
+    (
+        Need::PyArgparse,
+        &[
+            Need::PySystem,
+            Need::PyExit,
+            Need::PyPrint,
+            Need::PyRepr,
+            Need::DepRegex,
+        ],
+    ),
+    (
+        Need::PyRe,
+        &[
+            Need::PyText,
+            Need::PyInt,
+            Need::SmeltList,
+            Need::PyTuple,
+            Need::Record,
+            Need::DepRegex,
+        ],
     ),
     (
         Need::PyTuple,
@@ -855,6 +929,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::PyRepr,
             Need::SmeltList,
         ],
+    ),
+    (
+        Need::PyFrozenSet,
+        &[Need::PyException, Need::PyInt, Need::PyRepr, Need::PrimSet],
     ),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
@@ -914,6 +992,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
+    (Need::ClaimedRead, &[Need::Unknown]),
     // The error of a module is a thrown value, caught across an unwind too.
     (Need::ModuleState, &[Need::Timers, Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
@@ -974,6 +1053,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::ThisChannel, &[Need::Unknown]),
     (Need::ThisRead, &[Need::ThisChannel]),
+    // A receiver that is no such instance fails to convert, which is caught.
+    (Need::MethodReceivers, &[Need::ThisRead, Need::PanicRoute]),
     (Need::PromiseReceiver, &[Need::Construct]),
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
@@ -1101,12 +1182,6 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
-    (
-        Need::PyParseArgs,
-        &[Need::PyArgv, Need::PyException, Need::PySystemExit],
-    ),
-    (Need::PyArgv, &[Need::SmeltList]),
-    (Need::PyEnviron, &[Need::Record]),
     (Need::ProcessEnv, &[Need::JsString, Need::Record]),
     (
         Need::ConsoleObject,
@@ -1230,6 +1305,19 @@ fn compares_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -
         matches!(value, Rvalue::PyCollectionOp { method, receiver, .. }
                 if method.compares_values() && holds_param(receiver))
     })
+}
+
+/// Whether a body changes or copies a container of a type parameter's values. In a
+/// program whose containers may hold a value of another type (`Need::PyWide`), it
+/// does so by those values as Python has them.
+fn copies_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
+    assigned_values(blocks)
+        .filter(|value| crate::emitter::wide_operation::copies_items(value))
+        .any(|value| {
+            let mut holds_param = false;
+            value.reads(|operand| holds_param |= reads_type_param(mir, locals, operand));
+            holds_param
+        })
 }
 
 /// Whether `operand` reads a value that is or holds one of a type parameter,
@@ -1432,7 +1520,8 @@ impl RuntimeDemand {
         mir: &Mir,
         reference_classes: &std::collections::HashSet<smelt_hir::Symbol>,
     ) -> Self {
-        Self::of_with(mir, reference_classes, Self::default())
+        let planned = crate::stray_storage::PlannedViews::of(mir);
+        Self::of_with(mir, reference_classes, &planned, Self::default())
     }
 
     /// [`Self::of`], with what is `known` to be needed beside what the scan
@@ -1441,6 +1530,7 @@ impl RuntimeDemand {
     pub(crate) fn of_with(
         mir: &Mir,
         reference_classes: &std::collections::HashSet<smelt_hir::Symbol>,
+        crate::stray_storage::PlannedViews { views, strays }: &crate::stray_storage::PlannedViews,
         known: Self,
     ) -> Self {
         let mut demand = known;
@@ -1451,7 +1541,6 @@ impl RuntimeDemand {
         // object's field cannot hold, which goes through the erased carrier's
         // checked extraction (`smelt_view_store`). One that asks a getter, a method
         // or a nested record does not.
-        let views = crate::structural_views::StructuralViews::plan(mir);
         let unnamed = views
             .participants()
             .any(|name| views.holds_unnamed_cells(mir, name));
@@ -1461,7 +1550,6 @@ impl RuntimeDemand {
         if !views.untyped_sides().is_empty() {
             demand.add(Need::ClassSides);
         }
-        let strays = crate::stray_storage::StrayPlan::of(mir, &views);
         if !strays.is_empty() {
             demand.add(Need::Strays);
             if strays.sides_keep() {
@@ -1476,7 +1564,7 @@ impl RuntimeDemand {
         }) {
             demand.add(Need::LiveDicts);
         }
-        if converts_int32_values(mir, &views, &demand) {
+        if converts_int32_values(mir, views, &demand) {
             demand.add(Need::Int32Values);
         }
         // A typed list handed to an `unknown[]` slot shares its elements
@@ -1489,7 +1577,7 @@ impl RuntimeDemand {
         if mir.has_module_states {
             demand.add(Need::ModuleState);
         }
-        if smelt_mir::wide_stores::stores_through_a_wider_name(mir) {
+        if views.has_wider_names() {
             demand.add(Need::PyWide);
         }
         // A record built from a function known only at run time takes its name
@@ -1704,6 +1792,25 @@ impl RuntimeDemand {
             demand.add(Need::DeepEq);
         }
         demand.close();
+        // A method taken as a value runs on the receiver its call names, where
+        // some call, a closure's included, names one.
+        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
+        {
+            demand.add(Need::MethodReceivers);
+        }
+        let is_typed_dict = |class: &smelt_mir::MirClass| {
+            let mut protocols = class.protocols.iter();
+            protocols
+                .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyTypedDict { .. }))
+        };
+        if demand.has(Need::PyValue) && mir.classes.iter().any(is_typed_dict) {
+            demand.add(Need::PyTypedDict);
+        }
+        // Only a program that names `SystemExit` ends with a status of its own.
+        let names_exit = mir.symbols.lookup_rendered("SystemExit", "SystemExit");
+        if demand.has(Need::PyException) && names_exit.is_some() {
+            demand.add(Need::PyExit);
+        }
         // A class converts itself under a directive by its own methods. What
         // its own type cannot draw or convert is erased, which only a program
         // with the carrier has.
@@ -1799,18 +1906,23 @@ impl RuntimeDemand {
     /// Every need of `self` or of `other`.
     #[must_use]
     pub(crate) fn union(self, other: Self) -> Self {
-        let [low, high] = self.needs;
-        let [other_low, other_high] = other.needs;
+        let [low, middle, high] = self.needs;
+        let [other_low, other_middle, other_high] = other.needs;
         Self {
-            needs: [low | other_low, high | other_high],
+            needs: [low | other_low, middle | other_middle, high | other_high],
         }
     }
 
     /// Whether the program demands `need`.
     #[must_use]
     pub(crate) const fn has(&self, need: Need) -> bool {
-        let [low, high] = self.needs;
-        (if word(need) == 0 { low } else { high }) & bit(need) != 0
+        let [low, middle, high] = self.needs;
+        let held = match word(need) {
+            0 => low,
+            1 => middle,
+            _ => high,
+        };
+        held & bit(need) != 0
     }
 
     /// The proof that the program demands `need`, which the emitter needs to
@@ -1842,12 +1954,16 @@ impl RuntimeDemand {
             .map(|_| CarrierUse { _proof: () })
     }
 
-    /// The word of the bitset that holds `need`'s bit. [`word`] is 0 or 1 (the
+    /// The word of the bitset that holds `need`'s bit. [`word`] is 0, 1 or 2 (the
     /// assertion at [`DEMAND_WORDS`] bounds [`Need::ALL`]), so the destructured
-    /// pair needs no panicking index.
+    /// words need no panicking index.
     const fn word_mut(&mut self, need: Need) -> &mut u128 {
-        let [low, high] = &mut self.needs;
-        if word(need) == 0 { low } else { high }
+        let [low, middle, high] = &mut self.needs;
+        match word(need) {
+            0 => low,
+            1 => middle,
+            _ => high,
+        }
     }
 
     /// Records `need` as demanded.
@@ -1860,8 +1976,8 @@ impl RuntimeDemand {
         *self.word_mut(need) &= !bit(need);
     }
 
-    /// Records what one body of `language` demands, resolving its shared
-    /// regex ops ([`Need::RegexOps`]) to that language's regex dialect.
+    /// Records what one body of `language` demands, resolving
+    /// [`Need::TextSplit`] by that language.
     fn scan_body_in(
         &mut self,
         language: smelt_hir::Language,
@@ -1872,6 +1988,7 @@ impl RuntimeDemand {
     ) {
         if asks_type_argument(mir, locals, blocks, return_ty)
             || (language == smelt_hir::Language::Python && compares_type_param(mir, locals, blocks))
+            || (self.has(Need::PyWide) && copies_type_param(mir, locals, blocks))
         {
             self.add(Need::PyTypedParams);
         }
@@ -1887,13 +2004,11 @@ impl RuntimeDemand {
             self.add(Need::PyOsError);
         }
         self.scan_operands(language, mir, locals, blocks);
-        if self.has(Need::RegexOps) {
-            self.remove(Need::RegexOps);
-            self.add(if language == smelt_hir::Language::Python {
-                Need::DepRegex
-            } else {
-                Need::DepRegress
-            });
+        if self.has(Need::TextSplit) {
+            self.remove(Need::TextSplit);
+            if language != smelt_hir::Language::Python {
+                self.add(Need::DepRegress);
+            }
         }
     }
 
@@ -1984,7 +2099,13 @@ impl RuntimeDemand {
         }
         match value {
             Constant::Symbol(_) => self.add(Need::Symbol),
+            Constant::Variant(..) => self.add(Need::Variants),
             Constant::BigInt(_) => self.add(Need::BigInt),
+            Constant::String(text)
+                if language == smelt_hir::Language::Python && text.contains("\\N{") =>
+            {
+                self.add(Need::PyCharacterNames);
+            }
             // A Python `int` literal is the arbitrary-precision `int` runtime.
             Constant::PyInt(_) => self.add(Need::PyInt),
             Constant::String(_) | Constant::StringUnits(_)
@@ -2210,6 +2331,7 @@ impl RuntimeDemand {
                 Type::String => self.add(Need::JsString),
                 Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
+                Type::Variants(_) => self.add(Need::Variants),
                 Type::Dict(key, _) if record_keys.use_smelt_record(&mir.types, *key) => {
                     self.add(Need::Record);
                 }
@@ -2308,7 +2430,12 @@ impl RuntimeDemand {
                 self.add(Need::PyFile);
                 self.add(Need::PyBytes);
             }
+            ClassRuntime::PyRe => self.add(Need::PyRe),
+            ClassRuntime::PyArgparse => self.add(Need::PyArgparse),
+            ClassRuntime::PyProcess => self.add(Need::PyProcess),
+            ClassRuntime::PyTemporary => self.add(Need::PyTemporary),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
+            ClassRuntime::PyFrozenSet => self.add(Need::PyFrozenSet),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
             ClassRuntime::EventEmitter => self.add(Need::EventEmitter),
@@ -2449,13 +2576,6 @@ impl RuntimeDemand {
         value: &Rvalue,
     ) {
         self.scan_rvalue(value);
-        if let Rvalue::PyExceptionNew { classes, .. } = value
-            && classes
-                .iter()
-                .any(|class| mir.symbols.get(*class) == Some("SystemExit"))
-        {
-            self.add(Need::PySystemExit);
-        }
         self.scan_loose_equality(mir, locals, value);
         self.scan_list_order(mir, locals, value);
         self.scan_js_order(mir, locals, value);
@@ -2468,7 +2588,7 @@ impl RuntimeDemand {
         // The number of an object is that of its text, which the program may
         // hold nowhere else.
         if let Rvalue::PrimitiveCast {
-            op: smelt_hir::PrimitiveCastOp::ToJsNumber,
+            op: smelt_hir::PrimitiveCastOp::ToJsNumber | smelt_hir::PrimitiveCastOp::NumberOfAny,
             operand,
         } = value
             && crate::place_types::operand_ty(mir, locals, operand)
@@ -2490,7 +2610,7 @@ impl RuntimeDemand {
             && !crate::place_types::operand_ty(mir, locals, pattern)
                 .is_some_and(|ty| mir.types.get(ty).is_some_and(Type::is_text))
         {
-            self.add(Need::RegexOps);
+            self.add(Need::DepRegress);
         }
         if let Rvalue::Use(operand) = value
             && let Some(dest_ty) = dest.and_then(|local| local_type(locals, local))
@@ -2611,6 +2731,11 @@ impl RuntimeDemand {
                 .filter_map(|local| locals.get(usize::try_from(local.0).ok()?))
                 .any(|decl| !matches!(mir.types.get(decl.ty), Some(Type::Dict(..))))
         {
+            self.add(Need::Unknown);
+        }
+        // A call of a function with the elements of a list (`f.apply(x, list)`)
+        // hands each over as the erased value it is until its place is known.
+        if matches!(value, Rvalue::ClosureCallSpread { .. }) {
             self.add(Need::Unknown);
         }
         // A narrowing read of `T | undefined` at a type parameter that renders
@@ -2927,7 +3052,6 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
     [
         (Need::DepReqwest, BackendDependency::Reqwest),
         (Need::DepSerdeJson, BackendDependency::SerdeJson),
-        (Need::PyParseArgs, BackendDependency::Clap),
         (Need::DepRegex, BackendDependency::Regex),
         (Need::DepRegress, BackendDependency::Regress),
         (Need::LocaleCompare, BackendDependency::IcuCollator),
@@ -3171,6 +3295,7 @@ impl RuntimeDemand {
                         mir.types.get(item),
                         Some(
                             Type::String
+                                | Type::Variants(_)
                                 | Type::PyStr
                                 | Type::Bool
                                 | Type::Int

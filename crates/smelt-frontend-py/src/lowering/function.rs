@@ -234,6 +234,7 @@ impl ModuleBuilder<'_> {
 
             let param_names = func.parameters.iter().map(|param| param.name().as_str()).collect::<Vec<_>>();
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
+            this.scope.named_values = Self::named_values(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             let body_error = func

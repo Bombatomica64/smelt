@@ -416,7 +416,9 @@ impl FunctionEmitter<'_> {
         statement: &Statement,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        self.give_back_before(statement, out)?;
         self.write_statement(statement, out)?;
+        self.give_back_after(statement, out)?;
         self.flow.walk_item(None);
         Ok(())
     }
@@ -449,8 +451,7 @@ impl FunctionEmitter<'_> {
                 let local = self.local_decl(*dest)?;
                 let name = self.local_name(*dest)?;
                 if matches!(value, Rvalue::Closure { .. })
-                    && (!self.closure_binding_is_read(*dest)?
-                        || self.borrowed_callback(*dest)?.is_some())
+                    && !self.closure_binding_is_read(*dest)?
                 {
                     return Ok(());
                 }
@@ -536,7 +537,7 @@ impl FunctionEmitter<'_> {
                     Rvalue::UnknownCast { .. }
                         if let Some(projection) = self.union_projection(*dest) =>
                     {
-                        self.project_union_field(projection)?
+                        self.project_union_field(projection)?.into_string()
                     }
                     // A base initializer copy is handed its instance: the
                     // constructor's allocation of `this` becomes the receiver.
@@ -567,12 +568,7 @@ impl FunctionEmitter<'_> {
                     {
                         Self::absence_probe_placeholder().to_owned()
                     }
-                    // An element local bound as a view of its list's slot
-                    // (`emitter::element_ref`).
-                    _ => match self.element_view_definition(*dest, value)? {
-                        Some(view) => view.into_string(),
-                        None => self.local_value_expr(*dest, value, local.ty)?.into_string(),
-                    },
+                    _ => self.bound_value(*dest, value)?.into_string(),
                 };
                 if self.local_is_maybe_unbound(*dest)? {
                     // Declared up front as `SmeltBinding<T>`; an assignment fills it.
@@ -671,6 +667,7 @@ impl FunctionEmitter<'_> {
         self.flow.record(Flow::FallsThrough);
         match terminator {
             Terminator::Goto(target) => {
+                self.give_back_before(target, out)?;
                 // An edge to an open generated loop's header, latch or exit is
                 // that loop's `continue`/`break` (labelled when it is not the
                 // innermost). Any other edge to a block that dominates this one

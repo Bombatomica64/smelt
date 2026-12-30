@@ -60,6 +60,13 @@ pub enum Type {
     /// text asks [`Type::is_text`]; logic that holds for one language's
     /// strings matches its variant.
     PyStr,
+    /// One of the texts of a union of string literals, by its index in the program's
+    /// `variants`.
+    ///
+    /// No frontend makes it: a literal union is a [`Type::String`] until the finished
+    /// program is known to put only these texts in the variable
+    /// (`smelt_mir::literal_variants`).
+    Variants(u32),
     /// A Python value of no static type: what an annotation of `Any` or
     /// `object` declares.
     ///
@@ -297,6 +304,7 @@ impl Type {
             | Self::FixedInt(_)
             | Self::BigInt
             | Self::String
+            | Self::Variants(_)
             | Self::PyStr
             | Self::Symbol
             | Self::PropKey
@@ -354,6 +362,7 @@ impl Type {
             | Self::FixedInt(_)
             | Self::BigInt
             | Self::String
+            | Self::Variants(_)
             | Self::PyStr
             | Self::Symbol
             | Self::PropKey
@@ -427,7 +436,7 @@ impl Type {
             Self::Bool => Some(UnknownKind::Bool),
             Self::Int | Self::PyInt | Self::Float | Self::FixedInt(_) => Some(UnknownKind::Number),
             Self::BigInt => Some(UnknownKind::BigInt),
-            Self::String | Self::PyStr => Some(UnknownKind::String),
+            Self::String | Self::Variants(_) | Self::PyStr => Some(UnknownKind::String),
             Self::Symbol => Some(UnknownKind::Symbol),
             Self::Function(_) => Some(UnknownKind::Function),
             Self::List(_) | Self::Tuple(_) => Some(UnknownKind::Array),
@@ -609,6 +618,25 @@ pub struct FunctionType {
     pub is_async: bool,
     /// Whether calls can leave through a source-language throw.
     pub may_throw: bool,
+}
+
+impl FunctionType {
+    /// The type of a function that takes `params`, none of them a rest, and
+    /// answers `return_ty`. Every other property has its ordinary value: write
+    /// one that differs over it (`FunctionType { rest, ..FunctionType::new(..) }`),
+    /// so that a new property is added here alone.
+    #[must_use]
+    pub const fn new(params: Vec<TypeId>, return_ty: TypeId) -> Self {
+        Self {
+            params,
+            rest: None,
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty,
+            is_async: false,
+            may_throw: false,
+        }
+    }
 }
 
 /// The parameters of a signature, one of which may collect the arguments from
@@ -945,11 +973,34 @@ impl TypeInterner {
         self.lookup(rewritten)
     }
 
-    /// Drop the late types: a consumer that asked about them holds none any more,
-    /// and [`Self::all`] stays what the program spells when the next type is
-    /// interned.
-    pub fn forget_late(&mut self) {
-        self.late = LateTypes::default();
+    /// How many late types there are.
+    #[must_use]
+    pub fn late_count(&self) -> usize {
+        self.late.0.len()
+    }
+
+    /// Drop the late types the program does not name (`is_named`): a consumer that asked
+    /// about them holds none any more, and [`Self::all`] stays what the program spells
+    /// when the next type is interned. A pass may have written the others into it.
+    ///
+    /// One that a named type follows keeps its place, as [`Type::Never`] (see
+    /// [`Self::retire`]).
+    pub fn forget_late(&mut self, is_named: impl Fn(TypeId) -> bool) {
+        let first = self.types.len();
+        let mut late = std::mem::take(&mut self.late).0.into_vec();
+        let mut kept = 0;
+        for (index, ty) in late.iter_mut().enumerate() {
+            let place = index.saturating_add(1);
+            if is_named(TypeId(id_index(first.saturating_add(index)))) {
+                kept = place;
+            } else {
+                **ty = Type::Never;
+            }
+        }
+        late.truncate(kept);
+        for ty in late {
+            self.late.0.push(ty);
+        }
     }
 
     /// Move the late tail into `types`, keeping every late id's meaning.
@@ -1114,10 +1165,29 @@ mod tests {
         let mut types = TypeInterner::default();
         types.intern(Type::String);
         let late = types.intern_late(Type::Float);
-        types.forget_late();
+        types.forget_late(|_| false);
         assert_eq!(types.get(late), None);
         types.intern(Type::Bool);
         assert_eq!(types.all(), [Type::String, Type::Bool]);
+    }
+
+    /// The program may name some of the late types; one before it keeps its place.
+    #[test]
+    fn a_named_late_type_is_not_forgotten() {
+        let mut types = TypeInterner::default();
+        types.intern(Type::String);
+        let asked = types.intern_late(Type::BigInt);
+        let named = types.intern_late(Type::Float);
+        let last = types.intern_late(Type::Int);
+        types.forget_late(|ty| ty == named);
+        assert_eq!(types.get(asked), Some(&Type::Never));
+        assert_eq!(types.get(named), Some(&Type::Float));
+        assert_eq!(types.get(last), None);
+        types.intern(Type::Bool);
+        assert_eq!(
+            types.all(),
+            [Type::String, Type::Never, Type::Float, Type::Bool]
+        );
     }
 
     /// Interning after a late type keeps the late id's meaning and gives the
@@ -1279,15 +1349,7 @@ mod type_children_tests {
 
     #[test]
     fn children_lists_a_function_then_its_return() {
-        let function = Type::Function(FunctionType {
-            params: vec![id(1), id(2)],
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: id(3),
-            is_async: false,
-            may_throw: false,
-        });
+        let function = Type::Function(FunctionType::new(vec![id(1), id(2)], id(3)));
         assert_eq!(
             function.children().collect::<Vec<_>>(),
             [id(1), id(2), id(3)]

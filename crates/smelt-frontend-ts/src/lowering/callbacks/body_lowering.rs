@@ -6,6 +6,7 @@ use super::super::support::{arrow_block_statements, statement_terminates};
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
+use crate::lowering::record_reads::source_span;
 use crate::lowering::speculation::SpeculationMark;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
@@ -100,6 +101,7 @@ impl ModuleBuilder<'_> {
                 )
             }),
         };
+        let ty = self.open_record_parameter((arrow.span.start, index), param, ty);
         // An optional parameter (`x?: T`) has type `T | undefined` inside the
         // body, matching the function-type lowering in `function_type_to_hir`
         // (`lowering/ty/annotations.rs`). Without
@@ -117,6 +119,32 @@ impl ModuleBuilder<'_> {
         } else {
             ty
         })
+    }
+
+    /// `ty`, the type of the parameter `index` of the callback at `start`, or that of what
+    /// the callback is passed, where it is a property of an open record: one the
+    /// record's type does not declare is no `ty`. Each read of the parameter claims
+    /// that it is ([`super::super::claimed_results`]).
+    fn open_record_parameter(
+        &mut self,
+        (start, index): (u32, usize),
+        param: &oxc::ast::ast::FormalParameter<'_>,
+        ty: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        let passed = self
+            .open_record_callbacks
+            .get(&start)
+            .and_then(|callback| callback.params.get(index).copied());
+        match (&param.pattern, passed) {
+            (BindingPattern::BindingIdentifier(binding), Some(passed))
+                if param.type_annotation.is_none() && self.is_claim(passed, ty) =>
+            {
+                let declared = source_span(self.span(binding.span.start, binding.span.end));
+                self.ctx.record_reads.assertion_views.insert(declared, ty);
+                passed
+            }
+            _ => ty,
+        }
     }
 
     /// Whether a call at `signature` can leave its argument `index` out, or
@@ -666,13 +694,9 @@ impl ModuleBuilder<'_> {
                     || declares_erased_return)
                     .then(|| {
                         self.ctx.krate.types.intern(Type::Function(FunctionType {
-                            params: param_tys.to_vec(),
-                            rest: None,
                             required_params: Some(Self::required_parameter_count(&function.params)),
-                            mutable_params: Vec::new(),
-                            return_ty,
                             is_async: function.r#async,
-                            may_throw: false,
+                            ..FunctionType::new(param_tys.to_vec(), return_ty)
                         }))
                     });
                 self.self_named_closure(id.name.as_str(), function, hint, outer_body, lower)
@@ -1000,6 +1024,16 @@ impl ModuleBuilder<'_> {
             else {
                 continue;
             };
+            // Two names of one variable (a class's own, and its frame's) are one
+            // capture.
+            if let Some(body_local) = captures
+                .iter()
+                .find(|capture: &&ClosureCapture| capture.source_local == source_local)
+                .and_then(|capture| capture.body_local)
+            {
+                saved_locals.push((name.clone(), self.scope.bind(name, body_local)));
+                continue;
+            }
             let Some(source_decl) = outer_body.local_at(source_local) else {
                 continue;
             };
@@ -1218,13 +1252,11 @@ impl ModuleBuilder<'_> {
             .filter(|_| tuple_rest.is_none())
             .map(|_| params.items.len());
         let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: param_tys.to_vec(),
             rest: rest_index,
             required_params,
-            mutable_params: Vec::new(),
-            return_ty: actual_return_ty,
             is_async,
             may_throw,
+            ..FunctionType::new(param_tys.to_vec(), actual_return_ty)
         }));
         Ok(outer_body.push_expr(Expr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
@@ -1695,7 +1727,7 @@ impl ModuleBuilder<'_> {
             // offered — the arrow's first parameter — and the read was typed
             // against that parameter.
             Expression::PrivateFieldExpression(member) => {
-                self.collect_expression_capture_names(&member.object, param_names, captures);
+                self.collect_private_use_capture_names(member, param_names, captures);
             }
             Expression::ComputedMemberExpression(member) => {
                 self.collect_expression_capture_names(&member.object, param_names, captures);
@@ -1818,7 +1850,7 @@ impl ModuleBuilder<'_> {
                     );
                 }
                 ChainElement::PrivateFieldExpression(member) => {
-                    self.collect_expression_capture_names(&member.object, param_names, captures);
+                    self.collect_private_use_capture_names(member, param_names, captures);
                 }
             },
             Expression::UpdateExpression(update) => {
@@ -1843,11 +1875,7 @@ impl ModuleBuilder<'_> {
             }
             Expression::PrivateInExpression(private_in) => {
                 self.collect_expression_capture_names(&private_in.right, param_names, captures);
-                if let Some(frame) = self.tested_frame_name(private_in.left.name.as_str())
-                    && !captures.contains(&frame)
-                {
-                    captures.push(frame);
-                }
+                self.collect_tested_frame(private_in.left.name.as_str(), captures);
             }
             Expression::SequenceExpression(sequence) => {
                 for sequence_expr in &sequence.expressions {
@@ -1855,6 +1883,29 @@ impl ModuleBuilder<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Collect captures of a use of a private member (`object.#name`).
+    fn collect_private_use_capture_names(
+        &self,
+        member: &oxc::ast::ast::PrivateFieldExpression<'_>,
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) {
+        self.collect_expression_capture_names(&member.object, param_names, captures);
+        if self.is_private_static(member.field.name.as_str()) {
+            self.collect_tested_frame(member.field.name.as_str(), captures);
+        }
+    }
+
+    /// Collect the frame that an object `#name` is looked for on is tested
+    /// against ([`Self::tested_frame_name`]).
+    fn collect_tested_frame(&self, name: &str, captures: &mut Vec<String>) {
+        if let Some(frame) = self.tested_frame_name(name)
+            && !captures.contains(&frame)
+        {
+            captures.push(frame);
         }
     }
 
@@ -1943,7 +1994,7 @@ impl ModuleBuilder<'_> {
             // [`Self::collect_expression_capture_names`] for why the receiver
             // must be walked.
             SimpleAssignmentTarget::PrivateFieldExpression(member) => {
-                self.collect_expression_capture_names(&member.object, param_names, captures);
+                self.collect_private_use_capture_names(member, param_names, captures);
             }
             SimpleAssignmentTarget::ComputedMemberExpression(member) => {
                 self.collect_expression_capture_names(&member.object, param_names, captures);
@@ -1980,7 +2031,7 @@ impl ModuleBuilder<'_> {
             // `Expression::PrivateFieldExpression` arm of
             // [`Self::collect_expression_capture_names`].
             AssignmentTarget::PrivateFieldExpression(member) => {
-                self.collect_expression_capture_names(&member.object, param_names, captures);
+                self.collect_private_use_capture_names(member, param_names, captures);
             }
             _ => {
                 if let Some(pattern) = DestructuringPattern::assigned(target) {

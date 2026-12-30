@@ -1,0 +1,8 @@
+{"value":[1,2],"tags":["a"]} {"value":[1,2,3],"tags":["a","b"]} 3
+s changed changed true
+false false
+true new root
+1 2 t
+{"value":4,"tags":[],"extra":{"deep":[1]}} value,tags,extra
+DataCloneError
+a 2 3

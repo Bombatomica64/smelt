@@ -56,7 +56,7 @@ impl ModuleBuilder<'_> {
             .map(ToOwned::to_owned)
             .and_then(|spelling| self.resolved_spelling_to_hir(&spelling));
         match annotation {
-            None => inferred,
+            None => inferred.map(|ty| self.kept_binding(func.name.range, ty).unwrap_or(ty)),
             Some(ann) => {
                 let declared = self.annotation_to_hir(ann).ok()?;
                 // `ty` says `int` of a member the function answers.
@@ -199,6 +199,12 @@ impl ModuleBuilder<'_> {
     fn resolved_param_ty(&mut self, p: &ruff_python_ast::Parameter) -> Option<TypeId> {
         let spelling = self.resolved_types.param_type_at(p.start())?.to_owned();
         self.resolved_spelling_to_hir(&spelling)
+    }
+
+    /// The type of a parameter without an annotation: what `ty` resolves for it,
+    /// else any value.
+    fn unannotated_param_ty(&mut self, p: &ruff_python_ast::Parameter) -> TypeId {
+        self.resolved_param_ty(p).unwrap_or_else(|| self.python_value(smelt_hir::ErasureReason::MissingAnnotation, self.span(p.range), p.name.as_str()))
     }
 
     /// Lower a `ty`-resolved type *spelling* (a canonical Python type string
@@ -471,7 +477,11 @@ impl ModuleBuilder<'_> {
         let aliased = self.annotation_to_hir(value);
         self.function_type_params = enclosing;
         if let Ok(ty) = aliased {
-            self.type_aliases.insert(name, TypeAliasDef { ty, params });
+            let mut texts = self.stated_texts(value);
+            if let Some(union) = &mut texts {
+                union.name.get_or_insert_with(|| name.clone());
+            }
+            self.type_aliases.insert(name, TypeAliasDef { ty, params, texts });
         }
         true
     }
@@ -602,25 +612,37 @@ impl ModuleBuilder<'_> {
     /// in: with the classes beside it whose instances it keeps.
     fn kept_binding(&mut self, target: TextRange, given: TypeId) -> Result<TypeId, SmeltError> {
         let beside = self.program_classes.kept_members.beside(&self.path, target).to_vec();
-        if beside.is_empty() {
-            return Ok(given);
+        if beside.is_empty() { Ok(given) } else { self.kept_type(given, &beside, self.span(target)) }
+    }
+
+    /// `ty` with the instances of the classes `beside` kept in each `str` and `float` of
+    /// it, also in the items of a container.
+    fn kept_type(&mut self, ty: TypeId, beside: &[String], span: Span) -> Result<TypeId, SmeltError> {
+        let Some(shape) = self.ctx.krate.types.get(ty).cloned() else { return Ok(ty) };
+        if matches!(shape, Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_) | Type::Generator { .. }) {
+            let widened = shape.try_map_children(|item| self.kept_type(item, beside, span).ok());
+            return Ok(widened.map_or(ty, |whole| self.intern_type(whole)));
         }
-        let stored = self.ctx.krate.types.get(given).and_then(|ty| self.union_like_members(ty)).unwrap_or_else(|| vec![given]);
-        let [text, float, int] = [Type::PyStr, Type::Float, Type::PyInt].map(|ty| self.intern_type(ty));
-        let mut types = vec![given];
+        let stored = self.union_like_members(&shape).unwrap_or_default();
+        let mut types = Vec::new();
+        for member in &stored {
+            types.push(if self.contains_mutable_container(*member) { self.kept_type(*member, beside, span)? } else { *member });
+        }
+        if types == stored {
+            types = vec![ty];
+        }
+        let [text, float, int] = [Type::PyStr, Type::Float, Type::PyInt].map(|scalar| self.intern_type(scalar));
+        let holds = |scalar: TypeId| ty == scalar || stored.contains(&scalar);
         for class in beside {
             // An `int` holds the members of an `IntEnum`.
-            let kept = match self.program_classes.kept_members.base(&class) {
-                Some("str") if stored.contains(&text) => self.kept_class(&class),
-                Some("int") if stored.contains(&float) => Some(int),
+            let kept = match self.program_classes.kept_members.base(class) {
+                Some("str") if holds(text) => self.kept_class(class),
+                Some("int") if holds(float) => Some(int),
                 _ => None,
             };
-            types.extend(kept.filter(|ty| !stored.contains(ty)));
+            types.extend(kept.filter(|kept| !holds(*kept)));
         }
-        if types.len() == 1 {
-            return Ok(given);
-        }
-        self.union_from_types(types, self.span(target))
+        if types == [ty] { Ok(ty) } else { self.union_from_types(types, span) }
     }
 
     /// Lower a bare name in annotation position (e.g. `int`, `str`, `MyClass`).
@@ -668,12 +690,16 @@ impl ModuleBuilder<'_> {
             }
             "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
             // Without its arguments a container is one of any values.
-            "list" | "List" | "dict" | "Dict" | "set" | "Set" | "tuple" | "Tuple" if !self.items.contains_key(name) => {
+            "list" | "List" | "dict" | "Dict" | "set" | "Set" | "frozenset" | "FrozenSet" | "tuple" | "Tuple" if !self.items.contains_key(name) => {
                 let any = self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, name);
                 Ok(match name {
                     "list" | "List" => self.intern_type(Type::List(any)),
                     "dict" | "Dict" => self.intern_type(Type::Dict(any, any)),
                     "set" | "Set" => self.intern_type(Type::Set(any)),
+                    "frozenset" | "FrozenSet" => {
+                        let members = self.intern_type(Type::Set(any));
+                        self.frozen_set(members)
+                    }
                     _ => self.any_length_tuple(any),
                 })
             }
@@ -717,6 +743,11 @@ impl ModuleBuilder<'_> {
             "set" | "Set" => {
                 let item = self.annotation_to_hir(&sub.slice)?;
                 Ok(self.intern_type(Type::Set(item)))
+            }
+            "frozenset" | "FrozenSet" => {
+                let item = self.annotation_to_hir(&sub.slice)?;
+                let members = self.intern_type(Type::Set(item));
+                Ok(self.frozen_set(members))
             }
             "dict" | "Dict" => {
                 let (k, v) = two_type_args(&sub.slice, span)?;
@@ -781,15 +812,7 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let return_ty = self.annotation_to_hir(return_expr)?;
-                Ok(self.intern_type(Type::Function(FunctionType {
-                    params,
-                    rest: None,
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty,
-                    is_async: false,
-                    may_throw: false,
-                })))
+                Ok(self.intern_type(Type::Function(FunctionType::new(params, return_ty))))
             }
             // A generator: its yield type, nothing sent in, nothing returned.
             "Iterator" | "Generator" => self.generator_annotation(sub, type_name, span),
@@ -819,7 +842,8 @@ impl ModuleBuilder<'_> {
     /// Lower `Literal[v1, v2]` (PEP 586) to the type its values have: `str`
     /// for `Literal["r", "w"]`, a union for values of several types, the enum
     /// for `Literal[Color.RED]`. `ty` checked which values are allowed; the
-    /// Rust type holds any value of that type.
+    /// type holds any value of that type. Which declarations state a union of
+    /// strings is noted beside them (`literal_texts.rs`).
     fn literal_annotation(&mut self, values: &Expr, span: Span) -> Result<TypeId, SmeltError> {
         let members = match values {
             Expr::Tuple(tuple) => tuple.elts.as_slice(),

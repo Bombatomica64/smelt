@@ -456,7 +456,7 @@ impl ModuleBuilder<'_> {
     fn name_equality_operands(&mut self, operands: &EqualityOperands, class_ty: TypeId) {
         let whole = if operands.class.is_some() { operands.compared } else { class_ty };
         for (name, ty) in [(&operands.compared_name, operands.compared), (&operands.whole_name, whole)] {
-            self.type_aliases.insert(name.clone(), TypeAliasDef { params: Vec::new(), ty });
+            self.type_aliases.insert(name.clone(), TypeAliasDef::of(ty));
         }
     }
 

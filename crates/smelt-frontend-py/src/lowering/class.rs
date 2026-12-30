@@ -686,7 +686,7 @@ impl ModuleBuilder<'_> {
             own_methods: Vec::new(),
         })));
         self.items.insert(class_name_str.to_owned(), class_item_id);
-        self.type_aliases.insert("Self".to_owned(), TypeAliasDef { params: Vec::new(), ty: class_ty });
+        self.type_aliases.insert("Self".to_owned(), TypeAliasDef::of(class_ty));
         let built = if enum_base == Some(EnumBase::IntEnum) { self.with_member_constructor(written)? } else { None };
         let constructed = built.as_ref().unwrap_or(written);
         let copied = self.with_class_method_copies(constructed, class_name_str, class_ty);
@@ -1184,6 +1184,7 @@ impl ModuleBuilder<'_> {
         protocols.extend(self.equality_protocol(class_name_str, class_ty));
         protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
+        protocols.extend(self.typed_dict_protocol(class_sym, class_name_str));
         protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|found| ClassProtocol::PyEnum { also: found.also }));
         let class_item = Item::Class(Box::new(Class {
             name: class_sym,
@@ -1314,12 +1315,10 @@ impl ModuleBuilder<'_> {
             for param_with_default in initializer.parameters.iter_non_variadic_params().skip(1) {
                 let param = &param_with_default.parameter;
                 let param_ty = match param.annotation.as_deref() {
-                    Some(annotation) => Some(self.annotation_to_hir(annotation)?),
-                    None => self.resolved_param_ty(param),
+                    Some(annotation) => self.annotation_to_hir(annotation)?,
+                    None => self.unannotated_param_ty(param),
                 };
-                if let Some(param_ty) = param_ty {
-                    param_types.insert(param.name.as_str(), param_ty);
-                }
+                param_types.insert(param.name.as_str(), param_ty);
             }
 
             // `__init__` mutates its first parameter. `__new__` commonly
@@ -1361,7 +1360,7 @@ impl ModuleBuilder<'_> {
                 _ => vec![statement.clone()],
             });
             for statement in &statements.collect::<Vec<_>>() {
-                let Some((field_name, field_ty)) = self.constructor_field_declaration(
+                let Some((field_name, field_ty, target)) = self.constructor_field_declaration(
                     statement,
                     &receivers,
                     &param_types,
@@ -1388,7 +1387,7 @@ impl ModuleBuilder<'_> {
                     ty: field_ty,
                     visibility: Visibility::Public,
                     optional,
-                    span: self.span(statement.range()),
+                    span: self.span(target),
                 });
             }
         }
@@ -1397,7 +1396,7 @@ impl ModuleBuilder<'_> {
 
     /// Read one initializer statement as an instance-field declaration.
     ///
-    /// Returns the field name and its type for the two typed assignment shapes
+    /// Returns the field name, its type and where it is stored for the two typed assignment shapes
     /// described on [`Self::implicit_constructor_fields`], and `None` for any
     /// statement that does not declare a field with a knowable type. An
     /// attribute shadowing a class variable has that variable's type when the
@@ -1411,7 +1410,7 @@ impl ModuleBuilder<'_> {
         param_types: &HashMap<&str, TypeId>,
         class_name: &str,
         class_variable_types: &HashMap<&str, TypeId>,
-    ) -> Result<Option<(String, TypeId)>, SmeltError> {
+    ) -> Result<Option<(String, TypeId, TextRange)>, SmeltError> {
         /// `<instance>.<name>` as an assignment target, or `None` otherwise.
         fn self_field_target<'a>(target: &'a Expr, receivers: &HashSet<&str>) -> Option<&'a str> {
             let Expr::Attribute(attribute) = target else {
@@ -1432,7 +1431,7 @@ impl ModuleBuilder<'_> {
                     return Ok(None);
                 };
                 let field_ty = self.annotation_to_hir(&assign.annotation)?;
-                Ok(Some((field_name.to_owned(), field_ty)))
+                Ok(Some((field_name.to_owned(), field_ty, assign.target.range())))
             }
             // `self.<name> = <value>` for a value whose type is knowable
             // without lowering the constructor body.
@@ -1467,7 +1466,7 @@ impl ModuleBuilder<'_> {
                     .given_value_type(assign.value.as_ref(), target.range(), param_types)
                     .or(class_variable_value)
                     .or_else(|| class_variable_types.get(field_name).copied())
-                    .map(|field_ty| (field_name.to_owned(), field_ty)))
+                    .map(|field_ty| (field_name.to_owned(), field_ty, target.range())))
             }
             _ => Ok(None),
         }
@@ -1769,15 +1768,7 @@ impl ModuleBuilder<'_> {
                             param.ty = self.intern_type(Type::Optional(param.ty, smelt_hir::Absence::Undefined));
                         }
                     }
-                    let function_ty = self.intern_type(Type::Function(FunctionType {
-                        params: sig.params.iter().map(|param| param.ty).collect(),
-                        rest: None,
-                        required_params: sig.required_params,
-                        mutable_params: Vec::new(),
-                        return_ty: sig.return_ty,
-                        is_async: sig.is_async,
-                        may_throw: false,
-                    }));
+                    let function_ty = self.intern_type(Type::Function(sig.function_type()));
                     fields.push(Field {
                         name: sig.name,
                         ty: function_ty,
@@ -2501,15 +2492,7 @@ impl ModuleBuilder<'_> {
 
                 let param_ty = match p.annotation.as_deref() {
                     Some(ann) => this.annotation_to_hir(ann)?,
-                    // No annotation: consult `ty` before erroring.
-                    None => this.resolved_param_ty(p).ok_or_else(|| {
-                        SmeltError::type_constraint(
-                            this.span(p.range),
-                            format!(
-                                "parameter '{param_name_str}' in '{class_name_str}.{method_name_str}' must have a type annotation"
-                            ),
-                        )
-                    })?,
+                    None => this.unannotated_param_ty(p),
                 };
 
                 // A parameter with a default takes `None` when the caller
@@ -2553,6 +2536,7 @@ impl ModuleBuilder<'_> {
             }
             let param_names = func.parameters.iter().map(|param| param.name().as_str()).collect::<Vec<_>>();
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
+            this.scope.named_values = Self::named_values(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;

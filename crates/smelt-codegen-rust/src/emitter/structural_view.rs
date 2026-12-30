@@ -5,6 +5,7 @@
 
 use super::function_name::signature_length;
 use super::*;
+use crate::generic_bindings::TypeParamBinding;
 use crate::rust::{RustExpr, RustType};
 use crate::structural_views::cases;
 use smelt_hir::Absence;
@@ -17,8 +18,8 @@ pub(crate) struct ViewedRecords {
     /// Whether its records are the cases of an enum ([`cases`]), so that the cast
     /// matches one; the cell is asked for its type otherwise.
     by_case: bool,
-    /// The records, the most likely first.
-    records: Vec<Symbol>,
+    /// The records, the most likely first, each with the type arguments its cell has.
+    records: Vec<(Symbol, Vec<TypeId>)>,
 }
 
 impl FunctionEmitter<'_> {
@@ -156,6 +157,17 @@ impl FunctionEmitter<'_> {
             .unwrap_or_else(|| crate::stray_storage::typed_cell(self.mir, &cell, &own, write)))
     }
 
+    /// The address of the object `handle`, of the record `record` and of type `ty`, is a
+    /// handle of. A view of a generic class (`crate::class_widening`) has a cell of its
+    /// own, which is not where the object keeps its values.
+    fn object_address(&self, handle: &str, ty: TypeId, record: Symbol) -> String {
+        if crate::class_widening::handle_may_be_view(self.mir, self.context, ty) {
+            format!("{handle}.smelt_identity() as usize")
+        } else {
+            cases::address_text(self.context, record, handle)
+        }
+    }
+
     /// Whether `object`, which may be absent, holds its property `field` otherwise
     /// than in the field of the record its handle is of
     /// ([`smelt_mir::Rvalue::PropertyKept`]). `true` where nothing tells.
@@ -183,7 +195,7 @@ impl FunctionEmitter<'_> {
         };
         let mut kept = format!(
             "smelt_property_kept({}, {})",
-            cases::address_text(self.context, *name, &handle),
+            self.object_address(&handle, record, *name),
             crate::stray_storage::key_text(self.mir, field)
         );
         if self.is_view_target_type(record) || self.context.is_polymorphic_class(*name) {
@@ -272,8 +284,8 @@ impl FunctionEmitter<'_> {
             .find(|own| self.symbol_source_name(own.name) == Ok(key))?;
         self.stray_field(base_ty, field.name)?;
         Some(RustExpr::atom(format!(
-            "smelt_stray_get(::std::rc::Rc::as_ptr(&{}.0).cast::<()>() as usize, {key:?}).is_none_or(|smelt_kept| smelt_kept.is_some())",
-            base.tight()
+            "smelt_stray_get({}, {key:?}).is_none_or(|smelt_kept| smelt_kept.is_some())",
+            self.object_address(&base.tight(), base_ty, *name)
         )))
     }
 
@@ -289,18 +301,27 @@ impl FunctionEmitter<'_> {
         if self.is_view_target_type(base_ty) || self.stray_field(base_ty, field).is_none() {
             return Ok(None);
         }
-        let place = format!(
-            "smelt_own.0.borrow().{}",
-            self.context.names().field_text(self.mir, field)
-        );
+        let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty) else {
+            return Ok(None);
+        };
+        let stored = self.context.names().field_text(self.mir, field);
+        let place = if crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty) {
+            format!(
+                "smelt_own.{}()",
+                crate::class_widening::read_accessor(&stored)
+            )
+        } else {
+            format!("smelt_own.0.borrow().{stored}")
+        };
         let test = if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             "is_present"
         } else {
             "is_some"
         };
         Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_own = &{}; smelt_stray_get(::std::rc::Rc::as_ptr(&smelt_own.0).cast::<()>() as usize, {:?}).map_or_else(|| {place}.{test}(), |smelt_kept| smelt_kept.is_some()) }}",
+            "{{ let smelt_own = &{}; smelt_stray_get({}, {:?}).map_or_else(|| {place}.{test}(), |smelt_kept| smelt_kept.is_some()) }}",
             base.delimited(),
+            self.object_address("smelt_own", base_ty, *name),
             self.symbol_source_name(field)?
         ))))
     }
@@ -400,7 +421,10 @@ impl FunctionEmitter<'_> {
                 write,
             )?));
         }
-        if self.stray_field(base_ty, field).is_some() {
+        let may_be_view =
+            crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty)
+                && local.is_none_or(|held| self.field_goes_through_accessors(held, base_ty));
+        if !may_be_view && self.stray_field(base_ty, field).is_some() {
             let cell = self.field_cell(&base.tight(), base_ty, field, write)?;
             let borrow = if write { "borrow_mut" } else { "borrow" };
             return Ok(RustExpr::chain(format!(
@@ -408,9 +432,7 @@ impl FunctionEmitter<'_> {
                 self.context.names().field_text(self.mir, field)
             )));
         }
-        if crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty)
-            && local.is_none_or(|held| self.field_goes_through_accessors(held, base_ty))
-        {
+        if may_be_view {
             let name = self.context.names().field_text(self.mir, field);
             let guard = if write {
                 crate::class_widening::write_accessor(&name)
@@ -539,7 +561,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<String, EmitError> {
-        if self.reads_through_place(base_ty, field) {
+        if self.local_reads_through_place(local, base_ty, field) {
             return self.reference_field_read_place(base_text, base_ty, field);
         }
         let place = format!(
@@ -563,7 +585,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<RustExpr, EmitError> {
-        if self.reads_through_place(base_ty, field) {
+        if self.local_reads_through_place(local, base_ty, field) {
             return self.reference_field_read_expr(base, base_ty, field);
         }
         let place = base.postfix(self.reference_field_read_suffix(local, base_ty, field));
@@ -581,7 +603,7 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<String, EmitError> {
-        if self.reads_through_place(base_ty, field) {
+        if self.local_reads_through_place(local, base_ty, field) {
             return self.reference_field_write_place(base_text, base_ty, field);
         }
         let place = self.reference_field_write_text(base_text, local, base_ty, field);
@@ -601,6 +623,37 @@ impl FunctionEmitter<'_> {
         self.is_view_target_type(base_ty)
             || self.field_view_accessors(base_ty, field).is_some()
             || self.stray_field(base_ty, field).is_some()
+    }
+
+    /// [`Self::reads_through_place`] for the handle `local`. Where that may be a view
+    /// of a generic class (`crate::class_widening`), its accessor asks for the kept
+    /// value, of the object that has it.
+    pub(super) fn local_reads_through_place(
+        &self,
+        local: LocalId,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> bool {
+        self.is_view_target_type(base_ty)
+            || self.field_view_accessors(base_ty, field).is_some()
+            || (self.stray_field(base_ty, field).is_some()
+                && !self.field_goes_through_accessors(local, base_ty))
+    }
+
+    /// Whether the property `field` of a record of type `base_ty` is read from
+    /// another place than the record's own field: through a view of it, or from
+    /// a stand-in for the object kept there.
+    pub(super) fn reads_through_view(
+        &self,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> Result<bool, EmitError> {
+        Ok(self.is_view_target_type(base_ty)
+            || self.field_view_accessors(base_ty, field).is_some()
+            || match self.stray_field(base_ty, field) {
+                Some(own) => self.stand_in_cell("", base_ty, &own)?.is_some(),
+                None => false,
+            })
     }
 
     /// The two distinct object shapes of a record-to-record conversion.
@@ -631,10 +684,15 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { name, args: held }) = self.mir.types.get(source) else {
             return None;
         };
-        if *name == to {
-            return Some(held.clone());
+        self.arguments_seen_as(*name, held, to)
+    }
+
+    /// The type arguments at which the record `from` built at `held` is the view
+    /// target `to`.
+    fn arguments_seen_as(&self, from: Symbol, held: &[TypeId], to: Symbol) -> Option<Vec<TypeId>> {
+        if from == to {
+            return Some(held.to_vec());
         }
-        let from = *name;
         let params = crate::structural_views::record_type_params(self.mir, from);
         if params.len() != held.len() {
             return None;
@@ -1091,10 +1149,18 @@ impl FunctionEmitter<'_> {
                 cells.push(candidate);
             }
         }
-        (!cells.is_empty()).then(|| ViewedRecords {
+        let records: Vec<_> = cells
+            .into_iter()
+            .flat_map(|cell| {
+                self.cell_arguments(cell, source, target)
+                    .into_iter()
+                    .map(move |args| (cell, args))
+            })
+            .collect();
+        (!records.is_empty()).then(|| ViewedRecords {
             seen: from,
             by_case: views.is_closed(from),
-            records: cells,
+            records,
         })
     }
 
@@ -1127,20 +1193,26 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("internal: a view of no record"));
         };
         let target_type = self.type_rust_name(*to)?;
-        // The cell of `target` itself is at its type arguments.
-        let own_args = self.rendered_type(target)?.argument_list();
         let handle = "smelt_struct_value";
         let mut text = "None".to_owned();
-        for cell in viewed.records.iter().rev() {
+        for (cell, args) in viewed.records.iter().rev() {
             text = if viewed.by_case {
                 let (found, _) = cases::picked(self.context, (viewed.seen, *cell), handle)?;
                 let held = cases::held_text(self.context, *cell, *to, "smelt_cell.clone()")?;
                 format!("if {found} {{ Some({target_type}({held})) }} else {{ {text} }}")
             } else {
                 let cell_type = self.type_rust_name(*cell)?;
-                let args = if cell == to { own_args.as_str() } else { "" };
+                let carried = self
+                    .context
+                    .type_param_elision()
+                    .retain_carried(*cell, self.listed_args_here(*cell, args)?);
+                let generics = if carried.is_empty() {
+                    String::new()
+                } else {
+                    format!("<{}>", carried.join(", "))
+                };
                 format!(
-                    "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{args}>>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
+                    "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{generics}>>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
                     cases::held_text(self.context, *cell, *to, "smelt_cell")?
                 )
             };
@@ -1150,6 +1222,81 @@ impl FunctionEmitter<'_> {
         } else {
             format!("{{ let smelt_view_any = {handle}.0.clone().smelt_any(); {text} }}")
         })
+    }
+
+    /// The type arguments a cell of the record `cell` can have been built at when
+    /// it is behind a handle of type `source` and one of type `target`.
+    ///
+    /// The two handles state those that their properties mention. A `Pair<A, B>`
+    /// seen as a `Left<A>` says nothing of its `B`: there it is each instance of
+    /// `Pair` that the program names and both handles can hold.
+    fn cell_arguments(&self, cell: Symbol, source: TypeId, target: TypeId) -> Vec<Vec<TypeId>> {
+        let handles: Vec<(Symbol, &[TypeId])> = [source, target]
+            .into_iter()
+            .filter_map(|handle| match self.mir.types.get(handle) {
+                Some(Type::Class { name, args }) => Some((*name, args.as_slice())),
+                _ => None,
+            })
+            .collect();
+        let params = crate::structural_views::record_type_params(self.mir, cell);
+        if params.is_empty() {
+            return vec![Vec::new()];
+        }
+        let held_by_both = |args: &[TypeId]| {
+            handles.iter().all(|(handle, wanted)| {
+                self.arguments_seen_as(cell, args, *handle)
+                    .is_some_and(|seen| seen == *wanted)
+            })
+        };
+        if let Some((_, own)) = handles.iter().rev().find(|(handle, _)| *handle == cell) {
+            return vec![own.to_vec()];
+        }
+        let mut seen_at = Vec::new();
+        let mut stated = Vec::new();
+        for (handle, wanted) in &handles {
+            if let Some(own) = crate::structural_views::instance_args(self.mir, cell, *handle) {
+                seen_at.extend(own);
+                stated.extend(wanted.iter().copied().map(Some));
+            }
+        }
+        let bindings = crate::generic_bindings::collect_bindings_from_types_in_scope(
+            self.mir,
+            &params,
+            &seen_at,
+            &stated,
+            &self.current_function_type_params(),
+            &|ty| crate::union_storage::union_is_concrete(self.mir, ty, &|_| false),
+        );
+        let told = params
+            .iter()
+            .map(|param| match bindings.get(*param)? {
+                TypeParamBinding::Concrete(bound) => Some(bound),
+                TypeParamBinding::Erased
+                | TypeParamBinding::Unbound
+                | TypeParamBinding::Conflict { .. }
+                | TypeParamBinding::Unsupported(_) => None,
+            })
+            .collect::<Option<Vec<_>>>();
+        if let Some(args) = told {
+            return held_by_both(&args).then_some(args).into_iter().collect();
+        }
+        self.mir
+            .types
+            .all()
+            .iter()
+            .filter_map(|ty| {
+                let Type::Class { name, args } = ty else {
+                    return None;
+                };
+                (*name == cell).then_some(args)
+            })
+            .filter(|args| {
+                !args.iter().any(|arg| {
+                    crate::generic_bindings::visit_type_params(self.mir, *arg, &mut |_| true)
+                }) && held_by_both(args)
+            })
+            .cloned()
+            .collect()
     }
 }
 

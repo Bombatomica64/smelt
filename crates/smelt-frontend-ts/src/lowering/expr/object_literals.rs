@@ -307,15 +307,11 @@ impl ModuleBuilder<'_> {
                     self.erase_with(ErasureReason::UnmodeledType, "object literal getter")
                 });
             let getter = if let Expression::FunctionExpression(function) = &object_property.value {
-                let getter_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    params: Vec::new(),
-                    rest: None,
-                    required_params: None,
-                    mutable_params: Vec::new(),
-                    return_ty: unknown_ty,
-                    is_async: false,
-                    may_throw: false,
-                }));
+                let getter_ty = self
+                    .ctx
+                    .krate
+                    .types
+                    .intern(Type::Function(FunctionType::new(Vec::new(), unknown_ty)));
                 self.function_expression_value(
                     function,
                     Some(getter_ty),
@@ -1051,7 +1047,7 @@ impl ModuleBuilder<'_> {
         if let Expression::FunctionExpression(function) = &property.value {
             return self.function_expression_value(function, type_hint, property.span, body);
         }
-        self.expression_at_slot(&property.value, body, type_hint)
+        self.property_at_slot(&property.value, body, type_hint)
     }
 
     /// Lower an object property key to a dictionary key expression.
@@ -1715,6 +1711,15 @@ impl ModuleBuilder<'_> {
             };
             let field = self.intern_source_name(field_key);
             let expected = self.class_field_type(candidate, field).ok()?;
+            // The record has no place for a getter or setter it does not declare:
+            // the literal is an object of its own, which the record is read from.
+            if Self::is_accessor_marker(body, *value)
+                && !fields
+                    .iter()
+                    .any(|declared| self.ctx.krate.symbols.source(declared.name) == Some(field_key))
+            {
+                return None;
+            }
             // A getter is stored as the field's accessor, so it fits when it
             // returns exactly the field's type.
             // A setter beside it is stored into the same accessor once the

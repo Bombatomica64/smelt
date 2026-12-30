@@ -75,9 +75,10 @@ use smelt_stdlib::classes::{StdlibClass, typescript_stdlib_class};
 
 use crate::flow_graph::LocalSet;
 use crate::flow_graph::liveness::{Liveness, Point};
+use crate::stored_fields::StoredFields;
 use crate::{
-    BasicBlock, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, MirClass, MirField,
-    MirInterface, Operand, Place, Rvalue, Statement,
+    BasicBlock, BodyOwner, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place,
+    Rvalue, Statement,
 };
 
 /// Drops the unread assignments of one body. Returns whether there were any;
@@ -220,45 +221,6 @@ impl Uses {
     }
 }
 
-/// The fields a read of which only loads a value: see the module docs.
-struct StoredFields {
-    /// By class and field.
-    classes: HashSet<(Symbol, Symbol)>,
-    /// By interface and field.
-    interfaces: HashSet<(Symbol, Symbol)>,
-}
-
-impl StoredFields {
-    /// Every field the program's classes and interfaces store, less the names a
-    /// getter answers anywhere.
-    fn of(
-        classes: &[MirClass],
-        interfaces: &[MirInterface],
-        accessor_fields: &[(Symbol, Symbol)],
-    ) -> Self {
-        let computed: HashSet<Symbol> = classes
-            .iter()
-            .flat_map(|class| class.descriptors.iter().map(|descriptor| descriptor.name))
-            .chain(accessor_fields.iter().map(|(_, field)| *field))
-            .collect();
-        let stored = |owner: Symbol, fields: &[MirField]| {
-            let names = fields.iter().map(|field| field.name);
-            let plain = names.filter(|name| !computed.contains(name));
-            plain.map(|name| (owner, name)).collect::<Vec<_>>()
-        };
-        Self {
-            classes: classes
-                .iter()
-                .flat_map(|class| stored(class.name, &class.fields))
-                .collect(),
-            interfaces: interfaces
-                .iter()
-                .flat_map(|interface| stored(interface.name, &interface.fields))
-                .collect(),
-        }
-    }
-}
-
 /// What computing a value does, in one body.
 pub(super) struct Effects<'a> {
     /// The type table.
@@ -273,6 +235,8 @@ pub(super) struct Effects<'a> {
     pub(super) locals: &'a [LocalDecl],
     /// The body's language.
     pub(super) language: Language,
+    /// The body.
+    pub(super) owner: BodyOwner,
 }
 
 /// Runs `run` on the blocks of every body, with what computing a value does there
@@ -296,17 +260,22 @@ pub(super) fn for_each_body(
         .iter()
         .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
         .collect();
-    let effects = |locals, language| Effects {
+    let effects = |locals, language, owner| Effects {
         types,
         symbols,
         captures: &captures,
         fields: &fields,
         locals,
         language,
+        owner,
     };
     let mut changed = false;
     for function in functions {
-        let body = effects(&function.locals, function.language);
+        let body = effects(
+            &function.locals,
+            function.language,
+            BodyOwner::Function(function.id),
+        );
         changed |= run(&mut function.blocks, &body, &[]);
     }
     for closure in closures {
@@ -315,7 +284,11 @@ pub(super) fn for_each_body(
             .iter()
             .filter_map(|capture| capture.target_local)
             .collect();
-        let body = effects(&closure.locals, closure.language);
+        let body = effects(
+            &closure.locals,
+            closure.language,
+            BodyOwner::Closure(closure.id),
+        );
         changed |= run(&mut closure.blocks, &body, &outliving);
     }
     changed
@@ -496,6 +469,7 @@ impl Effects<'_> {
                 | Constant::Float(_)
                 | Constant::String(_)
                 | Constant::StringUnits(_)
+                | Constant::Variant(..)
                 | Constant::Undefined
                 | Constant::None => true,
                 Constant::BigInt(_) | Constant::PyInt(_) | Constant::Symbol(_) => false,
@@ -504,7 +478,12 @@ impl Effects<'_> {
         self.operand_type(operand).is_some_and(|ty| {
             matches!(
                 ty,
-                Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::String
+                Type::Bool
+                    | Type::Int
+                    | Type::Float
+                    | Type::FixedInt(_)
+                    | Type::Variants(_)
+                    | Type::String
             )
         })
     }
@@ -571,14 +550,6 @@ impl Effects<'_> {
             .is_some_and(|key| self.fields.classes.contains(&key))
     }
 
-    /// Whether `field` is only a place in the object `base` holds, a class's or
-    /// an interface's: reading or writing it touches no other field.
-    pub(super) fn is_field_place(&self, base: LocalId, field: Symbol) -> bool {
-        self.field_key(base, field).is_some_and(|key| {
-            self.fields.classes.contains(&key) || self.fields.interfaces.contains(&key)
-        })
-    }
-
     /// `field` by the TypeScript type of the object `base` holds.
     fn field_key(&self, base: LocalId, field: Symbol) -> Option<(Symbol, Symbol)> {
         let ty = self.bound_type(base)?;
@@ -586,12 +557,6 @@ impl Effects<'_> {
             return None;
         };
         (self.language == Language::TypeScript).then_some((*name, field))
-    }
-
-    /// Whether `local` holds a tuple, whose items are only places in it.
-    pub(super) fn is_tuple(&self, local: LocalId) -> bool {
-        self.bound_type(local)
-            .is_some_and(|ty| matches!(self.types.get(ty), Some(Type::Tuple(_))))
     }
 
     /// The type of `local`, unless a read of it can find it unbound.

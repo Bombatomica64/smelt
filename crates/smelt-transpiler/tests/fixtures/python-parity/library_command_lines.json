@@ -1,0 +1,630 @@
+[
+ {
+  "args": [
+   "common",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\n\nCollects files. Second paragraph, indented.\n\npositional arguments:\n  source             input file\n  FILE               one or more files, with a help text that is long enough\n                     to be wrapped over two lines\n\noptions:\n  -h, --help         show this help message and exit\n  --root ROOT        100% of it\n  --out-dir OUT_DIR\n  --dry-run          only say\n  --label NAME\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "-h"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\n\nCollects files. Second paragraph, indented.\n\npositional arguments:\n  source             input file\n  FILE               one or more files, with a help text that is long enough\n                     to be wrapped over two lines\n\noptions:\n  -h, --help         show this help message and exit\n  --root ROOT        100% of it\n  --out-dir OUT_DIR\n  --dry-run          only say\n  --label NAME\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\nlibrary_command_lines.py: error: the following arguments are required: source, --out-dir\n"
+ },
+ {
+  "args": [
+   "common",
+   "a"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\nlibrary_command_lines.py: error: the following arguments are required: --out-dir\n"
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\nlibrary_command_lines.py: error: argument --out-dir: expected one argument\n"
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o"
+  ],
+  "status": 0,
+  "stdout": "a 0 \ndefault o False\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "b",
+   "c",
+   "--out-dir",
+   "o",
+   "--dry-run"
+  ],
+  "status": 0,
+  "stdout": "a 2 b,c\ndefault o True\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "--out-dir=o",
+   "a",
+   "--root=r/./x"
+  ],
+  "status": 0,
+  "stdout": "a 0 \nr/x o False\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out",
+   "o"
+  ],
+  "status": 0,
+  "stdout": "a 0 \ndefault o False\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "--d"
+  ],
+  "status": 0,
+  "stdout": "a 0 \ndefault o True\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "--nope"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\nlibrary_command_lines.py: error: unrecognized arguments: --nope\n"
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "-x"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\nlibrary_command_lines.py: error: unrecognized arguments: -x\n"
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "--",
+   "-b",
+   "--c"
+  ],
+  "status": 0,
+  "stdout": "a 2 -b,--c\ndefault o False\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "--label",
+   "-n"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\nlibrary_command_lines.py: error: argument --label: expected one argument\n"
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "--label=-n"
+  ],
+  "status": 0,
+  "stdout": "label -n\na 0 \ndefault o False\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "--label",
+   "x",
+   "--label",
+   "y"
+  ],
+  "status": 0,
+  "stdout": "label y\na 0 \ndefault o False\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "--dry-run",
+   "--dry-run"
+  ],
+  "status": 0,
+  "stdout": "a 0 \ndefault o True\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "--dry-run=1"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\nlibrary_command_lines.py: error: argument --dry-run: ignored explicit argument '1'\n"
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir",
+   "o",
+   "-5"
+  ],
+  "status": 0,
+  "stdout": "a 1 -5\ndefault o False\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "b",
+   "--out-dir",
+   "o",
+   "c"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\nlibrary_command_lines.py: error: unrecognized arguments: c\n"
+ },
+ {
+  "args": [
+   "common",
+   "stop",
+   "--out-dir",
+   "o"
+  ],
+  "status": 2,
+  "stdout": "stop 0 \ndefault o False\n",
+  "stderr": "usage: library_command_lines.py [-h] [--root ROOT] --out-dir OUT_DIR\n                                [--dry-run] [--label NAME]\n                                source [FILE ...]\nlibrary_command_lines.py: error: cannot stop\n"
+ },
+ {
+  "args": [
+   "common",
+   "a",
+   "--out-dir=",
+   "--label="
+  ],
+  "status": 0,
+  "stdout": "a 0 \ndefault . False\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "short",
+   "-v",
+   "-n",
+   "x"
+  ],
+  "status": 0,
+  "stdout": "True x\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "short",
+   "-vnx"
+  ],
+  "status": 0,
+  "stdout": "True x\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "short",
+   "-nv"
+  ],
+  "status": 0,
+  "stdout": "False v\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "short",
+   "-x"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [-v] [-n NAME]\nlibrary_command_lines.py: error: unrecognized arguments: -x\n"
+ },
+ {
+  "args": [
+   "short",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] [-v] [-n NAME]\n\noptions:\n  -h, --help       show this help message and exit\n  -v, --verbose\n  -n, --name NAME\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "number",
+   "--count",
+   "5"
+  ],
+  "status": 0,
+  "stdout": "6\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "number",
+   "--count=-5"
+  ],
+  "status": 0,
+  "stdout": "-4\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "number"
+  ],
+  "status": 0,
+  "stdout": "4\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "number",
+   "--count",
+   "x"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--count COUNT]\nlibrary_command_lines.py: error: argument --count: invalid int value: 'x'\n"
+ },
+ {
+  "args": [
+   "number",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] [--count COUNT]\n\noptions:\n  -h, --help     show this help message and exit\n  --count COUNT\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "choices",
+   "--mode",
+   "b"
+  ],
+  "status": 0,
+  "stdout": "b\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "choices",
+   "--mode",
+   "c"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [--mode {a,b}]\nlibrary_command_lines.py: error: argument --mode: invalid choice: 'c' (choose from 'a', 'b')\n"
+ },
+ {
+  "args": [
+   "choices",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] [--mode {a,b}]\n\noptions:\n  -h, --help    show this help message and exit\n  --mode {a,b}\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "append",
+   "--item",
+   "a",
+   "--item",
+   "b"
+  ],
+  "status": 0,
+  "stdout": "['a', 'b']\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "append"
+  ],
+  "status": 0,
+  "stdout": "None\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "append",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] [--item ITEM]\n\noptions:\n  -h, --help   show this help message and exit\n  --item ITEM\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "count",
+   "-qqq"
+  ],
+  "status": 0,
+  "stdout": "3\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "count"
+  ],
+  "status": 0,
+  "stdout": "0\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "count",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] [-q]\n\noptions:\n  -h, --help  show this help message and exit\n  -q\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "maybe"
+  ],
+  "status": 0,
+  "stdout": "d\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "maybe",
+   "z"
+  ],
+  "status": 0,
+  "stdout": "z\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "maybe",
+   "z",
+   "y"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] [opt]\nlibrary_command_lines.py: error: unrecognized arguments: y\n"
+ },
+ {
+  "args": [
+   "maybe",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] [opt]\n\npositional arguments:\n  opt\n\noptions:\n  -h, --help  show this help message and exit\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "some",
+   "a",
+   "b"
+  ],
+  "status": 0,
+  "stdout": "['a', 'b']\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "some"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] some [some ...]\nlibrary_command_lines.py: error: the following arguments are required: some\n"
+ },
+ {
+  "args": [
+   "some",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] some [some ...]\n\npositional arguments:\n  some\n\noptions:\n  -h, --help  show this help message and exit\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "commands",
+   "one",
+   "z"
+  ],
+  "status": 0,
+  "stdout": "one\nz\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "commands"
+  ],
+  "status": 0,
+  "stdout": "None\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "commands",
+   "two"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] {one} ...\nlibrary_command_lines.py: error: argument cmd: invalid choice: 'two' (choose from 'one')\n"
+ },
+ {
+  "args": [
+   "commands",
+   "one"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py one [-h] x\nlibrary_command_lines.py one: error: the following arguments are required: x\n"
+ },
+ {
+  "args": [
+   "commands",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] {one} ...\n\npositional arguments:\n  {one}\n    one       the first\n\noptions:\n  -h, --help  show this help message and exit\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "commands",
+   "one",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py one [-h] x\n\npositional arguments:\n  x\n\noptions:\n  -h, --help  show this help message and exit\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "nothing"
+  ],
+  "status": 0,
+  "stdout": "True None\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "nothing",
+   "--name",
+   ""
+  ],
+  "status": 0,
+  "stdout": "False \n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "nothing",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] [--name NAME]\n\noptions:\n  -h, --help   show this help message and exit\n  --name NAME\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "named"
+  ],
+  "status": 0,
+  "stdout": "parsed\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "named",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: tool [-h]\n\noptions:\n  -h, --help  show this help message and exit\n\nEnd.\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "named",
+   "x"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: tool [-h]\ntool: error: unrecognized arguments: x\n"
+ },
+ {
+  "args": [
+   "module_level",
+   "z"
+  ],
+  "status": 0,
+  "stdout": "z\n",
+  "stderr": ""
+ },
+ {
+  "args": [
+   "module_level"
+  ],
+  "status": 2,
+  "stdout": "",
+  "stderr": "usage: library_command_lines.py [-h] x\nlibrary_command_lines.py: error: the following arguments are required: x\n"
+ },
+ {
+  "args": [
+   "module_level",
+   "--help"
+  ],
+  "status": 0,
+  "stdout": "usage: library_command_lines.py [-h] x\n\npositional arguments:\n  x\n\noptions:\n  -h, --help  show this help message and exit\n",
+  "stderr": ""
+ }
+]

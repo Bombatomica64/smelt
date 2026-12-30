@@ -1,0 +1,226 @@
+store before a: a: bbb:x bbb:x cc:y+z cc:y+z 15 new0,new1,new2
+store after a: a: bbb:x bbb:x cc:y+z cc:y+z 15 new0,new1,new2
+store argument a: 5 bbb:x 5 cc:y+z 5 0 new0,new1,new2
+store returned a: bbb:x 5 a,new1,cc
+store broken a: bbb:x 5 a,new1,cc
+store caught a: cc:y+z 5 a,new1,cc
+store caught_after a: bbb:x cc:y+z 5 a,new1,cc
+push before a: a: bbb:x bbb:x cc:y+z cc:y+z 15 a,bbb,cc,new0,new1,new2
+push after a: a: bbb:x bbb:x cc:y+z cc:y+z 15 a,bbb,cc,new0,new1,new2
+push argument a: 4 bbb:x 5 cc:y+z 6 0 a,bbb,cc,new0,new1,new2
+push returned a: bbb:x 4 a,bbb,cc,new1
+push broken a: bbb:x 4 a,bbb,cc,new1
+push caught a: cc:y+z 4 a,bbb,cc,new1
+push caught_after a: bbb:x cc:y+z 4 a,bbb,cc,new1
+splice before a: a: bbb:x bbb:x cc:y+z cc:y+z 3 new2,bbb,cc
+splice after a: a: bbb:x bbb:x cc:y+z cc:y+z 3 new2,bbb,cc
+splice argument a: 1 bbb:x 1 cc:y+z 1 0 new2,bbb,cc
+splice returned a: bbb:x 1 new1,bbb,cc
+splice broken a: bbb:x 1 new1,bbb,cc
+splice caught a: cc:y+z 1 new1,bbb,cc
+splice caught_after a: bbb:x cc:y+z 1 new1,bbb,cc
+sort before a: a: cc:y+z cc:y+z a: a: 9 bbb,cc,a
+sort after a: a: cc:y+z cc:y+z a: a: 9 bbb,cc,a
+sort argument a: 3 cc:y+z 3 a: 3 0 bbb,cc,a
+sort returned a: bbb:x 3 bbb,cc,a
+sort broken a: bbb:x 3 bbb,cc,a
+sort caught a: a: 3 bbb,cc,a
+sort caught_after a: bbb:x a: 3 bbb,cc,a
+alias before a: a: bbb:x bbb:x cc:y+z cc:y+z 15 a,bbb,cc,new0,new1,new2
+alias after a: a: bbb:x bbb:x cc:y+z cc:y+z 15 a,bbb,cc,new0,new1,new2
+alias argument a: 4 bbb:x 5 cc:y+z 6 0 a,bbb,cc,new0,new1,new2
+alias returned a: bbb:x 4 a,bbb,cc,new1
+alias broken a: bbb:x 4 a,bbb,cc,new1
+alias caught a: cc:y+z 4 a,bbb,cc,new1
+alias caught_after a: bbb:x cc:y+z 4 a,bbb,cc,new1
+called before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+called after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+called argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+called returned a: bbb:x 3 a,new1,cc
+called broken a: bbb:x 3 a,new1,cc
+called caught a: cc:y+z 3 a,new1,cc
+called caught_after a: bbb:x cc:y+z 3 a,new1,cc
+through before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+through after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+through argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+through returned a: bbb:x 3 a,new1,cc
+through broken a: bbb:x 3 a,new1,cc
+through caught a: cc:y+z 3 a,new1,cc
+through caught_after a: bbb:x cc:y+z 3 a,new1,cc
+shared before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+shared after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+shared argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+shared returned a: bbb:x 3 a,new1,cc
+shared broken a: bbb:x 3 a,new1,cc
+shared caught a: cc:y+z 3 a,new1,cc
+shared caught_after a: bbb:x cc:y+z 3 a,new1,cc
+closure before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+closure after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+closure argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+closure returned a: bbb:x 3 a,new1,cc
+closure broken a: bbb:x 3 a,new1,cc
+closure caught a: cc:y+z 3 a,new1,cc
+closure caught_after a: bbb:x cc:y+z 3 a,new1,cc
+callback before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+callback after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+callback argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+callback returned a: bbb:x 3 a,new1,cc
+callback broken a: bbb:x 3 a,new1,cc
+callback caught a: cc:y+z 3 a,new1,cc
+callback caught_after a: bbb:x cc:y+z 3 a,new1,cc
+untyped before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+untyped after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+untyped argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+untyped returned a: bbb:x 3 a,new1,cc
+untyped broken a: bbb:x 3 a,new1,cc
+untyped caught a: cc:y+z 3 a,new1,cc
+untyped caught_after a: bbb:x cc:y+z 3 a,new1,cc
+method before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+method after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+method argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+method returned a: bbb:x 3 a,new1,cc
+method broken a: bbb:x 3 a,new1,cc
+method caught a: cc:y+z 3 a,new1,cc
+method caught_after a: bbb:x cc:y+z 3 a,new1,cc
+getter before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,bbb,cc
+getter after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,bbb,cc
+getter argument a: 3 bbb:x 3 cc:y+z 3 0 new0,bbb,cc
+getter returned a: bbb:x 3 new0,bbb,cc
+getter broken a: bbb:x 3 new0,bbb,cc
+getter caught a: cc:y+z 3 new0,bbb,cc
+getter caught_after a: bbb:x cc:y+z 3 new0,bbb,cc
+setter before a: a: bbb:x bbb:x cc:y+z cc:y+z 3 new0,new1,new2
+setter after a: a: bbb:x bbb:x cc:y+z cc:y+z 3 new0,new1,new2
+setter argument a: 0 bbb:x 1 cc:y+z 2 0 new0,new1,new2
+setter returned a: bbb:x 1 a,new1,cc
+setter broken a: bbb:x 1 a,new1,cc
+setter caught a: cc:y+z 1 a,new1,cc
+setter caught_after a: bbb:x cc:y+z 1 a,new1,cc
+to_string before a: a: bbb:x bbb:x cc:y+z cc:y+z 12 new0,bbb,cc
+to_string after a: a: bbb:x bbb:x cc:y+z cc:y+z 12 new0,bbb,cc
+to_string argument a: 4 bbb:x 4 cc:y+z 4 0 new0,bbb,cc
+to_string returned a: bbb:x 4 new0,bbb,cc
+to_string broken a: bbb:x 4 new0,bbb,cc
+to_string caught a: cc:y+z 4 new0,bbb,cc
+to_string caught_after a: bbb:x cc:y+z 4 new0,bbb,cc
+value_of before a: a: new1:n1 new1:n1 cc:y+z cc:y+z 9 a,new1,cc
+value_of after a: a: new1:n1 new1:n1 cc:y+z cc:y+z 9 a,new1,cc
+value_of argument a: 3 new1:n1 3 cc:y+z 3 0 a,new1,cc
+value_of returned a: bbb:x 3 a,new1,cc
+value_of broken a: bbb:x 3 a,new1,cc
+value_of caught a: cc:y+z 3 a,new1,cc
+value_of caught_after a: bbb:x cc:y+z 3 a,new1,cc
+to_json before a: a: bbb:x bbb:x cc:y+z cc:y+z 3 new0,bbb,cc
+to_json after a: a: bbb:x bbb:x cc:y+z cc:y+z 3 new0,bbb,cc
+to_json argument a: 1 bbb:x 1 cc:y+z 1 0 new0,bbb,cc
+to_json returned a: bbb:x 1 new0,bbb,cc
+to_json broken a: bbb:x 1 new0,bbb,cc
+to_json caught a: cc:y+z 1 new0,bbb,cc
+to_json caught_after a: bbb:x cc:y+z 1 new0,bbb,cc
+comparator before a: a: bbb:x bbb:x cc:y+z cc:y+z 6 new0,new1,new2
+comparator after a: a: bbb:x bbb:x cc:y+z cc:y+z 6 new0,new1,new2
+comparator argument a: 2 bbb:x 2 cc:y+z 2 0 new0,new1,new2
+comparator returned a: bbb:x 2 a,new1,cc
+comparator broken a: bbb:x 2 a,new1,cc
+comparator caught a: cc:y+z 2 a,new1,cc
+comparator caught_after a: bbb:x cc:y+z 2 a,new1,cc
+walk before a: a: bbb:x bbb:x cc:y+z cc:y+z 3 new0,new1,new2
+walk after a: a: bbb:x bbb:x cc:y+z cc:y+z 3 new0,new1,new2
+walk argument a: 1 bbb:x 1 cc:y+z 1 0 new0,new1,new2
+walk returned a: bbb:x 1 a,new1,cc
+walk broken a: bbb:x 1 a,new1,cc
+walk caught a: cc:y+z 1 a,new1,cc
+walk caught_after a: bbb:x cc:y+z 1 a,new1,cc
+iterator before a: a: bbb:x bbb:x cc:y+z cc:y+z 27 new0,new1,new2,new0,new1,new2
+iterator after a: a: bbb:x bbb:x cc:y+z cc:y+z 27 new0,new1,new2,new0,new1,new2
+iterator argument a: 7 bbb:x 9 cc:y+z 11 0 new0,new1,new2,new0,new1,new2
+iterator returned a: bbb:x 7 a,new1,cc,new1
+iterator broken a: bbb:x 7 a,new1,cc,new1
+iterator caught a: cc:y+z 7 a,new1,cc,new1
+iterator caught_after a: bbb:x cc:y+z 7 a,new1,cc,new1
+given_element before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,bbb,cc,a,bbb,cc
+given_element after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,bbb,cc,a,bbb,cc
+given_element argument a: 1 bbb:x 4 cc:y+z 4 0 new0,bbb,cc,a,bbb,cc
+given_element returned a: bbb:x 4 new0,bbb,cc,bbb
+given_element broken a: bbb:x 4 new0,bbb,cc,bbb
+given_element caught a: cc:y+z 4 new0,bbb,cc,bbb
+given_element caught_after a: bbb:x cc:y+z 4 new0,bbb,cc,bbb
+union_method before a: a: bbb:x bbb:x cc:y+z cc:y+z 11 new0,bbb,new2,new1
+union_method after a: a: bbb:x bbb:x cc:y+z cc:y+z 11 new0,bbb,new2,new1
+union_method argument a: 3 bbb:x 4 cc:y+z 4 0 new0,bbb,new2,new1
+union_method returned a: bbb:x 4 a,bbb,cc,new1
+union_method broken a: bbb:x 4 a,bbb,cc,new1
+union_method caught a: cc:y+z 4 a,bbb,cc,new1
+union_method caught_after a: bbb:x cc:y+z 4 a,bbb,cc,new1
+optional_method before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+optional_method after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+optional_method argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+optional_method returned a: bbb:x 3 a,new1,cc
+optional_method broken a: bbb:x 3 a,new1,cc
+optional_method caught a: cc:y+z 3 a,new1,cc
+optional_method caught_after a: bbb:x cc:y+z 3 a,new1,cc
+bound_method before a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+bound_method after a: a: bbb:x bbb:x cc:y+z cc:y+z 9 new0,new1,new2
+bound_method argument a: 3 bbb:x 3 cc:y+z 3 0 new0,new1,new2
+bound_method returned a: bbb:x 3 a,new1,cc
+bound_method broken a: bbb:x 3 a,new1,cc
+bound_method caught a: cc:y+z 3 a,new1,cc
+bound_method caught_after a: bbb:x cc:y+z 3 a,new1,cc
+replaced before a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 a,bbb,cc
+replaced after a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 a,bbb,cc
+replaced argument a: 3 new6:n6 3 new7:n7 3 0 a,bbb,cc
+replaced returned a: bbb:x 3 a,bbb,cc
+replaced broken a: bbb:x 3 a,bbb,cc
+replaced caught a: 6 a,bbb,cc
+replaced caught_after a: bbb:x new7:n7 6 a,bbb,cc
+list_written before a: a: bbb:x bbb:x cc:y+z cc:y+z 15 new0,new1,new2,new0,new1,new2 a+bbb+cc,a+bbb+cc
+list_written after a: a: bbb:x bbb:x cc:y+z cc:y+z 15 new0,new1,new2,new0,new1,new2 a+bbb+cc,a+bbb+cc
+list_written argument a: 4 bbb:x 5 cc:y+z 6 0 new0,new1,new2,new0,new1,new2 a+bbb+cc,a+bbb+cc
+list_written returned a: bbb:x 4 a,new1,cc,new1 a+bbb+cc,a+bbb+cc
+list_written broken a: bbb:x 4 a,new1,cc,new1 a+bbb+cc,a+bbb+cc
+list_written caught a: cc:y+z 4 a,new1,cc,new1 a+bbb+cc,a+bbb+cc
+list_written caught_after a: bbb:x cc:y+z 4 a,new1,cc,new1 a+bbb+cc,a+bbb+cc
+list_replaced before a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced after a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced argument a: 3 new6:n6 3 new7:n7 3 0 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced returned a: bbb:x 3 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced broken a: bbb:x 3 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced caught a: 6 new5,new6,new7 a+bbb+cc,a+bbb+cc
+list_replaced caught_after a: bbb:x new7:n7 6 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced before a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced after a: a: new6:n6 new6:n6 new7:n7 new7:n7 9 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced argument a: 3 new6:n6 3 new7:n7 3 0 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced returned a: bbb:x 3 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced broken a: bbb:x 3 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced caught a: 6 new5,new6,new7 a+bbb+cc,a+bbb+cc
+object_replaced caught_after a: bbb:x new7:n7 6 new5,new6,new7 a+bbb+cc,a+bbb+cc
+row_written before a: a: bbb:x bbb:x cc:y+z cc:y+z 15 a,bbb,cc new0+new1+new2+new0+new1+new2,a+bbb+cc
+row_written after a: a: bbb:x bbb:x cc:y+z cc:y+z 15 a,bbb,cc new0+new1+new2+new0+new1+new2,a+bbb+cc
+row_written argument a: 4 bbb:x 5 cc:y+z 6 0 a,bbb,cc new0+new1+new2+new0+new1+new2,a+bbb+cc
+row_written returned a: bbb:x 4 a,bbb,cc a+new1+cc+new1,a+bbb+cc
+row_written broken a: bbb:x 4 a,bbb,cc a+new1+cc+new1,a+bbb+cc
+row_written caught a: cc:y+z 4 a,bbb,cc a+new1+cc+new1,a+bbb+cc
+row_written caught_after a: bbb:x cc:y+z 4 a,bbb,cc a+new1+cc+new1,a+bbb+cc
+row_replaced before a: a: new6:n6 new6:n6 new7:n7 new7:n7 6 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced after a: a: new6:n6 new6:n6 new7:n7 new7:n7 6 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced argument a: 2 new6:n6 2 new7:n7 2 0 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced returned a: bbb:x 2 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced broken a: bbb:x 2 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced caught a: 4 a,bbb,cc new5+new6+new7,a+bbb+cc
+row_replaced caught_after a: bbb:x new7:n7 4 a,bbb,cc new5+new6+new7,a+bbb+cc
+rows_emptied before a: a: bbb:x bbb:x cc:y+z cc:y+z 6 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied after a: a: bbb:x bbb:x cc:y+z cc:y+z 6 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied argument a: 2 bbb:x 2 cc:y+z 2 0 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied returned a: bbb:x 2 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied broken a: bbb:x 2 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied caught a: cc:y+z 2 a,bbb,cc a+bbb+cc,a+bbb+cc
+rows_emptied caught_after a: bbb:x cc:y+z 2 a,bbb,cc a+bbb+cc,a+bbb+cc
+awaited a: 3a: bbb:x 3bbb:x cc:y+z 3cc:y+z 
+awaitedLast a: a: 3bbb:x bbb:x 3cc:y+z cc:y+z 3
+yielded a: |a: |new1:n1 |new1:n1 |new2:n2 |new2:n2 
+nested bbb:x bbb:x 341
+either bbb:x bbb:x 44 a: a: 44
+either, one list bbb:x bbb:x 45
+chosen a: a: 4 bbb:x bbb:x 7
+chosenAndUsed a: 88 new6:n6 44
+renamed a: a: 12

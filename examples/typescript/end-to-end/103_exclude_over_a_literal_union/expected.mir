@@ -35,7 +35,7 @@ fn describe (FuncId(2)) -> String
     %1 temp: Float
     %2 temp: String
   bb0:
-    %1 = move %0.field1 + 1.0
+    %1 = copy %0.field1 + 1.0
     %2 = "status=" + move %1
     return move %2
 

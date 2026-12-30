@@ -73,7 +73,7 @@ struct Held {
 
 /// What an operation takes of an object it is given.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Taken {
+pub(crate) enum Taken {
     /// Its keys or its text: whoever has the result has nothing of the object.
     Reading,
     /// The values of its properties, but not the object.
@@ -85,7 +85,7 @@ enum Taken {
     clippy::wildcard_enum_match_arm,
     reason = "an operation that is not here hands on the whole object"
 )]
-fn taken(value: &Rvalue) -> Vec<(&Operand, Taken)> {
+pub(crate) fn taken(value: &Rvalue) -> Vec<(&Operand, Taken)> {
     match value {
         Rvalue::DictContainsKey { dict, .. }
         | Rvalue::EnumeratedKeyKept { object: dict, .. }
@@ -112,7 +112,7 @@ fn taken(value: &Rvalue) -> Vec<(&Operand, Taken)> {
 }
 
 /// Whether `callee` only prints or throws text: it hands its arguments to nobody.
-const fn only_prints(callee: &Callee) -> bool {
+pub(crate) const fn only_prints(callee: &Callee) -> bool {
     match callee {
         Callee::Builtin(builtin) => match builtin {
             BuiltinFn::ConsoleLog { .. }
@@ -131,7 +131,7 @@ const fn only_prints(callee: &Callee) -> bool {
 /// The temporaries of one body that are written once and read once, and stand
 /// for less than their type says.
 #[derive(Default)]
-struct Temporaries<'mir> {
+pub(crate) struct Temporaries<'mir> {
     /// Those whose one reader takes only this of them.
     taken: HashMap<LocalId, Taken>,
     /// Those that are a literal with these properties.
@@ -140,7 +140,7 @@ struct Temporaries<'mir> {
 
 impl<'mir> Temporaries<'mir> {
     /// Those of the body with `locals` and `blocks`.
-    fn of(locals: &'mir [LocalDecl], blocks: &'mir [BasicBlock]) -> Self {
+    pub(crate) fn of(locals: &'mir [LocalDecl], blocks: &'mir [BasicBlock]) -> Self {
         let single = Body { locals, blocks }.single_use_temps();
         let mut found = Self::default();
         for block in blocks {
@@ -183,6 +183,11 @@ impl<'mir> Temporaries<'mir> {
             }
         }
         found
+    }
+
+    /// What the one reader of `local` takes of it, when that is less than the object.
+    pub(crate) fn taken_of(&self, local: LocalId) -> Option<Taken> {
+        self.taken.get(&local).copied()
     }
 }
 
@@ -302,7 +307,9 @@ impl Scan<'_> {
             }
         }
         match statement {
-            Statement::AssignPlace { place, .. } => types.extend(self.place_type(locals, place)),
+            Statement::AssignPlace { place, .. } => {
+                types.extend(place_type(self.mir, locals, place));
+            }
             // The target is a part of a dictionary, whose type says what it holds.
             Statement::DictEntryUpdate { .. } => {
                 statement.read_locals(|local| types.extend(declared_local_type(locals, local)));
@@ -311,7 +318,7 @@ impl Scan<'_> {
         }
         // The values of a literal go to the properties it names.
         match statement.value() {
-            Some(Rvalue::Struct { class, .. }) => types.extend(self.property_types(*class)),
+            Some(Rvalue::Struct { class, .. }) => types.extend(property_types(self.mir, *class)),
             Some(Rvalue::Dict(entries)) => {
                 if let Some(slot) = statement
                     .defs()
@@ -320,40 +327,24 @@ impl Scan<'_> {
                     types.extend(self.literal_slots(slot));
                     // `{ a: 1, b: 5 } as Bare` has a `b`.
                     if !self.declares_all(slot, entries) {
-                        let records = self.literal_records(slot);
+                        let records = literal_records(self.mir, slot);
                         self.found.extend(records);
                     }
                 }
             }
             Some(Rvalue::GlobalSet { global, .. } | Rvalue::GlobalGet { global, .. }) => {
-                types.extend(self.global_type(*global));
+                types.extend(global_type(self.mir, *global));
             }
             _ => {}
         }
         types
     }
 
-    /// The records a literal stored at `slot` may be an object of.
-    fn literal_records(&self, slot: TypeId) -> Vec<Symbol> {
-        let mut found = Vec::new();
-        let mut pending = vec![slot];
-        while let Some(ty) = pending.pop() {
-            match self.mir.types.get(ty) {
-                Some(Type::Class { name, .. }) => found.push(*name),
-                Some(kind @ (Type::Optional(..) | Type::Union(_))) => {
-                    pending.extend(kind.children());
-                }
-                _ => {}
-            }
-        }
-        found
-    }
-
     /// Whether each record a literal stored at `slot` may be an object of declares
     /// all of `entries`; `false` when there is none, and the literal is a
     /// dictionary.
     fn declares_all(&self, slot: TypeId, entries: &[(Operand, Operand)]) -> bool {
-        let records = self.literal_records(slot);
+        let records = literal_records(self.mir, slot);
         !records.is_empty()
             && records.iter().all(|record| {
                 entries.iter().all(|(key, _)| {
@@ -365,9 +356,9 @@ impl Scan<'_> {
 
     /// The types the values of a literal stored at `slot` go to.
     fn literal_slots(&self, slot: TypeId) -> Vec<TypeId> {
-        self.literal_records(slot)
+        literal_records(self.mir, slot)
             .into_iter()
-            .flat_map(|record| self.property_types(record))
+            .flat_map(|record| property_types(self.mir, record))
             .collect()
     }
 
@@ -376,7 +367,7 @@ impl Scan<'_> {
     fn contents(&self, ty: TypeId) -> Vec<TypeId> {
         let present = strip_optionals(self.mir, ty);
         match self.mir.types.get(present) {
-            Some(Type::Class { name, .. }) => self.property_types(*name).collect(),
+            Some(Type::Class { name, .. }) => property_types(self.mir, *name).collect(),
             Some(Type::Dict(_, value)) => vec![*value],
             _ => vec![present],
         }
@@ -527,71 +518,83 @@ impl Scan<'_> {
     fn operand_type(&self, locals: &[LocalDecl], operand: &Operand) -> Vec<TypeId> {
         operand
             .place()
-            .map_or_default(|place| self.place_type(locals, place))
+            .map_or_default(|place| place_type(self.mir, locals, place))
     }
+}
 
-    /// The type of the value at `place`; for a projection this does not know, the
-    /// types of what it projects from and leads to.
-    fn place_type(&self, locals: &[LocalDecl], place: &Place) -> Vec<TypeId> {
-        let base = |local: LocalId| declared_local_type(locals, local);
-        match place {
-            Place::Local(local) => base(*local).into_iter().collect(),
-            Place::Field { base: local, field } => {
-                base(*local).map_or_default(|ty| self.projected(ty, Some(*field)))
+/// The records a literal stored at `slot` may be an object of.
+pub(crate) fn literal_records(mir: &Mir, slot: TypeId) -> Vec<Symbol> {
+    let mut found = Vec::new();
+    let mut pending = vec![slot];
+    while let Some(ty) = pending.pop() {
+        match mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => found.push(*name),
+            Some(kind @ (Type::Optional(..) | Type::Union(_))) => {
+                pending.extend(kind.children());
             }
-            Place::Index { base: local, .. } => {
-                base(*local).map_or_default(|ty| self.projected(ty, None))
-            }
-            Place::Global {
-                base: global,
-                projection,
-            } => self
-                .global_type(*global)
-                .map_or_default(|ty| match projection {
-                    GlobalProjection::Field(field) => self.projected(ty, Some(*field)),
-                    GlobalProjection::Index { .. } => self.projected(ty, None),
-                }),
+            _ => {}
         }
     }
+    found
+}
 
-    /// The type of the property `field`, or of an element, of a value of `ty`: in
-    /// a union, that of each arm.
-    fn projected(&self, ty: TypeId, field: Option<Symbol>) -> Vec<TypeId> {
-        match (self.mir.types.get(strip_optionals(self.mir, ty)), field) {
-            (Some(Type::Class { name, .. }), Some(property)) => {
-                if let Some(found) = record_field_type(self.mir, *name, property) {
-                    return vec![found];
-                }
-                std::iter::once(ty)
-                    .chain(self.property_types(*name))
-                    .collect()
-            }
-            (Some(Type::List(element) | Type::Dict(_, element)), None) => vec![*element],
-            (Some(Type::Union(arms)), _) => arms
-                .iter()
-                .flat_map(|arm| self.projected(*arm, field))
-                .collect(),
-            _ => vec![ty],
+/// The type of the value at `place`; for a projection this does not know, the
+/// types of what it projects from and leads to.
+pub(crate) fn place_type(mir: &Mir, locals: &[LocalDecl], place: &Place) -> Vec<TypeId> {
+    let base = |local: LocalId| declared_local_type(locals, local);
+    match place {
+        Place::Local(local) => base(*local).into_iter().collect(),
+        Place::Field { base: local, field } => {
+            base(*local).map_or_default(|ty| projected(mir, ty, Some(*field)))
         }
+        Place::Index { base: local, .. } => {
+            base(*local).map_or_default(|ty| projected(mir, ty, None))
+        }
+        Place::Global {
+            base: global,
+            projection,
+        } => global_type(mir, *global).map_or_default(|ty| match projection {
+            GlobalProjection::Field(field) => projected(mir, ty, Some(*field)),
+            GlobalProjection::Index { .. } => projected(mir, ty, None),
+        }),
     }
+}
 
-    /// The types of the properties of the record type named `record`.
-    fn property_types(&self, record: Symbol) -> impl Iterator<Item = TypeId> + use<> {
-        record_fields(self.mir, record)
-            .into_iter()
-            .map(|field| field.ty)
+/// The type of the property `field`, or of an element, of a value of `ty`: in
+/// a union, that of each arm.
+fn projected(mir: &Mir, ty: TypeId, field: Option<Symbol>) -> Vec<TypeId> {
+    match (mir.types.get(strip_optionals(mir, ty)), field) {
+        (Some(Type::Class { name, .. }), Some(property)) => {
+            if let Some(found) = record_field_type(mir, *name, property) {
+                return vec![found];
+            }
+            std::iter::once(ty)
+                .chain(property_types(mir, *name))
+                .collect()
+        }
+        (Some(Type::List(element) | Type::Dict(_, element)), None) => vec![*element],
+        (Some(Type::Union(arms)), _) => arms
+            .iter()
+            .flat_map(|arm| projected(mir, *arm, field))
+            .collect(),
+        _ => vec![ty],
     }
+}
 
-    /// The declared type of the module-level binding `global`.
-    fn global_type(&self, global: u32) -> Option<TypeId> {
-        let index = usize::try_from(global).ok()?;
-        self.mir.globals.get(index).map(|found| found.ty)
-    }
+/// The types of the properties of the record type named `record`.
+fn property_types(mir: &Mir, record: Symbol) -> impl Iterator<Item = TypeId> + use<> {
+    record_fields(mir, record).into_iter().map(|field| field.ty)
+}
+
+/// The declared type of the module-level binding `global`.
+fn global_type(mir: &Mir, global: u32) -> Option<TypeId> {
+    let index = usize::try_from(global).ok()?;
+    mir.globals.get(index).map(|found| found.ty)
 }
 
 /// The records a value of one of `types` is or leads to, through containers and
 /// the properties of records.
-fn records_within(mir: &Mir, types: impl Iterator<Item = TypeId>) -> HashSet<Symbol> {
+pub(crate) fn records_within(mir: &Mir, types: impl Iterator<Item = TypeId>) -> HashSet<Symbol> {
     let mut found = HashSet::new();
     let mut seen = HashSet::new();
     let mut pending: Vec<TypeId> = types.collect();

@@ -1,0 +1,2 @@
+Job(color=<Color.RED: 'red'>) [Job(color=<Color.RED: 'red'>)] {'k': Job(color=<Color.RED: 'red'>)}
+Row(color=<Color.RED: 'red'>) [Row(color=<Color.RED: 'red'>)]

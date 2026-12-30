@@ -27,10 +27,11 @@ mod list_copy_elision;
 mod method_walk_bound;
 mod move_on_last_use;
 mod overwritten_undefined;
-mod part_on_last_use;
+mod owned_on_one_side;
 mod plain_text;
 mod present_once;
 mod proven_unwrap;
+mod repeated_test;
 mod rest_call_fusion;
 pub mod shared_locals;
 mod temp_copy_forwarding;
@@ -56,10 +57,11 @@ pub(crate) use list_copy_elision::element_only_consumer;
 pub use method_walk_bound::MethodWalkBound;
 pub use move_on_last_use::MoveOnLastUse;
 pub use overwritten_undefined::OverwrittenUndefined;
-pub use part_on_last_use::PartOnLastUse;
+pub use owned_on_one_side::OwnedOnOneSide;
 pub use plain_text::PlainText;
 pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
+pub use repeated_test::RepeatedTest;
 pub use rest_call_fusion::RestCallFusion;
 pub use temp_copy_forwarding::TempCopyForwarding;
 pub use tuple_parts::TupleParts;
@@ -95,6 +97,10 @@ pub trait Pass {
 /// future pair of mutually inverting passes from a compiler hang into an error.
 pub const MAX_OPTIMIZE_ROUNDS: usize = 64;
 
+/// What [`OptimizeError::InvalidAfterPass`] names when the MIR was valid after
+/// the last pass that said it changed it.
+const UNREPORTED_CHANGE: &str = "a pass that reported no change";
+
 /// Why [`try_optimize`] stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -104,10 +110,11 @@ pub enum OptimizeError {
         /// The passes that changed the MIR in the last round.
         changing: Vec<&'static str>,
     },
-    /// A pass left MIR that fails validation (checked after every pass in
-    /// debug and test builds).
+    /// A pass left MIR that fails validation (checked after every pass that
+    /// changed it, in debug and test builds).
     InvalidAfterPass {
-        /// The pass that ran last, or `"lowering"` for the input itself.
+        /// The pass that ran last, `"lowering"` for the input itself, or
+        /// [`UNREPORTED_CHANGE`].
         pass: &'static str,
         /// What the validator reported.
         errors: Vec<crate::ValidationError>,
@@ -158,6 +165,7 @@ impl Pass for CopyPropagation {
 fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
     vec![
         Box::<DecidedBranch>::default(),
+        Box::<RepeatedTest>::default(),
         Box::<CopyPropagation>::default(),
         Box::<MoveOnLastUse>::default(),
         Box::<LetTempElision>::default(),
@@ -181,7 +189,7 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// them, [`TupleParts`] once, so that the rest sees the parts as locals, the
 /// fixpoint passes until a round changes nothing, then
 /// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
-/// [`CapturedOperands`], [`MoveOnLastUse::settled`], [`PartOnLastUse`],
+/// [`CapturedOperands`], [`OwnedOnOneSide`], [`MoveOnLastUse::settled`],
 /// [`InBoundsReads`] and [`EmptyTests`] once each.
 ///
 /// [`OverwrittenUndefined`] comes after the fixpoint because the passes there
@@ -203,8 +211,9 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// their construction sites (a pass may rewrite a captured operand; see
 /// [`crate::sync_capture_sources`]) and the name/call index is dropped, so no
 /// pass reads facts another pass made stale. In debug and test builds the MIR
-/// is also validated after every pass, so a pass that breaks an invariant is
-/// named instead of surfacing passes later.
+/// is also validated after every pass that changed it, so a pass that breaks an
+/// invariant is named instead of surfacing passes later, and once at the end,
+/// for a pass that changed it without saying so.
 ///
 /// # Errors
 ///
@@ -302,8 +311,8 @@ fn run_checked(
     let changed = pass(mir);
     if changed {
         after_pass(mir);
+        check_after(mir, name)?;
     }
-    check_after(mir, name)?;
     Ok(changed)
 }
 
@@ -324,11 +333,11 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &AppendInPlace)?;
     budget.run(mir, "IntegerRange", |program| IntegerRange.run(program))?;
     budget.run_pass(mir, &CapturedOperands)?;
+    budget.run_pass(mir, &OwnedOnOneSide)?;
     budget.run_pass(mir, &MoveOnLastUse::settled())?;
-    budget.run_pass(mir, &PartOnLastUse)?;
     budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
     budget.run_pass(mir, &EmptyTests)?;
-    Ok(())
+    check_after(mir, UNREPORTED_CHANGE)
 }
 
 /// Run `passes` in order, over and over, until each has run without a change

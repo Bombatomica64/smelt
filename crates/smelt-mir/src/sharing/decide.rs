@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use super::check::settled;
+use super::check::settled_to;
 use super::clauses::{Choice, Clause, Judged};
 use super::search::{Cost, Found, Method, Problem, Reach, cheapest};
 use super::translate::{Kind, Model};
@@ -30,6 +30,8 @@ pub(super) struct Search<'a> {
     pub certify: bool,
     /// What a copy costs, by site.
     pub weight: &'a [Cost],
+    /// How many fields into a cell it is said exactly where a reference points.
+    pub exact: usize,
 }
 
 /// Choices that depend on each other, and what was found for them.
@@ -88,11 +90,15 @@ struct Standing<'a> {
     named: Vec<BTreeSet<usize>>,
     /// The function of each site.
     home: Vec<usize>,
+    /// Whether the names of a kind are only ever given what nothing else needs again.
+    is_handed: Vec<bool>,
+    /// How many fields into a cell it is said exactly where a reference points.
+    exact: usize,
 }
 
 impl<'a> Standing<'a> {
-    /// No copy, every parameter lent and every local owned.
-    fn new(model: &'a Model) -> Self {
+    /// No copy, and the usual choice of owner or reference.
+    fn new(model: &'a Model, exact: usize) -> Self {
         let mut named = vec![BTreeSet::new(); model.settled.len()];
         for (function, kinds) in model.kind.iter().enumerate() {
             for kind in kinds {
@@ -102,25 +108,32 @@ impl<'a> Standing<'a> {
             }
         }
         let mut home = vec![0; model.sites.len()];
+        let mut is_handed: Vec<bool> = (0..model.settled.len())
+            .map(|kind| kind >= model.parameters)
+            .collect();
         for (function, body) in model.program.iter().enumerate() {
             for step in body.blocks.iter().flat_map(|block| &block.steps) {
-                match step {
-                    Step::Site { site, .. } => {
-                        if let Some(known) = home.get_mut(*site) {
-                            *known = function;
+                if let Some(known) = step
+                    .fills()
+                    .and_then(|name| model.kind.get(function)?.get(name))
+                    .and_then(|kind| is_handed.get_mut(*kind))
+                {
+                    *known &= model.hands_over(step);
+                }
+                let site = step.hands().map(|(site, ..)| site);
+                if let Some(known) = site.and_then(|number| home.get_mut(number)) {
+                    *known = function;
+                }
+                // How a callee takes its arguments matters to the caller.
+                if let Step::Call {
+                    function: callee, ..
+                } = step
+                {
+                    for kind in model.kind.get(*callee).into_iter().flatten() {
+                        if let Some(functions) = named.get_mut(*kind) {
+                            functions.insert(function);
                         }
                     }
-                    // How a callee takes its arguments matters to the caller.
-                    Step::Call {
-                        function: callee, ..
-                    } => {
-                        for kind in model.kind.get(*callee).into_iter().flatten() {
-                            if let Some(functions) = named.get_mut(*kind) {
-                                functions.insert(function);
-                            }
-                        }
-                    }
-                    Step::Fresh { .. } | Step::Change(_) | Step::Look(_) => {}
                 }
             }
         }
@@ -130,6 +143,8 @@ impl<'a> Standing<'a> {
             copies: vec![false; model.sites.len()],
             named,
             home,
+            is_handed,
+            exact,
         };
         standing.owns = (0..model.settled.len())
             .map(|kind| standing.usual(Choice::Owns(kind)))
@@ -137,14 +152,20 @@ impl<'a> Standing<'a> {
         standing
     }
 
-    /// The value of a choice that nothing decides. A parameter is lent: the kinds
-    /// of the parameters come first, one for each. Any other name owns.
+    /// The value of a choice that nothing decides, and the one taken where two
+    /// answers cost the same: no copy, and a reference. A copy is then made where
+    /// a value is kept and not where it is read, so a way that keeps nothing makes
+    /// none.
+    ///
+    /// A name that is only given variables, or parts of them, that nothing needs again
+    /// owns those: the move is free, and the value stays for as long as the name does.
+    /// A reference would need the other variable to stay.
     fn usual(&self, choice: Choice) -> bool {
         match choice {
             Choice::Copies(_) => false,
             Choice::Owns(kind) => {
                 let settled = self.model.settled.get(kind).copied().flatten();
-                settled.unwrap_or(kind >= self.model.parameters)
+                settled.unwrap_or_else(|| self.is_handed.get(kind).is_some_and(|it| *it))
             }
         }
     }
@@ -163,6 +184,7 @@ impl<'a> Standing<'a> {
             owns: &self.owns,
             copies: &self.copies,
             kinds: &self.model.kind,
+            exact: self.exact,
         };
         let is_open = |(choice, _): &(Choice, bool)| match choice {
             Choice::Owns(names) => self.model.settled.get(*names).is_some_and(Option::is_none),
@@ -255,7 +277,7 @@ impl Groups {
 /// the best answer found for it ([`Found::is_cut`]), and the others are not touched.
 /// `None` if no answer is right: then every site copies, as the source says.
 pub(super) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
-    let mut standing = Standing::new(model);
+    let mut standing = Standing::new(model, search.exact);
     let mut groups = Groups::default();
     let mut solved: BTreeMap<usize, Group> = BTreeMap::new();
     let mut open: BTreeSet<usize> = (0..model.program.len()).collect();
@@ -288,7 +310,7 @@ pub(super) fn decide(model: &Model, search: Search<'_>) -> Option<Decision> {
     }
     solved.retain(|number, _| groups.clauses.contains_key(number));
     let answer = standing.answer();
-    settled(&model.program, &answer, model.uses()).then(|| Decision {
+    settled_to(search.exact, &model.program, &answer, model.uses()).then(|| Decision {
         answer,
         groups: solved.into_values().collect(),
         rounds,

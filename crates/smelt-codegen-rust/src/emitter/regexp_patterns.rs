@@ -212,6 +212,30 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// `call` on the `RegExp` that `pattern` holds, which it searches `haystack` with.
+    ///
+    /// An arm of a declared union is matched where it is. Any other value is converted
+    /// to a `RegExp` first, and so is a union if the haystack is one whose conversion
+    /// to text can run code of the program: it may assign the variable of the union.
+    pub(super) fn on_regexp(
+        &self,
+        pattern: &Operand,
+        haystack: &Operand,
+        call: impl Fn(&RustExpr) -> RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let converted = call(&self.regexp_operand_expr(pattern)?);
+        let types = &self.mir.types;
+        let is_union = matches!(types.get(self.operand_ty(pattern)?), Some(Type::Union(_)));
+        let is_text = types
+            .get(self.operand_ty(haystack)?)
+            .is_some_and(Type::is_text);
+        if !is_union || !is_text || self.regexp_arm(self.operand_ty(pattern)?)?.is_none() {
+            return Ok(converted);
+        }
+        let held = call(&RustExpr::path(HELD_REGEXP.to_owned()));
+        self.by_held_regexp(pattern, held.delimited(), &converted)
+    }
+
     /// The text of a pattern that holds no `RegExp`.
     fn pattern_text_expr(&self, pattern: &Operand, context: &str) -> Result<RustExpr, EmitError> {
         let pattern_ty = self.operand_ty(pattern)?;

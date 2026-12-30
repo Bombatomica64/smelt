@@ -142,13 +142,8 @@ pub(crate) fn ask_methods_of_protocols(krate: &mut Crate, methods: &HashSet<Symb
 /// The type of a method that takes a `param` and answers a `return_ty`.
 fn method_type(types: &mut TypeInterner, param: Option<TypeId>, return_ty: TypeId) -> TypeId {
     types.intern(Type::Function(FunctionType {
-        params: param.into_iter().collect(),
-        rest: None,
         required_params: Some(usize::from(param.is_some())),
-        mutable_params: Vec::new(),
-        return_ty,
-        is_async: false,
-        may_throw: false,
+        ..FunctionType::new(param.into_iter().collect(), return_ty)
     }))
 }
 

@@ -85,27 +85,46 @@ use smelt_mir::{
     Constant, HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
 };
 
+use crate::structural_views::StructuralViews;
+use crate::untyped_names::OtherNames;
+
 /// Compute the set of class symbols that must be emitted as reference classes.
 ///
 /// Scans every MIR function for the V1 classification triggers documented on
 /// this module. The result is consulted by the emitter to choose between the
 /// handle-newtype representation and the current by-value struct.
-pub(crate) fn reference_classes(mir: &Mir) -> HashSet<Symbol> {
+pub(crate) fn reference_classes(mir: &Mir, views: &StructuralViews) -> HashSet<Symbol> {
     // A record viewed as another record type, and the type it is viewed as:
     // one object behind two static types (`crate::structural_views`).
-    let views = crate::structural_views::StructuralViews::plan(mir);
-    references_with(mir, views.participants().collect())
+    references_with(mir, views.participants().collect(), views.other_names())
+}
+
+/// The `TypedDict`s that a dictionary of no static type can be read as: the
+/// dictionary's other names then work on the instance.
+fn typed_dicts_read_from_dictionaries(
+    mir: &Mir,
+    has_wider_names: bool,
+) -> impl Iterator<Item = Symbol> {
+    let dicts = mir
+        .classes
+        .iter()
+        .filter(move |class| has_wider_names && class.dictionary_takers().next().is_some());
+    dicts.map(|class| class.name)
 }
 
 /// The records shared for a reason other than a structural view, which is what
 /// decides whether a view of a generic record can be told from a copy
 /// (`crate::structural_views`).
-pub(crate) fn references_besides_views(mir: &Mir) -> HashSet<Symbol> {
-    references_with(mir, HashSet::new())
+pub(crate) fn references_besides_views(mir: &Mir, others: &OtherNames) -> HashSet<Symbol> {
+    references_with(mir, HashSet::new(), others)
 }
 
 /// Every record a trigger of this module lifts, and `references`.
-fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol> {
+fn references_with(
+    mir: &Mir,
+    mut references: HashSet<Symbol>,
+    others: &OtherNames,
+) -> HashSet<Symbol> {
     for closure in &mir.closures {
         collect_body_field_write_triggers(
             mir,
@@ -128,6 +147,7 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     collect_compared_instance_triggers(mir, &compared, &mut references);
     references.extend(compared);
     references.extend(crate::class_equality::identity_equal_classes(mir));
+    references.extend(typed_dicts_read_from_dictionaries(mir, others.store_wider));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
     // An instance that can lose a field is the one object every holder reads.
@@ -139,6 +159,9 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     );
     // A value such a property cannot hold is kept beside the object's cell.
     references.extend(crate::absent_properties::kept_absences(mir).into_keys());
+    // The object behind such a record owns properties its type does not declare.
+    references.extend(crate::untyped_builds::records(mir));
+    references.extend(others.written.keys());
     collect_virtual_slot_triggers(mir, &mut references);
     collect_override_triggers(mir, &mut references);
     // An object of a multiple-inheritance hierarchy is viewed as each of its
@@ -799,43 +822,71 @@ fn union_arms_written(
         .collect()
 }
 
+/// The object a call through `callee`, a function-valued field read in place
+/// (`counter.bump(..)`), runs on.
+const fn called_on(callee: &Operand) -> Option<LocalId> {
+    if let Operand::Copy(Place::Field { base, .. }) | Operand::Move(Place::Field { base, .. }) =
+        callee
+    {
+        Some(*base)
+    } else {
+        None
+    }
+}
+
 /// Record classes whose instances are installed as a call's `this` in a
 /// program that writes properties through erased values.
 ///
 /// A call through a function-valued field (`tally.describe(..)`) installs the
-/// instance as the callee's `this` ([`Rvalue::BindThis`]), and the callee sees
+/// instance as the callee's `this` ([`Rvalue::BindThis`], or at the call where
+/// it reads the field in place), and the callee sees
 /// it only as an erased view. A property write through that view
 /// (`this.builds = ..`) is a post-construction mutation of THE instance, and
 /// `emitter::view_write_through` forwards it there — which needs the shared
 /// identity only the handle representation has: a by-value instance's view is
 /// a copy, so the write would land on nothing the program can read back.
-/// Gated on the program containing an erased property write at all, the only
-/// statement the view can be mutated through, so programs that merely bind a
-/// receiver keep their value classes.
+/// Gated on the program reading a call's receiver and containing an erased
+/// property write at all, the only statement the view can be mutated through,
+/// so programs that merely bind a receiver keep their value classes.
 fn collect_bound_receiver_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
-    if !crate::emitter::view_write_through::program_writes_erased_fields(mir) {
+    if !smelt_mir::this_channel::program_reads_receiver(mir)
+        || !crate::emitter::view_write_through::program_writes_erased_fields(mir)
+    {
         return;
     }
     let mut record = |locals: &[smelt_mir::LocalDecl], blocks: &[smelt_mir::BasicBlock]| {
-        for statement in blocks.iter().flat_map(|block| &block.statements) {
-            let Statement::Assign {
-                value: Rvalue::BindThis { receiver, .. },
+        let receivers = blocks.iter().flat_map(|block| {
+            let called = if let Some(smelt_mir::Terminator::Call {
+                callee: smelt_mir::Callee::Indirect(callee),
                 ..
-            } = statement
-            else {
-                continue;
+            }) = &block.terminator
+            {
+                called_on(callee)
+            } else {
+                None
             };
-            let Some(local) = operand_base_local(receiver) else {
-                continue;
-            };
-            let Some(decl) = usize::try_from(local.0)
+            let installed = block.statements.iter().filter_map(|statement| {
+                let value = statement.value()?;
+                if let Rvalue::BindThis { receiver, .. } = value {
+                    operand_base_local(receiver)
+                } else if let Rvalue::ClosureCall { callee, .. }
+                | Rvalue::ClosureCallSpread { callee, .. }
+                | Rvalue::ClosureCallRest { callee, .. } = value
+                {
+                    called_on(callee)
+                } else {
+                    None
+                }
+            });
+            installed.chain(called)
+        });
+        for local in receivers {
+            let held = usize::try_from(local.0)
                 .ok()
                 .and_then(|index| locals.get(index))
-            else {
-                continue;
-            };
-            if let Some(Type::Class { name, .. }) = mir.types.get(decl.ty)
-                && mir.has_class(*name)
+                .and_then(|decl| mir.types.get(decl.ty));
+            if let Some(Type::Class { name, .. }) = held
+                && (mir.has_class(*name) || mir.has_interface(*name))
             {
                 references.insert(*name);
             }
@@ -1676,7 +1727,7 @@ fn for_each_stored_operand(
 
 /// The type of the instance a call of `function` builds or is made on: a
 /// constructor's result, a method's receiver.
-fn called_instance(
+pub(crate) fn called_instance(
     mir: &Mir,
     locals: &[smelt_mir::LocalDecl],
     function: smelt_mir::FuncId,
@@ -2040,10 +2091,9 @@ pub(crate) fn is_callable_shape(mir: &Mir, interface: &smelt_mir::MirInterface) 
 /// Whether some property of `interface` is stored as an accessor: an object
 /// literal supplies it through `get f()` (`accessor_prelude`).
 ///
-/// Accessor storage is spelled on the by-value struct only; the shared-cell
-/// record has plain fields, which would freeze a getter at the value it had
-/// when the record was built. Such a shape is therefore not lifted by
-/// [`collect_view_flow_triggers`], and is not a live record.
+/// Such a shape is not lifted by [`collect_view_flow_triggers`]: an erased view of its
+/// by-value struct has the getter itself, not a value of it. Read from an object without
+/// a static type (`crate::untyped_builds`) it is stored by reference all the same.
 pub(crate) fn has_accessor_fields(mir: &Mir, interface: &smelt_mir::MirInterface) -> bool {
     mir.accessor_fields
         .iter()

@@ -1,7 +1,8 @@
 state IDLE number 4 state BUSY
 True False 1
-Shelf(first=<Color.RED: 'red'>, label='none') False
-Shelf(first=<Color.RED: 'red'>, label=<Color.RED: 'red'>) True True RED
+Shelf(first=<Color.RED: 'red'>, label='none', names=[]) False
+Shelf(first=<Color.RED: 'red'>, label=<Color.RED: 'red'>, names=[<Color.RED: 'red'>]) True True RED
+[<Color.RED: 'red'>, 'last', <Color.RED: 'red'>] 3 [[<Color.RED: 'red'>, 'last', <Color.RED: 'red'>]]
 True <Color.RED: 'red'> red! True
 state BUSY number 3 lamp text
 True False off red

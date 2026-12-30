@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::*;
-use crate::emitter::plan::RepresentationPlan;
+use crate::emitter::plan::{RepresentationPlan, references};
 use crate::type_param_uses::UseReason;
 use crate::{CrateKind, SettledProgram};
 use smelt_mir::BodyOwner;
@@ -30,11 +30,13 @@ impl Decided {
             panic!("settling failed: {source}");
         };
         let settled_mir = settled.mir().clone();
-        let Ok(plan) = RepresentationPlan::decide(&settled_mir, CrateKind::Library) else {
+        let views = settled.planned_views();
+        let found = references(&settled_mir, &views.views, CrateKind::Library);
+        let Ok(plan) = RepresentationPlan::decide(&settled_mir, views, found) else {
             panic!("planning failed: {source}");
         };
         Self {
-            mir: settled_mir,
+            mir: settled.mir().clone(),
             plan,
         }
     }

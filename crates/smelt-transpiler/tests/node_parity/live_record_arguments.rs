@@ -158,6 +158,35 @@ fn a_record_is_the_same_object_at_other_type_arguments() -> TestResult {
     Ok(())
 }
 
+/// Rule: an optional function whose key the program looks for is converted
+/// inside the option that key is kept in.
+///
+/// Behaviour, against Node: through either handle an absent key, a key holding
+/// `undefined` and a function stay what they are. Type preservation: the
+/// record keeps its function typed.
+#[test]
+fn an_optional_function_keeps_its_key_at_other_type_arguments() -> TestResult {
+    let program = verified_program("optional_function_at_other_arguments", &[])?;
+    for part in [
+        "smelt_retarget_as(",
+        "hit: SmeltPresence<::std::rc::Rc<dyn Fn(",
+    ] {
+        ensure(
+            program.contains(part),
+            format!("the kept record stays typed: {part}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Rule: a function put into a property of a generic record has the form the record's
+/// declaration gives the slot, also where the record knows whether the key is there: in
+/// a literal, a spread, and a copy of another record or of a dictionary.
+#[test]
+fn a_function_fits_a_slot_that_keeps_its_key() -> TestResult {
+    verify_node_parity("function_in_a_slot_with_its_key")
+}
+
 /// The one place this differs from Node: a read at the property's own type
 /// throws a catchable `TypeError`, where JavaScript hands the string on as the
 /// `number` the type says it is.

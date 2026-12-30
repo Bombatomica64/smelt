@@ -36,6 +36,9 @@
 //! ```
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
+use std::collections::{BTreeSet, HashSet};
+use std::rc::Rc;
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
 use smelt_mir::Mir;
@@ -43,14 +46,51 @@ use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
 
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
-use crate::emitter::plan::RepresentationPlan;
+use crate::emitter::plan::{RepresentationPlan, references};
 use crate::emitter::typedness::{self, TypednessMeasurement};
-use crate::stray_storage::StrayPlan;
+use crate::stray_storage::{PlannedViews, StrayPlan};
+use crate::structural_views::StructuralViews;
 use crate::{
     CrateKind, EmitError, class_getter_slots, declared_values, destination_instances,
     function_arguments, implicit_generics, settle_class_getter_slots, settle_declared_values,
     settle_destination_instances, settle_function_arguments,
 };
+
+/// The [`kept_properties`] of a program, once someone asked.
+type KeptProperties = OnceCell<Option<Rc<StrayPlan>>>;
+
+/// A program with the plan of its kept properties, made at the first question and
+/// good for as long as the program stays as it is: no one can change it in here.
+pub struct PlannedMir {
+    /// The program.
+    mir: Mir,
+    /// Its [`kept_properties`].
+    kept: KeptProperties,
+}
+
+impl PlannedMir {
+    /// The program.
+    #[must_use]
+    pub const fn mir(&self) -> &Mir {
+        &self.mir
+    }
+
+    /// The program without its plan, to be changed.
+    #[must_use]
+    pub fn into_mir(mut self) -> Mir {
+        forget_planned_types(&mut self.mir);
+        self.mir
+    }
+}
+
+impl From<Mir> for PlannedMir {
+    fn from(mir: Mir) -> Self {
+        Self {
+            kept: OnceCell::new(),
+            mir,
+        }
+    }
+}
 
 /// A program whose types are settled for emission.
 ///
@@ -60,11 +100,14 @@ use crate::{
 /// (`class_getter_slots`), its generic calls' results have their
 /// destination's type (`destination_instances`), a generic function read at an
 /// instance has its declared value too (`declared_values`), the type that stores a record
-/// read at several is in the type table (`record_storage`), and a record seen as
+/// read at several is in the type table (`record_storage`), a union of string literals that only its own
+/// texts get into is an enum (`smelt_mir::literal_variants`), and a record seen as
 /// one that stores a property's presence stores it too (`structural_views`).
 pub struct SettledProgram<'mir> {
     /// The settled program.
     mir: Cow<'mir, Mir>,
+    /// Which of its records are seen as others.
+    planned_views: PlannedViews,
 }
 
 impl<'mir> SettledProgram<'mir> {
@@ -77,6 +120,20 @@ impl<'mir> SettledProgram<'mir> {
     ///
     /// Propagates an [`EmitError`] from the argument-list settle pass.
     pub fn of(mir: &'mir Mir) -> Result<Self, EmitError> {
+        Self::settle(mir, &OnceCell::new())
+    }
+
+    /// [`Self::of`], with the plan `program` may already have.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::of`].
+    pub fn of_planned(program: &'mir PlannedMir) -> Result<Self, EmitError> {
+        Self::settle(&program.mir, &program.kept)
+    }
+
+    /// [`Self::of`], where `kept` is where the [`kept_properties`] of `mir` go.
+    fn settle(mir: &'mir Mir, kept: &KeptProperties) -> Result<Self, EmitError> {
         let arguments = match implicit_generics::settled(mir)? {
             Cow::Borrowed(implicit) => function_arguments::settled(implicit),
             Cow::Owned(mut copy) => {
@@ -105,31 +162,52 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let settled = crate::record_storage::settled(Self::with_kept_reads(declared)?);
-        let keyed = crate::structural_views::presence_of_sources(&settled);
+        let strays = match &declared {
+            Cow::Borrowed(same) => kept.get_or_init(|| kept_properties(same)).clone(),
+            Cow::Owned(changed) => kept_properties(changed),
+        };
+        let asked = crate::record_storage::settled(Self::with_kept_reads(declared, strays)?);
+        let complete = with_variants(Self::with_untyped_builds(asked));
+        let views = StructuralViews::plan(&complete);
+        let keyed = crate::structural_views::presence_of_sources(&complete, &views);
         if keyed.is_empty() {
-            return Ok(Self { mir: settled });
+            return Ok(Self {
+                planned_views: PlannedViews::with(&complete, views),
+                mir: complete,
+            });
         }
-        let mut copy = settled.into_owned();
+        let mut copy = complete.into_owned();
         copy.presence_fields.extend(keyed);
         copy.presence_fields
             .sort_unstable_by_key(|(record, field)| (record.0, field.0));
+        // A property stored with its presence makes its class a shared one, which
+        // the views of the generic records follow: they are planned again.
         Ok(Self {
+            planned_views: PlannedViews::of(&copy),
             mir: Cow::Owned(copy),
         })
     }
 
     /// `settled` with each property that may hold a value its type does not have
     /// read as it is held where the use takes one ([`smelt_mir::read_kept_values`]).
-    fn with_kept_reads(settled: Cow<'mir, Mir>) -> Result<Cow<'mir, Mir>, EmitError> {
-        let Some(strays) = kept_properties(&settled) else {
-            return Ok(settled);
+    /// `kept` are those properties.
+    fn with_kept_reads(
+        settled: Cow<'mir, Mir>,
+        kept: Option<Rc<StrayPlan>>,
+    ) -> Result<Cow<'mir, Mir>, EmitError> {
+        let Some(strays) = kept else {
+            return Ok(match settled {
+                Cow::Owned(mut copy) => {
+                    forget_planned_types(&mut copy);
+                    Cow::Owned(copy)
+                }
+                Cow::Borrowed(program) => Cow::Borrowed(program),
+            });
         };
         let throws = StrayProperties::of(&settled);
         let types = settled.types.clone();
         let mut copy = settled.into_owned();
-        // Planning asked about types the program does not spell.
-        copy.types.forget_late();
+        forget_planned_types(&mut copy);
         smelt_mir::read_kept_values(&mut copy, &|object, field| {
             object_records(&types, object).any(|record| {
                 strays.may_be_undeclared(record, field)
@@ -141,10 +219,40 @@ impl<'mir> SettledProgram<'mir> {
         Ok(Cow::Owned(copy))
     }
 
+    /// `settled` with the records built from an object without a static type, or from
+    /// a literal with a property they do not declare, among those whose copies take the properties the type does not declare, and with
+    /// each property such an object may have a getter for stored as an accessor
+    /// (`untyped_builds`).
+    fn with_untyped_builds(settled: Cow<'mir, Mir>) -> Cow<'mir, Mir> {
+        let mut keeping = crate::untyped_builds::records(&settled);
+        let getters = crate::untyped_builds::getter_slots(&settled, &keeping);
+        keeping.extend(smelt_mir::json_extras::records_built_as(
+            &settled,
+            &crate::json_extras::literal_targets(&settled),
+        ));
+        keeping.sort_unstable_by_key(|record| record.0);
+        keeping.dedup();
+        keeping.retain(|name| !crate::json_extras::keeps_extras(&settled, *name));
+        if keeping.is_empty() && getters.is_empty() {
+            return settled;
+        }
+        let mut copy = settled.into_owned();
+        copy.accessor_fields.extend(getters);
+        copy.json_extras_records.extend(keeping);
+        copy.json_extras_records
+            .sort_unstable_by_key(|record| record.0);
+        Cow::Owned(copy)
+    }
+
     /// The settled program.
     #[must_use]
     pub fn mir(&self) -> &Mir {
         &self.mir
+    }
+
+    /// Which records of the settled program are seen as others.
+    pub(crate) const fn planned_views(&self) -> &PlannedViews {
+        &self.planned_views
     }
 
     /// Decide the program's final representation plan.
@@ -168,21 +276,126 @@ impl<'mir> SettledProgram<'mir> {
             "settling left invalid MIR: {:?}",
             smelt_mir::validate(&self.mir)
         );
-        Ok(PreparedProgram {
-            mir: &self.mir,
-            plan: RepresentationPlan::decide(&self.mir, kind)?,
-        })
+        let found = references(&self.mir, &self.planned_views.views, kind);
+        let mut mir = Cow::Borrowed(self.mir());
+        if found.0.moves_parts() {
+            found.0.give_up_parts(mir.to_mut());
+        }
+        let plan = RepresentationPlan::decide(&mir, &self.planned_views, found)?;
+        Ok(PreparedProgram { mir, plan })
     }
 }
 
-/// `krate` asking the properties of `mir`, the program lowered from it, what they hold.
+/// Drops the types that a pass or a plan only asked about: `mir` names them nowhere. Once
+/// the next type is interned they would count as the program's own, such as the
+/// `Box<() => void>` that `function_arguments` stores as a `Box<unknown>`.
+fn forget_planned_types(mir: &mut Mir) {
+    if mir.types.late_count() == 0 {
+        return;
+    }
+    let mut pending = Vec::new();
+    mir.visit_types(&mut |ty| pending.push(ty));
+    mir.map_type_arguments(|_, ty| {
+        pending.push(ty);
+        ty
+    });
+    let mut named = HashSet::new();
+    while let Some(ty) = pending.pop() {
+        if named.insert(ty)
+            && let Some(kind) = mir.types.get(ty)
+        {
+            pending.extend(kind.children());
+        }
+    }
+    mir.types.forget_late(|ty| named.contains(&ty));
+}
+
+/// `settled` with the literal unions that can be enums as that.
+fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
+    if settled.literal_texts.is_empty() {
+        return settled;
+    }
+    let mut copy = settled.into_owned();
+    let names = crate::other_names::of(&copy);
+    forget_planned_types(&mut copy);
+    smelt_mir::literal_variants::settle_literal_variants(&mut copy, &names);
+    Cow::Owned(copy)
+}
+
+/// `krate` with what only `program`, the program lowered from it, tells, so that it is
+/// lowered again. `None` where it tells nothing new, which is most programs.
 ///
-/// Each question that the declared type of a property answered is put to the value
-/// instead, where the program may leave one there that the type does not have
-/// ([`smelt_hir::Crate::asking_values`]). `None` where it asks nothing new, which is
-/// every program that writes no property through a wider type.
+/// - A property of a record that an object without a static type may have a getter for
+///   is one with a getter ([`smelt_hir::Crate::accessor_fields`]), so a read of it runs
+///   code.
+/// - Each question that the declared type of a property answered is put to the value
+///   instead, where the program may leave one there that the type does not have
+///   ([`smelt_hir::Crate::asking_values`]).
 #[must_use]
-pub fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<smelt_hir::Crate> {
+pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<smelt_hir::Crate> {
+    let getters = crate::untyped_builds::getters_of_untyped(&program.mir);
+    let asking = asking_kept_properties(krate, program);
+    if getters.is_empty() {
+        return asking;
+    }
+    let mut told = asking.unwrap_or_else(|| krate.clone());
+    told.accessor_fields.extend(getters);
+    Some(told)
+}
+
+/// The records of `mir` read at a computed key ([`Mir::keyed_record_reads`]) whose objects
+/// may own properties that the type does not declare, by name. An object has such a property
+///
+/// * when it was built with it, from a value without a type or a literal;
+/// * when it is of a wider record, seen as this one;
+/// * when code without its type adds it (`crate::added_properties`).
+///
+/// What is read at such a key may be anything, although it goes on as what the declared
+/// properties hold, so the records those hold are named too.
+///
+/// A key of such an object is no proof of which property it names, so its source is
+/// lowered again with that (`smelt_frontend_ts::HirCtx::open_records`).
+#[must_use]
+pub fn open_records(mir: &Mir) -> BTreeSet<String> {
+    let views = StructuralViews::plan(mir);
+    let mut open: HashSet<Symbol> = mir.json_extras_records.iter().copied().collect();
+    open.extend(crate::untyped_builds::records(mir));
+    open.extend(smelt_mir::json_extras::records_built_as(
+        mir,
+        &crate::json_extras::literal_targets(mir),
+    ));
+    open.extend(crate::added_properties::records(mir));
+    let wide = |record: Symbol| {
+        views.implementors(record).iter().any(|seen| {
+            open.contains(seen)
+                || crate::structural_views::view_source_fields(mir, *seen)
+                    .into_iter()
+                    .flatten()
+                    .any(|own| crate::classify::record_field_type(mir, record, own.name).is_none())
+        })
+    };
+    let opened: Vec<Symbol> = mir
+        .keyed_record_reads
+        .iter()
+        .flat_map(|(record, _)| object_records(&mir.types, *record))
+        .filter(|record| open.contains(record) || wide(*record))
+        .collect();
+    let held = opened.iter().flat_map(|record| {
+        let fields = crate::classify::record_fields(mir, *record);
+        fields.into_iter().map(|field| field.ty)
+    });
+    crate::untyped_records::records_within(mir, held)
+        .into_iter()
+        .chain(opened.iter().copied())
+        .filter_map(|record| mir.symbols.get(record).map(str::to_owned))
+        .collect()
+}
+
+/// `krate` asking the properties of `program` what they hold, where that is anything new.
+fn asking_kept_properties(
+    krate: &smelt_hir::Crate,
+    program: &PlannedMir,
+) -> Option<smelt_hir::Crate> {
     if krate
         .bodies
         .iter()
@@ -190,7 +403,13 @@ pub fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<sme
     {
         return None;
     }
-    let strays = kept_properties(mir)?;
+    // The program may not be settled yet. A view of a record at a function is one at
+    // the erased value, and lowering names the reads it can make throw only once its
+    // type says so.
+    let kept = program
+        .kept
+        .get_or_init(|| kept_properties(&function_arguments::settled(&program.mir)));
+    let strays = kept.as_ref()?;
     krate.asking_values(&|object, field| {
         object_records(&krate.types, object)
             .any(|record| strays.may_be_undeclared(record, field) || strays.keeps(record, field))
@@ -199,13 +418,20 @@ pub fn asking_kept_properties(krate: &smelt_hir::Crate, mir: &Mir) -> Option<sme
 
 /// The properties of `mir` that may hold a value their type does not have, when
 /// there are any.
-fn kept_properties(mir: &Mir) -> Option<StrayPlan> {
-    let strays = StrayPlan::of(mir, &crate::structural_views::StructuralViews::plan(mir));
+fn kept_properties(mir: &Mir) -> Option<Rc<StrayPlan>> {
+    let strays = PlannedViews::of(mir).strays;
     (!strays.is_empty() || strays.has_undeclared()).then_some(strays)
 }
 
 /// The records and classes an object of type `object` is one of.
-fn object_records(types: &TypeInterner, object: TypeId) -> impl Iterator<Item = Symbol> + '_ {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the search for added properties names records the same way"
+)]
+pub(crate) fn object_records(
+    types: &TypeInterner,
+    object: TypeId,
+) -> impl Iterator<Item = Symbol> + '_ {
     receiver_types(types, object)
         .into_iter()
         .filter_map(|ty| match types.get(ty) {
@@ -216,17 +442,17 @@ fn object_records(types: &TypeInterner, object: TypeId) -> impl Iterator<Item = 
 
 /// A settled program with the plan every consumer of it reads.
 pub struct PreparedProgram<'mir> {
-    /// The settled program.
-    mir: &'mir Mir,
+    /// The settled program, where the last read of a part of a variable takes it out.
+    mir: Cow<'mir, Mir>,
     /// Its final plan.
     plan: RepresentationPlan,
 }
 
-impl<'mir> PreparedProgram<'mir> {
+impl PreparedProgram<'_> {
     /// The settled program.
     #[must_use]
-    pub const fn mir(&self) -> &'mir Mir {
-        self.mir
+    pub fn mir(&self) -> &Mir {
+        &self.mir
     }
 
     /// The final plan.
@@ -256,10 +482,9 @@ impl<'mir> PreparedProgram<'mir> {
         // Asking how a call would be instantiated can intern a type the
         // program does not spell, which a later emission would then find: ask
         // it of a copy. The plan names functions by id, so it holds for both.
-        let copy = self.mir.clone();
         call_attribution::attribute(
             &PreparedProgram {
-                mir: &copy,
+                mir: Cow::Owned(self.mir().clone()),
                 plan: self.plan.clone(),
             },
             erasures,
@@ -274,10 +499,9 @@ impl<'mir> PreparedProgram<'mir> {
     /// Propagates an [`EmitError`] from rendering a type.
     pub fn trace_erasure(&self, lowered: &Lowered<'_>) -> Result<ErasureView, EmitError> {
         // A copy for the reason given in `attribute_calls`.
-        let copy = self.mir.clone();
         erasure_view::trace(
             &PreparedProgram {
-                mir: &copy,
+                mir: Cow::Owned(self.mir().clone()),
                 plan: self.plan.clone(),
             },
             lowered,

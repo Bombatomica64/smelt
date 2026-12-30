@@ -24,7 +24,7 @@
 use smelt_mir::Mir;
 use smelt_runtime::order::Entry;
 use smelt_runtime::order::ORDER;
-use smelt_runtime::source::{RenderedLine, holds, item_enabled, render_item};
+use smelt_runtime::source::{RenderedPart, holds, item_enabled, render_item};
 
 use crate::crate_builder::CRATE_HEADER;
 use crate::emitter::weak_receiver::ShareCheck;
@@ -33,7 +33,7 @@ use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::CodeWriter;
 use crate::{EmitError, GeneratedAllocator, stdlib};
 
-/// Writes `entries` under the program's flags.
+/// Writes `entries` under the program's flags, to a writer that indents nothing.
 ///
 /// # Errors
 ///
@@ -41,7 +41,7 @@ use crate::{EmitError, GeneratedAllocator, stdlib};
 /// define.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "`Entry` and `RenderedLine` are `#[non_exhaustive]` in their crate, so a catch-all is mandatory; a disabled item or blank line is skipped"
+    reason = "`Entry` and `RenderedPart` are `#[non_exhaustive]` in their crate, so a catch-all is mandatory; a disabled item or blank line is skipped"
 )]
 pub(crate) fn emit_entries(
     writer: &mut CodeWriter,
@@ -55,14 +55,14 @@ pub(crate) fn emit_entries(
     for entry in entries {
         match entry {
             Entry::Item(name) if item_enabled(name, &flags) => {
-                let lines = render_item(name, &flags).map_err(|error| {
+                let parts = render_item(name, &flags).map_err(|error| {
                     EmitError::new(format!("the runtime order names `{name}`: {error}"))
                 })?;
-                for line in lines {
-                    match line {
-                        RenderedLine::Text(text) => writer.line(text),
-                        RenderedLine::Slot(slot) => emit_slot(writer, slot, mir, context)?,
-                        _ => return Err(EmitError::new("unknown rendered runtime line")),
+                for part in parts {
+                    match part {
+                        RenderedPart::Text(text) => writer.line(text),
+                        RenderedPart::Slot(slot) => emit_slot(writer, slot, mir, context)?,
+                        _ => return Err(EmitError::new("unknown rendered runtime part")),
                     }
                 }
             }
@@ -92,9 +92,9 @@ pub(crate) fn rendered_entries(entries: &[Entry], flags: &dyn Fn(&str) -> bool) 
     for entry in entries {
         match entry {
             Entry::Item(name) if item_enabled(name, flags) => {
-                for line in render_item(name, flags).unwrap_or_default() {
-                    if let RenderedLine::Text(line) = line {
-                        text.push_str(&line);
+                for part in render_item(name, flags).unwrap_or_default() {
+                    if let RenderedPart::Text(lines) = part {
+                        text.push_str(&lines);
                         text.push('\n');
                     }
                 }
@@ -134,6 +134,12 @@ fn emit_slot(
                 let (own, prototype) = crate::class_proto::class_own_names(mir, class);
                 let tag = crate::class_identity::class_tag(mir, class.name);
                 writer.line(format!("    ({tag:?}, &{own:?}, &{prototype:?}),"));
+            }
+            Ok(())
+        }
+        "py_character_names" => {
+            for (name, character) in stdlib::python_character_names(mir) {
+                writer.line(format!("    ({name:?}, {character:?}),"));
             }
             Ok(())
         }
@@ -301,6 +307,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The error of a typed read that its value does not fit.
         "refuses_held_values" => Some(
             demand.has(Need::Strays)
+                || demand.has(Need::ClaimedRead)
                 || demand.has(Need::MixedEntries)
                 || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
         ),
@@ -358,6 +365,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         }
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
+        // A conversion whose failure is an answer.
+        "caught_conversions" => Some(
+            flag_for(demand, facts, "live_arrays") == Some(true)
+                || demand.has(Need::MethodReceivers),
+        ),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
         "typed_list_links" => Some(
             flag_for(demand, facts, "list_links") == Some(true) || demand.has(Need::ViewedLists),
@@ -463,6 +475,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "string_to_number" => Need::StringToNumber,
         "js_string" => Need::JsString,
         "js_null" => Need::JsNull,
+        "variants" => Need::Variants,
         "absences" => Need::Absences,
         "nested_absence" => Need::NestedAbsence,
         "nullish_test" => Need::NullishTest,
@@ -526,10 +539,6 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "output_errors" => Need::OutputErrors,
         "stream_write" => Need::StreamWrite,
         "process_stream" => Need::ProcessStream,
-        "py_argv" => Need::PyArgv,
-        "py_process_run" => Need::PyProcessRun,
-        "py_stdin_read" => Need::PyStdinRead,
-        "py_environ" => Need::PyEnviron,
         "process_env" => Need::ProcessEnv,
         "console_format" => Need::ConsoleFormat,
         "console_format_object" => Need::ConsoleFormatObject,
@@ -546,7 +555,6 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "slot_walk" => Need::SlotWalk,
         "python_list_read" => Need::PythonListRead,
         "python_unpack" => Need::PythonUnpack,
-        "py_system_exit" => Need::PySystemExit,
         "py_exception" => Need::PyException,
         "py_exception_context" => Need::PyExceptionContext,
         "py_exception_class" => Need::PyExceptionClass,
@@ -563,15 +571,27 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_bytes" => Need::PyBytes,
         "py_path" => Need::PyPath,
         "py_file" => Need::PyFile,
+        "py_re" => Need::PyRe,
+        "py_character_names" => Need::PyCharacterNames,
+        "py_system" => Need::PySystem,
+        "py_standard_files" => Need::PyStandardFiles,
+        "py_exit" => Need::PyExit,
+        "py_argparse" => Need::PyArgparse,
+        "py_process" => Need::PyProcess,
+        "py_shutil" => Need::PyShutil,
+        "py_temporary" => Need::PyTemporary,
+        "py_handle" => Need::PyHandle,
         "py_os_error" => Need::PyOsError,
         "py_call_binding" => Need::PyCallBinding,
         "py_held_call" => Need::PyHeldCall,
         "counted_calls" => Need::CountedCalls,
         "list_order" => Need::ListOrder,
         "py_tuple" => Need::PyTuple,
+        "py_frozen_set" => Need::PyFrozenSet,
         "py_memo" => Need::PyMemo,
         "module_state" => Need::ModuleState,
         "py_value" => Need::PyValue,
+        "py_typed_dict" => Need::PyTypedDict,
         "py_typed_params" => Need::PyTypedParams,
         "py_value_ops" => Need::PyValueOps,
         "py_value_methods" => Need::PyValueMethods,
@@ -579,6 +599,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,
         "py_json_indent" => Need::PyJsonIndent,
+        "claimed_read" => Need::ClaimedRead,
         "list_check" => Need::ListCheck,
         "builtin_record" => Need::BuiltinRecord,
         "binding" => Need::Binding,
@@ -612,6 +633,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "host_constructor" => Need::HostConstructor,
         "this_channel" => Need::ThisChannel,
         "this_read" => Need::ThisRead,
+        "method_receivers" => Need::MethodReceivers,
         "promise_receiver" => Need::PromiseReceiver,
         "construct" => Need::Construct,
         "instance_of_value" => Need::InstanceOfValue,
