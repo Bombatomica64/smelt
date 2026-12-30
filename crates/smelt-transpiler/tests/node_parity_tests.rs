@@ -6791,3 +6791,10 @@ fn list_replaced_after_checked_write() -> TestResult {
 fn erased_list_written() -> TestResult {
     verified_program("erased_list_written", &[]).map(drop)
 }
+
+/// A variable that a closure sets to `undefined` after the checker narrowed it is
+/// read as it is where a use takes the absence.
+#[test]
+fn variable_cleared_by_closure() -> TestResult {
+    verified_program("variable_cleared_by_closure", &[]).map(drop)
+}
