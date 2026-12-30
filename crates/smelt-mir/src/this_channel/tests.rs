@@ -1,10 +1,10 @@
-//! Which frames keep the receiver-channel discard, on TypeScript lowered
-//! through the real frontend and MIR pipeline.
+//! Which frames clear the receiver channel, on TypeScript lowered through the real
+//! frontend and MIR pipeline.
 
 use smelt_frontend_ts::{HirCtx, to_hir};
 use smelt_hir::FileId;
 
-use super::ThisChannelPlan;
+use super::ClearingFrames;
 use crate::{Mir, lower_hir, opt};
 
 fn mir_of(source: &str) -> Result<Mir, String> {
@@ -17,96 +17,120 @@ fn mir_of(source: &str) -> Result<Mir, String> {
     Ok(mir)
 }
 
-/// Whether the function named `name` in `source` must discard the receiver.
-fn needs_reset(source: &str, name: &str) -> Result<bool, String> {
-    let mir = mir_of(source)?;
-    let plan = ThisChannelPlan::new(&mir);
-    let function = mir
-        .functions
-        .iter()
-        .find(|function| mir.symbols.get(function.name) == Some(name))
-        .ok_or_else(|| {
-            let names: Vec<_> = mir
-                .functions
-                .iter()
-                .map(|function| mir.symbols.get(function.name))
-                .collect();
-            format!("no function `{name}` among {names:?}")
-        })?;
-    Ok(plan.frame_needs_reset(&mir, &function.blocks, &function.locals))
+/// The functions that clear the channel, by name, and how many closures do.
+type Clearing = (Vec<String>, usize);
+
+/// The names of the functions that clear the channel in `source`, after a
+/// function that reads `this`, and how many closures do.
+fn clearing(source: &str) -> Result<Clearing, String> {
+    let mir = mir_of(&format!(
+        "function whoAmI(this: any): string {{ return this === undefined ? 'u' : 'r'; }}\n{source}"
+    ))?;
+    let frames = ClearingFrames::of(&mir);
+    let (closures, functions): (Vec<_>, Vec<_>) = mir
+        .bodies()
+        .map(|body| body.owner)
+        .filter(|owner| frames.contains(*owner))
+        .partition(|owner| matches!(owner, crate::BodyOwner::Closure(_)));
+    let names = functions.into_iter().filter_map(|owner| match owner {
+        crate::BodyOwner::Function(id) => mir.symbols.get(mir.function(id)?.name),
+        crate::BodyOwner::Closure(_) => None,
+    });
+    Ok((names.map(str::to_owned).collect(), closures.len()))
 }
 
-const READER: &str =
-    "function whoAmI(this: any): string { return this === undefined ? 'u' : 'r'; }\n";
-
-#[test]
-fn a_leaf_needs_no_discard() {
-    let source =
-        format!("{READER}export function double(x: number): number {{ return x * 2 + 1; }}\n");
-    assert_eq!(needs_reset(&source, "double"), Ok(false));
-}
-
-#[test]
-fn a_plain_call_of_a_reader_keeps_the_discard() {
-    let source = format!("{READER}export function relay(): string {{ return whoAmI(); }}\n");
-    assert_eq!(needs_reset(&source, "relay"), Ok(true));
+/// That these functions and so many closures of `source` clear the channel.
+#[track_caller]
+fn assert_clearing(source: &str, functions: &[&str], closures: usize) {
+    let expected = functions.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(clearing(source), Ok((expected, closures)), "{source}");
 }
 
 #[test]
-fn a_call_of_a_frame_that_discards_for_itself_needs_none() {
-    let source = format!(
-        "{READER}function relay(): string {{ return whoAmI(); }}\n\
-         export function viaRelay(): string {{ return relay() + relay(); }}\n"
+fn a_function_called_by_name_clears_nothing() {
+    assert_clearing(
+        "export function relay(): string { return whoAmI(); }\n\
+         export function viaCallback(run: () => string): string { return run() + relay(); }\n",
+        &[],
+        0,
     );
-    assert_eq!(needs_reset(&source, "via_relay"), Ok(false));
 }
 
 #[test]
-fn a_called_function_value_keeps_the_discard() {
-    let source = format!(
-        "{READER}export function viaCallback(run: () => string): string {{ return run(); }}\n"
+fn a_function_put_into_an_object_clears_what_it_could_hand_on() {
+    assert_clearing(
+        "function relay(): string { return whoAmI(); }\n\
+         function double(x: number): number { return x * 2; }\n\
+         export function host(): any { return { relay, double }; }\n",
+        &["relay"],
+        0,
     );
-    assert_eq!(needs_reset(&source, "via_callback"), Ok(true));
 }
 
 #[test]
-fn a_function_value_handed_to_an_operation_keeps_the_discard() {
-    let source = format!(
-        "{READER}export function viaMap(items: number[], run: (x: number) => string): string[] {{ return items.map(run); }}\n"
+fn a_frame_clears_for_the_ones_it_calls() {
+    assert_clearing(
+        "function each(items: number[], run: (x: number) => string): string[] { return items.map(run); }\n\
+         function outer(items: number[], run: (x: number) => string): string { return each(items, run).join(''); }\n\
+         export function host(): any { return { outer }; }\n",
+        &["outer"],
+        0,
     );
-    assert_eq!(needs_reset(&source, "via_map"), Ok(true));
 }
 
 #[test]
-fn an_operation_over_records_discards_only_when_a_record_may_hold_a_function() {
-    let holding = format!(
-        "{READER}interface Box {{ value: number; show: () => string }}\n\
-         export function find(boxes: Box[], box: Box): number {{ return boxes.indexOf(box); }}\n"
+fn a_callback_that_only_an_operation_calls_clears_nothing() {
+    assert_clearing(
+        "export function some(items: number[], test: (x: number) => boolean): number[] {\n\
+         return items.filter(item => items.every(other => test(item + other)));\n}\n",
+        &[],
+        0,
     );
-    assert_eq!(needs_reset(&holding, "find"), Ok(true));
-    let plain = format!(
-        "{READER}interface Box {{ value: number; label: string }}\n\
-         export function find(boxes: Box[], box: Box): number {{ return boxes.indexOf(box); }}\n"
-    );
-    assert_eq!(needs_reset(&plain, "find"), Ok(false));
 }
 
 #[test]
-fn a_callable_type_parameter_keeps_the_discard_and_an_unbounded_one_does_not() {
-    let callable = format!(
-        "{READER}export function first<F extends () => string>(items: F[]): number {{ return items.indexOf(items[0]); }}\n"
+fn a_callback_that_is_also_kept_clears() {
+    assert_clearing(
+        "const kept: { run?: (x: number) => string } = {};\n\
+         export function twice(items: number[], show: (x: number) => string): string[] {\n\
+         const run = (x: number): string => show(x) + show(x);\n\
+         kept.run = run;\n\
+         return items.map(run);\n}\n",
+        &[],
+        1,
     );
-    assert_eq!(needs_reset(&callable, "first"), Ok(true));
-    let unbounded = format!(
-        "{READER}export function firstIndex<T>(items: T[], item: T): number {{ return items.indexOf(item); }}\n"
-    );
-    assert_eq!(needs_reset(&unbounded, "first_index"), Ok(false));
 }
 
 #[test]
-fn an_erased_operand_keeps_the_discard() {
-    let source = format!(
-        "{READER}export function text(value: any): string {{ return String(value) + '!'; }}\n"
+fn a_callback_kept_by_the_function_it_is_given_to_clears() {
+    assert_clearing(
+        "const kept: Array<() => string> = [];\n\
+         function keep(run: () => string): void { kept.push(run); }\n\
+         export function start(show: () => string): void { keep(() => show() + '!'); }\n",
+        &[],
+        1,
     );
-    assert_eq!(needs_reset(&source, "text"), Ok(true));
+}
+
+#[test]
+fn a_callback_a_nested_closure_keeps_clears() {
+    assert_clearing(
+        "const kept: Array<() => string> = [];\n\
+         export function start(show: () => string, times: number[]): void {\n\
+         const run = (): string => show() + '!';\n\
+         times.forEach(() => { kept.push(run); });\n}\n",
+        &[],
+        1,
+    );
+}
+
+#[test]
+fn a_method_clears_before_it_calls_a_value() {
+    assert_clearing(
+        "export class Box { constructor(public run: () => string) {}\n\
+         show(): string { const run = this.run; return run(); }\n\
+         size(): number { return 1; } }\n",
+        &["show"],
+        0,
+    );
 }
