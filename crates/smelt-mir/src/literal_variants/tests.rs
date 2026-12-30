@@ -569,8 +569,8 @@ class Car extends Base { constructor(public mode: Mode) { super(1); } }
 class Dot { constructor(public size: string) {} }
 export function f(shape: Car | Dot): string { return shape instanceof Car ? shape.mode : shape.size; }
 export function g(base: Base): string { return base instanceof Car ? base.mode : '-'; }
-export const all: Base[] = [new Car('fast'), new Base(2)];
-export const more: (Car | Dot)[] = [new Car('slow'), new Dot('x')];
+export function all(): Base[] { return [new Car('fast'), new Base(2)]; }
+export function more(): (Car | Dot)[] { return [new Car('slow'), new Dot('x')]; }
 ";
     assert_eq!(property_enums(shapes, "mode"), ["fast|slow"]);
     // A base constructor that hands on the object shows it before `mode` is set.
