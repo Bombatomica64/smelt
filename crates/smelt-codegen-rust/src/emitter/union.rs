@@ -1932,19 +1932,19 @@ impl FunctionEmitter<'_> {
         if declaring.is_empty() {
             return Ok(None);
         }
-        let value_ty = match value {
-            Rvalue::Use(written) => Some(self.operand_ty(written)?),
-            _ => None,
+        let value_ty = if let Rvalue::Use(operand) = value {
+            Some(self.operand_ty(operand)?)
+        } else {
+            None
         };
         let takes_it = |member: &TypeId| {
             let stored = match self.shared_dictionary_arm(*member) {
                 Some((_, item)) => Some(item),
                 None => self.union_arm_field_ty(*member, field),
             };
-            match (value_ty, stored) {
-                (Some(value_ty), Some(stored)) => self.property_can_take(stored, value_ty),
-                _ => true,
-            }
+            stored
+                .zip(value_ty)
+                .is_none_or(|(field_ty, given)| self.property_can_take(field_ty, given))
         };
         let mut written: Vec<TypeId> = declaring.iter().copied().filter(takes_it).collect();
         if written.is_empty() {

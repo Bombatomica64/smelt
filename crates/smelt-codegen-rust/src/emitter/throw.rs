@@ -133,10 +133,10 @@ impl FunctionEmitter<'_> {
             return;
         };
         let last_uses = views.ends.iter().filter_map(|(_, end)| {
-            let LoanEnd::After(block, at) = end else {
+            let LoanEnd::After(position, at) = end else {
                 return None;
             };
-            let block = self.function.blocks.get(*block)?;
+            let block = self.function.blocks.get(*position)?;
             block.statements.get(*at)?.defs()
         });
         let staged: Vec<LocalId> = last_uses

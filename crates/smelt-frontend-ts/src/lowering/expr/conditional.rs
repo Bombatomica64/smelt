@@ -144,7 +144,7 @@ impl ModuleBuilder<'_> {
         //
         // Nor must one arm of a union: `c ? { kind: "a", f } : { kind: "b", f }`
         // for an `A | B` gives a `B` there, which has the fields of an `A`.
-        let asks_union = type_hint.is_some_and(|hint| self.arms_of(hint).len() > 1);
+        let asks_union = type_hint.is_some_and(|hint| self.arms_told_apart(hint));
         let number_view = type_hint.filter(|hint| self.int32_narrower_than(then_ty, *hint));
         let branch_hint = if self
             .ctx

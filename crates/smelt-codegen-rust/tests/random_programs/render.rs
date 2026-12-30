@@ -1467,7 +1467,7 @@ impl Renderer {
         };
         let write = held.written.as_ref().map(|(how, test)| {
             let write = self.second_name(&list, elem, *how, test);
-            if how / 64 == 0 {
+            if how >> 6_u32 == 0 {
                 format!("if (1 < {list}.length) {{ {write} }}")
             } else {
                 write
@@ -1551,10 +1551,8 @@ impl Renderer {
         self.line(&format!("let {name}: {annotation} = [];"));
         self.line(&format!("if ({test}) {{ {name} = {list}; }}"));
         self.declare(&name, Ty::Many(elem), Writers::Anyone, Effects::default());
-        // One of the three ways of `cut`, or a closure that does it in place.
-        let (way, rest) = (how % 4, how % 64 / 4 * 3);
-        let cut = self.cut(&name, elem, way.min(2) + rest);
-        if way < 3 {
+        let cut = self.cut(&name, elem, how);
+        if how & 3 != 3 {
             return cut;
         }
         let closure = self.fresh("f");
@@ -1572,8 +1570,8 @@ impl Renderer {
             "reverse()",
             "splice(0, 1)",
         ];
-        let cut = constant(&CUTS, how / 3);
-        match how % 3 {
+        let cut = constant(&CUTS, how >> 2_u32);
+        match how & 3 {
             0 => match elem {
                 Elem::Text => format!("cutTexts({list});"),
                 Elem::Item => format!("cutItems({list});"),
@@ -1665,7 +1663,7 @@ impl Renderer {
             self.frame.switched = Some(self.frame.loops.len());
         }
         self.line(&open);
-        let unpacked = (form / 8).is_multiple_of(3);
+        let unpacked = (form >> 3_u32).is_multiple_of(3);
         let (then_left, then_known) = self.narrowed_block((index, &var), arms, unpacked, then);
         let then_jumped = self.jumped;
         let (other_left, other_known) = if other.is_empty() && !switch {

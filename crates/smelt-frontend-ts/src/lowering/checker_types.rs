@@ -227,6 +227,9 @@ impl ModuleBuilder<'_> {
     /// (isB) ...`), after an `if` one of whose two branches always leaves, and
     /// where one test follows another (`a || c`, then not `c`).
     ///
+    /// Only for a union whose arms a literal field tells apart
+    /// ([`Self::arms_told_apart`]).
+    ///
     /// Where several arms are left there is no answer, and the variable is read as
     /// it was. That read gives the same values, and the smaller union would be made
     /// from a copy.
@@ -238,7 +241,7 @@ impl ModuleBuilder<'_> {
         body: &mut smelt_hir::Body,
     ) -> Option<smelt_hir::ExprId> {
         let declared = Self::local_ty(body, local);
-        if self.arms_of(declared).len() < 2 {
+        if !self.arms_told_apart(declared) {
             return None;
         }
         let span = self.span(start, end);
@@ -269,9 +272,10 @@ impl ModuleBuilder<'_> {
             return receiver;
         }
         let field = self.intern_source_name(property);
-        let arms = self.arms_of(Self::expr_ty(body, receiver));
-        let lacks_it = arms.len() > 1
-            && arms
+        let declared = Self::expr_ty(body, receiver);
+        let lacks_it = self.arms_told_apart(declared)
+            && self
+                .arms_of(declared)
                 .into_iter()
                 .any(|arm| self.interface_arm_lacks_member(arm, field));
         if !lacks_it {

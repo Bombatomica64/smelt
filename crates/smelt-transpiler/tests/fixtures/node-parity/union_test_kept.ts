@@ -36,3 +36,20 @@ function rest(three: Three): string {
 }
 const threes: Three[] = [{ kind: "a", x: 1 }, { kind: "b", y: ["p"] }, { kind: "c", z: "z" }];
 console.log(threes.map((three) => rest(three)).join());
+type Ending = { kind: "a"; f: number[] } | { kind: "b"; g: string } | { kind: "none" };
+function ending(e: Ending): string {
+  const isA = e.kind === "a";
+  if (isA) { return "a" + e.f.length; }
+  if (e.kind !== "b") { return "none"; } else { e.g += "!"; }
+  return e.g;
+}
+console.log(ending({ kind: "a", f: [1] }), ending({ kind: "b", g: "x" }), ending({ kind: "none" }));
+type Plain = { kind: "p"; n: number; w: string }; type Flat = { kind: "f"; w: string };
+type Assigned = Plain | Flat | { kind: "none" };
+function assigned(start: Assigned, other: Assigned): string {
+  let event = start;
+  if (event.kind === "none") return "end";
+  event = event.w === "1" ? other : { kind: "none" };
+  return event.kind;
+}
+console.log(assigned({ kind: "p", n: 1, w: "1" }, { kind: "f", w: "2" }), assigned({ kind: "p", n: 1, w: "3" }, { kind: "f", w: "2" }), assigned({ kind: "p", n: 1, w: "1" }, { kind: "none" }));
