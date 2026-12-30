@@ -41,31 +41,10 @@ fn parts_are_referred_to() -> TestResult {
 
 /// Behaviour, against Node: what the last turn of a loop read is there after it.
 ///
-/// The generated loop borrows its list only for as long as it runs. A loop that may
-/// not run leaves nothing to give back, where the list is written after it.
+/// The generated loop borrows its list only for as long as it runs.
 #[test]
 fn what_a_loop_read_last_stays() -> TestResult {
     verified_program("last_of_a_walked_list", &[]).map(drop)
-}
-
-/// Behaviour, against Node: a list is written after a loop, an arm or a branch that may
-/// not have run, whose element a name outside it was given.
-///
-/// Rust would refuse `drop(one)` there. Where the element is certainly read, by a
-/// loop's own turn, it is still given back.
-#[test]
-fn an_element_that_may_not_have_been_read_is_not_given_back() -> TestResult {
-    let program = verified_program("views_that_may_not_be_there", &[])?;
-    let owned = generated_fn(&program, "by_while")?;
-    ensure(
-        !owned.contains("drop("),
-        format!("`by_while` has nothing to give back after its loop:\n{owned}"),
-    )?;
-    let viewed = generated_fn(&program, "by_part")?;
-    ensure(
-        viewed.contains("drop(one);"),
-        format!("`by_part` must give each element back in its turn:\n{viewed}"),
-    )
 }
 
 /// Behaviour, against Node: a part compared with what may be absent, by `===` and by

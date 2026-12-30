@@ -3623,6 +3623,8 @@ pub(in crate::lowering) fn checker_type_children(
 /// - an object type or a callable interface: its call or construct signatures;
 /// - an intersection (`F & { mock: .. }`): the signatures of the members that
 ///   have any, since the call resolves among all of them;
+/// - a value that may be absent (`store?.read` of an optional `store`): the
+///   signatures of the one member that is there, which alone is called;
 /// - anything else, or a callable type with no signature of the asked kind:
 ///   `None`.
 fn callee_signatures(
@@ -3646,6 +3648,18 @@ fn callee_signatures(
             .filter_map(|member| callee_signatures(facts, *member, construct, depth + 1))
             .flatten()
             .collect(),
+        TsTypeKind::Union { members, .. } => {
+            let mut present = members.iter().filter(|member| {
+                !matches!(
+                    facts.types.get(**member).map(|ty| &ty.kind),
+                    Some(TsTypeKind::Undefined | TsTypeKind::Null)
+                )
+            });
+            let (Some(only), None) = (present.next(), present.next()) else {
+                return None;
+            };
+            return callee_signatures(facts, *only, construct, depth + 1);
+        }
         _ => return None,
     };
     (!signatures.is_empty()).then_some(signatures)

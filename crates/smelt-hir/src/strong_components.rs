@@ -1,7 +1,7 @@
 //! The strongly connected components of a graph.
 
 use std::collections::HashMap;
-use std::hash::Hash;
+use std::hash::{BuildHasher, Hash};
 
 /// The strongly connected component of each of `nodes`, numbered so that no edge
 /// leads to a higher number.
@@ -70,6 +70,23 @@ pub fn strong_components<N: Copy + Eq + Hash>(
     component_of
 }
 
+/// Those of `edges` that are on a cycle: `component_of`, the components of the
+/// graph they are of, has both ends in one.
+///
+/// A recursion has no end of instances exactly where one of these grows: gives a
+/// type parameter a type that is larger than the parameter it comes from
+/// (`Endless.antt`).
+pub fn edges_on_cycles<N: Copy + Eq + Hash, S: BuildHasher>(
+    component_of: &HashMap<N, usize, S>,
+    edges: impl IntoIterator<Item = (N, N)>,
+) -> impl Iterator<Item = (N, N)> {
+    edges.into_iter().filter(|(from, to)| {
+        component_of
+            .get(from)
+            .is_some_and(|own| component_of.get(to) == Some(own))
+    })
+}
+
 /// A node being visited, and the successors still to look at.
 struct Frame<N> {
     /// The node.
@@ -106,7 +123,7 @@ fn lower<N: Copy + Eq + Hash>(low: &mut HashMap<N, usize>, node: N, reached: usi
 
 #[cfg(test)]
 mod tests {
-    use super::strong_components;
+    use super::{edges_on_cycles, strong_components};
 
     /// A cycle is one component, and what it leads to is numbered before it.
     #[test]
@@ -124,5 +141,25 @@ mod tests {
         assert_eq!(number(1), number(2));
         assert!(number(4) < number(3) && number(4).is_some());
         assert!(number(3) < number(0));
+        let on_cycles = edges_on_cycles(&found, [(0, 1), (1, 3), (2, 0), (3, 4)]);
+        assert_eq!(on_cycles.collect::<Vec<_>>(), [(0, 1), (2, 0)]);
+    }
+
+    #[test]
+    fn two_cycles_through_one_node_are_one_component() {
+        let found = strong_components(0..4, |node: usize| match node {
+            0 => vec![1, 2],
+            2 => vec![3],
+            _ => vec![0],
+        });
+        assert!(found.len() == 4 && found.values().all(|component| *component == 0));
+    }
+
+    #[test]
+    fn a_long_chain_does_not_exhaust_the_stack() {
+        const LENGTH: usize = 200_000;
+        let next = |node: usize| (node < LENGTH).then(|| node + 1).into_iter().collect();
+        let found = strong_components(0..=LENGTH, next);
+        assert_eq!(found.get(&0), Some(&LENGTH));
     }
 }

@@ -12,6 +12,7 @@ pub mod Copies
 pub mod Cycle
 pub mod Default
 pub mod Differ
+pub mod Endless
 pub mod Exact
 pub mod Fact
 pub mod Fewest

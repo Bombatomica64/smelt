@@ -752,7 +752,14 @@ pub struct TypeInterner {
     /// ([`Self::note_tuple_list`]).
     #[serde(default)]
     tuple_lists: std::collections::BTreeMap<u32, TupleLists>,
+    /// The type arguments no value of a record or class is told apart by
+    /// ([`Self::erase_params`]).
+    #[serde(default)]
+    erased_params: Vec<ErasedParams>,
 }
+
+/// A record or class, and the positions of its type arguments that are erased.
+type ErasedParams = (Symbol, Vec<usize>);
 
 /// The first id of a mentioned type; ids of `types` and `late` stay below it.
 const MENTIONED: u32 = 1 << 31;
@@ -776,6 +783,18 @@ fn canonical(mut ty: Type) -> Type {
     ty
 }
 
+/// `ty` with `unknown` for its type arguments at `positions`.
+fn with_erased(mut ty: Type, positions: &[usize], unknown: TypeId) -> Type {
+    if let Type::Class { args, .. } = &mut ty {
+        for position in positions {
+            if let Some(arg) = args.get_mut(*position) {
+                *arg = unknown;
+            }
+        }
+    }
+    ty
+}
+
 /// The one type a union has, when it has no other: `T | number` at `number` is
 /// `number`.
 fn only_member(ty: &Type) -> Option<TypeId> {
@@ -795,6 +814,10 @@ impl TypeInterner {
     /// the new type gets the next free id.
     pub fn intern(&mut self, mut ty: Type) -> TypeId {
         self.absorb_late();
+        if let Some(positions) = self.erased_params_of(&ty).map(<[usize]>::to_vec) {
+            let unknown = self.intern(Type::Unknown);
+            ty = with_erased(ty, &positions, unknown);
+        }
         if let Some(base) = self.resolved_mapped(&ty).or_else(|| only_member(&ty)) {
             return base;
         }
@@ -827,6 +850,31 @@ impl TypeInterner {
         self.types.push(ty);
         self.indexed = self.types.len();
         id
+    }
+
+    /// From now on every type `name` has `unknown` for its type arguments at `positions`,
+    /// whatever it is written with. A record that holds itself at a larger argument each time
+    /// (`interface Nest<T> { next?: Nest<T[]> }`) has no end of types otherwise.
+    pub fn erase_params(&mut self, name: Symbol, positions: &[usize]) {
+        if self.erased_params.iter().all(|(known, _)| *known != name) {
+            self.erased_params.push((name, positions.to_vec()));
+        }
+    }
+
+    /// The positions of the arguments of `ty` that are erased, where one is not yet.
+    fn erased_params_of(&self, ty: &Type) -> Option<&[usize]> {
+        let Type::Class { name, args } = ty else {
+            return None;
+        };
+        let (_, positions) = self.erased_params.iter().find(|(known, _)| known == name)?;
+        let is_kept = |position: &usize| {
+            args.get(*position)
+                .is_some_and(|arg| !matches!(self.get(*arg), Some(Type::Unknown)))
+        };
+        positions
+            .iter()
+            .any(is_kept)
+            .then_some(positions.as_slice())
     }
 
     /// Notes that `list` stores a tuple whose positions have the types
@@ -1037,6 +1085,10 @@ impl TypeInterner {
     /// as [`Self::intern`] does. Falls back to a scan when the index was not
     /// rebuilt since deserialization.
     pub fn lookup(&self, ty: &Type) -> Option<TypeId> {
+        if let Some(positions) = self.erased_params_of(ty) {
+            let unknown = self.lookup(&Type::Unknown)?;
+            return self.lookup(&with_erased(ty.clone(), positions, unknown));
+        }
         if let Some(base) = self.resolved_mapped(ty).or_else(|| only_member(ty)) {
             return Some(base);
         }

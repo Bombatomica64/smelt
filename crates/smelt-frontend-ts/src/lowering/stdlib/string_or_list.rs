@@ -121,7 +121,7 @@ impl ModuleBuilder<'_> {
                 let pinned = this.pinned_nodes.len();
                 this.pinned_nodes
                     .push((std::ptr::from_ref(object).addr(), temp, arm_ty));
-                let lowered = this.call_expression(call, body);
+                let lowered = this.answered_call(call, body);
                 this.pinned_nodes.truncate(pinned);
                 lowered
             });

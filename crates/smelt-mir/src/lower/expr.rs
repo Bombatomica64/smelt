@@ -11,7 +11,8 @@
 //! collection receivers.
 
 use smelt_hir::{
-    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId, type_normalize::is_checked_at_once,
+    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId,
+    type_normalize::{is_checked_at_once, peel_optional},
 };
 
 use crate::{
@@ -426,9 +427,17 @@ impl LoweringCtx<'_> {
                 let iterates =
                     erased && matches!(self.krate.types.get(expr.ty), Some(Type::List(_)));
                 // So does one that nobody wrote, of an erased value to a primitive.
-                let claimed = erased
+                // An erased value holds the absence of an optional one too.
+                let answered = peel_optional(&self.krate.types, source_ty).0;
+                let claimed = self.krate.types.get(answered) == Some(&Type::Unknown)
                     && self.body.flow_narrowed(expr_id).is_some()
                     && is_checked_at_once(&self.krate.types, expr.ty);
+                let (lowered_value, source_ty) = if claimed && answered != source_ty {
+                    let held = self.assign_temp(answered, expr.span, Rvalue::Use(lowered_value))?;
+                    (held, answered)
+                } else {
+                    (lowered_value, source_ty)
+                };
                 let read = if claimed {
                     Rvalue::ClaimedRead {
                         value: lowered_value,

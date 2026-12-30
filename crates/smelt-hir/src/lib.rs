@@ -41,6 +41,8 @@
 mod body;
 /// Where a Python `bool` is stored as an `int`.
 mod bool_at_int;
+/// The type parameters without an end of instances.
+pub mod endless_params;
 /// Erasure reasons recorded where lowering chooses `Type::Unknown`.
 pub mod erasure;
 /// HIR expression nodes and operators.
@@ -78,6 +80,8 @@ pub mod record_views;
 mod required_records;
 /// Calls whose callee settles statically at the call site.
 pub mod static_calls;
+
+pub mod strong_components;
 /// Symbol interning and original-name tracking.
 mod symbol;
 /// HIR type system and type interning.

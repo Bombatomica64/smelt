@@ -21,16 +21,14 @@
 //! an object that only the function has. That goes no further up. `proofs/src/Added.antt`
 //! proves that the two passes reach every place such an object is seen at. A
 //! function value holds its parameters, its result and its captures, so a callback is
-//! followed to wherever it is called. An operation that is not known here may do anything with its operands:
-//! all it is given and all it gives become one group.
+//! followed to wherever it is called. A method that is found by its name on an object may
+//! be any method of that name: there is one function for each name, which calls them all,
+//! and one that calls those, for a method read at a computed key. An operation that is not
+//! known here may do anything with its operands: all it is given and all it gives become
+//! one group. What is thrown may be caught by any `catch`.
 //!
 //! A write through a value that has no record type marks its group. A record is named
 //! when a value of its type is in a marked group, or is held by one that is.
-//!
-//! # Limits
-//!
-//! What a `catch` binds, and `this` in a method that is found by its name at run time,
-//! are not joined with where they come from.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "the records it finds are read by the preparation of the program"
@@ -40,13 +38,15 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Place, Rvalue, Statement,
-    Terminator,
+    BasicBlock, BodyOwner, Callee, GlobalProjection, LocalId, Mir, MirBody, MirGlobalInit, Operand,
+    Place, Rvalue, Statement, Terminator,
 };
 
 /// The records of `mir` that code without their type may add a property to.
 pub(crate) fn records(mir: &Mir) -> HashSet<Symbol> {
     let mut groups = Groups::of(mir);
+    groups.initial_globals();
+    groups.join_methods();
     for body in mir.bodies() {
         for block in body.blocks {
             groups.block(body, block);
@@ -157,8 +157,13 @@ struct Groups<'mir> {
     bodies: HashMap<BodyOwner, BodyValues>,
     /// Each global.
     globals: Vec<Value>,
+    /// Whatever is thrown, wherever it is caught.
+    thrown: Value,
     /// The calls of functions of the program.
     calls: Vec<Call>,
+    /// For each name of a method, a function that calls all methods of that name: its
+    /// receiver, and what goes in and out. The one without a name calls those.
+    methods: HashMap<Option<Symbol>, Value>,
 }
 
 /// A call of a function of the program.
@@ -182,8 +187,80 @@ impl<'mir> Groups<'mir> {
             mir,
             bodies: bodies.collect(),
             globals: mir.globals.iter().map(|_| sets.value()).collect(),
+            thrown: sets.value(),
             sets,
             calls: Vec::new(),
+            methods: HashMap::new(),
+        }
+    }
+
+    /// A method read by its name may be any method of that name, and one read at a computed
+    /// key may be any method.
+    fn join_methods(&mut self) {
+        let any = self.sets.value();
+        for function in &self.mir.functions {
+            let Some(name) = crate::classes::class_method_name(function) else {
+                continue;
+            };
+            let named = self.methods.get(&Some(name)).copied();
+            let named = named.unwrap_or_else(|| {
+                let first = self.sets.value();
+                self.methods.insert(Some(name), first);
+                self.link(first, any);
+                first
+            });
+            let inside = function.as_mir_body();
+            let taken = function.params.iter().map(|own| self.local(inside, *own));
+            let mut values = Vec::new();
+            for (index, value) in taken.chain([self.returned(inside.owner)]).enumerate() {
+                let Some(value) = value else { continue };
+                let itself = if index == 0 { named.itself } else { named.held };
+                values.extend([(value.itself, itself), (value.held, named.held)]);
+            }
+            self.calls.push(Call { values });
+        }
+        self.methods.insert(None, any);
+    }
+
+    /// `own` calls the function that `inside` stands for.
+    fn link(&mut self, inside: Value, own: Value) {
+        let values = vec![(inside.itself, own.itself), (inside.held, own.held)];
+        self.calls.push(Call { values });
+    }
+
+    /// Where `place` may be a method of `owner`, what it takes and gives is held there.
+    fn read_method(&mut self, body: MirBody<'_>, place: &Place, owner: Value) {
+        let read = crate::place_types::place_ty(self.mir, body.locals, place);
+        let name = match place {
+            Place::Field { field, .. }
+            | Place::Global {
+                projection: GlobalProjection::Field(field),
+                ..
+            } if read.is_none_or(|ty| may_be_function(self.mir, ty)) => Some(*field),
+            // An entry of a list or a dictionary has a type.
+            Place::Index { .. }
+            | Place::Global {
+                projection: GlobalProjection::Index { .. },
+                ..
+            } if read.is_none() => None,
+            Place::Local(_) | Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
+                return;
+            }
+        };
+        if let Some(named) = self.methods.get(&name).copied() {
+            self.link(named, owner);
+        }
+    }
+
+    /// Each global is what its initializer returns.
+    fn initial_globals(&mut self) {
+        for (global, value) in self.mir.globals.iter().zip(self.globals.clone()) {
+            if let MirGlobalInit::Call(function) = &global.init
+                && let Some(target) = self.mir.function(*function)
+                && let Some(result) = self.returned(target.as_mir_body().owner)
+            {
+                self.same(value, result);
+            }
         }
     }
 
@@ -258,13 +335,15 @@ impl<'mir> Groups<'mir> {
     }
 
     /// The local or the global that `place` is, or is in.
-    fn root(&self, body: MirBody<'_>, place: &Place) -> Option<Value> {
-        match place {
+    fn root(&mut self, body: MirBody<'_>, place: &Place) -> Option<Value> {
+        let root = match place {
             Place::Local(local)
             | Place::Field { base: local, .. }
             | Place::Index { base: local, .. } => self.local(body, *local),
             Place::Global { base, .. } => self.global(*base),
-        }
+        }?;
+        self.read_method(body, place, root);
+        Some(root)
     }
 
     /// Join `value` with what is at `place`.
@@ -319,6 +398,22 @@ impl<'mir> Groups<'mir> {
 
     /// Follow the values one block moves.
     fn block(&mut self, body: MirBody<'_>, block: &BasicBlock) {
+        if let Some(
+            Terminator::Call {
+                unwind: Some(handler),
+                ..
+            }
+            | Terminator::Await {
+                unwind: Some(handler),
+                ..
+            },
+        ) = &block.terminator
+            && let Some(caught) = handler
+                .exception_local
+                .and_then(|own| self.local(body, own))
+        {
+            self.same(caught, self.thrown);
+        }
         for statement in &block.statements {
             self.statement(body, statement);
         }
@@ -343,6 +438,7 @@ impl<'mir> Groups<'mir> {
                     self.holds_read(body, operand, settled);
                 }
             }
+            Some(Terminator::Throw(thrown)) => self.read(body, thrown, self.thrown),
             _ => {}
         }
     }
@@ -486,16 +582,18 @@ impl<'mir> Groups<'mir> {
         dest: Option<Value>,
         changes: bool,
     ) {
-        let locals: Vec<LocalId> = operands.iter().filter_map(|own| own.local()).collect();
-        let calls = locals.iter().any(|local| {
-            body.local_decl(*local)
-                .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Function(_))))
+        // One read off an object, as in `items.forEach(ops.mark)`, is no local.
+        let calls = operands.iter().any(|operand| {
+            operand.place().is_some_and(|place| {
+                crate::place_types::place_ty(self.mir, body.locals, place)
+                    .is_none_or(|ty| may_be_function(self.mir, ty))
+            })
         });
-        let first = locals.iter().find_map(|local| self.local(body, *local));
         if dest.is_none() && !changes && !calls {
             return;
         }
-        let Some(all) = dest.or(first) else {
+        let first = || operands.iter().find_map(|own| self.value_of(body, own));
+        let Some(all) = dest.or_else(first) else {
             return;
         };
         self.sets.join(all.itself, all.held);
@@ -546,6 +644,17 @@ impl<'mir> Groups<'mir> {
                 self.one_group(body, &operands, dest, false);
             }
         }
+    }
+}
+
+/// Whether a value of type `ty` can be a function: one, or a choice with one.
+fn may_be_function(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Function(_)) => true,
+        Some(kind @ (Type::Union(_) | Type::Optional(..))) => {
+            kind.children().any(|child| may_be_function(mir, child))
+        }
+        _ => false,
     }
 }
 
