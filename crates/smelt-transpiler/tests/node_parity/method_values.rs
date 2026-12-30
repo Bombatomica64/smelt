@@ -108,12 +108,19 @@ fn a_method_that_uses_no_instance_asks_for_none() -> TestResult {
     )
 }
 
-/// Behaviour, against Node: a method some subclass overrides runs on the
-/// receiver of its call, read off the base class and off the subclass, in a
-/// program with no other method value.
+/// Behaviour, against Node: a method some subclass overrides, read off the base
+/// class, runs on the receiver of its call, in a program with no other method
+/// value.
 #[test]
 fn an_overridden_method_value_runs_on_its_receiver() -> TestResult {
     verify_node_parity("overridden_method_values")
+}
+
+/// Behaviour, against Node: so does the method that overrides it, read off the
+/// subclass, in a program of its own.
+#[test]
+fn an_overriding_method_value_runs_on_its_receiver() -> TestResult {
+    verify_node_parity("overriding_method_values")
 }
 
 /// Behaviour, against Node: a call inside a closure names the receiver as well
