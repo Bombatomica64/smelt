@@ -628,17 +628,14 @@ fn compound_statements(
             (2, pick().prop_map(Index::Var).boxed()),
             (1, Just(Index::Last).boxed()),
         ]);
-        let walked = option::weighted(0.3, pick());
         let written = option::weighted(0.4, (pick(), level.cond.clone()));
-        let held = (pick(), at, walked, written).prop_map(|(list, at, walked, written)| Held {
-            list,
-            at,
-            walked,
-            written,
-        });
+        let held = (pick(), at, written).prop_map(|(list, at, written)| Held { list, at, written });
         let hold =
             (held.prop_map(Box::new), block()).prop_map(|(held, body)| Stmt::Hold(held, body));
         arms.push((8, hold.boxed()));
+        let last = (pick(), pick(), level.one(), block(), pick())
+            .prop_map(|(list, first, one, body, how)| Stmt::Last(list, first, one, body, how));
+        arms.push((3, last.boxed()));
     }
     if profile.has(Feature::Unions) {
         let narrow = (pick(), pick(), pick(), block(), block()).prop_map(

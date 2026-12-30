@@ -312,6 +312,11 @@ pub(crate) enum Stmt {
     /// `if (k < list.length) { const x = list[k]; .. }`: the element is held while
     /// the block runs.
     Hold(Box<Held>, Vec<Self>),
+    /// `let x = first; for (const y of list) { x = y; }`, the list one of
+    /// [`Many`] that may be empty and `first` a value in scope or a new one. The
+    /// block uses `x`, and after its last use the list is made shorter or turned
+    /// around, as the last pick says.
+    Last(Pick, Pick, One, Vec<Self>, Pick),
     /// A test of a union value's literal field: the value, how the test is
     /// spelled, the arms it lets through, and the two ways on.
     Narrow(Pick, Pick, Pick, Vec<Self>, Vec<Self>),
@@ -344,9 +349,6 @@ pub(crate) struct Held {
     pub(crate) list: Pick,
     /// Where in it the element is.
     pub(crate) at: Index,
-    /// A list of the same type, which may be empty: a loop over it gives the
-    /// variable each of its elements.
-    pub(crate) walked: Option<Pick>,
     /// The list gets a second name when the condition holds, and is made shorter
     /// or turned around through that while the element is held; the pick says how.
     pub(crate) written: Option<(Pick, Cond)>,

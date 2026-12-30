@@ -1306,6 +1306,9 @@ impl Renderer {
                 }
             }
             Stmt::Hold(held, body) => return self.hold(held, body),
+            Stmt::Last(list, first, one, body, how) => {
+                return self.last(*list, *first, one, body, *how);
+            }
             Stmt::Narrow(pick, form, through, then, other) => {
                 return self.narrow(*pick, *form, *through, [then, other]);
             }
@@ -1491,21 +1494,8 @@ impl Renderer {
         self.scope(|renderer| {
             let name = renderer.fresh("e");
             let annotation = renderer.annotation(elem.ty());
-            let (keyword, writers) = match held.walked {
-                Some(_) => ("let", Writers::Anyone),
-                None => ("const", Writers::Nobody),
-            };
-            renderer.line(&format!("{keyword} {name}: {annotation} = {list}[{at}];"));
-            if let Some(walked) = held.walked {
-                let mut lists = renderer.lists_of_many();
-                lists.retain(|(_, held)| held.ty() == elem.ty());
-                let walked = choose(&lists, walked).map_or(&list, |(walked, _)| walked);
-                let each = renderer.fresh("e");
-                renderer.line(&format!(
-                    "for (const {each} of {walked}) {{ {name} = {each}; }}"
-                ));
-            }
-            renderer.declare(&name, elem.ty(), writers, Effects::default());
+            renderer.line(&format!("const {name}: {annotation} = {list}[{at}];"));
+            renderer.declare(&name, elem.ty(), Writers::Nobody, Effects::default());
             if let Some(write) = write {
                 renderer.line(&write);
             }
@@ -1517,6 +1507,41 @@ impl Renderer {
         });
         self.line("}");
         false
+    }
+
+    /// A variable that a loop over a list gives each element, and a write of the
+    /// list after its last use.
+    fn last(&mut self, list: Pick, first: Pick, one: &One, body: &[Stmt], how: Pick) -> bool {
+        let Some((list, elem)) = choose(&self.lists_of_many(), list).cloned() else {
+            return self.bare_block(body);
+        };
+        self.line("{");
+        let left = self.scope(|renderer| {
+            let annotation = renderer.annotation(elem.ty());
+            let first = choose(&renderer.names(elem.ty()), first).cloned();
+            let first = first.unwrap_or_else(|| {
+                let value = renderer.one(one, elem);
+                let first = renderer.fresh("v");
+                renderer.line(&format!("const {first}: {annotation} = {value};"));
+                first
+            });
+            let name = renderer.fresh("e");
+            let each = renderer.fresh("e");
+            renderer.line(&format!("let {name}: {annotation} = {first};"));
+            renderer.line(&format!(
+                "for (const {each} of {list}) {{ {name} = {each}; }}"
+            ));
+            renderer.declare(&name, elem.ty(), Writers::Anyone, Effects::default());
+            let left = renderer.statements(body);
+            if !left {
+                renderer.print(&name, elem.ty());
+                let cut = renderer.cut(&list, elem, how);
+                renderer.line(&cut);
+            }
+            left
+        });
+        self.line("}");
+        left
     }
 
     /// Gives `list` a second name where `test` holds, and answers the statement
