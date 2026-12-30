@@ -190,7 +190,8 @@ The proofs do not show that the Rust is correct. Trusted are:
   made for the types of one call, that what a function given as one answers is of its type, called by the function or by a closure
   that captures it; that every assignment is among the
   definitions.
-  `MissingFlow` leaves no flow out: an operation counts as passing on what it reads, a function whose body is not known as answering a
+  `MissingFlow` leaves no flow out: an operation counts as passing on what it reads, and what it makes as sharing its parts with the
+  containers it read, a new list or tuple too unless those hold bare values of a type parameter alone (`shares_parts`); a function whose body is not known as answering a
   missing value and leaving one in each container it is given, and an expression `gives_typed` does not name as one that may
   give one. A mistake there takes a branch for a value that is not there: a **wrong value**;
 - for `StoredParams`: that a record's declared fields are all an object of it has at that type, unless a class extends it; and that a

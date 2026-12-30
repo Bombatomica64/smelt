@@ -751,6 +751,14 @@ fn a_test_before_a_missing_element_finds_the_argument() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a missing element put in a list through a new
+/// container that holds it is found in the list.
+#[test]
+fn a_new_container_shares_the_lists_in_it() -> TestResult {
+    verified_program("missing_elements_through_new_containers", &[])?;
+    Ok(())
+}
+
 /// Behaviour, against Node: an element past the end of a `T[]` is `undefined`
 /// where any value is taken: a variable, an item, an argument.
 #[test]

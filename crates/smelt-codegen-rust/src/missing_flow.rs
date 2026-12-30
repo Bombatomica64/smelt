@@ -57,6 +57,8 @@ pub(crate) struct MissingFlow {
     calling: HashSet<Variable>,
     /// Those that hold a function made here, as it is made.
     made: Vec<Variable>,
+    /// The containers such a function answers, each after the variable it is in.
+    answered: Vec<(Variable, Variable)>,
     /// Those that may hold one ([`Self::settle`]).
     own_functions: HashSet<Variable>,
 }
@@ -98,6 +100,10 @@ impl MissingFlow {
                 self.pass(variable, made);
                 self.own_functions.insert(variable);
             }
+        }
+        // The caller has the very container a function answers, and no function by it.
+        for (held, container) in std::mem::take(&mut self.answered) {
+            self.pass(held, container);
         }
     }
 
@@ -305,10 +311,25 @@ impl Walk<'_> {
     /// Whether `local` may hold a value it is given later: a container, or a
     /// function. A bare value holds what it was assigned.
     fn is_holder(&self, local: LocalId) -> bool {
-        self.mentioned_type(local).is_some_and(|ty| {
-            let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
-            !matches!(self.mir.types.get(payload), Some(Type::TypeParam { .. }))
-        })
+        self.mentioned_type(local)
+            .is_some_and(|ty| !self.is_bare(ty))
+    }
+
+    /// Whether `ty` is a type parameter, or an optional one.
+    fn is_bare(&self, ty: TypeId) -> bool {
+        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
+        matches!(self.mir.types.get(payload), Some(Type::TypeParam { .. }))
+    }
+
+    /// Whether a new container made from what `local` holds can share a container
+    /// with it. From a `T[]` it only takes values of `T`, which nothing is put in.
+    fn shares_parts(&self, local: LocalId) -> bool {
+        let Some(ty) = self.mentioned_type(local) else {
+            return false;
+        };
+        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
+        !matches!(self.mir.types.get(payload),
+            Some(Type::List(item) | Type::Set(item)) if self.is_bare(*item))
     }
 
     /// Record what `statement` passes.
@@ -363,8 +384,8 @@ impl Walk<'_> {
     }
 
     /// Record that `value`, or an operation that has none, reads the locals `read`
-    /// and defines `dest`. What it defines may be one of the containers it read,
-    /// unless it is a new list.
+    /// and defines `dest`. What it defines may be one of the containers it read, or
+    /// have one in it, as a new list or tuple has the lists it was made with.
     fn join(
         &self,
         flow: &mut MissingFlow,
@@ -382,9 +403,10 @@ impl Walk<'_> {
                 self.pass(flow, *from, to, is_cast);
             }
         }
-        let is_new = value.is_some_and(rvalue_mints_fresh_list);
-        if let Some(from) = dest.filter(|local| !is_new && self.is_holder(*local)) {
-            for to in holders {
+        let is_new = value
+            .is_some_and(|made| matches!(made, Rvalue::Tuple(_)) || rvalue_mints_fresh_list(made));
+        if let Some(from) = dest.filter(|local| self.is_holder(*local)) {
+            for to in holders.filter(|local| !is_new || self.shares_parts(*local)) {
                 self.pass(flow, from, to, false);
             }
         }
@@ -424,11 +446,14 @@ impl Walk<'_> {
             if let Some(Terminator::Return(operand)) = &block.terminator {
                 let mut answered = Vec::new();
                 read_locals(operand, &mut answered);
-                for answer in answered
-                    .into_iter()
-                    .filter_map(|local| inner.variable(local))
-                {
+                for local in answered {
+                    let Some(answer) = inner.variable(local) else {
+                        continue;
+                    };
                     flow.pass(answer, held);
+                    if inner.is_holder(local) {
+                        flow.answered.push((held, answer));
+                    }
                 }
             }
         }
