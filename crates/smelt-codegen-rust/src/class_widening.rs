@@ -68,7 +68,7 @@
 use std::collections::HashSet;
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{Mir, MirClass};
+use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::classes::find_class;
 use crate::rust::RustExpr;
@@ -278,6 +278,19 @@ pub(crate) struct WidenedField {
     /// slot): a view leaves its accessors to the record's own, which no view
     /// has, so such a field is never read through a view.
     pub(crate) erase: Option<String>,
+    /// For a property that may hold a value its field cannot
+    /// (`crate::stray_storage`): how the object that has it is asked.
+    pub(crate) kept: Option<KeptValue>,
+}
+
+/// How the accessors of a property ask for a value kept beside its field.
+pub(crate) struct KeptValue {
+    /// The property's key, as a Rust literal.
+    key: String,
+    /// The cell to borrow for a read, asked first; for a write.
+    cells: (String, String),
+    /// Whether the read's cell is one made for it, which the accessor cannot lend.
+    is_fresh: bool,
 }
 
 /// How a callable slot takes one parameter.
@@ -681,6 +694,36 @@ fn slot_signature(ty_text: &str) -> Option<(Vec<String>, String)> {
     Some((params, ret))
 }
 
+impl KeptValue {
+    /// That of the property `own`, stored as the field `rust` of the type `ty_text`,
+    /// with its presence when `keyed`.
+    fn of(
+        mir: &Mir,
+        context: &crate::emitter::EmitContext,
+        own: &MirField,
+        (rust, ty_text): (&str, &str),
+        keyed: bool,
+    ) -> Result<Self, crate::EmitError> {
+        use crate::stray_storage::{key_text, records, typed_cell};
+        let place = |fresh: &str| format!("{fresh}.borrow_mut().{rust}");
+        let owner = records::Owner {
+            cell: "self.0",
+            handle: "Self",
+            place: &place,
+            keyed,
+        };
+        let fresh = records::typed_read(mir, context, &owner, (own, ty_text))?;
+        Ok(Self {
+            key: key_text(mir, own.name),
+            is_fresh: fresh.is_some(),
+            cells: (
+                fresh.unwrap_or_else(|| typed_cell(mir, "self.0", own, false)),
+                typed_cell(mir, "self.0", own, true),
+            ),
+        })
+    }
+}
+
 /// The fields of widened `class` (its own and every inherited one, each at the
 /// type its declaring level stores it at).
 pub(crate) fn widened_fields(
@@ -777,8 +820,18 @@ pub(crate) fn widened_fields(
             .then(|| render(crate::presence_storage::stored_value_type(mir, stored_ty)))
             .transpose()?
             .map(|value_ty| crate::presence_storage::storage_type_text(&value_ty));
+        let rust = context.names().field(mir, field.name).into_string();
+        let own = MirField {
+            ty: stored_ty,
+            ..field.clone()
+        };
+        let kept = context
+            .strays()
+            .stores(class.name, field.name)
+            .then(|| KeptValue::of(mir, context, &own, (&rust, &ty_text), presence.is_some()))
+            .transpose()?;
         fields.push(WidenedField {
-            rust: context.names().field(mir, field.name).into_string(),
+            rust,
             ty_text,
             list_item,
             generic: mentioned.iter().any(|param| scoped.contains(param)),
@@ -786,6 +839,7 @@ pub(crate) fn widened_fields(
             callable,
             record,
             erase,
+            kept,
         });
     }
     Ok(fields)
@@ -986,6 +1040,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             callable: held_callable,
             record: held_record,
             erase,
+            kept,
         } = field;
         let read = read_accessor(rust);
         let write = write_accessor(rust);
@@ -1129,8 +1184,25 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
                 format!("let _ = smelt_view; {gap}"),
             )
         };
+        let (read_cell, write_cell) = kept
+            .as_ref()
+            .map_or(("self.0", "self.0"), |it| (&it.cells.0, &it.cells.1));
+        let lent = if kept.as_ref().is_some_and(|it| it.is_fresh) {
+            format!("SmeltFieldRead::Owned({read_cell}.borrow().{rust}.clone())")
+        } else {
+            format!(
+                "SmeltFieldRead::Cell(::std::cell::Ref::map({read_cell}.borrow(), |smelt_inner| &smelt_inner.{rust}))"
+            )
+        };
+        // The write ends what is kept, so it is not read first.
+        let ended = kept.as_ref().map_or_else(String::new, |it| {
+            format!(
+                "smelt_stray_written(smelt_view.smelt_identity() as usize, {}); ",
+                it.key
+            )
+        });
         inherent.push_str(&format!(
-            "    #[allow(dead_code)]\n    fn {read}(&self) -> SmeltFieldRead<'_, {slot_ty}> {{ if let Some(smelt_view) = self.smelt_view() {{ {on_read} }} SmeltFieldRead::Cell(::std::cell::Ref::map(self.0.borrow(), |smelt_inner| &smelt_inner.{rust})) }}\n    #[allow(dead_code)]\n    fn {write}(&self) -> SmeltFieldWrite<'_, {slot_ty}> {{ if let Some(smelt_view) = self.smelt_view() {{ {on_write} }} SmeltFieldWrite::Cell(::std::cell::RefMut::map(self.0.borrow_mut(), |smelt_inner| &mut smelt_inner.{rust})) }}\n"
+            "    #[allow(dead_code)]\n    fn {read}(&self) -> SmeltFieldRead<'_, {slot_ty}> {{ if let Some(smelt_view) = self.smelt_view() {{ {on_read} }} {lent} }}\n    #[allow(dead_code)]\n    fn {write}(&self) -> SmeltFieldWrite<'_, {slot_ty}> {{ if let Some(smelt_view) = self.smelt_view() {{ {ended}{on_write} }} SmeltFieldWrite::Cell(::std::cell::RefMut::map({write_cell}.borrow_mut(), |smelt_inner| &mut smelt_inner.{rust})) }}\n"
         ));
     }
     let mut out = String::new();

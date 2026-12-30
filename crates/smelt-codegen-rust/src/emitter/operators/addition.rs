@@ -158,6 +158,14 @@ impl FunctionEmitter<'_> {
                 units = self.local_value(*local)?.tight()
             )));
         }
+        // A text in an object is lent from its cell, also through the guard that the
+        // accessor of a view answers.
+        if let Some(place) = piece.place()
+            && self.is_text_type(self.operand_ty(piece)?)
+            && let Some(field) = self.borrowed_field_expr(place)?
+        {
+            return Ok(field.looked_at());
+        }
         let text = self.string_like_operand_expr(piece, "string addition")?;
         Ok(
             if text.has_clone_tail() && !self.operand_renders_as_shared_reference(piece) {

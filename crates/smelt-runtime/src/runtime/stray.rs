@@ -196,9 +196,13 @@ fn smelt_record_identity<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>) -> usize 
 #[allow(dead_code)]
 #[inline]
 fn smelt_typed_write<'a, T: ?Sized>(cell: &'a ::std::rc::Rc<T>, key: &str) -> &'a ::std::rc::Rc<T> {
-    if SMELT_SHAPES_EXIST.with(::std::cell::Cell::get) { smelt_stray_clear(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key); }
+    smelt_stray_written(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, key);
     cell
 }
+/// The property `key` of the object at `address` is about to be assigned.
+#[allow(dead_code)]
+#[inline]
+fn smelt_stray_written(address: usize, key: &str) { if SMELT_SHAPES_EXIST.with(::std::cell::Cell::get) { smelt_stray_clear(address, key); } }
 /// The property `key` of the object at `address` holds its field's value again.
 fn smelt_stray_clear(address: usize, key: &str) {
     //~ The value is dropped after the table is released: dropping it can run

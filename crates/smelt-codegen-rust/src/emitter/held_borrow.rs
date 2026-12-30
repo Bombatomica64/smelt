@@ -110,7 +110,7 @@ impl FunctionEmitter<'_> {
         let read =
             self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?;
         let is_guard = self.field_goes_through_accessors(base, base_ty)
-            && !self.reads_through_place(base_ty, field);
+            && !self.local_reads_through_place(base, base_ty, field);
         Ok(if is_guard {
             RustExpr::atom(format!("(*{})", read.tight()))
         } else {
