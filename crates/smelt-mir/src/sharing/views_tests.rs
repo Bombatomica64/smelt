@@ -124,6 +124,18 @@ fn a_view_gives_its_list_back_before_the_list_is_written() {
     assert_eq!(holds(&source, "f", "item"), Holds::GivenBack(1));
 }
 
+/// The element is there for as long as a reference to a field of it is used: here one
+/// more use on one of two ways.
+#[test]
+fn a_view_stays_while_a_field_of_it_is_referred_to() {
+    let source = walk(
+        "",
+        "const name = item.name; if (name.length > 3) { n += name.length; } else { n += 1; }\n\
+         \x20   xs.push({ name: \"x\" });",
+    );
+    assert_eq!(holds(&source, "f", "item"), Holds::GivenBack(2));
+}
+
 /// Two parameters may be the same list.
 #[test]
 fn a_write_of_another_list_counts_unless_the_two_are_known_to_differ() {
@@ -214,4 +226,151 @@ fn an_element_of_an_element_keeps_both_lists() {
     assert_eq!(holds(&read, "f", "item"), Holds::Kept);
     let written = nested("rows.pop(); return item.name.length;");
     assert_eq!(holds(&written, "f", "item"), Holds::Copy);
+}
+
+/// The part of `o` that leaves it takes the list along, so the view of an element has to
+/// be over by then. While a part beside that one leaves, the view stays, up to the last
+/// read of the list, which takes it out of `o`.
+#[test]
+fn a_view_is_over_before_the_part_with_its_list_leaves() {
+    let given = |part: &str, after: &str| {
+        format!(
+            "type R = {{ name: string }};\n\
+             type Tree = {{ rows: R[]; label: string[] }};\n\
+             type Order = {{ tree: Tree; other: Tree }};\n\
+             function made(n: number): Order {{ const t = (): Tree => ({{ rows: [{{ name: `n${{n}}` }}], label: [] }}); return {{ tree: t(), other: t() }}; }}\n\
+             export function f(n: number, i: number): number {{\n\
+             \x20 const o = made(n);\n\
+             \x20 const item = o.tree.rows[i];\n\
+             \x20 let size = item.name.length + item.name.length;\n\
+             \x20 const gone = {part}; size += gone.label.length; {after}\n\
+             \x20 return size;\n\
+             }}\n"
+        )
+    };
+    let used = "size += item.name.length + o.tree.rows.length;";
+    assert_eq!(
+        holds(&given("o.tree", ""), "f", "item"),
+        Holds::GivenBack(1)
+    );
+    assert_eq!(
+        holds(&given("o.other", used), "f", "item"),
+        Holds::GivenBack(1)
+    );
+}
+
+/// Whether the variable `local` of `f` refers to a part of another variable.
+fn refers(body: &str, local: &str) -> bool {
+    let source = format!(
+        "type Home = {{ street: string; no: string }};\n\
+         type User = {{ name: string; home: Home }};\n\
+         function put(list: User[], u: User): void {{ list[0] = u; }}\n\
+         function size(u: User): number {{ return u.name.length + u.name.length; }}\n\
+         function made(name: string): User {{ return {{ name, home: {{ street: name, no: name }} }}; }}\n\
+         export function f(into: User[], u: User, v: User, first: boolean): number {{\n\
+         {body}\n}}\n"
+    );
+    let mir = optimized(&source);
+    let none: HashSet<smelt_hir::Symbol> = HashSet::new();
+    let found = References::of(&mir, &none, false, &Facts::of(&mir, &none))
+        .unwrap_or_else(|| fail("no answer".to_owned()));
+    let is_wanted = |kind: &LocalKind| matches!(kind, LocalKind::UserBinding(symbol) if mir.symbols.get(*symbol) == Some(local));
+    let owner = mir.bodies().find(|it| {
+        let mut kinds = it.locals.iter().map(|decl| &decl.kind);
+        kinds.any(is_wanted)
+    });
+    let Some(row) = owner else {
+        fail(format!("no local `{local}`"))
+    };
+    let references = found.views.get(&row.owner).map(|it| &it.references);
+    let mut ids = row.locals.iter().zip(0..);
+    ids.any(|(decl, index)| {
+        is_wanted(&decl.kind) && references.is_some_and(|all| all.contains(&crate::LocalId(index)))
+    })
+}
+
+#[test]
+fn a_field_that_is_only_looked_at_is_read_in_place() {
+    let looked =
+        "const name = u.name; into.push(v); return name.length + name.length + u.name.length;";
+    assert!(refers(looked, "name"));
+}
+
+/// The program moves `u` into the list: it is its last use.
+#[test]
+fn a_field_of_a_variable_that_is_given_away_is_no_reference() {
+    let given = "const name = u.name; into.push(u); return name.length + name.length;";
+    assert!(!refers(given, "name"));
+    // One copy of `w` would do for both, and the program moves it.
+    let both = "const w: User = { name: \"w\" + u.name, home: v.home };\n\
+         const name = w.name; const no = w.home.no; into.push(w);\n\
+         return name.length + name.length + no.length + no.length;";
+    assert!(!refers(both, "name"));
+    // `home` owns a copy then, and `street` refers to that.
+    let through = "const home = u.home; const street = home.street; into.push(u);\n\
+         return street.length + street.length + home.street.length;";
+    assert!(!refers(through, "home"));
+    assert!(refers(through, "street"));
+    // Nothing uses the two inner records once `w` is given away, only what was reached
+    // through them.
+    let further = "const w: User = { name: \"w\" + u.name, home: v.home };\n\
+         const street = w.home.street; const no = w.home.no; into.push(w);\n\
+         return street.length + street.length + no.length + no.length;";
+    assert!(!refers(further, "street"));
+}
+
+/// Of two single copies, the one of the text and not of the record it is in.
+#[test]
+fn the_smaller_of_two_copies_is_made() {
+    let read = "const home = u.home; const street = home.street; into.push(u);\n\
+         return street.length + street.length;";
+    assert!(refers(read, "home"));
+    assert!(!refers(read, "street"));
+}
+
+#[test]
+fn a_local_given_one_of_two_variables_refers_to_it() {
+    let variables = "let w = u; if (first) w = v; return w.name.length + w.name.length;";
+    assert!(refers(variables, "w"));
+}
+
+/// The move is free, and what refers to a part of the value then needs no other
+/// variable to stay.
+#[test]
+fn a_name_that_is_handed_a_value_nothing_needs_again_owns_it() {
+    let handed = "const w = made(u.name); const home = w.home;\n\
+         return home.no.length + home.street.length + w.name.length + w.home.no.length;";
+    assert!(!refers(handed, "w"));
+    assert!(refers(handed, "home"));
+    let needed = "const w = made(u.name); const other = w; const name = other.name;\n\
+         return name.length + name.length + w.name.length + other.home.no.length;";
+    let part = "const { home } = made(u.name); const street = home.street;\n\
+         return street.length + street.length + home.street.length + home.no.length;";
+    assert!(!refers(part, "home"));
+    assert!(refers(part, "street"));
+    assert!(!refers(needed, "w"));
+    assert!(refers(needed, "other"));
+    assert!(refers(needed, "name"));
+}
+
+/// A reference holds no copy, so a local that is given one somewhere owns.
+#[test]
+fn a_local_that_is_given_a_copy_on_one_way_is_no_reference() {
+    let kept = "let name = u.name; if (first) name = v.name; return name.length + name.length + u.name.length + v.name.length;";
+    assert!(refers(kept, "name"));
+    let rebound = "let w = v; let name = u.name; if (first) name = w.name;\n\
+         w = { name: \"w\", home: u.home };\n\
+         into.push(w); return name.length + name.length + u.name.length + v.name.length;";
+    assert!(!refers(rebound, "name"));
+}
+
+/// A function that writes into a list takes it by a `&mut`, which no other name of the
+/// list outlives, although both are handles of one list.
+#[test]
+fn a_name_of_a_list_that_is_given_to_be_written_is_no_reference() {
+    let read = "const ws = [u, v]; const xs = ws; let n = 0;\n\
+         for (let i = 0; i < 2; i++) { n += size(xs[i]); WRITE n += size(xs[i]); }\n\
+         return n + ws.length;";
+    assert!(refers(&read.replace("WRITE", ""), "xs"));
+    assert!(!refers(&read.replace("WRITE", "put(ws, v);"), "xs"));
 }

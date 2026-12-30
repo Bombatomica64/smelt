@@ -33,7 +33,7 @@ anyhow = "1.0.104"
 
 # Ruff's library-layer crates are published independently of the `ty` CLI.
 # Keep this set on one version because their public database traits share types.
-ruff_db = { version = "0.0.25", features = ["os"] }
+ruff_db = "0.0.25"
 ruff_python_ast = "0.0.25"
 ruff_text_size = "0.0.25"
 salsa = "0.29.0"

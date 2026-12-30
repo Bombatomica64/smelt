@@ -39,8 +39,8 @@ fn field_initializer (FuncId(1)) -> Float
     return 0.0
   bb3:
     %1 = move %3
-    %4 = move %1.field8 * 10.0
-    %5 = move %4 + move %1.field13
+    %4 = copy %1.field8 * 10.0
+    %5 = move %4 + copy %1.field13
     return move %5
 
 fn method_default_in_loop (FuncId(2)) -> Float
@@ -112,7 +112,7 @@ fn constructor_default (FuncId(4)) -> Float
   bb2:
     return 0.0
   bb3:
-    return move %2.field7
+    return copy %2.field7
 
 fn new (FuncId(5)) -> K
   locals
@@ -152,7 +152,7 @@ fn get (FuncId(6)) -> Float
     goto bb3
   bb3:
     %8 = move %1 + move %4
-    %9 = move %8 + move %0.field7
+    %9 = move %8 + copy %0.field7
     return move %9
 
 fn new (FuncId(7)) -> Counter
@@ -164,7 +164,7 @@ fn new (FuncId(7)) -> Counter
     %0 = struct15 {}
     %0.field8 = 3.0
     %1 = copy %0.field8
-    %2 = move %0.field8 + 1.0
+    %2 = copy %0.field8 + 1.0
     %0.field8 = move %2
     %0.field13 = move %1
     return move %0

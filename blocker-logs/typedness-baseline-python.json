@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 107156,
-      "generic": 2871,
-      "erased": 7513
+      "concrete": 107991,
+      "generic": 2875,
+      "erased": 7571
     },
     "reads": {
-      "concrete": 9064,
+      "concrete": 9219,
       "generic": 466,
-      "erased": 530
+      "erased": 538
     },
     "calls": {
-      "concrete": 25427,
+      "concrete": 25585,
       "generic": 444,
-      "erased": 1719
+      "erased": 1728
     }
   },
   "test_files": [],
@@ -1953,6 +1953,40 @@
       },
       "calls": {
         "concrete": 23,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/descriptor_instances.py": {
+      "values": {
+        "concrete": 75,
+        "generic": 0,
+        "erased": 8
+      },
+      "reads": {
+        "concrete": 16,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 5,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/descriptor_state.py": {
+      "values": {
+        "concrete": 33,
+        "generic": 0,
+        "erased": 1
+      },
+      "reads": {
+        "concrete": 7,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 3,
         "generic": 0,
         "erased": 0
       }
@@ -5376,7 +5410,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/literal_types.py": {
       "values": {
-        "concrete": 74,
+        "concrete": 78,
         "generic": 0,
         "erased": 0
       },
@@ -5387,6 +5421,40 @@
       },
       "calls": {
         "concrete": 22,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/literal_union_values.py": {
+      "values": {
+        "concrete": 433,
+        "generic": 4,
+        "erased": 44
+      },
+      "reads": {
+        "concrete": 87,
+        "generic": 0,
+        "erased": 8
+      },
+      "calls": {
+        "concrete": 78,
+        "generic": 0,
+        "erased": 9
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/literal_unions.py": {
+      "values": {
+        "concrete": 290,
+        "generic": 0,
+        "erased": 5
+      },
+      "reads": {
+        "concrete": 45,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 72,
         "generic": 0,
         "erased": 0
       }

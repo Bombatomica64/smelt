@@ -42,7 +42,7 @@ fn insert (FuncId(1)) -> None throws
     %5 = unknown_cast move %4 as t9
     throw move %5
   bb2:
-    %6 = move %0.field7
+    %6 = copy %0.field7
     %6[move %1] = move %2
     return undefined
 
@@ -54,7 +54,7 @@ fn has (FuncId(2)) -> String
     %3 temp: Bool
     %4 temp: String
   bb0:
-    %2 = move %0.field7?.[move %1]
+    %2 = copy %0.field7?.[move %1]
     %3 = move %2 == undefined
     switch move %3 ? bb1 : bb2
   bb1:

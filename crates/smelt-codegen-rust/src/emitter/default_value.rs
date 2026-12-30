@@ -66,6 +66,12 @@ impl FunctionEmitter<'_> {
             Type::Float => Ok(RustExpr::path("0.0")),
             Type::String => Ok(RustExpr::atom("JsString::new()")),
             Type::PyStr => Ok(RustExpr::atom("String::new()")),
+            // A placeholder, as for a symbol below.
+            Type::Variants(union) => Ok(RustExpr::atom(format!(
+                "{}::default()",
+                self.context.names().variants(*union)?.name
+            ))
+            .delegating_default()),
             Type::PyValue => Ok(RustExpr::path("SmeltPyValue::None")),
             // Placeholders for a slot declared before its first write; no
             // source value is ever this default.

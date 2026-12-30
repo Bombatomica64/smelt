@@ -42,12 +42,9 @@
 //!
 //! # Batch model
 //!
-//! Smelt is a batch compiler; `ty` is incremental. The simplest correct
-//! integration is a fresh [`db::SmeltTyDb`] per resolved module. The source is
-//! materialized into a temporary directory and checked through an `OsSystem`;
-//! default analysis settings and ty's vendored typeshed provide the remainder
-//! of the environment. Reuse/caching is a later optimization, not a correctness
-//! concern.
+//! Smelt is a batch compiler; `ty` is incremental. The program's sources are laid
+//! out in memory and asked about through one database per thread ([`db`]), so what
+//! ty learns of typeshed, and of a program it checked, is not computed again.
 
 #![expect(
     clippy::wildcard_enum_match_arm,
@@ -64,10 +61,10 @@ pub use check::{
     CheckDiagnostic, CheckSeverity, CheckSource, check_sources, resolve_program_types,
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use ruff_db::files::system_path_to_file;
 use ruff_db::parsed::parsed_module;
-use ruff_db::system::{OsSystem, SystemPathBuf};
+use ruff_db::system::SystemPathBuf;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{Expr, ExprContext, Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
@@ -193,44 +190,28 @@ impl ResolvedModuleTypes {
 /// `module_stem` is the file stem used for the temporary `.py` file (e.g.
 /// `"main"`); it only affects `ty`'s module naming, not the result keys.
 ///
-/// The source is written into a fresh temporary directory and checked with a
-/// local ty database over an `OsSystem`. A resolved type is recorded only
+/// A resolved type is recorded only
 /// when `ty` produces a *representable, concrete* spelling — dynamic/unknown
 /// results (`Unknown`, `Any`, `Never`, unresolved imports) are intentionally
 /// dropped so the frontend keeps them as an explicit boundary rather than
 /// silently widening to a catch-all.
 ///
 /// # Errors
-/// Returns an error if the temporary project cannot be created or `ty` cannot
-/// open the file. A `ty` *checker* error on the file is not fatal: it yields an
-/// empty result so the caller falls back to annotation-based lowering.
+/// Returns an error if `ty` cannot open the file. A `ty` *checker* error on the
+/// file is not fatal: it yields an empty result so the caller falls back to
+/// annotation-based lowering.
 pub fn resolve_module_types(source: &str, module_stem: &str) -> Result<ResolvedModuleTypes> {
-    let dir = unique_temp_dir();
-    std::fs::create_dir_all(&dir).context("create ty resolution project dir")?;
-    // Clean up defensively even if a later step fails; ignore removal errors.
-    // Constructed before any fallible step so the directory is always removed.
-    let guard = TempDirGuard(dir.clone());
-
     let stem = if module_stem.is_empty() {
         "smelt_module"
     } else {
         module_stem
     };
-    let file_path = dir.join(format!("{stem}.py"));
-    std::fs::write(&file_path, source).context("write ty resolution source")?;
-
-    let root = SystemPathBuf::from_path_buf(dir)
-        .map_err(|original| anyhow!("non-UTF-8 temp dir path: {}", original.display()))?;
-    let system = OsSystem::new(&root);
-    let db = SmeltTyDb::new(system, root)?;
-
-    let file_system_path = SystemPathBuf::from_path_buf(file_path)
-        .map_err(|original| anyhow!("non-UTF-8 source path: {}", original.display()))?;
-    let resolved = program_types(&db, std::slice::from_ref(&file_system_path))?
-        .pop()
-        .context("missing module")?;
-    drop(guard);
-    Ok(resolved)
+    let root = SystemPathBuf::from(check::PROGRAM_ROOT);
+    let path = root.join(format!("{stem}.py"));
+    let files = std::iter::once((path.clone(), source.to_owned())).collect();
+    db::ask(files, vec![root], |db| {
+        program_types(db, &[path])?.pop().context("missing module")
+    })
 }
 
 /// Collect class bindings before visiting calls, independently of import order.
@@ -284,28 +265,6 @@ fn file_types<'db>(
     collector.collect_module_bindings(&parsed.syntax().body);
     collector.visit_body(&parsed.syntax().body);
     Ok(collector.resolved)
-}
-
-/// Best-effort temporary directory removal on drop.
-struct TempDirGuard(std::path::PathBuf);
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        // Best-effort cleanup; a leftover temp dir is harmless.
-        drop(std::fs::remove_dir_all(&self.0));
-    }
-}
-
-/// Build a unique temporary directory path for one resolution.
-///
-/// The process id plus a monotonic counter keeps concurrent resolutions (and
-/// repeated runs in the same process) from colliding.
-fn unique_temp_dir() -> std::path::PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    std::env::temp_dir().join(format!("smelt-ty-resolve-{pid}-{seq}"))
 }
 
 /// Walks a module's statements, recording `ty`-resolved return/parameter types.
@@ -601,7 +560,7 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
 /// those returns belong to the inner callable, which is recorded separately by
 /// the enclosing [`TypeCollector`].
 struct FunctionReturnVisitor<'a, 'db> {
-    /// `ty` project database used to display resolved types.
+    /// `ty` database used to display resolved types.
     db: &'db SmeltTyDb,
     /// Program context a resolved `Type` is rendered against (ty 0.0.10+).
     environment: &'a ProgramEnvironment<'db>,

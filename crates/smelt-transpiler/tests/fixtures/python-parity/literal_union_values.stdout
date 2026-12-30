@@ -1,0 +1,21 @@
+Plain('fast', 'slow', idle) False
+Plain('slow', None, idle) True slow
+Sub(level='error', mode='fast', n=3)
+Sub(level='info', mode=None, n=0) True fast 2 True
+{'mode': 'slow', 'n': 1} {"mode": "slow", "n": 1} True
+Pair(mode='fast', n=2) fast 2 fast True
+slow Slow Slow mode fast int 4
+odd
+other
+['debug', 'error', 'info'] ['debug', 'info', 'error'] {'info': 1, 'error': 2, 'debug': 0}
+['fast', 'slow'] True True
+s wols ['s', 'l', 'o', 'w'] True slowslow
+    slow|'slow'  | slow slow True
+slow str True a
+"slow" null ["slow"] "fast"
+slow fast ['error', 'error'] error 'error' True False True fast 'fast' True False True slow 'slow' True False True
+1 2 ('error', 'fast')
+Told(mode='slow') True
+slow True {'k': 'slow', 's': None}
+slow ('slow',)
+slow

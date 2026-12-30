@@ -1,20 +1,26 @@
-//! Minimal `ty` database used for Smelt's one-module inference queries.
+//! The `ty` database Smelt asks about the types of Python programs.
 //!
 //! This follows the public database composition demonstrated by
-//! `ty_python_semantic`'s `TestDb`, but uses an [`OsSystem`] and deliberately
-//! omits project/config discovery. Smelt materializes each source module in an
-//! empty temporary root, so ty's default analysis settings plus its vendored
-//! typeshed are the complete environment needed by the frontend.
+//! `ty_python_semantic`'s `TestDb`, and deliberately omits project/config
+//! discovery: the program's files are laid out in memory, and ty's default
+//! analysis settings plus its vendored typeshed are the rest of the environment.
+//!
+//! A thread keeps its database from one question to the next. Most of the work
+//! of a small program is reading typeshed, and a build asks twice, to check the
+//! program and to resolve its types. ty is incremental: it asks again only what
+//! the files that changed may have changed.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use ruff_db::Db as RuffDb;
 use ruff_db::diagnostic::Diagnostic;
 use ruff_db::files::{File, Files};
-use ruff_db::system::{OsSystem, System, SystemPath, SystemPathBuf};
+use ruff_db::system::{InMemorySystem, System, SystemPath, SystemPathBuf};
 use ruff_db::vendored::VendoredFileSystem;
-use ty_module_resolver::{Db as ModuleResolverDb, SearchPathSettings};
+use ty_module_resolver::{Db as ModuleResolverDb, SearchPathSettings, SearchPaths};
 use ty_python_core::ProgramFile;
 use ty_python_core::platform::PythonPlatform;
 use ty_python_core::program::{FallibleStrategy, Program, ProgramSettings};
@@ -35,8 +41,10 @@ pub(crate) struct SmeltTyDb {
     storage: salsa::Storage<Self>,
     /// Ruff's interned source-file registry.
     files: Arc<Files>,
-    /// Operating-system filesystem rooted at the temporary project.
-    system: OsSystem,
+    /// The files of the program, in memory.
+    system: InMemorySystem,
+    /// What `system` holds.
+    laid_out: BTreeMap<SystemPathBuf, String>,
     /// Typeshed and other files embedded by ty.
     vendored: VendoredFileSystem,
     /// Default lint selection required by the semantic database interface.
@@ -51,46 +59,93 @@ pub(crate) struct SmeltTyDb {
     program_settings: ProgramSettings,
 }
 
+thread_local! {
+    /// The database the last question on this thread was asked of.
+    static LAST: RefCell<Option<SmeltTyDb>> = const { RefCell::new(None) };
+}
+
+/// Asks `question` of a program that consists of `files` and resolves its
+/// modules from `roots`.
+///
+/// A question that fails or panics takes the database with it.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the parent module consumes this focused private-module implementation"
+)]
+pub(crate) fn ask<T>(
+    files: BTreeMap<SystemPathBuf, String>,
+    roots: Vec<SystemPathBuf>,
+    question: impl FnOnce(&SmeltTyDb) -> Result<T>,
+) -> Result<T> {
+    let mut db = LAST.take().map_or_else(SmeltTyDb::new, Ok)?;
+    db.lay_out(files, roots)?;
+    let answer = question(&db)?;
+    LAST.set(Some(db));
+    Ok(answer)
+}
+
+/// ty's search paths for first-party modules under `roots`, and typeshed.
+fn search_paths(
+    roots: Vec<SystemPathBuf>,
+    system: &InMemorySystem,
+    vendored: &VendoredFileSystem,
+) -> Result<SearchPaths> {
+    SearchPathSettings::new(roots)
+        .to_search_paths(system, vendored, &FallibleStrategy)
+        .context("initialize ty search paths")
+}
+
 impl SmeltTyDb {
-    /// Build a database rooted at the temporary directory containing the
-    /// source module and initialize ty's program-wide search paths.
-    pub(crate) fn new(system: OsSystem, source_root: SystemPathBuf) -> Result<Self> {
-        Self::with_roots(system, vec![source_root])
-    }
-
-    /// Build a database whose first-party modules resolve from `source_roots`,
-    /// in order (the `sys.path` entries of the checked program).
-    pub(crate) fn with_roots(system: OsSystem, source_roots: Vec<SystemPathBuf>) -> Result<Self> {
+    /// A database with no program.
+    fn new() -> Result<Self> {
+        let system = InMemorySystem::default();
         let vendored = ty_vendored::file_system().clone();
-        let search_paths = SearchPathSettings::new(source_roots)
-            .to_search_paths(&system, &vendored, &FallibleStrategy)
-            .context("initialize ty search paths")?;
-
         Ok(Self {
             storage: salsa::Storage::new(None),
             files: Arc::default(),
-            system,
-            vendored,
-            rule_selection: RuleSelection::from_registry(default_lint_registry()).into(),
-            analysis_settings: AnalysisSettings::default().into(),
             program_settings: ProgramSettings {
                 python_version: PythonVersionWithSource::default(),
                 python_platform: PythonPlatform::default(),
-                search_paths,
+                search_paths: search_paths(Vec::new(), &system, &vendored)?,
                 // Smelt resolves one source tree against the vendored
                 // typeshed; it never discovers a virtual or system Python
                 // environment (no site-packages), so there is none to record.
                 python_environment: Ok(None),
             },
+            system,
+            laid_out: BTreeMap::new(),
+            vendored,
+            rule_selection: RuleSelection::from_registry(default_lint_registry()).into(),
+            analysis_settings: AnalysisSettings::default().into(),
         })
+    }
+
+    /// Makes `files` the only ones there are besides typeshed, and `roots` the
+    /// directories first-party modules resolve from, in order (the `sys.path`
+    /// entries of the program).
+    fn lay_out(
+        &mut self,
+        files: BTreeMap<SystemPathBuf, String>,
+        roots: Vec<SystemPathBuf>,
+    ) -> Result<()> {
+        if self.laid_out != files {
+            self.system.fs().remove_all();
+            self.system
+                .fs()
+                .write_files_all(files.iter())
+                .context("lay out the program for ty")?;
+            Files::sync_all(self);
+            self.laid_out = files;
+        }
+        self.program_settings.search_paths = search_paths(roots, &self.system, &self.vendored)?;
+        Ok(())
     }
 
     /// Intern this database's [`Program`] from its stored settings.
     ///
     /// ty's own project/test databases memoize this behind a salsa-tracked
-    /// query because interning a program hashes every search path. Smelt runs
-    /// one small module per database with exactly two search roots (the
-    /// temporary source directory and the vendored typeshed), so interning
+    /// query because interning a program hashes every search path. Smelt's
+    /// programs have few (their source directories and typeshed), so interning
     /// directly is cheap and avoids depending on ty's `testing`-gated
     /// `TestProgramDb` helper.
     pub(crate) fn program(&self) -> Program<'_> {
@@ -147,7 +202,7 @@ impl SemanticDb for SmeltTyDb {
     // Every input in this database belongs to the same temporary project,
     // even when imports resolve through several source roots.
     fn project_root(&self, _file: File) -> &SystemPath {
-        self.system.current_directory()
+        SystemPath::new(super::check::PROGRAM_ROOT)
     }
 
     fn python_version_with_source(&self, _file: File) -> &PythonVersionWithSource {

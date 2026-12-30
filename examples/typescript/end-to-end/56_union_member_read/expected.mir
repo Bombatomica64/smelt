@@ -25,7 +25,7 @@ fn header_of (FuncId(0)) -> String
     goto bb3
   bb2:
     %7 = move %0
-    %2 = move %7.field2
+    %2 = copy %7.field2
     goto bb3
   bb3:
     %9 = copy %2 == undefined
@@ -70,7 +70,7 @@ fn status_header_of (FuncId(1)) -> String
     goto bb5
   bb4:
     %8 = move %3
-    %1 = move %8.field2
+    %1 = copy %8.field2
     goto bb5
   bb5:
     %10 = copy %1 != undefined
@@ -114,7 +114,7 @@ fn status_of (FuncId(2)) -> Float
     goto bb5
   bb4:
     %7 = move %2
-    %8 = move %7.field3
+    %8 = copy %7.field3
     goto bb5
   bb5:
     %9 = -1.0

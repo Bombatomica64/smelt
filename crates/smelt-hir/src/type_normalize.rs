@@ -283,6 +283,7 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
         | Type::BigInt
         | Type::Float
         | Type::String
+        | Type::Variants(_)
         | Type::PyStr
         | Type::Symbol
         | Type::PropKey

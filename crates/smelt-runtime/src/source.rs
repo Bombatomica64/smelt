@@ -300,6 +300,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/keyed_record.rs"),
     },
     RuntimeModule {
+        name: "variants",
+        source: include_str!("runtime/variants.rs"),
+    },
+    RuntimeModule {
         name: "list",
         source: include_str!("runtime/list.rs"),
     },
@@ -681,24 +685,63 @@ fn regions() -> &'static HashMap<&'static str, Region> {
     })
 }
 
+/// One line that may hold a marker, a directive or a span.
+struct MarkedLine<'a> {
+    /// The offset of the line's first byte.
+    start: usize,
+    /// The offset just past the line, its newline included.
+    end: usize,
+    /// The line, without its newline.
+    text: &'a str,
+}
+
+/// The character every marker, directive and span contains.
+const MARK: char = '@';
+
+/// The lines of `source` that contain [`MARK`], in order.
+///
+/// The runtime text has some 40,000 lines and every build reads all of them, so
+/// the search is for the character, not line by line.
+fn marked_lines(source: &str) -> impl Iterator<Item = MarkedLine<'_>> {
+    let mut from = 0_usize;
+    std::iter::from_fn(move || {
+        let at = from.saturating_add(source.get(from..)?.find(MARK)?);
+        let (before, after) = source.split_at_checked(at)?;
+        let start = before
+            .rfind('\n')
+            .map_or(0, |newline| newline.saturating_add(1));
+        let end = after.find('\n').map_or(source.len(), |newline| {
+            at.saturating_add(newline).saturating_add(1)
+        });
+        from = end;
+        let text = source.get(start..end)?.lines().next()?;
+        Some(MarkedLine { start, end, text })
+    })
+}
+
+/// The 1-based number of the line of `source` that starts at `start`.
+fn line_number(source: &str, start: usize) -> usize {
+    source
+        .get(..start)
+        .map_or(0, |before| before.lines().count())
+        .saturating_add(1)
+}
+
 /// Splits one module's `source` into its regions.
 ///
 /// A byte-offset slice of the embedded text, so an item's bytes are exactly the
 /// bytes on disk.
 fn module_regions(source: &'static str) -> Vec<(&'static str, Region)> {
     let mut regions = Vec::new();
-    let mut offset = 0_usize;
     let mut open: Option<(&'static str, Option<&'static str>, usize)> = None;
-    for line in source.split_inclusive('\n') {
-        let line_start = offset;
-        offset = offset.saturating_add(line.len());
-        let trimmed = line.trim();
+    for line in marked_lines(source) {
+        let trimmed = line.text.trim();
         if let Some(marker) = trimmed.strip_prefix(ITEM_START) {
             let (name, when) = parse_marker(marker);
-            open = Some((name, when, offset));
+            open = Some((name, when, line.end));
         } else if trimmed == ITEM_END
             && let Some((name, when, start)) = open.take()
-            && let Some(text) = source.get(start..line_start)
+            && let Some(text) = source.get(start..line.start)
         {
             regions.push((name, Region { text, when }));
         }
@@ -793,9 +836,9 @@ pub fn item_enabled(name: &str, flags: &dyn Fn(&str) -> bool) -> bool {
 /// One step of a rendered item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum RenderedLine<'a> {
-    /// A line of text, without its newline. It borrows the item's text unless a
-    /// span was resolved in it.
+pub enum RenderedPart<'a> {
+    /// One or more whole lines of text, without the last one's newline. They
+    /// borrow the item's text unless a span was resolved in them.
     Text(std::borrow::Cow<'a, str>),
     /// The emitter supplies the lines of this slot here.
     Slot(&'a str),
@@ -843,15 +886,13 @@ impl std::error::Error for MarkupError {}
 /// opens inside another, every `item-end` closes one, every region is closed.
 fn check_module(module: &'static str, source: &str) -> Result<(), MarkupError> {
     let mut open = false;
-    let mut last = 0;
-    for (index, line) in source.lines().enumerate() {
-        let trimmed = line.trim();
+    for line in marked_lines(source) {
+        let trimmed = line.text.trim();
         let unbalanced = |reason| MarkupError::Unbalanced {
             within: module,
-            line: index.saturating_add(1),
+            line: line_number(source, line.start),
             reason,
         };
-        last = index.saturating_add(1);
         if trimmed.starts_with(ITEM_START) {
             if open {
                 return Err(unbalanced("an item opens inside another item"));
@@ -867,7 +908,7 @@ fn check_module(module: &'static str, source: &str) -> Result<(), MarkupError> {
     if open {
         return Err(MarkupError::Unbalanced {
             within: module,
-            line: last,
+            line: source.lines().count(),
             reason: "an item is never closed",
         });
     }
@@ -882,15 +923,13 @@ fn check_module(module: &'static str, source: &str) -> Result<(), MarkupError> {
 fn check_region(name: &'static str, text: &str) -> Result<(), MarkupError> {
     // One entry per open `if`: whether its `else` was seen.
     let mut open: Vec<bool> = Vec::new();
-    let mut last = 0;
-    for (index, line) in text.lines().enumerate() {
+    for line in marked_lines(text) {
         let unbalanced = |reason| MarkupError::Unbalanced {
             within: name,
-            line: index.saturating_add(1),
+            line: line_number(text, line.start),
             reason,
         };
-        last = index.saturating_add(1);
-        let trimmed = line.trim_start();
+        let trimmed = line.text.trim_start();
         if trimmed.starts_with(IF) {
             open.push(false);
         } else if trimmed == ELSE {
@@ -906,12 +945,12 @@ fn check_region(name: &'static str, text: &str) -> Result<(), MarkupError> {
         } else if trimmed.starts_with(DIRECTIVE) && !trimmed.starts_with(SLOT) {
             return Err(unbalanced("an unknown `@smelt:` directive"));
         }
-        check_spans(line).map_err(unbalanced)?;
+        check_spans(line.text).map_err(unbalanced)?;
     }
     if !open.is_empty() {
         return Err(MarkupError::Unbalanced {
             within: name,
-            line: last,
+            line: text.lines().count(),
             reason: "an `if` is never closed",
         });
     }
@@ -985,15 +1024,28 @@ pub fn check_markup() -> Result<(), MarkupError> {
 pub fn render_item(
     name: &str,
     flags: &dyn Fn(&str) -> bool,
-) -> Result<Vec<RenderedLine<'static>>, MarkupError> {
+) -> Result<Vec<RenderedPart<'static>>, MarkupError> {
     check_markup()?;
     let region = regions()
         .get(name)
         .ok_or_else(|| MarkupError::UnknownItem(name.to_owned()))?;
-    let mut lines = Vec::new();
+    let mut parts = Vec::new();
     // One entry per open `if`: whether its current arm is the live one.
     let mut arms: Vec<bool> = Vec::new();
-    for line in region.text.lines() {
+    // Where the lines start that are emitted as they stand, up to this one: most
+    // of the runtime is such lines, so they are copied together.
+    let mut plain: Option<usize> = None;
+    let mut end = 0_usize;
+    for line in region.text.split_inclusive('\n') {
+        let start = end;
+        end = end.saturating_add(line.len());
+        let is_live = arms.iter().all(|arm| *arm);
+        if is_live && is_plain(line) {
+            plain.get_or_insert(start);
+            continue;
+        }
+        parts.extend(plain_part(region.text, plain.take(), start));
+        let line = line.trim_end_matches('\n');
         let trimmed = line.trim_start();
         if let Some(expr) = trimmed.strip_prefix(IF) {
             arms.push(holds(expr, flags));
@@ -1003,17 +1055,35 @@ pub fn render_item(
             }
         } else if trimmed == END {
             arms.pop();
-        } else if !arms.iter().all(|arm| *arm) || trimmed.starts_with(NOTE) {
+        } else if !is_live || trimmed.starts_with(NOTE) {
             // A dead arm, or a note.
         } else if let Some(slot) = trimmed.strip_prefix(SLOT) {
-            lines.push(RenderedLine::Slot(slot.trim()));
-        } else if let Some(text) = line.strip_prefix(ALTERNATE) {
-            lines.push(RenderedLine::Text(resolve_spans(text, flags)));
+            parts.push(RenderedPart::Slot(slot.trim()));
         } else {
-            lines.push(RenderedLine::Text(resolve_spans(line, flags)));
+            let text = line.strip_prefix(ALTERNATE).unwrap_or(line);
+            parts.push(RenderedPart::Text(resolve_spans(text, flags)));
         }
     }
-    Ok(lines)
+    parts.extend(plain_part(region.text, plain, end));
+    Ok(parts)
+}
+
+/// Whether a live `line` is emitted as it stands.
+fn is_plain(line: &str) -> bool {
+    !line.contains(MARK)
+        && !line.starts_with(ALTERNATE)
+        && !line.trim_ascii_start().starts_with(NOTE)
+}
+
+/// The lines of `text` from `start`, if there are any, up to `end`.
+fn plain_part(
+    text: &'static str,
+    start: Option<usize>,
+    end: usize,
+) -> Option<RenderedPart<'static>> {
+    let lines = text.get(start?..end)?;
+    let lines = lines.strip_suffix('\n').unwrap_or(lines);
+    Some(RenderedPart::Text(std::borrow::Cow::Borrowed(lines)))
 }
 
 /// Resolves the inline spans of one line.
@@ -1048,7 +1118,7 @@ fn resolve_spans(
 #[cfg(test)]
 mod tests {
     use super::{
-        ITEM_END, ITEM_START, RenderedLine, holds, item_enabled, item_names, item_source, modules,
+        ITEM_END, ITEM_START, RenderedPart, holds, item_enabled, item_names, item_source, modules,
         render_item,
     };
 
@@ -1082,6 +1152,34 @@ mod tests {
         for name in item_names() {
             let text = item_source(name).expect("listed item resolves");
             assert_eq!(super::check_region(name, text), Ok(()), "item {name}");
+        }
+    }
+
+    /// The search for [`super::MARK`] finds the lines a read of every line finds,
+    /// at the same offsets, and no marker is spelled without that character.
+    #[test]
+    fn marked_lines_are_the_lines_that_hold_a_mark() {
+        use super::{DIRECTIVE, ELSE, END, IF, MARK, SLOT, SPAN_END, SPAN_IF};
+        for marker in [
+            ITEM_START, ITEM_END, DIRECTIVE, IF, ELSE, END, SLOT, SPAN_IF, SPAN_END,
+        ] {
+            assert!(marker.contains(MARK), "`{marker}` would never be found");
+        }
+        let edges = "@a\n@b\n\nc @ @\r\nplain\n  @last";
+        for source in modules().iter().map(|module| module.source).chain([edges]) {
+            let mut offset = 0;
+            let mut expected = Vec::new();
+            for line in source.split_inclusive('\n') {
+                let start = offset;
+                offset += line.len();
+                if line.contains(MARK) {
+                    expected.push((start, offset, line.lines().next().unwrap_or_default()));
+                }
+            }
+            let found: Vec<_> = super::marked_lines(source)
+                .map(|line| (line.start, line.end, line.text))
+                .collect();
+            assert_eq!(found, expected);
         }
     }
 
@@ -1270,12 +1368,13 @@ mod tests {
     #[test]
     fn item_text_has_no_module_relative_paths() {
         for name in item_names() {
-            let lines = render_item(name, &|_| true).expect("indexed item must resolve");
+            let parts = render_item(name, &|_| true).expect("indexed item must resolve");
             let mut opened_module = false;
-            for line in lines {
-                let RenderedLine::Text(line) = line else {
-                    continue;
-                };
+            let texts = parts.iter().filter_map(|part| match part {
+                RenderedPart::Text(text) => Some(text.lines()),
+                RenderedPart::Slot(_) => None,
+            });
+            for line in texts.flatten() {
                 if line.trim_start().starts_with("//") {
                     continue;
                 }

@@ -17,9 +17,9 @@ use std::{
 
 use common::{
     NODE_ORACLE, TempProject, TestResult, build_generated_tests, cargo_run_manifest,
-    cargo_test_manifest, ensure, ensure_eq, ensure_program_prints, node_runs_typescript,
-    output_within, program_run_limit, remembered, run_generated_tests, smelt_in, tool_missing,
-    workspace_root,
+    cargo_test_manifest, ensure, ensure_eq, ensure_program_prints, nested_cargo,
+    node_runs_typescript, output_within, program_run_limit, remembered, run_generated_tests,
+    smelt_in, tool_missing, workspace_root,
 };
 
 /// The order of the import declarations of each module in `src`.
@@ -741,8 +741,7 @@ fn test_file_importing_the_entry_evaluates_in_node_order() -> TestResult {
         fs::write(root.join("Smelt.toml"), manifest)?;
         smelt_in(root, &["build"])?;
         remembered(root, || {
-            let build =
-                build_generated_tests(&mut Command::new("cargo"), &root.join("dist/Cargo.toml"))?;
+            let build = build_generated_tests(&mut nested_cargo(), &root.join("dist/Cargo.toml"))?;
             let output = run_generated_tests(build.executables(), |run| {
                 run.arg("--nocapture");
             })?;

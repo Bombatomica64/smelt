@@ -6612,7 +6612,7 @@ fn main() {
     _smelt_tmp_16 = JsString::join(words.get(1).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'join')")).borrow().iter(), smelt_text!("+"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_15), SmeltFormatArg::Text(&_smelt_tmp_16)]); };
     _smelt_tmp_18 = (7.0, smelt_text!("seven").clone());
-    let _smelt_tmp_19: (JsString, f64) = swap(&_smelt_tmp_18);
+    let _smelt_tmp_19: (JsString, f64) = swap(_smelt_tmp_18);
     label = _smelt_tmp_19.0;
     count = _smelt_tmp_19.1;
     _smelt_tmp_22 = label.to_upper_case();
@@ -6698,9 +6698,9 @@ pub(crate) fn chunk<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
     return SmeltList::from(out);
 }
 
-pub(crate) fn swap<A: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, B: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(pair: &(A, B)) -> (B, A) {
-    let _smelt_tmp_1: B = pair.1.clone();
-    let _smelt_tmp_2: A = pair.0.clone();
+pub(crate) fn swap<A: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, B: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(pair: (A, B)) -> (B, A) {
+    let _smelt_tmp_1: B = pair.1;
+    let _smelt_tmp_2: A = pair.0;
     let _smelt_tmp_3: (B, A) = (_smelt_tmp_1, _smelt_tmp_2);
     return _smelt_tmp_3;
 }

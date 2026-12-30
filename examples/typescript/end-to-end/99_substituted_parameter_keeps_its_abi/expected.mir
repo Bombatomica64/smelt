@@ -41,22 +41,22 @@ fn main (FuncId(1)) -> None throws
   bb1:
     %0 = move %2
     %4 = closure_call copy %0.field2(2.0)
-    %5 = call @console_log(move %4.field1) -> bb2
+    %5 = call @console_log(copy %4.field1) -> bb2
   bb2:
     %7 = closure_call copy %0.field2(7.0)
-    %8 = call @console_log(move %7.field1) -> bb3
+    %8 = call @console_log(copy %7.field1) -> bb3
   bb3:
-    %9 = string_join move %0.field3, ","
+    %9 = string_join copy %0.field3, ","
     %10 = call @console_log(move %9) -> bb4
   bb4:
     %11 = call fn0<#4 = type 6>("a") -> bb5
   bb5:
     %1 = move %11
     %13 = closure_call copy %1.field2("b")
-    %14 = call @console_log(move %13.field1) -> bb6
+    %14 = call @console_log(copy %13.field1) -> bb6
   bb6:
     %16 = closure_call copy %1.field2("c")
-    %17 = string_join move %16.field3, "|"
+    %17 = string_join copy %16.field3, "|"
     %18 = call @console_log(move %17) -> bb7
   bb7:
     return undefined

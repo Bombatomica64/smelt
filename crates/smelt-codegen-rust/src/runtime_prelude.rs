@@ -24,7 +24,7 @@
 use smelt_mir::Mir;
 use smelt_runtime::order::Entry;
 use smelt_runtime::order::ORDER;
-use smelt_runtime::source::{RenderedLine, holds, item_enabled, render_item};
+use smelt_runtime::source::{RenderedPart, holds, item_enabled, render_item};
 
 use crate::crate_builder::CRATE_HEADER;
 use crate::emitter::weak_receiver::ShareCheck;
@@ -33,7 +33,7 @@ use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::CodeWriter;
 use crate::{EmitError, GeneratedAllocator, stdlib};
 
-/// Writes `entries` under the program's flags.
+/// Writes `entries` under the program's flags, to a writer that indents nothing.
 ///
 /// # Errors
 ///
@@ -41,7 +41,7 @@ use crate::{EmitError, GeneratedAllocator, stdlib};
 /// define.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "`Entry` and `RenderedLine` are `#[non_exhaustive]` in their crate, so a catch-all is mandatory; a disabled item or blank line is skipped"
+    reason = "`Entry` and `RenderedPart` are `#[non_exhaustive]` in their crate, so a catch-all is mandatory; a disabled item or blank line is skipped"
 )]
 pub(crate) fn emit_entries(
     writer: &mut CodeWriter,
@@ -55,14 +55,14 @@ pub(crate) fn emit_entries(
     for entry in entries {
         match entry {
             Entry::Item(name) if item_enabled(name, &flags) => {
-                let lines = render_item(name, &flags).map_err(|error| {
+                let parts = render_item(name, &flags).map_err(|error| {
                     EmitError::new(format!("the runtime order names `{name}`: {error}"))
                 })?;
-                for line in lines {
-                    match line {
-                        RenderedLine::Text(text) => writer.line(text),
-                        RenderedLine::Slot(slot) => emit_slot(writer, slot, mir, context)?,
-                        _ => return Err(EmitError::new("unknown rendered runtime line")),
+                for part in parts {
+                    match part {
+                        RenderedPart::Text(text) => writer.line(text),
+                        RenderedPart::Slot(slot) => emit_slot(writer, slot, mir, context)?,
+                        _ => return Err(EmitError::new("unknown rendered runtime part")),
                     }
                 }
             }
@@ -92,9 +92,9 @@ pub(crate) fn rendered_entries(entries: &[Entry], flags: &dyn Fn(&str) -> bool) 
     for entry in entries {
         match entry {
             Entry::Item(name) if item_enabled(name, flags) => {
-                for line in render_item(name, flags).unwrap_or_default() {
-                    if let RenderedLine::Text(line) = line {
-                        text.push_str(&line);
+                for part in render_item(name, flags).unwrap_or_default() {
+                    if let RenderedPart::Text(lines) = part {
+                        text.push_str(&lines);
                         text.push('\n');
                     }
                 }
@@ -463,6 +463,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "string_to_number" => Need::StringToNumber,
         "js_string" => Need::JsString,
         "js_null" => Need::JsNull,
+        "variants" => Need::Variants,
         "absences" => Need::Absences,
         "nested_absence" => Need::NestedAbsence,
         "nullish_test" => Need::NullishTest,

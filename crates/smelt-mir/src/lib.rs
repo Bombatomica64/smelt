@@ -34,6 +34,8 @@
 pub mod absent_locals;
 pub mod arm_fields;
 pub mod borrow_region;
+/// What the branches a run took say of the locals.
+pub mod branch_facts;
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
 /// Closure construction sites, the source of capture `source_local`s.
@@ -44,6 +46,8 @@ mod compared_lists;
 mod compile;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
+/// What defines the text in each variable.
+pub mod definitions;
 pub mod flow_graph;
 /// Compact MIR formatting utilities.
 mod format;
@@ -56,6 +60,8 @@ pub mod index;
 pub mod list_borrow;
 /// Escape analysis for list-typed locals.
 pub mod list_escape;
+/// Which variables can be an enum of the texts they are declared with.
+pub mod literal_variants;
 pub mod loan;
 /// HIR-to-MIR lowering pipeline.
 mod lower;
@@ -71,12 +77,17 @@ pub mod presence;
 pub mod reachability;
 /// Record types that can be names of one object.
 pub mod record_storage;
+/// Where a storage is worked on through another name than its own.
+pub mod seen_at;
 /// Which types share their storage when a value of them is copied.
 pub mod shared_storage;
 pub mod sharing;
 /// Properties that may hold a value their declared type does not have.
+mod stored_fields;
 pub mod stray_properties;
 pub mod strong_components;
+/// Which text properties of records are followed as variables.
+pub mod text_fields;
 /// Which frames must clear the `this` receiver channel at entry.
 pub mod this_channel;
 /// The IR's own read/define traversal.
@@ -92,8 +103,6 @@ mod types;
 mod unused_records;
 /// MIR validation and diagnostics.
 mod validate;
-/// Whether a Python container can be given a value of another type.
-pub mod wide_stores;
 pub mod written_parameters;
 
 pub use closure_sites::{

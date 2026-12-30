@@ -185,7 +185,7 @@ async fn main (FuncId(1)) -> None throws
     switch move %39 ? bb6 : bb8
   bb6:
     %1 = copy %36[copy %37]!inb
-    %2 = tuple_index move %1, 0
+    %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
     %42 = call @console_log_format(move %2, move %3) -> bb9
   bb7:
@@ -261,7 +261,7 @@ async fn main (FuncId(1)) -> None throws
     switch move %84 ? bb22 : bb24
   bb22:
     %8 = copy %81[copy %82]!inb
-    %9 = tuple_index move %8, 0
+    %9 = tuple_index copy %8, 0
     %10 = tuple_index move %8, 1
     %87 = call @console_log_format(move %9, move %10) -> bb25
   bb23:
@@ -295,7 +295,7 @@ async fn main (FuncId(1)) -> None throws
     switch move %104 ? bb28 : bb30
   bb28:
     %15 = copy %101[copy %102]!inb
-    %16 = tuple_index move %15, 0
+    %16 = tuple_index copy %15, 0
     %17 = tuple_index move %15, 1
     %107 = unknown_is String copy %17
     switch move %107 ? bb31 : bb32

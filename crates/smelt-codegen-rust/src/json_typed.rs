@@ -137,6 +137,7 @@ fn writes_json_in(
             | Type::Float
             | Type::FixedInt(smelt_hir::IntWidth::I32)
             | Type::String
+            | Type::Variants(_)
             | Type::Unknown,
         ) => true,
         // A type parameter is written by whatever it is bound to, through the
