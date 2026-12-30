@@ -6,7 +6,7 @@ use super::table::{Handed, Least, Obstacle, Program, Table};
 use super::translate::Outside;
 use crate::sharing::Facts;
 use crate::testing::{fail, optimized};
-use crate::{BodyOwner, Mir, Operand, Statement};
+use crate::{BodyOwner, LocalId, LocalKind, Mir, Operand, Statement};
 
 /// The answer for `mir`, an application.
 fn table_of(mir: &Mir) -> Table {
@@ -250,7 +250,11 @@ fn a_field_is_there_for_the_value_stored_into_it() {
     let blocks = mir.functions.iter_mut().flat_map(|it| &mut it.blocks);
     for statement in blocks.flat_map(|block| &mut block.statements) {
         if let Statement::AssignPlace { place, value } = statement {
-            value.reads_mut(|operand| *operand = Operand::Copy(place.clone()));
+            value.reads_mut(|operand| {
+                if operand.place().is_some() {
+                    *operand = Operand::Copy(place.clone());
+                }
+            });
         }
     }
     assert_eq!(obstacles_in(&mir), [Obstacle::UsedAgain]);
@@ -330,4 +334,24 @@ fn a_union_that_is_narrowed_to_read_a_field_is_lent() {
 fn a_union_that_is_narrowed_to_keep_the_arm_is_copied() {
     let kept = of_each_event("if (event.kind === 'paid') { kept.push(event); }");
     assert_eq!(obstacles(&kept).len(), 1);
+}
+
+/// The text goes on into another one that is made of it, so one copy is needed: where
+/// that is made, and not where the name is bound.
+#[test]
+fn a_copy_is_made_where_the_value_is_kept() {
+    let source =
+        "export function f(into: string[], pairs: [string, string][], last: string): void {
+        for (const pair of pairs) { const name = pair[0]; into.push(name + last); }
+    }";
+    let mir = optimized(source);
+    let table = table_of(&mir);
+    let name = mir.functions.iter().find_map(|it| {
+        let named = |kind: &LocalKind| matches!(kind, LocalKind::UserBinding(symbol) if mir.symbols.get(*symbol) == Some("name"));
+        let local = it.locals.iter().position(|decl| named(&decl.kind))?;
+        Some((it.id, LocalId(u32::try_from(local).ok()?)))
+    });
+    let (function, name) = name.unwrap_or_else(|| fail("no `name`".to_owned()));
+    let row = table.row(BodyOwner::Function(function));
+    assert!(row.is_some_and(|it| it.lent.contains(&name)));
 }

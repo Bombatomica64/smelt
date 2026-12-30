@@ -136,7 +136,7 @@ pub(super) fn rank(model: &Model, today: &[bool]) -> Vec<u8> {
         for step in body.blocks.iter().flat_map(|block| &block.steps) {
             if let Step::Site { site, to, .. } = step
                 && let Some(kind) = kinds.get(*to)
-                && let Some(None) = model.settled.get(*kind)
+                && matches!(model.settled.get(*kind), Some(None))
                 && let Some(second @ 1) = rank.get_mut(*site)
             {
                 *second = 2;
