@@ -6,20 +6,29 @@ use super::table::{Handed, Least, Obstacle, Program, Table};
 use super::translate::Outside;
 use crate::sharing::Facts;
 use crate::testing::{fail, optimized};
-use crate::{BodyOwner, Mir};
+use crate::{BodyOwner, Mir, Operand, Statement};
+
+/// The answer for `mir`, an application.
+fn table_of(mir: &Mir) -> Table {
+    let none: HashSet<smelt_hir::Symbol> = HashSet::new();
+    Table::of(mir, &none, false, Least::Sites).unwrap_or_else(|| fail("no answer".to_owned()))
+}
 
 /// The answer for `source`, an application.
 fn answer(source: &str) -> (Mir, Table) {
     let mir = optimized(source);
-    let none: HashSet<smelt_hir::Symbol> = HashSet::new();
-    let table =
-        Table::of(&mir, &none, false, Least::Sites).unwrap_or_else(|| fail("no answer".to_owned()));
+    let table = table_of(&mir);
     (mir, table)
 }
 
 /// The obstacle of every copy the answer keeps in `source`.
 fn obstacles(source: &str) -> Vec<Obstacle> {
-    let (mir, table) = answer(source);
+    obstacles_in(&optimized(source))
+}
+
+/// The obstacle of every copy the answer keeps in `mir`.
+fn obstacles_in(mir: &Mir) -> Vec<Obstacle> {
+    let table = table_of(mir);
     mir.bodies()
         .filter_map(|body| table.row(body.owner))
         .flat_map(|row| row.handed.values())
@@ -221,6 +230,30 @@ fn a_field_leaves_its_record_before_it_is_stored_again() {
         obstacles(&given("p.right = `m${n}`;")),
         [Obstacle::UsedAgain]
     );
+}
+
+/// `p.left = <something that looks at p.left>` needs the value the field has until
+/// then. TypeScript is lowered with the read in a statement of its own, so the store
+/// is written by hand.
+#[test]
+fn a_field_is_there_for_the_value_stored_into_it() {
+    let source = format!(
+        "{PAIR}function f(into: string[], all: Pair[], n: number): void {{
+            const p: Pair = {{ left: `l${{n}}`, right: `r${{n}}` }};
+            keep(into, p.left);
+            p.left = `m${{n}}`;
+            all.push(p);
+        }}"
+    );
+    let mut mir = optimized(&source);
+    assert_eq!(obstacles_in(&mir), []);
+    let blocks = mir.functions.iter_mut().flat_map(|it| &mut it.blocks);
+    for statement in blocks.flat_map(|block| &mut block.statements) {
+        if let Statement::AssignPlace { place, value } = statement {
+            value.reads_mut(|operand| *operand = Operand::Copy(place.clone()));
+        }
+    }
+    assert_eq!(obstacles_in(&mir), [Obstacle::UsedAgain]);
 }
 
 #[test]

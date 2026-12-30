@@ -136,6 +136,12 @@ impl Model {
             .get_or_init(|| self.program.iter().map(uses).collect())
     }
 
+    /// Whether `step` gives its name a whole variable that the program moves.
+    pub(super) fn hands_over(&self, step: &Step) -> bool {
+        matches!(step, Step::Site { site, path, .. }
+            if path.is_empty() && self.sites.get(*site).is_some_and(|spot| !spot.copies))
+    }
+
     /// The model of a program.
     pub(super) fn of(source: Source<'_>) -> Self {
         let mut model = Self::default();
@@ -956,6 +962,8 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         }
         self.ends();
         if let Some((name, path)) = self.part_replaced(statement) {
+            // What is there until now may be a part of what the value looks at.
+            self.look(looks.clone());
             self.step(Step::Store(name, path));
         } else if let Statement::AssignPlace {
             place: place @ (Place::Field { .. } | Place::Index { .. }),

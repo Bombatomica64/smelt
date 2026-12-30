@@ -190,6 +190,16 @@ function swapped(p: [string, string]): string {
   const [c, d] = q;
   return a + b + c + d + q[0] + p[0];
 }
+// Of a value that a call makes, also where the way goes on to several blocks.
+function made(n: number, on: boolean): string {
+  const u = user(n);
+  const home = u.home;
+  const again = u;
+  let out = "";
+  if (on) out += home.tags.join("+") + u.name;
+  out += u.name + home.tags.length + again.home.tags.join("-") + u.home.tags.length;
+  return out;
+}
 
 show(beside(user(1)));
 show(wholeGoes(user(2)));
@@ -212,4 +222,5 @@ show(depth(tree), leftmost(tree));
 show(optional({ other: null }), optional({ inner: { list: [1, 2] }, other: "o" }), optional({ inner: { text: "t", list: [] }, other: "" }));
 show(new Store(user(27)).add(user(28)).add(user(29)).names());
 show(swapped(["p", "q"]));
+show(made(31, true), made(32, false));
 later(user(30)).then((t) => { show(t, kept.length, kept.map((u) => u.name + u.home.tags.join("")).join(",")); });

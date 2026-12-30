@@ -11,6 +11,7 @@
 //! a copy, and so does every other that refers through it: the answer allows that
 //! the local gets another value meanwhile, which a variable of its own does not.
 
+use super::definitions::{base_of, read_of};
 use super::*;
 use crate::rust::RustExpr;
 
@@ -31,22 +32,17 @@ impl FunctionEmitter<'_> {
         let is_bound = |local: &LocalId| self.binds_reference(*local).unwrap_or(false);
         let bound = body.references.iter().copied().filter(is_bound);
         let mut found: HashSet<LocalId> = bound.collect();
-        loop {
-            let refused: Vec<LocalId> = found
-                .iter()
-                .copied()
-                .filter(|local| {
-                    let mut bases = self.assigned_to(*local).filter_map(|it| self.base_of(it));
-                    !bases.all(|base| self.is_bound_as_answered(base, &found))
-                })
-                .collect();
-            if refused.is_empty() {
-                return found;
-            }
-            for local in refused {
-                found.remove(&local);
+        let refused = found.iter().copied().filter(|local| {
+            let mut bases = self.assigned_to(*local).filter_map(base_of);
+            !bases.all(|base| self.is_bound_as_answered(base, &found))
+        });
+        let mut open: Vec<LocalId> = refused.collect();
+        while let Some(local) = open.pop() {
+            if found.remove(&local) {
+                open.extend(self.read_out_of(local));
             }
         }
+        found
     }
 
     /// Whether `base` is a reference in the generated code if the answer says so.
@@ -82,10 +78,8 @@ impl FunctionEmitter<'_> {
             let Some(part) = self.part_read(value)? else {
                 return Ok(false);
             };
-            let lasts = self.outlives(part.base, local)
-                && views
-                    .iter()
-                    .all(|view| self.outlives_view(part.base, *view));
+            let mut through = views.iter().chain([&local]);
+            let lasts = through.all(|it| self.outlives(part.base, *it));
             if part.text.is_none() || !lasts {
                 return Ok(false);
             }
@@ -106,56 +100,10 @@ impl FunctionEmitter<'_> {
             && !self.is_folded_throw_payload(local))
     }
 
-    /// Whether the variable of `base` is there wherever that of `local` is.
-    fn outlives(&self, base: LocalId, local: LocalId) -> bool {
-        let is_declared_first = || {
-            let entry = self.function.blocks.iter();
-            entry
-                .filter(|block| block.id == self.function.entry)
-                .flat_map(|block| &block.statements)
-                .any(|statement| statement.defs() == Some(base))
-        };
-        self.function.params.contains(&base)
-            || !self.predeclared_locals.contains(&local)
-            || self.predeclared_locals.contains(&base)
-            || is_declared_first()
-    }
-
-    /// The values assigned to `local`.
-    fn assigned_to(&self, local: LocalId) -> impl Iterator<Item = &Rvalue> {
-        self.function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .filter(move |statement| statement.defs() == Some(local))
-            .filter_map(Statement::value)
-    }
-
-    /// The operand that `value` reads, and the item of a tuple it takes out of it.
-    fn read_of(value: &Rvalue) -> Option<(&Place, Option<usize>)> {
-        if let Rvalue::Use(operand) = value {
-            return Some((operand.place()?, None));
-        }
-        let Rvalue::TupleIndex { tuple, index } = value else {
-            return None;
-        };
-        Some((tuple.place()?, Some(*index)))
-    }
-
-    /// The local that `value` is read out of.
-    fn base_of(&self, value: &Rvalue) -> Option<LocalId> {
-        match Self::read_of(value)?.0 {
-            Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. } => {
-                Some(*base)
-            }
-            Place::Global { .. } => None,
-        }
-    }
-
     /// What `value` reads, where it is. `None` if it is no read of a place, or one
     /// out of a variable that does not hold its value itself.
     fn part_read(&self, value: &Rvalue) -> Result<Option<PartOf>, EmitError> {
-        let (Some((place, item)), Some(base)) = (Self::read_of(value), self.base_of(value)) else {
+        let (Some((place, item)), Some(base)) = (read_of(value), base_of(value)) else {
             return Ok(None);
         };
         if !self.is_plain_binding(base)? || self.place_is_reference_class_field(place) {
@@ -259,12 +207,8 @@ impl FunctionEmitter<'_> {
         let mut found = HashSet::new();
         let mut open = vec![root];
         while let Some(base) = open.pop() {
-            for statement in self.function.blocks.iter().flat_map(|it| &it.statements) {
-                if let Some((local, value)) = statement.defs().zip(statement.value())
-                    && self.base_of(value) == Some(base)
-                    && is_reference(local)
-                    && found.insert(local)
-                {
+            for local in self.read_out_of(base) {
+                if is_reference(local) && found.insert(local) {
                     open.push(local);
                 }
             }

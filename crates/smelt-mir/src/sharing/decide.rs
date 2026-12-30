@@ -90,12 +90,15 @@ struct Standing<'a> {
     named: Vec<BTreeSet<usize>>,
     /// The function of each site.
     home: Vec<usize>,
+    /// Whether the names of a kind are only ever handed whole variables that nothing
+    /// needs again.
+    is_handed: Vec<bool>,
     /// How many fields into a cell it is said exactly where a reference points.
     exact: usize,
 }
 
 impl<'a> Standing<'a> {
-    /// No copy, and a reference wherever one is possible.
+    /// No copy, and the usual choice of owner or reference.
     fn new(model: &'a Model, exact: usize) -> Self {
         let mut named = vec![BTreeSet::new(); model.settled.len()];
         for (function, kinds) in model.kind.iter().enumerate() {
@@ -106,8 +109,18 @@ impl<'a> Standing<'a> {
             }
         }
         let mut home = vec![0; model.sites.len()];
+        let mut is_handed: Vec<bool> = (0..model.settled.len())
+            .map(|kind| kind >= model.parameters)
+            .collect();
         for (function, body) in model.program.iter().enumerate() {
             for step in body.blocks.iter().flat_map(|block| &block.steps) {
+                if let Some(known) = step
+                    .fills()
+                    .and_then(|name| model.kind.get(function)?.get(name))
+                    .and_then(|kind| is_handed.get_mut(*kind))
+                {
+                    *known &= model.hands_over(step);
+                }
                 let site = step.hands().map(|(site, ..)| site);
                 if let Some(known) = site.and_then(|number| home.get_mut(number)) {
                     *known = function;
@@ -131,6 +144,7 @@ impl<'a> Standing<'a> {
             copies: vec![false; model.sites.len()],
             named,
             home,
+            is_handed,
             exact,
         };
         standing.owns = (0..model.settled.len())
@@ -143,12 +157,16 @@ impl<'a> Standing<'a> {
     /// answers cost the same: no copy, and a reference. A copy is then made where
     /// a value is kept and not where it is read, so a way that keeps nothing makes
     /// none.
+    ///
+    /// A name that is only handed whole variables nothing needs again owns them: the
+    /// move is free, and the value stays for as long as the name does. A reference
+    /// would need the other variable to stay.
     fn usual(&self, choice: Choice) -> bool {
         match choice {
             Choice::Copies(_) => false,
             Choice::Owns(kind) => {
                 let settled = self.model.settled.get(kind).copied().flatten();
-                settled.unwrap_or(false)
+                settled.unwrap_or_else(|| self.is_handed.get(kind).is_some_and(|it| *it))
             }
         }
     }

@@ -8,7 +8,7 @@ use crate::verified_program;
 /// of two ways, across a `yield` and an `await`, and out of a list that is written.
 ///
 /// On the same source: a part that is only looked at is read by reference, also
-/// through the parts around it, and one of an element gives the list back before the
+/// through the parts around it or of what a call has made, and one of an element gives the list back before the
 /// write. Where one copy has to be made, it is that of the part and not of the record
 /// that holds it.
 #[test]
@@ -17,6 +17,8 @@ fn parts_are_referred_to() -> TestResult {
     for (name, expected) in [
         ("beside", "let name: &JsString = &u.name;"),
         ("through", "let home: &Address = &u.home;"),
+        ("made", "home = &u.home;"),
+        ("made", "again = &u;"),
         ("one_way", "let mut w: &User = b;"),
         ("given_back", "drop(u);"),
         ("depth", "let below: &SmeltList<Tree> = &t.below;"),

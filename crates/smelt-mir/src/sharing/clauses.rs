@@ -9,12 +9,12 @@
 //! [`super::check::settled`] is what decides that an answer is right. Nothing
 //! relies on the clauses for that.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use super::check::{Before, Cell, Mark, Uses, onward, walk_back};
 use super::region::{Later, Region};
 use super::translate::Kind;
-use super::{Body, Name, Path, Site, Step, WHOLE};
+use super::{Block, Body, Name, Path, Site, Step, WHOLE};
 
 /// One choice an answer makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -47,7 +47,7 @@ type Chain = Vec<(Choice, bool)>;
 type Found = (Clause, Option<Name>);
 
 /// The references and where they may point, each with one way it does.
-type Points = BTreeMap<Name, BTreeMap<Cell, Chain>>;
+pub(super) type Points = BTreeMap<Name, BTreeMap<Cell, Chain>>;
 
 /// What is known where a step is taken.
 #[derive(Clone, Copy)]
@@ -356,15 +356,63 @@ impl Judged<'_> {
 
     /// Every clash of `body`, where `uses` is what it uses, in the order of its steps.
     pub(super) fn clashes(self, body: &Body, uses: &Uses) -> Vec<Clash> {
+        let starts = self.starts(body, uses);
+        let blocks = body.blocks.iter().zip(starts).enumerate();
+        blocks
+            .flat_map(|(index, (block, points))| self.clashes_in((index, block), uses, points))
+            .collect()
+    }
+
+    /// Where the references may point at the start of each block of `body`.
+    pub(super) fn starts(self, body: &Body, uses: &Uses) -> Vec<Points> {
         // As the check: a block that nothing leads to starts with no reference.
         let mut starts = vec![Points::new(); body.blocks.len()];
-        let mut work: VecDeque<usize> = (0..body.blocks.len()).collect();
-        let mut waits = vec![true; body.blocks.len()];
-        while let Some(index) = work.pop_front() {
-            if let Some(known) = waits.get_mut(index) {
-                *known = false;
+        let all = (0..body.blocks.len()).collect();
+        for (index, points) in self.reached(body, uses, &starts, all) {
+            if let Some(start) = starts.get_mut(index) {
+                *start = points;
             }
-            let (Some(block), Some(start)) = (body.blocks.get(index), starts.get(index)) else {
+        }
+        starts
+    }
+
+    /// Every clash of `body` under an answer that differs from one without a clash in
+    /// a single site, in the block at `home`. `starts` is where the references point
+    /// under that one: what the site changes shows in the blocks it reaches, and in no
+    /// other.
+    pub(super) fn clashes_from(
+        self,
+        body: &Body,
+        uses: &Uses,
+        (home, starts): (usize, &[Points]),
+    ) -> Vec<Clash> {
+        let mut reached = self.reached(body, uses, starts, VecDeque::from([home]));
+        if let Some(start) = starts.get(home) {
+            reached.entry(home).or_insert_with(|| start.clone());
+        }
+        let blocks = reached.into_iter();
+        blocks
+            .filter_map(|(index, points)| Some(((index, body.blocks.get(index)?), points)))
+            .flat_map(|(at, points)| self.clashes_in(at, uses, points))
+            .collect()
+    }
+
+    /// Follows the references from the start of the blocks in `work`, where `known` is
+    /// where they may point so far. The blocks for which that is not all, with all of
+    /// it.
+    fn reached(
+        self,
+        body: &Body,
+        uses: &Uses,
+        known: &[Points],
+        mut work: VecDeque<usize>,
+    ) -> BTreeMap<usize, Points> {
+        let mut found: BTreeMap<usize, Points> = BTreeMap::new();
+        let mut waiting: HashSet<usize> = work.iter().copied().collect();
+        while let Some(index) = work.pop_front() {
+            waiting.remove(&index);
+            let start = found.get(&index).or_else(|| known.get(index));
+            let (Some(block), Some(start)) = (body.blocks.get(index), start) else {
                 continue;
             };
             let mut points = start.clone();
@@ -372,60 +420,74 @@ impl Judged<'_> {
                 self.advance(step, &mut points);
             }
             for next in &block.next {
-                let (Some(known), Some(used), Some(is_waiting)) =
-                    (starts.get_mut(*next), uses.get(*next), waits.get_mut(*next))
-                else {
+                let (Some(before), Some(used)) = (known.get(*next), uses.get(*next)) else {
                     continue;
                 };
                 // Nothing asks where a name points that is not used any more.
                 let handed = used
                     .names()
                     .filter_map(|name| Some((name, points.get(&name)?)));
-                let mut is_new = false;
+                let noted = found.get(next).unwrap_or(before);
+                let mut added = Vec::new();
                 for (name, ways) in handed {
-                    let noted = known.entry(name).or_default();
-                    for (target, chain) in ways {
-                        if !noted.contains_key(target) {
-                            noted.insert(target.clone(), chain.clone());
-                            is_new = true;
-                        }
-                    }
+                    let noted = noted.get(&name);
+                    let ways = ways.iter();
+                    let new = ways
+                        .filter(|(target, _)| !noted.is_some_and(|it| it.contains_key(*target)));
+                    added.extend(new.map(|(target, chain)| (name, target.clone(), chain.clone())));
                 }
-                if is_new && !std::mem::replace(is_waiting, true) {
+                if added.is_empty() {
+                    continue;
+                }
+                let start = found.entry(*next).or_insert_with(|| before.clone());
+                for (name, target, chain) in added {
+                    start.entry(name).or_default().insert(target, chain);
+                }
+                if waiting.insert(*next) {
                     work.push_back(*next);
                 }
             }
         }
-        let mut clashes = Vec::new();
-        for (index, (block, mut points)) in body.blocks.iter().zip(starts).enumerate() {
-            let steps = block.steps.iter();
-            let before = steps.map(|step| self.advance(step, &mut points)).collect();
-            let mut found = Vec::with_capacity(block.steps.len());
-            let mut later = onward(block, uses);
-            walk_back(
-                block,
-                (before, &mut points),
-                &mut later,
-                |step, known, after| {
-                    found.push(self.step(
-                        step,
-                        Moment {
-                            points: known,
-                            later: after,
-                        },
-                    ));
-                    true
-                },
-            );
-            for (position, here) in found.into_iter().rev().enumerate() {
-                clashes.extend(here.into_iter().map(|(clause, reader)| Clash {
+        found
+    }
+
+    /// The clashes of the block at `index`, at whose start the references may point to
+    /// `points`.
+    fn clashes_in(
+        self,
+        (index, block): (usize, &Block),
+        uses: &Uses,
+        mut points: Points,
+    ) -> Vec<Clash> {
+        let steps = block.steps.iter();
+        let before = steps.map(|step| self.advance(step, &mut points)).collect();
+        let mut found = Vec::with_capacity(block.steps.len());
+        let mut later = onward(block, uses);
+        walk_back(
+            block,
+            (before, &mut points),
+            &mut later,
+            |step, known, after| {
+                found.push(self.step(
+                    step,
+                    Moment {
+                        points: known,
+                        later: after,
+                    },
+                ));
+                true
+            },
+        );
+        let in_order = found.into_iter().rev().enumerate();
+        in_order
+            .flat_map(|(position, here)| {
+                here.into_iter().map(move |(clause, reader)| Clash {
                     clause,
                     at: (index, position),
                     reader,
-                }));
-            }
-        }
-        clashes
+                })
+            })
+            .collect()
     }
 }
 

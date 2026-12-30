@@ -74,8 +74,8 @@ pub(crate) struct RepresentationPlan {
 }
 
 impl RepresentationPlan {
-    /// Decide the plan of `mir`, a settled program with these `views` and [`references`]:
-    /// once, in the order one answer needs another.
+    /// Decide the plan of `mir`, a settled program with these `views` and
+    /// [`references`]: once, in the order one answer needs another.
     ///
     /// 1. Which type parameters are Rust generics. The context they are decided
     ///    in is made from the types and operations of the program alone, so this

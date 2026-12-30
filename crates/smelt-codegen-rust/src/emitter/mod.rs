@@ -159,6 +159,7 @@ mod core;
 mod cycle_capture;
 mod date_clock;
 mod default_value;
+mod definitions;
 mod dict_entry_update;
 mod early_argument;
 pub(crate) mod emit_role;

@@ -235,6 +235,7 @@ fn refers(body: &str, local: &str) -> bool {
          type User = {{ name: string; home: Home }};\n\
          function put(list: User[], u: User): void {{ list[0] = u; }}\n\
          function size(u: User): number {{ return u.name.length + u.name.length; }}\n\
+         function made(name: string): User {{ return {{ name, home: {{ street: name, no: name }} }}; }}\n\
          export function f(into: User[], u: User, v: User, first: boolean): number {{\n\
          {body}\n}}\n"
     );
@@ -300,6 +301,21 @@ fn the_smaller_of_two_copies_is_made() {
 fn a_local_given_one_of_two_variables_refers_to_it() {
     let variables = "let w = u; if (first) w = v; return w.name.length + w.name.length;";
     assert!(refers(variables, "w"));
+}
+
+/// The move is free, and what refers to a part of the value then needs no other
+/// variable to stay.
+#[test]
+fn a_name_that_is_handed_a_value_nothing_needs_again_owns_it() {
+    let handed = "const w = made(u.name); const home = w.home;\n\
+         return home.no.length + home.street.length + w.name.length + w.home.no.length;";
+    assert!(!refers(handed, "w"));
+    assert!(refers(handed, "home"));
+    let needed = "const w = made(u.name); const other = w; const name = other.name;\n\
+         return name.length + name.length + w.name.length + other.home.no.length;";
+    assert!(!refers(needed, "w"));
+    assert!(refers(needed, "other"));
+    assert!(refers(needed, "name"));
 }
 
 /// A reference holds no copy, so a local that is given one somewhere owns.
