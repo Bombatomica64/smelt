@@ -361,7 +361,7 @@ fn literal_is_one_object_through_record_slots() -> TestResult {
                 ("all", "Vec<Flags>"),
                 ("made", "Flags"),
                 ("r", "Flags"),
-                ("again", "Flags"),
+                ("again", "&Flags"),
                 ("shared", "Flags"),
                 ("f", "Flags"),
                 ("t", "Touchable"),

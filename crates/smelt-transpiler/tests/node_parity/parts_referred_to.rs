@@ -75,3 +75,10 @@ fn a_part_stays_what_it_was_when_it_is_written_through_any() -> TestResult {
 fn a_variable_is_assigned_from_a_reference_to_it() -> TestResult {
     verified_program("assigned_from_a_reference", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a part of a record is given up after an element inside it
+/// was looked at where it is. The look is over by then, on every way there.
+#[test]
+fn a_part_moves_after_an_element_in_it_was_viewed() -> TestResult {
+    verified_program("moved_from_under_a_view", &[]).map(drop)
+}

@@ -228,6 +228,37 @@ fn an_element_of_an_element_keeps_both_lists() {
     assert_eq!(holds(&written, "f", "item"), Holds::Copy);
 }
 
+/// The part of `o` that leaves it takes the list along, so the view of an element has to
+/// be over by then. While a part beside that one leaves, the view stays, up to the last
+/// read of the list, which takes it out of `o`.
+#[test]
+fn a_view_is_over_before_the_part_with_its_list_leaves() {
+    let given = |part: &str, after: &str| {
+        format!(
+            "type R = {{ name: string }};\n\
+             type Tree = {{ rows: R[]; label: string[] }};\n\
+             type Order = {{ tree: Tree; other: Tree }};\n\
+             function made(n: number): Order {{ const t = (): Tree => ({{ rows: [{{ name: `n${{n}}` }}], label: [] }}); return {{ tree: t(), other: t() }}; }}\n\
+             export function f(n: number, i: number): number {{\n\
+             \x20 const o = made(n);\n\
+             \x20 const item = o.tree.rows[i];\n\
+             \x20 let size = item.name.length + item.name.length;\n\
+             \x20 const gone = {part}; size += gone.label.length; {after}\n\
+             \x20 return size;\n\
+             }}\n"
+        )
+    };
+    let used = "size += item.name.length + o.tree.rows.length;";
+    assert_eq!(
+        holds(&given("o.tree", ""), "f", "item"),
+        Holds::GivenBack(1)
+    );
+    assert_eq!(
+        holds(&given("o.other", used), "f", "item"),
+        Holds::GivenBack(1)
+    );
+}
+
 /// Whether the variable `local` of `f` refers to a part of another variable.
 fn refers(body: &str, local: &str) -> bool {
     let source = format!(

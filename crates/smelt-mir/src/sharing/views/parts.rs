@@ -10,12 +10,19 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::super::{Name, Step};
+use super::super::check::EXACT_FIELDS;
+use super::super::{Name, Path, Step};
 use super::{At, Decided};
 use crate::{LocalId, MirBody, Operand, Place, Read};
 
 /// The variables each reference of a body refers to, through other references too.
 pub(super) type References = BTreeMap<LocalId, BTreeSet<LocalId>>;
+
+/// A part of the value that a name holds.
+pub(super) type PlaceIn = (Name, Path);
+
+/// The parts of variables that each reference of a body may refer to.
+pub(super) type Places = BTreeMap<LocalId, BTreeSet<PlaceIn>>;
 
 impl Decided<'_> {
     /// The locals of the body at `row` that refer to a variable. `lent` has the
@@ -52,6 +59,70 @@ impl Decided<'_> {
         } else {
             Err(copied)
         }
+    }
+
+    /// Where in which variables the references of the body at `row`, `lent`, refer to,
+    /// also through each other.
+    pub(super) fn places(self, row: usize, lent: &HashMap<Name, LocalId>) -> Places {
+        let mut sources = BTreeMap::<Name, Vec<_>>::new();
+        let body = self.model.program.get(row).into_iter();
+        for step in body.flat_map(|it| &it.blocks).flat_map(|it| &it.steps) {
+            if let Step::Site { to, from, path, .. } = step
+                && lent.contains_key(to)
+            {
+                sources.entry(*to).or_default().push((*from, path));
+            }
+        }
+        let reached = |name: Name| {
+            let mut seen = BTreeSet::new();
+            let mut open = vec![(name, Path::new())];
+            while let Some((next, within)) = open.pop() {
+                if seen.contains(&(next, within.clone())) {
+                    continue;
+                }
+                for (from, path) in sources.get(&next).into_iter().flatten() {
+                    let fields = path.iter().chain(&within).take(EXACT_FIELDS);
+                    open.push((*from, fields.copied().collect()));
+                }
+                seen.insert((next, within));
+            }
+            seen.retain(|(root, _)| !sources.contains_key(root));
+            seen
+        };
+        let found = lent.iter().map(|(name, local)| (*local, reached(*name)));
+        found.collect()
+    }
+
+    /// The parts of variables that the answer moves out of them in the body at `row`,
+    /// each with where: a terminator comes after the last statement.
+    pub(super) fn moved_parts(self, row: usize, body: MirBody<'_>) -> Vec<(At, PlaceIn)> {
+        let positions = body.positions();
+        let steps = self.model.program.get(row).into_iter();
+        let moved = steps
+            .flat_map(|it| &it.blocks)
+            .flat_map(|it| &it.steps)
+            .filter_map(|step| {
+                let Step::Site {
+                    site,
+                    to,
+                    from,
+                    path,
+                } = step
+                else {
+                    return None;
+                };
+                let takes = !self.answer.copies(*site)
+                    && self.answer.owns(row, *to)
+                    && self.answer.owns(row, *from);
+                let spot = self.model.sites.get(*site).filter(|_| takes)?;
+                let position = *positions.get(&spot.block)?;
+                let end = body.blocks.get(position)?.statements.len();
+                Some((
+                    (position, spot.statement.unwrap_or(end)),
+                    (*from, path.clone()),
+                ))
+            });
+        moved.collect()
     }
 
     /// The variables that the generated code may move out of where the answer does

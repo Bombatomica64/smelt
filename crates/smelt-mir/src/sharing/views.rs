@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::facts::Facts;
+use super::region::Region;
 use super::translate::{Kind, Model};
 use super::{Answer, Name, Step};
 use crate::loan::{self, Point, Ways};
@@ -26,7 +27,7 @@ use crate::{BodyOwner, LocalId, Mir, MirBody, Terminator};
 
 mod parts;
 
-use parts::References;
+use parts::{PlaceIn, Places, References};
 
 /// A statement, by the block's position and its own in it.
 type At = (usize, usize);
@@ -142,8 +143,13 @@ impl Decided<'_> {
             return Err(given.keys().chain(references.keys()).copied().collect());
         };
         let given_away = self.given_away(row, body).into_iter();
+        let moved = self.moved_parts(row, body).into_iter();
         let ranges = Ranges {
             flow: &flow,
+            places: self.places(row, lent),
+            moved: moved
+                .filter_map(|(at, part)| Some((flow.point(at)?, part)))
+                .collect(),
             given: &given,
             references: &references,
             given_away: given_away
@@ -350,6 +356,10 @@ struct Ranges<'a> {
     given: &'a BTreeMap<LocalId, Given>,
     /// Its references to variables.
     references: &'a References,
+    /// The parts of variables that its references refer to.
+    places: Places,
+    /// The points where a part leaves its variable, or the whole of it.
+    moved: Vec<(usize, PlaceIn)>,
     /// The points where a variable may be moved out of, though the answer copies.
     given_away: Vec<(usize, LocalId)>,
 }
@@ -452,6 +462,16 @@ impl Ranges<'_> {
         found
     }
 
+    /// The points where a variable gives up what one of `lists` is reached through.
+    fn gone(&self, lists: &BTreeSet<LocalId>) -> BTreeSet<usize> {
+        let held = |(name, path): &PlaceIn| {
+            let mut places = lists.iter().filter_map(|it| self.places.get(it)).flatten();
+            places.any(|(root, list)| root == name && Region::at(list.clone()).hits(path))
+        };
+        let moved = self.moved.iter().filter(|(_, part)| held(part));
+        moved.map(|(point, _)| *point).collect()
+    }
+
     /// `local`, and the temporaries that only name a field reached from it: where
     /// one is used, the generated code reads `local`.
     fn named_through(&self, local: LocalId) -> HashSet<LocalId> {
@@ -496,12 +516,14 @@ impl Ranges<'_> {
         for (place, list) in &self.given.get(&local)?.viewed {
             let from = self.flow.point(*place)?;
             let lists = self.borrowed(*list);
+            let gone = self.gone(&lists);
             *kept.get_mut(from)? = true;
             let reached = self.flow.reached(from, &assigns).into_iter().enumerate();
             for (index, _) in reached.filter(|(_, is_there)| *is_there) {
                 *kept.get_mut(index)? = true;
                 let there = self.flow.written.get(index)?;
-                *written.get_mut(index)? |= there.iter().any(|it| lists.contains(it));
+                *written.get_mut(index)? |=
+                    there.iter().any(|it| lists.contains(it)) || gone.contains(&index);
             }
         }
         Some(Range {
