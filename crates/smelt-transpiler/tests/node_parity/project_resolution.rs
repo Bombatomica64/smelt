@@ -9,7 +9,7 @@ use std::process::Command;
 use smelt_specialize::prereq::missing_prerequisite;
 
 use crate::common::{
-    NODE_ORACLE, TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq,
+    NODE_ORACLE, TempProject, TestResult, ensure, ensure_build_prints, ensure_eq,
     node_runs_typescript, smelt_in, workspace_root,
 };
 
@@ -94,9 +94,7 @@ fn agrees_with_node(root: &Path, name: &str, options: &[&str]) -> TestResult {
     } else {
         missing_prerequisite::<Box<dyn std::error::Error>>(name, NODE_ORACLE)?;
     }
-    smelt_in(root, &["build"])?;
-    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &expected, "the generated program's stdout")
+    ensure_build_prints(root, &expected, "the generated program's stdout")
 }
 
 /// Behaviour, against Node: JSON imported by each way there is, a workspace

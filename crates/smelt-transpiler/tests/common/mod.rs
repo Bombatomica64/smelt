@@ -28,6 +28,7 @@ use smelt_specialize::prereq::{locate_executable, missing_prerequisite};
 
 pub(crate) mod parity_cache;
 pub(crate) mod smelt_bin;
+mod smelt_server;
 
 /// Result type used by integration tests.
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -57,21 +58,7 @@ pub(crate) fn workspace_root() -> Result<&'static Path, io::Error> {
 
 /// Runs the `smelt` binary from the workspace root and returns stdout.
 pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
-    let output = Command::new(smelt_bin::smelt_bin()?)
-        .current_dir(workspace_root()?)
-        .args(args)
-        .output()?;
-
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "smelt failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ))
-        .into());
-    }
-
-    Ok(String::from_utf8(output.stdout)?)
+    smelt_in(workspace_root()?, args)
 }
 
 /// Runs the `smelt` binary from `dir` and returns stdout.
@@ -82,21 +69,15 @@ pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
 /// directory — so a test that wants to prove the two are not confused has to
 /// choose the working directory itself.
 pub(crate) fn smelt_in(dir: &Path, args: &[&str]) -> TestResult<String> {
-    let output = Command::new(smelt_bin::smelt_bin()?)
-        .current_dir(dir)
-        .args(args)
-        .output()?;
-
-    if !output.status.success() {
+    let ran = smelt_server::run(smelt_bin::smelt_bin()?, dir, args)?;
+    if !ran.success {
         return Err(io::Error::other(format!(
             "smelt failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+            ran.stdout, ran.stderr
         ))
         .into());
     }
-
-    Ok(String::from_utf8(output.stdout)?)
+    Ok(ran.stdout)
 }
 
 /// Temporary project directory used by integration tests.
@@ -339,6 +320,7 @@ impl BuildSlot {
             .env("CARGO_BUILD_BUILD_DIR", &self.dir)
             .env("CARGO_TARGET_DIR", crate_dir.join("target"))
             .env("CARGO_INCREMENTAL", "0")
+            .envs(parity_cache::GENERATED_PROFILE.iter().copied())
             .env("RUSTC", nested_rustc());
     }
 }
@@ -393,11 +375,6 @@ pub(crate) fn cargo_run_manifest(manifest: &Path) -> TestResult<String> {
     run_generated_crate(&mut Command::new("cargo"), manifest)
 }
 
-/// Like [`cargo_run_manifest`], returning stdout and stderr.
-pub(crate) fn cargo_run_manifest_streams(manifest: &Path) -> TestResult<(String, String)> {
-    run_generated_crate_streams(&mut Command::new("cargo"), manifest, |_| {})
-}
-
 /// Replaces `from`, which must be there once, in the generated `main.rs` of
 /// the crate in `dist`.
 pub(crate) fn edit_generated_main(dist: &Path, from: &str, to: &str) -> TestResult {
@@ -422,15 +399,40 @@ pub(crate) fn hold_print_flusher_back(dist: &Path) -> TestResult {
     )
 }
 
-/// Builds the generated crate `manifest` and hands the path of its binary to
-/// `check`, for a test that runs it in more than one way.
+/// Runs `check`, which builds the crate generated in `project_root/dist` and
+/// looks at more than what it prints. It runs each time, since what it asks is
+/// in no key: a pass only tells `scripts/parity.sh changed` that this test
+/// passed on this very crate.
+pub(crate) fn remembered(project_root: &Path, check: impl FnOnce() -> TestResult) -> TestResult {
+    let test = std::thread::current();
+    parity_cache::stores().check_each_time(
+        &parity_cache::CrateRunKeyInput {
+            crate_dir: &project_root.join("dist"),
+            project_root,
+            profile: "dev",
+            comparison_mode: test.name().unwrap_or("unnamed"),
+            args: &[],
+            stdin: &[],
+            env: &[],
+            unset: &[],
+            expected: "",
+        },
+        check,
+    )
+}
+
+/// Builds the crate generated in `project_root/dist` and hands the path of its
+/// binary to `check`, for a test that runs it in its own way ([`remembered`]).
 pub(crate) fn with_generated_binary(
-    manifest: &Path,
+    project_root: &Path,
     check: impl FnOnce(&Path) -> TestResult,
 ) -> TestResult {
-    // `_build` holds the build slot until the runs are over.
-    let (binary, _build) = build_generated_crate(&mut Command::new("cargo"), manifest)?;
-    check(&binary)
+    remembered(project_root, || {
+        let manifest = project_root.join("dist/Cargo.toml");
+        // `_build` holds the build slot until the runs are over.
+        let (binary, _build) = build_generated_crate(&mut Command::new("cargo"), &manifest)?;
+        check(&binary)
+    })
 }
 
 /// Like [`cargo_run_manifest`], with the generated crate built in its
@@ -614,6 +616,7 @@ pub(crate) fn run_generated_tests(
 /// here affect generated binaries and MUST bump `CRATE_CACHE_SCHEMA` in
 /// `parity_cache.rs`.
 fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<GeneratedBuild> {
+    parity_cache::stores().ensure_may_run()?;
     let mut slot = BuildSlot::acquire(manifest)?;
     slot.apply(command, manifest);
     let output = command
@@ -655,15 +658,6 @@ fn run_generated_crate_with(
     manifest: &Path,
     configure: impl FnOnce(&mut Command),
 ) -> TestResult<String> {
-    run_generated_crate_streams(command, manifest, configure).map(|(stdout, _)| stdout)
-}
-
-/// [`run_generated_crate_with`], returning stdout and stderr.
-fn run_generated_crate_streams(
-    command: &mut Command,
-    manifest: &Path,
-    configure: impl FnOnce(&mut Command),
-) -> TestResult<(String, String)> {
     // `_build` holds the build slot until the run is over.
     let (binary, _build) = build_generated_crate(command, manifest)?;
     let mut run = Command::new(&binary);
@@ -678,10 +672,7 @@ fn run_generated_crate_streams(
         .into());
     }
 
-    Ok((
-        String::from_utf8(output.stdout)?,
-        String::from_utf8(output.stderr)?,
-    ))
+    Ok(String::from_utf8(output.stdout)?)
 }
 
 /// Builds a generated crate through `command` (a `cargo` command, possibly

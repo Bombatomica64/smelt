@@ -313,7 +313,7 @@ fn verify_end(name: &str, module: &str, code: i32, stdout: &str) -> TestResult {
             .arg(sources.path().join("main.ts"));
         ensure_eq(&outcome(&mut node)?, &expected, format!("Node on {name}"))?;
     }
-    with_generated_binary(&project.path().join("dist/Cargo.toml"), |binary| {
+    with_generated_binary(project.path(), |binary| {
         ensure_eq(&outcome(&mut Command::new(binary))?, &expected, name)
     })
 }
