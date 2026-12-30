@@ -369,7 +369,8 @@ impl ModuleBuilder<'_> {
                 // Without a declared element type the list holds what TypeScript
                 // infers, the type the element was asserted to have.
                 let slot = element_hint.unwrap_or_else(|| Self::expr_ty(body, item));
-                self.present_at_slot(item, Some(slot), body)
+                let item = self.present_at_slot(item, Some(slot), body);
+                self.absent_static_at_slot(item, Some(slot), body)?
             };
             items.push(item);
         }

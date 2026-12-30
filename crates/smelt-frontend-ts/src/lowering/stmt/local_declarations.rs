@@ -1414,7 +1414,8 @@ impl ModuleBuilder<'_> {
     /// declaration: a list element, an object literal's property, a closure's
     /// result, a parameter property.
     ///
-    /// An absent value throws there ([`Self::present_at_slot`]).
+    /// An absent value throws there ([`Self::present_at_slot`]), or converts, as an
+    /// argument does ([`Self::absent_static_at_slot`]).
     pub(in crate::lowering) fn expression_at_slot(
         &mut self,
         expression: &Expression<'_>,
@@ -1425,7 +1426,8 @@ impl ModuleBuilder<'_> {
         let value = self
             .iterated_list_at_slot(value, slot, body)?
             .unwrap_or(value);
-        Ok(self.present_at_slot(value, slot, body))
+        let value = self.present_at_slot(value, slot, body);
+        self.absent_static_at_slot(value, slot, body)
     }
 
     /// A read of the module global `item` (of type `ty`) at `span`.

@@ -51,3 +51,19 @@ const own = { right: pick("am", "x"), b: 1 };
 own.b = 5;
 own.right = own.right + "!";
 console.log(JSON.stringify(own), own.right.length);
+
+// A list that exists already stays the same list.
+function same(c: boolean): void {
+  const held = [1];
+  const xs = c ? held : [other];
+  xs.push(2);
+  console.log(held, xs === held);
+}
+same(true);
+
+// A missing entry in a literal of a type with no room for it converts, as an argument does.
+const flags: Record<string, boolean> = { a: true };
+function on(flag: { on: boolean }): string { return flag.on ? "on" : "off"; }
+console.log(on({ on: get(flags, "a") }), on({ on: get(flags, "x") }));
+const texts: string[] = [get(words, "b"), get(words, "x")];
+console.log(texts.length, texts[0]);
