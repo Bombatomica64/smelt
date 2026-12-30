@@ -919,14 +919,26 @@ impl ModuleBuilder<'_> {
                         // and codegen emits the `obj.name()` call.
                         let is_property = self.is_property_getter(func);
                         let is_classmethod = self.is_classmethod(func)?;
-                        let mid = self.class_method_with_receiver(
+                        let mid = match self.class_method_with_receiver(
                             class_name_str,
                             class_sym,
                             class_ty,
                             func,
                             false,
                             reserved_slot,
-                        )?;
+                        ) {
+                            Ok(item) => item,
+                            Err(error) if self.defer_method_signature(class_name_str, method_name, &error) => {
+                                // Only the standalone signature failed. A concrete
+                                // call can still type the method as a function
+                                // with its receiver as the first argument.
+                                if let Some(methods) = self.class_methods.get_mut(class_name_str) {
+                                    methods.remove(method_name);
+                                }
+                                continue;
+                            }
+                            Err(error) => return Err(error),
+                        };
                         self.rename_materialized_descriptor_callable(class_name_str, func, mid)?;
                         if is_property {
                             let descriptor = self.property_descriptor(func, mid)?;

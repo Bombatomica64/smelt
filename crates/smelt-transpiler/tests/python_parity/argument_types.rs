@@ -201,3 +201,10 @@ fn arguments_without_annotations() -> TestResult {
 fn inferred_generator_items() -> TestResult {
     verified_program("inferred_generators").map(|_| ())
 }
+
+/// A method may need a separate body per argument type. Calls through a
+/// specialized function and through another method keep the same receiver.
+#[test]
+fn inferred_method_arguments() -> TestResult {
+    verified_program("inferred_methods").map(|_| ())
+}

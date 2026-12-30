@@ -26,6 +26,14 @@ impl ProgramClasses {
 }
 
 impl ModuleBuilder<'_> {
+    /// Only a call can supply a missing signature. Report an uncalled
+    /// method immediately, even when another module fails before the
+    /// whole-program check for uninstantiated definitions.
+    fn defer_method_signature(&mut self, class: &str, method: &str, error: &SmeltError) -> bool {
+        self.program_classes.calls.iter().any(|(_, called)| called == method)
+            && self.lowers_per_call(&format!("{method}{METHOD_OF}{class}"), error)
+    }
+
     /// The method `name` of the module's class `class` as a function of its
     /// instance, generic over the parameters of both. `None` for a decorated
     /// method, one that makes or compares an instance, and one whose body depends on where it stands.
@@ -72,6 +80,9 @@ impl ModuleBuilder<'_> {
     /// Whether a call of `function`, a method as a function of its instance, may
     /// ask for a copy of it.
     fn is_open_method(&self, function: &StmtFunctionDef) -> bool {
+        if function.parameters.iter_non_variadic_params().skip(1).any(|param| param.annotation().is_none()) {
+            return true;
+        }
         let given = function.parameters.iter().skip(1).filter_map(|param| param.annotation());
         self.has_overload_forms(function.name.as_str()) || self.answers_open_callable(function) || !self.tuple_params_of(function).is_empty() || !self.fixed_type_params(function).is_empty() || given.into_iter().any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
     }

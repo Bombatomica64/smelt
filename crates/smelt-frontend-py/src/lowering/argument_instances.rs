@@ -479,7 +479,7 @@ impl ModuleBuilder<'_> {
         let mut solution = CallSolution::default();
         // Missing annotations have no declared slot to refine. Give the
         // existing instance cache the actual type, just as for opaque slots.
-        if runs_per_call && !function.name.as_str().contains(METHOD_OF) {
+        if runs_per_call {
             let inferred = arguments_for(function, call, |parameter, value, rest| {
                 if rest || parameter.annotation.is_some() {
                     return None;
