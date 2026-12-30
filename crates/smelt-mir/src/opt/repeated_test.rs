@@ -98,7 +98,7 @@ fn test_of(block: &BasicBlock) -> Option<Test> {
 }
 
 /// The one place in `ending` that names `target`, if it is a jump or a branch.
-fn way_to(ending: &mut Terminator, target: BlockId) -> Option<&mut BlockId> {
+pub(super) fn way_to(ending: &mut Terminator, target: BlockId) -> Option<&mut BlockId> {
     let ways = match ending {
         Terminator::Goto(only) => vec![only],
         Terminator::Switch {

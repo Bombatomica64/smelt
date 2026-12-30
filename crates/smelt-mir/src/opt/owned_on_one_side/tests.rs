@@ -24,12 +24,10 @@ fn assert_second_names(item: &str, body: &str, expected: usize) {
             _ => None,
         })
     };
-    let elements = given().filter(|(_, from)| matches!(from, Place::Index { .. }));
-    let elements: Vec<LocalId> = elements.map(|(local, _)| local).collect();
-    let names = given().filter(|(_, from)| match from {
-        Place::Local(local) => elements.contains(local),
-        _ => false,
-    });
+    let read = given().filter(|(_, from)| matches!(from, Place::Index { .. }));
+    let elements: Vec<LocalId> = read.map(|(local, _)| local).collect();
+    let names =
+        given().filter(|(_, from)| matches!(from, Place::Local(local) if elements.contains(local)));
     assert_eq!(names.count(), expected, "{source}\n{}", dump_of_f(&mir));
 }
 
@@ -68,4 +66,32 @@ fn one_name_is_enough() {
 fn a_number_has_one_name() {
     let body = "if (x > 3) { xs.pop(); n += x; } else n += x * 2;";
     assert_second_names("number", body, 0);
+}
+
+/// A branch without an `else` gets one, where the list is given back.
+#[test]
+fn the_way_past_the_side_is_a_block_of_its_own() {
+    let source = "export function f(xs: string[]): number { let n = 0; for (let i = 0; i < xs.length; i++) { const x = xs[i]; if (x.length > 3) { xs.pop(); n += x.length; } } return n; }\n";
+    let mir = optimized(source);
+    let dump = dump_of_f(&mir);
+    let branches = dump.lines().filter(|line| line.contains("switch"));
+    for line in branches {
+        let arms = line.split('?').nth(1).unwrap_or_default().split(':');
+        for arm in arms {
+            let arm = arm.trim();
+            let ways = dump
+                .lines()
+                .filter(|it| it.contains("goto") || it.contains("switch"));
+            let into = ways.filter(|it| it.split_whitespace().any(|word| word == arm));
+            assert_eq!(into.count(), 1, "{arm}\n{dump}");
+        }
+    }
+}
+
+/// What asks a value of a type parameter takes it, so a second name saves nothing.
+#[test]
+fn an_erased_element_that_is_asked_has_one_name() {
+    let source = "export function f<T extends { size: number }>(xs: T[]): T[] { const kept: T[] = []; for (let i = 0; i < xs.length; i++) { const x = xs[i]; if (x.size > 3) { xs.pop(); kept.push(x); } } return kept; }\n";
+    let dump = dump_of_f(&optimized(source));
+    assert_eq!(dump.matches(" x: ").count(), 1, "{dump}");
 }

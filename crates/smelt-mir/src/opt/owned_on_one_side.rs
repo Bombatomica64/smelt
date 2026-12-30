@@ -27,21 +27,28 @@
 //! * No other use holds on to the element. One that does takes a copy for itself, and
 //!   then the copy at the read is as good.
 //!
+//! Where the branch leads past the side at once, that way gets an empty block: the
+//! list is given back there, as in the `else { drop(key); }` of a hand port.
+//!
 //! The copy is a plain assignment: the values are the same whatever is lent later, and
 //! the model decides that as for any program. Where it lets the first name own the
 //! element after all, the assignment is a move.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::Type;
 
 use super::Pass;
 use super::proven_unwrap::rename_reads;
+use super::repeated_test::way_to;
 use crate::flow_graph::liveness::{Liveness, Point, private_locals};
 use crate::flow_graph::{Dominators, FlowGraph, successors_with_yields};
 use crate::list_borrow::ListWrites;
-use crate::sharing::holds;
-use crate::{LocalId, LocalInit, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator};
+use crate::sharing::held_locals;
+use crate::{
+    BasicBlock, BlockId, LocalId, LocalInit, Mir, MirBody, Operand, Place, Rvalue, Statement,
+    Terminator,
+};
 
 /// See the module docs.
 #[derive(Debug, Default)]
@@ -57,7 +64,7 @@ impl Pass for OwnedOnOneSide {
         let found: Vec<Vec<Side>> = mir
             .bodies()
             .zip(&elements)
-            .map(|(body, of_body)| sides(body, of_body, &writes))
+            .map(|(body, of_body)| sides(mir, body, of_body, &writes))
             .collect();
         let changed = found.iter().any(|sides| !sides.is_empty());
         for (body, sides) in mir.bodies_mut().zip(found) {
@@ -82,9 +89,35 @@ impl Pass for OwnedOnOneSide {
                     };
                     first.statements.insert(0, copy);
                 }
+                for join in side.joins {
+                    part_way(body.blocks, side.branch, join);
+                }
             }
         }
         changed
+    }
+}
+
+/// Gives the way from the branch at `branch` to `join` a block of its own, where the
+/// element is given back that the other way to `join` no longer refers to.
+fn part_way(blocks: &mut Vec<BasicBlock>, branch: usize, join: BlockId) {
+    let Ok(id) = u32::try_from(blocks.len()).map(BlockId) else {
+        return;
+    };
+    let leaving = blocks.get_mut(branch);
+    let Some((span, ending)) = leaving.and_then(|it| Some((it.span, it.terminator.as_mut()?)))
+    else {
+        return;
+    };
+    if let Some(way) = way_to(ending, join) {
+        *way = id;
+        blocks.push(BasicBlock {
+            id,
+            statements: Vec::new(),
+            terminator: Some(Terminator::Goto(join)),
+            method_walk: false,
+            span,
+        });
     }
 }
 
@@ -107,12 +140,16 @@ struct Side {
     start: usize,
     /// Those of all its blocks.
     blocks: Vec<usize>,
+    /// The position of the block with the branch.
+    branch: usize,
+    /// The blocks that the branch leads to straight, and others lead to too.
+    joins: Vec<BlockId>,
 }
 
-/// The elements of lists that `body` gives a name, past a branch or before one.
+/// The elements of lists that `body` gives a name of their own.
 fn elements(mir: &Mir, body: MirBody<'_>) -> Vec<Element> {
     let reads = body.blocks.iter().enumerate().flat_map(|(read, block)| {
-        let assigned = block.statements.iter().filter_map(move |statement| {
+        block.statements.iter().filter_map(move |statement| {
             let (Some(local), Some(Rvalue::Use(value))) = (statement.defs(), statement.value())
             else {
                 return None;
@@ -125,8 +162,7 @@ fn elements(mir: &Mir, body: MirBody<'_>) -> Vec<Element> {
                 list: *list,
                 read,
             })
-        });
-        assigned
+        })
     });
     let is_costly = |element: &Element| {
         let declared = body.local_decl(element.local);
@@ -138,7 +174,14 @@ fn elements(mir: &Mir, body: MirBody<'_>) -> Vec<Element> {
                 && *list.unwrap_or(&Type::Never) == Type::List(it.ty)
                 && !matches!(
                     mir.types.get(it.ty),
-                    Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_))
+                    Some(
+                        Type::Bool
+                            | Type::Int
+                            | Type::Float
+                            | Type::FixedInt(_)
+                            | Type::Variants(_)
+                            | Type::None(_)
+                    )
                 )
         })
     };
@@ -155,7 +198,7 @@ fn elements(mir: &Mir, body: MirBody<'_>) -> Vec<Element> {
 }
 
 /// Where the elements of `body` need a copy on one side of a branch only.
-fn sides(body: MirBody<'_>, elements: &[Element], writes: &ListWrites) -> Vec<Side> {
+fn sides(mir: &Mir, body: MirBody<'_>, elements: &[Element], writes: &ListWrites) -> Vec<Side> {
     if elements.is_empty() {
         return Vec::new();
     }
@@ -165,12 +208,38 @@ fn sides(body: MirBody<'_>, elements: &[Element], writes: &ListWrites) -> Vec<Si
         dominators: graph.dominators(),
         before: graph.predecessors(),
         live: Liveness::of(body.blocks, body.locals.len()),
+        held: held(mir, body, elements),
     };
     let written = flow.written(elements, writes);
     let sides = elements.iter().zip(written);
     sides
         .filter_map(|(element, blocks)| flow.side(*element, blocks))
         .collect()
+}
+
+/// The blocks where each of `elements` is held on to.
+fn held(mir: &Mir, body: MirBody<'_>, elements: &[Element]) -> HashMap<LocalId, Vec<usize>> {
+    let is_erased = |local| {
+        let declared = body.local_decl(local).and_then(|it| mir.types.get(it.ty));
+        matches!(declared, Some(Type::TypeParam { .. }))
+    };
+    let mut found: HashMap<LocalId, Vec<usize>> = HashMap::new();
+    let locals = elements.iter().map(|it| (it.local, Vec::new()));
+    found.extend(locals);
+    for (position, block) in body.blocks.iter().enumerate() {
+        let mut keep = |local| {
+            if let Some(blocks) = found.get_mut(&local) {
+                blocks.push(position);
+            }
+        };
+        block
+            .values()
+            .for_each(|value| held_locals(value, is_erased, &mut keep));
+        if let Some(Terminator::Return(given) | Terminator::Throw(given)) = &block.terminator {
+            given.local().into_iter().for_each(&mut keep);
+        }
+    }
+    found
 }
 
 /// The blocks of a body.
@@ -183,6 +252,8 @@ struct Flow<'a> {
     before: Vec<Vec<usize>>,
     /// Which locals are needed where.
     live: Liveness,
+    /// The blocks where each element is held on to.
+    held: HashMap<LocalId, Vec<usize>>,
 }
 
 impl Flow<'_> {
@@ -224,24 +295,31 @@ impl Flow<'_> {
     /// can have a copy there and nowhere else.
     fn side(&self, element: Element, written: Vec<usize>) -> Option<Side> {
         let mut start = self.dominators.closest_common(written)?;
-        while !self.is_side(start) || self.leaves(element.local, start) {
+        let blocks = loop {
+            if start == element.read || !self.dominators.dominates(element.read, start) {
+                return None;
+            }
+            if self.is_side(start)
+                && let Some(blocks) = self.kept_within(element.local, start)
+            {
+                break blocks;
+            }
             start = self.dominators.immediate(start)?;
-        }
-        let is_after = start != element.read && self.dominators.dominates(element.read, start);
-        if !is_after || self.is_held_outside(element.local, start) {
+        };
+        let mut held = self.held.get(&element.local)?.iter();
+        if !held.all(|it| self.dominators.dominates(start, *it)) {
             return None;
         }
-        let blocks = (0..self.body.blocks.len()).filter(|it| self.is_within(start, *it));
+        let branch = *self.before.get(start)?.first()?;
+        let ways = successors_with_yields(self.body.blocks.get(branch)?).into_iter();
+        let is_join = |way: &BlockId| self.before.get(way.index()).is_some_and(|it| it.len() > 1);
         Some(Side {
             element: element.local,
             start,
-            blocks: blocks.collect(),
+            blocks,
+            branch,
+            joins: ways.filter(is_join).collect(),
         })
-    }
-
-    /// Whether every way to `block` passes `start`.
-    fn is_within(&self, start: usize, block: usize) -> bool {
-        self.dominators.dominates(start, block)
     }
 
     /// Whether the block at `start` is only entered as one of the ways of a branch.
@@ -260,28 +338,25 @@ impl Flow<'_> {
         )
     }
 
-    /// Whether `local` is needed past the side that starts at `start`.
-    fn leaves(&self, local: LocalId, start: usize) -> bool {
-        let blocks = self.body.blocks.iter().enumerate();
-        blocks
-            .filter(|(position, _)| self.is_within(start, *position))
-            .flat_map(|(_, block)| successors_with_yields(block))
-            .any(|next| !self.is_within(start, next.index()) && self.live.at_entry(next, local))
-    }
-
-    /// Whether an operation outside the side that starts at `start` holds on to
-    /// `local`.
-    fn is_held_outside(&self, local: LocalId, start: usize) -> bool {
-        let blocks = self.body.blocks.iter().enumerate();
-        let mut others = blocks.filter(|(position, _)| !self.is_within(start, *position));
-        others.any(|(_, block)| {
-            block.values().any(|value| holds(value, local))
-                || matches!(
-                    &block.terminator,
-                    Some(Terminator::Return(given) | Terminator::Throw(given))
-                        if given.local() == Some(local)
-                )
-        })
+    /// The blocks of the side that starts at `start`: those that every way to passes
+    /// it. `None` if `local` is needed past them.
+    fn kept_within(&self, local: LocalId, start: usize) -> Option<Vec<usize>> {
+        let mut found = vec![start];
+        let mut seen = HashSet::from([start]);
+        let mut position = 0;
+        while let Some(block) = found.get(position).and_then(|it| self.body.blocks.get(*it)) {
+            for next in successors_with_yields(block) {
+                if self.dominators.dominates(start, next.index()) {
+                    if seen.insert(next.index()) {
+                        found.push(next.index());
+                    }
+                } else if self.live.at_entry(next, local) {
+                    return None;
+                }
+            }
+            position = position.saturating_add(1);
+        }
+        Some(found)
     }
 }
 

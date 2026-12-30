@@ -667,6 +667,7 @@ impl FunctionEmitter<'_> {
         self.flow.record(Flow::FallsThrough);
         match terminator {
             Terminator::Goto(target) => {
+                self.give_back_before(target, out)?;
                 // An edge to an open generated loop's header, latch or exit is
                 // that loop's `continue`/`break` (labelled when it is not the
                 // innermost). Any other edge to a block that dominates this one

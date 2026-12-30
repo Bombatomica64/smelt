@@ -42,7 +42,7 @@ reached through itself (`node = node.children[0]` in a loop copies the handle).
 | --- | --- |
 | `y = x`, `y = x.f` and `y = t[0]` of a tuple, same type; the first value of `y` or a later one | a site from the variable, or that part of it, to `y` |
 | `y = xs[i]`, an element of the type of `y` | an element from `xs` to `y`, at a site |
-| `y = x` narrowed to some records of its union, only to read one plain field (`arm_fields.rs`) | a look at `x`, then a new value for `y`: the field |
+| `y = x` narrowed to some records of its union, only to read one field that each of them stores (`arm_fields.rs`) | a look at `x`, then a new value for `y`: the field |
 | any other `y = op(..)` | what the operands say, then a new value for `y` |
 | an operand the operation holds on to, or makes its result of | a site into a name of its own that owns |
 | a value of a type parameter that the operation asks about | the same: the question is put to the erased value, and the conversion takes it |
@@ -120,6 +120,20 @@ there, and every way there to hold the guard:
 - a throw that the same function catches has no such place. The guard counts as used in the handler too. If that handler, or what
   follows it, writes the list, the local owns a copy: that choice is settled and the answer is looked for again;
 - a view of an element of a view borrows both lists. The inner one is given back first.
+
+## Two names for one element
+
+A name owns or refers in the whole function. `const key = keys[i]` can be needed after `key(a)`, which may write `keys`,
+while the other side of the `if` only reads `a[key]`: with one name every run pays for the copy. So before the
+translation, two passes over the MIR write the program with two names, as a hand port would
+(`let key = key.clone();` at the start of the one side):
+
+- `RepeatedTest` joins two `if`s in a row on one flag, so that the sides stay apart;
+- `OwnedOnOneSide` gives the side in which the list may be written (`ListWrites`) a name of its own, if nothing else
+  needs the element for longer than a look.
+
+They change no answer and need no trust: `other = key` is a site like any other, and the search decides which of the two
+own.
 
 ## References to a part of a variable
 

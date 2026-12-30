@@ -49,12 +49,22 @@ mod translate_tests;
 #[cfg(test)]
 mod views_tests;
 
-/// Whether `operation` holds on to the whole value of `local`.
-pub(crate) fn holds(operation: &Rvalue, local: LocalId) -> bool {
+/// Calls `visit` with each local whose whole value `operation` holds on to. A value of
+/// a type parameter, which `is_erased` tells, is taken by what asks what it is.
+pub(crate) fn held_locals(
+    operation: &Rvalue,
+    is_erased: impl Fn(LocalId) -> bool,
+    mut visit: impl FnMut(LocalId),
+) {
     let held = uses::Held::by(operation);
-    let mut is_held = false;
-    operation.reads(|operand| is_held |= operand.local() == Some(local) && held.holds(operand));
-    is_held
+    let converts = uses::converts_a_parameter(operation);
+    operation.reads(|operand| {
+        if let Some(local) = operand.local()
+            && (held.holds(operand) || converts && is_erased(local))
+        {
+            visit(local);
+        }
+    });
 }
 
 /// A name of one function: a local, a parameter, or the place that a store, a

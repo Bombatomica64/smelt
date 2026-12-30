@@ -148,3 +148,55 @@ by.push((it) => {
 });
 const people = [row, { age: 1, name: "zed" }, { age: 7, name: "abe" }, { age: 1, name: "cat" }];
 console.log(people.sort(comparator(by)).map((it) => it.name), by.length);
+
+// No other side at all, and sides that leave the turn at once.
+function picked(from: any, wanted: string[]): any {
+  const out: any = wanted;
+  let seen = 0;
+  for (const key of wanted) {
+    seen += key.length;
+    if (key in from) {
+      out[seen] = from[key] + key;
+    }
+  }
+  return out;
+}
+console.log(picked({ a: 1, bb: 2 }, ["a", "c", "bb"]));
+
+function leaving(words: string[], how: string): string {
+  let text = "";
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (word === "skip") continue;
+    if (word === "stop") break;
+    if (word.length > how.length) {
+      words.push("skip");
+      text += word + words.length;
+      if (words.length > 12) return text + word;
+    } else if (word !== how) {
+      text += ".";
+    }
+  }
+  return text + words.length;
+}
+console.log(leaving(["aa", "skip", "b", "cc", "stop", "dd"], "x"), leaving(["long", "x"], "x"));
+
+// The list is made in the loop that takes elements out of it.
+function split(lines: string[]): string {
+  let text = "";
+  for (const line of lines) {
+    const parts = line.split(",");
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part.startsWith("+")) {
+        parts.push(part.slice(1));
+        text += `(${part})`;
+      } else {
+        text += `[${part}]`;
+      }
+    }
+    text += parts.length;
+  }
+  return text;
+}
+console.log(split(["a,+b", "+c,d,+e", ""]));

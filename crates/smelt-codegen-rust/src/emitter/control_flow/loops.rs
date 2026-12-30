@@ -550,6 +550,7 @@ impl FunctionEmitter<'_> {
         }
         match &block.terminator {
             Some(Terminator::Goto(target)) => {
+                self.give_back_before(target, out)?;
                 let target_block = self.block(*target)?;
                 self.emit_block_until_goto_inner(target_block, stop, exit, out, visited)
             }
@@ -891,6 +892,7 @@ impl FunctionEmitter<'_> {
         }
         match &block.terminator {
             Some(Terminator::Goto(target)) => {
+                self.give_back_before(target, out)?;
                 let target_block = self.block(*target)?;
                 self.emit_loop_branch_inner(
                     target_block,
