@@ -60,8 +60,8 @@ pub fn validate(mir: &Mir) -> Vec<ValidationError> {
     errors
 }
 
-/// Ensure a type ID points to an existing MIR type entry, and that the type
-/// mentions no parameter of a signature outside that signature.
+/// Ensure a type ID points to an existing MIR type entry, and that the type is
+/// one values are stored at: a function value is not generic.
 fn validate_type(mir: &Mir, ty: TypeId, errors: &mut Vec<ValidationError>) {
     if mir.types.get(ty).is_none() {
         errors.push(error(format!("MIR references unknown type {ty:?}")));
@@ -71,9 +71,10 @@ fn validate_type(mir: &Mir, ty: TypeId, errors: &mut Vec<ValidationError>) {
             "MIR holds a value of type {ty:?}, which only a type argument names"
         )));
     }
-    if !mir.types.unlisted_own_params(ty).is_empty() {
+    if matches!(mir.types.get(ty), Some(smelt_hir::Type::Function(function)) if !function.type_params.is_empty())
+    {
         errors.push(error(format!(
-            "MIR holds a value of type {ty:?}, which names a type parameter outside the signature that lists it"
+            "MIR holds a function value of type {ty:?}, which lists type parameters"
         )));
     }
 }

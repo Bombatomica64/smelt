@@ -225,11 +225,18 @@ impl ModuleBuilder<'_> {
         let slot = self
             .ts_facts
             .and_then(|facts| facts.generic_value_slot(&self.path, span.start, span.end));
+        let instance = match slot {
+            Some(slot) => self.checker_type_spelled(slot),
+            None => self
+                .expected_of_name
+                .filter(|(start, _)| *start == span.start)
+                .map(|(_, expected)| expected)
+                .filter(|expected| !self.type_mentions_out_of_scope_type_param(*expected)),
+        };
         if bindings.is_empty()
-            && let Some(slot) = slot
-            && let Some(slot_ty) = self.checker_type_spelled(slot)
+            && let Some(instance) = instance
         {
-            bindings = self.instance_bindings(declared, result, slot_ty);
+            bindings = self.instance_bindings(declared, result, instance);
         }
         self.ctx.krate.types.set_mentioning(before);
         // Both `any` and `unknown` lower to the erased type, and only `unknown`

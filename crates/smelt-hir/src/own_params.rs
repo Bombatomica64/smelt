@@ -67,24 +67,7 @@ pub(crate) fn closed(table: &mut impl Table, function: &FunctionType) -> Option<
         return None;
     }
     let types = table.types();
-    let parts = || function.params.iter().chain([&function.return_ty]);
-    let mut mentioned = Vec::new();
-    let mut seen = HashSet::new();
-    for part in parts() {
-        mentions(
-            types,
-            *part,
-            &function.type_params,
-            (&mut mentioned, &mut seen),
-        );
-    }
-    seen.clear();
-    let heights = parts().map(|part| height(types, *part, &mut seen));
-    let height = heights.max().unwrap_or(0);
-    let own: Vec<Symbol> = (0..)
-        .zip(&mentioned)
-        .map(|(position, _)| Symbol::own_param(height, position))
-        .collect();
+    let (mentioned, own): (Vec<Symbol>, Vec<Symbol>) = names(types, function).into_iter().unzip();
     if own == function.type_params && own == mentioned {
         return None;
     }
@@ -107,6 +90,23 @@ pub(crate) fn closed(table: &mut impl Table, function: &FunctionType) -> Option<
         return_ty,
         ..function.clone()
     }))
+}
+
+/// The parameters `function` lists and mentions, in the order of their mentions, each with
+/// its symbol by height and position.
+fn names(types: &TypeInterner, function: &FunctionType) -> Vec<(Symbol, Symbol)> {
+    let parts = || function.params.iter().chain([&function.return_ty]);
+    let mut mentioned = Vec::new();
+    let mut seen = HashSet::new();
+    for part in parts() {
+        let found = (&mut mentioned, &mut seen);
+        mentions(types, *part, &function.type_params, found);
+    }
+    seen.clear();
+    let heights = parts().map(|part| height(types, *part, &mut seen));
+    let height = heights.max().unwrap_or(0);
+    let positions = (0..).map(|position| Symbol::own_param(height, position));
+    mentioned.into_iter().zip(positions).collect()
 }
 
 /// What [`closed`] made of a signature.
@@ -272,17 +272,48 @@ impl TypeInterner {
         found
     }
 
-    /// `ty`, a part of a signature read outside it, with an erased value for each parameter
-    /// of the signature: nothing there says what it is.
+    /// The symbols the parameters `function` lists have in its type, by those it is written
+    /// with.
     #[must_use]
-    pub fn outside_its_signature(&mut self, ty: TypeId) -> TypeId {
-        let found = self.unlisted_own_params(ty);
-        if found.is_empty() {
-            return ty;
+    pub fn own_names(&self, function: &FunctionType) -> Vec<(Symbol, Symbol)> {
+        names(self, function)
+    }
+
+    /// `ty` as a value of it is stored: a function value is not generic, so its signature
+    /// lists nothing, and a parameter one listed is the same one wherever it is mentioned.
+    /// `names` has the symbol in the signature for each parameter that a body or a reader
+    /// of the signature names otherwise; `known` has what was asked before.
+    pub fn stored_signature(
+        &mut self,
+        ty: TypeId,
+        names: &HashMap<Symbol, Symbol>,
+        known: &mut HashMap<TypeId, TypeId>,
+    ) -> TypeId {
+        if let Some(known) = known.get(&ty) {
+            return *known;
         }
-        let unknown = self.intern(Type::Unknown);
-        let given = found.into_iter().map(|own| (own, unknown)).collect();
-        Stated::new(&mut Growing(self), &given).of(ty).unwrap_or(ty)
+        let Some(kind) = self.get(ty).cloned() else {
+            return ty;
+        };
+        let stored = match &kind {
+            Type::TypeParam { name } => Type::TypeParam {
+                name: names.get(name).copied().unwrap_or(*name),
+            },
+            Type::Function(function) => Type::Function(FunctionType {
+                type_params: Vec::new(),
+                ..function.clone()
+            }),
+            _ => kind.clone(),
+        };
+        let mut part = |part| Some(self.stored_signature(part, names, known));
+        let stored = stored.try_map_children(&mut part).unwrap_or(stored);
+        let id = if stored == kind {
+            ty
+        } else {
+            self.intern(stored)
+        };
+        known.insert(ty, id);
+        id
     }
 
     /// The signature `function` is where its own type parameters are `given`, in the order

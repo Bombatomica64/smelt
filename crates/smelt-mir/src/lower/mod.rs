@@ -490,6 +490,11 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     }
     mir.functions = slots.finish()?;
     tried_records::drop_unmentioned(krate, &mut mir);
+    // A function value and its body, which was lowered with the names the source declares,
+    // and what a call of it answers have one symbol for each parameter of its signature.
+    let names = krate.own_params.iter().copied().collect();
+    let mut known = HashMap::new();
+    mir.map_types(|types, ty| types.stored_signature(ty, &names, &mut known));
     run_finalization_passes(&mut mir, &mut facts).map_err(|error| vec![error])?;
     mir.presence_fields = crate::presence::observed_fields(&mir);
     mir.json_extras_records = crate::json_extras::extras_records(&mir);
@@ -1217,10 +1222,6 @@ fn lower_module_bodies(
 ///
 /// The throwing fixpoint did not converge within its round cap.
 fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(), LowerError> {
-    // Requires: every body lowered. Establishes: no value has a type that names
-    // a parameter of a signature outside it. A call reads the parts of its
-    // callee's signature, and nothing there says what the parameter is.
-    mir.map_types(smelt_hir::TypeInterner::outside_its_signature);
     // Requires: nothing. Establishes: no branch is on a literal, except the
     // exit test of an infinite loop, so no analysis below follows an arm that
     // never runs. Block ids and statement positions stay as `facts` hold them.

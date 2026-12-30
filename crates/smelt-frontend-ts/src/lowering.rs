@@ -2210,6 +2210,10 @@ struct ModuleBuilder<'ctx> {
     /// type parameter the arguments leave unbound takes its instantiation
     /// from it (see `bind_from_asserted_return`).
     asserted_call_return: Option<(oxc::span::Span, smelt_hir::TypeId)>,
+    /// The type of the place the name being lowered is read for, keyed by where the
+    /// name starts: what a generic function read there is an instance at, where the
+    /// checker, for which that place is generic too, says none.
+    expected_of_name: Option<(u32, smelt_hir::TypeId)>,
     /// Innermost source node being lowered, where an erasure decision is
     /// recorded when its site has no finer span; see `lowering::erasure`.
     erasure_anchor: Span,

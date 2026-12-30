@@ -140,6 +140,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             unproven_reads: HashMap::new(),
             literal_adoptions: HashMap::new(),
             asserted_call_return: None,
+            expected_of_name: None,
             erasure_anchor: Span::new(file_id, 0, 0),
         };
         builder.bind_ambient_declarations();

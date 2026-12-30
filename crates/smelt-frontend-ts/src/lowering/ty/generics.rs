@@ -330,6 +330,7 @@ impl ModuleBuilder<'_> {
                     type_params,
                     ..function.clone()
                 };
+                self.ctx.krate.own_params.extend(types.own_names(&function));
                 types.intern(Type::Function(function))
             }
             _ => ty,
@@ -403,12 +404,15 @@ impl ModuleBuilder<'_> {
         if listed.is_empty() {
             return;
         }
-        let open = listed.into_iter().map(|own| {
-            let key = format!("T\u{1f}answered:{}", own.0);
-            let name = self.ctx.krate.symbols.intern_rendered(&key, "T");
-            (own, self.ctx.krate.types.intern(Type::TypeParam { name }))
-        });
-        let open = open.collect();
+        let open: HashMap<_, _> = listed
+            .into_iter()
+            .map(|own| {
+                let key = format!("T\u{1f}answered:{}", own.0);
+                let name = self.ctx.krate.symbols.intern_rendered(&key, "T");
+                self.ctx.krate.own_params.push((name, own));
+                (own, self.ctx.krate.types.intern(Type::TypeParam { name }))
+            })
+            .collect();
         answer.ty = self.substitute_type_params(answer.ty, &open);
     }
 

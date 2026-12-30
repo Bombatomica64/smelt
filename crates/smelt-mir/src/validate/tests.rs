@@ -780,23 +780,18 @@ fn a_call_states_the_type_arguments_its_callee_declares() {
     );
 }
 
-/// A parameter a signature lists as its own names nothing outside that
-/// signature: a local of the signature's type is accepted, one of the type of
-/// its parameter alone is rejected.
+/// A function value has one type for each parameter: a local whose signature
+/// lists type parameters is rejected, the same signature without is accepted.
 #[test]
-fn a_listed_type_parameter_stays_inside_its_signature() {
-    let holding = |part: bool| {
+fn a_function_value_lists_no_type_parameters() {
+    let holding = |lists: bool| {
         let mut mir = program();
-        let name = Symbol(1);
+        let name = Symbol::own_param(0, 0);
         let param = mir.types.intern(Type::TypeParam { name });
-        let same = mir.types.intern(Type::Function(FunctionType {
-            type_params: vec![name],
+        let ty = mir.types.intern(Type::Function(FunctionType {
+            type_params: if lists { vec![name] } else { Vec::new() },
             ..FunctionType::new(vec![param], param)
         }));
-        let Some(Type::Function(same_type)) = mir.types.get(same) else {
-            return mir;
-        };
-        let ty = if part { same_type.return_ty } else { same };
         mir.push_function(function(
             vec![local(ty, LocalKind::Temp)],
             vec![block(
@@ -807,7 +802,7 @@ fn a_listed_type_parameter_stays_inside_its_signature() {
         ));
         mir
     };
-    let needle = "outside the signature that lists it";
+    let needle = "which lists type parameters";
     assert!(!reports(&holding(false), needle));
     assert!(reports(&holding(true), needle));
 }
