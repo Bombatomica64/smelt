@@ -45,6 +45,24 @@ macro_rules! smelt_variants {
         }
         impl SmeltJsStrictEq for $name { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
         // @smelt:end
+        // @smelt:if py_repr
+        impl SmeltPyRepr for $name {
+            fn py_repr(&self) -> String { smelt_py_str_repr(self.as_str()) }
+            fn py_str(&self) -> String { self.as_str().to_owned() }
+        }
+        // @smelt:end
+        // @smelt:if py_value
+        impl SmeltPyTyped for $name {
+            fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
+            fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
+            fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Str) }
+            fn py_type_name() -> &'static str { "str" }
+            fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Str(self.as_str().to_owned()) }
+            fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
+                match <String as SmeltPyTyped>::from_py_value(value)?.as_str() { $first_text => Some(Self::$first), $($text => Some(Self::$arm),)* _ => None }
+            }
+        }
+        // @smelt:end
         // @smelt:if js_keyed
         impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
         // @smelt:end

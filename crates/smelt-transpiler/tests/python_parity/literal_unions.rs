@@ -1,0 +1,57 @@
+//! Unions of string literals that are Rust enums.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Asserts that fixture `name` prints what `CPython` does and has each of `lines`.
+fn verified_layout(name: &str, lines: &[&str]) -> TestResult {
+    let program = verified_program(name)?;
+    for line in lines {
+        ensure(
+            program.contains(line),
+            format!("the program lacks `{line}`"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: variables, parameters, results and attributes of a
+/// `Literal` of strings, with texts from inside and outside it, beside `None`, and given
+/// to other unions.
+///
+/// Layout, on the same source: what only texts of its union get into is the enum, and
+/// what `# type: ignore` or an `Any` can put any text into is a string.
+#[test]
+fn literal_unions() -> TestResult {
+    verified_layout(
+        "literal_unions",
+        &[
+            "struct CarInner {\n    mode: Mode,",
+            "struct SpilledInner {\n    mode: String,",
+            "fn swap(mode: Mode) -> Mode {",
+            "fn widen(mode: Mode) -> Wider {",
+            "fn maybe(n: &SmeltPyInt) -> Option<Mode> {",
+            "fn checked(word: String) -> Mode {",
+            // It is called through a variable of type `Callable`.
+            "fn held(mode: String) -> String {",
+        ],
+    )
+}
+
+/// Behaviour, against `CPython`: an attribute declared by its first store, in a derived
+/// class, a `NamedTuple` and a `TypedDict`; and the value of one as an `object`, a type
+/// parameter, a dictionary key, a list item, and in `json.dumps`.
+#[test]
+fn literal_union_values() -> TestResult {
+    verified_layout(
+        "literal_union_values",
+        &[
+            // `self.spare = spare`.
+            "spare: Option<Mode>,",
+            "level: Level,",
+            "struct Pair {\n    mode: Mode,",
+            // One of it is an `Any`.
+            "struct ToldInner {\n    mode: String,",
+        ],
+    )
+}

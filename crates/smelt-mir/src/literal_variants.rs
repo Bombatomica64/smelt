@@ -5,8 +5,8 @@
 //! let mode: Mode = "fast";
 //! ```
 //!
-//! `mode` can be an enum of two when no other text ever gets in. TypeScript's types do
-//! not say so: a cast, or a value that was `any`, can bring one. So the program is read
+//! `mode` can be an enum of two when no other text ever gets in. The types do not say so:
+//! a cast, or a value that was `any`, can bring one. So the program is read
 //! as definitions ([`crate::definitions`]), and the texts a variable *holds* are the
 //! least sets in which each has those of everything that defines it. A variable is an
 //! enum of its union when it holds only texts of it; otherwise it stays a string

@@ -529,10 +529,14 @@ fn written(case: &Case) -> String {
     for (name, union) in &case.unions {
         let union = format!("'{}'", union.join("' | '"));
         if let Some((record, field)) = name.split_once('.') {
-            before += &format!("interface R{record} {{ {field}?: {union}; {record}: number }}\n");
-            lines += &format!("  const {record}: R{record} = {{ {record}: n }};\n");
+            before.extend([format!(
+                "interface R{record} {{ {field}?: {union}; {record}: number }}\n"
+            )]);
+            lines.extend([format!(
+                "  const {record}: R{record} = {{ {record}: n }};\n"
+            )]);
         } else {
-            lines += &format!("  let {name}: {union} | undefined;\n");
+            lines.extend([format!("  let {name}: {union} | undefined;\n")]);
         }
     }
     lines += "  for (const next of order) {\n";
@@ -565,7 +569,9 @@ fn written(case: &Case) -> String {
                 format!("given{}", cast(texts)),
             ),
         };
-        lines += &format!("    if (next === {index}) {test}{name} = {text};\n");
+        lines.extend([format!(
+            "    if (next === {index}) {test}{name} = {text};\n"
+        )]);
     }
     let names: Vec<&str> = case.unions.keys().map(String::as_str).collect();
     format!(

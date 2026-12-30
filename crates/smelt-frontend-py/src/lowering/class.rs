@@ -1362,7 +1362,7 @@ impl ModuleBuilder<'_> {
                 _ => vec![statement.clone()],
             });
             for statement in &statements.collect::<Vec<_>>() {
-                let Some((field_name, field_ty)) = self.constructor_field_declaration(
+                let Some((field_name, field_ty, target)) = self.constructor_field_declaration(
                     statement,
                     &receivers,
                     &param_types,
@@ -1389,7 +1389,7 @@ impl ModuleBuilder<'_> {
                     ty: field_ty,
                     visibility: Visibility::Public,
                     optional,
-                    span: self.span(statement.range()),
+                    span: self.span(target),
                 });
             }
         }
@@ -1398,7 +1398,7 @@ impl ModuleBuilder<'_> {
 
     /// Read one initializer statement as an instance-field declaration.
     ///
-    /// Returns the field name and its type for the two typed assignment shapes
+    /// Returns the field name, its type and where it is stored for the two typed assignment shapes
     /// described on [`Self::implicit_constructor_fields`], and `None` for any
     /// statement that does not declare a field with a knowable type. An
     /// attribute shadowing a class variable has that variable's type when the
@@ -1412,7 +1412,7 @@ impl ModuleBuilder<'_> {
         param_types: &HashMap<&str, TypeId>,
         class_name: &str,
         class_variable_types: &HashMap<&str, TypeId>,
-    ) -> Result<Option<(String, TypeId)>, SmeltError> {
+    ) -> Result<Option<(String, TypeId, TextRange)>, SmeltError> {
         /// `<instance>.<name>` as an assignment target, or `None` otherwise.
         fn self_field_target<'a>(target: &'a Expr, receivers: &HashSet<&str>) -> Option<&'a str> {
             let Expr::Attribute(attribute) = target else {
@@ -1433,7 +1433,7 @@ impl ModuleBuilder<'_> {
                     return Ok(None);
                 };
                 let field_ty = self.annotation_to_hir(&assign.annotation)?;
-                Ok(Some((field_name.to_owned(), field_ty)))
+                Ok(Some((field_name.to_owned(), field_ty, assign.target.range())))
             }
             // `self.<name> = <value>` for a value whose type is knowable
             // without lowering the constructor body.
@@ -1468,7 +1468,7 @@ impl ModuleBuilder<'_> {
                     .given_value_type(assign.value.as_ref(), target.range(), param_types)
                     .or(class_variable_value)
                     .or_else(|| class_variable_types.get(field_name).copied())
-                    .map(|field_ty| (field_name.to_owned(), field_ty)))
+                    .map(|field_ty| (field_name.to_owned(), field_ty, target.range())))
             }
             _ => Ok(None),
         }

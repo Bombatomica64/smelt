@@ -14,7 +14,7 @@ function parse(text: string): Gear | undefined {
   if (text === "fast" || text === "slow") return text;
   return undefined;
 }
-function speed(mode: Gear): number {
+function pace(mode: Gear): number {
   if (mode === "off") return 0;
   return mode === "fast" ? 10 : 1;
 }
@@ -24,13 +24,13 @@ export function run(): void {
   let total = 0;
   for (let i = 0; i < 7; i++) {
     mode = next(mode);
-    total += speed(mode);
+    total += pace(mode);
     current = mode;
   }
   console.log(mode, total, current, label(mode), widen(mode));
   const parsed = parse("slow");
   console.log(parsed, parse("x"), parsed === mode, typeof parsed, JSON.stringify({ m: mode, l: [mode] }));
-  if (parsed) console.log(speed(parsed));
+  if (parsed) console.log(pace(parsed));
   const seen: unknown = mode;
   console.log(seen === "slow", [mode], { mode });
   const change = (): void => { mode = "off"; };

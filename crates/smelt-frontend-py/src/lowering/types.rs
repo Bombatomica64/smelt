@@ -823,7 +823,8 @@ impl ModuleBuilder<'_> {
     /// Lower `Literal[v1, v2]` (PEP 586) to the type its values have: `str`
     /// for `Literal["r", "w"]`, a union for values of several types, the enum
     /// for `Literal[Color.RED]`. `ty` checked which values are allowed; the
-    /// Rust type holds any value of that type.
+    /// type holds any value of that type. Which declarations state a union of
+    /// strings is noted beside them (`literal_texts.rs`).
     fn literal_annotation(&mut self, values: &Expr, span: Span) -> Result<TypeId, SmeltError> {
         let members = match values {
             Expr::Tuple(tuple) => tuple.elts.as_slice(),

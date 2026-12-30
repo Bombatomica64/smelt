@@ -24,8 +24,8 @@ function put(k: keyof Keyed, v: string): void { keyed[k] = v as Mode; }
 put("mode", "far"); console.log(keyed.mode, keyed["keyed"]);
 interface Wide { mode: string; w: number }
 interface Narrow { mode: Mode; w: number }
-function widen(it: Wide): void { it.mode = "wide"; }
-const narrow: Narrow = { mode: "slow", w: 1 }; widen(narrow); console.log(narrow.mode, narrow);
+function broaden(it: Wide): void { it.mode = "wide"; }
+const narrow: Narrow = { mode: "slow", w: 1 }; broaden(narrow); console.log(narrow.mode, narrow);
 interface Cast { mode: Mode; cast: number }
 const cast: Cast = { mode: "gone" as Mode, cast: 1 }; console.log(cast.mode);
 interface Opt { mode?: Mode; nul: Mode | null; opt: number }

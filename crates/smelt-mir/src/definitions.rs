@@ -174,7 +174,7 @@ pub(crate) fn of_mir<'mir>(mir: &'mir Mir, follow: Follow<'mir>) -> Definitions<
 
 /// Whether every call of `function` in the program is a direct one. A method can be
 /// called through an interface or a subclass (`integer_range::parameters`).
-pub(crate) fn calls_are_direct(function: &MirFunction) -> bool {
+pub(crate) const fn calls_are_direct(function: &MirFunction) -> bool {
     matches!(function.origin, HirOrigin::Body(_)) && !function.is_generator && !function.is_test
 }
 

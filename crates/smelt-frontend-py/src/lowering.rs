@@ -23,6 +23,7 @@ use ruff_text_size::{Ranged, TextRange};
 use smelt_hir::instances::{
     Definition, Given, GivenParameter, InstanceId, InstanceKey, Outcome, ParameterKind, Unresolved,
 };
+use smelt_hir::literal_texts::{LiteralTexts, TextUnion};
 use smelt_hir::{
     AsyncOp, BinOp, Body, CaptureMode, Class, ClassKind, ClassProtocol, ClosureCapture, ConstItem,
     DictProjectionOp, Expr as HirExpr, ExprKind, Field, FileId, Function, FunctionOwner,
@@ -34,7 +35,6 @@ use smelt_hir::{
     StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, TypedDictMethods, UnaryOp,
     Visibility,
 };
-use smelt_hir::literal_texts::{LiteralTexts, TextUnion};
 use smelt_stdlib::RuleId;
 
 use crate::helpers::{
@@ -89,7 +89,11 @@ pub(crate) struct TypeAliasDef {
 impl TypeAliasDef {
     /// A name for `ty`, which has no parameters.
     const fn of(ty: TypeId) -> Self {
-        Self { ty, params: Vec::new(), texts: None }
+        Self {
+            ty,
+            params: Vec::new(),
+            texts: None,
+        }
     }
 }
 

@@ -44,28 +44,28 @@ impl ModuleBuilder<'_> {
             };
         }
         parts.retain(|part| !matches!(part, Expr::NoneLiteral(_)));
-        self.joined_texts(&parts, |part| self.stated_texts(part))
+        joined_texts(&parts, |part| self.stated_texts(part))
     }
 
     /// The texts of `Literal[values]`, if it lists nothing else but `None`.
     fn listed_texts(&self, values: &Expr) -> Option<TextUnion> {
         let listed = if let Expr::Tuple(several) = values { several.elts.as_slice() } else { std::slice::from_ref(values) };
         let texts: Vec<_> = listed.iter().filter(|value| !matches!(value, Expr::NoneLiteral(_))).collect();
-        self.joined_texts(&texts, |value| match value {
+        joined_texts(&texts, |value| match value {
             Expr::StringLiteral(text) => TextUnion::new(None, vec![text.value.to_str().to_owned()]),
             nested => self.stated_texts(nested),
         })
     }
+}
 
-    /// The union of what `texts` says of each of `parts`. That of a single part keeps
-    /// its name.
-    fn joined_texts(&self, parts: &[&Expr], texts: impl Fn(&Expr) -> Option<TextUnion>) -> Option<TextUnion> {
-        if let [single] = parts {
-            return texts(single);
-        }
-        let unions = parts.iter().map(|part| texts(part)).collect::<Option<Vec<_>>>()?;
-        TextUnion::new(None, unions.iter().flat_map(TextUnion::texts).cloned().collect())
+/// The union of what `texts` says of each of `parts`. That of a single part keeps
+/// its name.
+fn joined_texts(parts: &[&Expr], texts: impl Fn(&Expr) -> Option<TextUnion>) -> Option<TextUnion> {
+    if let [single] = parts {
+        return texts(single);
     }
+    let unions = parts.iter().map(|part| texts(part)).collect::<Option<Vec<_>>>()?;
+    TextUnion::new(None, unions.iter().flat_map(TextUnion::texts).cloned().collect())
 }
 
 /// The annotated declarations of a module: the range HIR gives what each declares, its
@@ -80,13 +80,22 @@ impl<'module> ruff_python_ast::visitor::Visitor<'module> for AnnotatedDeclaratio
     fn visit_stmt(&mut self, stmt: &'module Stmt) {
         match stmt {
             Stmt::AnnAssign(assign) => {
-                // A field has the range of the whole statement, a variable that of its name.
+                // A field of a class body has the range of the whole statement, an attribute
+                // or a variable that of its name.
                 self.found.extend([assign.range, assign.target.range()].map(|range| (range, assign.annotation.as_ref(), false)));
             }
             Stmt::FunctionDef(function) => {
                 self.found.extend(function.returns.as_deref().map(|returned| (function.range, returned, function.is_async)));
                 let parameters = function.parameters.iter_non_variadic_params().map(|parameter| &parameter.parameter);
-                self.found.extend(parameters.filter_map(|parameter| Some((parameter.range, parameter.annotation.as_deref()?, false))));
+                let annotated: Vec<_> = parameters.filter_map(|parameter| Some((parameter, parameter.annotation.as_deref()?))).collect();
+                self.found.extend(annotated.iter().map(|(parameter, annotation)| (parameter.range, *annotation, false)));
+                // `self.mode = mode` declares the attribute as the parameter is.
+                let stores = AttributeStores::of(function).into_iter();
+                self.found.extend(stores.filter_map(|store| {
+                    let given = expr_simple_name(store.value?)?;
+                    let (_, annotation) = annotated.iter().find(|(parameter, _)| parameter.name.as_str() == given)?;
+                    Some((store.target, *annotation, false))
+                }));
             }
             _ => {}
         }

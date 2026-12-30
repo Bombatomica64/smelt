@@ -55,6 +55,7 @@ mod library_files;
 mod library_signatures;
 mod list_copies;
 mod literal_types;
+mod literal_unions;
 mod loops;
 mod match_patterns;
 mod method_arguments;
