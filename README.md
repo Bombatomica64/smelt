@@ -112,10 +112,10 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9367 | 196 | 57 | 0.6% |
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14708 | 645 | 5987 | 28.1% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14708 | 645 | 5988 | 28.1% |
 |  | reads | 400 | 72 | 905 | 65.7% |
 |  | calls | 2347 | 101 | 1018 | 29.4% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 15444 | 680 | 5806 | 26.5% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 15444 | 680 | 5807 | 26.5% |
 |  | reads | 373 | 42 | 737 | 64.0% |
 |  | calls | 3062 | 77 | 1506 | 32.4% |
 | hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 14540 | 352 | 3251 | 17.9% |
