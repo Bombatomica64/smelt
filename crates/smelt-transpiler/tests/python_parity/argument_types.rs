@@ -283,3 +283,10 @@ fn try_return_paths() -> TestResult {
     }
     Ok(())
 }
+
+/// Default callbacks retain the signature of local functions, imported
+/// aliases and module members, including when stored by a constructor.
+#[test]
+fn callback_defaults() -> TestResult {
+    verified_modules("callback_defaults")
+}

@@ -202,10 +202,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type of a parameter without an annotation: what `ty` resolves for it,
-    /// then the signature of a library callback, else any value.
+    /// then the signature of a default callback, else any value.
     fn unannotated_param_ty(&mut self, p: &ruff_python_ast::Parameter, default: Option<&Expr>) -> TypeId {
         self.resolved_param_ty(p)
-            .or_else(|| self.library_default_type(default?))
+            .or_else(|| self.callback_default_type(default?))
             .unwrap_or_else(|| self.python_value(smelt_hir::ErasureReason::MissingAnnotation, self.span(p.range), p.name.as_str()))
     }
 

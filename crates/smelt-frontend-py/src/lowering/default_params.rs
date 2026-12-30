@@ -22,6 +22,21 @@ struct DefaultedParam {
 }
 
 impl ModuleBuilder<'_> {
+    /// Resolve a callback in the defining module before consulting library
+    /// signatures. Reuse the type of the same function passed explicitly.
+    fn callback_default_type(&mut self, default: &Expr) -> Option<TypeId> {
+        let resolved = match default {
+            Expr::Name(name) => self.items.get(name.id.as_str()).copied(),
+            Expr::Attribute(attr) => self.module_member_item(attr),
+            _ => None,
+        };
+        if let Some(item) = resolved {
+            return matches!(self.item_ref(item), Item::Function(function) if function.type_params.is_empty())
+                .then(|| self.item_expr_type(item));
+        }
+        self.library_default_type(default)
+    }
+
     /// A library function used as a default is passed by reference. Its
     /// signature supplies the hint for the same wrapper as an explicit callback.
     /// Only a single, fixed positional signature determines a callable type.
