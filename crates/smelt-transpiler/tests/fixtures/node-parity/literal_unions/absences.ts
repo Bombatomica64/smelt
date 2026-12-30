@@ -15,7 +15,14 @@ function options(o: { mode?: Mode } = {}): Mode { const mode = o.mode ?? "fast";
 function both(m: Mode | null | undefined): string { return m === null ? "null" : m === undefined ? "undef" : m; }
 let g: Mode = "slow";
 function assign(m?: Mode): Mode { let k = m; k ??= "fast"; g = k; return g; }
+interface Inner { mode: Mode; next?: Inner }
+interface Loose { mode: Mode; n: number }
+function behind(o?: { mode?: Mode; n: number }): Mode { const picked = o?.mode ?? "slow"; return picked; }
+function further(inner?: Inner): Wider | undefined { return inner?.next?.mode; }
+function loose(o?: Loose): string { const held = o?.mode; return held === "fast" ? "yes" : `${held}`; }
 export function run(): void {
   for (const n of [1, 2]) console.log(or(n), wider(n), chain(n), still(n), texts(n, "txt"), lor(n), both(nul(n)), both(some(n)));
   console.log(dflt(), dflt("fast"), dflt("fast", "off"), dflt(undefined, "off"), options(), options({ mode: "slow" }), assign(), assign("slow"), g);
+  console.log(behind(), behind({ n: 1 }), behind({ mode: "fast", n: 1 }), further(), further({ mode: "slow" }), further({ mode: "slow", next: { mode: "fast" } }));
+  console.log(loose(), loose({ mode: "fast", n: 1 }), loose({ mode: String(3) as Mode, n: 1 }));
 }

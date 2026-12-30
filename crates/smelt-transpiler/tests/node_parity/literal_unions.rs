@@ -32,6 +32,8 @@ fn literal_unions() -> TestResult {
         "{ Mode::Fast } else { Mode::Slow }",
         // `some(n) ?? "slow"`.
         ".unwrap_or(Mode::Slow)",
+        // `o?.mode`.
+        ": Option<Mode> = o.as_ref()",
         "(m: Option<Option<Mode>>) -> JsString {",
         // The body of the generic function brings in any text.
         "let mut b: JsString;",

@@ -421,6 +421,21 @@ export function f(mode: Mode, other: unknown): void {{
     }
 }
 
+/// A property read behind `?.` holds the texts of the property.
+#[test]
+fn a_property_of_an_object_that_may_be_absent_is_followed() {
+    let source = "interface Options { mode?: Mode; n: number }
+function show(options?: Options): void {
+  const picked = options?.mode ?? 'slow';
+  console.log(picked, options?.n);
+}
+export function f(mode: Mode): void { show({ mode, n: 1 }); show(); }
+";
+    check(source, "picked", "fast|slow");
+    let cast = "export function g(text: string): void { show({ mode: text as Mode, n: 1 }); }";
+    check(&format!("{source}{cast}"), "picked", "string");
+}
+
 /// Code that does not name the class it constructs gives it anything.
 #[test]
 fn a_class_constructed_by_another_name_is_given_any_text() {

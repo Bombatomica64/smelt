@@ -565,6 +565,14 @@ impl Rewriter<'_> {
                 self.fitted(fallback, union, before);
                 into
             }
+            Rvalue::OptionalField { receiver, field } => {
+                let object = receiver
+                    .local()
+                    .and_then(|own| self.locals.get(own.index()));
+                let read = object.and_then(|decl| self.property_of(decl.ty, *field));
+                self.text(receiver, before);
+                Some(with_union(self.types, into?, read?.union))
+            }
             // Whether it is the empty text, or absent.
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,

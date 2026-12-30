@@ -613,6 +613,11 @@ impl<'mir> Reader<'mir> {
         if let Rvalue::GlobalGet { global } = value {
             return of_slot(Slot::Global(*global));
         }
+        // Without a receiver it is `undefined`, which is no text.
+        if let Rvalue::OptionalField { receiver, field } = value {
+            let object = crate::int_bools::operand_ty(self.mir, self.body, receiver);
+            return self.property(object, *field);
+        }
         match self.follow {
             Follow::Characters => self.characters(value),
             Follow::Whole(_) => Made::Anything,

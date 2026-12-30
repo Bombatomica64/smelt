@@ -60,6 +60,8 @@ true fast
 slow off slow null txt slow null undef
 fast fast off fast fast fast slow fast
 slow slow fast fast fast off slow off fast slow fast slow slow
+slow slow fast undefined undefined fast
+undefined yes 3
 1,2,3,7,7,4,5,7,6 [
   '<',    '<=',
   '',     'a-b',
