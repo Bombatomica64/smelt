@@ -72,6 +72,13 @@ fn a_known_key_is_asked_of_the_instance() -> TestResult {
     verify_node_parity("key_asked_of_an_instance")
 }
 
+/// Rule (#706): a `switch` compares strictly, so it takes any value a property holds,
+/// where it threw the `TypeError` of a use that needs the declared type.
+#[test]
+fn a_switch_takes_whatever_a_property_holds() -> TestResult {
+    verify_node_parity("switch_on_a_kept_value")
+}
+
 /// Rule (#706): an object that was stored as a dictionary, and is then read as a
 /// record, is one object for both, whatever either is given.
 ///
