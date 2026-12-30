@@ -65,6 +65,7 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
             }
         }
     }
+    slots.extend(answered_by_type_parameters(mir).map(|slot| slot.0));
     let targets = slots.into_iter().map(TypeId).collect::<Vec<_>>();
     let mut records = smelt_mir::json_extras::records_built_as(mir, &targets);
     records.retain(|name| {
@@ -73,6 +74,41 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
         })
     });
     records
+}
+
+/// Where a call puts what a function returns as one of its type parameters, when no
+/// argument has the type of that place.
+///
+/// ```ts
+/// function pickBy<T extends object>(o: T, keep: (v: T[keyof T]) => boolean): Partial<T>
+/// ```
+///
+/// `Partial<T>` is a `T` in the one compiled body, which makes the object without a type.
+/// Where an argument has the type, the object is that argument (`function same<T>(x: T): T`).
+fn answered_by_type_parameters(mir: &Mir) -> impl Iterator<Item = TypeId> {
+    mir.bodies().flat_map(move |body| {
+        let calls = body
+            .blocks
+            .iter()
+            .filter_map(|block| block.terminator.as_ref());
+        calls.filter_map(move |ending| {
+            let Terminator::Call {
+                callee: Callee::Static(called, _),
+                args,
+                dest,
+                ..
+            } = ending
+            else {
+                return None;
+            };
+            let returned = mir.types.get(mir.function(*called)?.return_ty);
+            let slot = body.local_decl(*dest)?.ty;
+            let is_given =
+                |arg| crate::place_types::operand_ty(mir, body.locals, arg) == Some(slot);
+            (matches!(returned, Some(Type::TypeParam { .. })) && !args.iter().any(is_given))
+                .then_some(slot)
+        })
+    })
 }
 
 /// The properties of the records [`records`] names that need [`getter_slots`]; none, at
