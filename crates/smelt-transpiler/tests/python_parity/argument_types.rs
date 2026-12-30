@@ -2,7 +2,10 @@
 //! them: parameters of an abstract collection type, and type parameters with a
 //! bound or constraints.
 
-use crate::common::{TestResult, ensure};
+use std::fs;
+
+use super::class_methods_across_modules::{MANIFEST, verified_modules};
+use crate::common::{TempProject, TestResult, ensure, smelt_in};
 use crate::verified_program;
 
 /// Behaviour, against `CPython`: parameters annotated with the types of
@@ -231,7 +234,7 @@ fn integer_bits() -> TestResult {
 /// Concrete calls infer the result through branches, handlers and else.
 #[test]
 fn inferred_return_paths() -> TestResult {
-    super::class_methods_across_modules::verified_modules("return_paths")
+    verified_modules("return_paths")
 }
 
 /// A handler can resume after the try even if the body always returns.
@@ -258,12 +261,25 @@ fn try_return_paths() -> TestResult {
             suite("handlers"),
             suite("otherwise")
         );
-        let mut ctx = smelt_frontend_py::HirCtx::new();
-        let result = smelt_frontend_py::to_hir(&source, smelt_hir::FileId(0), &mut ctx);
-        ensure(
-            result.is_ok() == (case["answer"] == true),
-            format!("{case}: {result:?}"),
-        )?;
+        let project = TempProject::new()?;
+        let root = project.path();
+        fs::create_dir_all(root.join("src"))?;
+        fs::write(root.join("Smelt.toml"), MANIFEST)?;
+        fs::write(root.join("src/main.py"), source)?;
+        let result = smelt_in(root, &["build"]);
+        if case["answer"] == true {
+            result?;
+        } else {
+            let Err(error) = result else {
+                return Err(format!("inferred a result despite fallthrough: {case}").into());
+            };
+            ensure(
+                error
+                    .to_string()
+                    .contains("must have an explicit return type annotation"),
+                format!("{case}: {error}"),
+            )?;
+        }
     }
     Ok(())
 }
