@@ -44,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "loans", "sharing", "variants", "python_presence")
+              "installed", "open", "turns", "presence", "loans", "sharing", "variants", "python_presence", "python_exits")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -802,6 +802,16 @@ def presence_test(test):
     return PRESENCE_TESTS[test]
 
 
+def render_python_exits(case):
+    """Whether a Python try statement leaves on every path."""
+    keys = ("body", "otherwise", "handlers")
+    only_keys(case, ("name", *keys, "answer"))
+    if any(type(case[key]) is not bool for key in (*keys, "answer")):
+        raise CaseError("expected boolean exit facts")
+    values = " ".join(str(case[key]).lower() for key in keys)
+    return f"Exits.leaves {values} ≡ {str(case['answer']).lower()}"
+
+
 def render_python_presence(case):
     """What a branch of a Python tuple membership test tells us."""
     keys = ("has_none", "negated", "outcome")
@@ -990,6 +1000,7 @@ use smelt.Keys
 use smelt.Loan
 use smelt.Open
 use smelt.Plain
+use smelt.Exits
 use smelt.Presence
 use smelt.Requests
 use smelt.Seen
@@ -1014,12 +1025,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Exits.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, loans, sharing, variants, python_presence):
+           type_tests, requests, called, installed, opened, turns, presence, loans, sharing, variants, python_presence, python_exits):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1034,7 +1045,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("turns", turns, render_turns), ("presence", presence, render_presence),
              ("loan", loans, render_loan), ("sharing", sharing, sharing_cases.render),
              ("variants", variants, render_variants),
-             ("python_presence", python_presence, render_python_presence))
+             ("python_presence", python_presence, render_python_presence),
+             ("python_exits", python_exits, render_python_exits))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")

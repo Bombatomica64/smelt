@@ -12,6 +12,7 @@ pub mod Cycle
 pub mod Default
 pub mod Differ
 pub mod Exact
+pub mod Exits
 pub mod Fact
 pub mod Fewest
 pub mod Flow

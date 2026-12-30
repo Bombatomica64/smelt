@@ -1960,6 +1960,13 @@ impl ModuleBuilder<'_> {
                 let has_else = last.elif_else_clauses.last().is_some_and(|clause| clause.test.is_none());
                 has_else && Self::always_leaves(&last.body) && last.elif_else_clauses.iter().all(|clause| Self::always_leaves(&clause.body))
             }
+            Some(Stmt::Try(last)) => {
+                // Normal completion goes through else. A caught exception
+                // skips else, so every handler must independently leave.
+                // A finally can replace an exit with another exit.
+                (Self::always_leaves(&last.body) || Self::always_leaves(&last.orelse))
+                    && last.handlers.iter().all(|ExceptHandler::ExceptHandler(handler)| Self::always_leaves(&handler.body))
+            }
             _ => false,
         }
     }

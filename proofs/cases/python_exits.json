@@ -1,0 +1,9 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "returns", "body": true, "otherwise": false, "handlers": true, "answer": true},
+    {"name": "else_returns", "body": false, "otherwise": true, "handlers": true, "answer": true},
+    {"name": "handler_continues", "body": true, "otherwise": false, "handlers": false, "answer": false},
+    {"name": "normal_continues", "body": false, "otherwise": false, "handlers": true, "answer": false}
+  ]
+}

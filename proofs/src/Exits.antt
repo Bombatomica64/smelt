@@ -1,0 +1,29 @@
+-- Python try statements (ModuleBuilder::always_leaves).
+-- The inputs mean that the body, else suite and every handler respectively
+-- leave control flow. A normal continuation must come from one of the
+-- two paths below. An unhandled exception already leaves, and finally
+-- either preserves an exit or replaces it with another one.
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌
+
+unfoldable pub leaves : Bool → Bool → Bool → Bool
+leaves true e h = h
+leaves false true h = h
+leaves false false h = false
+
+pub data Continues : Bool → Bool → Bool → Type 0 where
+  normal : (h : Bool) → Continues false false h
+  caught : (b e : Bool) → Continues b e false
+
+pub sound : (b e h : Bool) → Continues b e h → leaves b e h ≡ false
+unfolding leaves
+sound false false _ (normal h) = refl
+sound true _ false (caught true e) = refl
+sound false true false (caught false true) = refl
+sound false false false (caught false false) = refl
+sound false true true continuation = elim continuation [ ]
+sound true e true continuation = elim continuation [ ]
+
+unfoldable pub runs : Unit {0}
+unfolding leaves
+runs = tt

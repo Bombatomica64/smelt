@@ -227,3 +227,43 @@ fn selected_lambda() -> TestResult {
 fn integer_bits() -> TestResult {
     verified_program("integer_bits").map(|_| ())
 }
+
+/// Concrete calls infer the result through branches, handlers and else.
+#[test]
+fn inferred_return_paths() -> TestResult {
+    super::class_methods_across_modules::verified_modules("return_paths")
+}
+
+/// A handler can resume after the try even if the body always returns.
+/// A normal path can also resume when only the handlers return.
+#[test]
+fn try_return_paths() -> TestResult {
+    let document: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../proofs/cases/python_exits.json"))?;
+    let cases = document
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing cases")?;
+    for case in cases {
+        let suite = |key: &str| {
+            if case[key] == true {
+                "return x"
+            } else {
+                "pass"
+            }
+        };
+        let source = format!(
+            "def f(x):\n    try:\n        {}\n    except ValueError:\n        return x\n    except TypeError:\n        {}\n    else:\n        {}\nprint(f(42))\n",
+            suite("body"),
+            suite("handlers"),
+            suite("otherwise")
+        );
+        let mut ctx = smelt_frontend_py::HirCtx::new();
+        let result = smelt_frontend_py::to_hir(&source, smelt_hir::FileId(0), &mut ctx);
+        ensure(
+            result.is_ok() == (case["answer"] == true),
+            format!("{case}: {result:?}"),
+        )?;
+    }
+    Ok(())
+}

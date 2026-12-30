@@ -195,7 +195,7 @@ impl ModuleBuilder<'_> {
             format!("function '{name_str}' must have an explicit return type annotation"),
         );
         if declared.is_none() && (func.returns.is_some() || self.defer_bodies == BodyLowering::Deferred
-            || !matches!(func.body.last(), Some(Stmt::Return(_)))) {
+            || !Self::always_leaves(&func.body)) {
             return Err(missing_result());
         }
 
@@ -337,7 +337,7 @@ impl ModuleBuilder<'_> {
         } else if let Some(ty) = declared {
             ty
         } else {
-            // A final return rules out falling through. Each earlier return
+            // No path falls through the end of the function. All returns
             // must agree, including a bare return's implicit None.
             let none = self.intern_type(Type::UNDEFINED);
             let mut returns = fn_body.stmts.iter().filter_map(|stmt| match stmt {
