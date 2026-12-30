@@ -1,0 +1,8 @@
+ann 3 4 yes 3
+ann3ANN name,age,name
+9 ann [ 3, 6 ]
+6 3
+TypeError
+ANN
+TypeError
+NaN no no note

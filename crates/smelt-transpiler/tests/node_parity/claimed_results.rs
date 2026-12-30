@@ -101,3 +101,18 @@ fn claimed_operands() -> TestResult {
 fn claimed_values_kept() -> TestResult {
     verify_decided_difference("claimed_values_kept")
 }
+
+/// Rule: an answer read at its claimed type, and nowhere else, is read where the call is
+/// written: no temporary holds it, and a text is taken, not copied.
+///
+/// Behaviour, against Node: one call each, in the order of the source; in a loop, a
+/// branch, a callback and a `try`; a missing one throws before what follows runs.
+#[test]
+fn claimed_answers_in_place() -> TestResult {
+    let program = verified_program("claimed_answers_in_place", &[])?;
+    let upper = crate::generated_fn(&program, "upper")?;
+    ensure(
+        upper.contains("match get(") && !upper.contains(": SmeltUnknown ="),
+        format!("the answer is held before it is read in:\n{upper}"),
+    )
+}

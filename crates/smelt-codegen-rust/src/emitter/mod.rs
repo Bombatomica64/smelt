@@ -128,6 +128,7 @@ mod capture_analysis;
 mod carrier_use;
 mod catch_region;
 mod cfg_queries;
+mod claimed_answer;
 mod class_getter_slot;
 mod class_keyed_read;
 mod class_keyed_write;
@@ -2395,6 +2396,8 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// The list temporaries of this body that are only compared
     /// ([`smelt_mir::lists_only_compared`]); computed on first use.
     compared_lists: ::std::cell::OnceCell<HashSet<LocalId>>,
+    /// The answers read at a claimed type where their call is written.
+    claimed_answers: claimed_answer::ClaimedAnswers,
     /// Whether the conversion being rendered makes one of them, whose elements
     /// are copied rather than linked; see [`Self::converts_for`].
     copies_elements: std::cell::Cell<bool>,
