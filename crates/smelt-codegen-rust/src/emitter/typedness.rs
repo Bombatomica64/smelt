@@ -50,7 +50,7 @@ use serde::{Deserialize, Serialize};
 use smelt_hir::{Type, TypeId};
 use smelt_mir::{
     BasicBlock, Callee, ClosureId, LocalId, LocalKind, Mir, MirBody, Operand, Place, Rvalue,
-    Statement, Terminator,
+    Statement, Terminator, answers_claimed_at_once,
 };
 
 use super::FunctionEmitter;
@@ -223,7 +223,7 @@ pub(super) fn for_each_body(
 
 /// Count one body's values, reads and calls into `counts`.
 fn measure_body(emitter: &FunctionEmitter<'_>, body: MirBody<'_>, counts: &mut TypednessCounts) {
-    for_each_call(body.blocks, |site| {
+    for_each_call(body, |site| {
         if let Some(typedness) = counted_call(emitter, body, &site) {
             counts.calls.add(typedness);
         }
@@ -246,14 +246,16 @@ fn measure_body(emitter: &FunctionEmitter<'_>, body: MirBody<'_>, counts: &mut T
 /// (codegen writes a `let` at a local's definition), so it is not a value of
 /// the program. Optimization passes leave such declarations behind
 /// (`LetTempElision` retargets a temporary's definition to the binding it was
-/// moved into). User bindings and parameters are always counted.
+/// moved into). Nor is one whose value is read where its call is written
+/// ([`answers_claimed_at_once`]). User bindings and parameters are always counted.
 pub(super) fn for_each_value(body: MirBody<'_>, mut visit: impl FnMut(LocalId)) {
     let referenced = referenced_locals(body.blocks);
+    let claimed = answers_claimed_at_once(body.view());
     for (index, decl) in body.locals.iter().enumerate() {
         let Ok(id) = u32::try_from(index).map(LocalId) else {
             continue;
         };
-        if decl.kind != LocalKind::Temp || referenced.contains(&id) {
+        if decl.kind != LocalKind::Temp || referenced.contains(&id) && !claimed.contains_key(&id) {
             visit(id);
         }
     }

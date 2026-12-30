@@ -695,6 +695,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::UnionArmTest { .. }
             | Rvalue::UnionMethod { .. }
             | Rvalue::UnknownCast { .. }
+            | Rvalue::ClaimedRead { .. }
             | Rvalue::UnknownIs { .. }
             | Rvalue::UnmodeledImport
             | Rvalue::UriTranscode { .. }

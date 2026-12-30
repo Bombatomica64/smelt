@@ -1,6 +1,6 @@
-False ['red', 'green'] True True 0
-(False, False, False)
-(False, False)
-(False, False)
+True [<Color.RED: 'red'>, 'green'] True True 0
+(True, True, True)
+(True, True)
+(True, True)
 (True, True)
 True 1 1

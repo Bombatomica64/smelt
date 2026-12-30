@@ -122,12 +122,7 @@ impl ModuleBuilder<'_> {
         }
         for name in overload.type_params.iter().map(|param| param.name) {
             if let Some(bound) = bindings.get(&name).copied() {
-                // A whole argument list is its positions, however many.
-                let bound = if self.ctx.argument_list_type_params.contains(&name) {
-                    bound
-                } else {
-                    self.inferred_tuple_as_list(bound, false)
-                };
+                let bound = self.instance_of_type_param(name, bound);
                 if self.type_mentions_void(bound) {
                     return None;
                 }

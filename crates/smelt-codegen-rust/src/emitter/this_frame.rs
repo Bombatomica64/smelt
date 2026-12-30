@@ -54,10 +54,21 @@ impl FunctionEmitter<'_> {
             .then_some("smelt_reset_this();")
     }
 
+    /// The class a `this` read of type `ty` asks for an instance of. Any other
+    /// read answers the receiver as an erased value.
+    pub(super) fn asked_instance(&self, ty: TypeId) -> Option<TypeId> {
+        match self.mir.types.get(ty) {
+            Some(&Type::Optional(held, _)) => {
+                matches!(self.mir.types.get(held), Some(Type::Class { .. })).then_some(held)
+            }
+            _ => None,
+        }
+    }
+
     /// The text of a `this` read: the receiver this frame took at entry.
     pub(super) fn this_read_text(&self) -> &'static str {
         if self.context.demand().has(Need::ThisChannel) {
-            "smelt_frame_this.clone()"
+            "smelt_frame_this.erased()"
         } else {
             "smelt_this()"
         }

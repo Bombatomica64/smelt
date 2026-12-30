@@ -91,6 +91,9 @@ pub struct TsTypeFacts {
     /// By input path, the property each bracket access names (see
     /// [`Self::declared_key`]).
     declared_keys: HashMap<String, FileKeys>,
+    /// By input path, the functions with a declared receiver (see
+    /// [`Self::declares_receiver`]).
+    receiver_functions: HashMap<String, HashSet<SpanKey>>,
     /// The parameters an unchecked absent value reaches (see
     /// [`Self::unchecked_absences`]).
     unchecked_parameters: ParameterAbsences,
@@ -260,6 +263,7 @@ impl TsTypeFacts {
             instantiations: HashMap::new(),
             generic_value_slots: HashMap::new(),
             declared_keys: HashMap::new(),
+            receiver_functions: HashMap::new(),
             unchecked_parameters: HashMap::new(),
             missing_members: HashSet::new(),
             prototype_owners: PrototypeOwners::new(),
@@ -427,6 +431,25 @@ impl TsTypeFacts {
             .get(path)?
             .get(&(start, end))
             .map(String::as_str)
+    }
+
+    /// Adds the functions with a declared receiver (see
+    /// [`Self::declares_receiver`]).
+    #[must_use]
+    pub fn with_receiver_functions(mut self, functions: HashMap<String, HashSet<SpanKey>>) -> Self {
+        self.receiver_functions = functions;
+        self
+    }
+
+    /// Whether the `function` expression or object-literal method spanning
+    /// `start..end` in `path` has a `this` parameter: its own, or that of the
+    /// function type its place expects (`{ get() { return this.n; } }` for an
+    /// interface with `get(this: Box): number`).
+    #[must_use]
+    pub fn declares_receiver(&self, path: &str, start: u32, end: u32) -> bool {
+        self.receiver_functions
+            .get(path)
+            .is_some_and(|functions| functions.contains(&(start, end)))
     }
 
     /// Adds the resolved calls of overloaded functions (see

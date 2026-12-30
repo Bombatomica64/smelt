@@ -1236,7 +1236,7 @@ impl ModuleBuilder<'_> {
         if member.property.name != "includes" {
             return Ok(None);
         }
-        if call.arguments.len() != 1 {
+        if !(1..=2).contains(&call.arguments.len()) {
             return Ok(None);
         }
         let mut list = self.expression(&member.object, body)?;
@@ -1261,6 +1261,19 @@ impl ModuleBuilder<'_> {
                 self.span(call.span.start, call.span.end),
                 "array includes argument must match the array element type",
             ));
+        }
+        // `xs.includes(x, from)` looks in `xs.slice(from)`.
+        if let Some(from) = call.arguments.get(1) {
+            let start = Some(self.slice_index_argument(from, body)?);
+            list = body.push_expr(Expr {
+                kind: ExprKind::ListSlice {
+                    list,
+                    start,
+                    end: None,
+                },
+                ty: list_ty,
+                span: self.span(call.span.start, call.span.end),
+            });
         }
         let ty = self.ctx.krate.types.intern(Type::Bool);
         Ok(Some(body.push_expr(Expr {

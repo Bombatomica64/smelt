@@ -40,6 +40,7 @@ use crate::{LocalId, Rvalue};
 pub use facts::Facts;
 pub use measure::{Lender, Measured, Tried, measure};
 pub use table::{Class, Handed, Least, Obstacle, Position, References, Row, Table, Witness};
+pub use uses::Held;
 pub use views::{BodyViews, LoanEnd, View, Views};
 
 #[cfg(test)]
@@ -58,7 +59,7 @@ pub(crate) fn held_locals(
     is_erased: impl Fn(LocalId) -> bool,
     mut visit: impl FnMut(LocalId),
 ) {
-    let held = uses::Held::by(operation);
+    let held = Held::by(operation);
     let converts = uses::converts_a_parameter(operation);
     operation.reads(|operand| {
         if let Some(local) = operand.local()

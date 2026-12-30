@@ -24,8 +24,10 @@
 //! nothing asks for.
 //!
 //! A container is one slot of the graph with its items, so a member is followed
-//! through it. Its own type and that of a `Callable` stay as written, and what goes
-//! through them is the text or the number alone (`docs/python-differences.md`).
+//! through it, and each value says how many containers it is put in or taken out of
+//! ([`Origin::level`]). A container is shared by every slot it goes to, so all of them
+//! keep the same classes. What this misses is found on the finished program
+//! (`smelt_codegen_rust::parted_classes`), and the containers then keep none.
 //!
 //! A variable with no annotation has the type of the first value put in it, so what
 //! it keeps is said of each name it is stored by.
@@ -39,6 +41,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{CmpOp, Expr, ModModule, Parameters, Pattern, Stmt};
+use ruff_text_size::Ranged;
 use ruff_text_size::TextRange;
 
 /// The class of a value that is an `int` and in a slot for a `float`.
@@ -63,6 +66,17 @@ const PASSING: &[&str] = &[
     "zip",
     "enumerate",
     "cast",
+];
+
+/// Those of [`PASSING`] that make a container.
+const CONTAINERS: &[&str] = &[
+    "list",
+    "tuple",
+    "set",
+    "frozenset",
+    "sorted",
+    "dict",
+    "deque",
 ];
 
 /// The methods of a container that answer an item of it, or a copy.
@@ -122,7 +136,31 @@ enum Passing {
 
 /// Where a value comes from.
 #[derive(Clone, Debug)]
-enum Origin {
+struct Origin {
+    /// What it is taken from.
+    source: Source,
+    /// How many containers it is put in, less those it is taken out of: 1 for `[x]` and
+    /// -1 for `x[0]`, seen from `x`.
+    level: i8,
+}
+
+impl Origin {
+    /// This origin with `level` more containers around it.
+    fn within(mut self, level: i8) -> Self {
+        self.level = self.level.saturating_add(level);
+        self
+    }
+}
+
+impl From<Source> for Origin {
+    fn from(source: Source) -> Self {
+        Self { source, level: 0 }
+    }
+}
+
+/// What a value is taken from.
+#[derive(Clone, Debug)]
+enum Source {
     /// What a slot holds.
     Slot(Slot),
     /// The items of a slot where it is a container: `xs + [1]`.
@@ -131,6 +169,8 @@ enum Origin {
     Class(String),
     /// The functions with this name.
     Function(String),
+    /// Nothing that is followed: `[]` is a container of nothing known.
+    New,
 }
 
 /// What is asked of a slot.
@@ -157,10 +197,11 @@ struct Declared {
     names: Vec<(String, TextRange)>,
     /// The `Enum` classes it names.
     classes: Vec<String>,
-    /// Whether it says more than one of the names.
-    is_container: bool,
-    /// Whether it is a part of the type of a callable.
-    is_part: bool,
+    /// How many containers it nests: 2 for `dict[str, list[int]]`.
+    depth: i8,
+    /// Whether it may be a container of more than it says: `Any`, a type parameter, an
+    /// alias.
+    is_open: bool,
 }
 
 /// The slots of a program and what happens to them.
@@ -183,6 +224,8 @@ struct Slots {
     classes: BTreeMap<String, Vec<Constructed>>,
     /// The names of the program's functions.
     functions: HashSet<String>,
+    /// How many containers each slot nests, none for one that holds no container.
+    depths: BTreeMap<Slot, i8>,
 }
 
 /// How the instances of a class are made.
@@ -196,6 +239,12 @@ struct Constructed {
     /// Whether it writes `__init__`.
     has_init: bool,
 }
+
+/// The types that are no container, beside those in [`Declared::names`].
+const SCALARS: &[&str] = &["bool", "bytes", "complex"];
+
+/// The most containers a slot is taken to nest: `x = [x]` has no end.
+const DEEPEST: i8 = 6;
 
 /// The most parameters of a function that is called through a variable.
 const CALLED_THROUGH: usize = 8;
@@ -238,12 +287,16 @@ pub(crate) struct KeptMembers {
     bases: HashMap<String, &'static str>,
     /// The classes beside the type each annotation names.
     beside: HashMap<String, HashMap<TextRange, Vec<String>>>,
+    /// The classes that some container keeps.
+    contained: BTreeSet<String>,
 }
 
 impl KeptMembers {
-    /// Read the modules `sources`, each its path and its text.
+    /// Read the modules `sources`, each its path and its text. No container keeps the
+    /// classes `left_out`.
     pub(crate) fn read<'source>(
         sources: impl IntoIterator<Item = (&'source str, &'source str)>,
+        left_out: &BTreeSet<String>,
     ) -> Self {
         let modules = sources
             .into_iter()
@@ -252,11 +305,11 @@ impl KeptMembers {
                 Some((path.to_owned(), parsed.into_syntax()))
             })
             .collect::<Vec<_>>();
-        Self::of_modules(&modules)
+        Self::of_modules(&modules, left_out)
     }
 
-    /// Read the parsed `modules`.
-    pub(crate) fn of_modules(modules: &[(String, ModModule)]) -> Self {
+    /// Read the parsed `modules`. No container keeps the classes `left_out`.
+    pub(crate) fn of_modules(modules: &[(String, ModModule)], left_out: &BTreeSet<String>) -> Self {
         let mut slots = Slots::default();
         let mut declared_in = HashMap::new();
         for (path, module) in modules {
@@ -280,22 +333,24 @@ impl KeptMembers {
         }
         slots.construct();
         let mut beside: HashMap<String, HashMap<TextRange, Vec<String>>> = HashMap::new();
-        for (module, range, classes) in slots.kept() {
+        let (kept, contained) = slots.kept(left_out);
+        for (module, range, classes) in kept {
             if let Some((path, _)) = modules.get(module) {
-                let kept = beside
+                let names = beside
                     .entry(path.clone())
                     .or_default()
                     .entry(range)
                     .or_default();
-                kept.extend(classes);
-                kept.sort();
-                kept.dedup();
+                names.extend(classes);
+                names.sort();
+                names.dedup();
             }
         }
         Self {
             declared_in,
             bases: slots.enums,
             beside,
+            contained,
         }
     }
 
@@ -304,6 +359,12 @@ impl KeptMembers {
     pub(crate) fn of_module(&self, path: &str) -> impl Iterator<Item = (TextRange, &[String])> {
         let module = self.beside.get(path).into_iter().flatten();
         module.map(|(range, classes)| (*range, classes.as_slice()))
+    }
+
+    /// The classes that some container keeps, `int` among them for the numbers of a
+    /// `float`.
+    pub(crate) const fn contained(&self) -> &BTreeSet<String> {
+        &self.contained
     }
 
     /// Whether the module at `path` declares the `Enum` class `class`.
@@ -338,6 +399,20 @@ impl KeptMembers {
             .and_then(|module| module.get(&range))
             .map_or(&[], Vec::as_slice)
     }
+}
+
+/// Whether `expr` writes a container with its items.
+const fn is_container_display(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::List(_)
+            | Expr::Tuple(_)
+            | Expr::Set(_)
+            | Expr::Dict(_)
+            | Expr::ListComp(_)
+            | Expr::SetComp(_)
+            | Expr::DictComp(_)
+    )
 }
 
 /// The last name of `Color` or `shop.Color`.
@@ -448,10 +523,44 @@ impl Slots {
 
     /// The slot that `origin` reads values of.
     fn source<'slot>(&self, origin: &'slot Origin) -> Option<&'slot Slot> {
-        match origin {
-            Origin::Slot(slot) => Some(slot),
-            Origin::Items(slot) if self.is_container(slot) => Some(slot),
-            Origin::Items(_) | Origin::Class(_) | Origin::Function(_) => None,
+        match &origin.source {
+            Source::Slot(slot) => Some(slot),
+            Source::Items(slot) if self.is_container(slot) => Some(slot),
+            Source::Items(_) | Source::Class(_) | Source::Function(_) | Source::New => None,
+        }
+    }
+
+    /// Find how many containers each slot nests: as its annotation says, or as many as
+    /// what is put in one whose annotation does not say.
+    fn measure(&mut self) {
+        let written = self.declared.iter().map(|(slot, declared)| {
+            let depths = declared.iter().map(|each| each.depth);
+            (slot.clone(), depths.max().unwrap_or(0))
+        });
+        self.depths = written.filter(|(_, depth)| *depth > 0).collect();
+        loop {
+            let mut changed = false;
+            for (origin, slot) in &self.flows {
+                let mut declared = self.declared.get(slot).into_iter().flatten();
+                if declared.any(|each| !each.is_open) {
+                    continue;
+                }
+                let held = match &origin.source {
+                    Source::Class(_) | Source::New => 0,
+                    _ => match self.source(origin) {
+                        Some(from) => self.depths.get(from).copied().unwrap_or(0),
+                        None => continue,
+                    },
+                };
+                let depth = held.saturating_add(origin.level).min(DEEPEST);
+                if depth > self.depths.get(slot).copied().unwrap_or(0) {
+                    self.depths.insert(slot.clone(), depth);
+                    changed = true;
+                }
+            }
+            if !changed {
+                return;
+            }
         }
     }
 
@@ -501,13 +610,20 @@ impl Slots {
         for class in classes {
             let makers = self.constructors(&class, 0).into_iter();
             for (index, (owner, param)) in makers.flat_map(|taken| taken.into_iter().enumerate()) {
-                let place = Origin::Slot(Slot::Position(class.clone(), index));
-                let named = Origin::Slot(Slot::Param(class.clone(), param.clone()));
+                let place = Source::Slot(Slot::Position(class.clone(), index));
+                let named = Source::Slot(Slot::Param(class.clone(), param.clone()));
                 let slot = Slot::Param(owner.clone(), param);
                 if owner != class {
-                    self.flows.push((named, slot.clone()));
+                    self.flows.push((named.into(), slot.clone()));
                 }
-                self.flows.push((place, slot));
+                self.flows.push((place.into(), slot));
+            }
+            // The text of an instance has that of its fields.
+            let of_class = self.classes.get(&class).into_iter().flatten();
+            let records = of_class.filter(|made| !made.has_init);
+            for param in records.flat_map(|made| made.params.iter().cloned()) {
+                let field = Source::Slot(Slot::Attribute(param));
+                self.items.push((field.into(), Slot::Return(class.clone())));
             }
         }
     }
@@ -519,10 +635,10 @@ impl Slots {
         loop {
             let mut changed = false;
             for (origin, slot) in &self.flows {
-                let given: Vec<&str> = match origin {
-                    Origin::Function(function) => vec![function],
-                    other => {
-                        let from = self.source(other).and_then(|from| held.get(from));
+                let given: Vec<&str> = match &origin.source {
+                    Source::Function(function) => vec![function],
+                    Source::Slot(_) | Source::Items(_) | Source::Class(_) | Source::New => {
+                        let from = self.source(origin).and_then(|from| held.get(from));
                         from.into_iter().flatten().copied().collect()
                     }
                 };
@@ -553,7 +669,8 @@ impl Slots {
         links
     }
 
-    /// The slots each class of values can reach.
+    /// The slots each class of values can reach. What is put in a container is in it at
+    /// every slot the container came from too: `fill(names)` puts items in `names`.
     fn reached(&self) -> BTreeMap<&Slot, BTreeSet<&str>> {
         let mut reached: BTreeMap<&Slot, BTreeSet<&str>> = BTreeMap::new();
         for (slot, declared) in &self.declared {
@@ -567,10 +684,10 @@ impl Slots {
         loop {
             let mut changed = false;
             for (origin, slot) in &self.flows {
-                let given: Vec<&str> = match origin {
-                    Origin::Class(class) => vec![class],
-                    Origin::Function(_) => Vec::new(),
-                    Origin::Slot(_) | Origin::Items(_) => {
+                let given: Vec<&str> = match &origin.source {
+                    Source::Class(class) => vec![class],
+                    Source::Function(_) | Source::New => Vec::new(),
+                    Source::Slot(_) | Source::Items(_) => {
                         let from = self.source(origin).and_then(|from| reached.get(from));
                         from.into_iter().flatten().copied().collect()
                     }
@@ -578,6 +695,15 @@ impl Slots {
                 let held = reached.entry(slot).or_default();
                 for class in given {
                     changed |= held.insert(class);
+                }
+                let shared = self
+                    .source(origin)
+                    .filter(|from| self.is_shared(from, slot));
+                if let Some(from) = shared {
+                    let put_in = held.clone();
+                    let before = reached.entry(from).or_default();
+                    changed |= !put_in.is_subset(before);
+                    before.extend(put_in);
                 }
             }
             if !changed {
@@ -606,7 +732,9 @@ impl Slots {
             }
             for (origin, slot) in &self.items {
                 let is_shown = asked.get(slot).is_some_and(|questions| {
-                    questions.contains(&Asked::Items) || questions.contains(&Asked::Item)
+                    [Asked::Items, Asked::Item, Asked::Object]
+                        .iter()
+                        .any(|shown| questions.contains(shown))
                 });
                 if let Some(from) = self.source(origin).filter(|_| is_shown) {
                     changed |= asked.entry(from).or_default().insert(&Asked::Item);
@@ -618,11 +746,15 @@ impl Slots {
         }
     }
 
-    /// Whether `slot` is declared as a container.
+    /// Whether `slot` holds a container.
     fn is_container(&self, slot: &Slot) -> bool {
-        self.declared
-            .get(slot)
-            .is_some_and(|declared| declared.iter().any(|written| written.is_container))
+        self.depths.contains_key(slot)
+    }
+
+    /// Whether what goes from one slot to the other is a container, which is shared, not
+    /// copied.
+    fn is_shared(&self, from: &Slot, to: &Slot) -> bool {
+        self.is_container(from) && self.is_container(to)
     }
 
     /// The classes each slot keeps the instances of.
@@ -653,11 +785,10 @@ impl Slots {
                 kept.insert(slot, found);
             }
         }
-        // A container is shared, not copied, where it goes on to another slot, and a
-        // function has one type whatever it is called by.
+        // A function has one type whatever it is called by.
         let containers = self.flows.iter().filter_map(|(origin, to)| {
             let from = self.source(origin)?;
-            (self.is_container(from) && self.is_container(to)).then_some((from, to))
+            self.is_shared(from, to).then_some((from, to))
         });
         let shared = containers
             .chain(links.iter().map(|(from, to)| (from, to)))
@@ -681,17 +812,35 @@ impl Slots {
     }
 
     /// Each annotation that keeps more than it says: its module, its place, and the
-    /// classes beside the type it names.
-    fn kept(&mut self) -> Vec<(usize, TextRange, Vec<String>)> {
+    /// classes beside the type it names. Then the classes that some container keeps, none
+    /// of which is in `left_out`.
+    fn kept(
+        &mut self,
+        left_out: &BTreeSet<String>,
+    ) -> (Vec<(usize, TextRange, Vec<String>)>, BTreeSet<String>) {
+        self.measure();
         let links = self.links();
         self.flows.extend(
             links
                 .iter()
-                .map(|(from, to)| (Origin::Slot(from.clone()), to.clone())),
+                .map(|(from, to)| (Source::Slot(from.clone()).into(), to.clone())),
         );
+        self.measure();
         let mut found = Vec::new();
-        for (slot, classes) in self.kept_by_slot(&links) {
-            if !self.declared.contains_key(slot) {
+        let mut contained = BTreeSet::new();
+        for (slot, mut classes) in self.kept_by_slot(&links) {
+            if self.is_container(slot) {
+                classes.retain(|class| !left_out.contains(*class));
+                // An `int` holds the members of an `IntEnum` whatever is asked.
+                let typed = classes.iter().filter(|class| {
+                    **class == INT || self.enums.get(**class).is_some_and(|base| *base != INT)
+                });
+                contained.extend(typed.copied().map(str::to_owned));
+            }
+            // Two classes may share the name of an attribute, or of a method, that one of
+            // them declares.
+            let has_namesakes = matches!(slot, Slot::Attribute(_) | Slot::Return(_));
+            if has_namesakes || !self.declared.contains_key(slot) {
                 let names = self.stores.get(slot).into_iter().flatten();
                 let every = classes
                     .iter()
@@ -700,10 +849,7 @@ impl Slots {
                     .collect::<Vec<_>>();
                 found.extend(names.map(|(module, range)| (*module, *range, every.clone())));
             }
-            // A container or a callable is one object under each type it goes by, so
-            // its items stay what it says they are.
-            let scalars = self.declared.get(slot).into_iter().flatten();
-            for declared in scalars.filter(|declared| !declared.is_container && !declared.is_part) {
+            for declared in self.declared.get(slot).into_iter().flatten() {
                 for (name, range) in &declared.names {
                     // An `int` is the member of an `IntEnum` that is put in it, so
                     // one keeps nothing more, and a `float` keeps the `int`.
@@ -731,7 +877,7 @@ impl Slots {
                 }
             }
         }
-        found
+        (found, contained)
     }
 }
 
@@ -807,26 +953,38 @@ impl Reader<'_> {
             module: self.module,
             names: Vec::new(),
             classes: Vec::new(),
-            is_container: false,
-            is_part: false,
+            depth: 0,
+            is_open: false,
         };
-        let mut pending = vec![annotation];
-        while let Some(expr) = pending.pop() {
+        let mut pending = vec![(annotation, 0_i8)];
+        while let Some((expr, around)) = pending.pop() {
             match expr {
                 Expr::Name(name) if matches!(name.id.as_str(), "int" | "str" | "float") => {
                     declared.names.push((name.id.to_string(), name.range));
                 }
                 Expr::Subscript(subscript) => {
-                    declared.is_container |=
-                        !matches!(last_name(&subscript.value), Some("Optional" | "Union"));
+                    let is_choice =
+                        matches!(last_name(&subscript.value), Some("Optional" | "Union"));
+                    let depth = around.saturating_add(i8::from(!is_choice));
+                    declared.depth = declared.depth.max(depth.min(DEEPEST));
                     // A callable's own parameters are no items of it.
                     if last_name(&subscript.value) != Some("Callable") {
-                        pending.push(&subscript.slice);
+                        pending.push((&subscript.slice, depth));
                     }
                 }
-                Expr::BinOp(union) => pending.extend([union.left.as_ref(), union.right.as_ref()]),
-                Expr::Tuple(tuple) => pending.extend(&tuple.elts),
-                _ => {}
+                Expr::BinOp(union) => {
+                    pending.extend([
+                        (union.left.as_ref(), around),
+                        (union.right.as_ref(), around),
+                    ]);
+                }
+                Expr::Tuple(tuple) => {
+                    pending.extend(tuple.elts.iter().map(|each| (each, around)));
+                }
+                other => {
+                    let named = last_name(other);
+                    declared.is_open |= named.is_some_and(|name| !SCALARS.contains(&name));
+                }
             }
             declared.classes.extend(self.enums_named(expr));
         }
@@ -854,13 +1012,6 @@ impl Reader<'_> {
         self.slots.declared.entry(slot).or_default().push(declared);
     }
 
-    /// Declare `slot`, a part of the type of a callable, as `annotation` says.
-    fn declare_part(&mut self, slot: Slot, annotation: &Expr) {
-        let mut declared = self.annotation(annotation);
-        declared.is_part = true;
-        self.slots.declared.entry(slot).or_default().push(declared);
-    }
-
     /// Declare what the functions that `annotation` holds take and answer, called by
     /// `name`: `handler: Callable[[int], bool]`.
     fn declare_callables(&mut self, name: &str, annotation: &Expr) {
@@ -874,10 +1025,10 @@ impl Reader<'_> {
                 };
                 if let Expr::List(params) = takes {
                     for (index, param) in params.elts.iter().enumerate() {
-                        self.declare_part(Slot::Position(name.to_owned(), index), param);
+                        self.declare(Slot::Position(name.to_owned(), index), param);
                     }
                 }
-                self.declare_part(Slot::Return(name.to_owned()), answers);
+                self.declare(Slot::Return(name.to_owned()), answers);
             }
             Expr::Subscript(subscript) => self.declare_callables(name, &subscript.slice),
             Expr::BinOp(union) => {
@@ -895,8 +1046,15 @@ impl Reader<'_> {
 
     /// Put `value` in `slot`.
     fn store(&mut self, slot: &Slot, value: &Expr) {
+        self.store_at(slot, value, 0);
+    }
+
+    /// Put `value` in `slot` within `level` more containers, or an item of it where that
+    /// is negative.
+    fn store_at(&mut self, slot: &Slot, value: &Expr, level: i8) {
         for origin in self.origins(value) {
-            self.slots.flows.push((origin, slot.clone()));
+            let flow = (origin.within(level), slot.clone());
+            self.slots.flows.push(flow);
         }
         for item in self.shown_items(value) {
             self.slots.items.push((item, slot.clone()));
@@ -944,34 +1102,54 @@ impl Reader<'_> {
 
     /// Where the value of `expr` comes from.
     fn origins(&self, expr: &Expr) -> Vec<Origin> {
+        let makes_container = match expr {
+            Expr::Call(call) => {
+                let made = self.called_name(&call.func);
+                made.is_some_and(|name| CONTAINERS.contains(&name.as_str()))
+            }
+            other => is_container_display(other),
+        };
+        let new = makes_container.then(|| Origin::from(Source::New).within(1));
+        self.followed_origins(expr).into_iter().chain(new).collect()
+    }
+
+    /// [`Self::origins`], less that of a new container.
+    fn followed_origins(&self, expr: &Expr) -> Vec<Origin> {
         // The class itself stands for its members: it is called and iterated over.
         let classes = self.enums_named(expr);
         if !classes.is_empty() {
-            return classes.into_iter().map(Origin::Class).collect();
+            return classes
+                .into_iter()
+                .map(|class| Source::Class(class).into())
+                .collect();
         }
         match expr {
             Expr::NumberLiteral(number) if number.value.is_int() => {
-                vec![Origin::Class(INT.to_owned())]
+                vec![Source::Class(INT.to_owned()).into()]
             }
             Expr::Name(name) => {
                 let slot = self.named(name.id.as_str());
                 let function = match &slot {
                     Slot::Global(called) if self.slots.functions.contains(called) => {
-                        Some(Origin::Function(called.clone()))
+                        Some(Source::Function(called.clone()))
                     }
                     _ => None,
                 };
-                std::iter::once(Origin::Slot(slot))
+                std::iter::once(Source::Slot(slot))
                     .chain(function)
+                    .map(Origin::from)
                     .collect()
             }
             Expr::Lambda(_) => self
                 .called_name(expr)
-                .map(Origin::Function)
+                .map(|name| Source::Function(name).into())
                 .into_iter()
                 .collect(),
             Expr::Attribute(attribute) => match self.enums_named(&attribute.value) {
-                members if !members.is_empty() => members.into_iter().map(Origin::Class).collect(),
+                members if !members.is_empty() => members
+                    .into_iter()
+                    .map(|class| Source::Class(class).into())
+                    .collect(),
                 _ if matches!(attribute.attr.as_str(), "name" | "value")
                     && !self
                         .slots
@@ -986,41 +1164,46 @@ impl Reader<'_> {
                         .slots
                         .functions
                         .contains(&name)
-                        .then(|| Origin::Function(name.clone()));
-                    std::iter::once(Origin::Slot(Slot::Attribute(name)))
+                        .then(|| Source::Function(name.clone()));
+                    std::iter::once(Source::Slot(Slot::Attribute(name)))
                         .chain(function)
+                        .map(Origin::from)
                         .collect()
                 }
             },
             Expr::Call(call) => self.call_origins(call),
-            Expr::Subscript(subscript) => self.origins(&subscript.value),
+            // `xs[1:]` is another container of the same items.
+            Expr::Subscript(subscript) if subscript.slice.is_slice_expr() => {
+                self.origins(&subscript.value)
+            }
+            Expr::Subscript(subscript) => self.origins_at(&subscript.value, -1),
             Expr::If(choice) => [&choice.body, &choice.orelse]
                 .into_iter()
                 .flat_map(|side| self.origins(side))
                 .collect(),
             Expr::BoolOp(either) => self.all_origins(&either.values),
             Expr::Named(named) => self.origins(&named.value),
-            Expr::Starred(starred) => self.origins(&starred.value),
+            Expr::Starred(starred) => self.origins_at(&starred.value, -1),
             Expr::Await(awaited) => self.origins(&awaited.value),
             Expr::BinOp(operation) => [&operation.left, &operation.right]
                 .into_iter()
                 .flat_map(|side| self.item_origins(side))
                 .collect(),
-            Expr::List(list) => self.all_origins(&list.elts),
-            Expr::Tuple(tuple) => self.all_origins(&tuple.elts),
-            Expr::Set(set) => self.all_origins(&set.elts),
+            Expr::List(list) => self.item_values(&list.elts),
+            Expr::Tuple(tuple) => self.item_values(&tuple.elts),
+            Expr::Set(set) => self.item_values(&set.elts),
             Expr::Dict(dict) => dict
                 .items
                 .iter()
                 .flat_map(|item| item.key.iter().chain([&item.value]))
-                .flat_map(|part| self.origins(part))
+                .flat_map(|part| self.origins_at(part, 1))
                 .collect(),
-            Expr::ListComp(made) => self.origins(&made.elt),
-            Expr::SetComp(made) => self.origins(&made.elt),
-            Expr::Generator(made) => self.origins(&made.elt),
+            Expr::ListComp(made) => self.origins_at(&made.elt, 1),
+            Expr::SetComp(made) => self.origins_at(&made.elt, 1),
+            Expr::Generator(made) => self.origins_at(&made.elt, 1),
             Expr::DictComp(made) => {
-                let key = made.key.iter().flat_map(|key| self.origins(key));
-                key.chain(self.origins(&made.value)).collect()
+                let key = made.key.iter().flat_map(|key| self.origins_at(key, 1));
+                key.chain(self.origins_at(&made.value, 1)).collect()
             }
             _ => Vec::new(),
         }
@@ -1031,24 +1214,29 @@ impl Reader<'_> {
     fn item_origins(&self, expr: &Expr) -> Vec<Origin> {
         let origins = self.origins(expr).into_iter();
         if expr.is_name_expr() || expr.is_attribute_expr() || expr.is_call_expr() {
-            let items = |origin| match origin {
-                Origin::Slot(slot) | Origin::Items(slot) => Some(Origin::Items(slot)),
-                Origin::Class(_) | Origin::Function(_) => None,
+            let items = |origin: Origin| match origin.source {
+                Source::Slot(slot) | Source::Items(slot) => Some(Origin {
+                    source: Source::Items(slot),
+                    level: origin.level,
+                }),
+                Source::Class(_) | Source::Function(_) | Source::New => None,
             };
             return origins.filter_map(items).collect();
         }
-        let is_display = matches!(
-            expr,
-            Expr::List(_)
-                | Expr::Tuple(_)
-                | Expr::Set(_)
-                | Expr::Dict(_)
-                | Expr::ListComp(_)
-                | Expr::SetComp(_)
-                | Expr::DictComp(_)
-                | Expr::BinOp(_)
-        );
-        origins.filter(|_| is_display).collect()
+        let is_made = is_container_display(expr) || expr.is_bin_op_expr();
+        origins.filter(|_| is_made).collect()
+    }
+
+    /// Where the value of `expr` comes from, within `level` more containers.
+    fn origins_at(&self, expr: &Expr, level: i8) -> Vec<Origin> {
+        let origins = self.origins(expr).into_iter();
+        origins.map(|origin| origin.within(level)).collect()
+    }
+
+    /// Where a container of the values of `exprs` comes from.
+    fn item_values(&self, exprs: &[Expr]) -> Vec<Origin> {
+        let values = exprs.iter();
+        values.flat_map(|expr| self.origins_at(expr, 1)).collect()
     }
 
     /// Where the values of `exprs` come from.
@@ -1064,32 +1252,48 @@ impl Reader<'_> {
         let name = called.as_str();
         let classes = self.enums_named(&call.func);
         if !classes.is_empty() {
-            return classes.into_iter().map(Origin::Class).collect();
+            return classes
+                .into_iter()
+                .map(|class| Source::Class(class).into())
+                .collect();
         }
-        let mut origins = vec![Origin::Slot(Slot::Return(name.to_owned()))];
+        let given = &call.arguments.args;
+        let mut origins = vec![Source::Slot(Slot::Return(name.to_owned())).into()];
         if name == "len" || name == INT {
-            origins.push(Origin::Class(INT.to_owned()));
+            origins.push(Source::Class(INT.to_owned()).into());
         }
         if PASSING.contains(&name) {
-            origins.extend(self.all_origins(&call.arguments.args));
+            // These answer an item of what they are given, or items beside others.
+            let level = match (name, given.len()) {
+                ("next", _) | ("max" | "min", 1) => -1,
+                ("zip" | "enumerate", _) => 1,
+                _ => 0,
+            };
+            let values = given.iter();
+            origins.extend(values.flat_map(|value| self.origins_at(value, level)));
         }
         // What a function that is passed answers.
         if matches!(name, "map" | "reduce" | "accumulate") {
-            let passed = call
-                .arguments
-                .args
-                .iter()
-                .filter_map(|argument| self.called_name(argument));
-            origins.extend(passed.map(|function| Origin::Slot(Slot::Return(function))));
+            let level = i8::from(name != "reduce");
+            let passed = given.iter().filter_map(|value| self.called_name(value));
+            let answers = passed.map(|function| Origin::from(Source::Slot(Slot::Return(function))));
+            origins.extend(answers.map(|answer| answer.within(level)));
         }
         if matches!(name, "filter" | "reduce" | "accumulate") {
-            origins.extend(self.all_origins(&call.arguments.args));
+            let level = i8::from(name != "reduce").saturating_sub(1);
+            let values = given.iter();
+            origins.extend(values.flat_map(|value| self.origins_at(value, level)));
         }
         if let Expr::Attribute(method) = call.func.as_ref()
             && READING.contains(&name)
         {
-            origins.extend(self.origins(&method.value));
-            origins.extend(self.all_origins(&call.arguments.args));
+            let level = match name {
+                "get" | "pop" | "popleft" | "setdefault" => -1,
+                "items" => 1,
+                _ => 0,
+            };
+            origins.extend(self.origins_at(&method.value, level));
+            origins.extend(self.all_origins(given));
         }
         origins
     }
@@ -1097,13 +1301,13 @@ impl Reader<'_> {
     /// Ask `question` of the slots that `expr` reads.
     fn ask(&mut self, expr: &Expr, question: &Asked) {
         for origin in self.origins(expr) {
-            if let Origin::Slot(slot) | Origin::Items(slot) = origin {
+            if let Source::Slot(slot) | Source::Items(slot) = origin.source {
                 self.slots.asked.insert((slot, question.clone()));
             }
         }
         if *question == Asked::Items {
             for origin in self.shown_items(expr) {
-                if let Origin::Slot(slot) | Origin::Items(slot) = origin {
+                if let Source::Slot(slot) | Source::Items(slot) = origin.source {
                     self.slots.asked.insert((slot, Asked::Item));
                 }
             }
@@ -1149,30 +1353,34 @@ impl Reader<'_> {
         }
     }
 
-    /// Put `value`, or an item of it, in what `target` names.
-    fn assign(&mut self, target: &Expr, value: &Expr) {
-        match target {
-            Expr::Name(name) => {
-                let slot = self.named(name.id.as_str());
-                self.store(&slot, value);
-                let place = (self.module, name.range);
-                self.slots.stores.entry(slot).or_default().push(place);
-            }
-            Expr::Attribute(attribute) => {
-                self.store(&Slot::Attribute(attribute.attr.to_string()), value);
+    /// Put `value` in what `target` names, within `level` more containers, or an item of
+    /// it where that is negative.
+    fn assign(&mut self, target: &Expr, value: &Expr, level: i8) {
+        let slot = match target {
+            Expr::Name(name) => self.named(name.id.as_str()),
+            Expr::Attribute(attribute) => Slot::Attribute(attribute.attr.to_string()),
+            Expr::Subscript(subscript) if subscript.slice.is_slice_expr() => {
+                return self.assign(&subscript.value, value, level);
             }
             Expr::Subscript(subscript) => {
-                self.assign(&subscript.value, value);
+                let around = level.saturating_add(1);
+                self.assign(&subscript.value, value, around);
                 self.put_item(&subscript.value, value);
                 self.put_item(&subscript.value, &subscript.slice);
                 // The key of a dict is an item of it.
-                self.assign(&subscript.value, &subscript.slice);
+                self.assign(&subscript.value, &subscript.slice, 1);
+                return;
             }
-            Expr::Starred(starred) => self.assign(&starred.value, value),
-            Expr::Tuple(tuple) => self.assign_each(&tuple.elts, value),
-            Expr::List(list) => self.assign_each(&list.elts, value),
-            _ => {}
-        }
+            Expr::Starred(starred) => {
+                return self.assign(&starred.value, value, level.saturating_add(1));
+            }
+            Expr::Tuple(tuple) => return self.assign_each(&tuple.elts, value, level),
+            Expr::List(list) => return self.assign_each(&list.elts, value, level),
+            _ => return,
+        };
+        self.store_at(&slot, value, level);
+        let place = (self.module, target.range());
+        self.slots.stores.entry(slot).or_default().push(place);
     }
 
     /// Put `value` in the container `target` names, as an item of it.
@@ -1190,18 +1398,19 @@ impl Reader<'_> {
 
     /// Put the items of `value` in what `targets` name, each its own where `value`
     /// is written out.
-    fn assign_each(&mut self, targets: &[Expr], value: &Expr) {
-        if let Expr::Tuple(given) = value
+    fn assign_each(&mut self, targets: &[Expr], value: &Expr, level: i8) {
+        if level == 0
+            && let Expr::Tuple(given) = value
             && given.elts.len() == targets.len()
             && !targets.iter().chain(&given.elts).any(Expr::is_starred_expr)
         {
             for (target, item) in targets.iter().zip(&given.elts) {
-                self.assign(target, item);
+                self.assign(target, item, 0);
             }
             return;
         }
         for target in targets {
-            self.assign(target, value);
+            self.assign(target, value, level.saturating_sub(1));
         }
     }
 
@@ -1235,13 +1444,13 @@ impl Reader<'_> {
                     self.declare(slot.clone(), annotation);
                 }
             }
-            sides.extend(
-                [Passing::Starred, Passing::Spread].map(|way| Slot::Given(called.clone(), way)),
-            );
+            for way in [Passing::Starred, Passing::Spread] {
+                let items = Origin::from(Source::Slot(Slot::Given(called.clone(), way)));
+                self.slots.flows.push((items.within(-1), local.clone()));
+            }
             for slot in &sides {
-                self.slots
-                    .flows
-                    .push((Origin::Slot(slot.clone()), local.clone()));
+                let whole = Source::Slot(slot.clone()).into();
+                self.slots.flows.push((whole, local.clone()));
                 if let Some(default) = given.default.as_deref() {
                     self.store(slot, default);
                 }
@@ -1257,11 +1466,17 @@ impl Reader<'_> {
             };
             let local = Slot::Local(id, rest.name.to_string());
             if let Some(annotation) = rest.annotation.as_deref() {
-                self.declare(local.clone(), annotation);
+                let mut declared = self.annotation(annotation);
+                declared.depth = declared.depth.saturating_add(1);
+                self.slots
+                    .declared
+                    .entry(local.clone())
+                    .or_default()
+                    .push(declared);
             }
-            for way in ways {
-                let given = Origin::Slot(Slot::Given(called.clone(), way));
-                self.slots.flows.push((given, local.clone()));
+            for (way, level) in ways.into_iter().zip([1, 0]) {
+                let given = Origin::from(Source::Slot(Slot::Given(called.clone(), way)));
+                self.slots.flows.push((given.within(level), local.clone()));
             }
         }
     }
@@ -1313,9 +1528,10 @@ impl Reader<'_> {
         if let Expr::Attribute(method) = call.func.as_ref()
             && STORING.contains(&name.as_str())
         {
+            let is_item = !matches!(name.as_str(), "extend" | "update");
             for argument in &call.arguments.args {
-                self.assign(&method.value, argument);
-                if !matches!(name.as_str(), "extend" | "update") {
+                self.assign(&method.value, argument, i8::from(is_item));
+                if is_item {
                     self.put_item(&method.value, argument);
                 }
             }
@@ -1349,10 +1565,10 @@ impl Reader<'_> {
         if let Some(function) = key.and_then(|keyword| self.called_name(&keyword.value)) {
             let slot = Slot::Position(function, 0);
             match (name, call.func.as_ref()) {
-                ("sort", Expr::Attribute(method)) => self.store(&slot, &method.value),
+                ("sort", Expr::Attribute(method)) => self.store_at(&slot, &method.value, -1),
                 ("sorted" | "min" | "max" | "groupby", _) => {
                     for items in given {
-                        self.store(&slot, items);
+                        self.store_at(&slot, items, -1);
                     }
                 }
                 _ => {}
@@ -1367,16 +1583,16 @@ impl Reader<'_> {
         match name {
             "map" | "filter" => {
                 for (index, item) in items.iter().enumerate() {
-                    self.store(&Slot::Position(function.clone(), index), item);
+                    self.store_at(&Slot::Position(function.clone(), index), item, -1);
                 }
             }
             "reduce" => {
-                let answer = Origin::Slot(Slot::Return(function.clone()));
+                let answer = Source::Slot(Slot::Return(function.clone())).into();
                 let total = Slot::Position(function.clone(), 0);
                 self.slots.flows.push((answer, total.clone()));
                 for item in items {
-                    self.store(&total, item);
-                    self.store(&Slot::Position(function.clone(), 1), item);
+                    self.store_at(&total, item, -1);
+                    self.store_at(&Slot::Position(function.clone(), 1), item, -1);
                 }
             }
             _ => {}
@@ -1395,10 +1611,10 @@ impl Reader<'_> {
             .enumerate()
         {
             let local = param.name().to_string();
-            let place = Origin::Slot(Slot::Position(name.clone(), index));
+            let place = Source::Slot(Slot::Position(name.clone(), index));
             self.slots
                 .flows
-                .push((place, Slot::Local(id, local.clone())));
+                .push((place.into(), Slot::Local(id, local.clone())));
             bound.insert(local);
         }
         self.scopes.push(Scope {
@@ -1511,11 +1727,15 @@ impl<'a> Visitor<'a> for Reader<'_> {
                     self.declare(Slot::Return(name.clone()), annotation);
                     // A property is read as an attribute.
                     self.declare(Slot::Attribute(name.clone()), annotation);
-                    let answer = Origin::Slot(Slot::Return(name.clone()));
-                    self.slots
-                        .flows
-                        .push((answer, Slot::Attribute(name.clone())));
+                } else {
+                    let place = (self.module, function.name.range);
+                    let answers = Slot::Return(name.clone());
+                    self.slots.stores.entry(answers).or_default().push(place);
                 }
+                let answer = Source::Slot(Slot::Return(name.clone()));
+                self.slots
+                    .flows
+                    .push((answer.into(), Slot::Attribute(name.clone())));
                 let bound = bound_names(&function.parameters, &function.body);
                 self.scopes.push(Scope { id, name, bound });
                 let classes = std::mem::take(&mut self.classes);
@@ -1537,7 +1757,7 @@ impl<'a> Visitor<'a> for Reader<'_> {
             }
             Stmt::Assign(assign) => {
                 for target in &assign.targets {
-                    self.assign(target, &assign.value);
+                    self.assign(target, &assign.value, 0);
                 }
             }
             Stmt::AnnAssign(assign) => {
@@ -1564,16 +1784,16 @@ impl<'a> Visitor<'a> for Reader<'_> {
                     }
                 }
                 if let [attribute, param] = slots.as_slice() {
-                    let given = Origin::Slot(param.clone());
-                    self.slots.flows.push((given, attribute.clone()));
+                    let given = Source::Slot(param.clone());
+                    self.slots.flows.push((given.into(), attribute.clone()));
                 }
                 if let Some(value) = &assign.value {
                     self.visit_expr(value);
                 }
                 return;
             }
-            Stmt::AugAssign(assign) => self.assign(&assign.target, &assign.value),
-            Stmt::For(each) => self.assign(&each.target, &each.iter),
+            Stmt::AugAssign(assign) => self.assign(&assign.target, &assign.value, 0),
+            Stmt::For(each) => self.assign(&each.target, &each.iter, -1),
             Stmt::Match(matched) => {
                 for case in &matched.cases {
                     self.ask_pattern(&matched.subject, &case.pattern);
@@ -1595,11 +1815,11 @@ impl<'a> Visitor<'a> for Reader<'_> {
                 }
                 return;
             }
-            Expr::Named(named) => self.assign(&named.target, &named.value),
+            Expr::Named(named) => self.assign(&named.target, &named.value, 0),
             Expr::Yield(given) => {
                 if let (Some(value), Some(scope)) = (&given.value, self.scopes.last()) {
                     let slot = Slot::Return(scope.name.clone());
-                    self.store(&slot, value);
+                    self.store_at(&slot, value, 1);
                 }
             }
             Expr::Compare(compared) => {
@@ -1646,7 +1866,7 @@ impl Reader<'_> {
     /// Put the items each `for` of a comprehension walks in its target.
     fn comprehension(&mut self, generators: &[ruff_python_ast::Comprehension]) {
         for each in generators {
-            self.assign(&each.target, &each.iter);
+            self.assign(&each.target, &each.iter, -1);
         }
     }
 }

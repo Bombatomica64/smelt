@@ -45,10 +45,12 @@ impl ModuleBuilder<'_> {
         member_optional: bool,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let receiver = self.expression(object, body)?;
-        let receiver = property_name.strip_prefix('#').map_or(receiver, |name| {
+        let receiver = if let Some(name) = property_name.strip_prefix('#') {
+            let receiver = self.tested_receiver(object, name, body)?;
             self.private_receiver(receiver, name, PrivateUse::Read, body)
-        });
+        } else {
+            self.expression(object, body)?
+        };
         let method = self.intern_source_name(property_name);
         let receiver_ty = Self::expr_ty(body, receiver);
         let optional_access = call.optional
@@ -691,12 +693,35 @@ impl ModuleBuilder<'_> {
             let Some(class_symbol) = current else {
                 return false;
             };
-            let Some(item) = self.class_by_symbol(class_symbol) else {
-                return false;
-            };
             let names_property = |symbol: smelt_hir::Symbol| {
                 self.ctx.krate.symbols.get(symbol) == Some(property)
                     || self.ctx.krate.names.get(symbol) == Some(property)
+            };
+            // A class whose bodies are being lowered has no item yet, only the
+            // members it declared; its fields hold the slots of its methods too.
+            let Some(item) = self.class_by_symbol(class_symbol) else {
+                let Some(text) = source_spelling(&self.ctx.krate, class_symbol) else {
+                    return false;
+                };
+                if self
+                    .classes
+                    .methods(text)
+                    .is_some_and(|methods| methods.iter().any(|sig| names_property(sig.name)))
+                {
+                    return false;
+                }
+                if self
+                    .classes
+                    .fields(text)
+                    .is_some_and(|fields| fields.iter().any(|field| names_property(field.name)))
+                {
+                    return true;
+                }
+                current = self
+                    .classes
+                    .base_of_symbol(class_symbol)
+                    .map(|(base, _)| *base);
+                continue;
             };
             if item.methods.iter().any(|method| {
                 matches!(self.item_ref(*method), Item::Function(function) if names_property(function.name))
@@ -1293,82 +1318,54 @@ impl ModuleBuilder<'_> {
             return Ok(Some(expr));
         }
         if member.property.name == "call" {
-            let callable = self.expression(&member.object, body)?;
+            let mut callable = self.expression(&member.object, body)?;
             let callable_ty = Self::expr_ty(body, callable);
             if let Some(function_ty) = self.function_member_type(callable_ty)
                 && let Some(Type::Function(function)) =
                     self.ctx.krate.types.get(function_ty).cloned()
             {
-                // `fn.call(thisArg, a, b)` binds `this` from the LEADING operand
-                // and passes only the rest positionally. Whether that operand is
-                // also a positional ARGUMENT depends on the callee's own ABI, and
-                // the call's arity settles it -- the same way a same-named
-                // variadic sibling's rest slot is settled by arity rather than by
-                // the slot's type.
-                //
-                // A plain function or closure has no receiver slot: Smelt erases
-                // the JavaScript `this` binding for it, so a source
-                // `function (this: any, arg)` lowers to a ONE-parameter closure
-                // and the leading operand must be dropped, exactly as
-                // `callback_apply_method_to_body_expr` drops it for `apply`.
-                // Passing it through bound the callee's first parameter to the
-                // `this` object: es-toolkit's `memoize` calls `fn.call(this, arg)`,
-                // so `memoize((x: number) => x + 10)(5)` added 10 to the `this`
-                // object instead of to 5. `flow` and `overArgs` do the same.
-                //
-                // A class METHOD does have a receiver slot -- it is lowered
-                // receiver-first, `(Example, String)` for `greet(name: string)` --
-                // so there the leading operand IS the first parameter and dropping
-                // it shifts every argument left. The decorated-member parity
-                // fixture reaches exactly that shape once the specializer
-                // materializes `value.call(this, name)` against the concrete
-                // method.
-                //
-                // A fixed-arity callee whose parameter count already accounts for
-                // every operand is the receiver-first case; anything else (an
-                // arity that only fits without the receiver, or a variadic callee,
-                // which declares no receiver slot to fill) drops it.
-                let receiver_is_positional =
-                    function.rest.is_none() && function.params.len() == call.arguments.len();
+                // `fn.call(thisArg, a, b)` binds `this` from the leading operand
+                // and passes the rest. The receiver is no parameter of a function
+                // value, a method read as one included: it is installed for this
+                // one call (`fn.call(this, x)` in es-toolkit's `memoize` and
+                // `flow`).
                 let span = self.span(call.span.start, call.span.end);
-                // A receiver-less callee still OBSERVES the leading operand as
-                // its `this`: it is dropped from the positional list, then bound
-                // as the receiver installed for this one call (`fn.call(this, x)`
-                // in es-toolkit's `memoize` resolver and `flow`). A receiver-first
-                // class method needs no bind: its `this` IS its first parameter.
-                let callable = if receiver_is_positional {
-                    callable
-                } else {
-                    match call.arguments.first() {
-                        Some(argument) => {
-                            let this_arg = self.argument(argument, body)?;
-                            self.bind_this_receiver(callable, this_arg, body, span)
-                        }
-                        None => callable,
+                let args = if function.rest.is_none() {
+                    let mut expanded = self.expanded_call_arguments(&call.arguments, body)?;
+                    if !expanded.is_empty() {
+                        let receiver = self.lower_call_arg(expanded.remove(0), None, body)?;
+                        callable = self.bind_this_receiver(callable, receiver, body, span);
                     }
-                };
-                let args = call
-                    .arguments
-                    .iter()
-                    .skip(usize::from(!receiver_is_positional))
-                    .map(|argument| self.argument(argument, body))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let spread_positions = call
-                    .arguments
-                    .iter()
-                    .skip(usize::from(!receiver_is_positional))
-                    .map(Argument::is_spread)
-                    .collect::<Vec<_>>();
-                // Binding `this` erases the callee, and an erased call takes one
-                // operand per argument.
-                let callable_is_typed = matches!(
-                    self.ctx.krate.types.get(Self::expr_ty(body, callable)),
-                    Some(Type::Function(_))
-                );
-                let args = if callable_is_typed {
-                    self.pack_value_call_arguments(&function, args, &spread_positions, span, body)?
+                    self.fixed_value_call_arguments(&mut callable, &function, expanded, span, body)?
                 } else {
-                    args
+                    let mut arguments = call.arguments.iter();
+                    if let Some(receiver) = arguments.next() {
+                        let receiver = self.argument(receiver, body)?;
+                        callable = self.bind_this_receiver(callable, receiver, body, span);
+                    }
+                    let spread_positions = arguments
+                        .clone()
+                        .map(Argument::is_spread)
+                        .collect::<Vec<_>>();
+                    let args = arguments
+                        .map(|argument| self.argument(argument, body))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    // Binding `this` erases the callee, and an erased call takes
+                    // one operand per argument.
+                    if matches!(
+                        self.ctx.krate.types.get(Self::expr_ty(body, callable)),
+                        Some(Type::Function(_))
+                    ) {
+                        self.pack_value_call_arguments(
+                            &function,
+                            args,
+                            &spread_positions,
+                            span,
+                            body,
+                        )?
+                    } else {
+                        args
+                    }
                 };
                 return Ok(Some(body.push_expr(Expr {
                     kind: ExprKind::ClosureCall {
@@ -1395,15 +1392,6 @@ impl ModuleBuilder<'_> {
             // source line behaved differently depending on whether the callee had
             // kept its static type.
             //
-            // The `this` operand is dropped rather than passed positionally,
-            // exactly as `callback_apply_method_to_body_expr` (which this arm
-            // delegates to, so the two spellings cannot diverge) already does for
-            // the closure-body form: Smelt erases the JavaScript `this` binding
-            // for a plain function, so a source `function (this: any, ...rest)`
-            // lowers to a closure with no receiver slot. The arity test the `call`
-            // arm uses to detect a receiver-first class method is unavailable here
-            // — `apply`'s argument list is one runtime array whose length is not
-            // statically known — so `apply` keeps the uniform drop.
             let callable = self.expression(&member.object, body)?;
             let callable_ty = Self::expr_ty(body, callable);
             // `function_member_type` resolves every statically callable receiver
@@ -1422,20 +1410,6 @@ impl ModuleBuilder<'_> {
                     self.ctx.krate.types.get(function_ty).cloned()
             {
                 let span = self.span(call.span.start, call.span.end);
-                // A class METHOD is lowered receiver-first, so its `this` operand
-                // IS its first parameter and would have to be PREPENDED to the
-                // spread list rather than dropped -- something the packed-argument
-                // ABI cannot express. Dropping it there would shift every argument
-                // left and silently compute the wrong thing, which is the exact
-                // failure class this whole arm exists to remove, so the shape is
-                // reported instead. No corpus reaches it today; the diagnostic is
-                // here so that when one does it fails loudly rather than quietly.
-                if self.static_member_is_concrete_class_method(callable, member, body) {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "apply on a receiver-first class method is not lowered yet",
-                    ));
-                }
                 let args = call
                     .arguments
                     .iter()

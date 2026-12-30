@@ -1,3 +1,4 @@
+pub mod Added
 pub mod Answer
 pub mod Bound
 pub mod Called
@@ -27,6 +28,7 @@ pub mod Interval
 pub mod Keys
 pub mod Loan
 pub mod Moved
+pub mod Names
 pub mod Open
 pub mod Places
 pub mod Plain

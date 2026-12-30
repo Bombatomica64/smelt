@@ -1,0 +1,2 @@
+['a', 'red', 'z'] ['a', 'red', 'z'] True
+{'names': ['a', 'red', 'z'], 'label': 'red'} True 1 ['a', 'red', 'z']

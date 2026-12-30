@@ -80,3 +80,10 @@ fn iterables_or_arrays() -> TestResult {
 fn iterables_or_arrays_at_slots() -> TestResult {
     verified_program("iterables_or_arrays_at_slots", &[]).map(drop)
 }
+
+/// Behaviour, against Node: `f.apply(undefined, list)` in a program with nothing
+/// else untyped. It was refused with an internal error.
+#[test]
+fn a_typed_program_applies_a_function_to_a_list() -> TestResult {
+    verified_program("typed_functions_applied_to_a_list", &[]).map(drop)
+}

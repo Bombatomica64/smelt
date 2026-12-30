@@ -1,4 +1,4 @@
-"""The places that keep the text of a `StrEnum` member and not its class (`docs/python-differences.md`)."""
+"""A member of a `StrEnum` in each container, and through a `Callable`."""
 
 from collections import deque
 from collections.abc import Callable

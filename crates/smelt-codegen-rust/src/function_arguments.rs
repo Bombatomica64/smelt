@@ -72,6 +72,10 @@ pub fn settle_function_arguments(mir: &mut Mir) {
     }
     let mut memo = HashMap::new();
     mir.map_types(|types, ty| settle_in(types, ty, (&owners, &held), &mut memo));
+    // A type no value has, an alias nobody uses, is defined all the same.
+    for ty in (0..own_types).filter_map(|index| u32::try_from(index).ok()) {
+        settle_in(&mut mir.types, TypeId(ty), (&owners, &held), &mut memo);
+    }
     let containers = member_containers(mir, told, own_types, &mut |types, ty| {
         settle_in(types, ty, (&owners, &held), &mut memo)
     });
@@ -667,21 +671,13 @@ fn function_arguments(mir: &Mir, owners: &HashSet<Symbol>) -> HashSet<TypeId> {
             note(&args);
         }
     }
-    let mut seen = HashSet::new();
-    mir.visit_types(&mut |root| {
-        let mut pending = vec![root];
-        while let Some(ty) = pending.pop() {
-            let Some(kind) = mir.types.get(ty).filter(|_| seen.insert(ty)) else {
-                continue;
-            };
-            pending.extend(kind.children());
-            if let Type::Class { name, args } = kind
-                && owners.contains(name)
-            {
-                note(args);
-            }
+    for kind in mir.types.all() {
+        if let Type::Class { name, args } = kind
+            && owners.contains(name)
+        {
+            note(args);
         }
-    });
+    }
     held
 }
 

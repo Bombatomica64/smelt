@@ -137,6 +137,12 @@ fn emit_slot(
             }
             Ok(())
         }
+        "py_character_names" => {
+            for (name, character) in stdlib::python_character_names(mir) {
+                writer.line(format!("    ({name:?}, {character:?}),"));
+            }
+            Ok(())
+        }
         "class_value_builders" => {
             for line in class_value_builders(mir, context)? {
                 writer.line(line);
@@ -301,6 +307,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The error of a typed read that its value does not fit.
         "refuses_held_values" => Some(
             demand.has(Need::Strays)
+                || demand.has(Need::ClaimedRead)
                 || demand.has(Need::MixedEntries)
                 || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
         ),
@@ -358,6 +365,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         }
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
+        // A conversion whose failure is an answer.
+        "caught_conversions" => Some(
+            flag_for(demand, facts, "live_arrays") == Some(true)
+                || demand.has(Need::MethodReceivers),
+        ),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
         "typed_list_links" => Some(
             flag_for(demand, facts, "list_links") == Some(true) || demand.has(Need::ViewedLists),
@@ -560,6 +572,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_path" => Need::PyPath,
         "py_file" => Need::PyFile,
         "py_re" => Need::PyRe,
+        "py_character_names" => Need::PyCharacterNames,
         "py_system" => Need::PySystem,
         "py_standard_files" => Need::PyStandardFiles,
         "py_exit" => Need::PyExit,
@@ -586,6 +599,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,
         "py_json_indent" => Need::PyJsonIndent,
+        "claimed_read" => Need::ClaimedRead,
         "list_check" => Need::ListCheck,
         "builtin_record" => Need::BuiltinRecord,
         "binding" => Need::Binding,
@@ -619,6 +633,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "host_constructor" => Need::HostConstructor,
         "this_channel" => Need::ThisChannel,
         "this_read" => Need::ThisRead,
+        "method_receivers" => Need::MethodReceivers,
         "promise_receiver" => Need::PromiseReceiver,
         "construct" => Need::Construct,
         "instance_of_value" => Need::InstanceOfValue,

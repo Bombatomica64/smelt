@@ -3,10 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oxc::allocator::Allocator;
-use oxc::ast::ast::Decorator;
-use oxc::ast_visit::Visit;
+use oxc::ast::ast::{Class, ClassElement, Decorator, MethodDefinitionKind};
+use oxc::ast_visit::{Visit, walk};
 use oxc::parser::Parser;
 use oxc::span::SourceType;
+use oxc::syntax::scope::ScopeFlags;
 use serde::{Deserialize, Serialize};
 
 use crate::HostLanguage;
@@ -272,7 +273,48 @@ struct Decorators {
     found: bool,
 }
 
+/// Whether the program itself calls the decorators of `class`, where the class is
+/// evaluated: every one of them is on a method with a body.
+///
+/// The frontend writes such a class as one that makes the calls
+/// (`smelt_frontend_ts`, `lowering/decorators.rs`), so nothing of it is left to
+/// run while the program is built. One class is never half of each.
+#[must_use]
+pub fn calls_decorators_in_place(class: &Class<'_>) -> bool {
+    let mut decorated = false;
+    class.id.is_some()
+        && class.decorators.is_empty()
+        && class.body.body.iter().all(|element| match element {
+            ClassElement::MethodDefinition(method) => {
+                decorated |= !method.decorators.is_empty();
+                (method.decorators.is_empty()
+                    || method.kind == MethodDefinitionKind::Method && method.value.body.is_some())
+                    && (method.value.params.items.iter())
+                        .all(|parameter| parameter.decorators.is_empty())
+            }
+            ClassElement::PropertyDefinition(property) => property.decorators.is_empty(),
+            ClassElement::AccessorProperty(accessor) => accessor.decorators.is_empty(),
+            ClassElement::StaticBlock(_) | ClassElement::TSIndexSignature(_) => true,
+        })
+        && decorated
+}
+
 impl<'a> Visit<'a> for Decorators {
+    fn visit_class(&mut self, class: &Class<'a>) {
+        if calls_decorators_in_place(class) {
+            // What the members hold is read all the same.
+            for element in &class.body.body {
+                if let ClassElement::MethodDefinition(method) = element {
+                    self.visit_function(&method.value, ScopeFlags::Function);
+                } else {
+                    self.visit_class_element(element);
+                }
+            }
+        } else {
+            walk::walk_class(self, class);
+        }
+    }
+
     fn visit_decorator(&mut self, _: &Decorator<'a>) {
         self.found = true;
     }
@@ -409,7 +451,7 @@ mod tests {
         assert!(!is_detected("const text = `${`a`}\n@name`;\n"));
         assert!(is_detected("const quote = /['\"]/;\n@sealed class A {}\n"));
         assert!(is_detected(
-            "const half = 4 / 2; class A { @bound go() {} } // '/"
+            "const half = 4 / 2; class A { @bound held = 1 } // '/"
         ));
         assert!(is_detected(
             "class A { constructor(@inject private a: string) {} }"
@@ -421,10 +463,43 @@ mod tests {
         let detected = detect_specialization_modules(&[module(
             "model.ts",
             HostLanguage::TypeScript,
-            "class Model { @bound method(): void {} }",
+            "class Model { @bound held = 1 }",
             &[],
         )]);
         assert_eq!(detected.len(), 1);
+    }
+
+    /// The program calls the decorators of a class that has them on its methods
+    /// alone. Any other decorator of the class, and one inside a method, leaves the
+    /// class to the run at build time.
+    #[test]
+    fn decorators_on_methods_alone_run_with_the_program() {
+        let is_detected = |source: &str| {
+            !detect_specialization_modules(&[module(
+                "model.ts",
+                HostLanguage::TypeScript,
+                source,
+                &[],
+            )])
+            .is_empty()
+        };
+        for source in [
+            "class A { @bound go() {} }",
+            "class A { held = 1; @bound static go() {} @bound #own() {} }",
+        ] {
+            assert!(!is_detected(source), "{source}");
+        }
+        for source in [
+            "@sealed class A { @bound go() {} }",
+            "class A { @bound go() {} @bound held = 1 }",
+            "class A { @bound go() {} @bound accessor held = 1 }",
+            "class A { @bound go() {} @bound get held() { return 1; } }",
+            "class A { @bound go(@inject held: string) {} }",
+            "class A { @bound go() { @sealed class B {} } }",
+            "const A = class { @bound go() {} };",
+        ] {
+            assert!(is_detected(source), "{source}");
+        }
     }
 
     #[test]

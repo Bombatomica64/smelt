@@ -294,7 +294,15 @@ impl ModuleBuilder<'_> {
         // whose call slot installs the receiver (codegen's `bind_this_expr`).
         let callable_object = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
             && self.function_member_type(ty).is_some();
+        // A function a slot may not hold yet (`static run: F;`) takes the receiver
+        // where it is there.
+        let maybe_function = matches!(
+            self.ctx.krate.types.get(ty),
+            Some(&Type::Optional(present, _))
+                if matches!(self.ctx.krate.types.get(present), Some(Type::Function(_)))
+        );
         if !callable_object
+            && !maybe_function
             && !matches!(
                 self.ctx.krate.types.get(ty),
                 Some(
@@ -595,7 +603,7 @@ impl ModuleBuilder<'_> {
                 &mut |builder, index, param| {
                     let contextual = hint_function
                         .as_ref()
-                        .and_then(|(_, function_ty)| function_ty.params.get(index).copied());
+                        .and_then(|(_, hinted)| builder.contextual_param_type_at(hinted, index));
                     let declared = builder.function_expression_param_abi(param, contextual)?;
                     Ok(declared.unwrap_or_else(|| {
                         let erased = builder.erase_with(
@@ -640,7 +648,7 @@ impl ModuleBuilder<'_> {
                     // `function_expression_param_abi`; see there.
                     let contextual = hint_function
                         .as_ref()
-                        .and_then(|(_, function_ty)| function_ty.params.get(index).copied());
+                        .and_then(|(_, hinted)| this.contextual_param_type_at(hinted, index));
                     let (ty, default_initializer) = if let Some(abi) =
                         this.function_expression_param_abi(param, contextual)?
                     {
@@ -927,12 +935,24 @@ impl ModuleBuilder<'_> {
         // hint no longer types the closure either, nor does a generator whose
         // return the hint did not give. A rest list the hint does not have
         // (`function (...args) { .. }` at `(a: number, b: number) => number`)
-        // is what the body reads, so the use converts it to the hint.
+        // is what the body reads, so the use converts it to the hint. So are
+        // fixed parameters where the hint has a rest list (`function (x) { .. }`
+        // at `(...args: number[]) => number`), unless the list and they are all
+        // untyped: the slot passes any arguments on by position.
+        let is_untyped =
+            |ty: smelt_hir::TypeId| matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown));
+        let is_untyped_list = |list: &smelt_hir::TypeId| matches!(self.ctx.krate.types.get(*list), Some(&Type::List(item)) if is_untyped(item));
         let function_ty = match hint_function {
             Some((ty, hinted))
                 if !forwards_arguments
                     && !async_wrapped
                     && (!function.generator || hinted.return_ty == return_ty)
+                    && hinted.rest.is_none_or(|index| {
+                        rest_index.is_some()
+                            || params.len() <= index
+                            || hinted.params.get(index).is_some_and(is_untyped_list)
+                                && params.iter().skip(index).all(|param| is_untyped(param.ty))
+                    })
                     && rest_index.is_none_or(|index| {
                         let own = params.get(index).map(|param| param.ty);
                         hinted.rest == rest_index && hinted.params.get(index).copied() == own

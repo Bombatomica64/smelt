@@ -1,0 +1,8 @@
+literal true true true missing true none
+spread true true true given true true true
+bare true true true false true
+plain true true true copied true true true
+parts true true true
+literal true true,spread true true,bare true true
+literal false none false
+literal true false true

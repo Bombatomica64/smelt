@@ -26,7 +26,7 @@ pub struct UnobservedReceiverBind;
 impl Pass for UnobservedReceiverBind {
     /// Applies the pass to `mir`, returning true if it was modified.
     fn run(&self, mir: &mut Mir) -> bool {
-        if program_reads_this(mir) {
+        if crate::this_channel::program_reads_receiver(mir) {
             return false;
         }
         let mut changed = false;
@@ -183,30 +183,4 @@ fn forward_bound_callees(
         }
     }
     changed
-}
-
-/// Returns whether any function or closure in the program reads `this`
-/// (a `this` expression, or a builtin's receiver check).
-fn program_reads_this(mir: &Mir) -> bool {
-    let function_blocks = mir
-        .functions
-        .iter()
-        .flat_map(|function| function.blocks.iter());
-    let closure_blocks = mir
-        .closures
-        .iter()
-        .flat_map(|closure| closure.blocks.iter());
-    function_blocks
-        .chain(closure_blocks)
-        .flat_map(|block| block.statements.iter())
-        .any(|statement| {
-            matches!(
-                statement.value(),
-                Some(
-                    Rvalue::ThisRead
-                        | Rvalue::RequirePromiseReceiver { .. }
-                        | Rvalue::BindOwnThis { .. }
-                )
-            )
-        })
 }
