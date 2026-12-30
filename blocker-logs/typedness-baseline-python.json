@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 114681,
+      "concrete": 114726,
       "generic": 2963,
       "erased": 7640
     },
     "reads": {
-      "concrete": 10146,
+      "concrete": 10148,
       "generic": 484,
       "erased": 539
     },
     "calls": {
-      "concrete": 26649,
+      "concrete": 26657,
       "generic": 446,
       "erased": 1734
     }
@@ -10969,17 +10969,17 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/lambdas_named_and_passed.py": {
       "values": {
-        "concrete": 90,
+        "concrete": 135,
         "generic": 0,
         "erased": 0
       },
       "reads": {
-        "concrete": 2,
+        "concrete": 4,
         "generic": 0,
         "erased": 0
       },
       "calls": {
-        "concrete": 20,
+        "concrete": 28,
         "generic": 0,
         "erased": 0
       }

@@ -23,6 +23,9 @@ def shadowed() -> None:
     base = 3
     more = lambda n: n + base
     print(list(map(more, [1, 2])), [more(n) for n in range(2)])
+    lazy = map(more, [1, 2])
+    base = 30
+    print(sum(more(n) for n in range(2)), list(lazy), sum(map(more, [1])))
     join = lambda a, b: f"{a}-{b}"
     print(reduce(join, ["a", "b", "c"]))
 

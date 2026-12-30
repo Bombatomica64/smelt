@@ -86,7 +86,7 @@ impl ModuleBuilder<'_> {
         };
         let answer = if let [only] = parts.as_slice() { only.clone() } else { format!("({})", parts.join(", ")) };
         let is_literal = |value: &Expr| value.is_literal_expr() || matches!(value, Expr::UnaryOp(unary) if unary.operand.is_literal_expr());
-        let own = held.iter().enumerate().filter(|(_, value)| !is_literal(value)).map(|(index, _)| format!(", __smelt_held_{}=None", index.saturating_add(1))).collect::<String>();
+        let own = held.iter().enumerate().filter(|(_, value)| !is_literal(value)).map(|(index, _)| format!(", __smelt_held_{}=None", index.saturating_add(1))).collect::<Vec<_>>().concat();
         let mut lambda = synthesized_expression(&format!("lambda __smelt_a{own}: {answer}"), call.range())?.lambda_expr()?;
         let (literals, computed): (Vec<_>, Vec<_>) = held.into_iter().enumerate().partition(|(_, value)| is_literal(value));
         if let Some(parameters) = lambda.parameters.as_mut() {

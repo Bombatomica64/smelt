@@ -84,7 +84,7 @@ impl DataclassFields {
     /// The field `stmt` declares.
     fn field(stmt: &Stmt) -> Option<(String, bool)> {
         let declared = stmt.as_ann_assign_stmt()?;
-        let annotation = declared.annotation.as_subscript_expr().map_or(declared.annotation.as_ref(), |given| &given.value);
+        let annotation = declared.annotation.as_subscript_expr().map_or(&*declared.annotation, |given| &given.value);
         if matches!(last_name(annotation), Some("ClassVar" | "InitVar" | "KW_ONLY")) {
             return None;
         }
@@ -95,7 +95,7 @@ impl DataclassFields {
     /// The fields an order of the dataclass `class` compares, those of the
     /// classes above it first.
     fn compared(&self, class: &str) -> Vec<String> {
-        let mut found = indexmap::IndexMap::new();
+        let mut found = IndexMap::new();
         self.gather(class, &mut found);
         found.into_iter().filter_map(|(name, is_compared)| is_compared.then_some(name)).collect()
     }
@@ -108,7 +108,7 @@ impl DataclassFields {
     }
 
     /// Add the fields of `class` to `found`: one declared again keeps its place.
-    fn gather(&self, class: &str, found: &mut indexmap::IndexMap<String, bool>) {
+    fn gather(&self, class: &str, found: &mut IndexMap<String, bool>) {
         let Some(declared) = self.0.get(class) else {
             return;
         };
@@ -134,11 +134,11 @@ fn write_dataclass_orders(class: &mut StmtClassDef, fields: &DataclassFields) {
         return;
     }
     let compared = fields.compared(class.name.as_str());
-    let tuple_of = |instance: &str| format!("({})", compared.iter().map(|name| format!("{instance}.{name},")).collect::<String>());
+    let tuple_of = |instance: &str| format!("({})", compared.iter().map(|name| format!("{instance}.{name},")).collect::<Vec<_>>().concat());
     let (own, others) = (tuple_of("self"), tuple_of("other"));
     let mut operand = name_expr(class.name.as_str(), class.name.range);
     let generic = class.bases().iter().filter_map(Expr::as_subscript_expr).find(|base| last_name(&base.value) == Some("Generic")).map(|base| Expr::clone(&base.slice));
-    let declared = class.type_params.as_ref().and_then(|params| synthesized_expression(&params.iter().map(|param| format!("{},", param.name())).collect::<String>(), class.name.range));
+    let declared = class.type_params.as_ref().and_then(|params| synthesized_expression(&params.iter().map(|param| format!("{},", param.name())).collect::<Vec<_>>().concat(), class.name.range));
     if let Some(arguments) = generic.or(declared) {
         operand = Expr::Subscript(ruff_python_ast::ExprSubscript {
             node_index: ruff_python_ast::AtomicNodeIndex::default(),
@@ -150,7 +150,7 @@ fn write_dataclass_orders(class: &mut StmtClassDef, fields: &DataclassFields) {
     }
     let mut test = "type(other) is not type(self)".to_owned();
     if let Some(top) = fields.ordered_above(class.name.as_str()) {
-        let written = class.bases().iter().find(|base| base.as_subscript_expr().and_then(|generic| last_name(&generic.value)) == Some(top));
+        let written = class.bases().iter().find(|base| base.as_subscript_expr().and_then(|given| last_name(&given.value)) == Some(top));
         operand = written.cloned().unwrap_or_else(|| name_expr(top, class.name.range));
         test = format!("not isinstance(other, {}) or {test}", class.name);
     }

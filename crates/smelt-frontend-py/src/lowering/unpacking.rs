@@ -414,7 +414,7 @@ impl ModuleBuilder<'_> {
         let range = target.range();
         let mut bound = NamesRead::default();
         bound.visit_expr(target);
-        let written = bound.names.iter().map(|name| format!("{name},")).collect::<String>();
+        let written = bound.names.iter().map(|name| format!("{name},")).collect::<Vec<_>>().concat();
         let names = synthesized_expression(&format!("({written})"), range).ok_or_else(|| SmeltError::unsupported(self.span(range), "internal error: the names of a target do not parse"))?;
         let block = body.push_block(self.span(range));
         let stored = self.with_block_scope(|this| {
