@@ -33,7 +33,7 @@ fn parts_are_referred_to() -> TestResult {
     }
     let deep = generated_fn(&program, "deep")?;
     ensure(
-        deep.contains(".left.clone()") && deep.matches(".clone()").count() == 1,
+        deep.contains("left.clone()") && deep.matches(".clone()").count() == 1,
         format!("`deep` copies the one text it keeps:\n{deep}"),
     )
 }

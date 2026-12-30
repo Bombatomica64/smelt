@@ -58,7 +58,28 @@ impl Sizes<'_> {
                 each.max().unwrap_or(0)
             }
             Some(Type::Class { name, .. }) => self.fields.get(name).map_or(1, |fields| sum(fields)),
-            _ => 1,
+            Some(
+                Type::PyInt
+                | Type::BigInt
+                | Type::String
+                | Type::PyStr
+                | Type::PyValue
+                | Type::Symbol
+                | Type::PropKey
+                | Type::Unknown
+                | Type::TypeParam { .. }
+                | Type::Mapped(_)
+                | Type::List(_)
+                | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+                | Type::Function(_)
+                | Type::Future(_)
+                | Type::Generator { .. }
+                | Type::GeneratorResult { .. }
+                | Type::IndexedAccess { .. },
+            )
+            | None => 1,
         }
     }
 }
