@@ -277,7 +277,7 @@ impl ModuleBuilder<'_> {
                     Some(ann) => this.annotation_to_hir(ann)?,
                     None => this.resolved_param_ty(p).or_else(|| {
                         this.omitted_argument_type(param_with_default.default.as_deref()?)
-                    }).unwrap_or_else(|| this.unannotated_param_ty(p)),
+                    }).unwrap_or_else(|| this.unannotated_param_ty(p, param_with_default.default.as_deref())),
                 };
 
                 // A parameter with a default takes `None` when the caller

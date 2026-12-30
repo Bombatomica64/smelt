@@ -25,6 +25,7 @@ mod shutil;
 mod subprocess;
 mod system;
 mod threading;
+mod time;
 mod urls;
 
 use serde::{Deserialize, Serialize};
@@ -647,6 +648,7 @@ const TABLES: &[&[PyLibraryRow]] = &[
     bytes::ROWS,
     calendar::ROWS,
     threading::ROWS,
+    time::ROWS,
     urls::ROWS,
     re::ROWS,
     system::ROWS,

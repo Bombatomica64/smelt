@@ -59,6 +59,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyPath"),
     Entry::Item("SmeltPyParseResult"),
     Entry::Item("SmeltPyEvent"),
+    Entry::Item("SmeltPyClock"),
     Entry::Item("SmeltPyLock"),
     Entry::Item("smelt_py_handle"),
     Entry::Item("SmeltPyFile"),

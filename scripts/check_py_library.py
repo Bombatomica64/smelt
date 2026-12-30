@@ -45,6 +45,9 @@ TEXT = "encoding=None, errors=None, text=None, universal_newlines=None"
 # CPython gives these a text signature that leaves out what they take, or none.
 # The parameters are typeshed's (`stdlib/builtins.pyi`, `stdlib/typing.pyi`).
 TYPESHED = {
+    "time.time": "()",
+    "time.monotonic": "()",
+    "time.perf_counter": "()",
     "zoneinfo.ZoneInfo": "(key)",
     "datetime.date": "(year, month, day)",
     "datetime.datetime.isoformat": "(self, sep='T', timespec='auto')",

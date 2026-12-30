@@ -378,6 +378,8 @@ declare_needs! {
     PyCalendar,
     /// The files Python's `open` answers (`py_file.rs`).
     PyFile,
+    /// Python wall and monotonic clocks.
+    PyClock,
     /// A primitive Python lock.
     PyLock,
     /// A shared Python notification flag.

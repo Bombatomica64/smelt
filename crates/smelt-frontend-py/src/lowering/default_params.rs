@@ -22,6 +22,32 @@ struct DefaultedParam {
 }
 
 impl ModuleBuilder<'_> {
+    /// A library function used as a default is passed by reference. Its
+    /// signature supplies the hint for the same wrapper as an explicit callback.
+    /// Only a single, fixed positional signature determines a callable type.
+    fn library_default_type(&mut self, default: &Expr) -> Option<TypeId> {
+        let name = self.library_function_name(default)?;
+        let mut rows = smelt_stdlib::py_library_functions(&name);
+        let row = rows.next()?.row();
+        if rows.next().is_some() || row.kind != smelt_stdlib::PyLibraryKind::Function {
+            return None;
+        }
+        let declaration = library_declaration(row.signature)?;
+        let params = &declaration.parameters;
+        if !params.kwonlyargs.is_empty() || params.vararg.is_some() || params.kwarg.is_some() {
+            return None;
+        }
+        let mut inputs = Vec::new();
+        for param in params.iter_non_variadic_params() {
+            if param.default.is_some() {
+                return None;
+            }
+            inputs.push(self.library_type(param.annotation()?)?);
+        }
+        let result = self.library_type(declaration.returns.as_deref()?)?;
+        Some(self.intern_type(Type::Function(FunctionType::new(inputs, result))))
+    }
+
     /// A call-specific copy has annotations for the supplied arguments.
     /// Infer the remaining parameters from their defaults in the defining
     /// module, without evaluating the defaults or consulting caller locals.

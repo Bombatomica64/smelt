@@ -404,6 +404,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_url.rs"),
     },
     RuntimeModule {
+        name: "py_clock",
+        source: include_str!("runtime/py_clock.rs"),
+    },
+    RuntimeModule {
         name: "py_lock",
         source: include_str!("runtime/py_lock.rs"),
     },

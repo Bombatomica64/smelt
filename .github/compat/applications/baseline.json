@@ -100,10 +100,9 @@
     "dashboard/accesso.py": {
       "checker": {},
       "lowering": {
+        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 2,
         "type-constraint: function 'X' must have an explicit return type annotation": 2,
-        "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 1,
         "unsupported-lowering: a value of type `X` has no known method `X`: annotate it": 1,
-        "unsupported-lowering: parameter 'X' admits None and defaults to something else; Smelt cannot tell an omitted argument from None there": 1,
         "unsupported-lowering: unresolved name 'X'": 1
       }
     },

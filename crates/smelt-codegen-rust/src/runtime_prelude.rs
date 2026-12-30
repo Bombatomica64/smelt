@@ -561,6 +561,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_path" => Need::PyPath,
         "py_url" => Need::PyUrl,
         "py_event" => Need::PyEvent,
+        "py_clock" => Need::PyClock,
         "py_lock" => Need::PyLock,
         "py_file" => Need::PyFile,
         "py_re" => Need::PyRe,

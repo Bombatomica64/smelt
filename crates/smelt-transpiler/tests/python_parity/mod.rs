@@ -53,6 +53,7 @@ mod item_methods;
 mod joined_containers;
 mod known_containers;
 mod library_calendar;
+mod library_clocks;
 mod library_files;
 mod library_lock;
 mod library_regex;

@@ -1328,7 +1328,7 @@ impl ModuleBuilder<'_> {
                 let param = &param_with_default.parameter;
                 let param_ty = match param.annotation.as_deref() {
                     Some(annotation) => self.annotation_to_hir(annotation)?,
-                    None => self.unannotated_param_ty(param),
+                    None => self.unannotated_param_ty(param, param_with_default.default.as_deref()),
                 };
                 param_types.insert(param.name.as_str(), param_ty);
             }
@@ -2537,7 +2537,7 @@ impl ModuleBuilder<'_> {
 
                 let param_ty = match p.annotation.as_deref() {
                     Some(ann) => this.annotation_to_hir(ann)?,
-                    None => this.unannotated_param_ty(p),
+                    None => this.unannotated_param_ty(p, param_with_default.default.as_deref()),
                 };
 
                 // A parameter with a default takes `None` when the caller
