@@ -192,9 +192,12 @@ pub fn takes_a_method_as_a_value(mir: &Mir) -> bool {
     let methods = mir
         .functions
         .iter()
-        .filter_map(|function| match function.origin {
-            HirOrigin::ClassMethod { method, .. } => Some(method),
-            _ => None,
+        .filter_map(|function| {
+            if let HirOrigin::ClassMethod { method, .. } = function.origin {
+                Some(method)
+            } else {
+                None
+            }
         })
         .collect::<HashSet<_>>();
     let is_method_read = |body: MirBody<'_>, operand: &Operand| {
