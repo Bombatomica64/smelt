@@ -580,3 +580,42 @@ def run() -> str:
     )?;
     Ok(())
 }
+
+/// A call that passes an argument of the library Smelt has no mapping for says
+/// which one, also where the call is translated before it is lowered.
+#[test]
+fn a_refused_library_argument_is_named() -> TestResult {
+    for (parser, options, named) in [
+        (
+            "prefix_chars='+'",
+            "",
+            "`prefix_chars` of `argparse.ArgumentParser`",
+        ),
+        (
+            "exit_on_error=False",
+            "",
+            "`exit_on_error` of `argparse.ArgumentParser`",
+        ),
+        (
+            "",
+            ", deprecated=True",
+            "`deprecated` of `argparse.ArgumentParser.add_argument`",
+        ),
+        (
+            "",
+            ", action=Given",
+            "`action` of `argparse.ArgumentParser.add_argument`",
+        ),
+    ] {
+        let source = format!(
+            "import argparse\n\n\nclass Given(argparse.Action):\n    pass\n\n\ndef run() -> None:\n    parser = argparse.ArgumentParser({parser})\n    parser.add_argument('--x'{options})\n"
+        );
+        let mut ctx = HirCtx::new();
+        let errors = lower_errors(&source, &mut ctx)?;
+        ensure(
+            errors.iter().any(|error| error.message.contains(named)),
+            format!("expected {named} in {errors:?}"),
+        )?;
+    }
+    Ok(())
+}

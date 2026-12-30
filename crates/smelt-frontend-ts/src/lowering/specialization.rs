@@ -1118,22 +1118,22 @@ impl ModuleBuilder<'_> {
                 args: Vec::new(),
             },
             smelt_specialize::StaticType::Function(signature) => Type::Function(FunctionType {
-                params: signature
-                    .parameters
-                    .iter()
-                    .map(|parameter| self.materialized_static_type(&parameter.ty))
-                    .collect(),
                 rest: signature.parameters.iter().position(|parameter| {
                     matches!(
                         parameter.kind,
                         smelt_specialize::ParameterKind::VariadicPositional
                     )
                 }),
-                required_params: None,
-                mutable_params: Vec::new(),
-                return_ty: self.materialized_static_type(&signature.return_type),
                 is_async: signature.is_async,
                 may_throw: signature.throws,
+                ..FunctionType::new(
+                    signature
+                        .parameters
+                        .iter()
+                        .map(|parameter| self.materialized_static_type(&parameter.ty))
+                        .collect(),
+                    self.materialized_static_type(&signature.return_type),
+                )
             }),
             // The manifest marks an intentional dynamic-metadata / source
             // `unknown` boundary; record it rather than interning silently.

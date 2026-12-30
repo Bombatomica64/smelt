@@ -597,13 +597,10 @@ impl ModuleBuilder<'_> {
         }
         .unwrap_or(unknown);
         self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
             rest,
             required_params: Some(Self::required_parameter_count(&function.params)),
-            mutable_params: Vec::new(),
-            return_ty,
             is_async: function.r#async,
-            may_throw: false,
+            ..FunctionType::new(params, return_ty)
         }))
     }
 

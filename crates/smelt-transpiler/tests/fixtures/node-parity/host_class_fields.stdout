@@ -1,0 +1,8 @@
+/c 0 a false 1
+1 false 1 2 utf-8
+false 200 http://a.b/ x 0 2 n
+true false
+http://a.b/z http://a.b/c e.f:8080
+true http://x.y/ base http://a.b/d?q=1 1
+http://g/
+TypeError

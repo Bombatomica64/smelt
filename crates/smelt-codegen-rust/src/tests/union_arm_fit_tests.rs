@@ -177,7 +177,10 @@ interface O { k: "l"; extra: number }
 type From = A | C | string;
 type To = B | string;"#,
     );
-    assert!(text.contains("BInner {"), "`A` fits `B`: {text}");
+    assert!(
+        text.contains("(B(BSmeltView::A("),
+        "`A` fits `B`, as the same object: {text}"
+    );
     assert_eq!(excluded(&text), 1, "`O` does not fit `L`'s place: {text}");
 }
 

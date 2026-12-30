@@ -1,0 +1,22 @@
+aa 2 a1 2 2 a! !a
+1 0 -1 1 1 1 true true 1 -2 false
+true true a1 string yes 1
+a1 3
+bb 4 b2 3 3 b! !b
+4 1 -2 2 0 8 false false 0 -3 false
+false false b2 string yes 2
+b2 5
+NaN 2 undefineds NaN
+p3 4 6
+qundefined NaN NaN
+3n
+true true false false
+false false true true
+true true false false
+false false true true
+false false true true
+false false false false
+8 8 9 4
+4
+NaN
+25

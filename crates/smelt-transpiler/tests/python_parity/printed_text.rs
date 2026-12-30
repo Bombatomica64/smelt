@@ -12,7 +12,10 @@ use crate::common::{
 use crate::{build_python_fixture, python_fixtures, python_golden, verify_python_parity};
 
 /// Build fixture `name` and hand its binary to `check`.
-fn with_fixture_binary(name: &str, check: impl FnOnce(&Path) -> TestResult) -> TestResult {
+pub(super) fn with_fixture_binary(
+    name: &str,
+    check: impl FnOnce(&Path) -> TestResult,
+) -> TestResult {
     let project = TempProject::new()?;
     build_python_fixture(name, project.path())?;
     with_generated_binary(project.path(), check)

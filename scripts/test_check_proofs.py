@@ -39,8 +39,8 @@ HELD_FUNCTION = {"name": "a", "facts": [["store", "say", "plain"], ["getter", "s
 CALLED = [HELD_FUNCTION, {**HELD_FUNCTION, "name": "b", "answer": "typed"}]
 INSTALL = {"name": "a", "functions": {"f": [], "g": ["f"]}, "run": ["g", "assign"], "ask": "f", "answer": "checked"}
 INSTALLED = [INSTALL, {**INSTALL, "name": "b", "answer": "direct"}]
-OPEN = {"name": "a", "open": True, "wide": False, "answer": "checked"}
-OPENED = [OPEN, {"name": "b", "open": False, "wide": False, "answer": "direct"}]
+OPEN = {"name": "a", "open": True, "whole": False, "removes": False, "wide": False, "answer": "checked"}
+OPENED = [OPEN, OPEN | {"name": "b", "whole": True, "answer": "direct"}]
 CALLBACK = {"name": "a", "body": [["makes", "t"], ["moves", "f", "t"], ["walks", "f"]], "asked": "f", "answer": "position"}
 CALLBACKS = [CALLBACK, {**CALLBACK, "name": "b", "answer": "any"}]
 TESTED = {"name": "a", "absent": "null", "test": "instance", "outcome": True, "answer": "present"}
@@ -254,8 +254,8 @@ class Render(unittest.TestCase):
             rendered(generics=[GENERIC])
 
     def test_an_open_case_outside_the_format_is_refused(self):
-        self.assertEqual(check_proofs.render_open(OPEN), "Open.plan true false ≡ Open.checked")
-        for change in ({"open": 1}, {"wide": None}, {"answer": "maybe"}, {"steps": []}):
+        self.assertEqual(check_proofs.render_open(OPEN), "Open.plan (Open.opens true false false) false ≡ Open.checked")
+        for change in ({"open": 1}, {"whole": 0}, {"removes": "no"}, {"wide": None}, {"answer": "maybe"}, {"steps": []}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
                 check_proofs.render_open(OPEN | change)
         with self.assertRaises(check_proofs.CaseError):

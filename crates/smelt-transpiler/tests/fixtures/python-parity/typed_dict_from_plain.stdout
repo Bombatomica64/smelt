@@ -1,0 +1,3 @@
+{'height': 2, 'depth': 3} ['height', 'depth'] None 2
+{'height': 2, 'depth': 3, 'width': 1} {'height': 2, 'depth': 3}
+{'height': 9, 'depth': 3}

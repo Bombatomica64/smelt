@@ -21,10 +21,6 @@ struct SmeltPyException {
     //~ The class's own name first, then each base up to `BaseException`. Empty
     //~ for an error the runtime raised without naming a Python class.
     classes: &'static [&'static str],
-// @smelt:if py_system_exit
-    //~ The numeric status, distinct from a string with the same spelling.
-    exit_status: Option<u8>,
-// @smelt:end
     //~ `str` and `repr` of each constructor argument, in order (a builtin
     //~ exception; a user instance keeps its own live `args`).
     args: ::std::rc::Rc<[SmeltPyExceptionArg]>,
@@ -38,6 +34,10 @@ struct SmeltPyException {
 // @smelt:if py_os_error
     //~ What an `OSError` tells besides its arguments.
     system: Option<::std::rc::Rc<SmeltPySystemError>>,
+// @smelt:end
+// @smelt:if py_process
+    //~ What an exception of `subprocess` tells besides its arguments.
+    process: Option<::std::rc::Rc<SmeltPyProcessError>>,
 // @smelt:end
 }
 
@@ -124,29 +124,12 @@ impl SmeltPyException {
         // @smelt:if py_os_error
         if classes.contains(&"OSError") { return Self::of_os_error(classes, args); }
         // @smelt:end
-        Self { /*@if py_system_exit*/exit_status: None, /*@end*/classes, args: args.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*/}
+        Self { classes, args: args.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*/}
     }
-
-// @smelt:if py_system_exit
-    const fn with_status(mut self, status: u8) -> Self {
-        self.exit_status = Some(status);
-        self
-    }
-
-    fn finish(result: Result<(), Box<dyn ::std::error::Error>>) -> Result<::std::process::ExitCode, Box<dyn ::std::error::Error>> {
-        let Err(error) = result else { return Ok(::std::process::ExitCode::SUCCESS) };
-        let exception = Self::from_error(error.as_ref());
-        if !exception.classes.contains(&"SystemExit") { return Err(error); }
-        if let Some(status) = exception.exit_status { return Ok(status.into()); }
-        if exception.args().0.is_empty() { return Ok(::std::process::ExitCode::SUCCESS); }
-        eprintln!("{exception}");
-        Ok(::std::process::ExitCode::FAILURE)
-    }
-// @smelt:end
 
     //~ The exception a `raise` of a user exception class's instance raises.
     fn from_instance(instance: ::std::rc::Rc<dyn SmeltPyExceptionObject>) -> Self {
-        Self { /*@if py_system_exit*/exit_status: None, /*@end*/classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), /*@if py_exception_context*/context: instance.py_context(), /*@end*//*@if py_os_error*/system: None, /*@end*/instance: Some(instance) }
+        Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), /*@if py_exception_context*/context: instance.py_context(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*/instance: Some(instance) }
     }
 
     //~ The instance `downcast` finds, when it is one.
@@ -202,7 +185,7 @@ impl SmeltPyException {
     //~ is its message.
     fn from_message(text: String) -> Self {
         let repr = text.py_repr();
-        Self { /*@if py_system_exit*/exit_status: None, /*@end*/classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*/}
+        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*/}
     }
 
     //~ Whether an `except` clause naming `classes` catches this exception.
@@ -483,6 +466,9 @@ impl ::std::fmt::Display for SmeltPyException {
         // @smelt:if py_os_error
         if let Some(system) = &self.system { return formatter.write_str(&system.text()); }
         // @smelt:end
+        // @smelt:if py_process
+        if let Some(process) = &self.process { return formatter.write_str(&process.text()); }
+        // @smelt:end
         match &*self.args {
             [] => Ok(()),
             [only] if self.classes.contains(&"KeyError") => formatter.write_str(&only.repr),
@@ -491,6 +477,35 @@ impl ::std::fmt::Display for SmeltPyException {
         }
     }
 }
+
+// @smelt:if py_exit
+#[allow(dead_code)]
+impl SmeltPyException {
+    //~ What a `SystemExit` ends the program with: its argument, `None` when it
+    //~ has none.
+    fn exit_status(&self) -> SmeltPyExitStatus {
+        let args = self.args();
+        let [code] = &*args.0 else {
+            return if args.0.is_empty() { SmeltPyExitStatus::Success } else { SmeltPyExitStatus::Text(args.py_repr()) };
+        };
+        match code.repr.as_str() {
+            "None" => SmeltPyExitStatus::Success,
+            "True" | "False" => SmeltPyExitStatus::Flag(code.repr == "True"),
+            shown => SmeltPyInt::parse(shown, 10).map_or_else(|_| SmeltPyExitStatus::Text(code.text.clone()), SmeltPyExitStatus::Number),
+        }
+    }
+    // @smelt:if py_value
+    fn exit_code(&self) -> SmeltPyValue {
+        match self.exit_status() {
+            SmeltPyExitStatus::Success => SmeltPyValue::None,
+            SmeltPyExitStatus::Flag(flag) => SmeltPyValue::Bool(flag),
+            SmeltPyExitStatus::Number(number) => SmeltPyValue::Int(number),
+            SmeltPyExitStatus::Text(text) => SmeltPyValue::Str(text),
+        }
+    }
+    // @smelt:end
+}
+// @smelt:end
 
 // @smelt:if py_os_error
 /// What the system said of a call that failed, and of which file: the arguments of
@@ -541,7 +556,7 @@ impl SmeltPyException {
         let (kept, system) = SmeltPySystemError::told_by(args, classes.first() == Some(&"BlockingIOError"));
         let number = system.as_ref().and_then(|system| system.number.whole());
         let own = number.filter(|_| classes.first() == Some(&"OSError")).and_then(smelt_py_os_error_class);
-        Self { /*@if py_system_exit*/exit_status: None, /*@end*/classes: own.unwrap_or(classes), args: kept.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/system: system.map(::std::rc::Rc::new) }
+        Self { classes: own.unwrap_or(classes), args: kept.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/system: system.map(::std::rc::Rc::new), /*@if py_process*/process: None, /*@end*/}
     }
 
     //~ `e.errno`, `e.strerror`, `e.filename` and `e.filename2`: `None` for an
@@ -589,7 +604,11 @@ fn smelt_py_os_error_class(number: i64) -> Option<&'static [&'static str]> {
 
 /// The exception Python raises for a call to the system that failed, about `file`.
 #[allow(dead_code)]
-fn smelt_py_os_error(error: &::std::io::Error, file: Option<String>, other: Option<String>) -> Box<dyn ::std::error::Error> {
+fn smelt_py_os_error(error: &::std::io::Error, file: Option<String>, other: Option<String>) -> Box<dyn ::std::error::Error> { smelt_py_os_error_about(error, file, other, false) }
+
+/// The same, told of a `Path` where the program gave one.
+#[allow(dead_code)]
+fn smelt_py_os_error_about(error: &::std::io::Error, file: Option<String>, other: Option<String>, is_path: bool) -> Box<dyn ::std::error::Error> {
     let Some(number) = error.raw_os_error() else {
         //~ The standard library refuses such a name before it asks the system.
         let is_name = error.kind() == ::std::io::ErrorKind::InvalidInput;
@@ -602,6 +621,7 @@ fn smelt_py_os_error(error: &::std::io::Error, file: Option<String>, other: Opti
     let number = number.to_string();
     let mut args = vec![SmeltPyExceptionArg { text: number.clone(), repr: number }, SmeltPyException::arg(&reason.to_owned())];
     if file.is_some() { args.extend([about(file), missing.clone(), about(other)]); }
+    if is_path && let Some(path) = args.get_mut(2) { path.repr = format!("PosixPath({})", path.repr); }
     SmeltPyException::new(&["OSError", "Exception", "BaseException"], args).into_error()
 }
 // @smelt:end

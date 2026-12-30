@@ -74,9 +74,6 @@ impl<'v> Runs<'v> {
             | Rvalue::HttpServerOp { .. }
             | Rvalue::FastCheckRun { .. }
             | Rvalue::TestRuntimeCheck { .. }
-            | Rvalue::PyParseArgs { .. }
-            | Rvalue::PyProcessRun { .. }
-            | Rvalue::PyStdinRead
             | Rvalue::PyMemoContains { .. }
             | Rvalue::PyMemoGet { .. }
             | Rvalue::PyMemoStore { .. }
@@ -257,8 +254,6 @@ impl<'v> Runs<'v> {
             | Rvalue::FormDataOp { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::ProcessEnvRead { .. }
-            | Rvalue::PyArgv
-            | Rvalue::PyEnviron
             | Rvalue::ProcessEnv
             | Rvalue::ProcessArgv
             | Rvalue::ConsoleValue

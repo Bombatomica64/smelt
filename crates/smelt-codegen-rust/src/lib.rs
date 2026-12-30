@@ -164,6 +164,7 @@ mod typed_array_prelude;
 pub(crate) mod union_arm_fit;
 pub(crate) mod union_instances;
 pub(crate) mod union_storage;
+pub(crate) mod untyped_builds;
 pub(crate) mod untyped_fields;
 pub(crate) mod untyped_records;
 pub(crate) mod view_retarget;
@@ -205,7 +206,7 @@ pub use options::{
     CrateKind, EmitOptions, GeneratedAllocator, PackageMetadata, ReleaseProfile, RustEdition,
 };
 
-pub use prepared::{PreparedProgram, SettledProgram, asking_kept_properties};
+pub use prepared::{PreparedProgram, SettledProgram, with_facts_of};
 
 /// Measure how much of optimized MIR reaches Rust typed.
 ///
@@ -266,9 +267,11 @@ pub fn handle_classes(
     mir: &Mir,
 ) -> Result<std::collections::HashSet<smelt_hir::Symbol>, EmitError> {
     let settled = SettledProgram::of(mir)?;
-    Ok(classify::reference_classes(settled.mir())
-        .into_iter()
-        .collect())
+    Ok(
+        classify::reference_classes(settled.mir(), &settled.planned_views().views)
+            .into_iter()
+            .collect(),
+    )
 }
 
 /// Tests for the code generator.

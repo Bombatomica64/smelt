@@ -220,12 +220,19 @@ impl ModuleBuilder<'_> {
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
         let key = self.sought_key(&call.arguments.args[0], key_ty, body)?;
-        let default = call
-            .arguments
-            .args
-            .get(1)
-            .map(|default| self.stored_value(default, value_ty, "dict.get() default must match the dict value type", body))
-            .transpose()?;
+        let default = match call.arguments.args.get(1) {
+            // An absent key answers `None` without it too.
+            Some(Expr::NoneLiteral(_)) | None => None,
+            Some(written) => {
+                let value = self.expression_with_hint(written, body, Some(value_ty))?;
+                if !self.is_value_of(Self::expr_ty(body, value), value_ty) {
+                    // The answer is one of two types.
+                    let given = [("__smelt_dict", dict), ("__smelt_key", key), ("__smelt_default", value)];
+                    return self.template_value_of("__smelt_dict[__smelt_key] if __smelt_key in __smelt_dict else __smelt_default", None, &given, call.range(), body).map(Some);
+                }
+                Some(self.float_at_slot(value, value_ty, body)?)
+            }
+        };
         let ty = if default.is_some() {
             value_ty
         } else {
@@ -350,12 +357,19 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let element_ty = *set_element_ty;
+        let is_frozen = self.is_frozen_view(set, body);
+        if is_frozen {
+            Self::require_frozen_set_method(method, self.span(call.range()))?;
+        }
         if method == "copy" {
             if !call.arguments.args.is_empty() || !call.arguments.keywords.is_empty() {
                 return Err(SmeltError::unsupported(
                     self.span(call.range()),
                     "set.copy() requires no arguments",
                 ));
+            }
+            if is_frozen {
+                return Ok(Some(self.whole_tuple(set, body)));
             }
             return Ok(Some(body.push_expr(HirExpr {
                 kind: ExprKind::SetCopy { set },
@@ -381,7 +395,7 @@ impl ModuleBuilder<'_> {
                 let left = if index == 0 { set } else { made };
                 made = self.set_algebra(op, (left, other), (SET_ITEMS, span), body)?;
             }
-            return Ok(Some(made));
+            return Ok(Some(if is_frozen { self.frozen(made, body) } else { made }));
         }
         let update = match method {
             // Each takes every item of the others, or drops it.

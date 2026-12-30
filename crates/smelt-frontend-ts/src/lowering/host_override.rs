@@ -235,15 +235,14 @@ impl ModuleBuilder<'_> {
             name: class_symbol,
             args: Vec::new(),
         });
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: param_tys.clone(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: class_ty,
-            is_async: false,
-            may_throw: false,
-        }));
+        let closure_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(
+                param_tys.clone(),
+                class_ty,
+            )));
         if let Some(frame) = frame {
             return self.statics_frame_at_constructor_slot(frame, Some(closure_ty), outer_body);
         }

@@ -1,7 +1,8 @@
 impl ModuleBuilder<'_> {
     /// Adapt Python iterables whose Rust representation is not directly indexable.
     fn for_iterable(&mut self, given: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
-        let iter = self.member_text(given, body);
+        let entries = self.one_of_typed_dicts(given, body);
+        let iter = self.member_text(entries, body);
         let iter_ty = Self::expr_ty(body, iter);
         let iter_span = usize::try_from(iter.0)
             .ok()
@@ -191,7 +192,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let scrutinee = self.expression(&match_stmt.subject, body)?;
+        // The subject itself, not its items: a pattern may ask for its class or keep it.
+        let given = self.expression(&match_stmt.subject, body)?;
+        let scrutinee = self.whole_tuple(given, body);
         // Rust's `match` where each case is a pattern that says what `==` does for the
         // type of the subject; the comparison itself for every other one.
         let subject_ty = Self::expr_ty(body, scrutinee);
@@ -199,10 +202,10 @@ impl ModuleBuilder<'_> {
             return self.guarded_match_statement(match_stmt, scrutinee, body, block);
         }
         let mut arms: Vec<MatchArm> = Vec::new();
+        let known = self.literal_case_facts(match_stmt, body);
         let mut default_block: Option<smelt_hir::BlockId> = None;
 
-        for case in &match_stmt.cases {
-
+        for (case, facts) in match_stmt.cases.iter().zip(&known) {
             match &case.pattern {
                 // `case None:` / `case True:` / `case False:`
                 RuffPattern::MatchSingleton(s) => {
@@ -211,7 +214,7 @@ impl ModuleBuilder<'_> {
                         Singleton::True => Literal::Bool(true),
                         Singleton::False => Literal::Bool(false),
                     };
-                    let arm_block = self.block_from_stmts(&case.body, body)?;
+                    let arm_block = self.with_narrowings(facts, |this| this.block_from_stmts(&case.body, body))?;
                     arms.push(MatchArm {
                         label,
                         body: arm_block,
@@ -221,7 +224,7 @@ impl ModuleBuilder<'_> {
                 // `case <literal>:`
                 RuffPattern::MatchValue(mv) => {
                     let label = self.match_value_literal(&mv.value)?;
-                    let arm_block = self.block_from_stmts(&case.body, body)?;
+                    let arm_block = self.with_narrowings(facts, |this| this.block_from_stmts(&case.body, body))?;
                     arms.push(MatchArm {
                         label,
                         body: arm_block,
@@ -240,7 +243,7 @@ impl ModuleBuilder<'_> {
                             "match statement has more than one default (wildcard) case",
                         ));
                     }
-                    default_block = Some(self.block_from_stmts(&case.body, body)?);
+                    default_block = Some(self.with_narrowings(facts, |this| this.block_from_stmts(&case.body, body))?);
                 }
 
                 RuffPattern::MatchSequence(_)
@@ -299,7 +302,8 @@ impl ModuleBuilder<'_> {
         let unmatched = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span });
         body.push_stmt_to_block(block, HirStmt::Let { pat: matched_pat, ty: bool_ty, value: Some(unmatched) });
         let whole = PatternSubject { local: subject, local_ty: subject_ty, steps: Vec::new() };
-        for case in &match_stmt.cases {
+        let known = self.literal_case_facts(match_stmt, body);
+        for (case, keyed) in match_stmt.cases.iter().zip(known) {
             let case_span = self.span(case.range);
             let ways = self.compile_pattern(&case.pattern, &whole, body)?;
             let captured = self.capture_types(&ways, case_span)?;
@@ -345,7 +349,8 @@ impl ModuleBuilder<'_> {
             let flag_target = body.push_expr(HirExpr { kind: ExprKind::Local(matched), ty: bool_ty, span: case_span });
             let flag_set = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(true)), ty: bool_ty, span: case_span });
             body.push_stmt_to_block(run_block, HirStmt::Assign { target: flag_target, value: flag_set });
-            let mut facts = self.case_facts(&match_stmt.subject, &case.pattern, body);
+            let mut facts = keyed;
+            facts.extend(self.case_facts(&match_stmt.subject, &case.pattern, body));
             // The guard comes first: the body reads what it names and proves.
             let mut proved = Vec::new();
             let guard_cond = if let Some(guard) = case.guard.as_deref() {
@@ -600,6 +605,10 @@ impl ModuleBuilder<'_> {
                     };
                     parts.push((pattern, subject.at(step)));
                 }
+            }
+            Some(Type::Class { .. }) if self.any_length_item(subject.ty()).is_some() => {
+                let listed = self.viewed_type(subject.ty());
+                return self.compile_items(patterns, &subject.at(SubjectStep::Listed(listed)), span, body);
             }
             Some(_) if self.py_collection_of(subject.ty()).is_some_and(|held| held.class == PyCollectionClass::Deque) => {
                 let read = self.pattern_subject_read(subject, span, body);
@@ -899,6 +908,10 @@ impl ModuleBuilder<'_> {
         let mut read = body.push_expr(HirExpr { kind: ExprKind::Local(subject.local), ty: subject.local_ty, span });
         for step in &subject.steps {
             read = match *step {
+                // The optional that a test found to be there.
+                SubjectStep::Cast(target) if matches!(self.ctx.krate.types.get(Self::expr_ty(body, read)), Some(&Type::Optional(present, _)) if present == target) => {
+                    body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: read }, ty: target, span })
+                }
                 SubjectStep::Cast(target) => {
                     self.read_as_class(read, target, span, body)
                 }
@@ -916,6 +929,7 @@ impl ModuleBuilder<'_> {
                     let end = (last > 0).then(|| self.whole_number(last.saturating_neg(), span, body));
                     body.push_expr(HirExpr { kind: ExprKind::ListSlice { list: read, start, end }, ty, span })
                 }
+                SubjectStep::Listed(_) if self.any_length_item(Self::expr_ty(body, read)).is_some() => self.items_view(read, None, body),
                 SubjectStep::Listed(_) => self.iterable_as_list(read, body),
                 SubjectStep::Field(field, ty) => {
                     body.push_expr(HirExpr { kind: ExprKind::Field { receiver: read, field }, ty, span })

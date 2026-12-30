@@ -1602,7 +1602,12 @@ impl FunctionEmitter<'_> {
                 dest_ty,
             );
         }
-        if matches!(self.mir.types.get(*nested_ty), Some(Type::Union(_))) {
+        // An item of a type parameter may be an array too, and the frontend gave
+        // the result another item type then.
+        let is_array = matches!(self.mir.types.get(*nested_ty), Some(Type::List(_)));
+        if matches!(self.mir.types.get(*nested_ty), Some(Type::Union(_)))
+            || (!is_array && dest_ty != list_ty)
+        {
             return self.union_list_flat_expr(list, *nested_ty, depth, dest_ty);
         }
         let Some(Type::List(item_ty)) = self.mir.types.get(*nested_ty) else {
@@ -1635,7 +1640,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// `flat` over a list whose element type is a union with array arms
-    /// (`(number | number[])[]`).
+    /// (`(number | number[])[]`), or a type parameter, which can be an array.
     ///
     /// The frontend typed the result element as TypeScript's `FlatArray` of
     /// the union (`lowering::union_flat`), so the arms nest to a depth only the

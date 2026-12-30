@@ -648,7 +648,8 @@ impl GetterReads<'_> {
                 op: PrimitiveCastOp::ToString
                     | PrimitiveCastOp::ToPrimitive
                     | PrimitiveCastOp::ToNumericPrimitive
-                    | PrimitiveCastOp::ToJsNumber,
+                    | PrimitiveCastOp::ToJsNumber
+                    | PrimitiveCastOp::NumberOfAny,
                 ..
             } | ExprKind::UnaryOp {
                 op: UnaryOp::Neg,

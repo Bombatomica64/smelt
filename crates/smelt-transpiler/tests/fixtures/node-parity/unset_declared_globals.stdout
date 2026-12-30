@@ -1,0 +1,4 @@
+false 1 undefined false
+true ReferenceError: greet is not defined
+ReferenceError: count is not defined
+4 4 hi b

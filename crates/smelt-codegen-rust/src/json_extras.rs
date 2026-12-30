@@ -1,5 +1,5 @@
-//! Records that keep the properties of a typed JSON decode their type does not
-//! declare.
+//! Records that keep the properties of a typed JSON decode, or of an object
+//! literal, their type does not declare.
 //!
 //! `const p: Point = JSON.parse('{"x":1,"y":2,"z":3}')` is a `Point` that owns
 //! `z` (TypeScript is structural). The strict decoder
@@ -20,6 +20,9 @@
 //!   `for…in`, `JSON.stringify`, a spread through the erased path) list them
 //!   in the object's own-key order.
 //!
+//! So do the records an object literal with such a property is built as
+//! ([`literal_targets`]): `{ size: 3, extra: "x" } as Sized` owns `extra`.
+//!
 //! Requirements: for a value built by a typed decode, every construct that
 //! enumerates own keys sees the undeclared ones, as Node does, and every
 //! declared field keeps its concrete type (the extras hold the erased JSON
@@ -37,7 +40,7 @@
 )]
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::Mir;
+use smelt_mir::{Constant, Mir, Operand, Place, Rvalue, Statement};
 
 use crate::emitter::EmitContext;
 use crate::rust::RustExpr;
@@ -126,21 +129,102 @@ pub(crate) fn field_init(extras: &RustExpr) -> String {
 /// a Rust `&[&str]` slice literal: what a `SmeltJsonExtras` constructor leaves
 /// out.
 pub(crate) fn declared_keys(mir: &Mir, name: Symbol) -> String {
-    let keys = mir
-        .interface_named(name)
+    let keys = declared_names(mir, name)
+        .iter()
+        .map(|key| format!("{key:?}"))
+        .collect::<Vec<_>>();
+    format!("&[{}]", keys.join(", "))
+}
+
+/// The source spellings of the record named `name`'s declared properties.
+fn declared_names(mir: &Mir, name: Symbol) -> Vec<&str> {
+    mir.interface_named(name)
         .map_or_default(|interface| crate::classes::effective_interface_fields(mir, interface))
         .iter()
         .map(|field| {
-            format!(
-                "{:?}",
-                mir.names
-                    .get(field.name)
-                    .or_else(|| mir.symbols.get(field.name))
-                    .unwrap_or("field")
-            )
+            mir.names
+                .get(field.name)
+                .or_else(|| mir.symbols.get(field.name))
+                .unwrap_or("field")
         })
-        .collect::<Vec<_>>();
-    format!("&[{}]", keys.join(", "))
+        .collect()
+}
+
+/// The properties of an object literal that the record named `name` does not
+/// declare, in source order; of a key written twice, the last value.
+pub(crate) fn undeclared<'e>(
+    mir: &Mir,
+    name: Symbol,
+    entries: &'e [(Operand, Operand)],
+) -> Vec<(&'e str, &'e Operand)> {
+    let declared = declared_names(mir, name);
+    let mut found: Vec<(&str, &Operand)> = Vec::new();
+    for (written_key, value) in entries {
+        let Operand::Const(Constant::String(key)) = written_key else {
+            continue;
+        };
+        if declared.contains(&key.as_str()) {
+            continue;
+        }
+        match found
+            .iter_mut()
+            .find(|(written, _)| *written == key.as_str())
+        {
+            Some(slot) => slot.1 = value,
+            None => found.push((key, value)),
+        }
+    }
+    found
+}
+
+/// The record types a literal with a property they do not declare is built as.
+///
+/// `{ size: 3, extra: "x" } as Sized` is a `Sized` that owns `extra`, as one
+/// `JSON.parse` gives is.
+pub(crate) fn literal_targets(mir: &Mir) -> Vec<TypeId> {
+    let functions = mir
+        .functions
+        .iter()
+        .map(|function| (&function.blocks, &function.locals));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|closure| (&closure.blocks, &closure.locals));
+    let mut targets = Vec::new();
+    for (blocks, locals) in functions.chain(closures) {
+        for statement in blocks.iter().flat_map(|block| &block.statements) {
+            let (Statement::Assign { dest, value }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                value,
+            }) = statement
+            else {
+                continue;
+            };
+            let Rvalue::Dict(entries) = value else {
+                continue;
+            };
+            let Some(built) = crate::place_types::local_ty(mir, locals, *dest) else {
+                continue;
+            };
+            if let Some(Type::Class { name, .. }) = mir.types.get(built)
+                && !targets.contains(&built)
+                && !undeclared(mir, *name, entries).is_empty()
+            {
+                targets.push(built);
+            }
+        }
+    }
+    targets
+}
+
+/// The undeclared properties `properties`, each a `(JsString, SmeltUnknown)`
+/// expression.
+pub(crate) fn of_entries(properties: &[String]) -> RustExpr {
+    RustExpr::atom(format!(
+        "{EXTRAS_TYPE}::from_entries([{}], &[])",
+        properties.join(", ")
+    ))
 }
 
 /// The undeclared properties (a `SmeltJsonExtras`) of `value`, a value of a
@@ -150,9 +234,10 @@ pub(crate) fn extras_of(value: &RustExpr, storage: ExtrasStorage) -> RustExpr {
         ExtrasStorage::Field => {
             RustExpr::chain(format!("{}.{EXTRAS_FIELD}.clone()", value.tight()))
         }
-        ExtrasStorage::OpenShape => {
-            RustExpr::atom(format!("{EXTRAS_TYPE}::of_live(&{})", value.tight()))
-        }
+        ExtrasStorage::OpenShape => RustExpr::atom(format!(
+            "{EXTRAS_TYPE}::of_live({})",
+            value.lent().delimited()
+        )),
     }
 }
 

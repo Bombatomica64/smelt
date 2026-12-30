@@ -69,7 +69,7 @@ fn smelt_global_init__noted__4 (FuncId(3)) -> Todo
     %1 = 2.0
     %2 = "has a note"
     %3 = "lorenzo"
-    %5 = record_spread {Symbol(3): move %1, Symbol(4): copy %0.field4, Symbol(5): copy %0.field5, Symbol(6): move %3, Symbol(7): copy %0.field7, Symbol(8): copy %0.field8, Symbol(12): move %2} copies [] sources [copy %0]
+    %5 = record_spread {Symbol(3): move %1, Symbol(4): copy %0.field4, Symbol(5): copy %0.field5, Symbol(6): move %3, Symbol(7): copy %0.field7, Symbol(8): copy %0.field8, Symbol(12): move %2} copies [] sources [copy %0] written [None, Some(Symbol(3)), Some(Symbol(12)), Some(Symbol(6))]
     return move %5
 
 fn smelt_global_init__cleared__5 (FuncId(4)) -> Todo
@@ -83,7 +83,7 @@ fn smelt_global_init__cleared__5 (FuncId(4)) -> Todo
     %0 = global_get #0
     %1 = 3.0
     %2 = undefined
-    %4 = record_spread {Symbol(3): move %1, Symbol(4): copy %0.field4, Symbol(5): copy %0.field5, Symbol(6): copy %0.field6, Symbol(7): copy %0.field7, Symbol(8): copy %0.field8, Symbol(12): move %2} copies [] sources [copy %0]
+    %4 = record_spread {Symbol(3): move %1, Symbol(4): copy %0.field4, Symbol(5): copy %0.field5, Symbol(6): copy %0.field6, Symbol(7): copy %0.field7, Symbol(8): copy %0.field8, Symbol(12): move %2} copies [] sources [copy %0] written [None, Some(Symbol(3)), Some(Symbol(12))]
     return move %4
 
 fn main (FuncId(5)) -> None
@@ -222,7 +222,7 @@ fn main (FuncId(5)) -> None
     %32 = {"name": "x\uDC00y", "weight": 2.0}
     %33 = {"name": "􏿿", "weight": 3.0}
     %3 = [move %31, move %32, move %33]
-    %4 = record_spread {Symbol(3): copy %0.field3, Symbol(4): move %1, Symbol(5): copy %0.field5, Symbol(6): move %2, Symbol(7): move %3, Symbol(8): copy %0.field8} copies [Symbol(12): copy %0] sources [copy %0]
+    %4 = record_spread {Symbol(3): copy %0.field3, Symbol(4): move %1, Symbol(5): copy %0.field5, Symbol(6): move %2, Symbol(7): move %3, Symbol(8): copy %0.field8} copies [Symbol(12): copy %0] sources [copy %0] written [None, Some(Symbol(4)), Some(Symbol(6)), Some(Symbol(7))]
     %36 = json_stringify move %4
     %37 = call @console_log(move %36) -> bb4
   bb4:

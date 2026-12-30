@@ -133,19 +133,7 @@ impl ModuleBuilder<'_> {
         let at = self.span(span.start, span.end);
         let op = match op {
             PlaceOperator::Binary(op) => op,
-            PlaceOperator::Power => {
-                if let Some(power) = self.bigint_power(left, right, at, body) {
-                    return power;
-                }
-                let base = self.number_operand_of_read(left, body);
-                let exponent = self.number_operand_of_read(right, body);
-                let number = self.ctx.krate.types.intern(Type::Float);
-                return body.push_expr(Expr {
-                    kind: ExprKind::NumericPow { base, exponent },
-                    ty: number,
-                    span: at,
-                });
-            }
+            PlaceOperator::Power => return self.power(left, right, at, body),
         };
         let (lhs, rhs) = if self.binary_operands_are_numeric(op, left, right, body) {
             (
@@ -181,9 +169,10 @@ impl ModuleBuilder<'_> {
 
     /// `value` as a number, one `op` step on.
     fn step(&mut self, op: BinOp, value: ExprId, span: SourceSpan, body: &mut Body) -> ExprId {
-        let lhs = self.number_operand_of_read(value, body);
-        let ty = Self::expr_ty(body, lhs);
         let at = self.span(span.start, span.end);
+        let read = self.number_operand_of_read(value, body);
+        let lhs = self.bare_untyped_value(read, body);
+        let ty = Self::expr_ty(body, lhs);
         let rhs = body.push_expr(Expr {
             kind: ExprKind::Literal(self.unit_step_literal(ty)),
             ty,

@@ -1,0 +1,11 @@
+{"size":1,"extra":1,"more":{"deep":[2]}} true 2
+{ size: 1, extra: 1, more: { deep: [ 2 ] } }
+{"size":2,"extra":1,"more":{"deep":[2]},"name":"n"} {"size":2,"extra":1,"more":{"deep":[2]},"name":"n"}
+1
+{"size":2,"extra":1,"more":{"deep":[2]},"name":"n"}
+8 size,run
+{"size":5,"late":3} {"size":5,"late":4}
+[{"size":6,"extra":true},null]
+size
+extra
+k {"size":7,"why":null}

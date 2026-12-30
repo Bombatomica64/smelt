@@ -117,7 +117,10 @@ async function* unwrap<T>(promise: Promise<Result<T>>): AsyncGenerator<number, T
         source.contains("::M1(value) => value.safe_unwrap()"),
         "{source}"
     );
-    assert!(source.contains("let smelt_delegate"), "{source}");
+    assert!(
+        source.contains("let __smelt_delegate: SmeltGenerator<f64, T, SmeltUnknown> = "),
+        "{source}"
+    );
 }
 
 /// Each generated test starts with an empty virtual timer queue.

@@ -330,13 +330,10 @@ impl FunctionEmitter<'_> {
                     .find(is_absent)
                     .unwrap_or(function.return_ty);
                 let written = FunctionType {
-                    params,
                     rest,
                     required_params: source_closure.required_params,
-                    mutable_params: Vec::new(),
-                    return_ty: answered,
-                    is_async: false,
                     may_throw: source_closure.can_throw,
+                    ..FunctionType::new(params, answered)
                 };
                 let wrapped = coercion::Wrapped {
                     abi: &written,

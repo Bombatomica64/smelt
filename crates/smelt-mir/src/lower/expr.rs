@@ -10,7 +10,7 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{BinOp, Expr, ExprId, ExprKind, PrimitiveCastOp, Span, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
 
 use crate::{
     BuiltinFn, Callee, ConsoleArgs, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement,
@@ -140,17 +140,14 @@ impl LoweringCtx<'_> {
             ExprKind::PrimitiveCast { op, operand } if op.converts_objects() => {
                 self.lower_object_conversion(*op, *operand, &expr)?
             }
-            ExprKind::PrimitiveCast {
-                op: PrimitiveCastOp::ToJsNumber,
-                operand,
-            } => {
+            ExprKind::PrimitiveCast { op, operand } if op.gives_js_number() => {
                 let value = self.number_conversion_operand(*operand)?;
                 let lowered_operand = self.lower_expr(value)?;
                 self.assign_temp(
                     expr.ty,
                     expr.span,
                     Rvalue::PrimitiveCast {
-                        op: PrimitiveCastOp::ToJsNumber,
+                        op: *op,
                         operand: lowered_operand,
                     },
                 )?

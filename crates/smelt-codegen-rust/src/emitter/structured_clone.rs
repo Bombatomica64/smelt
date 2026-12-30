@@ -190,10 +190,7 @@ pub(crate) fn emit_structured_clone_support(
     mir: &Mir,
     context: &EmitContext,
 ) -> Result<String, EmitError> {
-    if !context
-        .demand()
-        .has(crate::runtime_demand::Need::StructuredCloneTyped)
-    {
+    if !context.demand().has(Need::StructuredCloneTyped) {
         return Ok(String::new());
     }
     let Some(function) = mir.functions.first() else {
@@ -414,7 +411,7 @@ fn record_impl_text(
         }
         if record.json_extras == Some(crate::json_extras::ExtrasStorage::OpenShape) {
             text.push_str(&format!(
-                "        {}::of_live(self).smelt_clone_in(memo)?.adopt_into_live(&smelt_copy);\n",
+                "        SmeltSpreadParts(vec![SmeltSpreadPart {{ keys: smelt_live_own_keys(self), extras: {}::of_live(self).smelt_clone_in(memo)? }}]).adopt_into_live(&smelt_copy);\n",
                 crate::json_extras::EXTRAS_TYPE
             ));
         }

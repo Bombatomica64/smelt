@@ -262,13 +262,11 @@ out: str = re.sub("a{0,4096}b", "x", text)
 "#,
     );
     assert!(
-        py_source.contains("const SMELT_REGEX_SIZE_LIMIT: usize = 64 * 1024 * 1024;"),
+        py_source.contains("const SMELT_PY_PATTERN_SIZE_LIMIT: usize = 64 * 1024 * 1024;"),
         "the prelude must state the compiled-program budget:\n{py_source}"
     );
     assert!(
-        py_source.contains(
-            "fancy_regex::RegexBuilder::new(pattern).delegate_size_limit(SMELT_REGEX_SIZE_LIMIT)"
-        ),
+        py_source.contains(".delegate_size_limit(SMELT_PY_PATTERN_SIZE_LIMIT)"),
         "the compile site must apply the raised budget:\n{py_source}"
     );
 }

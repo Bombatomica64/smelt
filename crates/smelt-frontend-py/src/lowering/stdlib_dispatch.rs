@@ -9,9 +9,6 @@ pub(super) fn call_rule(qualified: &str) -> Option<RuleId> {
     match qualified {
         "json.dumps" => Some(RuleId::PyJsonDumps),
         "json.loads" => Some(RuleId::PyJsonLoads),
-        "re.search" => Some(RuleId::PyReSearch),
-        "re.match" => Some(RuleId::PyReMatch),
-        "re.fullmatch" => Some(RuleId::PyReFullMatch),
         "random.random" => Some(RuleId::PyRandomRandom),
         "random.randint" => Some(RuleId::PyRandomRandInt),
         "random.choice" => Some(RuleId::PyRandomChoice),

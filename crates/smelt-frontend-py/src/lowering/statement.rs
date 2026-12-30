@@ -55,9 +55,6 @@ impl ModuleBuilder<'_> {
 
             // `x = value` — assignment to an already-declared local.
             Stmt::Assign(s) => {
-                if self.parser_assignment(s, body, block)? {
-                    return Ok(());
-                }
                 if self.record_lambda_template(s) {
                     return Ok(());
                 }
@@ -108,10 +105,12 @@ impl ModuleBuilder<'_> {
                     && !self.scope.locals.contains_key(target_name.id.as_str())
                 {
                     let puts = self.scope.puts.get(target_name.id.as_str()).cloned();
-                    let filled = self.empty_container_type(&s.value, puts.as_ref());
+                    let placed = self.placed_container_type(&s.value, puts.as_ref(), body);
+                    let filled = placed.or_else(|| self.empty_container_type(&s.value, puts.as_ref())).or_else(|| self.refilled_display_type(&s.value, puts.as_ref()));
                     let given = self.expression_with_hint(&s.value, body, filled)?;
                     let value = self.whole_tuple(given, body);
-                    let value_ty = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
+                    let kept = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
+                    let value_ty = self.rebound_type((&s.value, kept), puts.as_ref());
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(
@@ -156,6 +155,7 @@ impl ModuleBuilder<'_> {
             }
 
             // `x += value` — augmented assignment.
+            Stmt::AugAssign(aug) if self.typed_dict_in_place(aug, body, block)? => Ok(()),
             Stmt::AugAssign(aug) => self
                 .module_variable_aug_assign(aug, body, block)
                 .or_else(|| self.class_variable_aug_assign(aug, body, block))
@@ -242,28 +242,6 @@ impl ModuleBuilder<'_> {
 
             // Standalone expression statement (e.g. a function call).
             Stmt::Expr(s) => {
-                if let Expr::Call(call) = s.value.as_ref() && self.parser_statement(call, body, block)? {
-                    return Ok(());
-                }
-                if let Expr::Call(call) = s.value.as_ref()
-                    && call.arguments.args.len() <= 1
-                    && call.arguments.keywords.is_empty()
-                    && self.qualified_callee(call).as_deref() == Some("sys.exit")
-                    && let Some(chain) = builtin_exception_chain("SystemExit")
-                {
-                    let exception = self.exception_new_expr(&chain, Some(call), self.span(call.range()), body)?;
-                    let thrown = if self.names_exception_context() {
-                        self.handling_step(smelt_hir::PyHandlingStep::Raised, exception, body)
-                    } else { exception };
-                    body.push_stmt_to_block(block, HirStmt::Throw(thrown));
-                    return Ok(());
-                }
-                if let Expr::Call(call) = s.value.as_ref()
-                    && let Some(run) = self.subprocess_run(call, smelt_hir::PyProcessOutput::Inherit, body)?
-                {
-                    body.push_stmt_to_block(block, HirStmt::Expr(run));
-                    return Ok(());
-                }
                 if let Expr::Call(call) = s.value.as_ref()
                     && self.pytest_raises_callable_statement(call, body, block)?
                 {
@@ -913,6 +891,7 @@ impl ModuleBuilder<'_> {
         Some(KwArgParam {
             index: 0,
             value_ty: *value_ty,
+            is_typed_dict: false,
         })
     }
 
@@ -1054,7 +1033,7 @@ impl ModuleBuilder<'_> {
                 item.range,
                 body,
                 catch_body,
-            );
+            )?;
         }
         body.push_stmt_to_block(
             block,

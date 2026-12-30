@@ -94,7 +94,7 @@ pub trait SmeltPyObject {
 /// A builtin type `isinstance` tests a dynamic value for.
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
-pub enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple }
+pub enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple/*@if py_frozen_set*/, FrozenSet/*@end*/ }
 
 /// The contents of a builtin container, each at its dynamic value.
 #[allow(dead_code)]
@@ -210,7 +210,7 @@ impl<T: 'static> SmeltPyObject for SmeltPyContainer<T> {
     fn object_repr(&self) -> String { /*@if py_wide*/if let Some(wide) = self.widened(SmeltPyWiden::Held) { return wide.py_repr(); } /*@end*/self.shown.map_or_else(|| (self.parts)(&self.value).repr(), |shown| shown(&self.value)) }
     fn object_truthy(&self) -> bool { self.content().len() != 0 }
     fn parts(&self) -> Option<SmeltPyParts> { Some(self.content()) }
-    fn identity(&self) -> Option<usize> { (self.identity)(&self.value) }
+    fn identity(&self) -> Option<usize> { /*@if py_typed_dict & py_wide*/if let Some(SmeltPyValue::Object(wide)) = self.widened(SmeltPyWiden::Held) { return wide.identity(); } /*@end*/(self.identity)(&self.value) }
     // @smelt:if py_value_ops
     fn change_in_place(&self, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
         // @smelt:if py_wide
@@ -286,6 +286,10 @@ impl SmeltPyValue {
             // @smelt:if py_int_enum
             (Self::Object(object), SmeltPyBuiltin::Int) => matches!(object.member_value(), Some(Self::Int(_))),
             (Self::Object(object), SmeltPyBuiltin::Str) => matches!(object.member_value(), Some(Self::Str(_))),
+            // @smelt:end
+            // @smelt:if py_frozen_set
+            (Self::Object(_), SmeltPyBuiltin::FrozenSet) => self.is_frozen_set(),
+            (Self::Object(_), SmeltPyBuiltin::Set) if self.is_frozen_set() => false,
             // @smelt:end
             (Self::Object(object), _) => matches!(
                 (object.parts(), builtin),
@@ -392,6 +396,9 @@ impl SmeltPyValue {
             Self::Str(value) => smelt_py_hash_text(value),
             Self::Object(object) => match object.parts() {
                 Some(SmeltPyParts::Tuple(items)) => smelt_py_hash_tuple(&items.iter().map(Self::py_hash).collect::<Vec<_>>()),
+                // @smelt:if py_frozen_set
+                Some(SmeltPyParts::Set(items)) if self.is_frozen_set() => smelt_py_hash_frozen(&items.iter().map(Self::py_hash).collect::<Vec<_>>()),
+                // @smelt:end
                 Some(_) => smelt_panic_throw(smelt_py_unhashable(object.type_name())),
                 None => match object.hashed_as() {
                     SmeltPyHashed::Answer(value) => value.py_hash(),
@@ -416,11 +423,17 @@ impl SmeltPyValue {
         T::from_py_key(self).filter(|key| key.clone().into_py_value() == *self)
     }
     //~ [`Self::as_key`] of what is looked up in a set. A set has no hash and is looked up
-    //~ as the `frozenset` with its items, which no set here holds.
+    //~ as the `frozenset` with its items.
     fn as_member<T: SmeltPyTyped>(&self) -> Option<T> {
+        // @smelt:if py_frozen_set
+        if self.is_set() { return smelt_py_frozen(self.clone()).as_key("a set element"); }
+        // @smelt:end
         if self.is_set() { None } else { self.as_key("a set element") }
     }
     fn is_set(&self) -> bool { matches!(self, Self::Object(_)) && self.type_name() == "set" }
+    // @smelt:if py_frozen_set
+    fn is_frozen_set(&self) -> bool { matches!(self, Self::Object(_)) && self.type_name() == "frozenset" }
+    // @smelt:end
     // @smelt:if py_object_hash
     //~ Raises where this value cannot be `used` as a key or a member.
     fn check_hash(&self, used: &str) {
@@ -574,6 +587,18 @@ impl SmeltPyValue {
             Self::Object(object) => match object.parts() {
                 // @smelt:if py_object_hash
                 Some(SmeltPyParts::Tuple(items)) => return Self::hash_all(&items, state),
+                // @smelt:if py_frozen_set
+                //~ The members in any order.
+                Some(SmeltPyParts::Set(items)) if self.is_frozen_set() => {
+                    let mut all = 0_u64;
+                    for item in &items {
+                        let mut own = ::std::hash::DefaultHasher::new();
+                        item.hash_into(&mut own)?;
+                        all = all.wrapping_add(::std::hash::Hasher::finish(&own));
+                    }
+                    all.hash(state);
+                }
+                // @smelt:end
                 Some(_) => return Err(object.type_name()),
                 None => match object.hashed_as() {
                     SmeltPyHashed::Answer(value) => value.hash(state),
@@ -600,6 +625,11 @@ pub trait SmeltPyTyped: Clone + 'static {
     fn into_py_value(self) -> SmeltPyValue;
     //~ The value at this type, or `None` when the slot holds none.
     fn from_py_value(value: &SmeltPyValue) -> Option<Self>;
+    // @smelt:if py_typed_dict
+    //~ Why [`Self::from_py_value`] answers `None`: a dictionary that lacks a
+    //~ required key raises `KeyError`, at any depth.
+    fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> { smelt_py_misfit::<Self>(value) }
+    // @smelt:end
     //~ The value of this type a set or dict lookup by `value` could find:
     //~ `1.0` looks up the `int` 1. [`SmeltPyValue::as_key`] checks they are equal.
     fn from_py_key(value: &SmeltPyValue) -> Option<Self> { Self::from_py_value(value) }
@@ -637,6 +667,20 @@ pub trait SmeltPyTyped: Clone + 'static {
     fn smelt_exception_arg(&self) -> SmeltPyExceptionArg { SmeltPyExceptionArg { text: self.smelt_str(), repr: self.smelt_repr() } }
 }
 
+// @smelt:if py_typed_dict
+/// The `TypeError` of a value that is none of type `T`.
+#[allow(dead_code)]
+fn smelt_py_misfit<T: SmeltPyTyped>(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> { smelt_py_type_error(&format!("expected {}, got {}", T::py_type_name(), value.type_name())) }
+
+/// Why `value` is not the member of a union that `_make` makes one of.
+#[allow(dead_code)]
+fn smelt_py_misread_as<T: SmeltPyTyped, U>(_make: fn(T) -> U, value: &SmeltPyValue) -> Box<dyn ::std::error::Error> { T::misread(value) }
+
+/// Why one of `items` is no `T`.
+#[allow(dead_code)]
+fn smelt_py_misread_item<'item, T: SmeltPyTyped>(mut items: impl Iterator<Item = &'item SmeltPyValue>) -> Option<Box<dyn ::std::error::Error>> { items.find(|item| T::from_py_value(item).is_none()).map(T::misread) }
+// @smelt:end
+
 /// The value of a dynamic slot at a declared type, or a raised `TypeError`.
 //~ CPython checks nothing where a dynamic value meets a declared type, and
 //~ fails later where the value is used. A typed slot cannot hold another
@@ -647,7 +691,11 @@ fn smelt_py_value_read<T: SmeltPyTyped>(value: &SmeltPyValue) -> Result<T, Box<d
     if T::py_type_name() == "float" && let SmeltPyValue::Int(number) = value {
         number.to_f64()?;
     }
-    T::from_py_value(value).ok_or_else(|| SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("expected {}, got {}", T::py_type_name(), value.type_name()))]).into_error())
+    // @smelt:if py_typed_dict
+    T::from_py_value(value).ok_or_else(|| T::misread(value))
+    // @smelt:else
+//=    T::from_py_value(value).ok_or_else(|| SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("expected {}, got {}", T::py_type_name(), value.type_name()))]).into_error())
+    // @smelt:end
 }
 
 /// A value of a type parameter at the type `isinstance` found in it.
@@ -770,6 +818,9 @@ impl<T: SmeltPyTyped> SmeltPyTyped for Option<T> {
     fn class_names(&self) -> &'static [&'static str] { self.as_ref().map_or(&[], SmeltPyTyped::class_names) }
     fn py_type_name() -> &'static str { T::py_type_name() }
     fn into_py_value(self) -> SmeltPyValue { self.map_or(SmeltPyValue::None, SmeltPyTyped::into_py_value) }
+    // @smelt:if py_typed_dict
+    fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> { T::misread(value) }
+    // @smelt:end
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { if matches!(value, SmeltPyValue::None) { Some(None) } else { T::from_py_value(value).map(Some) } }
 }
 
@@ -800,6 +851,9 @@ impl<T: SmeltPyTyped> SmeltPyTyped for SmeltList<T> {
             // @smelt:end
         })
     }
+    // @smelt:if py_typed_dict
+    fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> { let found = match value.parts() { Some(SmeltPyParts::List(items)) => smelt_py_misread_item::<T>(items.iter()), _ => None }; found.unwrap_or_else(|| smelt_py_misfit::<Self>(value)) }
+    // @smelt:end
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
         // @smelt:if py_wide
         if value.type_name() == "list" { return value.stored_as().or_else(|| smelt_py_list_at(value)); }
@@ -833,7 +887,7 @@ impl<T: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPrimSet<T> 
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| items.into_iter().collect()), _ => None })
+        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) /*@if py_frozen_set*/if !value.is_frozen_set() /*@end*/=> items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| items.into_iter().collect()), _ => None })
     }
 }
 // @smelt:end
@@ -858,9 +912,101 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash + SmeltPropertyKey, V: SmeltPyType
             // @smelt:end
         })
     }
+    // @smelt:if py_typed_dict
+    fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> { let found = match value.parts() { Some(SmeltPyParts::Dict(entries)) => smelt_py_misread_item::<V>(entries.iter().map(|(_, item)| item)), _ => None }; found.unwrap_or_else(|| smelt_py_misfit::<Self>(value)) }
+    // @smelt:end
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
         value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Dict(entries) => entries.iter().map(|(key, value)| Some((K::from_py_value(key)?, V::from_py_value(value)?))).collect::<Option<Vec<_>>>().map(|entries| entries.into_iter().collect()), _ => None })
     }
+}
+// @smelt:end
+// @smelt:if py_typed_dict
+/// A dictionary that the program holds as a struct with a field for each key.
+#[allow(dead_code)]
+trait SmeltPyTypedDict: SmeltPyTyped + Default {
+    //~ A plain dictionary with the same entries.
+    fn entries(&self) -> SmeltRecord<String, SmeltPyValue>;
+    //~ Takes the entries of the plain dictionary `given` in place of its own.
+    //~ Raises where that lacks one or has one of another type.
+    fn take_entries(&self, given: SmeltRecord<String, SmeltPyValue>) -> Result<(), Box<dyn ::std::error::Error>>;
+    //~ The entries, each read alone.
+    fn count(&self) -> usize;
+    fn key_at(&self, position: usize) -> Option<String>;
+    fn item_at(&self, key: &str) -> Option<SmeltPyValue>;
+    //~ The instance `value` holds, as this class.
+    fn stored_row(value: &SmeltPyValue) -> Option<Self>;
+    //~ How many handles there are of this instance, and which one it is.
+    fn names(&self) -> usize;
+    fn place(&self) -> Option<usize>;
+    //~ [`Self::take_entries`] of what a write left: one that took a required
+    //~ key away stores a dictionary the class does not have.
+    fn take_changed(&self, given: SmeltRecord<String, SmeltPyValue>) -> Result<(), Box<dyn ::std::error::Error>> {
+        self.take_entries(given).map_err(|error| if smelt_py_is_key_error(&*error) { smelt_py_type_error(&format!("a required key was removed from a `{}`", Self::py_type_name())) } else { error })
+    }
+}
+
+/// What `__len__` answered.
+#[allow(dead_code)]
+fn smelt_py_counted(count: &SmeltPyInt) -> usize { count.to_index().ok().and_then(|count| usize::try_from(count).ok()).unwrap_or(0) }
+
+/// Whether `error` is a `KeyError`.
+#[allow(dead_code)]
+fn smelt_py_is_key_error(error: &(dyn ::std::error::Error + 'static)) -> bool { error.downcast_ref::<SmeltPyException>().is_some_and(|raised| raised.caught_by(&["KeyError"], false)) }
+
+/// A dictionary held as a struct, in a slot of no static type.
+#[allow(dead_code)]
+fn smelt_py_typed_dict_value<T: SmeltPyTypedDict>(dict: T) -> SmeltPyValue {
+    SmeltPyValue::container(SmeltPyContainer {
+        value: dict,
+        name: "dict",
+        parts: |dict: &T| SmeltPyParts::Dict(dict.entries().iter().map(|(key, value)| (SmeltPyValue::Str(key), value)).collect()),
+        shown: None,
+        identity: T::place,
+        change: None,
+        methods: Some(smelt_py_typed_dict_method),
+        // @smelt:if py_wide
+        //~ A name of a dictionary's type works on the struct.
+        wide: Some(|dict: &T, how| if how == SmeltPyWiden::Held { None } else { Some(smelt_py_dict_over(dict.clone(), dict.place().unwrap_or_else(smelt_next_object_id)).into_py_value()) }),
+        // @smelt:end
+    })
+}
+
+/// The dictionary `value` as a struct, which has its content from then on; or
+/// why it cannot be one.
+#[allow(dead_code)]
+fn smelt_py_typed_dict_read<T: SmeltPyTypedDict>(value: &SmeltPyValue) -> Result<T, Box<dyn ::std::error::Error>> {
+    // @smelt:if py_wide
+    let SmeltPyValue::Object(object) = value else { return Err(smelt_py_misfit::<T>(value)) };
+    let Some(dict) = object.widened(SmeltPyWiden::Moved).and_then(|wide| wide.stored_as::<SmeltPyDynamicDict>()) else { return Err(smelt_py_misfit::<T>(value)) };
+    if let Some(row) = dict.store.row_at() { return row; }
+    let made = T::default();
+    let given = smelt_py_text_dict(&dict.store.borrow()).ok_or_else(|| smelt_py_misfit::<T>(value))?;
+    made.take_entries(given)?;
+    drop(object.widened(SmeltPyWiden::Shared));
+    dict.store.move_to_row(made.clone());
+    // @smelt:else
+    //~ The program reads no dictionary that has another name.
+//=     let Some(SmeltPyParts::Dict(entries)) = value.parts() else { return Err(smelt_py_misfit::<T>(value)) };
+//=     let given = entries.into_iter().map(|(key, value)| if let SmeltPyValue::Str(key) = key { Some((key, value)) } else { None }).collect::<Option<_>>().ok_or_else(|| smelt_py_misfit::<T>(value))?;
+//=     let made = T::default();
+//=     made.take_entries(given)?;
+    // @smelt:end
+    Ok(made)
+}
+
+/// The method of a dictionary held as a struct: a plain one with its entries
+/// answers, and what that changed is stored.
+#[allow(dead_code)]
+fn smelt_py_typed_dict_method<T: SmeltPyTypedDict>(dict: &T, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+    let entries = dict.entries();
+    let answer = if let SmeltPyValue::Object(plain) = entries.clone().into_py_value() { plain.object_method(call)? } else { None };
+    if matches!(call.method, "__setitem__" | "__delitem__" | "clear" | "pop" | "popitem" | "setdefault" | "update") {
+        // @smelt:if py_wide
+        if entries.is_strayed() { return Err(smelt_py_type_error("the keys of a `TypedDict` are texts")); }
+        // @smelt:end
+        dict.take_changed(entries)?;
+    }
+    Ok(answer)
 }
 // @smelt:end
 // @smelt:if dep_indexmap
@@ -913,7 +1059,7 @@ impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyTyped for SmeltJsSet<T> {
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect(), _ => None })
+        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) /*@if py_frozen_set*/if !value.is_frozen_set() /*@end*/=> items.iter().map(T::from_py_value).collect(), _ => None })
     }
 }
 impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMap<K, V> {
@@ -1189,6 +1335,13 @@ smelt_py_library_value!(SmeltPyBytes, |_: &SmeltPyBytes| "bytes", |_: &SmeltPyBy
 smelt_py_library_value!(SmeltPyTextFile, |_: &SmeltPyTextFile| "TextIOWrapper", |file: &SmeltPyTextFile| Some(::std::rc::Rc::as_ptr(&file.0).addr()), {});
 smelt_py_library_value!(SmeltPyBinaryFile, |file: &SmeltPyBinaryFile| file.0.class_name, |file: &SmeltPyBinaryFile| Some(::std::rc::Rc::as_ptr(&file.0).addr()), {});
 // @smelt:end
+// @smelt:if py_temporary
+smelt_py_library_value!(SmeltPyTemporaryDirectory, |_: &SmeltPyTemporaryDirectory| "TemporaryDirectory", |folder: &SmeltPyTemporaryDirectory| Some(::std::rc::Rc::as_ptr(&folder.0).addr()), {});
+// @smelt:end
+// @smelt:if py_re
+smelt_py_library_value!(SmeltPyPattern, |_: &SmeltPyPattern| "Pattern", |pattern: &SmeltPyPattern| Some(::std::rc::Rc::as_ptr(&pattern.0).addr()), {});
+smelt_py_library_value!(SmeltPyMatch, |_: &SmeltPyMatch| "Match", |found: &SmeltPyMatch| Some(::std::rc::Rc::as_ptr(&found.0).addr()), {});
+// @smelt:end
 // @smelt:if iterator_result
 // @smelt:if py_value_methods
 impl<Y: SmeltPyTyped, R: Clone + Default + 'static, N: 'static> SmeltPyObject for SmeltGenerator<Y, R, N> {
@@ -1254,6 +1407,15 @@ macro_rules! smelt_py_typed_tuple {
                     _ => None,
                 })
             }
+            // @smelt:if py_typed_dict
+            fn misread(value: &SmeltPyValue) -> Box<dyn ::std::error::Error> {
+                if let Some(SmeltPyParts::Tuple(items)) = value.parts() && items.len() == $count {
+                    let mut items = items.iter();
+                    $(if let Some(item) = items.next() && $name::from_py_value(item).is_none() { return $name::misread(item); })+
+                }
+                smelt_py_misfit::<Self>(value)
+            }
+            // @smelt:end
             fn from_py_key(value: &SmeltPyValue) -> Option<Self> {
                 value.stored_as().or_else(|| match value.parts()? {
                     SmeltPyParts::Tuple(items) if items.len() == $count => { let mut items = items.iter(); Some(($($name::from_py_key(items.next()?)?,)+)) }

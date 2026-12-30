@@ -1,0 +1,6 @@
+{"size":1,"extra":"x"} size,extra
+{"size":2,"extra":"x"}
+{"size":1,"extra":"x","note":"n"}
+[{"size":5,"extra":1}]
+{"inner":{"size":6,"deep":true}}
+[{"size":7,"a":1},{"size":8,"b":2}]

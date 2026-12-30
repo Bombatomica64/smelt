@@ -72,7 +72,9 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for HeldCallNames {
             ruff_python_ast::visitor::walk_stmt(self, stmt);
             return;
         };
-        let packed = [&function.parameters.vararg, &function.parameters.kwarg].into_iter().flatten();
+        // `**kwargs: Unpack[Row]` is a dictionary of its own.
+        let keywords = function.parameters.kwarg.iter().filter(|kwarg| kwarg.annotation.as_deref().is_none_or(|annotation| unpacked(annotation).is_none()));
+        let packed = function.parameters.vararg.iter().chain(keywords);
         let forwarded = packed.filter(|param| param.annotation.as_deref().is_some_and(Self::forwards)).map(|param| param.name.to_string());
         self.forwarded.push(forwarded.collect());
         ruff_python_ast::visitor::walk_stmt(self, stmt);

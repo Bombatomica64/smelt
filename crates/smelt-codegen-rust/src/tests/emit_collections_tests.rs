@@ -505,9 +505,12 @@ export function getDefaultOptions(): DefaultOptions {
     assert_eq!(
         rust_items(&source, &["fn get_default_options"]),
         r#"fn get_default_options() -> SmeltUnknown {
-let _smelt_tmp_0: SmeltUnknown = smelt_global_object();
-let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(&_smelt_tmp_0, "defaultOptions");
-return _smelt_tmp_1;
+let _smelt_tmp_1: SmeltUnknown;
+let _smelt_tmp_2: SmeltUnknown;
+let _ = smelt_check_set__default_options();
+_smelt_tmp_1 = smelt_global_object();
+_smelt_tmp_2 = smelt_get_unknown_field(&_smelt_tmp_1, "defaultOptions");
+return _smelt_tmp_2;
 }"#
     );
 }

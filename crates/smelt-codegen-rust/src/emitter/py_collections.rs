@@ -1,6 +1,7 @@
 //! Emission of Python's `collections` containers (`deque`, `Counter`,
-//! `defaultdict`, `OrderedDict`), of the `range` a loop walks, and of a tuple of
-//! any length, which renders as `SmeltPyTuple<T>` (`py_tuple.rs`).
+//! `defaultdict`, `OrderedDict`), of the `range` a loop walks, of a tuple of
+//! any length, which renders as `SmeltPyTuple<T>` (`py_tuple.rs`), and of a
+//! `frozenset`, which renders as `SmeltPyFrozenSet<S>` (`py_frozen_set.rs`).
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
 //! `py_collections.rs`): `deque[T]` renders as `SmeltPyDeque<T>`, `Counter[K]`
@@ -20,7 +21,8 @@ use super::{EmitError, FunctionEmitter, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// The runtime type a `collections` class symbol renders as, if `name` is
-    /// one of the four containers, a `range` or a tuple of any length.
+    /// one of the four containers, a `range`, a tuple of any length or a
+    /// `frozenset`.
     pub(super) fn py_collection_rust_name(
         &self,
         name: Symbol,
@@ -32,6 +34,7 @@ impl FunctionEmitter<'_> {
             Some(StdlibClass::PyOrderedDict) => Some("SmeltPyOrderedDict"),
             Some(StdlibClass::PyRange) => Some("SmeltPyRange"),
             Some(StdlibClass::PyTuple) => Some("SmeltPyTuple"),
+            Some(StdlibClass::PyFrozenSet) => Some("SmeltPyFrozenSet"),
             _ => None,
         })
     }
@@ -56,12 +59,13 @@ impl FunctionEmitter<'_> {
                     | StdlibClass::PyOrderedDict
                     | StdlibClass::PyRange
                     | StdlibClass::PyTuple
+                    | StdlibClass::PyFrozenSet
             )
         {
             return Ok((class, args.clone()));
         }
         Err(EmitError::new(
-            "internal: a Python collection operation needs a deque, Counter, defaultdict, OrderedDict, range or tuple receiver",
+            "internal: a Python collection operation needs a deque, Counter, defaultdict, OrderedDict, range, tuple or frozenset receiver",
         ))
     }
 
@@ -253,6 +257,7 @@ impl FunctionEmitter<'_> {
             {
                 self.type_id(Type::List(first))?
             }
+            PyCollectionMethod::Items if class == StdlibClass::PyFrozenSet => first,
             PyCollectionMethod::Items | PyCollectionMethod::MostCommon => {
                 let pair = self.type_id(Type::Tuple(vec![first, value]))?;
                 self.type_id(Type::List(pair))?

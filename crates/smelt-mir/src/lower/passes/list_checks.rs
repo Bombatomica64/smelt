@@ -657,6 +657,7 @@ fn element_operands(value: &Rvalue) -> Vec<&Operand> {
     | Rvalue::ListIterator { list: read, .. }
     | Rvalue::SetUpdate { other: read, .. }
     | Rvalue::DictUpdate { other: read, .. }
+    | Rvalue::DictClear { dict: read }
     | Rvalue::OptionalIndex { receiver: read, .. }
     | Rvalue::PrimitiveCast { operand: read, .. } = value
     {

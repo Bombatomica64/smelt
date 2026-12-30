@@ -105,21 +105,39 @@ impl ModuleBuilder<'_> {
         Some(self.push_bigint_call(call_op, vec![lhs, rhs], span, body))
     }
 
-    /// `base ** exponent` over two bigints, which throws on a negative
-    /// exponent; `None` for the `number` power.
-    pub(in crate::lowering) fn bigint_power(
+    /// `base ** exponent`: the power of two bigints, which throws on a negative
+    /// exponent, or of two numbers, which any other operand becomes first.
+    pub(in crate::lowering) fn power(
         &mut self,
         base: ExprId,
         exponent: ExprId,
         span: Span,
         body: &mut Body,
-    ) -> Option<ExprId> {
-        if !self.is_bigint_type(Self::expr_ty(body, base))
-            || !self.is_bigint_type(Self::expr_ty(body, exponent))
+    ) -> ExprId {
+        if self.is_bigint_type(Self::expr_ty(body, base))
+            && self.is_bigint_type(Self::expr_ty(body, exponent))
         {
-            return None;
+            return self.push_bigint_call(BigIntOp::Pow, vec![base, exponent], span, body);
         }
-        Some(self.push_bigint_call(BigIntOp::Pow, vec![base, exponent], span, body))
+        let base = self.power_operand(base, body);
+        let exponent = self.power_operand(exponent, body);
+        let ty = self.ctx.krate.types.intern(Type::Float);
+        body.push_expr(Expr {
+            kind: ExprKind::NumericPow { base, exponent },
+            ty,
+            span,
+        })
+    }
+
+    /// `operand` as the number a power takes, an untyped one converted.
+    fn power_operand(&mut self, operand: ExprId, body: &mut Body) -> ExprId {
+        let read = self.number_operand_of_read(operand, body);
+        let ty = Self::expr_ty(body, read);
+        if matches!(self.ctx.krate.types.get(ty), Some(Type::Float | Type::Int)) {
+            return read;
+        }
+        let at = self.operand_span(read, body);
+        self.number_of(read, oxc::span::Span::new(at.start, at.end), body)
     }
 
     /// `operand.toString(radix)` over a bigint, which throws on a radix

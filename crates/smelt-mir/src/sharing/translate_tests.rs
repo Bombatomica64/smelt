@@ -151,6 +151,20 @@ fn a_value_is_lent_to_a_generic_function() {
     assert_eq!(obstacles(erased), [Obstacle::UsedAgain]);
 }
 
+/// An item that a list may lack is copied when it is read. One that is there stays in
+/// its list until a use needs it whole. A number costs nothing to copy.
+#[test]
+fn an_item_a_list_may_lack_is_copied() {
+    let sure = "function f(xs: string[]) { const a = xs[0]; return a; }";
+    let unsure = "function f(xs: string[]) { const [a] = xs; return a; }";
+    let stored = "function f(xs: string[], o: { a?: string }) { [o.a] = xs; }";
+    let number = "function f(xs: number[]) { const [a] = xs; return a; }";
+    assert_eq!(obstacles(sure), [Obstacle::Referred]);
+    assert_eq!(obstacles(unsure), [Obstacle::Container]);
+    assert_eq!(obstacles(stored), [Obstacle::Container]);
+    assert_eq!(obstacles(number), []);
+}
+
 /// The two records of a union, and what `body` does with each `event` of a list.
 fn of_each_event(body: &str) -> String {
     format!(

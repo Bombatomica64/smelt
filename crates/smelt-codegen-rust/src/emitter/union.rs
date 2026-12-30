@@ -3400,7 +3400,7 @@ pub(crate) fn emit_union_definitions(
         // A Python union writes its live member's JSON.
         if emitter.union_has_py_json(type_id) {
             output.push_str(&format!(
-                "impl{impl_generics} SmeltPyJson for {target} {{\n    fn py_json(&self, out: &mut String) {{\n        match self {{\n"
+                "impl{impl_generics} SmeltPyJson for {target} {{\n    fn py_json(&self, out: &mut SmeltPyJsonText) {{\n        match self {{\n"
             ));
             for member_index in 0..members.len() {
                 output.push_str(&format!(
@@ -3420,6 +3420,7 @@ pub(crate) fn emit_union_definitions(
                 &impl_generics,
                 target.as_str(),
                 &params_text,
+                context.demand().has(Need::PyTypedDict),
             ));
         }
         // `SmeltFromUnknown` is the trait form of the inherent

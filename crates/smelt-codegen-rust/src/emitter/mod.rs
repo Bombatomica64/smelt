@@ -12,6 +12,7 @@ use crate::classes::{NominalStorage, type_holds_function};
 use crate::generic_bindings::CalleeTypeParamBindings;
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::RustExpr;
+use crate::stray_storage::PlannedViews;
 use crate::thrown::ERROR_BOX;
 use crate::type_substitution::TypeSubstitution;
 use crate::union_instances::UnionInstance;
@@ -238,6 +239,7 @@ mod python_equality;
 mod python_methods;
 pub(crate) mod python_operators;
 mod python_ordering;
+mod python_typed_dict;
 pub(crate) mod python_value;
 mod receiver_bound_slot;
 mod record_slot_abi;
@@ -276,6 +278,7 @@ mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 pub(crate) mod host_members;
+mod stand_in_method;
 mod types;
 pub(crate) mod union;
 mod union_absence;
@@ -287,7 +290,7 @@ pub(crate) mod view_write_through;
 mod virtual_slots;
 mod vitest_mock;
 pub(crate) mod weak_receiver;
-mod wide_operation;
+pub(crate) mod wide_operation;
 mod widened_view;
 
 pub(crate) use callback_handle::is_erased_unknown_rest_function_in;
@@ -492,10 +495,10 @@ pub(crate) struct EmitContext {
     stored_shapes: std::rc::Rc<crate::stored_shapes::StoredShapes>,
     /// Which object shapes are viewed as which other shapes, sharing the
     /// object ([`crate::structural_views`]).
-    structural_views: crate::structural_views::StructuralViews,
+    structural_views: std::rc::Rc<crate::structural_views::StructuralViews>,
     /// The properties a view may leave holding a value their field cannot
     /// ([`crate::stray_storage`]).
-    strays: crate::stray_storage::StrayPlan,
+    strays: std::rc::Rc<crate::stray_storage::StrayPlan>,
     /// Which static methods take their receiver class as a generic, and each
     /// class's statics trait ([`crate::static_receiver`]).
     static_receivers: crate::static_receiver::StaticReceiverPlan,
@@ -686,17 +689,22 @@ impl EmitContext {
 
     /// Builds crate-level name and signature indexes for Rust emission.
     pub(crate) fn new(mir: &Mir) -> Result<Self, EmitError> {
-        Self::new_with(mir, RuntimeDemand::default())
+        Self::new_with(mir, RuntimeDemand::default(), &PlannedViews::of(mir))
     }
 
     /// [`Self::new`], with what a plan already `known` needs of the runtime:
-    /// what a value is held as follows from the whole demand.
-    pub(crate) fn new_with(mir: &Mir, known: RuntimeDemand) -> Result<Self, EmitError> {
+    /// what a value is held as follows from the whole demand. `planned` are the
+    /// views of the records of `mir`.
+    pub(crate) fn new_with(
+        mir: &Mir,
+        known: RuntimeDemand,
+        planned: &PlannedViews,
+    ) -> Result<Self, EmitError> {
         let none_ty = mir
             .types
             .lookup(&Type::UNDEFINED)
             .ok_or_else(|| EmitError::new("MIR is missing the undefined type"))?;
-        let reference_classes = crate::classify::reference_classes(mir);
+        let reference_classes = crate::classify::reference_classes(mir, &planned.views);
         let polymorphic_classes =
             crate::class_polymorphism::polymorphic_classes(mir, &reference_classes);
         // The widened generic classes (`crate::class_widening`), decided over
@@ -742,10 +750,13 @@ impl EmitContext {
                 function_param_type_priorities.insert(signature_key, priority);
             }
         }
-        let demand = RuntimeDemand::of_with(mir, &reference_classes, known);
-        let owned_callback_params = compute_owned_callback_params(mir, &demand, &widened_classes)?;
-        let structural_views = crate::structural_views::StructuralViews::plan(mir);
-        let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
+        let demand = RuntimeDemand::of_with(mir, &reference_classes, planned, known);
+        let PlannedViews {
+            views: structural_views,
+            strays,
+        } = planned.clone();
+        let owned_callback_params =
+            compute_owned_callback_params(mir, &demand, &widened_classes, &strays)?;
         crate::stray_storage::trace(mir, &structural_views, &strays);
         let mut map_viewed_classes =
             live_view::map_viewed_classes(mir, &reference_classes, &demand);
@@ -1084,7 +1095,7 @@ impl EmitContext {
     }
 
     /// The stray-capable properties ([`crate::stray_storage`]).
-    pub(crate) const fn strays(&self) -> &crate::stray_storage::StrayPlan {
+    pub(crate) fn strays(&self) -> &crate::stray_storage::StrayPlan {
         &self.strays
     }
 
@@ -1286,6 +1297,7 @@ fn compute_owned_callback_params(
     mir: &Mir,
     demand: &RuntimeDemand,
     widened: &HashSet<Symbol>,
+    strays: &crate::stray_storage::StrayPlan,
 ) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
     let mut owned = HashSet::new();
     let bound_targets_are_read =
@@ -1303,10 +1315,11 @@ fn compute_owned_callback_params(
         } else {
             HashSet::new()
         };
-        // Called on a view, the method hands its callback to the object's own
-        // method through the erased adapter, which holds it.
+        // Called on a view, or on a record that stands in for another object, the
+        // method hands its callback to the object's own method, which may hold it.
         let forwards = demand.has(Need::Unknown)
-            && crate::class_proto::method_may_run_on_a_view(mir, widened, function);
+            && (crate::class_proto::method_may_run_on_a_view(mir, widened, function)
+                || matches!(function.origin, HirOrigin::ClassMethod { class, .. } if strays.stands_in(class)));
         for param in &function.params {
             let local = function
                 .locals

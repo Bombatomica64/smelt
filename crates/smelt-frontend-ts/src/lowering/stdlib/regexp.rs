@@ -11,8 +11,8 @@ use oxc::ast::ast::{Argument, CallExpression, Expression};
 use oxc::regular_expression::{LiteralParser, Options};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasedPatternMethod, Expr, ExprKind, FunctionType, GlobalPatternMethod, Literal,
-    RegexMatchOp, Span, StringReplaceOp, Type,
+    Body, ErasedPatternMethod, Expr, ExprKind, FunctionType, GlobalPatternMethod, Literal, Span,
+    StringReplaceOp, Type,
 };
 use smelt_stdlib::RuleId;
 
@@ -171,15 +171,10 @@ impl ModuleBuilder<'_> {
         // not a new erasure: "no return hint", so the replacer keeps the type its
         // body answers and the replacement applies `ToString` to it.
         let return_ty = self.unknown_type(NotNewErasure::NoHint);
-        self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }))
+        self.ctx
+            .krate
+            .types
+            .intern(Type::Function(FunctionType::new(params, return_ty)))
     }
 
     /// The initializer of a local that is never assigned again.
@@ -535,11 +530,7 @@ impl ModuleBuilder<'_> {
             };
             let ty = self.ctx.krate.types.intern(Type::Bool);
             return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::RegexIsMatch {
-                    op: RegexMatchOp::Search,
-                    pattern,
-                    haystack,
-                },
+                kind: ExprKind::RegexIsMatch { pattern, haystack },
                 ty,
                 span: self.span(call.span.start, call.span.end),
             })));
@@ -584,11 +575,7 @@ impl ModuleBuilder<'_> {
         };
         let ty = self.ctx.krate.types.intern(Type::Bool);
         Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::RegexIsMatch {
-                op: RegexMatchOp::Search,
-                pattern,
-                haystack,
-            },
+            kind: ExprKind::RegexIsMatch { pattern, haystack },
             ty,
             span: self.span(call.span.start, call.span.end),
         })))

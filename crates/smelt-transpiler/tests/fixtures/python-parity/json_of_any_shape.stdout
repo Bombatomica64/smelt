@@ -1,0 +1,20 @@
+[1, 'two', {'three': 3}] True
+{'a': [1.5, None, True]} True
+2.5
+TypeError
+{"name": "x", "count": 0, "parts": [1, 2.5, null]} {
+ "name": "y",
+ "count": 2,
+ "parts": [
+  1,
+  2.5,
+  null
+ ],
+ "more": {
+  "yes": true
+ }
+}
+{"1.5": "a", "null": "b", "true": "c", "3": "d"}
+TypeError keys must be str, int, float, bool or None, not tuple
+bcb: b, c none a: a
+[1, 2]! 't'3 None

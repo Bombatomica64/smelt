@@ -254,14 +254,9 @@ impl ModuleBuilder<'_> {
     /// The type of the closure a nested `def` becomes.
     fn nested_type(&mut self, signature: &NestedSignature<'_>, result: &NestedResult) -> TypeId {
         self.intern_type(Type::Function(FunctionType {
-            params: signature.params.clone(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: result.answered,
-            is_async: result.is_async,
-            may_throw: false,
-        }))
+is_async: result.is_async,
+..FunctionType::new(signature.params.clone(), result.answered)
+}))
     }
 
     /// The parameters of a nested `def`, without the values of its defaults.
@@ -279,10 +274,12 @@ impl ModuleBuilder<'_> {
             signature.names.push(Some(vararg.name.as_str()));
         }
         if let Some(kwarg) = &func.parameters.kwarg {
-            let value_ty = self.nested_param_ty(kwarg)?;
-            let key_ty = self.intern_type(Type::PyStr);
-            signature.callback.kwarg = Some(KwArgParam { index: signature.params.len(), value_ty });
-            signature.params.push(self.intern_type(Type::Dict(key_ty, value_ty)));
+            let (value_ty, is_typed_dict) = match self.unpacked_typed_dict(kwarg)? {
+                Some(class) => (class, true),
+                None => (self.nested_param_ty(kwarg)?, false),
+            };
+            signature.callback.kwarg = Some(KwArgParam { index: signature.params.len(), value_ty, is_typed_dict });
+            signature.params.push(self.keyword_dictionary(value_ty, is_typed_dict));
             signature.names.push(Some(kwarg.name.as_str()));
         }
         signature.callback.shape = Some(call_shape((self.module_name(), self.qualified_here(func.name.as_str())), &func.parameters));
@@ -296,9 +293,7 @@ impl ModuleBuilder<'_> {
     fn nested_param_ty(&mut self, param: &ruff_python_ast::Parameter) -> Result<TypeId, SmeltError> {
         match param.annotation.as_deref() {
             Some(annotation) => self.annotation_to_hir(annotation),
-            None => self.resolved_param_ty(param).ok_or_else(|| {
-                SmeltError::type_constraint(self.span(param.range), "nested closure parameters must have explicit type annotations")
-            }),
+            None => Ok(self.unannotated_param_ty(param)),
         }
     }
 
@@ -353,6 +348,7 @@ impl ModuleBuilder<'_> {
             this.scope.locals = locals;
             this.scope.narrowed = narrowed;
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
+            this.scope.named_values = Self::named_values(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             this.scope.local_callbacks = callbacks;

@@ -103,14 +103,11 @@ impl FunctionEmitter<'_> {
                 self.emit_body(out)?;
                 out.push_str("}\n\n");
             }
-            if self.function.can_throw {
-                out.push_str(&crate::startup::fallible_main(
-                    self.context,
-                    visibility_text,
-                ));
-            } else {
-                out.push_str(&format!("{visibility_text}fn main() {{\n"));
-            }
+            out.push_str(&crate::startup::main_opening(
+                self.context,
+                visibility_text,
+                self.function.can_throw,
+            ));
             out.push_str(crate::startup::print_scope(self.context));
             if self.function.is_async {
                 out.push_str(&Self::async_main_runtime_prologue(self.function.can_throw));
@@ -610,6 +607,7 @@ impl FunctionEmitter<'_> {
                     out.push_str(&format!(
                         "    fn {name}{generics}({rendered_params}) -> SmeltFuture<{inner_ret}> {{\n"
                     ));
+                    out.push_str(&self.own_method_prologue(method)?);
                     out.push_str(&self.override_dispatch_prologue()?);
                     return self.emit_async_method_owned_self_body(&inner_ret, out);
                 }
@@ -624,6 +622,7 @@ impl FunctionEmitter<'_> {
                 out.push_str(&format!(
                     "    fn {name}{generics}({rendered_params}) -> {return_text} {{\n"
                 ));
+                out.push_str(&self.own_method_prologue(method)?);
                 // A method a subclass overrides forwards to the override
                 // first (`crate::class_polymorphism`).
                 // A method of a widened class answers a call on a converting

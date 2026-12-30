@@ -200,7 +200,8 @@ impl ModuleBuilder<'_> {
         let may_repeat = call.arguments.keywords.len() > 1 && call.arguments.keywords.iter().any(|keyword| keyword.arg.is_none());
         let mut passed = PassedNames::default();
         for keyword in &call.arguments.keywords {
-            let value = self.expression(&keyword.value, body)?;
+            let given = self.expression(&keyword.value, body)?;
+            let value = if keyword.arg.is_none() { self.plain_dict(given, body)? } else { given };
             let ty = Self::expr_ty(body, value);
             let held = self.held_argument(value, body, block);
             let added = if let Some(name) = &keyword.arg {

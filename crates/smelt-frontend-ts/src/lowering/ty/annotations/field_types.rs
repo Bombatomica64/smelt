@@ -6,7 +6,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::support::source_spelling;
-use smelt_hir::{Class, ErasureReason, FunctionType, Type};
+use smelt_hir::{Class, ErasureReason, Type};
 use std::collections::{HashMap, HashSet};
 
 impl ModuleBuilder<'_> {
@@ -317,7 +317,6 @@ impl ModuleBuilder<'_> {
         // a `(value: number) => string` callback. Reached through the
         // base walk below, `args` are already the base's arguments in
         // the receiver's scope.
-        let method_substitutions = class_substitutions.clone();
         let sidecar_method = class_name.as_deref().and_then(|class_name| {
             let method = self
                 .classes
@@ -325,22 +324,7 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .find(|item| item.name == field)?
                 .clone();
-            let params = method
-                .params
-                .iter()
-                .map(|param| self.substitute_type_params(param.ty, &method_substitutions))
-                .collect::<Vec<_>>();
-            let return_ty = self.substitute_type_params(method.return_ty, &method_substitutions);
-            let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
-            Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
-                rest: method.rest,
-                required_params: None,
-                mutable_params,
-                return_ty,
-                is_async: method.is_async,
-                may_throw: false,
-            })))
+            Some(self.instantiate_signature(&method.function_type(), &class_substitutions))
         });
         // The one member read, not a copy of the interface: this runs for each
         // property of a literal.
@@ -366,22 +350,7 @@ impl ModuleBuilder<'_> {
             let substitutions = self
                 .type_argument_substitution(&type_params, args, self.span(0, 0))
                 .ok()?;
-            let params = method
-                .params
-                .iter()
-                .map(|param| self.substitute_type_params(param.ty, &substitutions))
-                .collect::<Vec<_>>();
-            let return_ty = self.substitute_type_params(method.return_ty, &substitutions);
-            let mutable_params = self.mutable_params_from_returned_tuple_state(&params, return_ty);
-            Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-                params,
-                rest: None,
-                required_params: None,
-                mutable_params,
-                return_ty,
-                is_async: method.is_async,
-                may_throw: false,
-            })))
+            Some(self.instantiate_signature(&method.function_type(), &substitutions))
         });
         // The one field read, not a copy of every field: this runs
         // for each member a literal or read names (#571).
@@ -451,22 +420,7 @@ impl ModuleBuilder<'_> {
         let class_text = source_spelling(&self.ctx.krate, class_name).map(str::to_owned)?;
         let methods = self.classes.methods(&class_text).cloned()?;
         let method = methods.into_iter().find(|item| item.name == method_name)?;
-        let params = method
-            .params
-            .iter()
-            .map(|param| param.ty)
-            .collect::<Vec<_>>();
-        let mutable_params =
-            self.mutable_params_from_returned_tuple_state(&params, method.return_ty);
-        Some(self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params,
-            rest: method.rest,
-            required_params: None,
-            mutable_params,
-            return_ty: method.return_ty,
-            is_async: method.is_async,
-            may_throw: false,
-        })))
+        Some(self.finish_interface_call_type(method.function_type()))
     }
 
     /// Resolve a field through stored interface heritage edges.

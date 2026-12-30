@@ -535,13 +535,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let function = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: Vec::new(),
-            rest: None,
-            required_params: None,
-            mutable_params: Vec::new(),
-            return_ty: ty,
-            is_async: false,
             may_throw,
+            ..FunctionType::new(Vec::new(), ty)
         }));
         let built = self.ctx.krate.push_body(built);
         body.push_expr(Expr {
