@@ -437,6 +437,23 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let owner = self.static_receiver_type(&method.value, body).or_else(|| Self::is_text_expression(&method.value).then(|| self.intern_type(Type::PyStr)));
+        if owner.is_some_and(|ty| ty == self.py_exception_type()) {
+            let kind = smelt_stdlib::PyLibraryKind::Method;
+            let rows: Vec<_> = if let Expr::Name(name) = method.value.as_ref()
+                && let Some(local) = self.scope.locals.get(name.id.as_str())
+                && let Some(class) = self.scope.caught_library_classes.get(local)
+            {
+                smelt_stdlib::py_library_functions(&format!("{class}.{}", method.attr))
+                    .filter(|function| function.row().kind == kind)
+                    .collect()
+            } else {
+                smelt_stdlib::py_library_exception_members(method.attr.as_str(), kind).collect()
+            };
+            if !rows.is_empty() {
+                let receiver = self.expression(&method.value, body)?;
+                return self.library_call(&rows, Some(receiver), call, body).map(Some);
+            }
+        }
         let primitive = match owner.and_then(|ty| self.ctx.krate.types.get(ty)) {
             Some(Type::PyStr) => Some("str"),
             Some(Type::PyInt) => Some("int"),

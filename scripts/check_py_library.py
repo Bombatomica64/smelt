@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import types
+import urllib.error
 import urllib.parse
 import zoneinfo
 from collections.abc import Callable, Mapping, Sequence
@@ -134,6 +135,9 @@ def samples() -> dict[str, object]:
     failure = FileNotFoundError(2, "No such file", "one", None, "two")
     return {
         "http.client.HTTPResponse": response,
+        "urllib.error.HTTPError": urllib.error.HTTPError(
+            "http://example.org/", 404, "Not Found", response.headers, response
+        ),
         "zoneinfo.ZoneInfo": zoneinfo.ZoneInfo("UTC"),
         "urllib.parse.ParseResult": urllib.parse.urlparse("https://example.org/"),
         "datetime.date": datetime.date.today(),
@@ -329,6 +333,10 @@ def check_row(row: Row, holders: dict[str, object]) -> list[str]:
         ),
         MISSING,
     )
+    # Some wrappers delegate methods to a stream stored on the instance.
+    if value is MISSING and owner in holders:
+        bound = getattr(holders[owner], member, None)
+        value = getattr(inspect.unwrap(bound), "__func__", MISSING)
     if value is MISSING:
         return ["CPython has no such function"]
     library = library_parameters(row, value)

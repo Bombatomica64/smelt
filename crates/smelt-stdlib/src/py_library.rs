@@ -237,6 +237,8 @@ pub enum PyLibraryClass {
     Request,
     /// `http.client.HTTPResponse`.
     HTTPResponse,
+    /// A case-insensitive HTTP message header collection.
+    HttpMessage,
 
     /// `os.stat_result`.
     Stat,
@@ -400,6 +402,16 @@ const HTTP_REQUEST: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// The headers carried by a response or an HTTP error.
+const HTTP_MESSAGE: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::HttpMessage,
+    name: "http.client.HTTPMessage",
+    symbol: "__SmeltPyHTTPMessage",
+    rust: "SmeltPyHTTPMessage",
+    is_ordered: false,
+    aliases: &[],
+};
+
 /// The row of `http.client.HTTPResponse`.
 const HTTP_RESPONSE: PyLibraryClassRow = PyLibraryClassRow {
     class: PyLibraryClass::HTTPResponse,
@@ -501,6 +513,7 @@ pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[
     PARSE_RESULT,
     HTTP_REQUEST,
     HTTP_RESPONSE,
+    HTTP_MESSAGE,
     STAT,
     ZONE,
     DATE,
@@ -759,13 +772,22 @@ pub fn all_py_library_functions() -> impl Iterator<Item = PyLibraryFunction> {
 /// handler's variable has the type of every exception, so its class does not say.
 #[must_use]
 pub fn py_library_exception_attribute(name: &str) -> Option<PyLibraryFunction> {
-    all_py_library_functions().find(|function| {
+    py_library_exception_members(name, PyLibraryKind::Property).next()
+}
+
+/// Exception members can also be used through a helper's `BaseException` parameter.
+pub fn py_library_exception_members(
+    name: &str,
+    kind: PyLibraryKind,
+) -> impl Iterator<Item = PyLibraryFunction> {
+    all_py_library_functions().filter(move |function| {
         function
             .row()
             .name
             .rsplit_once('.')
             .is_some_and(|(owner, attribute)| {
-                attribute == name
+                function.row().kind == kind
+                    && attribute == name
                     && (py_library_exception_chain(owner).is_some()
                         || BUILTIN_EXCEPTIONS.contains(&owner))
             })
@@ -817,6 +839,7 @@ impl PyLibraryClass {
             Self::Lock => &LOCK,
             Self::Event => &EVENT,
             Self::Request => &HTTP_REQUEST,
+            Self::HttpMessage => &HTTP_MESSAGE,
             Self::HTTPResponse => &HTTP_RESPONSE,
             Self::ParseResult => &PARSE_RESULT,
             Self::Stat => &STAT,

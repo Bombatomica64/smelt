@@ -39,6 +39,10 @@ struct SmeltPyException {
     //~ What an exception of `subprocess` tells besides its arguments.
     process: Option<::std::rc::Rc<SmeltPyProcessError>>,
 // @smelt:end
+// @smelt:if py_http
+    //~ The response that an HTTP error still makes available to its handler.
+    http: Option<SmeltPyHTTPResponse>,
+// @smelt:end
 }
 
 // @smelt:if panic_route
@@ -124,12 +128,12 @@ impl SmeltPyException {
         // @smelt:if py_os_error
         if classes.contains(&"OSError") { return Self::of_os_error(classes, args); }
         // @smelt:end
-        Self { classes, args: args.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*/}
+        Self { classes, args: args.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*//*@if py_http*/http: None, /*@end*/}
     }
 
     //~ The exception a `raise` of a user exception class's instance raises.
     fn from_instance(instance: ::std::rc::Rc<dyn SmeltPyExceptionObject>) -> Self {
-        Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), /*@if py_exception_context*/context: instance.py_context(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*/instance: Some(instance) }
+        Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), /*@if py_exception_context*/context: instance.py_context(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*//*@if py_http*/http: None, /*@end*/instance: Some(instance) }
     }
 
     //~ The instance `downcast` finds, when it is one.
@@ -185,7 +189,7 @@ impl SmeltPyException {
     //~ is its message.
     fn from_message(text: String) -> Self {
         let repr = text.py_repr();
-        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*/}
+        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*//*@if py_http*/http: None, /*@end*/}
     }
 
     //~ Whether an `except` clause naming `classes` catches this exception.
@@ -556,7 +560,7 @@ impl SmeltPyException {
         let (kept, system) = SmeltPySystemError::told_by(args, classes.first() == Some(&"BlockingIOError"));
         let number = system.as_ref().and_then(|system| system.number.whole());
         let own = number.filter(|_| classes.first() == Some(&"OSError")).and_then(smelt_py_os_error_class);
-        Self { classes: own.unwrap_or(classes), args: kept.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/system: system.map(::std::rc::Rc::new), /*@if py_process*/process: None, /*@end*/}
+        Self { classes: own.unwrap_or(classes), args: kept.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/system: system.map(::std::rc::Rc::new), /*@if py_process*/process: None, /*@end*//*@if py_http*/http: None, /*@end*/}
     }
 
     //~ `e.errno`, `e.strerror`, `e.filename` and `e.filename2`: `None` for an

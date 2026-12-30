@@ -248,7 +248,7 @@ impl PyLibraryClass {
             }
             Self::Path | Self::Stat => ClassRuntime::PyPath,
             Self::Bytes => ClassRuntime::PyBytes,
-            Self::Request | Self::HTTPResponse => ClassRuntime::PyHttp,
+            Self::Request | Self::HTTPResponse | Self::HttpMessage => ClassRuntime::PyHttp,
             Self::ParseResult => ClassRuntime::PyUrl,
             Self::Event => ClassRuntime::PyEvent,
             Self::Lock => ClassRuntime::PyLock,

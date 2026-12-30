@@ -377,6 +377,8 @@ impl FnKind {
 /// panicked indexing the module body.
 #[derive(Debug, Clone, Default)]
 struct FnScope {
+    /// The qualified library class named by a single-class except clause.
+    caught_library_classes: HashMap<smelt_hir::LocalId, String>,
     /// In-scope locals by source name.
     locals: HashMap<String, smelt_hir::LocalId>,
     /// Those of them that a `:=` gave a value.

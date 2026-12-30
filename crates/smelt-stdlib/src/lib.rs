@@ -78,7 +78,7 @@ pub use py_library::{
     PyLibraryFunction, PyLibraryKind, PyLibraryRow, all_py_library_functions,
     py_library_class_named, py_library_class_of_symbol, py_library_class_spelled,
     py_library_constant, py_library_exception_attribute, py_library_exception_chain,
-    py_library_functions, py_library_variable,
+    py_library_exception_members, py_library_functions, py_library_variable,
 };
 pub use recognition::{
     CallRecognition, MethodRecognition, TYPESCRIPT_CALLS, TYPESCRIPT_METHODS,

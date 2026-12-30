@@ -26,11 +26,11 @@ fn respond(mut stream: TcpStream) -> std::io::Result<()> {
     if post && header {
         let mut data = [0; 3];
         input.read_exact(&mut data)?;
-        stream.write_all(b"HTTP/1.1 201 Created\r\nX-Value: 42\r\nContent-Length: 3\r\nConnection: close\r\n\r\n")?;
+        stream.write_all(b"HTTP/1.1 201 Created\r\nX-Value: 42\r\nX-Value: 43\r\nContent-Length: 3\r\nConnection: close\r\n\r\n")?;
         stream.write_all(&data)
     } else {
         stream
-            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .write_all(b"HTTP/1.1 404 Not Found\r\nX-Reason: missing\r\nContent-Length: 4\r\nConnection: close\r\n\r\ngone")
     }
 }
 
@@ -45,20 +45,26 @@ import urllib.error
 import urllib.request
 
 
+def consume(reply):
+    print((reply.headers.get("X-Reason") or "").lower(), reply.read(1), reply.read(), reply.read())
+
+
 url = "http://ADDRESS/"
 req = urllib.request.Request(url, data=b"bin", headers={"X-Test": "yes"})
 print(req.get_method(), req.get_header("X-test"))
 with urllib.request.urlopen(req, timeout=3.0) as response:
     print(response.status, response.getcode(), response.getheader("X-value"))
-    print(response.read(1), response.read())
+    print(response.headers.get("x-value"), response.headers.get("absent", "default"))
+    consume(response)
 print(response.read())
 try:
     urllib.request.urlopen(urllib.request.Request(url, method="GET"))
-except urllib.error.HTTPError:
-    print("HTTP error")
+except urllib.error.HTTPError as error:
+    print(error.code, error.headers.get("X-REASON"))
+    consume(error)
 "#
     .replace("ADDRESS", &address.to_string());
-    let expected = "POST yes\n201 201 42\nb'b' b'in'\nb''\nHTTP error\n";
+    let expected = "POST yes\n201 201 42, 43\n42 default\n b'b' b'in' b''\nb''\n404 missing\nmissing b'g' b'one' b''\n";
     let project = TempProject::new()?;
     build_python_source(&source, project.path())?;
     listener.set_nonblocking(true)?;

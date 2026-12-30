@@ -63,21 +63,41 @@ impl SmeltPyRequest {
         }
         let response = request.send().map_err(Self::failure)?;
         let status = response.status();
-        if !status.is_success() {
-            return Err(smelt_py_error(
-                &["HTTPError", "URLError", "OSError", "Exception", "BaseException"],
-                &format!("HTTP Error {}: {}", status.as_u16(), status.canonical_reason().unwrap_or_default()),
-            ));
-        }
-        Ok(SmeltPyHTTPResponse {
+        let reply = SmeltPyHTTPResponse {
             status: status.as_u16(),
-            headers: response.headers().clone(),
+            headers: SmeltPyHTTPMessage(response.headers().clone()),
             stream: ::std::rc::Rc::new(::std::cell::RefCell::new(Some(response))),
-        })
+        };
+        if status.is_success() {
+            return Ok(reply);
+        }
+        let message = format!("HTTP Error {}: {}", status.as_u16(), status.canonical_reason().unwrap_or_default());
+        let mut error = SmeltPyException::new(
+            &["HTTPError", "URLError", "OSError", "Exception", "BaseException"],
+            vec![SmeltPyException::arg(&message)],
+        );
+        error.http = Some(reply);
+        Err(error.into_error())
     }
 
     fn failure(error: ::reqwest::Error) -> Box<dyn ::std::error::Error> {
         smelt_py_error(&["URLError", "OSError", "Exception", "BaseException"], &format!("<urlopen error {}>", error.without_url()))
+    }
+}
+
+/// Message.get returns the first value, while HTTPResponse.getheader
+/// joins repeated fields with a comma.
+#[derive(Clone, Debug)]
+struct SmeltPyHTTPMessage(::reqwest::header::HeaderMap);
+
+#[allow(dead_code)]
+impl SmeltPyHTTPMessage {
+    fn text(value: &::reqwest::header::HeaderValue) -> String {
+        value.as_bytes().iter().copied().map(char::from).collect()
+    }
+
+    fn get(&self, name: &str, default: &Option<String>) -> Option<String> {
+        self.0.get(name).map(Self::text).or_else(|| default.clone())
     }
 }
 
@@ -86,12 +106,32 @@ impl SmeltPyRequest {
 #[derive(Clone, Debug)]
 struct SmeltPyHTTPResponse {
     status: u16,
-    headers: ::reqwest::header::HeaderMap,
+    headers: SmeltPyHTTPMessage,
     stream: ::std::rc::Rc<::std::cell::RefCell<Option<::reqwest::blocking::Response>>>,
 }
 
 #[allow(dead_code)]
 impl SmeltPyHTTPResponse {
+    fn headers(&self) -> SmeltPyHTTPMessage { self.headers.clone() }
+
+    fn from_error(error: &SmeltPyException) -> Result<&Self, Box<dyn ::std::error::Error>> {
+        error.http.as_ref().ok_or_else(|| smelt_py_error(
+            &["AttributeError", "Exception", "BaseException"], "exception has no HTTP response",
+        ))
+    }
+
+    fn error_code(error: &SmeltPyException) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
+        Ok(Self::from_error(error)?.status())
+    }
+
+    fn error_headers(error: &SmeltPyException) -> Result<SmeltPyHTTPMessage, Box<dyn ::std::error::Error>> {
+        Ok(Self::from_error(error)?.headers())
+    }
+
+    fn error_read(error: &SmeltPyException, amount: &Option<SmeltPyInt>) -> Result<SmeltPyBytes, Box<dyn ::std::error::Error>> {
+        Self::from_error(error)?.read(amount)
+    }
+
     fn enter(&self) -> Result<Self, Box<dyn ::std::error::Error>> {
         if self.stream.borrow().is_none() {
             return Err(smelt_py_value_error("I/O operation on closed file."));
@@ -104,9 +144,7 @@ impl SmeltPyHTTPResponse {
     fn status(&self) -> SmeltPyInt { i64::from(self.status).into() }
 
     fn header(&self, name: &str, default: &Option<String>) -> Option<String> {
-        let values = self.headers.get_all(name).iter().map(|value| {
-            value.as_bytes().iter().copied().map(char::from).collect::<String>()
-        }).collect::<Vec<_>>();
+        let values = self.headers.0.get_all(name).iter().map(SmeltPyHTTPMessage::text).collect::<Vec<_>>();
         if values.is_empty() { default.clone() } else { Some(values.join(", ")) }
     }
 
