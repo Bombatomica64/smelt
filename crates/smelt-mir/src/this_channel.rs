@@ -151,16 +151,50 @@ pub fn is_arrow_field(mir: &Mir, function: &MirFunction) -> bool {
         .is_some_and(|item| item.own_methods.iter().any(|own| own.name == method))
 }
 
-/// Whether a body reads a method off an instance without calling it.
-fn takes_a_method_as_a_value(mir: &Mir) -> bool {
+/// Whether the method `method` of `class`, taken as a value, asks a call which
+/// instance it names.
+///
+/// It does when some body the call can reach, its own or an override's, uses
+/// its instance: `upper(s) { return s.toUpperCase(); }` answers the same on
+/// any. An arrow keeps the instance that holds it.
+#[must_use]
+pub fn method_asks_for_receiver(mir: &Mir, class: Symbol, method: Symbol) -> bool {
+    mir.functions.iter().any(|function| {
+        matches!(function.origin, HirOrigin::ClassMethod { class: declaring, method: named, .. }
+            if named == method
+                && (mir.class_derives_from(class, declaring)
+                    || mir.class_derives_from(declaring, class)))
+            && !is_arrow_field(mir, function)
+            && uses_its_instance(function)
+    })
+}
+
+/// Whether the body of the method `function` reads the instance it runs on.
+fn uses_its_instance(function: &MirFunction) -> bool {
+    function.params.first().is_some_and(|instance| {
+        function.blocks.iter().any(|block| {
+            block
+                .statements
+                .iter()
+                .any(|statement| statement.reads_local(*instance))
+                || block
+                    .terminator
+                    .as_ref()
+                    .is_some_and(|terminator| terminator.reads_local(*instance))
+        })
+    })
+}
+
+/// Whether a body reads a method off an instance without calling it, and the
+/// method asks for its receiver ([`method_asks_for_receiver`]).
+#[must_use]
+pub fn takes_a_method_as_a_value(mir: &Mir) -> bool {
     let methods = mir
         .functions
         .iter()
-        .filter_map(|function| {
-            let HirOrigin::ClassMethod { method, .. } = function.origin else {
-                return None;
-            };
-            (!is_arrow_field(mir, function)).then_some(method)
+        .filter_map(|function| match function.origin {
+            HirOrigin::ClassMethod { method, .. } => Some(method),
+            _ => None,
         })
         .collect::<HashSet<_>>();
     let is_method_read = |body: MirBody<'_>, operand: &Operand| {
@@ -170,8 +204,7 @@ fn takes_a_method_as_a_value(mir: &Mir) -> bool {
         let held = body.local_decl(*base).map(|decl| decl.ty);
         methods.contains(field)
             && matches!(held.and_then(|ty| mir.types.get(ty)), Some(Type::Class { name, .. })
-                if mir.classes.iter().any(|class| class.name == *name
-                    && class.fields.iter().all(|stored| stored.name != *field)))
+                if method_asks_for_receiver(mir, *name, *field))
     };
     mir.bodies().any(|body| {
         body.blocks.iter().any(|block| {

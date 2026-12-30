@@ -88,3 +88,44 @@ fn a_method_is_a_list_callback() -> TestResult {
         format!("a method handed to a list operation is erased in:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a method called on a table, a list, a dictionary or
+/// another class that holds it answers there. A holder that is no instance of
+/// the method's class stopped the program with a `TypeError`.
+#[test]
+fn a_method_answers_in_a_handler_table() -> TestResult {
+    verify_node_parity("method_values_in_handler_tables")
+}
+
+/// Behaviour, against Node, and structure: a method that uses no instance asks
+/// no call for one.
+#[test]
+fn a_method_that_uses_no_instance_asks_for_none() -> TestResult {
+    let program = verified_program("method_values_unused_instance", &[])?;
+    ensure(
+        !program.contains("smelt_called_on"),
+        format!("an instance is asked for in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a method some subclass overrides runs on the
+/// receiver of its call, read off the base class and off the subclass, in a
+/// program with no other method value.
+#[test]
+fn an_overridden_method_value_runs_on_its_receiver() -> TestResult {
+    verify_node_parity("overridden_method_values")
+}
+
+/// Behaviour, against Node: a call inside a closure names the receiver as well
+/// as one of the module, in a program where every such call is in a closure.
+#[test]
+fn a_closure_names_the_receiver_of_a_method_value() -> TestResult {
+    verify_node_parity("method_values_called_in_closures")
+}
+
+/// Behaviour, against Node: an async method called in a `map` answers its
+/// promises, a rejection included. The generated crate did not compile.
+#[test]
+fn an_async_method_is_called_in_a_list_callback() -> TestResult {
+    verify_node_parity("async_methods_in_list_callbacks")
+}
