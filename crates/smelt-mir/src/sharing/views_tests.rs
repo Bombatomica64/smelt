@@ -136,6 +136,27 @@ fn a_view_stays_while_a_field_of_it_is_referred_to() {
     assert_eq!(holds(&source, "f", "item"), Holds::GivenBack(2));
 }
 
+/// A loop that may not have run leaves no view to give back, though `row`, which may
+/// refer to it, is used from before it. Where nothing writes the list, it is kept.
+#[test]
+fn a_view_that_may_not_be_there_is_not_given_back() {
+    let after = |rest: &str| {
+        let source = format!(
+            "function size(text: string): number {{ return text.length; }}\n\
+             export function f(xs: string[], first: string): number {{\n\
+             \x20 let row = first;\n\
+             \x20 for (const one of xs) row = one;\n\
+             \x20 const n = size(row);\n\
+             \x20 {rest}\n\
+             \x20 return n;\n\
+             }}\n"
+        );
+        holds(&source, "f", "one")
+    };
+    assert_eq!(after(""), Holds::Kept);
+    assert_eq!(after("xs.push(first);"), Holds::Copy);
+}
+
 /// Two parameters may be the same list.
 #[test]
 fn a_write_of_another_list_counts_unless_the_two_are_known_to_differ() {
