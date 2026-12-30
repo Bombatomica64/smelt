@@ -432,7 +432,7 @@ impl ModuleBuilder<'_> {
             .chain(
                 call.arguments
                     .iter()
-                    .map(|argument| oxc::span::GetSpan::span(argument).start),
+                    .map(|argument| GetSpan::span(argument).start),
             )
             .any(|start| self.has_ts_error_suppression_before(start))
     }

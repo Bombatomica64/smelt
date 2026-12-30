@@ -497,8 +497,7 @@ fn lower_agreeing(
         let open_records = mir
             .as_ref()
             .filter(|_| asks_records)
-            .map(smelt_codegen_rust::open_records)
-            .unwrap_or_default();
+            .map_or_default(smelt_codegen_rust::open_records);
         let parted = match &mir {
             _ if kept.is_empty() => kept,
             Some(mir) => smelt_codegen_rust::parted_classes(mir, &kept),
