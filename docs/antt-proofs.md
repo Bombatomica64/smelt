@@ -660,7 +660,7 @@ AnTT has a [guide for agents](https://github.com/anthropics/rattle/blob/main/ski
 
 `.github/workflows/proofs.yml` runs the script when `proofs/`, the bounds prover, `integer_range.rs`,
 `int32.rs`, `structural_views.rs`, `viewed_handles.rs`, `untyped_fields.rs`,
-`slot_function_names.rs`, `shared_tuples.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
+`untyped_names.rs`, `slot_function_names.rs`, `shared_tuples.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
 and caches it by commit. A run whose cache entry is missing takes the build's 6 minutes or so on top.
 
 Planted defects (2026-12-23, each restored after):
