@@ -2,6 +2,7 @@
 //! delegation inside the emitted coroutine body.
 
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
@@ -1049,9 +1050,11 @@ impl FunctionEmitter<'_> {
 
     /// Whether this generator's body records how it completes
     /// (`SmeltCompletion`). A `finally` or a `yield*` around a suspension may
-    /// end a `return(v)` with another value; any other body ends with `v`.
+    /// end a `return(v)` with another value; any other body ends with `v`. Only an
+    /// untyped caller asks.
     fn records_completion(&self) -> bool {
-        self.function.is_generator
+        self.context.demand().has(Need::Unknown)
+            && self.function.is_generator
             && !self.function.is_async
             && self.function.blocks.iter().any(|block| {
                 block.statements.iter().any(|statement| {

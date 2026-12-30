@@ -545,6 +545,56 @@ print(shown(Below('a', 'b')))
         Source::Ts,
         "export function f<T>(items: T[]): T | undefined { return items.length > 0 ? items[0] : undefined; }\nconsole.log(f([1]) === undefined);\n",
     ),
+    // A union: made of an arm, narrowed to one, compared by the rules of its arms, and
+    // compared where two arms may hold one object.
+    (
+        Source::Py,
+        r"
+class Animal:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+class Dog(Animal):
+    pass
+
+
+class Stone:
+    pass
+
+
+def same(one: Animal | Dog | Stone | int, other: Animal | Dog | Stone | int) -> bool:
+    return one == other
+
+
+def name(held: Animal | Stone | int) -> str:
+    if isinstance(held, Animal):
+        return held.name
+    return 'none'
+
+
+dog = Dog('a')
+dog.name = 'b'
+print(same(dog, dog), same(dog, Stone()), same(1, dog), name(dog), name(3))
+",
+    ),
+    // A generator, whose body raises an exception.
+    (
+        Source::Py,
+        r"
+from collections.abc import Iterator
+
+
+def up_to(end: int) -> Iterator[int]:
+    if end < 0:
+        raise ValueError('below zero')
+    for number in range(end):
+        yield number
+
+
+print(list(up_to(3)))
+",
+    ),
 ];
 
 /// The operations the pass lets pass, each with the positions of the operands that
@@ -696,6 +746,26 @@ const ERASED: &[(Source, &str)] = &[
     (
         Source::Ts,
         "class Sub { v: string = 'a'; }\nclass Box<T> { v: T; constructor(v: T) { this.v = v; } take(v: T): T { return v; } }\nclass Text extends Box<string> { take(v?: string): string { return v ?? this.v; } }\nexport function f<T>(box: Box<T>, v: T): T { return box.take(v); }\nconsole.log(f(new Text('a'), 'b'));\n",
+    ),
+    // Only the class of an arm knows what its `__eq__` answers for another arm.
+    (
+        Source::Py,
+        r"
+class Any:
+    def __eq__(self, other: object) -> bool:
+        return True
+
+
+class Stone:
+    pass
+
+
+def same(one: Any | Stone, other: Any | Stone) -> bool:
+    return one == other
+
+
+print(same(Stone(), Any()))
+",
     ),
 ];
 

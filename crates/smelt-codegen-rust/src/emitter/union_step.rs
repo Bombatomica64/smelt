@@ -132,6 +132,47 @@ fn every_value_enters(entered: &[EnteredArm]) -> bool {
 
 /// The decision.
 impl FunctionEmitter<'_> {
+    /// The values that `step`, from `source` to `target`, converts by their own
+    /// types; `None` for a step that asks an erased value.
+    pub(super) fn arms_moved(
+        &self,
+        step: &UnionStep,
+        source: TypeId,
+        target: TypeId,
+    ) -> Option<Vec<(TypeId, TypeId)>> {
+        let arm = |index: usize| self.concrete_union_members(target)?.get(index).copied();
+        let injected = |held: TypeId, into: IntoUnion| match into {
+            IntoUnion::Arm(_) => Some(None),
+            IntoUnion::ConvertedArm(index) => Some(Some((held, arm(index)?))),
+            IntoUnion::ErasedArm(_)
+            | IntoUnion::ByDiscriminant
+            | IntoUnion::OfParameter
+            | IntoUnion::OfErased => None,
+        };
+        let moved = match step {
+            UnionStep::Into(into) => vec![injected(source, *into)?],
+            UnionStep::OutOf(OutOfUnion::Arms(projected)) => projected
+                .arms
+                .iter()
+                .map(|way| match way.how {
+                    ArmConversion::Moved
+                    | ArmConversion::EmptyArray
+                    | ArmConversion::ToDouble
+                    | ArmConversion::ToValue => Some(None),
+                    ArmConversion::Converted => {
+                        Some(Some((way.held, way.into.map_or(Some(target), arm)?)))
+                    }
+                    ArmConversion::Injected(into) => injected(way.held, into),
+                    ArmConversion::ByTag | ArmConversion::Downcast => None,
+                })
+                .collect::<Option<_>>()?,
+            UnionStep::OutOf(
+                OutOfUnion::Awaited | OutOfUnion::Flattened | OutOfUnion::SharedCall,
+            ) => return None,
+        };
+        Some(moved.into_iter().flatten().collect())
+    }
+
     /// How a value of `source` becomes one of `target` when either is a union
     /// with an enum; `None` when neither is, or when the union has no arm for
     /// it and converts whole.

@@ -8,10 +8,13 @@
 //! program emits, inherited copies and closures included, once the generics
 //! are decided ([`super::generic_decision`]).
 //!
+//! In a Python program it is asked of the values of a union too, which is an enum
+//! of its arms there, and of the casts and comparisons of objects.
+//!
 //! # The rule
 //!
-//! The answer is yes unless every operation that touches a type parameter, or
-//! an instance of a generic class, is known to need nothing. What is known is
+//! The answer is yes unless every operation that touches a type parameter, an
+//! instance of a generic class or a Python union is known to need nothing. What is known is
 //! in three places, each a match without a `_` arm or an allow-list whose
 //! other side is yes:
 //!
@@ -96,6 +99,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn is_generic(&self, ty: TypeId) -> bool {
         self.find_component(ty, |found| {
             let declares = matches!(found, Type::TypeParam { .. })
+                || self.is_enum_of_python(found)
                 || matches!(found, Type::Class { name, args } if !args.is_empty()
                     || crate::classes::find_class(self.mir, *name)
                         .is_some_and(|class| !class.type_params.is_empty()));
@@ -112,12 +116,26 @@ impl FunctionEmitter<'_> {
     fn is_open(&self, ty: TypeId) -> bool {
         self.find_component(ty, |found| {
             let is_open = matches!(found, Type::TypeParam { .. })
+                || self.is_enum_of_python(found)
                 || matches!(found, Type::Class { name, args }
                     if crate::classes::find_class(self.mir, *name)
                         .is_some_and(|class| class.type_params.len() > args.len()));
             is_open.then_some(())
         })
         .is_some()
+    }
+
+    /// Whether `ty` is a union of a Python program: an enum of its arms that needs
+    /// nothing itself, so what is done to a value of it says what the program needs.
+    /// A union of another language is written against the erased runtime.
+    fn is_enum_of_python(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Union(_)) && crate::stdlib::is_python(self.mir)
+    }
+
+    /// Whether `ty` is or holds a union of a Python program.
+    fn holds_enum(&self, ty: TypeId) -> bool {
+        let is_enum = |found: &Type| self.is_enum_of_python(found).then_some(());
+        self.find_component(ty, is_enum).is_some()
     }
 
     /// Whether `local` is a value of a type parameter.
@@ -215,12 +233,52 @@ impl FunctionEmitter<'_> {
             return Ok(self.needed(format_args!("a member read in {value:?}")));
         }
         if !concerned {
-            return Ok(false);
+            // Two values of the program's own types may still be compared, or one cast
+            // to another, by erased copies.
+            return Ok(match value {
+                _ if !crate::stdlib::is_python(self.mir) => false,
+                Rvalue::UnknownCast { value, target } => {
+                    self.cast_needs(self.operand_ty(value)?, *target)?
+                }
+                Rvalue::Binary {
+                    op: op @ (BinOp::Eq | BinOp::NotEq),
+                    lhs,
+                    rhs,
+                } => {
+                    let is_object = |ty| {
+                        matches!(
+                            self.past_absence(ty),
+                            Some(Type::Class { .. } | Type::PyValue)
+                        )
+                    };
+                    (is_object(self.operand_ty(lhs)?) || is_object(self.operand_ty(rhs)?))
+                        && !self.equality_is_typed(*op, lhs, rhs, slot)?
+                        && self.needed(format_args!("{value:?}"))
+                }
+                _ => false,
+            });
         }
         match self.moves_of(value, slot)? {
             Some(moves) => self.moves_need(&moves),
             None => Ok(open && self.needed(format_args!("{value:?}"))),
         }
+    }
+
+    /// Whether a cast of a value of type `source` to `target` needs the erased
+    /// runtime: an object held by value is read as one of a class below by its
+    /// members.
+    fn cast_needs(&self, source: TypeId, target: TypeId) -> Result<bool, EmitError> {
+        let class_of = |ty| match self.past_absence(ty) {
+            Some(Type::Class { name, .. }) => Some(*name),
+            _ => None,
+        };
+        if let (Some(own), Some(wanted)) = (class_of(source), class_of(target))
+            && !self.mir.class_derives_from(own, wanted)
+            && !(self.context.is_reference_class(own) && self.context.is_reference_class(wanted))
+        {
+            return Ok(self.needed(format_args!("a cast to a class below")));
+        }
+        self.conversion_needs(source, target)
     }
 
     /// The answer yes, for the reason `why`: a developer trace prints it.
@@ -389,7 +447,27 @@ impl FunctionEmitter<'_> {
                 }
                 _ => Some(nothing()),
             },
-            Rvalue::ListContains { .. } | Rvalue::ListIndex { .. } if is_python => Some(nothing()),
+            // An item of another type than the list's is found through its enum.
+            Rvalue::ListContains { list, item } | Rvalue::ListIndex { list, item, .. }
+                if is_python =>
+            {
+                let (held, item) = (self.element_of(ty(list)?), ty(item)?);
+                let is_enum = self.holds_enum(item) || held.is_some_and(|own| self.holds_enum(own));
+                (!is_enum || held == Some(item)).then(nothing)
+            }
+            Rvalue::UnionArmTest { .. } if is_python => Some(nothing()),
+            Rvalue::GeneratorYield {
+                value: given,
+                delegate: None,
+                ..
+            } if is_python => match self.mir.types.get(self.function.return_ty) {
+                Some(Type::Generator { yield_ty, .. }) => Some(vec![(ty(given)?, *yield_ty)]),
+                _ => None,
+            },
+            Rvalue::UnknownCast {
+                value: held,
+                target,
+            } if is_python => Some(vec![(ty(held)?, *target), (*target, slot)]),
             Rvalue::ListSlice { .. }
             | Rvalue::ListReverse { .. }
             | Rvalue::ListReversed { .. }
@@ -877,6 +955,12 @@ impl FunctionEmitter<'_> {
         if source == target || !(self.is_generic(source) || self.is_generic(target)) {
             return Ok(false);
         }
+        self.conversion_needs(source, target)
+    }
+
+    /// Whether the conversion of a value of type `source` to one of type `target`
+    /// needs the erased runtime.
+    fn conversion_needs(&self, source: TypeId, target: TypeId) -> Result<bool, EmitError> {
         let (own, wanted) = (self.rendered_type(source)?, self.rendered_type(target)?);
         if own.holds_carrier() || wanted.holds_carrier() {
             return Ok(self.needed(format_args!("a move of `{own}` to `{wanted}`")));
@@ -902,6 +986,11 @@ impl FunctionEmitter<'_> {
             return self.move_needs(*held, *item);
         }
         if let Some(moves) = self.parts_moved(&conversion, source, target, &scope)? {
+            return self.moves_need(&moves);
+        }
+        if let Conversion::Union(step) = &conversion
+            && let Some(moves) = self.arms_moved(step, source, target)
+        {
             return self.moves_need(&moves);
         }
         if let Conversion::Optional(step) = conversion
@@ -1041,9 +1130,14 @@ impl FunctionEmitter<'_> {
                         .any(|param| self.is_generic(*param))
                         && self.needed(format_args!("a missing argument of {callee:?}"))))
             }
-            Callee::Builtin(_) => {
+            Callee::Builtin(builtin) => {
+                // An enum of Python is printed by the texts of its arms.
+                let prints = matches!(builtin, BuiltinFn::ConsoleLog { .. });
                 for arg in args {
-                    if self.is_open(self.operand_ty(arg)?) {
+                    let given = self.operand_ty(arg)?;
+                    let is_printed =
+                        prints && self.holds_enum(given) && self.type_has_py_repr(given);
+                    if self.is_open(given) && !is_printed {
                         return Ok(self.needed(format_args!("an argument of {callee:?}")));
                     }
                 }

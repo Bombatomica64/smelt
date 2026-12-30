@@ -23,13 +23,14 @@
 
 mod op_needs;
 
-use smelt_hir::Type;
+use smelt_hir::{PyEnumData, Type};
 use smelt_mir::{
     BasicBlock, Callee, ConsoleArgs, Constant, LocalDecl, LocalId, Mir, Operand, Place, Read,
     Rvalue, Statement, Terminator,
 };
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
+use crate::emitter::python_equality::members_compare_typed;
 use crate::reachable_types::ReachableTypes;
 use crate::stdlib::{
     has_python, module_hash_set_key_safe, regexp_literal, stdlib_class_of_class_symbol,
@@ -317,6 +318,8 @@ declare_needs! {
     /// The steps of a loop over a Python `dict` or `set` that raise when it
     /// changed size (`smelt_py_next_position`).
     PyWalk,
+    /// The set member or dict key a number held in a union is (`SmeltPyNumberKey`).
+    PyNumberKey,
     /// A loop over a collection it does not write.
     SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
@@ -946,6 +949,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::PythonDictRead, &[Need::PyException]),
     (Need::PyWalk, &[Need::PyException]),
+    (Need::PyNumberKey, &[Need::PyInt]),
     // A checked binding read raises through the error its language throws.
     (Need::BindingTdz, &[Need::Binding, Need::Unknown]),
     (Need::BindingPy, &[Need::Binding, Need::PyException]),
@@ -979,10 +983,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // A step nobody can catch a throw of unwinds. The state machine itself is
     // typed: only its erased views, compiled in with the carrier, name it.
     (Need::IteratorResult, &[Need::PanicRoute]),
-    // A body throws the carrier's values.
+    // What a body throws is the language's (`RuntimeDemand::of_with`).
     (
         Need::Generator,
-        &[Need::Unknown, Need::IteratorResult, Need::DepGenawaiter],
+        &[Need::IteratorResult, Need::DepGenawaiter],
     ),
     // These are emitted inside the carrier's block, or carry its values.
     (Need::Timers, &[Need::Unknown]),
@@ -1213,6 +1217,13 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ByteArray, Need::HostOrigins],
     ),
 ];
+
+/// Whether what `mir` needs of the erased runtime depends on what it does to its
+/// values and not on their types alone: it has type parameters, or is a program of
+/// Python, whose own types all have a Rust type.
+pub(crate) fn asks_each_operation(mir: &Mir) -> bool {
+    has_type_parameters(mir) || crate::stdlib::is_python(mir)
+}
 
 /// Whether the program declares a generic class, interface or function, or
 /// names a type parameter, which a generic closure alone may declare.
@@ -1625,6 +1636,15 @@ impl RuntimeDemand {
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir);
         demand.scan_types(mir, &reachable);
+        // The enum of a Python union is made of its arms and compared by their
+        // rules, so it asks for the carrier only where an arm's class must say.
+        let asks_a_class = |id| {
+            matches!(mir.types.get(id), Some(Type::Union(arms))
+                if !members_compare_typed(mir, reference_classes, arms))
+        };
+        if crate::stdlib::is_python(mir) && reachable.ids().any(asks_a_class) {
+            demand.add(Need::Unknown);
+        }
         // A function re-wrapped at another callable type is still that
         // function, which the identity links say.
         if crate::function_identity::compares_adapted_functions(mir, &reachable) {
@@ -1790,6 +1810,10 @@ impl RuntimeDemand {
         }
         if deep_equality.has_impls() {
             demand.add(Need::DeepEq);
+        }
+        // A JavaScript body throws the carrier's values, a Python one an exception.
+        if demand.has(Need::Generator) && !crate::stdlib::is_python(mir) {
+            demand.add(Need::Unknown);
         }
         demand.close();
         // A method taken as a value runs on the receiver its call names, where
@@ -2268,16 +2292,20 @@ impl RuntimeDemand {
                 // frontend left unevaluated renders as the carrier too
                 // (`emitter::backend_erasure`).
                 Type::Unknown | Type::Never | Type::Union(_) | Type::IndexedAccess { .. } => {
-                    self.add(Need::Unknown);
-                    // A Python union of numbers is a key by its exact value
-                    // (`SmeltPyNumberKey`), an `int` whatever its arms are.
+                    // A Python union is its enum (`members_compare_typed`).
+                    let is_typed = matches!(ty, Type::Union(_)) && crate::stdlib::is_python(mir);
+                    if !is_typed {
+                        self.add(Need::Unknown);
+                    }
+                    // A Python union of numbers is a key by its exact value, an
+                    // `int` whatever its arms are.
                     if let Type::Union(arms) = ty
                         && has_python(mir)
                         && arms.iter().any(|arm| {
-                            matches!(mir.types.get(*arm), Some(Type::Bool | Type::Float))
+                            crate::int_enums::member_data(mir, *arm) == Some(PyEnumData::Int)
                         })
                     {
-                        self.add(Need::PyInt);
+                        self.add(Need::PyNumberKey);
                     }
                 }
                 Type::GeneratorResult { .. } => self.add(Need::IteratorResult),
@@ -2576,6 +2604,11 @@ impl RuntimeDemand {
         value: &Rvalue,
     ) {
         self.scan_rvalue(value);
+        // What a Python conversion needs depends on its two types
+        // (`emitter::carrier_use`).
+        if matches!(value, Rvalue::UnknownCast { .. }) && !crate::stdlib::is_python(mir) {
+            self.add(Need::Unknown);
+        }
         self.scan_loose_equality(mir, locals, value);
         self.scan_list_order(mir, locals, value);
         self.scan_js_order(mir, locals, value);

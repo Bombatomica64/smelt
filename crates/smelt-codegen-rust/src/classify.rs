@@ -1916,11 +1916,18 @@ pub(crate) fn for_each_erased_flow(
         );
         for statement in blocks.iter().flat_map(|block| &block.statements) {
             if let Statement::Assign {
-                value: Rvalue::UnknownCast { target, .. },
+                value: Rvalue::UnknownCast { value, target, .. },
                 ..
             } = statement
             {
-                flow(None, *target);
+                // A union narrowed to a member is a value of its own type.
+                let source = match value {
+                    Operand::Copy(place) | Operand::Move(place) if !member_of_erased(value) => {
+                        stored_type(mir, locals, place)
+                    }
+                    _ => None,
+                };
+                flow(source, *target);
             }
         }
     }

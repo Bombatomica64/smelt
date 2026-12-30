@@ -1122,6 +1122,8 @@ impl IntoSmeltUnknown for SmeltPyInt {
     fn smelt_same_member(&self, other: &Self) -> bool { self == other }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
 }
+// @smelt:end
+// @smelt:if py_number_key
 
 /// The set member or dict key a Python number is: `1`, `1.0` and `True` are one.
 //~ A whole float is its `int`, exactly, so an `int` past 2^53 never meets the
@@ -1155,6 +1157,8 @@ impl SmeltPyNumeric for f64 {
         }
     }
 }
+// @smelt:end
+// @smelt:if unknown
 
 //~ Back out of the carrier, a number is the `int` of its whole part (the
 //~ value a `number` holding an integer is) and a boolean is `0` or `1`;

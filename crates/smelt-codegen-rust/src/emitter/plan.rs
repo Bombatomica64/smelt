@@ -140,7 +140,7 @@ impl RepresentationPlan {
         if context.a_bound_read_is_erased(mir) {
             return Ok(known.with_need(Need::ErasedAnswer));
         }
-        if context.demand.has(Need::Unknown) || !runtime_demand::has_type_parameters(mir) {
+        if context.demand.has(Need::Unknown) || !runtime_demand::asks_each_operation(mir) {
             return Ok(known);
         }
         let is_needed = !context.generics.borrow().uses().is_empty()

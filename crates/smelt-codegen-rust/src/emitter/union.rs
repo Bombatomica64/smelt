@@ -3340,11 +3340,16 @@ pub(crate) fn emit_union_definitions(
     let Some(function) = mir.functions.first() else {
         return Ok(String::new());
     };
-    // The enums are written against the erased carrier (see
-    // `reachable_types`): a program without it can spell no union.
-    if !context.demand().has(Need::Unknown) {
+    // A JavaScript enum is written against the erased carrier (see
+    // `reachable_types`), a Python one only converts to it where there is one.
+    let is_erasable = context.demand().has(Need::Unknown);
+    if !is_erasable && !crate::stdlib::is_python(mir) {
         return Ok(String::new());
     }
+    // The enums no slot of the program holds are for its erased values.
+    let reachable: HashSet<TypeId> = crate::reachable_types::ReachableTypes::of(mir)
+        .ids()
+        .collect();
     let emitter = FunctionEmitter::new(mir, context, function)?;
     // The type parameters some function bounds by a key space: the ones a
     // union enum can be bound to, and the only ones an arm can be a key as.
@@ -3361,7 +3366,9 @@ pub(crate) fn emit_union_definitions(
         let Some(members) = emitter.concrete_union_members(type_id) else {
             continue;
         };
-        if context.union_instance(mir, type_id).is_some() {
+        if context.union_instance(mir, type_id).is_some()
+            || !is_erasable && !reachable.contains(&type_id)
+        {
             continue;
         }
         let name = context.union_name(mir, type_id);
@@ -3457,41 +3464,44 @@ pub(crate) fn emit_union_definitions(
             output.push_str("}\n\n");
             continue;
         }
-        output.push_str(&format!(
-            "impl{impl_generics} IntoSmeltUnknown for {target} {{\n"
-        ));
-        output.push_str("    fn into_smelt_unknown(self) -> SmeltUnknown {\n");
-        output.push_str("        match self {\n");
-        // The adapter a generic bound asks for.
-        let _python_crossing = emitter.python_adapter_crossing();
-        for (member_index, member) in members.iter().enumerate() {
-            // The union is taken, and its arm with it.
-            let held = RustExpr::path("value").given_up();
-            let erased = emitter.erase_rendered(&held, *member)?;
+        if is_erasable {
             output.push_str(&format!(
-                "            Self::M{member_index}(value) => {erased},\n",
-                erased = erased.delimited()
+                "impl{impl_generics} IntoSmeltUnknown for {target} {{\n"
             ));
-        }
-        output.push_str("        }\n    }\n");
-        if context.demand().has(Need::PyDictOrder) {
-            output.push_str(&python_value::python_union_member_text(
-                mir, context, members,
+            output.push_str("    fn into_smelt_unknown(self) -> SmeltUnknown {\n");
+            output.push_str("        match self {\n");
+            // The adapter a generic bound asks for.
+            let _python_crossing = emitter.python_adapter_crossing();
+            for (member_index, member) in members.iter().enumerate() {
+                // The union is taken, and its arm with it.
+                let held = RustExpr::path("value").given_up();
+                let erased = emitter.erase_rendered(&held, *member)?;
+                output.push_str(&format!(
+                    "            Self::M{member_index}(value) => {erased},\n",
+                    erased = erased.delimited()
+                ));
+            }
+            output.push_str("        }\n    }\n");
+            if context.demand().has(Need::PyDictOrder) {
+                output.push_str(&python_value::python_union_member_text(
+                    mir, context, members,
+                ));
+            }
+            output.push_str(&emitter.union_absence_tests(members)?);
+            output.push_str(&emitter.union_integrity_id_method(members)?);
+            output.push_str("}\n");
+            output.push_str(&format!("impl{impl_generics} {target} {{\n"));
+            // Genuine dynamic boundary: recovering a union from an erased value is
+            // the adapter's whole job, and `smelt-unknown-report` counts it as one.
+            output.push_str("    fn from_smelt_unknown(value: SmeltUnknown) -> Self {\n");
+            output.push_str(python_value::union_takes_back_carried_text(
+                context.demand(),
+                !params.is_empty(),
             ));
+            output
+                .push_str(&emitter.union_from_smelt_unknown_body_in_scope(members, &member_scope)?);
+            output.push_str("    }\n}\n");
         }
-        output.push_str(&emitter.union_absence_tests(members)?);
-        output.push_str(&emitter.union_integrity_id_method(members)?);
-        output.push_str("}\n");
-        output.push_str(&format!("impl{impl_generics} {target} {{\n"));
-        // Genuine dynamic boundary: recovering a union from an erased value is
-        // the adapter's whole job, and `smelt-unknown-report` counts it as one.
-        output.push_str("    fn from_smelt_unknown(value: SmeltUnknown) -> Self {\n");
-        output.push_str(python_value::union_takes_back_carried_text(
-            context.demand(),
-            !params.is_empty(),
-        ));
-        output.push_str(&emitter.union_from_smelt_unknown_body_in_scope(members, &member_scope)?);
-        output.push_str("    }\n}\n");
         output.push_str(&format!("impl{impl_generics} PartialEq for {target} {{\n"));
         output.push_str("    fn eq(&self, other: &Self) -> bool {\n");
         output.push_str(&emitter.python_union_equality(members)?.unwrap_or_else(|| {
@@ -3556,35 +3566,36 @@ pub(crate) fn emit_union_definitions(
                 context.demand().has(Need::PyTypedDict),
             ));
         }
-        // `SmeltFromUnknown` is the trait form of the inherent
-        // `from_smelt_unknown` emitted just above. Without it a union cannot be
-        // used as a generic argument, because every lifted type parameter is
-        // bounded by it — es-toolkit's specs instantiate generic helpers at
-        // union types and failed with "the trait bound `SmeltUnionN:
-        // SmeltFromUnknown` is not satisfied".
-        output.push_str(&format!(
-            "impl{impl_generics} SmeltFromUnknown for {target} {{\n"
-        ));
-        output.push_str("    const HOLDS_RECORD: bool = true;\n");
-        if context.demand().has(Need::ListLinks) {
+        if is_erasable {
+            // `SmeltFromUnknown` is the trait form of the inherent
+            // `from_smelt_unknown` emitted just above. Without it a union cannot be
+            // used as a generic argument, because every lifted type parameter is
+            // bounded by it — es-toolkit's specs instantiate generic helpers at
+            // union types and failed with "the trait bound `SmeltUnionN:
+            // SmeltFromUnknown` is not satisfied".
             output.push_str(&format!(
-                "    const LIST_ITEM_KIND: &'static str = {:?};\n",
-                emitter.js_type_name(type_id)
+                "impl{impl_generics} SmeltFromUnknown for {target} {{\n"
             ));
-        }
-        output.push_str(
+            output.push_str("    const HOLDS_RECORD: bool = true;\n");
+            if context.demand().has(Need::ListLinks) {
+                output.push_str(&format!(
+                    "    const LIST_ITEM_KIND: &'static str = {:?};\n",
+                    emitter.js_type_name(type_id)
+                ));
+            }
+            output.push_str(
             "    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }\n",
         );
-        output.push_str("}\n");
-        // A union used as a map key needs JavaScript key equality. Both halves
-        // route through the erased `SmeltUnknown` view, exactly like the
-        // `PartialEq` impl above, so the union agrees with `SmeltUnknown` on key
-        // identity — which matters because the same map is often compared
-        // against an erased one.
-        output.push_str(&format!(
-            "impl{impl_generics} SmeltJsKeyEq for {target} {{\n"
-        ));
-        output.push_str(&if context.demand().has(Need::PyDictOrder) {
+            output.push_str("}\n");
+            // A union used as a map key needs JavaScript key equality. Both halves
+            // route through the erased `SmeltUnknown` view, exactly like the
+            // `PartialEq` impl above, so the union agrees with `SmeltUnknown` on key
+            // identity — which matters because the same map is often compared
+            // against an erased one.
+            output.push_str(&format!(
+                "impl{impl_generics} SmeltJsKeyEq for {target} {{\n"
+            ));
+            output.push_str(&if context.demand().has(Need::PyDictOrder) {
             // A Python union says which member another is, with no erased view.
             // A search of a list asks for one that is the same or equal.
             let or_equal = if crate::stdlib::is_python(mir) {
@@ -3599,7 +3610,8 @@ pub(crate) fn emit_union_definitions(
         } else {
             "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n".to_owned()
         });
-        output.push_str("}\n");
+            output.push_str("}\n");
+        }
         if !key_params.is_empty()
             && members.iter().all(|member| match mir.types.get(*member) {
                 Some(Type::TypeParam { name: param }) => key_params.contains(param),
@@ -3622,9 +3634,14 @@ pub(crate) fn emit_union_definitions(
         output.push_str(
             "    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {\n",
         );
-        output.push_str(
-            "        ::std::fmt::Debug::fmt(&self.clone().into_smelt_unknown(), formatter)\n",
-        );
+        output.push_str(&if is_erasable {
+            "        ::std::fmt::Debug::fmt(&self.clone().into_smelt_unknown(), formatter)\n"
+                .to_owned()
+        } else if emitter.union_has_py_repr(type_id) {
+            "        formatter.write_str(&SmeltPyRepr::py_repr(self))\n".to_owned()
+        } else {
+            format!("        formatter.write_str({name:?})\n")
+        });
         output.push_str("    }\n}\n");
         let first_member = *members
             .first()

@@ -238,7 +238,7 @@ mod py_library;
 mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
-mod python_equality;
+pub(crate) mod python_equality;
 mod python_methods;
 pub(crate) mod python_operators;
 mod python_ordering;

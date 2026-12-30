@@ -6,8 +6,10 @@
 //! the others: their items are compared one by one, each pair by the rule of its
 //! two types, so no item is erased and no number is rounded.
 
+use std::collections::HashSet;
+
 use smelt_hir::{BinOp, Language, PyEnumData, Symbol, Type, TypeId};
-use smelt_mir::{MirClassProtocol, Operand};
+use smelt_mir::{Mir, MirClass, MirClassProtocol, Operand};
 
 use super::operators::Side;
 use super::{EmitError, FunctionEmitter};
@@ -25,6 +27,8 @@ pub(super) enum ContainerEquality {
     Never,
     /// Two values of one type, by its `PartialEq`.
     Native,
+    /// Two handles of related classes, which may be one object.
+    SameObject,
     /// Two values of this type inside a container, or two containers of it, with
     /// a `float` in it: Python takes one object to equal itself, `nan` too.
     Contents(TypeId),
@@ -101,6 +105,99 @@ impl Number {
     }
 }
 
+/// The classes an instance at a slot of the class `name` may be of; `None` for a
+/// name that is no class of the program.
+fn instances_of(mir: &Mir, name: Symbol) -> Option<Vec<&MirClass>> {
+    mir.class_named(name)?;
+    let classes = mir.classes.iter();
+    Some(
+        classes
+            .filter(|class| mir.class_derives_from(class.name, name))
+            .collect(),
+    )
+}
+
+/// Whether an `__eq__` of `class` is written in the program, or made of its fields;
+/// `None` for a class that has none.
+fn writes_equality(class: &MirClass) -> Option<bool> {
+    class.protocols.iter().find_map(|protocol| match protocol {
+        MirClassProtocol::Eq { written, .. } => Some(written.is_some()),
+        _ => None,
+    })
+}
+
+/// Whether `==` of two members of a union with the arms `members` is that of their
+/// types: each part of an arm is a builtin value, a function, or an instance of a
+/// class of the program that writes no `__eq__` and, where another arm may hold an
+/// instance of it too, is found by its handle.
+pub(crate) fn members_compare_typed(
+    mir: &Mir,
+    handles: &HashSet<Symbol>,
+    members: &[TypeId],
+) -> bool {
+    let mut parts = Vec::from(members);
+    let mut seen = HashSet::new();
+    let mut classes: Vec<(Symbol, Vec<&MirClass>)> = Vec::new();
+    while let Some(ty) = parts.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        match mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => match instances_of(mir, *name) {
+                Some(held) => classes.push((*name, held)),
+                None => return false,
+            },
+            Some(Type::Function(_)) => {}
+            Some(kind) if is_builtin_value(kind) || matches!(kind, Type::Union(_)) => {
+                parts.extend(kind.children());
+            }
+            _ => return false,
+        }
+    }
+    let is_shared = |name: Symbol, held: &[&MirClass]| {
+        let mut others = classes.iter().filter(|(other, _)| *other != name);
+        others.any(|(_, beside)| {
+            let mut beside = beside.iter();
+            beside.any(|class| held.iter().any(|own| own.name == class.name))
+        })
+    };
+    classes.iter().all(|(name, held)| {
+        let mut equalities = held.iter().map(|class| writes_equality(class));
+        if is_shared(*name, held) {
+            handles.contains(name) && equalities.all(|written| written.is_none())
+        } else {
+            equalities.all(|written| written != Some(true))
+        }
+    })
+}
+
+/// Whether `==` of a value of `kind` with one of another kind is decided by the two
+/// kinds, as Python's own types do.
+const fn is_builtin_value(kind: &Type) -> bool {
+    matches!(
+        kind,
+        Type::PyInt
+            | Type::Float
+            | Type::Bool
+            | Type::PyStr
+            | Type::None(_)
+            | Type::Optional(..)
+            | Type::List(_)
+            | Type::Tuple(_)
+            | Type::Set(_)
+            | Type::Dict(..)
+    )
+}
+
+/// Whether `ty` is a union or a container of one.
+fn type_holds_union(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Union(_)) => true,
+        None | Some(Type::Function(_) | Type::Class { .. }) => false,
+        Some(kind) => kind.children().any(|child| type_holds_union(mir, child)),
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// How `lhs == rhs`, or `!=`, compares two Python containers of different
     /// types, a union of numbers, texts and containers with one of them, or two values of
@@ -122,7 +219,8 @@ impl FunctionEmitter<'_> {
                 .then(|| self.same_type_equality(left, Place::Bare));
         }
         let are_containers = self.may_be_container(left) && self.may_be_container(right);
-        let is_union_of_builtins = (self.holds_union(left) || self.holds_union(right))
+        let is_union_of_builtins = (type_holds_union(self.mir, left)
+            || type_holds_union(self.mir, right))
             && self.is_scalar_or_container(left)
             && self.is_scalar_or_container(right);
         if !are_containers && !is_union_of_builtins {
@@ -157,16 +255,9 @@ impl FunctionEmitter<'_> {
     /// type: a Python union compares the members it holds
     /// ([`Self::python_union_equality`]).
     fn compares_unions_by_member(&self, ty: TypeId) -> bool {
-        crate::stdlib::is_python(self.mir) && self.holds_union(ty) && self.is_compared_typed(ty)
-    }
-
-    /// Whether `ty` is a union or a container of one.
-    fn holds_union(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::Union(_)) => true,
-            None | Some(Type::Function(_) | Type::Class { .. }) => false,
-            Some(kind) => kind.children().any(|child| self.holds_union(child)),
-        }
+        crate::stdlib::is_python(self.mir)
+            && type_holds_union(self.mir, ty)
+            && self.is_compared_typed(ty)
     }
 
     /// Whether every part of `ty` that `==` reads has a type of its own.
@@ -319,26 +410,49 @@ impl FunctionEmitter<'_> {
             }
             (left_kind, right_kind) => {
                 let is_plain = |kind: &Type| self.has_builtin_equality(kind);
-                (is_plain(left_kind) && is_plain(right_kind)).then_some(ContainerEquality::Never)
+                if is_plain(left_kind) && is_plain(right_kind) {
+                    Some(ContainerEquality::Never)
+                } else {
+                    self.object_equality(left_kind, right_kind)
+                }
             }
         }
+    }
+
+    /// How an instance of a class compares with a value of another type, when the
+    /// class does not say: `==` then asks whether the two are one object, and they
+    /// can only be where some class is below both.
+    ///
+    /// The `__eq__` of a dataclass accepts an instance of its own class alone, so
+    /// only the instances of classes that share one below them ask it.
+    fn object_equality(&self, one: &Type, other: &Type) -> Option<ContainerEquality> {
+        let held = |kind: &Type| match kind {
+            Type::Class { name, .. } => instances_of(self.mir, *name),
+            _ => self.has_builtin_equality(kind).then(Vec::new),
+        };
+        let (ones, others) = (held(one)?, held(other)?);
+        let mut both = ones.iter().chain(&others);
+        if both
+            .clone()
+            .any(|class| writes_equality(class) == Some(true))
+        {
+            return None;
+        }
+        if ones
+            .iter()
+            .all(|class| others.iter().all(|beside| beside.name != class.name))
+        {
+            return Some(ContainerEquality::Never);
+        }
+        let is_handle = |kind: &Type| matches!(kind, Type::Class { name, .. } if self.context.is_reference_class(*name));
+        let by_object = both.all(|class| writes_equality(class).is_none());
+        (by_object && is_handle(one) && is_handle(other)).then_some(ContainerEquality::SameObject)
     }
 
     /// Whether a value of `kind` equals none of another kind: it is of a builtin
     /// type, or of a class that writes no `__eq__`.
     fn has_builtin_equality(&self, kind: &Type) -> bool {
-        let is_builtin = matches!(
-            kind,
-            Type::PyInt
-                | Type::Float
-                | Type::Bool
-                | Type::PyStr
-                | Type::None(_)
-                | Type::List(_)
-                | Type::Tuple(_)
-                | Type::Set(_)
-                | Type::Dict(..)
-        );
+        let is_builtin = is_builtin_value(kind) && !matches!(kind, Type::Optional(..));
         is_builtin || matches!(kind, Type::Class { name, .. } if self.is_data_enum(*name))
     }
 
@@ -499,6 +613,9 @@ impl FunctionEmitter<'_> {
         Ok(match rule {
             ContainerEquality::Never => "false".to_owned(),
             ContainerEquality::Native => format!("{left} == {right}"),
+            ContainerEquality::SameObject => format!(
+                "::std::ptr::addr_eq(::std::rc::Rc::as_ptr(&{left}.0), ::std::rc::Rc::as_ptr(&{right}.0))"
+            ),
             ContainerEquality::Contents(ty) => self
                 .structural_leaf_equality_in(
                     &RustExpr::path(left),

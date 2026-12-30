@@ -552,6 +552,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "python_division" => Need::PythonDivision,
         "python_dict_read" => Need::PythonDictRead,
         "py_walk" => Need::PyWalk,
+        "py_number_key" => Need::PyNumberKey,
         "slot_walk" => Need::SlotWalk,
         "python_list_read" => Need::PythonListRead,
         "python_unpack" => Need::PythonUnpack,
