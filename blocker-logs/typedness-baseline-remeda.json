@@ -4,7 +4,7 @@
     "values": {
       "concrete": 15444,
       "generic": 680,
-      "erased": 5806
+      "erased": 5807
     },
     "reads": {
       "concrete": 373,
@@ -4720,7 +4720,7 @@
       "values": {
         "concrete": 4,
         "generic": 0,
-        "erased": 12
+        "erased": 13
       },
       "reads": {
         "concrete": 0,

@@ -390,8 +390,7 @@ impl FunctionEmitter<'_> {
         }
         let params = self.function.params.iter().copied().collect::<HashSet<_>>();
         let mut locals = self.predeclared_locals().into_iter().collect::<Vec<_>>();
-        // What is declared last goes first, and a view goes before its list.
-        locals.sort_by_key(|local| (self.is_element_view(*local), local.0));
+        locals.sort_by_key(|local| local.0);
         for local in locals {
             if params.contains(&local)
                 || self.is_local_declared(local)

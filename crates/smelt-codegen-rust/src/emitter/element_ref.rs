@@ -503,9 +503,9 @@ impl FunctionEmitter<'_> {
     /// - neither binding lives in shared closure storage or a maybe-unbound
     ///   binding, which have read paths of their own;
     /// - the list's binding is declared before the view's, so it outlives the
-    ///   guard: the list is a parameter or a capture, or a hoisted binding (the
-    ///   views come after the others, in id order), or the view is declared at
-    ///   its definition, after the list;
+    ///   guard: the list is a parameter or a capture, or a hoisted binding with a
+    ///   lower id (hoisted declarations are emitted in id order), or the view is
+    ///   declared at its definition, after the list;
     /// - no call takes the local by `&mut`, which a view cannot lend.
     fn element_views(&self) -> &HashMap<LocalId, ElementView> {
         self.element_views.get_or_init(|| {
@@ -581,14 +581,14 @@ impl FunctionEmitter<'_> {
         {
             return true;
         }
-        let views = self.body_views();
-        let is_view = |it| views.is_some_and(|body| body.views.contains_key(it));
+        let is_view = self
+            .body_views()
+            .is_some_and(|body| body.views.contains_key(&local));
         if self.predeclared_locals.contains(&base) {
-            // The views are declared last, in the order of the locals.
-            return !is_view(&local) || !is_view(&base) || base.0 < local.0;
+            return !is_view || base.0 < local.0;
         }
         let mut definitions = self.definitions_of(base);
-        !is_view(&local) && definitions.any(|(place, _)| place.block == self.function.entry)
+        !is_view && definitions.any(|(place, _)| place.block == self.function.entry)
     }
 
     /// Whether some call of this body may take `local` by `&mut`: a static

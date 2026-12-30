@@ -77,8 +77,7 @@ fn the_way_past_the_side_is_a_block_of_its_own() {
     let branches = dump.lines().filter(|line| line.contains("switch"));
     for line in branches {
         let arms = line.split('?').nth(1).unwrap_or_default().split(':');
-        for arm in arms {
-            let arm = arm.trim();
+        for arm in arms.map(str::trim) {
             let ways = dump
                 .lines()
                 .filter(|it| it.contains("goto") || it.contains("switch"));

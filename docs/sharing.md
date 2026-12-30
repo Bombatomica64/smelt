@@ -113,8 +113,8 @@ longer is, and one for each way to name the list and each operation that runs pr
 
 A guard borrows the list for as long as the variable holds it, which can be longer than it is used. If nothing writes the
 list until the variable is assigned again or the function ends, it stays. Otherwise the generated code writes `drop(item)`
-after the last use (`sharing/views.rs`, by the rule of `loan.rs`, which `Loan` proves). That needs a statement to stand
-there, and every way there to hold the guard:
+after the last use (`sharing/views.rs`, by the rule of `loan.rs`, which `Loan` proves). That needs a statement, a call or
+a jump to stand there, and every way there to hold the guard:
 
 - a `return`, a `break` or a `continue` leaves by its own way, and the guard is given back on each;
 - a throw that the same function catches has no such place. The guard counts as used in the handler too. If that handler, or what
@@ -130,7 +130,7 @@ translation, two passes over the MIR write the program with two names, as a hand
 
 - `RepeatedTest` joins two `if`s in a row on one flag, so that the sides stay apart;
 - `OwnedOnOneSide` gives the side in which the list may be written (`ListWrites`) a name of its own, if nothing else
-  needs the element for longer than a look.
+  needs the element for longer than a look. A branch without an `else` gets an empty one: `else { drop(key); }`.
 
 They change no answer and need no trust: `other = key` is a site like any other, and the search decides which of the two
 own.

@@ -152,11 +152,10 @@ console.log(people.sort(comparator(by)).map((it) => it.name), by.length);
 // No other side at all, and sides that leave the turn at once.
 function picked(from: any, wanted: string[]): any {
   const out: any = wanted;
-  let seen = 0;
   for (const key of wanted) {
-    seen += key.length;
     if (key in from) {
-      out[seen] = from[key] + key;
+      out[0] = "changed";
+      out.at(-1) !== "end" && out.push(from[key] + key, "end");
     }
   }
   return out;
