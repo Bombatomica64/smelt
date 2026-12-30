@@ -185,6 +185,7 @@ pub(super) fn type_text(krate: &Crate, ty: &Type) -> String {
         Type::BigInt => "BigInt".to_owned(),
         Type::String => "String".to_owned(),
         Type::PyStr => "PyStr".to_owned(),
+        Type::Variants(union) => format!("Variants({union})"),
         Type::Symbol => "Symbol".to_owned(),
         Type::PropKey => "PropKey".to_owned(),
         Type::Unknown => "Unknown".to_owned(),

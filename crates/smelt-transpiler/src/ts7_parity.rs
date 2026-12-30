@@ -138,6 +138,7 @@ fn shape_at_depth(krate: &Crate, id: TypeId, depth: usize) -> String {
         Type::BigInt => "BigInt".to_owned(),
         Type::String => "String".to_owned(),
         Type::PyStr => "PyStr".to_owned(),
+        Type::Variants(_) => "Variants".to_owned(),
         Type::PyValue => "PyValue".to_owned(),
         Type::Symbol => "Symbol".to_owned(),
         Type::PropKey => "PropKey".to_owned(),
@@ -524,6 +525,7 @@ impl Comparer<'_> {
             | Type::FixedInt(_)
             | Type::BigInt
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr
             | Type::Symbol
             | Type::PropKey

@@ -12,95 +12,49 @@
 //! assignments come does not matter, so one set holds for the whole run
 //! (`plain_sound` in `proofs/src/Plain.antt`).
 //!
-//! A variable is a local, what a function returns, or a module's `let`
-//! ([`definitions`]). A property is none: whoever writes it is not followed.
+//! What a variable is, and how the program is read, is said in [`crate::definitions`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::Pass;
-use crate::{BodyOwner, BuiltinFn, Callee, ConsoleArgs, FuncId, LocalId, Mir, Terminator};
-use definitions::Reader;
-
-mod definitions;
+use crate::definitions::{self, Definitions, Follow, Made, Reader, Slot, Source};
+use crate::{BodyOwner, BuiltinFn, Callee, ConsoleArgs, Mir, Terminator};
 
 /// See the module docs.
 #[derive(Debug, Default)]
 pub struct PlainText;
 
-/// A variable whose values are followed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Slot {
-    /// A local of a body.
-    Local(BodyOwner, LocalId),
-    /// What a function returns, or what the promise it returns settles to.
-    Answer(FuncId),
-    /// A module-level `let`, by its index.
-    Global(u32),
-}
-
-/// Where the `%` of a value can come from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Made {
-    /// Only from these variables: from nowhere when there is none.
-    Of(Vec<Slot>),
-    /// From anywhere.
-    Anything,
-}
-
-impl Made {
-    /// A value that is plain.
-    const PLAIN: Self = Self::Of(Vec::new());
-
-    /// A value whose characters are those of `self` and of `other`.
-    fn with(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Of(mut slots), Self::Of(more)) => {
-                slots.extend(more);
-                Self::Of(slots)
-            }
-            (Self::Anything, _) | (_, Self::Anything) => Self::Anything,
-        }
-    }
-
-    /// Whether the value is plain when the variables of `plain` are.
-    fn is_plain(&self, plain: &HashSet<Slot>) -> bool {
-        match self {
-            Self::Of(slots) => slots.iter().all(|slot| plain.contains(slot)),
-            Self::Anything => false,
-        }
+/// Whether a value that is `made` is plain when the variables of `plain` are. What a
+/// caller outside the program gives may be any text.
+fn is_plain(made: &Made<'_>, plain: &HashSet<Slot>) -> bool {
+    match made {
+        Made::Of(sources) => sources.iter().all(|source| match source {
+            Source::Slot(slot) => plain.contains(slot),
+            Source::Text(text) => !text.contains('%'),
+            Source::Tested(_) => true,
+            Source::Caller => false,
+        }),
+        Made::Anything => false,
     }
 }
 
-/// Every definition of every variable. One without a definition is given its value
-/// where nothing sees it.
-#[derive(Debug, Default)]
-struct Definitions(HashMap<Slot, Vec<Made>>);
-
-impl Definitions {
-    /// `slot` may be given a value that is `made`.
-    fn add(&mut self, slot: Slot, made: Made) {
-        self.0.entry(slot).or_default().push(made);
-    }
-
-    /// The plain variables: all, less those with a definition that is not plain,
-    /// until every one that is left has only plain ones.
-    fn plain(&self) -> HashSet<Slot> {
-        let mut plain: HashSet<Slot> = self.0.keys().copied().collect();
-        loop {
-            let kept: HashSet<Slot> = plain
-                .iter()
-                .copied()
-                .filter(|slot| {
-                    self.0
-                        .get(slot)
-                        .is_some_and(|made| made.iter().all(|one| one.is_plain(&plain)))
-                })
-                .collect();
-            if kept.len() == plain.len() {
-                return plain;
-            }
-            plain = kept;
+/// The plain variables: all, less those with a definition that is not plain, until
+/// every one that is left has only plain ones.
+fn plain_variables(definitions: &Definitions<'_>) -> HashSet<Slot> {
+    let mut plain: HashSet<Slot> = definitions.0.keys().copied().collect();
+    loop {
+        let kept: HashSet<Slot> = plain
+            .iter()
+            .copied()
+            .filter(|slot| {
+                let made = definitions.0.get(slot);
+                made.is_some_and(|all| all.iter().all(|one| is_plain(one, &plain)))
+            })
+            .collect();
+        if kept.len() == plain.len() {
+            return plain;
         }
+        plain = kept;
     }
 }
 
@@ -126,16 +80,16 @@ impl Pass for PlainText {
         }) {
             return false;
         }
-        let plain = definitions::of_mir(mir).plain();
+        let plain = plain_variables(&definitions::of_mir(mir, Follow::Characters));
         let mut settled: HashSet<(BodyOwner, usize)> = HashSet::new();
         for body in mir.bodies() {
-            let reader = Reader::new(mir, body);
+            let reader = Reader::new(mir, body, Follow::Characters);
             for (index, block) in body.blocks.iter().enumerate() {
                 if let Some(call @ Terminator::Call { args, .. }) = &block.terminator
                     && is_formatted(call)
                     && args
                         .first()
-                        .is_some_and(|first| reader.operand(first).is_plain(&plain))
+                        .is_some_and(|first| is_plain(&reader.operand(first), &plain))
                 {
                     settled.insert((body.owner, index));
                 }

@@ -32,6 +32,8 @@ pub(in crate::emitter) enum Representation<'mir> {
     PythonValue,
     /// The erased value, and why.
     Erased(Erased),
+    /// The enum of the union of string literals with this number.
+    Variants(u32),
     /// A type parameter the Rust item declares.
     Generic(Symbol),
     /// The type the call being written binds the callee's `param` to. Its own
@@ -240,6 +242,7 @@ impl<'emit> FunctionEmitter<'emit> {
             Type::Float => Representation::Native("f64"),
             Type::String => Representation::Native("JsString"),
             Type::PyStr => Representation::Native("String"),
+            Type::Variants(union) => Representation::Variants(*union),
             Type::Symbol => Representation::Native("SmeltSymbol"),
             Type::PropKey => Representation::Native("SmeltPropKey"),
             // Two Rust unit types, so a generic instantiated at either one
@@ -384,6 +387,7 @@ impl<'emit> FunctionEmitter<'emit> {
                 self.erased_at(bound, &TypeSubstitution::lexical(&caller))
             }
             Representation::Native(_)
+            | Representation::Variants(_)
             | Representation::PythonValue
             | Representation::Generic(_)
             | Representation::Enum(_)

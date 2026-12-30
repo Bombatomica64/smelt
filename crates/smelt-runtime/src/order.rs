@@ -321,6 +321,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_SmeltUnknown_for_wide_tuples"),
     Entry::Item("impl_serde_for_JsString"),
     Entry::Item("smelt_text"),
+    Entry::Item("smelt_variants"),
     Entry::Item("impl_serde_Serialize_for_SmeltUnknown"),
     Entry::Item("smelt_json_stringify"),
     Entry::Item("smelt_json_quote"),
@@ -445,6 +446,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("impl_SmeltInspect_for_erased_containers"),
     Entry::Item("smelt_inspect_class"),
     Entry::Item("impl_SmeltInspect_for_SmeltMatch"),
+    Entry::Item("smelt_inspect_variants"),
     Entry::Item("smelt_convert_erased"),
 ];
 

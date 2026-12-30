@@ -423,6 +423,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustType, EmitError> {
         match self.representation(ty, substitution)? {
             Representation::Native(name) => Ok(RustType::raw(name)),
+            Representation::Variants(union) => Ok(RustType::raw(
+                self.context.names().variants(union)?.name.as_str(),
+            )),
             Representation::PythonValue => Ok(RustType::python_value()),
             Representation::Erased(erased) => {
                 self.note_erased_type(erased, substitution);

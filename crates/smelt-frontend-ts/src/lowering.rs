@@ -23,6 +23,7 @@ mod hoisting;
 mod int32;
 mod js_text;
 mod literal_record_uses;
+mod literal_texts;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
