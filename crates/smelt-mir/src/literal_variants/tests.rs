@@ -573,6 +573,20 @@ export const all: Base[] = [new Car('fast'), new Base(2)];
 export const more: (Car | Dot)[] = [new Car('slow'), new Dot('x')];
 ";
     assert_eq!(property_enums(shapes, "mode"), ["fast|slow"]);
+    // A base constructor that hands on the object shows it before `mode` is set.
+    for (base, expected) in [
+        ("this.n = n;", "fast|slow"),
+        ("this.n = n; look(this);", "string"),
+    ] {
+        let source = format!(
+            "class Base {{ n: number; constructor(n: number) {{ {base} }} }}
+class Car extends Base {{ constructor(public mode: Mode) {{ super(1); }} }}
+export function look(base: Base): string {{ return base instanceof Car ? base.mode : '-'; }}
+export function make(): Base {{ return new Car('fast'); }}
+"
+        );
+        assert_eq!(property_enums(&source, "mode"), [expected], "with `{base}`");
+    }
 }
 
 /// An object that has all the other type asks for can be taken as it.

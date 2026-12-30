@@ -23,8 +23,8 @@ use smelt_hir::{Symbol, TypeId};
 use crate::definite_assignment::{DefiniteAssignment, Point};
 use crate::flow_graph::{Dominators, FlowGraph};
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, HirOrigin, LocalDecl, LocalId, LocalInit, LocalKind,
-    Mir, MirFunction, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, FuncId, HirOrigin, LocalDecl, LocalId, LocalInit,
+    LocalKind, Mir, MirFunction, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::super::super::LoweringFacts;
@@ -52,33 +52,111 @@ struct Construction {
 /// A class and the fields its constructor settles.
 type SettledClass = (Symbol, HashSet<Symbol>);
 
-/// Whether a terminator that names `this` is no use of it.
-type NoUse = fn(&Terminator) -> bool;
+/// A step of a constructor.
+#[derive(Clone, Copy)]
+enum Step<'mir> {
+    /// One of its statements.
+    Statement(&'mir Statement),
+    /// The end of a block.
+    End(&'mir Terminator),
+}
+
+impl Step<'_> {
+    /// Whether it names `this`.
+    fn names_this(self) -> bool {
+        match self {
+            Self::Statement(own) => own.reads_local(THIS) || own.defs() == Some(THIS),
+            Self::End(own) => own.reads_local(THIS) || own.defs() == Some(THIS),
+        }
+    }
+}
+
+/// Whether a step that names `this` is no use of it.
+type NoUse<'mir> = &'mir dyn Fn(Step<'_>) -> bool;
 
 /// The class `function` constructs and the fields its constructor settles;
 /// `None` for a function that is no constructor.
 pub(super) fn settled_fields(mir: &Mir, function: &MirFunction) -> Option<SettledClass> {
-    settled_before(mir, function, |_| false)
+    settled_before(mir, function, &|_| false)
 }
 
-/// [`settled_fields`] of the finished program, where a check whether the object may be
-/// changed stands before each store: it says nothing of what is in the object.
+/// [`settled_fields`] of the finished program, where what only builds the object
+/// further ([`only_builds`]) does not count as a use of it.
 #[expect(
     clippy::redundant_pub_crate,
     reason = "for an analysis of the finished program, and for no other crate"
 )]
 pub(crate) fn fields_set_before_a_read(mir: &Mir, function: &MirFunction) -> Option<SettledClass> {
-    settled_before(mir, function, |terminator| {
-        matches!(
-            terminator,
-            Terminator::Call { callee: Callee::Op(value, _), .. }
-                if matches!(**value, Rvalue::ObjectIntegrityGuard { .. })
-        )
+    settled_before(mir, function, &|step| only_builds(mir, function, step))
+}
+
+/// Whether `step` of the constructor `function` names `this` and looks at nothing in it:
+/// a check whether the object may be changed, or `super(..)` where the base constructor
+/// only stores its own fields.
+fn only_builds(mir: &Mir, function: &MirFunction, step: Step<'_>) -> bool {
+    match step {
+        Step::End(Terminator::Call { callee, args, .. }) => match callee {
+            Callee::Op(value, _) => matches!(**value, Rvalue::ObjectIntegrityGuard { .. }),
+            Callee::BaseInit(base) => {
+                let mut given = args.iter().skip(1);
+                given.all(|value| !value.reads_local(THIS)) && only_stores(mir, *base)
+            }
+            Callee::Static(..) | Callee::Indirect(_) | Callee::Builtin(_) => false,
+        },
+        // `this` is what the base constructor gives back.
+        Step::Statement(Statement::Assign {
+            dest: THIS,
+            value: Rvalue::Use(given),
+        }) => function.blocks.iter().any(|block| {
+            matches!(
+                &block.terminator,
+                Some(Terminator::Call { callee: Callee::BaseInit(_), dest, .. })
+                    if given.local() == Some(*dest)
+            )
+        }),
+        Step::Statement(_) | Step::End(_) => false,
+    }
+}
+
+/// Whether the constructor `base` does nothing with `this` but store its fields.
+fn only_stores(mir: &Mir, base: FuncId) -> bool {
+    let Some(function) = mir.function(base) else {
+        return false;
+    };
+    let HirOrigin::ClassConstructor { class, .. } = function.origin else {
+        return false;
+    };
+    let own = own_fields(mir, class);
+    let is_quiet = |step: Step<'_>| {
+        let builds = match step {
+            Step::Statement(statement) => {
+                own_store(statement, &own).is_some() || makes_this(statement)
+            }
+            Step::End(Terminator::Return(given)) => given.local() == Some(THIS),
+            Step::End(_) => false,
+        };
+        !step.names_this() || builds || only_builds(mir, function, step)
+    };
+    function.blocks.iter().all(|block| {
+        block.statements.iter().map(Step::Statement).all(is_quiet)
+            && block.terminator.iter().map(Step::End).all(is_quiet)
     })
 }
 
+/// The fields that `class` declares itself.
+fn own_fields(mir: &Mir, class: Symbol) -> HashSet<Symbol> {
+    let declared = mir.class_named(class).into_iter();
+    let fields = declared.flat_map(|own| &own.fields);
+    fields.map(|field| field.name).collect()
+}
+
+/// Whether `statement` makes the instance, with nothing in it.
+fn makes_this(statement: &Statement) -> bool {
+    matches!(statement, Statement::Assign { dest: THIS, value: Rvalue::Struct { fields, .. } } if fields.is_empty())
+}
+
 /// The fields that `function` stores before the first use of `this`.
-fn settled_before(mir: &Mir, function: &MirFunction, is_no_use: NoUse) -> Option<SettledClass> {
+fn settled_before(mir: &Mir, function: &MirFunction, is_no_use: NoUse<'_>) -> Option<SettledClass> {
     let HirOrigin::ClassConstructor { class, .. } = function.origin else {
         return None;
     };
@@ -120,7 +198,7 @@ pub(super) fn settle_literals(
             .iter()
             .map(|field| (field.name, field.ty))
             .collect();
-        let Some(found) = construction(mir, class, function, |_| false) else {
+        let Some(found) = construction(mir, class, function, &|_| false) else {
             continue;
         };
         let whole = found
@@ -180,7 +258,7 @@ pub(super) fn settle_literals(
 }
 
 /// The constructors some derived constructor runs over its own instance.
-fn base_initializers(mir: &Mir) -> HashSet<crate::FuncId> {
+fn base_initializers(mir: &Mir) -> HashSet<FuncId> {
     let blocks = mir.bodies().flat_map(|body| body.blocks);
     blocks
         .filter_map(|block| match &block.terminator {
@@ -232,18 +310,13 @@ fn construction(
     mir: &Mir,
     class: Symbol,
     function: &MirFunction,
-    is_no_use: NoUse,
+    is_no_use: NoUse<'_>,
 ) -> Option<Construction> {
     let entry = function.entry.index();
-    let made = function.blocks.get(entry)?.statements.iter().position(|s| {
-        matches!(s, Statement::Assign { dest: THIS, value: Rvalue::Struct { fields, .. } } if fields.is_empty())
-    })?;
-    let own: HashSet<Symbol> = mir
-        .class_named(class)?
-        .fields
-        .iter()
-        .map(|field| field.name)
-        .collect();
+    let first = &function.blocks.get(entry)?.statements;
+    let made = first.iter().position(makes_this)?;
+    let own = own_fields(mir, class);
+    let is_use = |step: Step<'_>| step.names_this() && !is_no_use(step);
     let mut stores = BTreeMap::new();
     let mut uses = Vec::new();
     for (block, found) in function.blocks.iter().enumerate() {
@@ -253,14 +326,11 @@ fn construction(
             }
             if let Some(field) = own_store(statement, &own) {
                 stores.insert((block, position), field);
-            } else if statement.reads_local(THIS) || statement.defs() == Some(THIS) {
+            } else if is_use(Step::Statement(statement)) {
                 uses.push((block, position));
             }
         }
-        let end = found.terminator.as_ref();
-        if end.is_some_and(|last| {
-            !is_no_use(last) && (last.reads_local(THIS) || last.defs() == Some(THIS))
-        }) {
+        if found.terminator.iter().map(Step::End).any(is_use) {
             uses.push((block, found.statements.len()));
         }
     }

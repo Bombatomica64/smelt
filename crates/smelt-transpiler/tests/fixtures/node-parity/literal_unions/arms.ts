@@ -24,7 +24,10 @@ console.log(([new Tinted("rose"), new Plain(2), new Label("teal")] as Drawn[]).m
 const plains: Plain[] = [new Tinted("teal"), new Plain(9)];
 console.log(plains.map((one) => (one instanceof Tinted ? one.tint : one.r)));
 type Result = { ok: true; level: "hi" | "lo" } | { ok: false; error: string };
-const made = (n: number): Result => (n > 1 ? { ok: true, level: n > 2 ? "hi" : "lo" } : { ok: false, error: "e" + n });
+function made(n: number): Result {
+  if (n > 1) return { ok: true, level: n > 2 ? "hi" : "lo" };
+  return { ok: false, error: "e" + n };
+}
 for (const n of [1, 2, 3]) {
   const result = made(n);
   console.log(result.ok ? result.level : result.error);
