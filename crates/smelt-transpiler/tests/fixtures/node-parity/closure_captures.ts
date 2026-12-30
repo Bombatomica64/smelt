@@ -153,6 +153,56 @@ function replacerGivenAway(word: string): string {
   return "a1b2".replace(/[0-9]/g, put) + kept.join();
 }
 
+// The answer goes to a variable or a field that was there before.
+function replacedAgain(text: string, by: string): string {
+  const put = "<" + by + ">";
+  const seen: string[] = [];
+  let at = 0;
+  text = text.replace(/o/g, (m) => { seen.push(m + ++at); return put + at; });
+  return text + seen.join();
+}
+
+// Two counters that only the replacer changes and nothing reads afterwards.
+function countedInLoop(words: string[]): string {
+  let out = "";
+  let turn = 0;
+  for (let word of words) {
+    let at = 0;
+    let sum = 0;
+    word = word.replaceAll("o", () => { at += 1; sum += at; return at + "/" + sum; });
+    let more = 0;
+    let odd = 0;
+    word = word.replaceAll(/[a-c]/g, (m) => { more += 1; odd += 2 * more - 1; return m + more + odd; });
+    out = out.replace(/;/g, () => { turn += 1; return "|" + turn; });
+    out += word + ";";
+  }
+  return out;
+}
+
+function countedOnce(text: string): string {
+  let at = 0;
+  let sum = 0;
+  const first = text.replace(/o/g, () => { at += 1; sum += at; return at + "." + sum; });
+  let left = 0;
+  return first + text.replaceAll("o", () => { left -= 1; return "" + left; });
+}
+
+function replacedInField(word: string): string {
+  const mark = word + "/";
+  const box = new Box("a1b2", []);
+  box.label = box.label.replace(/[0-9]/g, (m) => m + mark);
+  return box.label;
+}
+
+function mappedAgain(xs: string[], word: string): string {
+  const text = word + "=";
+  const add = (x: string) => x + text;
+  const box = new Box(text, []);
+  xs = xs.map(add);
+  box.items = xs.map((x) => x + word);
+  return xs.join() + box.label + box.items.join();
+}
+
 // A captured list that the body changes, and one that only the closure changes.
 function lists(xs: number[]): string {
   const seen: number[] = [];
@@ -281,6 +331,8 @@ async function main() {
   console.log([...make()].join(), [...make()].join());
   console.log(await waits("w"));
   console.log(givenAwayBetween(["a", "b"], "w"), replacerGivenAway("r"));
+  console.log(countedInLoop(["foo", "abcoo", "o"]), countedOnce("ooxo"));
+  console.log(replacedAgain("foo", "x"), replacedInField("r"), mappedAgain(["a", "b"], "w"));
   console.log(lists([1, 2]), snapshot(), untilFound(["p", "q"])());
   const [names, more] = listAndClosure();
   console.log(names.length, more(), more(), names.join());

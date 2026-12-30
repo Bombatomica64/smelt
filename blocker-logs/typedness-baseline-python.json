@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 90770,
+      "concrete": 90772,
       "generic": 2814,
-      "erased": 5066
+      "erased": 5072
     },
     "reads": {
       "concrete": 6777,
@@ -12,7 +12,7 @@
       "erased": 144
     },
     "calls": {
-      "concrete": 22800,
+      "concrete": 22801,
       "generic": 440,
       "erased": 1136
     }
@@ -616,7 +616,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/bare_collections.py": {
       "values": {
-        "concrete": 134,
+        "concrete": 136,
         "generic": 0,
         "erased": 146
       },
@@ -626,7 +626,7 @@
         "erased": 13
       },
       "calls": {
-        "concrete": 35,
+        "concrete": 36,
         "generic": 0,
         "erased": 36
       }
@@ -7962,7 +7962,7 @@
       "values": {
         "concrete": 135,
         "generic": 0,
-        "erased": 72
+        "erased": 78
       },
       "reads": {
         "concrete": 4,

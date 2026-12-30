@@ -42,6 +42,13 @@ impl FunctionEmitter<'_> {
         let mut index = LocalWriteIndex::default();
         for block in &self.function.blocks {
             for (at, statement) in block.statements.iter().enumerate() {
+                if let Some(value) = statement.value() {
+                    let place = StatementPlace {
+                        block: block.id,
+                        statement: at,
+                    };
+                    self.note_callbacks_in_place(value, place, &mut index);
+                }
                 match statement {
                     Statement::Assign { dest, value } => {
                         if let Rvalue::Closure { id, .. } = value
@@ -83,11 +90,6 @@ impl FunctionEmitter<'_> {
                                 index.mutated.insert(mutated);
                             }
                         }
-                        let place = StatementPlace {
-                            block: block.id,
-                            statement: at,
-                        };
-                        self.note_callbacks_in_place(value, place, &mut index);
                     }
                     // It reaches the object through the handle, whose binding
                     // needs no `mut`.
