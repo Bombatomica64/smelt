@@ -35,8 +35,11 @@ case "${1:-}" in
 esac
 
 if [ -z "${SMELT_BIN:-}" ]; then
-  # Barely optimized, `smelt` rebuilds as fast and runs four times faster.
-  "${cargo[@]}" build --config profile.dev.opt-level=1 -p smelt-transpiler --bin smelt
+  # `changed` generates every program: barely optimized, `smelt` does that several
+  # times faster, which repays its slower rebuild. A few named tests do not.
+  level=0
+  if [ "$1" = changed ]; then level=1; fi
+  "${cargo[@]}" build --config "profile.dev.opt-level=$level" -p smelt-transpiler --bin smelt
   SMELT_BIN=${CARGO_TARGET_DIR:-target}/debug/smelt
 fi
 SMELT_BIN=$(realpath "$SMELT_BIN")
