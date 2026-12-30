@@ -46,10 +46,10 @@ impl Pass for RepeatedTest {
         let changed = found.iter().any(|jumps| !jumps.is_empty());
         for (body, jumps) in mir.bodies_mut().zip(found) {
             for jump in jumps {
-                if let Some(target) = body
-                    .blocks
-                    .get_mut(jump.from)
-                    .and_then(|block| way_to(block, jump.over))
+                let leaving = body.blocks.get_mut(jump.from);
+                if let Some(target) = leaving
+                    .and_then(|block| block.terminator.as_mut())
+                    .and_then(|ending| way_to(ending, jump.over))
                 {
                     *target = jump.to;
                 }
@@ -97,10 +97,9 @@ fn test_of(block: &BasicBlock) -> Option<Test> {
     })
 }
 
-/// The one place in the terminator of `block` that names `target`, if it is a jump
-/// or an arm of a branch.
-fn way_to(block: &mut BasicBlock, target: BlockId) -> Option<&mut BlockId> {
-    let ways = match block.terminator.as_mut()? {
+/// The one place in `ending` that names `target`, if it is a jump or a branch.
+fn way_to(ending: &mut Terminator, target: BlockId) -> Option<&mut BlockId> {
+    let ways = match ending {
         Terminator::Goto(only) => vec![only],
         Terminator::Switch {
             then_block,
@@ -173,7 +172,7 @@ impl Ways<'_> {
             let mut left = test.arms.to_vec();
             let mut jumps = Vec::new();
             for from in ways {
-                let mut leaving = self.body.blocks.get(*from)?.clone();
+                let mut leaving = self.body.blocks.get(*from)?.terminator.clone()?;
                 way_to(&mut leaving, test.block)?;
                 let answer = self.answer(tests, *from, test.block)?;
                 let arm = left.iter().position(|(value, _)| *value == answer)?;
@@ -202,3 +201,6 @@ impl Ways<'_> {
         known.map(|(_, (value, _))| value)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -82,3 +82,65 @@ fn a_variable_is_assigned_from_a_reference_to_it() -> TestResult {
 fn a_part_moves_after_an_element_in_it_was_viewed() -> TestResult {
     verified_program("moved_from_under_a_view", &[]).map(drop)
 }
+
+/// Behaviour, against Node: one side of a branch changes the list an element is in and
+/// needs the element after that, the other only looks at it: through another name, by
+/// what the list holds, before a throw, in loops, in a closure that captured the list.
+///
+/// On the same source: the element is referred to where it is, and only the side that
+/// changes the list copies it.
+#[test]
+fn an_element_is_copied_on_the_side_that_needs_it() -> TestResult {
+    let program = verified_program("element_owned_on_one_side", &[])?;
+    for (name, view) in [
+        ("twice", "let mut key: ::std::cell::Ref<'_, SmeltUnknown>;"),
+        ("changed", "let mut word: ::std::cell::Ref<'_, JsString>;"),
+        ("guarded", "let word: SmeltElementRef<'_, JsString>"),
+        (
+            "comparator",
+            "let mut key: ::std::cell::Ref<'_, SmeltUnknown>;",
+        ),
+    ] {
+        let body = generated_fn(&program, name)?;
+        for expected in [view, "_1 = (*"] {
+            ensure(
+                body.contains(expected),
+                format!("`{name}` has no `{expected}`:\n{body}"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a getter changes the list that the name it is read by is in.
+#[test]
+fn an_element_outlasts_a_getter_that_removes_it() -> TestResult {
+    verified_program("element_read_by_a_getter", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a flag tested again after the same test, with a change, a
+/// throw, a turn of a loop or a way in that never asked between the two.
+#[test]
+fn a_flag_is_tested_again() -> TestResult {
+    verified_program("tests_answered_before", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a field of a union narrowed to some of its arms: a text, a
+/// number, a list and a record that stay the same ones, a field with another type in each
+/// arm, out of a variable that is given another value, by `switch`, and thrown.
+///
+/// On the same source: the field is read where it is, and the union is not copied.
+#[test]
+fn a_field_of_a_union_is_read_in_place() -> TestResult {
+    let program = verified_program("union_fields_in_place", &[])?;
+    for name in ["first", "take", "kept"] {
+        let body = generated_fn(&program, name)?;
+        for whole in ["event.clone()", "result.clone()"] {
+            ensure(
+                !body.contains(whole),
+                format!("`{name}` copies the union:\n{body}"),
+            )?;
+        }
+    }
+    Ok(())
+}

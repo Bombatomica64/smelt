@@ -501,7 +501,7 @@ impl FunctionEmitter<'_> {
     /// - neither binding lives in shared closure storage or a maybe-unbound
     ///   binding, which have read paths of their own;
     /// - the list's binding is declared before the view's, so it outlives the
-    ///   guard: the list is a parameter, or a hoisted binding with a lower id
+    ///   guard: the list is a parameter or a capture, or a hoisted binding with a lower id
     ///   (hoisted declarations are emitted in id order), or the view is
     ///   declared at its definition, after the list;
     /// - no call takes the local by `&mut`, which a view cannot lend.
@@ -570,7 +570,13 @@ impl FunctionEmitter<'_> {
     /// reference to what it holds. A view gives its list back when it is dropped, so
     /// it has to be dropped first.
     pub(super) fn outlives(&self, base: LocalId, local: LocalId) -> bool {
-        if self.function.params.contains(&base) || !self.predeclared_locals.contains(&local) {
+        let closure = self.closure.and_then(|id| self.mir.closure(id));
+        let mut captures = closure.into_iter().flat_map(|it| &it.captures);
+        if self.function.params.contains(&base)
+            // It is bound where the closure is made.
+            || captures.any(|it| it.target_local == Some(base))
+            || !self.predeclared_locals.contains(&local)
+        {
             return true;
         }
         let is_view = self

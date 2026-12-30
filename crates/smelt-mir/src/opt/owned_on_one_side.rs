@@ -284,3 +284,6 @@ impl Flow<'_> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
