@@ -221,7 +221,7 @@ impl FunctionEmitter<'_> {
                     base_ty,
                 )?;
                 format!(
-                    "smelt_push_this_lazy({{ let smelt_bound_receiver = {}; ::std::rc::Rc::new(move || {}) }})",
+                    "smelt_push_this_lazy({}, |smelt_bound_receiver| {})",
                     self.operand_expr(&Operand::Copy(Place::Local(base)))?
                         .cloned_value()
                         .delimited(),

@@ -304,7 +304,11 @@ impl ModuleBuilder<'_> {
             self.classes.register(class_source_name, item);
             return Ok(item);
         }
-        let materialized = self.materialized_class(&class_source_name).cloned();
+        // One whose decorators the program calls is as the source says.
+        let materialized = self
+            .materialized_class(&class_source_name)
+            .filter(|_| !crate::lowering::decorators::calls_its_decorators(class))
+            .cloned();
         if !class.decorators.is_empty() && materialized.is_none() {
             return Err(SmeltError::specialization_required(
                 self.span(class.span.start, class.span.end),
@@ -316,6 +320,7 @@ impl ModuleBuilder<'_> {
         }
         let statics_depth = self.classes.statics_in_flight_depth();
         let saved_evaluation = self.lowering_evaluation_statics.take();
+        let saved_slots = std::mem::take(&mut self.decorated_slots);
         let enclosing_this = self.this_type.clone();
         // Inside its bodies the name is this class, lowered or not. A class with a
         // shell has its name already.
@@ -339,6 +344,7 @@ impl ModuleBuilder<'_> {
                     args: class_type_args,
                 });
                 this.enter_this_type(class_name, &type_params);
+                this.decorated_slots = this.decorated_slot_types(class, class_ty)?;
                 this.record_receiver_predicates(&class.body.body);
                 // `extends` of a per-evaluation class VALUE (`extends B1`,
                 // `extends make(2)`) names that class, whose frame the clause
@@ -421,8 +427,9 @@ impl ModuleBuilder<'_> {
                 let mut static_initializers: Vec<(smelt_hir::Symbol, &Expression<'_>)> = Vec::new();
                 // `static { .. }` blocks, in declaration order: each runs once
                 // when the class definition is evaluated, after the class exists
-                // (`Self::lower_static_blocks`).
-                let mut static_blocks: Vec<&oxc::ast::ast::StaticBlock<'_>> = Vec::new();
+                // (`Self::lower_static_blocks`). With each, how many static
+                // fields stand before it.
+                let mut static_blocks: Vec<(usize, &oxc::ast::ast::StaticBlock<'_>)> = Vec::new();
                 // Source static fields declared without an initializer, whose
                 // storage starts at `undefined`.
                 let mut uninitialized_statics: Vec<smelt_hir::Symbol> = Vec::new();
@@ -1208,7 +1215,14 @@ impl ModuleBuilder<'_> {
                             // blocks where each evaluation builds its frame
                             // (`evaluation_statics::evaluate_class_statics`).
                             if evaluation.is_none() {
-                                static_blocks.push(block);
+                                let after_fields = (class.body.body.iter())
+                                    .take_while(|other| !std::ptr::eq(*other, element))
+                                    .filter(|other| {
+                                        matches!(other, ClassElement::PropertyDefinition(property)
+                                            if property.r#static)
+                                    })
+                                    .count();
+                                static_blocks.push((after_fields, block));
                             }
                         }
                         ClassElement::TSIndexSignature(_) => {
@@ -1394,6 +1408,7 @@ impl ModuleBuilder<'_> {
         );
         self.classes.truncate_statics_in_flight(statics_depth);
         self.lowering_evaluation_statics = saved_evaluation;
+        self.decorated_slots = saved_slots;
         self.this_type = enclosing_this;
         if let Some(outer) = outer {
             self.classes.restore_name(&class_source_name, outer);

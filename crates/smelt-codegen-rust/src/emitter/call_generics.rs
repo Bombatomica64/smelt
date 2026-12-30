@@ -1883,9 +1883,16 @@ impl FunctionEmitter<'_> {
         let Some(receiver) = args.first() else {
             return Ok(None);
         };
-        if crate::classes::returns_the_receiver_at_its_own_class(self.mir, function)
+        // The copy the receiver's class inherits answers that class, a `super`
+        // call of it included; a method it declares itself answers what it says.
+        if let HirOrigin::ClassMethod { class, method, .. } = function.origin
+            && crate::classes::returns_the_receiver_at_its_own_class(self.mir, function)
             && let Some(Type::Class { name, .. }) = self.mir.types.get(self.operand_ty(receiver)?)
-            && !matches!(function.origin, HirOrigin::ClassMethod { class, .. } if class == *name)
+            && class != *name
+            && (self.context.is_super_call(self.mir, *name, function.id)
+                || self
+                    .find_class_method_function(*name, method)
+                    .is_none_or(|found| found.id == function.id))
         {
             return Ok(Some(self.operand_ty(receiver)?));
         }

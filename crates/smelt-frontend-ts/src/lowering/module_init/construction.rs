@@ -77,6 +77,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             static_method_this: None,
             super_setters: HashMap::new(),
             class_static_blocks: HashMap::new(),
+            decorated_slots: HashMap::new(),
             lowering_evaluation_statics: None,
             fn_ctx: FnCtx::default(),
             array_view_receivers: Vec::new(),

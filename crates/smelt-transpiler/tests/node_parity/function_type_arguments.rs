@@ -87,3 +87,17 @@ fn a_value_that_may_be_absent_is_searched_for_as_it_is() -> TestResult {
     verified_program("search_for_an_optional_value", &[])?;
     Ok(())
 }
+
+/// Behaviour, against Node: a generic function takes a function and an object that
+/// holds functions of the same parameters, with and without a receiver.
+#[test]
+fn a_function_and_an_object_of_functions_settle_one_call() -> TestResult {
+    verified_program("functions_and_values_of_one_call", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a wrapped function of one argument run by `call` and
+/// `apply`, which writes the instance it runs on.
+#[test]
+fn a_generic_function_wraps_one_with_a_receiver() -> TestResult {
+    verified_program("wrapped_receiver_functions", &[]).map(drop)
+}

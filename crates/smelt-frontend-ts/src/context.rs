@@ -437,6 +437,21 @@ pub struct ObjectPosition {
     pub host: Option<String>,
 }
 
+/// Whether the program names `addInitializer`. No decorator can call it
+/// otherwise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the lowering reads what the context keeps of the program"
+)]
+pub(crate) enum AddInitializer {
+    /// No module names it.
+    #[default]
+    Unnamed,
+    /// Some module does.
+    Named,
+}
+
 /// Context for building HIR from TypeScript source.
 ///
 /// Manages the crate structure and accumulates items during lowering.
@@ -488,6 +503,8 @@ pub struct HirCtx {
     /// The reads that can run before the binding they read is initialized; see
     /// `lowering::early_reads`.
     pub(crate) early_reads: EarlyReads,
+    /// Whether a decorator of the program can add an initializer.
+    pub(crate) initializers: AddInitializer,
     /// The module bindings whose value some code can change; see
     /// [`ModuleGraph::changing_bindings`](crate::module_graph::ModuleGraph::changing_bindings).
     pub(crate) changing_bindings: HashSet<QualifiedExport>,
@@ -1020,6 +1037,7 @@ impl HirCtx {
             computed_base_classes: HashSet::new(),
             module_references: HashMap::new(),
             early_reads: EarlyReads::default(),
+            initializers: AddInitializer::Unnamed,
             changing_bindings: HashSet::new(),
             assigned_elsewhere: HashSet::new(),
             evaluation_markers: HashMap::new(),

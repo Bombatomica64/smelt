@@ -1024,6 +1024,16 @@ impl ModuleBuilder<'_> {
             else {
                 continue;
             };
+            // Two names of one variable (a class's own, and its frame's) are one
+            // capture.
+            if let Some(body_local) = captures
+                .iter()
+                .find(|capture: &&ClosureCapture| capture.source_local == source_local)
+                .and_then(|capture| capture.body_local)
+            {
+                saved_locals.push((name.clone(), self.scope.bind(name, body_local)));
+                continue;
+            }
             let Some(source_decl) = outer_body.local_at(source_local) else {
                 continue;
             };
@@ -1717,7 +1727,7 @@ impl ModuleBuilder<'_> {
             // offered — the arrow's first parameter — and the read was typed
             // against that parameter.
             Expression::PrivateFieldExpression(member) => {
-                self.collect_expression_capture_names(&member.object, param_names, captures);
+                self.collect_private_use_capture_names(member, param_names, captures);
             }
             Expression::ComputedMemberExpression(member) => {
                 self.collect_expression_capture_names(&member.object, param_names, captures);
@@ -1840,7 +1850,7 @@ impl ModuleBuilder<'_> {
                     );
                 }
                 ChainElement::PrivateFieldExpression(member) => {
-                    self.collect_expression_capture_names(&member.object, param_names, captures);
+                    self.collect_private_use_capture_names(member, param_names, captures);
                 }
             },
             Expression::UpdateExpression(update) => {
@@ -1865,11 +1875,7 @@ impl ModuleBuilder<'_> {
             }
             Expression::PrivateInExpression(private_in) => {
                 self.collect_expression_capture_names(&private_in.right, param_names, captures);
-                if let Some(frame) = self.tested_frame_name(private_in.left.name.as_str())
-                    && !captures.contains(&frame)
-                {
-                    captures.push(frame);
-                }
+                self.collect_tested_frame(private_in.left.name.as_str(), captures);
             }
             Expression::SequenceExpression(sequence) => {
                 for sequence_expr in &sequence.expressions {
@@ -1877,6 +1883,29 @@ impl ModuleBuilder<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Collect captures of a use of a private member (`object.#name`).
+    fn collect_private_use_capture_names(
+        &self,
+        member: &oxc::ast::ast::PrivateFieldExpression<'_>,
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) {
+        self.collect_expression_capture_names(&member.object, param_names, captures);
+        if self.is_private_static(member.field.name.as_str()) {
+            self.collect_tested_frame(member.field.name.as_str(), captures);
+        }
+    }
+
+    /// Collect the frame that an object `#name` is looked for on is tested
+    /// against ([`Self::tested_frame_name`]).
+    fn collect_tested_frame(&self, name: &str, captures: &mut Vec<String>) {
+        if let Some(frame) = self.tested_frame_name(name)
+            && !captures.contains(&frame)
+        {
+            captures.push(frame);
         }
     }
 
@@ -1965,7 +1994,7 @@ impl ModuleBuilder<'_> {
             // [`Self::collect_expression_capture_names`] for why the receiver
             // must be walked.
             SimpleAssignmentTarget::PrivateFieldExpression(member) => {
-                self.collect_expression_capture_names(&member.object, param_names, captures);
+                self.collect_private_use_capture_names(member, param_names, captures);
             }
             SimpleAssignmentTarget::ComputedMemberExpression(member) => {
                 self.collect_expression_capture_names(&member.object, param_names, captures);
@@ -2002,7 +2031,7 @@ impl ModuleBuilder<'_> {
             // `Expression::PrivateFieldExpression` arm of
             // [`Self::collect_expression_capture_names`].
             AssignmentTarget::PrivateFieldExpression(member) => {
-                self.collect_expression_capture_names(&member.object, param_names, captures);
+                self.collect_private_use_capture_names(member, param_names, captures);
             }
             _ => {
                 if let Some(pattern) = DestructuringPattern::assigned(target) {

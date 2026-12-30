@@ -820,43 +820,71 @@ fn union_arms_written(
         .collect()
 }
 
+/// The object a call through `callee`, a function-valued field read in place
+/// (`counter.bump(..)`), runs on.
+const fn called_on(callee: &Operand) -> Option<LocalId> {
+    if let Operand::Copy(Place::Field { base, .. }) | Operand::Move(Place::Field { base, .. }) =
+        callee
+    {
+        Some(*base)
+    } else {
+        None
+    }
+}
+
 /// Record classes whose instances are installed as a call's `this` in a
 /// program that writes properties through erased values.
 ///
 /// A call through a function-valued field (`tally.describe(..)`) installs the
-/// instance as the callee's `this` ([`Rvalue::BindThis`]), and the callee sees
+/// instance as the callee's `this` ([`Rvalue::BindThis`], or at the call where
+/// it reads the field in place), and the callee sees
 /// it only as an erased view. A property write through that view
 /// (`this.builds = ..`) is a post-construction mutation of THE instance, and
 /// `emitter::view_write_through` forwards it there — which needs the shared
 /// identity only the handle representation has: a by-value instance's view is
 /// a copy, so the write would land on nothing the program can read back.
-/// Gated on the program containing an erased property write at all, the only
-/// statement the view can be mutated through, so programs that merely bind a
-/// receiver keep their value classes.
+/// Gated on the program reading a call's receiver and containing an erased
+/// property write at all, the only statement the view can be mutated through,
+/// so programs that merely bind a receiver keep their value classes.
 fn collect_bound_receiver_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
-    if !crate::emitter::view_write_through::program_writes_erased_fields(mir) {
+    if !smelt_mir::this_channel::program_reads_receiver(mir)
+        || !crate::emitter::view_write_through::program_writes_erased_fields(mir)
+    {
         return;
     }
     let mut record = |locals: &[smelt_mir::LocalDecl], blocks: &[smelt_mir::BasicBlock]| {
-        for statement in blocks.iter().flat_map(|block| &block.statements) {
-            let Statement::Assign {
-                value: Rvalue::BindThis { receiver, .. },
+        let receivers = blocks.iter().flat_map(|block| {
+            let called = if let Some(smelt_mir::Terminator::Call {
+                callee: smelt_mir::Callee::Indirect(callee),
                 ..
-            } = statement
-            else {
-                continue;
+            }) = &block.terminator
+            {
+                called_on(callee)
+            } else {
+                None
             };
-            let Some(local) = operand_base_local(receiver) else {
-                continue;
-            };
-            let Some(decl) = usize::try_from(local.0)
+            let installed = block.statements.iter().filter_map(|statement| {
+                let value = statement.value()?;
+                if let Rvalue::BindThis { receiver, .. } = value {
+                    operand_base_local(receiver)
+                } else if let Rvalue::ClosureCall { callee, .. }
+                | Rvalue::ClosureCallSpread { callee, .. }
+                | Rvalue::ClosureCallRest { callee, .. } = value
+                {
+                    called_on(callee)
+                } else {
+                    None
+                }
+            });
+            installed.chain(called)
+        });
+        for local in receivers {
+            let held = usize::try_from(local.0)
                 .ok()
                 .and_then(|index| locals.get(index))
-            else {
-                continue;
-            };
-            if let Some(Type::Class { name, .. }) = mir.types.get(decl.ty)
-                && mir.has_class(*name)
+                .and_then(|decl| mir.types.get(decl.ty));
+            if let Some(Type::Class { name, .. }) = held
+                && (mir.has_class(*name) || mir.has_interface(*name))
             {
                 references.insert(*name);
             }
