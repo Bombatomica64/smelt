@@ -107,7 +107,8 @@ pub use collection_walk::{CollectionStep, collection_walks_that_write, enumerati
 pub(crate) use list_writes::ListWrites;
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
-use operation_code::{Runs, rvalue_compared_operands, rvalue_property_key};
+pub(crate) use operation_code::Runs;
+use operation_code::{rvalue_compared_operands, rvalue_property_key};
 use record_stores::{RecordStores, StoredReads, members};
 use smelt_hir::{Symbol, Type, TypeId};
 

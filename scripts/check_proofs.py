@@ -44,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "python_presence", "python_exits")
+              "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "receiver", "python_presence", "python_exits")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -97,6 +97,8 @@ CALLED_ANSWERS = {"typed": "true", "whole": "false"}
 CALLED_FACTS = {"store": ("slot", "function"), "keep": ("slot", "slot"), "other": ("slot",), "untyped": ("slot",),
                 "method": ("slot", "function"), "getter": ("slot", "function"), "returns": ("function", "function"),
                 "unsaid": ("function",)}
+# The facts of receiver.json, by how many names each has.
+RECEIVER_FACTS = {"stored": 2, "calls": 2, "asks": 1, "takes": 1, "wraps": 1, "exposed": 1}
 GENERIC_STEPS = ("read", "push", "inspect", "keep")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
@@ -989,6 +991,21 @@ def render_called(case):
             f" ≡ {CALLED_ANSWERS[case['answer']]}")
 
 
+def render_receiver(case):
+    """The AnTT type of one case of receiver.json: which frames clear the channel?"""
+    only_keys(case, ("name", "facts", "clears"))
+    numbers = {}
+    facts = []
+    for kind, *names in case["facts"]:
+        if len(names) != RECEIVER_FACTS[kind]:
+            raise CaseError(f"`{kind}` is about {RECEIVER_FACTS[kind]} names")
+        facts.append(" ".join([f"Receiver.{kind}", *(str(numbers.setdefault(name, len(numbers))) for name in names)]))
+    if unknown := set(case["clears"]) - set(numbers):
+        raise CaseError(f"no fact is about {sorted(unknown)}")
+    clears = ", ".join(str(name in case["clears"]).lower() for name in reversed(numbers))
+    return f"Receiver.clearing {len(numbers)} [ {', '.join(facts)} ] ≡ some [ {clears} ]"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
@@ -1025,6 +1042,7 @@ use smelt.Open
 use smelt.Plain
 use smelt.Exits
 use smelt.Presence
+use smelt.Receiver
 use smelt.Requests
 use smelt.Seen
 use smelt.Fewest
@@ -1048,12 +1066,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Exits.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Exits.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, python_presence, python_exits):
+           type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, receivers, python_presence, python_exits):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1067,7 +1085,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("installed", installed, render_installed), ("open", opened, render_open),
              ("turns", turns, render_turns), ("presence", presence, render_presence),
              ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
-             ("variants", variants, render_variants),
+             ("variants", variants, render_variants), ("receiver", receivers, render_receiver),
              ("python_presence", python_presence, render_python_presence),
              ("python_exits", python_exits, render_python_exits))
     for prefix, cases, one in kinds:

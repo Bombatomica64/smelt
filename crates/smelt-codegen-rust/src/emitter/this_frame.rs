@@ -4,12 +4,11 @@
 //! `.call`/`.apply`/`.bind` supply a receiver and a plain call supplies
 //! `undefined`. The runtime's channel holds a receiver only between the install
 //! at a call and the callee's entry, so a function, method, closure or
-//! generator body that reads `this` takes it as its first act, and one that may
-//! reach a reader of the channel through a call installing no receiver -- a
-//! plain `f()`, a callback a helper invokes -- discards it, so that call
-//! observes `undefined` whatever its static type. A body that can reach no
-//! reader (`smelt_mir::this_channel`) has no prologue, as in a hand port. An
-//! ARROW (`ClosureThis::Lexical`) has no `this` of its own: it never takes, and
+//! generator body that reads `this` takes it as its first act. One that does not,
+//! that such a call can enter and that can hand the receiver on to a plain call --
+//! `f()`, a callback a helper invokes -- clears it, so that call observes
+//! `undefined`. Any other body (`smelt_mir::this_channel`) has no prologue, as in a
+//! hand port. An ARROW (`ClosureThis::Lexical`) has no `this` of its own: it never takes, and
 //! its `this` is the enclosing frame's `smelt_frame_this`, cloned into it like a
 //! capture. A program that never needs the channel (`Need::ThisChannel`) emits
 //! no prologue at all.
@@ -32,15 +31,15 @@ impl FunctionEmitter<'_> {
 
     /// The frame prologue statement (without indentation or newline), or
     /// `None` in a program without the receiver channel or for a frame that
-    /// cannot reach a reader of it.
+    /// leaves it as it is.
     pub(super) fn this_frame_prologue(&self) -> Option<&'static str> {
         self.this_frame_prologue_for(false)
     }
 
     /// [`Self::this_frame_prologue`] for a closure body; an ARROW (`lexical`)
     /// never takes the channel's receiver -- its `this` is the enclosing
-    /// frame's, captured as `smelt_frame_this` -- it only discards it, when it
-    /// may reach a reader through the calls it makes.
+    /// frame's, captured as `smelt_frame_this` -- it only clears it, where the
+    /// calls it makes could hand the receiver on.
     pub(super) fn this_frame_prologue_for(&self, lexical: bool) -> Option<&'static str> {
         if !self.context.demand().has(Need::ThisChannel) {
             return None;
@@ -48,9 +47,13 @@ impl FunctionEmitter<'_> {
         if !lexical && self.body_reads_this() {
             return Some("let smelt_frame_this = smelt_take_this();");
         }
+        let body = self
+            .closure
+            .map_or(BodyOwner::Function(self.function.id), BodyOwner::Closure);
         self.context
-            .this_channel
-            .frame_needs_reset(self.mir, &self.function.blocks, &self.function.locals)
+            .clearing_frames
+            .get_or_init(|| smelt_mir::this_channel::ClearingFrames::of(self.mir))
+            .contains(body)
             .then_some("smelt_reset_this();")
     }
 
