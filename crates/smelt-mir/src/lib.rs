@@ -39,6 +39,7 @@ pub mod branch_facts;
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
 /// Closure construction sites, the source of capture `source_local`s.
+mod versions_probe;
 mod closure_sites;
 /// Which converted lists are compared once and gone.
 mod compared_lists;

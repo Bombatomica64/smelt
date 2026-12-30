@@ -78,6 +78,10 @@ pub struct Tried {
 pub struct Kept {
     /// The function.
     pub body: String,
+    /// #992: its row.
+    pub row: usize,
+    /// #992: which end only some ways need.
+    pub by_path: Option<&'static str>,
     /// The variable with the value, or with the field or the element that has it.
     pub variable: String,
     /// Whether the program moves the value now.
@@ -360,6 +364,8 @@ fn kept(
             };
             let moves_now = !spot.copies;
             Some(Kept {
+                row,
+                by_path: super::by_path::Ways { model, answer: &decision.answer }.of(row, site, spot),
                 body: name(row),
                 variable: variable(row, spot).unwrap_or_default(),
                 moves_now,

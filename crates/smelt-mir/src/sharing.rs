@@ -15,6 +15,7 @@
 
 use std::rc::Rc;
 
+mod by_path;
 mod check;
 mod clauses;
 mod decide;

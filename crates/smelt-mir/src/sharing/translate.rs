@@ -1021,7 +1021,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             Callee::Indirect(function) => {
                 self.calls(function, looks);
                 self.operand(function, false, looks);
-                true
+                std::env::var_os("SMELT_VERSIONS_READS").is_none()
             }
             Callee::BaseInit(_) => true,
             Callee::Builtin(builtin) => match builtin {

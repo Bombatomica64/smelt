@@ -81,6 +81,7 @@ pub fn optimize_observed(
     mut observe: impl FnMut(&'static str, Duration),
 ) -> Result<Mir, CompileError> {
     let start = Instant::now();
+    crate::versions_probe::split(&mut mir);
     let optimized = opt::try_optimize(&mut mir);
     observe("mir.optimize", start.elapsed());
     optimized.map_err(CompileError::Optimize)?;
