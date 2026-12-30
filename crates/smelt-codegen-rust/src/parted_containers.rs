@@ -54,11 +54,11 @@ pub fn parted_classes(mir: &Mir, kept: &BTreeSet<String>) -> BTreeSet<String> {
     let ends: HashSet<_> = single
         .filter(|(source, slot)| is_shared(source) && is_shared(slot))
         .collect();
-    let answers = flows.results.iter().filter_map(|(given, slot)| {
+    let answers = flows.results.iter().filter_map(|(operands, slot)| {
         let wanted = strip_optionals(mir, *slot);
-        let parts = parts_of(mir, given);
-        let is_new = has_part(mir, wanted, &is_container) && !parts.contains(&wanted);
-        is_new.then_some((parts, wanted))
+        let held = parts_of(mir, operands);
+        let is_new = has_part(mir, wanted, &is_container) && !held.contains(&wanted);
+        is_new.then_some((held, wanted))
     });
     let results: Vec<_> = answers.collect();
     let parts = |class: &&String| {

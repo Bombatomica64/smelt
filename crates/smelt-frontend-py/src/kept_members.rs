@@ -2009,8 +2009,8 @@ impl<'a> Visitor<'a> for Reader<'_> {
             }
             Expr::Dict(display) => {
                 for item in &display.items {
-                    let entry = item.key.as_ref().and_then(|key| self.entry(key));
-                    if let Some(entry) = entry {
+                    let slot = item.key.as_ref().and_then(|key| self.entry(key));
+                    if let Some(entry) = slot {
                         self.store(&entry, &item.value);
                     }
                 }

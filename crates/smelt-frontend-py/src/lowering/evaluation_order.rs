@@ -80,10 +80,10 @@ impl ModuleBuilder<'_> {
 
     /// Whether `call` makes an instance of a class that writes nothing to run for it.
     fn only_makes_a_record(&self, call: &ruff_python_ast::ExprCall) -> bool {
-        let Expr::Name(class) = call.func.as_ref() else {
+        let Expr::Name(called) = call.func.as_ref() else {
             return false;
         };
-        let class = class.id.as_str();
+        let class = called.id.as_str();
         let is_written = |method| self.program_classes.function_giver(class, method).is_some();
         self.program_classes.sketches.contains_key(class) && !["__new__", "__init__", "__post_init__"].into_iter().any(is_written)
     }
