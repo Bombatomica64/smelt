@@ -742,10 +742,10 @@ fn written(case: &Case) -> String {
                 format!("given{}", cast(texts)),
             ),
         };
-        let stored = match name.strip_suffix("[]") {
-            Some(list) => format!("{list}.push({text})"),
-            None => format!("{name} = {text}"),
-        };
+        let stored = name.strip_suffix("[]").map_or_else(
+            || format!("{name} = {text}"),
+            |list| format!("{list}.push({text})"),
+        );
         lines.extend([format!("    if (next === {index}) {test}{stored};\n")]);
     }
     let names: Vec<_> = case
