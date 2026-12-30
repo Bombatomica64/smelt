@@ -625,7 +625,15 @@ impl ModuleBuilder<'_> {
             Expr::Lambda(_) => return wants_function,
             Expr::StringLiteral(_) | Expr::FString(_) => Some(Type::PyStr),
             Expr::NumberLiteral(_) => Some(Type::PyInt),
-            _ => self.static_receiver_type(value, body).and_then(|ty| self.ctx.krate.types.get(ty).cloned()),
+            _ => {
+                let actual = self.static_receiver_type(value, body);
+                if matches!(self.ctx.krate.types.get(wanted), Some(Type::PyStr))
+                    && actual.and_then(|ty| self.library_class_of(ty)).is_some_and(|class| class.class == smelt_stdlib::PyLibraryClass::Bytes)
+                {
+                    return false;
+                }
+                actual.and_then(|ty| self.ctx.krate.types.get(ty).cloned())
+            }
         };
         match known {
             Some(Type::Function(_)) => wants_function,

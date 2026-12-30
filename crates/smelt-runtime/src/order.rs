@@ -51,6 +51,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyFrozenSet"),
     Entry::Item("SmeltPyEncoding"),
     Entry::Item("SmeltPyBytes"),
+    Entry::Item("SmeltPyBase64"),
     Entry::Item("SmeltPyZoneInfo"),
     Entry::Item("SmeltPyTimeDelta"),
     Entry::Item("SmeltPyDate"),

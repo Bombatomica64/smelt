@@ -330,6 +330,7 @@ impl ModuleBuilder<'_> {
                 Number::Complex { .. } => return None,
             },
             Expr::StringLiteral(_) => Type::PyStr,
+            Expr::BytesLiteral(_) => return Some(self.library_class_type(smelt_stdlib::PyLibraryClass::Bytes.row())),
             Expr::BooleanLiteral(_) => Type::Bool,
             // A signed number (`-3`, `+2.5`) has its literal's type.
             Expr::UnaryOp(unary)

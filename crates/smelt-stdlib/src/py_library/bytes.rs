@@ -13,6 +13,50 @@ const fn text(name: &'static str, signature: &'static str, rust: &'static str) -
 /// The methods of `bytes`.
 pub(super) const ROWS: &[PyLibraryRow] = &[
     PyLibraryRow::new(
+        super::PyLibraryKind::Function,
+        "base64.urlsafe_b64encode",
+        "(s: bytes) -> bytes",
+        "SmeltPyBase64::url_encode",
+    )
+    .never_raises()
+    .only_answers(),
+    PyLibraryRow::new(
+        super::PyLibraryKind::Function,
+        "base64.urlsafe_b64decode",
+        "(s: str) -> bytes",
+        "SmeltPyBase64::url_text",
+    )
+    .only_answers(),
+    PyLibraryRow::new(
+        super::PyLibraryKind::Function,
+        "base64.urlsafe_b64decode",
+        "(s: bytes) -> bytes",
+        "SmeltPyBase64::url_bytes",
+    )
+    .only_answers(),
+    PyLibraryRow::new(
+        super::PyLibraryKind::Function,
+        "base64.b64encode",
+        "(s: bytes) -> bytes",
+        "SmeltPyBase64::standard_encode",
+    )
+    .never_raises()
+    .only_answers(),
+    PyLibraryRow::new(
+        super::PyLibraryKind::Function,
+        "base64.b64decode",
+        "(s: str) -> bytes",
+        "SmeltPyBase64::standard_text",
+    )
+    .only_answers(),
+    PyLibraryRow::new(
+        super::PyLibraryKind::Function,
+        "base64.b64decode",
+        "(s: bytes) -> bytes",
+        "SmeltPyBase64::standard_bytes",
+    )
+    .only_answers(),
+    PyLibraryRow::new(
         Method,
         "builtins.str.encode",
         "(self, encoding: str = 'utf-8', errors: str = 'strict') -> bytes",

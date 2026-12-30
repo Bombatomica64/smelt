@@ -52,6 +52,7 @@ mod int_members;
 mod item_methods;
 mod joined_containers;
 mod known_containers;
+mod library_base64;
 mod library_calendar;
 mod library_clocks;
 mod library_files;

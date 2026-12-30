@@ -94,3 +94,94 @@ impl SmeltFromUnknown for SmeltPyBytes { fn smelt_from_unknown(value: SmeltUnkno
 // @smelt:end
 // @smelt:end
 // @smelt:item-end
+
+// @smelt:item SmeltPyBase64 when py_base64
+/// Python's standard and URL-safe Base64 alphabets.
+struct SmeltPyBase64;
+
+#[allow(dead_code)]
+impl SmeltPyBase64 {
+    fn standard_encode(value: &SmeltPyBytes) -> SmeltPyBytes {
+        Self::encode(value, &::base64::engine::general_purpose::STANDARD)
+    }
+
+    fn url_encode(value: &SmeltPyBytes) -> SmeltPyBytes {
+        Self::encode(value, &::base64::engine::general_purpose::URL_SAFE)
+    }
+
+    fn encode(value: &SmeltPyBytes, engine: &::base64::engine::GeneralPurpose) -> SmeltPyBytes {
+        use ::base64::Engine as _;
+        SmeltPyBytes(engine.encode(&value.0).into_bytes().into())
+    }
+
+    fn url_text(value: &str) -> Result<SmeltPyBytes, Box<dyn ::std::error::Error>> {
+        Self::decode(Self::ascii(value)?, true)
+    }
+
+    fn standard_text(value: &str) -> Result<SmeltPyBytes, Box<dyn ::std::error::Error>> {
+        Self::decode(Self::ascii(value)?, false)
+    }
+
+    fn ascii(value: &str) -> Result<&[u8], Box<dyn ::std::error::Error>> {
+        if !value.is_ascii() {
+            return Err(smelt_py_value_error(
+                "string argument should contain only ASCII characters",
+            ));
+        }
+        Ok(value.as_bytes())
+    }
+
+    fn url_bytes(value: &SmeltPyBytes) -> Result<SmeltPyBytes, Box<dyn ::std::error::Error>> {
+        Self::decode(&value.0, true)
+    }
+
+    fn standard_bytes(value: &SmeltPyBytes) -> Result<SmeltPyBytes, Box<dyn ::std::error::Error>> {
+        Self::decode(&value.0, false)
+    }
+
+    fn decode(value: &[u8], url: bool) -> Result<SmeltPyBytes, Box<dyn ::std::error::Error>> {
+        use ::base64::Engine as _;
+        const ENGINE: ::base64::engine::GeneralPurpose = ::base64::engine::GeneralPurpose::new(
+            &::base64::alphabet::STANDARD,
+            ::base64::engine::GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
+        );
+        // Python discards non-alphabet bytes. URL-safe decoding also
+        // accepts the ordinary alphabet. Only trailing padding counts.
+        let mut data = Vec::with_capacity(value.len());
+        let mut padding = 0_usize;
+        for &byte in value {
+            let digit = match byte {
+                b'-' if url => b'+',
+                b'_' if url => b'/',
+                b'+' | b'/' | b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' => byte,
+                b'=' => {
+                    padding = padding.saturating_add(1);
+                    continue;
+                }
+                _ => continue,
+            };
+            data.push(digit);
+            padding = 0;
+        }
+        let count = data.len();
+        let needed = match count % 4 {
+            0 => 0,
+            1 => {
+                return Err(smelt_py_value_error(&format!(
+                    "Invalid base64-encoded string: number of data characters ({count}) cannot be 1 more than a multiple of 4"
+                )));
+            }
+            2 => 2,
+            _ => 1,
+        };
+        if padding < needed {
+            return Err(smelt_py_value_error("Incorrect padding"));
+        }
+        data.extend(::std::iter::repeat_n(b'=', needed));
+        ENGINE
+            .decode(data)
+            .map(|bytes| SmeltPyBytes(bytes.into()))
+            .map_err(|_decode_error| smelt_py_value_error("Incorrect padding"))
+    }
+}
+// @smelt:item-end
