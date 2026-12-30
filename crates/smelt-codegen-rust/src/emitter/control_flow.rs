@@ -455,17 +455,11 @@ impl FunctionEmitter<'_> {
                 {
                     return Ok(());
                 }
-                // Discarding the result of Map.set must not leave a second
-                // handle alive until the end of the function.
-                if let Rvalue::DictSet {
-                    dict,
-                    key,
-                    value: stored,
-                } = value
-                    && self.discarded_map_result(*dest)?
-                {
-                    let (insert, _) = self.dict_insert(dict, key, stored, local.ty)?;
-                    out.push_str(&format!("    {};\n", insert.delimited()));
+                // A second handle would be made for nothing, and live until the end
+                // of the function.
+                if self.is_discarded_receiver(*dest)? {
+                    let change = self.discarded_receiver_statement(value, local.ty)?;
+                    out.push_str(&format!("    {};\n", change.delimited()));
                     return Ok(());
                 }
                 // An append to a module variable, and the store in front of one,

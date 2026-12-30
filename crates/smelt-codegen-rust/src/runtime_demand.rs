@@ -173,6 +173,8 @@ declare_needs! {
     Date,
     /// JavaScript `Math.round`.
     MathRound,
+    /// JavaScript `%` of two numbers.
+    NumberRemainder,
     /// JavaScript `Math.max`/`Math.min` of two numbers.
     MathExtrema,
     /// The `parseInt`/`parseFloat` prefix parsers.

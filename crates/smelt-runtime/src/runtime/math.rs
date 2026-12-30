@@ -34,6 +34,23 @@ fn smelt_math_round(value: f64) -> f64 { let floor = value.floor(); let rounded 
 
 // @smelt:item-end
 
+// `fmod` finds the remainder one bit at a time, about 200 instructions for a
+// product by 48271. Both operands are whole in most programs, and an integer
+// division answers the same there. `as i64` is exact for a whole number below
+// 2^63, so the round trip tells a fraction, a NaN and an infinity from one; it
+// saturates at 2^63, which is therefore no whole number here. The sign bit
+// rules out a negative dividend and `-0`, whose remainder may be `-0`.
+// @smelt:item smelt_number_remainder when number_remainder
+/// JavaScript `dividend % divisor`.
+#[inline]
+fn smelt_number_remainder(dividend: f64, divisor: f64) -> f64 {
+    let (whole, by) = (dividend as i64, divisor as i64);
+    if dividend.is_sign_positive() && whole as f64 == dividend && whole != i64::MAX && by as f64 == divisor && by != 0 { return (whole % by) as f64; }
+    dividend % divisor
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_py_floor_div_int when python_division
 /// Python `int // int`: the quotient rounded toward negative infinity.
 fn smelt_py_floor_div_int(lhs: i64, rhs: i64) -> i64 { let quotient = lhs.wrapping_div(rhs); if lhs.wrapping_rem(rhs) != 0 && (lhs < 0) != (rhs < 0) { quotient - 1 } else { quotient } }

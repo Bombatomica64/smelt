@@ -470,6 +470,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "object_integrity" => Need::ObjectIntegrity,
         "date" => Need::Date,
         "math_round" => Need::MathRound,
+        "number_remainder" => Need::NumberRemainder,
         "math_extrema" => Need::MathExtrema,
         "parse_number" => Need::ParseNumber,
         "string_to_number" => Need::StringToNumber,
