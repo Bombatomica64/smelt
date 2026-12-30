@@ -104,6 +104,28 @@ fn members_behind_aliases() -> TestResult {
     verified_program("enum_members_behind_an_iterated_alias").map(drop)
 }
 
+/// The recorded limit: a container that a generic class or protocol holds, or that is
+/// unpacked, keeps the text. It is one container for all its names, so what is put in it
+/// at one is there at the others.
+///
+/// Planted defects (2026-12-30, each restored after):
+/// 1. a field read has its declared type, `list[T]`, not that of the instance:
+///    `read_from_a_generic_field`, `in_a_generic_base`, `behind_a_generic_protocol`,
+///    `in_a_generic_dictionary`; 2. the same for a field that is stored to:
+///    `stored_in_a_generic_field`; 3. the arguments a class gives its base not used:
+///    `in_a_generic_base`; 4. two types compared as wholes, not place by place:
+///    `in_a_generic_dictionary`; 5. what an operation answers not compared with where it
+///    goes: `unpacked_from_a_generic_field`.
+#[test]
+fn a_container_in_a_generic_class_keeps_the_text() -> TestResult {
+    verified_difference("enum_members_read_from_a_generic_field")?;
+    verified_difference("enum_members_stored_in_a_generic_field")?;
+    verified_difference("enum_members_in_a_generic_base")?;
+    verified_difference("enum_members_behind_a_generic_protocol")?;
+    verified_difference("enum_members_unpacked_from_a_generic_field")?;
+    verified_difference("enum_members_in_a_generic_dictionary").map(drop)
+}
+
 /// Behaviour, against `CPython`: parameters, defaults, answers, fields, properties,
 /// variables, items, tuples, generators and optionals that a member flows into.
 ///
