@@ -4,12 +4,12 @@
     "values": {
       "concrete": 15444,
       "generic": 680,
-      "erased": 5807
+      "erased": 5809
     },
     "reads": {
-      "concrete": 373,
+      "concrete": 372,
       "generic": 42,
-      "erased": 737
+      "erased": 738
     },
     "calls": {
       "concrete": 3062,
@@ -4684,7 +4684,7 @@
     },
     "packages/remeda/src/pathOr.ts": {
       "values": {
-        "concrete": 8,
+        "concrete": 9,
         "generic": 0,
         "erased": 11
       },
@@ -4786,14 +4786,14 @@
     },
     "packages/remeda/src/pipe.ts": {
       "values": {
-        "concrete": 73,
+        "concrete": 71,
         "generic": 0,
-        "erased": 25
+        "erased": 27
       },
       "reads": {
-        "concrete": 17,
+        "concrete": 16,
         "generic": 0,
-        "erased": 6
+        "erased": 7
       },
       "calls": {
         "concrete": 4,
@@ -4888,7 +4888,7 @@
     },
     "packages/remeda/src/prop.ts": {
       "values": {
-        "concrete": 14,
+        "concrete": 15,
         "generic": 0,
         "erased": 10
       },
