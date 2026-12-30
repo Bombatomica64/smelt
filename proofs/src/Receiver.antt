@@ -1,0 +1,342 @@
+-- Which frames clear the receiver channel. A call that names a receiver installs it, and the function that
+-- it is for takes it. Every other call installs nothing, and what it calls must find none. A program is a
+-- list of facts about its functions and the places that hold functions; both are numbers.
+--
+-- `Graph::clearing` in this_channel/entered.rs is `clearing`. It finds the two sets by a search. Here they are
+-- found by rounds and then checked by `settled`, and the theorems hold for all sets that pass.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Called use In, first, later
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Fact : Type 0 where
+  stored : ℕ → ℕ → Fact  -- what the first is or holds goes into the second
+  calls : ℕ → ℕ → Fact  -- the body calls it, or what it holds, and installs no receiver
+  asks : ℕ → Fact  -- the body does so with code that is not known
+  takes : ℕ → Fact  -- the body takes the receiver
+  wraps : ℕ → Fact  -- the body is no frame: it leaves the channel to what it calls
+  exposed : ℕ → Fact  -- a call that installs a receiver can find what is there
+
+abbrev pub Set : Type 0
+Set = ℕ → Bool
+
+unfoldable pub any_of : {A : Type 0} → (A → Bool) → List A → Bool
+any_of k [] = false
+any_of k (x ∷ xs) = k x || any_of k xs
+
+unfoldable pub all_of : {A : Type 0} → (A → Bool) → List A → Bool
+all_of k [] = true
+all_of k (x ∷ xs) = k x && all_of k xs
+
+unfoldable pub implied : Bool → Bool → Bool
+implied true b = b
+implied false b = true
+
+unfoldable pub is_wrapper : ℕ → Fact → Bool
+is_wrapper f (wraps g) = eqb g f
+is_wrapper f (stored a b) = false
+is_wrapper f (calls g c) = false
+is_wrapper f (asks g) = false
+is_wrapper f (takes g) = false
+is_wrapper f (exposed c) = false
+
+unfoldable pub wrapper : List Fact → Set
+wrapper p f = any_of (is_wrapper f) p
+
+unfoldable pub is_taker : ℕ → Fact → Bool
+is_taker f (takes g) = eqb g f
+is_taker f (stored a b) = false
+is_taker f (calls g c) = false
+is_taker f (asks g) = false
+is_taker f (wraps g) = false
+is_taker f (exposed c) = false
+
+unfoldable pub taker : List Fact → Set
+taker p f = any_of (is_taker f) p
+
+-- one more round of what a call that installs a receiver can enter
+unfoldable pub enters_by : List Fact → Set → ℕ → Fact → Bool
+enters_by p given n (stored a b) = eqb a n && given b
+enters_by p given n (calls f c) = eqb c n && (wrapper p f && given f)
+enters_by p given n (exposed c) = eqb c n
+enters_by p given n (asks f) = false
+enters_by p given n (takes f) = false
+enters_by p given n (wraps f) = false
+
+-- a frame that a receiver can enter clears the channel before it calls anything
+unfoldable pub guards : List Fact → Set → Set
+guards p given f = given f && not (wrapper p f)
+
+-- one more round of what hands on the receiver it finds
+unfoldable pub hands_by : List Fact → Set → Set → ℕ → Fact → Bool
+hands_by p given hands n (stored a b) = eqb b n && hands a
+hands_by p given hands n (calls f c) = eqb f n && (not (guards p given f) && hands c)
+hands_by p given hands n (asks f) = eqb f n && not (guards p given f)
+hands_by p given hands n (takes f) = eqb f n
+hands_by p given hands n (wraps f) = false
+hands_by p given hands n (exposed c) = false
+
+unfoldable pub calls_reader : Set → ℕ → Fact → Bool
+calls_reader hands f (calls g c) = eqb g f && hands c
+calls_reader hands f (asks g) = eqb g f
+calls_reader hands f (stored a b) = false
+calls_reader hands f (takes g) = false
+calls_reader hands f (wraps g) = false
+calls_reader hands f (exposed c) = false
+
+-- the rule
+unfoldable pub clears : List Fact → Set → Set → Set
+clears p given hands f = guards p given f && (not (taker p f) && any_of (calls_reader hands f) p)
+
+-- what the sets must keep, for each fact
+unfoldable pub kept_by : List Fact → Set → Set → Fact → Bool
+kept_by p given hands (stored a b) = implied (given b) (given a) && implied (hands a) (hands b)
+kept_by p given hands (calls f c) =
+  implied (hands c && not (guards p given f)) (hands f) && implied (wrapper p f && given f) (given c)
+kept_by p given hands (asks f) = implied (not (guards p given f)) (hands f)
+kept_by p given hands (takes f) = hands f && not (wrapper p f)
+kept_by p given hands (wraps f) = true
+kept_by p given hands (exposed c) = given c
+
+unfoldable pub settled : List Fact → Set → Set → Bool
+settled p given hands = all_of (kept_by p given hands) p
+
+-- What a run does. `Can p (held c g)`: the place c can hold the function g. `Can p (entered g)`: a call that
+-- installs a receiver can enter g.
+pub data Claim : Type 0 where
+  held : ℕ → ℕ → Claim
+  entered : ℕ → Claim
+
+pub data Can (p : List Fact) : Claim → Type 0 where
+  itself : {g : ℕ} → Can p (held g g)
+  moved : {a b g : ℕ} → In (stored a b) p → Can p (held a g) → Can p (held b g)
+  found : {c g : ℕ} → In (exposed c) p → Can p (held c g) → Can p (entered g)
+
+-- what the channel can hold when the body of f makes a call, if it held x when f was entered. It is empty
+-- after a take, after a clear, and once a function that f called has taken or cleared it.
+pub data Later (p : List Fact) (given hands : Set) (f : ℕ) (x : Option ℕ) : Option ℕ → Type 0 where
+  same : taker p f ≡ false → clears p given hands f ≡ false → Later p given hands f x x
+  empty : Later p given hands f x none
+
+-- `Entry g s x`: g was entered by a call that supplied s, and found x in the channel. A receiver is a number.
+-- The guard puts back what was there before a call, by a throw too, so a call leaves nothing else behind. A
+-- binding that a frame hands on (`smelt_push_binding`) is a receiver that this call installs, like any other.
+pub data Entry (p : List Fact) (given hands : Set) : ℕ → Option ℕ → Option ℕ → Type 0 where
+  starts : (g : ℕ) → Entry p given hands g none none
+  installed : {g : ℕ} (r : ℕ) → Can p (entered g) → Entry p given hands g (some r) (some r)
+  plain : {f c g : ℕ} {s x y : Option ℕ} → Entry p given hands f s x → wrapper p f ≡ false
+      → In (calls f c) p → Can p (held c g) → Later p given hands f x y → Entry p given hands g none y
+  -- code that is not known can call any function
+  unknown : {f : ℕ} (g : ℕ) {s x y : Option ℕ} → Entry p given hands f s x → wrapper p f ≡ false
+      → In (asks f) p → Later p given hands f x y → Entry p given hands g none y
+  -- a wrapper makes one call, for the call that entered it
+  passed : {w c g : ℕ} {s x : Option ℕ} → Entry p given hands w s x → wrapper p w ≡ true
+      → In (calls w c) p → Can p (held c g) → Entry p given hands g s x
+  passed_out : {w g : ℕ} {s x : Option ℕ} → Entry p given hands w s x → wrapper p w ≡ true
+      → In (asks w) p → Can p (entered g) → Entry p given hands g s x
+
+both : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both {a = true} e = (refl, e)
+both {a = false} e = absurd (grind_qf e)
+
+and_true : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+and_true {a = true} p q = q
+and_true {a = false} p q = absurd (grind_qf p)
+
+either : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+either true = inl refl
+either false = inr refl
+
+use_implied : {a b : Bool} → implied a b ≡ true → a ≡ true → b ≡ true
+unfolding implied
+use_implied {a = true} e q = e
+use_implied {a = false} e q = absurd (grind_qf q)
+
+not_true : {b : Bool} → b ≡ false → not b ≡ true
+not_true e = ap not e
+
+all_in : {A : Type 0} (k : A → Bool) (x : A) (xs : List A) → all_of k xs ≡ true → In x xs → k x ≡ true
+unfolding all_of
+all_in k x [] e i = elim i [ ]
+all_in k x (y ∷ xs) e first = (both e).0
+all_in k x (y ∷ xs) e (later i) = all_in k x xs (both e).1 i
+
+any_in : {A : Type 0} (k : A → Bool) (x : A) (xs : List A) → In x xs → k x ≡ true → any_of k xs ≡ true
+unfolding any_of
+any_in k x [] i e = elim i [ ]
+any_in k x (y ∷ xs) first e = subst (λ b. (b || any_of k xs) ≡ true) (sym e) refl
+any_in k x (y ∷ xs) (later i) e = go (k y) (any_in k x xs i e)
+  where
+    go : (b : Bool) → any_of k xs ≡ true → (b || any_of k xs) ≡ true
+    go true h = refl
+    go false h = h
+
+mod _ (p : List Fact) (given hands : Set) (ok : settled p given hands ≡ true) where
+  keeps : (f : Fact) → In f p → kept_by p given hands f ≡ true
+  unfolding settled
+  keeps f i = all_in (kept_by p given hands) f p ok i
+
+  unfoldable Means : Claim → Type 0
+  Means (held c g) = (given c ≡ true → given g ≡ true) × (hands g ≡ true → hands c ≡ true)
+  Means (entered g) = given g ≡ true
+
+  means : (c : Claim) → Can p c → Means c
+  unfolding Means kept_by
+  means c itself = (λ e. e, λ e. e)
+  means c (moved {a = a} {b = b} i m) =
+      ( λ e. (means _ m).0 (use_implied (both (keeps (stored a b) i)).0 e)
+      , λ e. use_implied (both (keeps (stored a b) i)).1 ((means _ m).1 e) )
+  means c (found {c = d} i m) = (means _ m).0 (keeps (exposed d) i)
+
+  not_entered : (f : ℕ) → given f ≡ false → guards p given f ≡ false
+  unfolding guards
+  not_entered f e = ap (λ b. b && not (wrapper p f)) e
+
+  no_frame : (f : ℕ) → wrapper p f ≡ true → guards p given f ≡ false
+  unfolding guards
+  no_frame f e = subst (λ b. (given f && not b) ≡ false) (sym e) (go (given f))
+    where
+      go : (b : Bool) → (b && false) ≡ false
+      go true = refl
+      go false = refl
+
+  -- a frame that leaves a reader's call to the channel, takes nothing and does not clear, is not entered
+  uncleared : (f : ℕ) → wrapper p f ≡ false → taker p f ≡ false → clears p given hands f ≡ false
+      → any_of (calls_reader hands f) p ≡ true → given f ≡ false
+  unfolding clears guards
+  uncleared f w t c a = go (either (given f))
+    where
+      go : (given f ≡ true) ⊎ (given f ≡ false) → given f ≡ false
+      go (inr e) = e
+      go (inl e) = absurd (grind_qf (sym c ∙ and_true (and_true e (not_true w)) (and_true (not_true t) a)))
+
+  -- what a frame finds is what its call supplied, or it hands nothing on; and only a function that a
+  -- receiver can enter is supplied one
+  unfoldable Fits : ℕ → Option ℕ → Option ℕ → Type 0
+  Fits g s x = ((x ≡ s) ⊎ (hands g ≡ false)) × ((s ≡ none) ⊎ (given g ≡ true))
+
+  from_uncleared : (f g : ℕ) (s x : Option ℕ) → Fits f s x → given f ≡ false
+      → hands f ≡ true → x ≡ none
+  unfolding Fits
+  from_uncleared f g s x (inl a, inl b) e h = a ∙ b
+  from_uncleared f g s x (inr a, b) e h = absurd (grind_qf (sym a ∙ h))
+  from_uncleared f g s x (inl a, inr b) e h = absurd (grind_qf (sym e ∙ b))
+
+  after_calls : (f c g : ℕ) (s x y : Option ℕ) → Fits f s x → wrapper p f ≡ false
+      → In (calls f c) p → Can p (held c g) → Later p given hands f x y → Fits g none y
+  unfolding Fits Means kept_by calls_reader
+  after_calls f c g s x y h w i m empty = (inl refl, inl refl)
+  after_calls f c g s x y h w i m (same t n) = (go (either (hands g)), inl refl)
+    where
+      go : (hands g ≡ true) ⊎ (hands g ≡ false) → (x ≡ none) ⊎ (hands g ≡ false)
+      go (inr e) = inr e
+      go (inl e) = inl (from_uncleared f g s x h closed
+          (use_implied (both (keeps (calls f c) i)).0 (and_true reads (not_true (not_entered f closed)))))
+        where
+          reads : hands c ≡ true
+          reads = (means _ m).1 e
+          closed : given f ≡ false
+          closed = uncleared f w t n (any_in (calls_reader hands f) (calls f c) p i
+            (and_true ((eqb-eq-true_iff f f).1 refl) reads))
+
+  after_asks : (f g : ℕ) (s x y : Option ℕ) → Fits f s x → wrapper p f ≡ false
+      → In (asks f) p → Later p given hands f x y → Fits g none y
+  unfolding Fits kept_by calls_reader
+  after_asks f g s x y h w i empty = (inl refl, inl refl)
+  after_asks f g s x y h w i (same t n) =
+      ( inl (from_uncleared f g s x h closed
+          (use_implied (keeps (asks f) i) (not_true (not_entered f closed))))
+      , inl refl )
+    where
+      closed : given f ≡ false
+      closed = uncleared f w t n (any_in (calls_reader hands f) (asks f) p i ((eqb-eq-true_iff f f).1 refl))
+
+  after_wrapper : (w c g : ℕ) (s x : Option ℕ) → Fits w s x → wrapper p w ≡ true
+      → In (calls w c) p → Can p (held c g) → Fits g s x
+  unfolding Fits Means kept_by
+  after_wrapper w c g s x (a, b) e i m = (left a, right b)
+    where
+      left : (x ≡ s) ⊎ (hands w ≡ false) → (x ≡ s) ⊎ (hands g ≡ false)
+      left (inl q) = inl q
+      left (inr q) = go (either (hands g))
+        where
+          go : (hands g ≡ true) ⊎ (hands g ≡ false) → (x ≡ s) ⊎ (hands g ≡ false)
+          go (inr r) = inr r
+          go (inl r) = absurd (grind_qf (sym q ∙ use_implied (both (keeps (calls w c) i)).0
+            (and_true ((means _ m).1 r) (not_true (no_frame w e)))))
+      right : (s ≡ none) ⊎ (given w ≡ true) → (s ≡ none) ⊎ (given g ≡ true)
+      right (inl q) = inl q
+      right (inr q) = inr ((means _ m).0 (use_implied (both (keeps (calls w c) i)).1 (and_true e q)))
+
+  after_wrapper_out : (w g : ℕ) (s x : Option ℕ) → Fits w s x → wrapper p w ≡ true
+      → In (asks w) p → Can p (entered g) → Fits g s x
+  unfolding Fits Means kept_by
+  after_wrapper_out w g s x (inl q, b) e i m = (inl q, inr (means _ m))
+  after_wrapper_out w g s x (inr q, b) e i m =
+      absurd (grind_qf (sym q ∙ use_implied (keeps (asks w) i) (not_true (no_frame w e))))
+
+  fits : {g : ℕ} {s x : Option ℕ} → Entry p given hands g s x → Fits g s x
+  unfolding Fits Means
+  fits (starts g) = (inl refl, inl refl)
+  fits (installed r m) = (inl refl, inr (means _ m))
+  fits (plain r w i m l) = after_calls _ _ _ _ _ _ (fits r) w i m l
+  fits (unknown g r w i l) = after_asks _ g _ _ _ (fits r) w i l
+  fits (passed r w i m) = after_wrapper _ _ _ _ _ (fits r) w i m
+  fits (passed_out r w i m) = after_wrapper_out _ _ _ _ (fits r) w i m
+
+  -- A function that takes the receiver finds what its own call supplied: the receiver of that call, or none
+  -- where the call names none.
+  pub takes_its_own : {g : ℕ} {s x : Option ℕ} → Entry p given hands g s x → In (takes g) p → x ≡ s
+  unfolding Fits kept_by
+  takes_its_own {g = g} {s = s} {x = x} r i = go (fits r)
+    where
+      go : Fits g s x → x ≡ s
+      go (inl q, b) = q
+      go (inr q, b) = absurd (grind_qf (sym q ∙ (both (keeps (takes g) i)).0))
+
+-- The sets, by as many rounds as there are nodes.
+unfoldable pub rounds : ℕ → Set → (Set → Set) → Set
+rounds zero start step = start
+rounds (suc n) start step = rounds n (step start) step
+
+unfoldable pub table : ℕ → Set → List Bool
+table zero s = []
+table (suc n) s = s n ∷ table n s
+
+unfoldable pub looked_up : ℕ → List Bool → Set
+looked_up zero bs k = false
+looked_up (suc n) [] k = false
+looked_up (suc n) (b ∷ bs) k = cond (eqb n k) b (looked_up n bs k)
+
+unfoldable pub nothing : Set
+nothing k = false
+
+-- a round over the nodes below n, whose result is a table: the next round reads it and does not run this one again
+unfoldable pub round : ℕ → List Fact → (Set → ℕ → Fact → Bool) → Set → Set
+round n p by known = looked_up n (table n (λ k. any_of (by known k) p))
+
+unfoldable pub given_in : ℕ → List Fact → Set
+given_in n p = rounds n nothing (round n p (enters_by p))
+
+unfoldable pub hands_in : ℕ → List Fact → Set → Set
+hands_in n p given = rounds n nothing (round n p (hands_by p given))
+
+-- Which of the nodes below n clear the channel, the last one first; no answer where the sets are not settled.
+unfoldable pub clearing : ℕ → List Fact → Option (List Bool)
+clearing n p = answer (given_in n p)
+  where
+    answer : Set → Option (List Bool)
+    answer given = with_hands (hands_in n p given)
+      where
+        with_hands : Set → Option (List Bool)
+        with_hands hands = cond (settled p given hands) (some (table n (clears p given hands))) none
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding any_of all_of implied is_wrapper wrapper is_taker taker enters_by guards hands_by calls_reader clears
+  kept_by settled rounds table looked_up nothing round given_in hands_in clearing
+runs = tt
