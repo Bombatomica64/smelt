@@ -35,7 +35,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{BinOp, IntWidth, Symbol, Type, TypeArgumentValue, TypeArguments, TypeId};
+use smelt_hir::{
+    BinOp, IntWidth, Symbol, Type, TypeArgumentValue, TypeArguments, TypeId, UnresolvedTypeArgument,
+};
 use smelt_mir::{
     BasicBlock, BlockId, BodyOwner, Callee, Constant, FuncId, LocalDecl, LocalId, LocalKind, Mir,
     MirBody, MirClosure, MirFunction, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
@@ -641,7 +643,12 @@ impl<'mir> Search<'mir> {
                         self.mir.types.get(at),
                         Some(Type::Optional(..) | Type::Unknown)
                     ),
-                    Some(TypeArgumentValue::Unresolved(_)) | None => false,
+                    // A type with no spelling is one that a test before the call
+                    // narrowed (`T & object`), which found the value there.
+                    Some(TypeArgumentValue::Unresolved(why)) => {
+                        why == UnresolvedTypeArgument::NotSpelled
+                    }
+                    None => false,
                 },
                 _ => true,
             }

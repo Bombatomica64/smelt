@@ -96,3 +96,12 @@ function knownRecord(items: Named[], at: number): string {
 }
 console.log(known(["a"], 0), known(["a"], 5));
 console.log(knownRecord([{ name: "n" }], 0), knownRecord([{ name: "n" }], 5));
+
+// A type guard finds the value there as well as a comparison does, so the caller keeps its parameter.
+function isObject(value?: unknown): value is object { return value !== null && (typeof value === "object" || typeof value === "function"); }
+function holds<T extends Record<any, any>>(obj: T, ask: (value: T[keyof T]) => boolean): boolean { return obj !== undefined && Object.keys(obj).some((key) => ask(obj[key])); }
+function findIn<T>(obj: T | null | undefined, ask?: (value: unknown) => boolean): string {
+  if (!isObject(obj)) return "nothing";
+  return holds(obj, ask ?? (() => true)) ? "found" : "empty";
+}
+console.log(findIn({ a: 1 }), findIn<{ a: number }>(undefined), findIn({}));

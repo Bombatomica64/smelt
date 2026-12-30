@@ -858,6 +858,7 @@ fn a_tested_element_of_a_type_parameter_is_an_option() -> TestResult {
         "fn count<T: ",
         "fn pick<T: ",
         "fn asked_again<T: ",
+        "fn find_in<T: ",
     ] {
         ensure(
             program.contains(expected),
