@@ -32,15 +32,17 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
     ) -> TypeArguments {
         let mut stated = self.type_args_at(call.span, false);
-        self.state_claims(call, &mut stated);
+        self.state_claims(call, &[], &mut stated);
         stated
     }
 
     /// States the arguments of `call` that are a claim about its answer
-    /// ([`Self::is_claimed_by_caller`]) as the untyped value that it answers.
+    /// ([`Self::is_claimed_by_caller`]) as the untyped value that it answers. The function
+    /// takes a value of each parameter that `taken` names, its receiver included.
     fn state_claims(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
+        taken: &[String],
         stated: &mut TypeArguments,
     ) {
         let TypeArguments::Each(arguments) = stated else {
@@ -49,9 +51,10 @@ impl ModuleBuilder<'_> {
         let Some(names) = self.checker_callee_parameters_name(call) else {
             return;
         };
+        let names = |name: &str| names(name) || taken.iter().any(|known| known == name);
         for argument in arguments {
             if let TypeArgumentValue::Resolved(ty) = argument.value
-                && self.is_claimed_by_caller(argument.param, ty, &names)
+                && self.is_claimed_by_caller(argument.param, ty, names)
             {
                 argument.value =
                     TypeArgumentValue::Resolved(self.unknown_type(NotNewErasure::TypeArgument));
@@ -108,18 +111,32 @@ impl ModuleBuilder<'_> {
         own_body: bool,
     ) -> TypeArguments {
         let mut stated = self.type_args_at(call.span, own_body);
-        self.state_claims(call, &mut stated);
-        let (TypeArguments::Each(arguments), Item::Function(function)) =
-            (&mut stated, self.item_ref(item))
-        else {
+        let Item::Function(function) = self.item_ref(item) else {
+            self.state_claims(call, &[], &mut stated);
             return stated;
         };
         let lowered: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
-        let declared: Vec<Symbol> = function
+        let (taken, dropped): (Vec<Symbol>, Vec<Symbol>) = function
             .type_params
             .iter()
             .map(|param| param.name)
-            .collect();
+            .partition(|own| {
+                lowered
+                    .iter()
+                    .any(|param| self.mentions_type_param_named(*param, *own))
+            });
+        let spelled = |names: &[Symbol]| -> Vec<String> {
+            names
+                .iter()
+                .filter_map(|name| support::source_spelling(&self.ctx.krate, *name))
+                .map(str::to_owned)
+                .collect()
+        };
+        let (taken, dropped) = (spelled(&taken), spelled(&dropped));
+        self.state_claims(call, &taken, &mut stated);
+        let TypeArguments::Each(arguments) = &mut stated else {
+            return stated;
+        };
         let Some(names) = self.checker_callee_parameters_name(call) else {
             return stated;
         };
@@ -129,15 +146,7 @@ impl ModuleBuilder<'_> {
             let Some(name) = support::source_spelling(&self.ctx.krate, argument.param) else {
                 continue;
             };
-            let is_dropped = declared
-                .iter()
-                .find(|own| support::source_spelling(&self.ctx.krate, **own) == Some(name))
-                .is_some_and(|own| {
-                    !lowered
-                        .iter()
-                        .any(|param| self.mentions_type_param_named(*param, *own))
-                });
-            if is_dropped && names(name) {
+            if dropped.iter().any(|own| own == name) && names(name) {
                 argument.value =
                     TypeArgumentValue::Unresolved(UnresolvedTypeArgument::DroppedByLowering);
             }

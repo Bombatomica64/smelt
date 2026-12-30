@@ -374,8 +374,13 @@ impl ModuleBuilder<'_> {
             };
             items.push(item);
         }
-        // A list of claims alone holds what was answered: nothing in it says more.
+        // A list of calls that answer claims holds what was answered: nothing in it says
+        // more.
         if type_hint.is_none()
+            && array
+                .elements
+                .iter()
+                .all(|element| matches!(element, ArrayExpressionElement::CallExpression(_)))
             && let Some(answers) = items
                 .iter()
                 .map(|item| self.claimed_answer(*item, body))

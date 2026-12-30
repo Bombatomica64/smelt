@@ -2,3 +2,5 @@ text string [ 'text' ]
 5 number
 [ undefined ] null null
 { n: 'text' }
+4 undefined gone
+undefined true [ 2, undefined ]
