@@ -8,11 +8,12 @@
 
 use super::*;
 
-/// The shared fixture: `match` reads `this` and is installed as a field.
+/// The shared fixture: `match` reads `this` and is installed as a field, of
+/// another type than the interface's method.
 const FIELD_VIEWED_AS_INTERFACE: &str = r"
 interface Router {
   name: string;
-  match(path: string): string;
+  match(path: string): string | number;
 }
 function match<R extends Router>(this: R, path: string): string {
   return (this as any).name + ':' + path;
@@ -21,7 +22,7 @@ class R1 implements Router {
   name: string = 'r1';
   match: typeof match = match;
 }
-function viaInterface(routers: Router[]): string {
+function viaInterface(routers: Router[]): string | number {
   return routers[0].match('p');
 }
 console.log(viaInterface([new R1()]));

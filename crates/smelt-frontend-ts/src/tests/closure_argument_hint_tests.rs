@@ -195,12 +195,25 @@ fn an_interface_method_keeps_its_parameter_list() -> Result<(), String> {
     lower_ok(
         ts!(r"
 interface Log<T> { all(first: T, second?: T, ...more: T[]): number; }
-export function take(f: Log<number>['all']): number { return f(1); }
+export function take(log: Log<number>): number { const all = log.all; return all(1); }
 "),
         &mut ctx,
     )?;
-    let taken = taken_function(&ctx)?;
-    ensure!(taken.required_params == Some(1), "{taken:?}");
-    ensure!(taken.rest == Some(2), "{taken:?}");
+    let number = ctx.krate.types.intern(Type::Float);
+    let read = ctx
+        .krate
+        .types
+        .all()
+        .iter()
+        .filter_map(|ty| match ty {
+            Type::Function(function) if function.params.first() == Some(&number) => Some(function),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [all] = read.as_slice() else {
+        return Err(format!("one function takes a number first: {read:?}"));
+    };
+    ensure!(all.required_params == Some(1), "{all:?}");
+    ensure!(all.rest == Some(2), "{all:?}");
     Ok(())
 }
