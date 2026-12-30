@@ -132,6 +132,7 @@ mod claimed_answer;
 mod class_getter_slot;
 mod class_keyed_read;
 mod class_keyed_write;
+pub(crate) mod class_receivers;
 mod closure_call;
 mod closures;
 mod coercion;

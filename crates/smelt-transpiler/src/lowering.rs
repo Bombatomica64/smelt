@@ -934,8 +934,10 @@ fn lower(krate: &smelt_hir::Crate) -> Result<smelt_mir::Mir, io::Error> {
 
 /// Optimizes `lowered` and settles its types.
 fn optimize_and_settle(
-    lowered: smelt_mir::Mir,
+    mut lowered: smelt_mir::Mir,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
+    // First, so that the optimizer drops the class values that this leaves unread.
+    smelt_codegen_rust::settle_class_receivers(&mut lowered);
     let mut mir = smelt_mir::optimize_observed(lowered, timing::report)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
     let mut settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);
