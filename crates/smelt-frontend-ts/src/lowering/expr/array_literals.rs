@@ -373,6 +373,9 @@ impl ModuleBuilder<'_> {
             };
             items.push(item);
         }
+        if type_hint.is_none() {
+            self.claim_mixed_items(array, &mut items, body);
+        }
         let type_hint = arm_elements
             .iter()
             .find(|element| {
@@ -433,6 +436,27 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(array.span.start, array.span.end),
         }))
+    }
+
+    /// Makes each of `items` that a call answered untyped the claim it is, where the
+    /// others have a type, which is the one the list then takes: `[get(o, k), 2]`.
+    fn claim_mixed_items(
+        &mut self,
+        array: &oxc::ast::ast::ArrayExpression<'_>,
+        items: &mut [smelt_hir::ExprId],
+        body: &mut Body,
+    ) {
+        let is_typed = |item: &smelt_hir::ExprId| {
+            self.ctx.krate.types.get(Self::expr_ty(body, *item)) != Some(&Type::Unknown)
+        };
+        if !items.iter().any(is_typed) {
+            return;
+        }
+        for (element, item) in array.elements.iter().zip(items) {
+            if let ArrayExpressionElement::CallExpression(call) = element {
+                *item = self.claimed_call_result(call, *item, body);
+            }
+        }
     }
 
     /// Infer one item type for an array literal, preserving nullability when needed.

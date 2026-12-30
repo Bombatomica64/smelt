@@ -27,7 +27,11 @@
 //!   to text where every arm has a text of its own.
 //!
 //! A temporary that only collects values (`c ? o.v : 1`) is not a use: it is as
-//! wide as the reads it collects, if its own uses allow it ([`Carriers`]).
+//! wide as the reads it collects, if its own uses allow it ([`Carriers`]). So is a
+//! list or an object written around what a generic call answered
+//! (`console.log({ name: get(o, k) })`), whose items nobody gave a type: where each use
+//! of it takes any value, it holds what was answered. A write into it is no use of what
+//! it holds, and an entry read out of it (`o.name.length`) is one at the narrow type.
 //!
 //! A use that needs the narrow type is not left to convert the wide value where
 //! it takes it. The check belongs to the read: there a `try` around the use
@@ -118,7 +122,7 @@ fn read_as(
     how: (Asks, bool),
     mut candidates: impl FnMut(&Uses<'_>, &[BasicBlock], &[(LocalId, TypeId)]) -> DeclaredTypes,
 ) {
-    let widened: Vec<(BodyOwner, DeclaredTypes)> = {
+    let widened: Vec<(BodyOwner, DeclaredTypes, HashSet<LocalId>)> = {
         let program = &*mir;
         let records = Records::of(program);
         let bodies = facts.reads.iter().filter_map(|(owner, reads)| {
@@ -134,21 +138,87 @@ fn read_as(
                 asks: how.0,
             };
             let wide = candidates(&uses, body.blocks, &reads.narrowed);
-            let kept = taken_reads(
+            let answers = if how == (Asks::Value, true) {
+                answers_claimed(body.blocks)
+            } else {
+                HashSet::new()
+            };
+            let (kept, literals) = taken_reads(
                 Uses {
                     reads: wide,
                     ..uses
                 },
                 body.blocks,
+                answers,
             );
-            (!kept.is_empty()).then_some((*owner, kept))
+            (!kept.is_empty()).then_some((*owner, kept, literals))
         });
         bodies.collect()
     };
-    for (owner, reads) in widened {
+    for (owner, mut reads, literals) in widened {
+        type_literals(mir, owner, &literals, &mut reads);
         if let Some((locals, blocks)) = body_mut(mir, owner) {
             widen(locals, blocks, &reads, how);
         }
+    }
+}
+
+/// The temporaries that hold what a call answered at the type claimed of it, read in
+/// `blocks`.
+fn answers_claimed(blocks: &[BasicBlock]) -> HashSet<LocalId> {
+    let is_claim = |value: &Rvalue| {
+        matches!(
+            value,
+            Rvalue::ClaimedRead {
+                missing: Some(_),
+                ..
+            }
+        )
+    };
+    blocks
+        .iter()
+        .flat_map(|block| {
+            let guarded = match &block.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    dest,
+                    ..
+                }) if is_claim(value) => Some(*dest),
+                _ => None,
+            };
+            let claims = block.statements.iter().filter_map(move |own| match own {
+                Statement::Assign { dest, value } if is_claim(value) => Some(*dest),
+                _ => None,
+            });
+            claims.chain(guarded)
+        })
+        .collect()
+}
+
+/// Gives each of `literals` that is among `reads`, taken as any value, the type of one
+/// that holds any value: a list, or a dictionary with the keys it is written with.
+fn type_literals(
+    mir: &mut Mir,
+    owner: BodyOwner,
+    literals: &HashSet<LocalId>,
+    reads: &mut DeclaredTypes,
+) {
+    if literals.is_empty() {
+        return;
+    }
+    let string = mir.types.intern(Type::String);
+    for (literal, held) in reads {
+        let own = literals.contains(literal).then(|| mir.body(owner));
+        let Some(own) = own.flatten().and_then(|body| body.local_decl(*literal)) else {
+            continue;
+        };
+        let ty = match mir.types.get(own.ty) {
+            Some(Type::List(_)) => Type::List(*held),
+            Some(Type::Dict(key, _)) => Type::Dict(*key, *held),
+            Some(Type::Class { .. }) => Type::Dict(string, *held),
+            _ => continue,
+        };
+        *held = mir.types.intern(ty);
     }
 }
 
@@ -229,21 +299,25 @@ pub(super) fn accepted_reads(
         kept,
         asks: Asks::Value,
     };
-    taken_reads(uses, body.blocks)
+    taken_reads(uses, body.blocks, HashSet::new()).0
 }
 
 /// The reads of `uses` each use of which asks for the value so, with the temporaries
-/// that collect them.
-fn taken_reads(mut uses: Uses<'_>, blocks: &[BasicBlock]) -> DeclaredTypes {
+/// that collect them, and the literals around `answers`.
+fn taken_reads(
+    mut uses: Uses<'_>,
+    blocks: &[BasicBlock],
+    answers: HashSet<LocalId>,
+) -> (DeclaredTypes, HashSet<LocalId>) {
     if uses.reads.is_empty() {
-        return uses.reads;
+        return (uses.reads, HashSet::new());
     }
-    let carriers = Carriers::collect(&mut uses, blocks);
+    let carriers = Carriers::collect(&mut uses, blocks, answers);
     let mut refused = HashSet::new();
     for block in blocks {
         for statement in &block.statements {
-            if !carriers.is_step(statement) {
-                uses.refuse_in_statement(statement, &mut refused);
+            if !carriers.is_step(statement, &uses) {
+                uses.refuse_in_statement(statement, carriers.written_into(statement), &mut refused);
             }
         }
         if let Some(terminator) = &block.terminator {
@@ -251,10 +325,9 @@ fn taken_reads(mut uses: Uses<'_>, blocks: &[BasicBlock]) -> DeclaredTypes {
         }
     }
     carriers.settle(&mut refused);
-    uses.reads
-        .into_iter()
-        .filter(|(local, _)| !refused.contains(local))
-        .collect()
+    let taken = uses.reads.into_iter();
+    let taken = taken.filter(|(local, _)| !refused.contains(local));
+    (taken.collect(), carriers.literals)
 }
 
 /// The type a `return` of the body `owner` fills: what its promise settles to,
@@ -311,58 +384,146 @@ impl DeclaredResult {
 /// `console.log(c ? o.v : 1)` assigns `o.v` on one path and `1` on the other to
 /// one temporary, typed by the narrowed read.
 struct Carriers {
-    /// By temporary, the narrowed reads and carriers assigned to it.
+    /// By temporary, the narrowed reads and carriers assigned to it, or written as
+    /// items of the literal it holds.
     sources: HashMap<LocalId, Vec<LocalId>>,
+    /// Those that hold such a literal, and the variables it is assigned to.
+    literals: HashSet<LocalId>,
 }
 
 impl Carriers {
-    /// The carriers of one body, which join `uses.reads`.
-    fn collect(uses: &mut Uses<'_>, blocks: &[BasicBlock]) -> Self {
+    /// The carriers of one body, which join `uses.reads`: a literal is one where it
+    /// holds one of `answers`, or what carries one.
+    fn collect(uses: &mut Uses<'_>, blocks: &[BasicBlock], mut answers: HashSet<LocalId>) -> Self {
+        let mut literals: HashMap<LocalId, Vec<LocalId>> = HashMap::new();
         let mut copies: HashMap<LocalId, Vec<LocalId>> = HashMap::new();
         let mut computed = HashSet::new();
+        // What is assigned a literal, and how often each is assigned anything else.
+        let mut written = HashSet::new();
+        let mut assigned: HashMap<LocalId, usize> = HashMap::new();
+        let mut assign = |dest| {
+            let times = assigned.entry(dest).or_default();
+            *times = times.saturating_add(1);
+        };
         for block in blocks {
             for statement in &block.statements {
                 match handed_on(statement) {
                     Some((operand, dest)) => {
+                        assign(dest);
                         if let Some(source) = operand.local() {
                             copies.entry(source).or_default().push(dest);
                         }
                     }
-                    None => computed.extend(statement.defs()),
+                    None => {
+                        if !answers.is_empty()
+                            && let Some((items, literal)) = literal_items(statement)
+                        {
+                            written.insert(literal);
+                            for item in items.iter().filter_map(|item| item.local()) {
+                                literals.entry(item).or_default().push(literal);
+                            }
+                        } else if let Statement::Assign { dest, .. } = statement {
+                            assign(*dest);
+                        }
+                        computed.extend(statement.defs());
+                    }
                 }
             }
             if let Some(Terminator::Call { dest, .. } | Terminator::Await { dest, .. }) =
                 &block.terminator
             {
                 computed.insert(*dest);
+                assign(*dest);
             }
         }
+        // The variables that hold nothing but one literal, or one of several
+        // (`c ? [get(o, k)] : [1]`).
+        let is_fresh = |own: &LocalId| written.contains(own) && !assigned.contains_key(own);
+        let mut fresh: HashMap<LocalId, usize> = HashMap::new();
+        for dest in copies
+            .iter()
+            .filter(|(own, _)| is_fresh(own))
+            .flat_map(|(_, to)| to)
+        {
+            let times = fresh.entry(*dest).or_default();
+            *times = times.saturating_add(1);
+        }
         let mut sources: HashMap<LocalId, Vec<LocalId>> = HashMap::new();
+        let mut held = HashSet::new();
         let mut pending: Vec<LocalId> = uses.reads.keys().copied().collect();
         pending.sort_unstable_by_key(|local| local.0);
         while let Some(source) = pending.pop() {
             let Some(declared) = uses.reads.get(&source).copied() else {
                 continue;
             };
-            for dest in copies.get(&source).into_iter().flatten() {
-                match uses.reads.get(dest) {
-                    // A narrowed read inside a `try` is an operation of its own.
-                    Some(held) if *held != declared || !sources.contains_key(dest) => continue,
-                    Some(_) => {}
-                    None if computed.contains(dest) || !uses.may_carry(*dest, declared) => continue,
-                    None => {
-                        uses.reads.insert(*dest, declared);
-                        pending.push(*dest);
+            let copied = copies.get(&source).into_iter().flatten();
+            // `const o = { name: get(o, k) }`: the variable holds the literal itself.
+            let holders: Vec<LocalId> = if held.contains(&source) {
+                let is_same = |dest: &&LocalId| {
+                    let times = assigned.get(dest);
+                    (times == Some(&1) || times == fresh.get(dest))
+                        && !computed.contains(dest)
+                        && uses.local_type(**dest) == uses.local_type(source)
+                };
+                copied.filter(is_same).copied().collect()
+            } else {
+                for dest in copied {
+                    match uses.reads.get(dest) {
+                        // A narrowed read inside a `try` is an operation of its own.
+                        Some(own) if *own != declared || !sources.contains_key(dest) => continue,
+                        Some(_) => {}
+                        None if computed.contains(dest) || !uses.may_carry(*dest, declared) => {
+                            continue;
+                        }
+                        None => {
+                            uses.reads.insert(*dest, declared);
+                            pending.push(*dest);
+                        }
+                    }
+                    sources.entry(*dest).or_default().push(source);
+                    if answers.contains(&source) {
+                        answers.insert(*dest);
                     }
                 }
-                sources.entry(*dest).or_default().push(source);
+                Vec::new()
+            };
+            let around = answers
+                .contains(&source)
+                .then(|| literals.get(&source))
+                .flatten();
+            let around = around.into_iter().flatten().copied();
+            let around = around.filter(|literal| !assigned.contains_key(literal));
+            for holder in holders.into_iter().chain(around) {
+                if !uses.may_hold_any(holder) {
+                    continue;
+                }
+                if uses.reads.insert(holder, declared).is_none() {
+                    pending.push(holder);
+                }
+                sources.entry(holder).or_default().push(source);
+                answers.insert(holder);
+                held.insert(holder);
             }
         }
-        Self { sources }
+        Self {
+            sources,
+            literals: held,
+        }
     }
 
-    /// Whether `statement` does nothing but hand a narrowed read to its carrier.
-    fn is_step(&self, statement: &Statement) -> bool {
+    /// Whether `statement` does nothing with the reads of `uses` but hand them to their
+    /// carrier.
+    fn is_step(&self, statement: &Statement, uses: &Uses<'_>) -> bool {
+        if let Some((_, literal)) = literal_items(statement)
+            && let Some(own) = self.sources.get(&literal)
+        {
+            // A key that is a narrowed read is asked for its text.
+            let is_item = |read: &LocalId| own.contains(read);
+            return uses
+                .visited(|visit| statement.read_locals(visit))
+                .iter()
+                .all(is_item);
+        }
         matches!(
             statement,
             Statement::Assign { dest, value: Rvalue::Use(operand) }
@@ -370,6 +531,18 @@ impl Carriers {
                     self.sources.get(dest).is_some_and(|own| own.contains(&source))
                 })
         )
+    }
+
+    /// The literal of these that `statement` writes an entry of.
+    fn written_into(&self, statement: &Statement) -> Option<LocalId> {
+        let Statement::AssignPlace {
+            place: Place::Field { base, .. } | Place::Index { base, .. },
+            ..
+        } = statement
+        else {
+            return None;
+        };
+        self.literals.contains(base).then_some(*base)
     }
 
     /// Refuses the reads whose carrier is refused, and the carriers left with
@@ -474,6 +647,18 @@ const fn handed_on(statement: &Statement) -> Option<(&Operand, LocalId)> {
         return None;
     };
     Some((operand, *dest))
+}
+
+/// The items of the list or the object that `statement` writes, and where.
+fn literal_items(statement: &Statement) -> Option<(Vec<&Operand>, LocalId)> {
+    let Statement::Assign { dest, value } = statement else {
+        return None;
+    };
+    match value {
+        Rvalue::List(items) => Some((items.iter().collect(), *dest)),
+        Rvalue::Dict(entries) => Some((entries.iter().map(|(_, item)| item).collect(), *dest)),
+        _ => None,
+    }
 }
 
 /// The absences of a value that may be either, the inner one first.
@@ -707,6 +892,31 @@ impl Uses<'_> {
             && matches!(self.slot(own.ty, None), Slot::Arms(held) if held.present.len() < wide.present.len())
     }
 
+    /// Whether the literal `local` holds can be one that holds any value
+    /// ([`type_literals`]), and is none yet. An object with a function in it is not:
+    /// the function may ask for the object at its type.
+    fn may_hold_any(&self, local: LocalId) -> bool {
+        let types = &self.mir.types;
+        let is_erased = |ty| types.get(ty) == Some(&Type::Unknown);
+        let Some(own) = self.locals.get(local.index()) else {
+            return false;
+        };
+        let is_open = match types.get(own.ty) {
+            Some(Type::List(item) | Type::Dict(_, item)) => !is_erased(*item),
+            Some(Type::Class { name, .. }) => {
+                self.mir.interface_named(*name).is_some_and(|record| {
+                    let is_function =
+                        |field: &MirField| matches!(types.get(field.ty), Some(Type::Function(_)));
+                    record.methods.is_empty()
+                        && record.extends.is_empty()
+                        && !record.fields.iter().any(is_function)
+                })
+            }
+            _ => false,
+        };
+        is_open && !matches!(own.kind, LocalKind::Param { .. })
+    }
+
     /// Whether the compiler made the local `own`: its type is nobody's word.
     pub(super) fn is_made_up(&self, own: &LocalDecl) -> bool {
         match own.kind {
@@ -766,9 +976,18 @@ impl Uses<'_> {
         refused.extend(needed);
     }
 
-    /// Adds to `refused` the reads `statement` needs at their narrow type.
-    fn refuse_in_statement(&self, statement: &Statement, refused: &mut HashSet<LocalId>) {
-        let needed = self.visited(|visit| statement.read_locals(visit));
+    /// Adds to `refused` the reads `statement` needs at their narrow type, which is not
+    /// what it needs `written` for, the literal it writes an entry of.
+    fn refuse_in_statement(
+        &self,
+        statement: &Statement,
+        written: Option<LocalId>,
+        refused: &mut HashSet<LocalId>,
+    ) {
+        let mut needed = self.visited(|visit| statement.read_locals(visit));
+        if let Some(at) = needed.iter().position(|own| Some(*own) == written) {
+            needed.swap_remove(at);
+        }
         if needed.is_empty() {
             return;
         }

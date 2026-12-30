@@ -22,6 +22,13 @@ fn an_undeclared_key_answers_what_the_object_holds() -> TestResult {
     verified_program("undeclared_keys_in_a_generic_function", &[]).map(drop)
 }
 
+/// Rule: `o?.[key]` reads such a record as `o[key]` does, and an absent one is
+/// `undefined`.
+#[test]
+fn an_undeclared_key_of_a_record_that_may_be_absent() -> TestResult {
+    verified_program("undeclared_keys_behind_a_test", &[]).map(drop)
+}
+
 /// Rule: code that has the object without its type can add a property to it, and then the
 /// record is open: directly, in a callback, in the only function that has the object, in
 /// an object that holds it, and through a second call.
