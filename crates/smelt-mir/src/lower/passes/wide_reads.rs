@@ -1544,11 +1544,12 @@ impl Uses<'_> {
     }
 
     /// Whether the text of a value of `ty` is the same whatever type it is read
-    /// at: that of a primitive, or the joined texts of an array of them.
+    /// at: that of a primitive, or the joined texts of an array of them. A value of a
+    /// type parameter is asked for its text as one without a type is.
     fn has_own_text(&self, ty: TypeId) -> bool {
         let present = self.present(ty);
         match self.mir.types.get(present) {
-            Some(Type::Symbol) => true,
+            Some(Type::Symbol | Type::TypeParam { .. }) => true,
             Some(Type::List(item)) => self.has_own_text(*item),
             Some(Type::Tuple(items) | Type::Union(items)) => {
                 items.iter().all(|item| self.has_own_text(*item))

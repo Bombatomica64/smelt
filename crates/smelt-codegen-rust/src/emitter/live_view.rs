@@ -1046,8 +1046,13 @@ impl FunctionEmitter<'_> {
             }
             // A value of another type than the field's is handed back, not
             // coerced: the runtime keeps it on the object, shadowing the field.
-            let guard = if stray.iter().any(|own| own == key) {
-                erased_value_is(self.mir, "value", field.ty)
+            let guard = if is_stray {
+                let held_text = self.rendered_type(field.ty)?;
+                Some(crate::stray_storage::kind_fits_text(
+                    self.mir,
+                    "value",
+                    (field.ty, held_text.as_str()),
+                ))
             } else {
                 erased_value_fits(self.mir, "value", field.ty)
             }

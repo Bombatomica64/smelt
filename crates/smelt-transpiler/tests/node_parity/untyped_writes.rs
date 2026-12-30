@@ -57,6 +57,14 @@ fn a_property_of_a_generic_class_is_looked_at_after_any_wrote() -> TestResult {
     verify_node_parity("marked_generic_class")
 }
 
+/// Rule (#706): the same for a generic class that no class extends, and for a property
+/// whose type is a parameter: a text in a `V` that is `number` was read as `NaN`. A view
+/// of the object at other type arguments writes and reads what the object keeps.
+#[test]
+fn a_generic_class_without_subclasses_keeps_what_any_wrote() -> TestResult {
+    verify_node_parity("marked_class_without_subclass")
+}
+
 /// Rule (#706): an object that was stored as a dictionary, and is then read as a
 /// record, is one object for both, whatever either is given.
 ///

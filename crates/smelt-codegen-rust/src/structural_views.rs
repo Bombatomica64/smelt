@@ -624,6 +624,13 @@ fn reads_a_class(mir: &Mir) -> bool {
 /// fields. A target declaring one of those does not [`shares`] with the
 /// class, and its conversion keeps copying.
 pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField>> {
+    let lends = is_viewable_shape(mir, name).is_some() || is_viewable_class(mir, name).is_some();
+    lends.then(|| stored_properties(mir, name)).flatten()
+}
+
+/// The properties an object of the record type `name` stores as fields, whether or not
+/// it can lend them to a view ([`view_source_fields`]): a generic class has them too.
+pub(crate) fn stored_properties(mir: &Mir, name: Symbol) -> Option<Vec<MirField>> {
     if let Some(shape) = is_viewable_shape(mir, name) {
         // A getter an object literal gives is no value to lend.
         let stored =
@@ -632,7 +639,7 @@ pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField
         fields.retain(stored);
         return Some(fields);
     }
-    let class = is_viewable_class(mir, name)?;
+    let class = cell_class(mir, name)?;
     let slots = crate::classes::own_virtual_slot_names(mir, class);
     let accessors: HashSet<Symbol> = class
         .descriptors
@@ -675,13 +682,18 @@ pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField
 /// The statics frame of a class a function evaluates per call qualifies too:
 /// it is the class value, and its cell holds the statics a view shares.
 pub(crate) fn is_viewable_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::MirClass> {
+    cell_class(mir, name).filter(|class| class.type_params.is_empty())
+}
+
+/// The class named `name`, when its instances are records in a cell and not functions.
+fn cell_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::MirClass> {
     let class = crate::classes::find_class(mir, name)?;
     let callable = mir
         .interfaces
         .iter()
         .find(|interface| interface.name == name)
         .is_some_and(|interface| crate::classify::is_callable_shape(mir, interface));
-    (class.type_params.is_empty() && !callable).then_some(class)
+    (!callable).then_some(class)
 }
 
 /// The subclass relation of a program's classes, indexed once so the
