@@ -156,9 +156,11 @@ fn takes_a_method_as_a_value(mir: &Mir) -> bool {
     let methods = mir
         .functions
         .iter()
-        .filter_map(|function| match function.origin {
-            HirOrigin::ClassMethod { method, .. } if !is_arrow_field(mir, function) => Some(method),
-            _ => None,
+        .filter_map(|function| {
+            let HirOrigin::ClassMethod { method, .. } = function.origin else {
+                return None;
+            };
+            (!is_arrow_field(mir, function)).then_some(method)
         })
         .collect::<HashSet<_>>();
     let is_method_read = |body: MirBody<'_>, operand: &Operand| {
