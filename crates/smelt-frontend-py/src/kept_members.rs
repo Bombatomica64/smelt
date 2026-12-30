@@ -37,16 +37,17 @@
     reason = "the lowering reads what this module finds"
 )]
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use ruff_python_ast::visitor::transformer::Transformer as _;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{CmpOp, Expr, ModModule, Parameters, Pattern, Stmt};
 use ruff_text_size::Ranged;
 use ruff_text_size::TextRange;
 
 use crate::lowering::{
-    ModuleBuilder, TypedDicts, typed_dict_names, with_functional_typed_dicts_written,
+    ModuleBuilder, QuotedAnnotations, TypedDicts, typed_dict_names,
+    with_functional_typed_dicts_written,
 };
 
 /// The class of a value that is an `int` and in a slot for a `float`.
@@ -334,12 +335,16 @@ impl KeptMembers {
     /// Read the parsed `modules`. No container keeps the classes `left_out`.
     pub(crate) fn of_modules(modules: &[(String, ModModule)], left_out: &BTreeSet<String>) -> Self {
         let written = modules.iter().map(|(_, module)| {
-            with_functional_typed_dicts_written(module, &typed_dict_names(module))
-                .map_or(Cow::Borrowed(module), Cow::Owned)
+            let functional = with_functional_typed_dicts_written(module, &typed_dict_names(module));
+            let mut body = functional.unwrap_or_else(|| module.clone());
+            for stmt in &mut body.body {
+                QuotedAnnotations.visit_stmt(stmt);
+            }
+            body
         });
         let bodies = written.collect::<Vec<_>>();
         let mut slots = Slots {
-            keys: TypedDicts::read(bodies.iter().map(AsRef::as_ref)).keys(),
+            keys: TypedDicts::read(bodies.iter()).keys(),
             ..Slots::default()
         };
         let mut declared_in = HashMap::new();
@@ -781,22 +786,36 @@ impl Slots {
         }
     }
 
-    /// What is asked of each slot, or of one that its values go on to.
+    /// What is asked of each slot, or of one that its values go on to. A question about a
+    /// container is one about each name it has: `put(names, what)` puts `what` in it.
     fn asked_later(&self) -> BTreeMap<&Slot, BTreeSet<&Asked>> {
         let mut asked: BTreeMap<&Slot, BTreeSet<&Asked>> = BTreeMap::new();
         for (slot, question) in &self.asked {
             asked.entry(slot).or_default().insert(question);
         }
+        // All that `print` is given is no one container: only what a function of the
+        // program takes is.
+        let sources = self
+            .flows
+            .iter()
+            .filter_map(|(origin, _)| self.source(origin));
+        let read: HashSet<&Slot> = sources.chain(self.declared.keys()).collect();
         loop {
             let mut changed = false;
             for (origin, slot) in &self.flows {
                 let Some(from) = self.source(origin) else {
                     continue;
                 };
-                let questions = asked.get(slot).cloned().unwrap_or_default();
-                let before = asked.entry(from).or_default();
-                for question in questions {
-                    changed |= before.insert(question);
+                let mut sides = vec![(slot, from)];
+                if read.contains(slot) && self.is_shared(from, slot) {
+                    sides.push((from, slot));
+                }
+                for (one, other) in sides {
+                    let questions = asked.get(one).cloned().unwrap_or_default();
+                    let before = asked.entry(other).or_default();
+                    for question in questions {
+                        changed |= before.insert(question);
+                    }
                 }
             }
             for (origin, slot) in &self.items {
@@ -1755,10 +1774,18 @@ fn annotated_field(member: &Stmt) -> Option<String> {
         Expr::Subscript(subscript) => last_name(&subscript.value),
         named => last_name(named),
     };
-    let Expr::Name(name) = field.target.as_ref() else {
-        return None;
-    };
-    (kind != Some("ClassVar")).then(|| name.id.to_string())
+    let name = field_name(&field.target)?;
+    (kind != Some("ClassVar")).then(|| name.to_owned())
+}
+
+/// The name a class body gives the field it declares as `target`: a key of a
+/// `TypedDict` made by a call is written as text.
+fn field_name(target: &Expr) -> Option<&str> {
+    match target {
+        Expr::Name(name) => Some(name.id.as_str()),
+        Expr::StringLiteral(key) => Some(key.value.to_str()),
+        _ => None,
+    }
 }
 
 /// The names `body` binds, those of the functions in it aside.
@@ -1886,17 +1913,14 @@ impl<'a> Visitor<'a> for Reader<'_> {
                 }
             }
             Stmt::AnnAssign(assign) => {
-                let slots = match (
-                    assign.target.as_ref(),
-                    self.classes.last(),
-                    self.scopes.is_empty(),
-                ) {
+                let target = assign.target.as_ref();
+                let slots = match (target, field_name(target), self.classes.last()) {
                     // A field of a class, and a parameter of a dataclass.
-                    (Expr::Name(name), Some(class), _) => vec![
-                        Slot::Attribute(name.id.to_string()),
-                        Slot::Param(class.clone(), name.id.to_string()),
+                    (_, Some(name), Some(class)) => vec![
+                        Slot::Attribute(name.to_owned()),
+                        Slot::Param(class.clone(), name.to_owned()),
                     ],
-                    (Expr::Name(name), ..) => vec![self.named(name.id.as_str())],
+                    (_, Some(name), None) => vec![self.named(name)],
                     (Expr::Attribute(attribute), ..) => {
                         vec![Slot::Attribute(attribute.attr.to_string())]
                     }
@@ -1945,6 +1969,12 @@ impl<'a> Visitor<'a> for Reader<'_> {
                 if let (Some(value), Some(scope)) = (&given.value, self.scopes.last()) {
                     let slot = Slot::Return(scope.name.clone());
                     self.store_at(&slot, value, 1);
+                }
+            }
+            Expr::YieldFrom(given) => {
+                if let Some(scope) = self.scopes.last() {
+                    let slot = Slot::Return(scope.name.clone());
+                    self.store(&slot, &given.value);
                 }
             }
             Expr::Compare(compared) => {

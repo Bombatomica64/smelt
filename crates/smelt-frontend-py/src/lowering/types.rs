@@ -578,15 +578,17 @@ impl ModuleBuilder<'_> {
     /// the slot keeps (`kept_members.rs`); `None` for one that keeps nothing.
     fn kept_annotation(&mut self, name: &str, range: TextRange) -> Result<Option<TypeId>, SmeltError> {
         let beside = self.program_classes.kept_members.beside(&self.path, range).to_vec();
-        let own = match name {
-            "int" => Type::PyInt,
-            "str" => Type::PyStr,
-            "float" => Type::Float,
+        let (own, made_of) = match name {
+            "str" => (Type::PyStr, "str"),
+            "float" => (Type::Float, "int"),
             _ => return Ok(None),
         };
         let mut types = Vec::new();
+        // The names in a quoted type are all at its place.
         for class in beside {
-            types.extend(self.kept_class(&class));
+            if self.program_classes.kept_members.base(&class) == Some(made_of) {
+                types.extend(self.kept_class(&class));
+            }
         }
         if types.is_empty() {
             return Ok(None);

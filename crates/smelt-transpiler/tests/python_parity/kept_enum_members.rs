@@ -88,10 +88,33 @@ fn members_in_records_and_unpacked_names() -> TestResult {
     verified_program("enum_members_in_unpacked_names").map(drop)
 }
 
-/// The recorded limit: a field of a `TypedDict` keeps the text.
+/// Behaviour, against `CPython`: a key of a `TypedDict`, declared by a class, one below it
+/// or a call, keeps the member, as does a list it holds under another name too.
 #[test]
-fn a_typed_dict_keeps_the_text() -> TestResult {
-    verified_difference("enum_members_in_typed_dicts").map(drop)
+fn members_under_typed_dict_keys() -> TestResult {
+    verified_program("enum_members_in_typed_dicts")?;
+    verified_program("enum_members_under_typed_dict_keys").map(drop)
+}
+
+/// Behaviour, against `CPython`: a member given to a `str` parameter that is put in a
+/// container, and one appended by a name that is an `Any`. Two types in one quoted
+/// annotation each keep only the classes made of them. A generator that yields from a
+/// container answers its items.
+///
+/// Type preservation: two values that `print` shows are not one, so a class asked of the
+/// first says nothing of the second.
+#[test]
+fn members_put_in_by_parameters() -> TestResult {
+    let given = verified_program("enum_members_given_to_parameters")?;
+    ensure(
+        !given.contains("M2("),
+        "a quoted `str` keeps the `int` of the `float` beside it",
+    )?;
+    let program = verified_program("numeric_unions")?;
+    ensure(
+        program.contains("let mut total: f64"),
+        "a number nothing asks about no longer is a `f64`",
+    )
 }
 
 /// Behaviour, against `CPython`: a type alias in each of its spellings, of a text, a
