@@ -509,6 +509,10 @@ impl<'mir> Walk<'mir> {
         for param in inner.body.params {
             if let Some(given) = inner.variable(*param) {
                 flow.pass(held, given);
+                // The caller has the very container it puts one in.
+                if inner.is_holder(*param) {
+                    flow.pass(given, held);
+                }
             }
         }
         for operand in handed_out(inner.body.blocks) {

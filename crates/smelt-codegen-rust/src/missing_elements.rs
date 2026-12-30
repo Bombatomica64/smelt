@@ -995,15 +995,16 @@ impl<'mir> Search<'mir> {
         });
     }
 
-    /// Whether `operand` is a function value answering a value of a type
-    /// parameter that the function did not create itself.
+    /// Whether `operand` is a function value that the function did not create itself
+    /// and that can leave a missing value here: in what it answers, or in a container
+    /// it is called with (`(into: T[]) => void`).
     fn unknown_function(
         &self,
         body: MirBody<'_>,
         operand: &Operand,
         own: &HashSet<LocalId>,
     ) -> bool {
-        let answers = operand
+        let leaves = operand
             .local()
             .and_then(|local| body.local_decl(local))
             .is_none_or(|decl| {
@@ -1011,9 +1012,10 @@ impl<'mir> Search<'mir> {
                 matches!(
                     self.mir.types.get(payload),
                     Some(Type::Function(function)) if self.mentions(function.return_ty)
+                        || function.params.iter().any(|param| self.is_fillable(*param))
                 )
             });
-        answers && operand.place().is_some() && !is_own_closure(operand, own)
+        leaves && operand.place().is_some() && !is_own_closure(operand, own)
     }
 
     /// The local `operand` reads, when a callee can leave a missing value in it.
@@ -1030,13 +1032,18 @@ impl<'mir> Search<'mir> {
         };
         let mut found = false;
         place.read_locals(&mut |local| {
-            found |= body.local_decl(local).is_some_and(|decl| {
-                let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, decl.ty).0;
-                self.mentions(payload)
-                    && !matches!(self.mir.types.get(payload), Some(Type::TypeParam { .. }))
-            });
+            let decl = body.local_decl(local);
+            found |= decl.is_some_and(|own| self.is_fillable(own.ty));
         });
         found
+    }
+
+    /// Whether something can be put in a value of type `ty`, or called with it, that
+    /// has to do with a type parameter.
+    fn is_fillable(&self, ty: TypeId) -> bool {
+        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
+        self.mentions(payload)
+            && !matches!(self.mir.types.get(payload), Some(Type::TypeParam { .. }))
     }
 }
 

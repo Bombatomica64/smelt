@@ -268,9 +268,10 @@ impl FunctionEmitter<'_> {
     /// item `operand` holds at an instance, as a `target`; `None` for any other
     /// function, and for a target whose every parameter is typed.
     ///
-    /// A target with an untyped parameter (`(value: any) => unknown`) is called
-    /// with values no type was asked of. The instance would convert them to its
-    /// own types; JavaScript hands them over as they are.
+    /// A target with an untyped parameter (`(value: any) => unknown`), or one with
+    /// untyped values in it (`(into: any[]) => void`), is called with values no type
+    /// was asked of. The instance would convert them to its own types, and what it
+    /// puts in such a list as well; JavaScript hands them over as they are.
     pub(in crate::emitter) fn declared_item_value(
         &self,
         operand: &Operand,
@@ -285,7 +286,8 @@ impl FunctionEmitter<'_> {
         if self.held(held, false) == Held::Erased {
             return Ok(None);
         }
-        if !wanted.parameters().takes_untyped(types)
+        let is_untyped = |ty: &TypeId| crate::generic_lifting::type_mentions_unknown(self.mir, *ty);
+        if !wanted.params.iter().any(is_untyped)
             || crate::deep_equality::mentions_type_param(self.mir, target, 0)
         {
             return Ok(None);
