@@ -37,7 +37,7 @@ fn a_missing_item_is_put_in_a_list_by_a_call() -> TestResult {
 /// takes it for a value of any type and it stays a plain struct.
 #[test]
 fn one_signature_is_one_type() -> TestResult {
-    for name in ["own_items", "own_methods", "own_returned", "own_unions"] {
+    for name in ["own_items", "own_methods", "own_returned"] {
         verified_program(name, &[])?;
     }
     let program = verified_program("own_results", &[])?;
@@ -45,4 +45,31 @@ fn one_signature_is_one_type() -> TestResult {
         !program.contains("smelt_origin()"),
         format!("a record is rebuilt from a value of any type in:\n{program}"),
     )
+}
+
+/// Rule: a function value names its parameters alike in its signature and its body,
+/// and a constant at a generic signature is a generic function.
+///
+/// Behaviour, against Node: such values take and answer unions, promises and
+/// functions of their parameters.
+/// Shape: a union of them has one enum for each order of its parameters, erased and
+/// without parameters, and the constant keeps the type of what it is given.
+#[test]
+fn a_function_value_and_its_body_have_one_type() -> TestResult {
+    let program = verified_program("own_unions", &[])?;
+    let erased = program.matches("M0(Left<SmeltUnknown>)").count();
+    ensure(
+        (1..=2).contains(&erased) && !program.contains("M0(Left<T>)"),
+        format!("{erased} enums of the erased union in:\n{program}"),
+    )?;
+    for line in [
+        "fn same_value__module_main<T",
+        "T = same_value__module_main(",
+    ] {
+        ensure(
+            program.contains(line),
+            format!("the constant is not generic, no `{line}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
 }
