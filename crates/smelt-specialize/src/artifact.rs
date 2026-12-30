@@ -12,6 +12,7 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use serde::{Deserialize, Serialize};
@@ -338,7 +339,10 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, ArtifactError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let written = path.with_extension(format!("{}.tmp", std::process::id()));
+    // One name for each write: two threads of a process may write one file at once.
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let nth = WRITES.fetch_add(1, Ordering::Relaxed);
+    let written = path.with_extension(format!("{}.{nth}.tmp", std::process::id()));
     fs::write(&written, bytes)?;
     fs::rename(&written, path)?;
     Ok(true)

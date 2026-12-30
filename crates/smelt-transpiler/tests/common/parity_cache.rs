@@ -25,7 +25,11 @@
 //!
 //! With `SMELT_PARITY_KNOWN_ONLY=1` no program runs: a check no store lists is an
 //! error, so the tests that fail are the ones whose program changed since it last
-//! passed (`scripts/parity.sh changed`).
+//! passed (`scripts/parity.sh changed`). With `SMELT_PARITY_NEW_PIECES=<file>` such a
+//! check adds a line to that file instead, and its test goes on to the next program:
+//! the test's name and those pieces of the program ([`pieces`]) that no program that
+//! passed had. A pass is recorded with its pieces, in a file beside
+//! the manifest (`.pieces` for its extension) and in one of the local cache.
 //!
 //! # Unpinned generated `Cargo.toml` dependencies
 //!
@@ -63,6 +67,8 @@ use std::{
 };
 
 use sha2::{Digest as _, Sha256};
+
+mod pieces;
 
 use super::{TestResult, nested_rustc};
 
@@ -339,6 +345,12 @@ pub(crate) struct ParityStores {
     stats_file: Option<PathBuf>,
     /// Whether a check no store lists is an error instead of a run.
     known_only: bool,
+    /// Pieces of programs that passed, by the files that list them.
+    passed_pieces: OnceLock<HashSet<String>>,
+    /// The manifest file read, which names the file of its pieces.
+    manifest: Option<PathBuf>,
+    /// The file that gets the new pieces of each program not known to pass.
+    new_pieces: Option<PathBuf>,
     /// This process's check counts.
     stats: Mutex<Stats>,
     /// Local cache writes of this process, for periodic size pruning.
@@ -362,6 +374,8 @@ impl ParityStores {
         Self {
             cache: resolve_cache_root(&var),
             verified: path("SMELT_PARITY_MANIFEST_READ").map(|file| read_manifest(&file)),
+            manifest: path("SMELT_PARITY_MANIFEST_READ"),
+            new_pieces: path("SMELT_PARITY_NEW_PIECES"),
             record: path("SMELT_PARITY_MANIFEST_WRITE"),
             stats_file: path("SMELT_PARITY_CACHE_STATS_FILE"),
             known_only: var("SMELT_PARITY_KNOWN_ONLY").is_some_and(|value| value == "1"),
@@ -413,7 +427,7 @@ impl ParityStores {
         input: &CrateRunKeyInput<'_>,
         verify: impl FnOnce() -> TestResult,
     ) -> TestResult {
-        self.check(CheckKind::Crate, || crate_cache_key(input), verify)
+        self.check_program(input, || crate_cache_key(input), verify)
     }
 
     /// Runs `verify`, which asks of a generated crate what its key does not say,
@@ -429,7 +443,47 @@ impl ParityStores {
                 ..key
             })
         };
-        self.check(CheckKind::Crate, key, verify)
+        self.check_program(input, key, verify)
+    }
+
+    /// Checks a generated crate, and notes what it is made of: with the passes when
+    /// it passed, for `scripts/parity.sh changed` when it is not known to.
+    fn check_program(
+        &self,
+        input: &CrateRunKeyInput<'_>,
+        key: impl FnOnce() -> Option<Key>,
+        verify: impl FnOnce() -> TestResult,
+    ) -> TestResult {
+        let result = self.check(CheckKind::Crate, key, verify);
+        let beside = |file: &PathBuf| file.with_extension("pieces");
+        let cached = self.cache.as_ref().map(|root| root.join("passed.pieces"));
+        if result.is_err() {
+            let Some(list) = self.listing() else {
+                return result;
+            };
+            let passed = self.passed_pieces.get_or_init(|| {
+                [self.manifest.as_ref().map(beside), cached]
+                    .iter()
+                    .flatten()
+                    .flat_map(|file| pieces::read(file))
+                    .collect()
+            });
+            let made_of = pieces::of_crate(input.crate_dir)?;
+            return list_unknown(list, made_of.difference(passed));
+        }
+        let stores = [self.record.as_ref().map(beside), cached];
+        if stores.iter().any(Option::is_some) {
+            let made_of = pieces::of_crate(input.crate_dir)?;
+            for store in stores.iter().flatten() {
+                pieces::add(store, &made_of)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The file that lists what is not known to pass, when no program may run.
+    fn listing(&self) -> Option<&Path> {
+        self.new_pieces.as_deref().filter(|_| self.known_only)
     }
 
     /// Runs `verify` (run Node or `CPython` and compare) unless the same check
@@ -440,7 +494,14 @@ impl ParityStores {
         verify: impl FnOnce() -> TestResult,
     ) -> TestResult {
         let key = || oracle_cache_key(input, &runtime_version_text(input.tool));
-        self.check(CheckKind::Oracle, key, verify)
+        let result = self.check(CheckKind::Oracle, key, verify);
+        let Some(list) = self.listing().filter(|_| result.is_err()) else {
+            return result;
+        };
+        // What only this test asks of Node or `CPython` is a piece of its own.
+        let asked = key().map_or_else(|| input.expected_stdout.to_owned(), |key| key.hash);
+        let piece = hex::encode(Sha256::digest(asked));
+        list_unknown(list, std::iter::once(&piece))
     }
 
     /// The one path to every store: a check with no key is neither looked up nor
@@ -576,6 +637,19 @@ impl ParityStores {
             drop(prune_to_budget(root, max_cache_bytes()));
         }
     }
+}
+
+/// Adds this test to `list`, with what it shows that nothing that passed did.
+fn list_unknown<'a>(list: &Path, new: impl Iterator<Item = &'a String>) -> TestResult {
+    let test = std::thread::current();
+    let mut line = test.name().unwrap_or("unnamed").to_owned();
+    for piece in new {
+        line.push(' ');
+        line.push_str(piece);
+    }
+    line.push('\n');
+    open_locked(list)?.write_all(line.as_bytes())?;
+    Ok(())
 }
 
 /// First line of a manifest: its keys mean something only to a run with the
@@ -1673,6 +1747,48 @@ mod tests {
             &[(true, false), (false, false), (false, false)],
             "(passed, ran) of a recorded, a changed and an impure program",
         )
+    }
+
+    /// A listing names each unknown program with its new pieces and lets the test go
+    /// on, so a program after a changed one is looked at too.
+    #[test]
+    fn a_listing_has_the_new_pieces_of_every_program() -> TestResult {
+        let project = TempProject::new()?;
+        let manifest = recorded_manifest(project.path())?;
+        let list = project.path().with_extension("new");
+        let stores = stores_from(&[
+            ("SMELT_PARITY_CACHE", Path::new("0")),
+            ("SMELT_PARITY_MANIFEST_READ", &manifest),
+            ("SMELT_PARITY_KNOWN_ONLY", Path::new("1")),
+            ("SMELT_PARITY_NEW_PIECES", &list),
+        ]);
+        for text in ["3", "4"] {
+            fs::write(
+                project.path().join("dist/src/main.rs"),
+                format!("fn main() {{ println!(\"{text}\"); }}\n"),
+            )?;
+            ensure_eq(
+                &checked(&stores, project.path(), "3\n"),
+                &(true, false),
+                "a listing goes on and runs nothing",
+            )?;
+        }
+        fs::write(project.path().join("dist/src/main.rs"), "fn main() {\n}\n")?;
+        ensure_eq(
+            &checked(&stores, project.path(), "3\n"),
+            &(true, false),
+            "a listing goes on and runs nothing",
+        )?;
+        let listed = fs::read_to_string(&list)?;
+        fs::remove_file(&list)?;
+        fs::remove_file(manifest.with_extension("pieces"))?;
+        fs::remove_file(&manifest)?;
+        let new: Vec<usize> = listed
+            .lines()
+            .map(|line| line.split(' ').count().saturating_sub(1))
+            .collect();
+        // Another text in the same place is no new piece; another way to write it is.
+        ensure_eq(&new, &vec![0, 2], &listed)
     }
 
     /// A program that is not repeatable runs every time, also after it passed; that
