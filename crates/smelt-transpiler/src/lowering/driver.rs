@@ -19,7 +19,7 @@
 //! rather than an `Option<Crate>` taken and maybe put back.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     io,
 };
 
@@ -129,6 +129,12 @@ impl SeededLowering {
         ts.top_level_type_names = seed.top_level_type_names;
         ts.module_identities = seed.module_identities;
         Self { ts }
+    }
+
+    /// Tell which records may own properties they do not declare.
+    pub(super) fn with_open_records(mut self, records: &BTreeSet<String>) -> Self {
+        self.ts.open_records = records.iter().cloned().collect();
+        self
     }
 
     /// Spell declaration-derived names from `directory`, the manifest's.

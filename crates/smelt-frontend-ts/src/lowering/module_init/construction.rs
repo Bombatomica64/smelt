@@ -91,6 +91,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             hoisted_return_signatures: HashSet::new(),
             unchecked_params: HashSet::new(),
             open_callback_arguments: HashSet::new(),
+            open_record_callbacks: HashMap::new(),
             function_names: HashMap::new(),
             required_members: crate::lowering::assertion_views::RequiredMembers::default(),
             optional_receivers: HashSet::new(),

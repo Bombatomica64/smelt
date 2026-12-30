@@ -6,6 +6,7 @@ use super::super::support::{arrow_block_statements, statement_terminates};
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
+use crate::lowering::record_reads::source_span;
 use crate::lowering::speculation::SpeculationMark;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
@@ -100,6 +101,7 @@ impl ModuleBuilder<'_> {
                 )
             }),
         };
+        let ty = self.open_record_parameter((arrow.span.start, index), param, ty);
         // An optional parameter (`x?: T`) has type `T | undefined` inside the
         // body, matching the function-type lowering in `function_type_to_hir`
         // (`lowering/ty/annotations.rs`). Without
@@ -117,6 +119,32 @@ impl ModuleBuilder<'_> {
         } else {
             ty
         })
+    }
+
+    /// `ty`, the type of the parameter `index` of the callback at `start`, or that of what
+    /// the callback is passed, where it is a property of an open record: one the
+    /// record's type does not declare is no `ty`. Each read of the parameter claims
+    /// that it is ([`super::super::claimed_results`]).
+    fn open_record_parameter(
+        &mut self,
+        (start, index): (u32, usize),
+        param: &oxc::ast::ast::FormalParameter<'_>,
+        ty: smelt_hir::TypeId,
+    ) -> smelt_hir::TypeId {
+        let passed = self
+            .open_record_callbacks
+            .get(&start)
+            .and_then(|callback| callback.params.get(index).copied());
+        match (&param.pattern, passed) {
+            (BindingPattern::BindingIdentifier(binding), Some(passed))
+                if param.type_annotation.is_none() && self.is_claim(passed, ty) =>
+            {
+                let declared = source_span(self.span(binding.span.start, binding.span.end));
+                self.ctx.record_reads.assertion_views.insert(declared, ty);
+                passed
+            }
+            _ => ty,
+        }
     }
 
     /// Whether a call at `signature` can leave its argument `index` out, or

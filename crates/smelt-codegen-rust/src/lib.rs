@@ -69,6 +69,7 @@ use smelt_mir::Mir;
 
 pub(crate) mod absent_properties;
 mod accessor_prelude;
+mod added_properties;
 mod argument_lists;
 pub(crate) mod base_init;
 mod bigint_prelude;
@@ -206,7 +207,7 @@ pub use options::{
     CrateKind, EmitOptions, GeneratedAllocator, PackageMetadata, ReleaseProfile, RustEdition,
 };
 
-pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, with_facts_of};
+pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of};
 
 /// Measure how much of optimized MIR reaches Rust typed.
 ///

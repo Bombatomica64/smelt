@@ -1112,6 +1112,12 @@ impl ModuleBuilder<'_> {
         else {
             return annotated_ty;
         };
+        // A claim is held as what was answered, which can be missing.
+        if annotated_ty.is_none()
+            && value.is_some_and(|value| self.claimed_answer(value, body).is_some())
+        {
+            return None;
+        }
         // `x!` of a value whose type has no absent case asserts nothing, and a
         // value converted to its type (`args[1] as Node[]` of an erased `args`)
         // is one. Only a list element can be missing without its type saying so.

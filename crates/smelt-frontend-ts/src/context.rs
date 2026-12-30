@@ -747,6 +747,11 @@ pub struct HirCtx {
     /// one, every value that can be iterated holds its items, so a `for...of`
     /// over an untyped value walks a list.
     pub makes_iterators: bool,
+    /// The records whose objects may own properties their type does not declare, by
+    /// name (`smelt_codegen_rust::open_records`). Only the lowered program tells, so
+    /// this is empty the first time a program is lowered. A read of one at a computed
+    /// key answers what is there (`deferred_index::open_record_read`).
+    pub open_records: HashSet<String>,
     /// Those of the members `stdout`, `stderr`, `env` and `argv` that some source of
     /// the crate names: only these does `process` read as a value carry, which a
     /// program that asks it for its version does not pay for.
@@ -1078,6 +1083,7 @@ impl HirCtx {
             written_host_globals: HashSet::new(),
             sets_integrity_levels: false,
             makes_iterators: false,
+            open_records: HashSet::new(),
             named_process_members: HashSet::new(),
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),

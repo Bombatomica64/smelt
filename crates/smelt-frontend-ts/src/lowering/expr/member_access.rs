@@ -2301,6 +2301,7 @@ impl ModuleBuilder<'_> {
             span: self.span(member.span.start, member.span.end),
         });
         let read = self.record_lookup(read, body);
+        let read = self.open_record_read(read, (access_receiver_ty, index_ty), body);
         Ok(self.checker_tuple_element_read(member.span, member.object.span(), read, body))
     }
 

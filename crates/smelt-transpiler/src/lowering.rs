@@ -10,7 +10,7 @@
 
 use std::{
     borrow::Borrow,
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -432,25 +432,54 @@ pub(crate) struct ReadyLowering {
 fn prepare_run<'run>(
     run: &'run ManifestLowering,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    open_records: &BTreeSet<String>,
 ) -> Result<Prepared<'run>, Box<dyn std::error::Error>> {
     let ordered = run.sources.iter().collect::<Vec<_>>();
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
     let lowering = SeededLowering::new(seed)
         .in_project(&run.project_dir)
+        .with_open_records(open_records)
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
 
 /// Lowers every source of `run` into one crate; the first file that fails stops it.
+///
+/// Which records may own properties they do not declare is known of the lowered
+/// program alone (`smelt_codegen_rust::open_records`). Where one is read at a computed
+/// key, the sources are lowered once more with that. Which objects a program makes, and
+/// what it adds to them, does not depend on how it is lowered, so the second time
+/// has no more to tell.
 fn lower_run(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
+) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
+    let lowered = lower_sources(run, inputs, &BTreeSet::new())?;
+    if lowered.krate.keyed_record_reads.is_empty() {
+        return Ok(lowered);
+    }
+    // A crate that does not lower is reported by whoever lowers it next.
+    let Ok(mir) = lower(&lowered.krate) else {
+        return Ok(lowered);
+    };
+    let open_records = smelt_codegen_rust::open_records(&mir);
+    if open_records.is_empty() {
+        return Ok(lowered);
+    }
+    lower_sources(run, inputs, &open_records)
+}
+
+/// [`lower_run`], with the records known to be open.
+fn lower_sources(
+    run: &ManifestLowering,
+    inputs: ModuleInputs<'_>,
+    open_records: &BTreeSet<String>,
 ) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
     timing::measure("manifest.frontend_lower", || {
         let Prepared {
             ordered,
             mut lowering,
-        } = prepare_run(run, inputs.ts_facts)?;
+        } = prepare_run(run, inputs.ts_facts, open_records)?;
         let mut modules = Vec::new();
         let mut source_modules = vec![None; run.sources.len()];
         for ((source, file_id), name) in ordered.iter().zip(&run.file_ids).zip(&run.module_names) {
@@ -540,7 +569,7 @@ impl ReadyLowering {
         let Prepared {
             ordered,
             lowering: predeclared,
-        } = prepare_run(&self.run, self.ts_check.facts.as_ref())?;
+        } = prepare_run(&self.run, self.ts_check.facts.as_ref(), &BTreeSet::new())?;
         let inputs = self.module_inputs();
         let mut lowering = RecoverableLowering::new(predeclared);
         let mut diagnostics = Vec::new();

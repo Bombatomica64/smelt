@@ -105,7 +105,8 @@ impl ModuleBuilder<'_> {
     /// (`super::assertion_views`), and each read makes the claim again.
     ///
     /// A binding whose claimed type has room for `undefined` holds that type: a missing
-    /// value is one of its own.
+    /// value is one of its own. A property the type does not declare is not
+    /// ([`Self::open_record_read`]), so what was read is held.
     pub(in crate::lowering) fn claim_held_by_binding(
         &mut self,
         declarator: &VariableDeclarator<'_>,
@@ -118,7 +119,10 @@ impl ModuleBuilder<'_> {
         let claimed = Self::expr_ty(body, value);
         match self.claimed_answer(value, body) {
             Some(_) if declarator.type_annotation.is_some() => value,
-            Some(answer) if peel_optional(&self.ctx.krate.types, claimed).1 => {
+            Some(answer)
+                if peel_optional(&self.ctx.krate.types, claimed).1
+                    && !Self::reads_open_record(answer, body) =>
+            {
                 body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: answer },
                     ty: claimed,
@@ -135,6 +139,12 @@ impl ModuleBuilder<'_> {
             }
             None => value,
         }
+    }
+
+    /// Whether `answer`, that of a claim, is a read at a computed key.
+    fn reads_open_record(answer: smelt_hir::ExprId, body: &Body) -> bool {
+        body.expression(answer)
+            .is_some_and(|read| matches!(read.kind, ExprKind::Index { .. }))
     }
 
     /// `value`, the result of `call`, as the claim it is, if it is one.

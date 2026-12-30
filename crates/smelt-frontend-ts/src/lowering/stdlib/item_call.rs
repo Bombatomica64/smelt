@@ -554,6 +554,12 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         callee: &FunctionType,
     ) {
+        let takes_open_record = !self.ctx.open_records.is_empty()
+            && call.arguments.iter().any(|argument| {
+                let span = argument.span();
+                self.checker_binding_type(span.start, span.end)
+                    .is_some_and(|given| self.is_open_record(given))
+            });
         let types = &self.ctx.krate.types;
         for (index, argument) in call.arguments.iter().enumerate() {
             let taken = callee
@@ -564,8 +570,11 @@ impl ModuleBuilder<'_> {
                 && callback.parameters().takes_untyped(types)
                 && let Some(value) = argument.as_expression()
             {
-                self.open_callback_arguments
-                    .insert(value.get_inner_expression().span().start);
+                let start = value.get_inner_expression().span().start;
+                self.open_callback_arguments.insert(start);
+                if takes_open_record {
+                    self.open_record_callbacks.insert(start, callback.clone());
+                }
             }
         }
     }

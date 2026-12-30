@@ -522,9 +522,18 @@ impl ModuleBuilder<'_> {
         // `S[K]` over a declared record `S` and a key parameter
         // `K extends keyof S`: the base constraint `S[keyof S]`
         // (`deferred_index::keyof_record_read_type`).
-        if let TSType::TSTypeReference(reference) = &indexed.index_type
-            && reference.type_arguments.is_none()
-            && matches!(reference.type_name, TSTypeName::IdentifierReference(_))
+        let names_keys = match &indexed.index_type {
+            TSType::TSTypeReference(reference) => {
+                reference.type_arguments.is_none()
+                    && matches!(reference.type_name, TSTypeName::IdentifierReference(_))
+            }
+            // `T[keyof T]`, in the body of a generic function lowered at a record.
+            TSType::TSTypeOperatorType(operator) => {
+                operator.operator == oxc::ast::ast::TSTypeOperatorOperator::Keyof
+            }
+            _ => false,
+        };
+        if names_keys
             && matches!(
                 self.ctx.krate.types.get(object_ty),
                 Some(Type::Class { .. })
