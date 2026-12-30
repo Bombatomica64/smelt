@@ -1178,6 +1178,8 @@ include!("lowering/call.rs");
 include!("lowering/list.rs");
 // Classes, builtins and methods named as callbacks.
 include!("lowering/callable_references.rs");
+// The functions of the module `operator`.
+include!("lowering/operator_functions.rs");
 // Tuples of any length (`*args`, `tuple[T, ...]`).
 include!("lowering/any_length_tuples.rs");
 include!("lowering/frozen_sets.rs");

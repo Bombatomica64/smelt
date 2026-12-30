@@ -127,6 +127,13 @@ impl ModuleBuilder<'_> {
         if held == Some(item) || is_arm {
             return Ok(whole);
         }
+        // Each of several tuples of a written length: `path` in `for path in [(1,), (1, 2)]`.
+        if let Some(Type::Union(members)) = self.ctx.krate.types.get(given_ty)
+            && !members.is_empty()
+            && members.iter().all(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::Tuple(_))))
+        {
+            return self.union_member_dispatch(whole, Self::expr_span(body, whole), body, |this, member, inner| this.tuple_at_slot(member, slot, inner));
+        }
         let list = self.intern_type(Type::List(item));
         let own_items = if held.is_some() { Some(given) } else { self.items_of_tuple(whole, item, body)? };
         let Some(items) = own_items else {

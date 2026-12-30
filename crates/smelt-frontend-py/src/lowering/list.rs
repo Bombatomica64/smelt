@@ -397,9 +397,12 @@ impl ModuleBuilder<'_> {
             "filter" => ListCallbackOp::Filter,
             _ => return Ok(None),
         };
-        let [callback, items] = call.arguments.args.as_ref() else {
+        let Some((callback, items)) = call.arguments.args.split_first() else {
             return Ok(None);
         };
+        if items.len() > 1 && (op == ListCallbackOp::Filter || self.program_binds_name("zip")) {
+            return Ok(None);
+        }
         if !call.arguments.keywords.is_empty() || self.program_binds_name(name.id.as_str()) {
             return Ok(None);
         }
@@ -431,6 +434,14 @@ impl ModuleBuilder<'_> {
                 "map/filter callbacks do not support keyword arguments",
             ));
         }
+        if op == ListCallbackOp::Map
+            && let [callback, iterables @ ..] = call.arguments.args.as_ref()
+            && iterables.len() > 1
+            && !self.program_binds_name("zip")
+            && let Some(zipped) = Self::callback_comprehension(op, callback, iterables)
+        {
+            return self.expression(&zipped, body).map(Some);
+        }
         let [callback_arg, list_arg] = call.arguments.args.as_ref() else {
             return Err(SmeltError::unsupported(
                 span,
@@ -439,7 +450,7 @@ impl ModuleBuilder<'_> {
         };
         let source = self.expression(list_arg, body)?;
         if self.is_walked_once(Self::expr_ty(body, source))
-            && let Some(resumed) = Self::callback_comprehension(op, callback_arg, list_arg)
+            && let Some(resumed) = Self::callback_comprehension(op, callback_arg, std::slice::from_ref(list_arg))
         {
             return self.expression(&resumed, body).map(Some);
         }
@@ -469,7 +480,7 @@ impl ModuleBuilder<'_> {
                     || matches!(this.ctx.krate.types.get(ty), Some(Type::Optional(inner, _)) if this.truth_is_to_bool(*inner))
             };
             if !truth_by_cast(self, callback.return_ty) {
-                if let Some(tested) = Self::callback_comprehension(op, callback_arg, list_arg) {
+                if let Some(tested) = Self::callback_comprehension(op, callback_arg, std::slice::from_ref(list_arg)) {
                     return self.expression(&tested, body).map(Some);
                 }
                 return Err(SmeltError::unsupported(
