@@ -451,6 +451,41 @@ pub(crate) fn collect_declared_keys(
     found
 }
 
+/// The `function` expressions and object-literal methods of `file` with a
+/// `this` parameter (`TsTypeFacts::declares_receiver`).
+pub(crate) fn collect_receiver_functions(
+    converter: &mut Converter<'_>,
+    file: P<SourceFile>,
+) -> std::collections::HashSet<SpanKey> {
+    let mut found = std::collections::HashSet::new();
+    let mut work: Vec<P<Node>> = vec![file.as_node()];
+    while let Some(node) = work.pop() {
+        push_children_in_order(node, &mut work);
+        if (node.kind() == Kind::FunctionExpression || ast::is_object_literal_method(node))
+            && declares_receiver(converter, node)
+        {
+            found.extend(span_key(file.text(), node));
+        }
+    }
+    found
+}
+
+/// Whether the function `node`, or the function type its place expects, has a
+/// `this` parameter.
+fn declares_receiver(converter: &mut Converter<'_>, node: P<Node>) -> bool {
+    let checker = converter.checker();
+    let own = checker.get_type_at_location(node);
+    let expected = checker
+        .get_apparent_type_of_contextual_type(node, ContextFlags::None)
+        .map(|expected| checker.get_non_nullable_type(expected));
+    [Some(own), expected].into_iter().flatten().any(|ty| {
+        checker
+            .get_signatures_of_type_exported(ty, SignatureKind::Call)
+            .iter()
+            .any(|signature| signature.this_parameter().is_some())
+    })
+}
+
 /// A key in brackets, and what it is a key of.
 struct KeyAccess {
     /// The node whose span names the access.

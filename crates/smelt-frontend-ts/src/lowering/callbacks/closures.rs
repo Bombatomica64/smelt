@@ -294,7 +294,15 @@ impl ModuleBuilder<'_> {
         // whose call slot installs the receiver (codegen's `bind_this_expr`).
         let callable_object = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
             && self.function_member_type(ty).is_some();
+        // A function a slot may not hold yet (`static run: F;`) takes the receiver
+        // where it is there.
+        let maybe_function = matches!(
+            self.ctx.krate.types.get(ty),
+            Some(&Type::Optional(present, _))
+                if matches!(self.ctx.krate.types.get(present), Some(Type::Function(_)))
+        );
         if !callable_object
+            && !maybe_function
             && !matches!(
                 self.ctx.krate.types.get(ty),
                 Some(

@@ -128,6 +128,7 @@ mod prototype_members;
 mod questions_of_absent_type_parameters;
 mod questions_of_type_parameters;
 mod random_program_faults;
+mod receiver_slots;
 mod record_intersections;
 mod record_key_spelling;
 mod record_unions;
