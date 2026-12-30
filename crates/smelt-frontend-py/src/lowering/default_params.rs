@@ -22,6 +22,24 @@ struct DefaultedParam {
 }
 
 impl ModuleBuilder<'_> {
+    /// A call-specific copy has annotations for the supplied arguments.
+    /// Infer the remaining parameters from their defaults in the defining
+    /// module, without evaluating the defaults or consulting caller locals.
+    fn omitted_argument_type(&mut self, default: &Expr) -> Option<TypeId> {
+        if self.defer_bodies != BodyLowering::Eager {
+            return None;
+        }
+        match default {
+            Expr::NoneLiteral(_) => Some(self.intern_type(Type::UNDEFINED)),
+            Expr::Name(name) => match self.item_ref(*self.items.get(name.id.as_str())?) {
+                Item::Const(value) => Some(value.ty),
+                Item::MutableGlobal(value) => Some(value.ty),
+                _ => None,
+            },
+            _ => self.literal_value_type(default),
+        }
+    }
+
     /// How the parameter `name: declared = default` lowers, or `None` when it
     /// needs nothing (a `None` default of a type that already holds `None`).
     ///

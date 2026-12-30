@@ -275,7 +275,9 @@ impl ModuleBuilder<'_> {
 
                 let param_ty = match p.annotation.as_deref() {
                     Some(ann) => this.annotation_to_hir(ann)?,
-                    None => this.resolved_param_ty(p).ok_or_else(|| {
+                    None => this.resolved_param_ty(p).or_else(|| {
+                        this.omitted_argument_type(param_with_default.default.as_deref()?)
+                    }).ok_or_else(|| {
                         SmeltError::type_constraint(
                             this.span(p.range),
                             format!(
