@@ -72,6 +72,10 @@ impl LoweringCtx<'_> {
                     // the type of what it reads, so a read at a narrowed type is
                     // no conversion and forwarding can remove it.
                     let read = self.local_read(*local, &expr)?;
+                    if read.local() != self.locals.get(local).copied() {
+                        // Unwrapped into a temporary, or known to be absent.
+                        return Ok(read);
+                    }
                     let ty = match read.local() {
                         Some(read_local) => self.mir_local(read_local)?.ty,
                         None => expr.ty,
@@ -1104,6 +1108,10 @@ impl LoweringCtx<'_> {
                 dest,
                 value: Rvalue::Use(operand),
             });
+            // A closure may have made it absent since the test.
+            if self.volatile_locals.contains(self.body.id, local) {
+                self.reads.narrowed.push((dest, local_ty));
+            }
             return Ok(Operand::Copy(Place::Local(dest)));
         }
         Ok(operand)

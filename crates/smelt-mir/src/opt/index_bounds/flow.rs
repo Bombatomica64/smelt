@@ -106,14 +106,13 @@ impl<'body> Flow<'body> {
                 }
                 if next.as_ref() != states.get(block) {
                     changed = true;
-                    match next {
-                        Some(state) => states.insert(*block, state),
-                        None => states.remove(block),
-                    };
-                }
-                if let Some(state) = states.get(block) {
-                    for (target, out) in self.edge_states(*block, state) {
-                        edges.insert((*block, target), out);
+                    if let Some(state) = next {
+                        for (target, out) in self.edge_states(*block, &state) {
+                            edges.insert((*block, target), out);
+                        }
+                        states.insert(*block, state);
+                    } else {
+                        states.remove(block);
                     }
                 }
             }
