@@ -9,10 +9,10 @@ fn show_fn (FuncId(0)) -> String
     %4 temp: String
     %5 temp: String
   bb0:
-    %1 = move %0.field1 ?? 0.0
+    %1 = copy %0.field1 ?? 0.0
     %2 = "fn " + move %1
     %3 = move %2 + " "
-    %4 = move %0.field2 ?? "-"
+    %4 = copy %0.field2 ?? "-"
     %5 = move %3 + move %4
     return move %5
 
@@ -107,10 +107,10 @@ closure ClosureId(1) -> String
     %4 temp: String
     %5 temp: String
   bb0:
-    %1 = move %0.field1 ?? 0.0
+    %1 = copy %0.field1 ?? 0.0
     %2 = "required " + move %1
     %3 = move %2 + " "
-    %4 = move %0.field2 ?? "-"
+    %4 = copy %0.field2 ?? "-"
     %5 = move %3 + move %4
     return move %5
 
@@ -134,7 +134,7 @@ closure ClosureId(2) -> Float
     switch move %5 ? bb2 : bb4
   bb2:
     %2 = copy %0[copy %3]!inb
-    %6 = move %2.field1 ?? 0.0
+    %6 = copy %2.field1 ?? 0.0
     %1 = move %1 + move %6
     goto bb3
   bb3:

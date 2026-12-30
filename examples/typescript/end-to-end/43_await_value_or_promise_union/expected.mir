@@ -80,7 +80,7 @@ async fn run (FuncId(2)) -> String
   bb4:
     %14 = move %13
     %3 = await move %14
-    %16 = move %0.field1 + move %1.field1
+    %16 = copy %0.field1 + copy %1.field1
     %17 = "" + move %16
     %18 = move %17 + "/"
     %19 = move %2 + move %3

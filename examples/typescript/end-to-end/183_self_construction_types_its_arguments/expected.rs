@@ -1258,7 +1258,7 @@ impl<E> ::std::fmt::Debug for App<E> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: App<JsString>;
     let b: App<JsString>;
-    let _smelt_tmp_4: Router<JsString>;
+    let _smelt_tmp_4: &Router<JsString>;
     let _smelt_tmp_5: ();
     let _smelt_tmp_6: Router<JsString>;
     let _smelt_tmp_7: SmeltList<JsString>;
@@ -1270,7 +1270,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     a = _smelt_tmp_2;
     let _smelt_tmp_3: App<JsString> = a.clone_();
     b = _smelt_tmp_3;
-    _smelt_tmp_4 = b.router.clone();
+    _smelt_tmp_4 = &b.router;
     _smelt_tmp_5 = (_smelt_tmp_4.add)(smelt_text!("GET").clone(), smelt_text!("/x").clone(), smelt_text!("h"));
     _smelt_tmp_6 = b.router;
     _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_6.match_)(smelt_text!("GET").clone(), smelt_text!("/x").clone()));

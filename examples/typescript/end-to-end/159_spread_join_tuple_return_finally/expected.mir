@@ -195,7 +195,7 @@ async fn main (FuncId(9)) -> None throws
   bb3:
     %6 = call fn1("json") -> bb4
   bb4:
-    %0 = tuple_index move %6, 0
+    %0 = tuple_index copy %6, 0
     %1 = tuple_index move %6, 1
     %9 = move %1?.field0
     %10 = call fn1("") -> bb5

@@ -466,7 +466,26 @@ impl FunctionEmitter<'_> {
                 _ => value,
             })
         };
-        let (left_text, right_text) = (side(lhs, left)?, side(rhs, right)?);
+        // Beside a value that is always there, the optional is looked at where it is.
+        let in_place = |(present, base): (&Operand, TypeId), optional: &Operand, held| {
+            if !is_native || apart || !matches!(held, (true, false) | (false, true)) {
+                return Ok(None);
+            }
+            let Some(value) = self.held_in_place(present, base)? else {
+                return Ok(None);
+            };
+            let place = self.operand_value_place_expr(optional)?.read_in_place();
+            Ok::<_, EmitError>(Some((value, place.postfix(".as_ref()"))))
+        };
+        let looked_at = match (left, right) {
+            (PRESENT, held) => in_place(lhs, rhs.0, held)?,
+            (held, PRESENT) => in_place(rhs, lhs.0, held)?.map(|(value, place)| (place, value)),
+            _ => None,
+        };
+        let (left_text, right_text) = match looked_at {
+            Some(texts) => texts,
+            None => (side(lhs, left)?, side(rhs, right)?),
+        };
         if is_native {
             let sign = if negated { "!=" } else { "==" };
             return Ok(RustExpr::loose(format!(
