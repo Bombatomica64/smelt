@@ -170,9 +170,11 @@ fn closure_owners(mir: &Mir) -> HashMap<ClosureId, FuncId> {
         body.blocks
             .iter()
             .flat_map(BasicBlock::values)
-            .filter_map(|value| match value {
-                Rvalue::Closure { id, .. } => Some(*id),
-                _ => None,
+            .filter_map(|value| {
+                let Rvalue::Closure { id, .. } = value else {
+                    return None;
+                };
+                Some(*id)
             })
             .collect::<Vec<_>>()
     };
@@ -331,9 +333,9 @@ impl<'mir> Names<'mir> {
             }
             pending.extend(kind.children());
         }
-        let found = Rc::new(found);
-        self.named.insert(at, Rc::clone(&found));
-        found
+        let shared = Rc::new(found);
+        self.named.insert(at, Rc::clone(&shared));
+        shared
     }
 
     /// Compares every pair of types that met. Names that both sides have are the same
@@ -407,8 +409,8 @@ impl<'mir> Names<'mir> {
         };
         // What a dictionary type gives is every property's.
         let every = |held: &Held| held.get(&None).copied();
-        for (slots, facing) in [(&rest, every(&kept)), (&kept, every(&rest))] {
-            if let Some(facing) = facing {
+        for (slots, given) in [(&rest, every(&kept)), (&kept, every(&rest))] {
+            if let Some(facing) = given {
                 for slot in slots.values() {
                     self.meet_as(*slot, facing, Meeting::Place);
                 }
@@ -593,8 +595,7 @@ impl<'mir> Walk<'mir, '_> {
                 .target_local
                 .and_then(|local| declared_local_type(self.body.locals, local));
             if let Some(ty) = inside {
-                let (outside, inside) = (self.own(capture.ty), self.own(ty));
-                self.names.meet(outside, inside);
+                self.names.meet(self.own(capture.ty), self.own(ty));
             }
         }
         for block in self.body.blocks {
@@ -655,9 +656,11 @@ impl<'mir> Walk<'mir, '_> {
     fn arguments(&self, ty: TypeId) -> Vec<At> {
         arms(self.mir, ty)
             .into_iter()
-            .filter_map(|arm| match arm {
-                Type::Class { args, .. } => Some(args),
-                _ => None,
+            .filter_map(|arm| {
+                let Type::Class { args, .. } = arm else {
+                    return None;
+                };
+                Some(args)
             })
             .flatten()
             .map(|arg| self.own(*arg))
@@ -1053,12 +1056,14 @@ fn fresh_values(body: MirBody<'_>) -> HashSet<LocalId> {
         if let Some(terminator) = &block.terminator {
             terminator.read_locals(|local| count(&mut read, local));
             if let Some(dest) = terminator.defs() {
-                let source = match terminator {
-                    Terminator::Call {
-                        callee: Callee::Op(value, _),
-                        ..
-                    } => source_of(dest, value),
-                    _ => None,
+                let source = if let Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    ..
+                } = terminator
+                {
+                    source_of(dest, value)
+                } else {
+                    None
                 };
                 given.entry(dest).or_default().push(source);
             }
@@ -1101,9 +1106,11 @@ fn fresh_values(body: MirBody<'_>) -> HashSet<LocalId> {
 /// Where the value that `value` gives `dest` was before: `dest` itself for one that is
 /// made here.
 const fn source_of(dest: LocalId, value: &Rvalue) -> Option<LocalId> {
-    match value {
-        Rvalue::JsonParse { .. } => Some(dest),
-        Rvalue::Use(Operand::Move(Place::Local(from))) => Some(*from),
-        _ => None,
+    if let Rvalue::Use(Operand::Move(Place::Local(from))) = value {
+        Some(*from)
+    } else if matches!(value, Rvalue::JsonParse { .. }) {
+        Some(dest)
+    } else {
+        None
     }
 }

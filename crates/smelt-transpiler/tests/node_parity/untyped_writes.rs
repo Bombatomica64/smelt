@@ -57,3 +57,13 @@ fn a_dictionary_that_becomes_a_record_is_one_object() -> TestResult {
 fn a_parsed_record_that_nobody_writes_is_plain() -> TestResult {
     verify_node_parity("parsed_apart")
 }
+
+/// Rule (#706): a write whose value has no known type, and a removal, may leave a
+/// property without a value of its type.
+///
+/// Behaviour, against Node: `Object.assign` from `JSON.parse` and `delete` through
+/// `any`, of a required and an optional property, and one given back at its own type.
+#[test]
+fn a_property_holds_what_assign_and_delete_left() -> TestResult {
+    verify_node_parity("assigned_through_any")
+}

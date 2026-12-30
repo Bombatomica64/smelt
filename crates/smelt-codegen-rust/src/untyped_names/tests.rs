@@ -67,7 +67,7 @@ const PROGRAMS: [(&str, &str, &str); 34] = [
     ),
     (
         "a thrown value",
-        "const p: P = { x: 1, p: 1 }; try { throw p; } catch (caught: any) { caught.x = 's'; }",
+        "function fail(p: P): void { throw p; } try { fail({ x: 1, p: 1 }); } catch (caught) { console.log(caught); }",
         "P",
     ),
     (
@@ -248,8 +248,8 @@ fn the_groups_are_those_of_the_proof() {
         let records: Vec<_> = case["records"].as_object().into_iter().flatten().collect();
         let mut program = String::new();
         for (record, held) in &records {
-            let held = held.as_object().into_iter().flatten();
-            let properties: String = held
+            let entries = held.as_object().into_iter().flatten();
+            let properties: String = entries
                 .filter_map(|(name, inner)| Some(format!("{name}: {}; ", inner.as_str()?)))
                 .collect();
             program.push_str(&format!(
@@ -263,12 +263,14 @@ fn the_groups_are_those_of_the_proof() {
         };
         let at = |record: &str| {
             let mut types = mir.types.all().iter().zip(0_u32..);
-            types.find_map(|(ty, index)| match ty {
-                Type::Class { name, .. } if mir.symbols.get(*name) == Some(record) => Some(At {
+            types.find_map(|(ty, index)| {
+                let Type::Class { name, .. } = ty else {
+                    return None;
+                };
+                (mir.symbols.get(*name) == Some(record)).then_some(At {
                     owner: None,
                     ty: TypeId(index),
-                }),
-                _ => None,
+                })
             })
         };
         let mut names = Names::of(&mir);

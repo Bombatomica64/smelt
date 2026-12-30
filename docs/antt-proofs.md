@@ -911,3 +911,24 @@ In `Names` (2026-12-29):
 | the answer is always "never"; it is given without the check | `marked_sound`, both | 10; none |
 | the groups are found without the types of a shared property | | 3 |
 | the groups are found without what a record holds | | `what_it_holds` |
+
+And in the Rust (2026-12-30), where the programs of `untyped_names/tests.rs` or a fixture see it:
+
+| Planted | Seen by |
+| --- | --- |
+| a type parameter names nothing | "a type parameter", "two type parameters" |
+| two types that meet stay apart | "a second record", "a third record" and 4 more; shared cases |
+| a parsed value that was handed on before still counts as one nobody else names | "a parsed value that is taken twice" |
+| the parameters of a method are not among its record's properties | "a method of a class" |
+| an operation that is not known lets nothing meet | "the value it came from" and at least 5 more |
+| one property of two records is two places | "one property at two records", "a method of a class"; shared cases |
+| a dictionary does not give its type to every property | "a property of a record and of a dictionary" |
+| what a record holds is not marked with it | "what holds it"; shared cases |
+| the parts of a tuple meet only as a whole | "a tuple the other way round" |
+| a class and the one it extends are two groups | "a class that another extends" |
+| a thrown value keeps its type | "a thrown value" |
+| a computed key names no property (`OpenKeys::names`) | `untyped_writes`, `open_records` |
+| a value of no known type always fits (`OpenKeys::write_untyped`) | `assigned_through_any` |
+
+A closure that goes to a slot of another function type meets it too. No test of codegen has
+one there, so nothing sees that condition planted.
