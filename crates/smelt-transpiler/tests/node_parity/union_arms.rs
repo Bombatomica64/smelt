@@ -57,7 +57,7 @@ fn an_object_in_another_unions_arm_is_the_same_object() -> TestResult {
 fn an_object_enters_an_arm_with_a_property_it_lacks() -> TestResult {
     let program = verified_program("union_arm_lacks_a_property", &[])?;
     ensure(
-        program.contains("struct S1Inner {\n    k: JsString,\n    w: JsString,\n}"),
+        program.contains("struct S1Inner {\n    k: NOrS,\n    w: JsString,\n}"),
         "`S1` stores what it declares",
     )
 }

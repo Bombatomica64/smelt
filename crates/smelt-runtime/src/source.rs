@@ -300,6 +300,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/keyed_record.rs"),
     },
     RuntimeModule {
+        name: "variants",
+        source: include_str!("runtime/variants.rs"),
+    },
+    RuntimeModule {
         name: "list",
         source: include_str!("runtime/list.rs"),
     },

@@ -55,6 +55,7 @@ use smelt_hir::{Absence, RecordMerge, Symbol, Type, TypeArgumentValue, TypeId, T
 
 use crate::int_bools::operand_ty;
 use crate::record_storage::{is_named_key, shared_values};
+use crate::seen_at::{Act, SeenAt, Written, seen_at};
 use crate::type_arguments::substitute_and_intern;
 use crate::{
     BasicBlock, BodyOwner, Callee, Constant, GlobalProjection, HirOrigin, LocalId, Mir, MirBody,
@@ -93,6 +94,35 @@ impl<'mir> PropertyKey<'mir> {
             Self::Computed
         }
     }
+
+    /// Whether this may be the name of the property `name`.
+    pub(crate) fn names(self, mir: &Mir, name: Symbol) -> bool {
+        match self {
+            Self::Field(symbol) => symbol == name,
+            Self::Named(text) => {
+                mir.names.get(name).or_else(|| mir.symbols.get(name)) == Some(text)
+            }
+            Self::Computed => true,
+        }
+    }
+
+    /// The object that `place` is a part of, by its type, and which part. A whole
+    /// variable is none.
+    pub(crate) fn of_place(
+        mir: &Mir,
+        body: MirBody<'_>,
+        place: &'mir Place,
+    ) -> Option<(TypeId, Self)> {
+        let (object, key) = match place {
+            Place::Local(_) => return None,
+            Place::Field { base, field } => (body.local_decl(*base)?.ty, Self::Field(*field)),
+            Place::Index { base, index, .. } => (body.local_decl(*base)?.ty, Self::of_index(index)),
+            Place::Global { base, projection } => {
+                (mir.global(*base)?.ty, projected_key(projection))
+            }
+        };
+        Some((object, key))
+    }
 }
 
 /// The types an object reached through a value of type `ty` can have: `ty`
@@ -127,14 +157,11 @@ pub fn property_writes(mir: &Mir) -> HashSet<(TypeId, PropertyKey<'_>)> {
         for block in body.blocks {
             for statement in &block.statements {
                 let written = if let Statement::AssignPlace {
-                    place: Place::Global { base, projection },
+                    place: place @ Place::Global { .. },
                     ..
                 } = statement
                 {
-                    usize::try_from(*base)
-                        .ok()
-                        .and_then(|index| mir.globals.get(index))
-                        .map(|global| (global.ty, projected_key(projection)))
+                    PropertyKey::of_place(mir, body, place)
                 } else {
                     written_property(statement).and_then(of_local)
                 };
@@ -173,26 +200,25 @@ pub struct OpenKeys<'mir> {
     /// The keys it may take out of an object.
     removed: Vec<PropertyKey<'mir>>,
     /// What it writes in an object without a static type.
-    untyped: HashSet<UntypedWrite<'mir>>,
-}
-
-/// A write in an object without a static type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct UntypedWrite<'mir> {
-    /// The property it names.
-    key: PropertyKey<'mir>,
-    /// The type of the value, or `None` where nothing says it.
-    value: Option<TypeId>,
+    untyped: HashSet<Written<'mir>>,
 }
 
 impl<'mir> OpenKeys<'mir> {
     /// Those of `mir`.
     #[must_use]
     pub fn of(mir: &'mir Mir) -> Self {
+        // A dynamic value of Python is no record with an index signature.
+        let is_python = |ty: TypeId| mir.types.get(ty) == Some(&Type::PyValue);
         Self {
             mir,
             removed: removed_keys(mir),
-            untyped: untyped_writes(mir),
+            untyped: seen_at(mir)
+                .into_iter()
+                .filter_map(|seen| match seen.act {
+                    Act::Write(written) if !seen.ty.is_some_and(is_python) => Some(written),
+                    Act::Write(_) | Act::Read | Act::Pass => None,
+                })
+                .collect(),
         }
     }
 
@@ -234,14 +260,7 @@ impl<'mir> OpenKeys<'mir> {
 
     /// Whether `key` may be the name of the property `name`.
     fn names(&self, key: PropertyKey<'_>, name: Symbol) -> bool {
-        match key {
-            PropertyKey::Field(symbol) => symbol == name,
-            PropertyKey::Named(text) => {
-                let names = &self.mir.names;
-                names.get(name).or_else(|| self.mir.symbols.get(name)) == Some(text)
-            }
-            PropertyKey::Computed => true,
-        }
+        key.names(self.mir, name)
     }
 }
 
@@ -256,45 +275,40 @@ struct Left {
     any: TypeId,
 }
 
-/// What `mir` writes in an object without a static type.
-fn untyped_writes(mir: &Mir) -> HashSet<UntypedWrite<'_>> {
-    let mut writes = HashSet::new();
-    for body in mir.bodies() {
-        let untyped = |local| {
-            body.local_decl(local).is_none_or(|decl| {
-                receiver_types(&mir.types, decl.ty)
-                    .iter()
-                    .any(|ty| mir.types.get(*ty) == Some(&Type::Unknown))
-            })
-        };
-        let single_use = body.view().single_use_temps();
-        for block in body.blocks {
-            let called = called_operation(block)
-                .and_then(|value| Some((changed_property(value)?, Some(value))));
-            let stated = block.statements.iter().filter_map(|statement| {
-                written_property(statement).map(|written| (written, statement.value()))
-            });
-            for ((base, key), value) in stated.chain(called) {
-                if !untyped(base) {
-                    continue;
-                }
-                match value {
-                    Some(Rvalue::DictAssign { sources, .. }) => {
-                        for source in sources {
-                            writes.extend(copied_entries(mir, body, source, &single_use));
-                        }
-                    }
-                    Some(Rvalue::Use(operand)) => {
-                        writes.insert(UntypedWrite {
-                            key,
-                            value: known_type(mir, body, operand),
-                        });
-                    }
-                    Some(_) | None => {
-                        writes.insert(UntypedWrite { key, value: None });
-                    }
-                }
+/// What `body` writes in an object without a static type.
+pub(crate) fn untyped_writes<'mir>(mir: &'mir Mir, body: MirBody<'mir>) -> Vec<SeenAt<'mir>> {
+    let mut writes = Vec::new();
+    let is_untyped = |ty: &TypeId| mir.types.get(*ty) == Some(&Type::Unknown);
+    let single_use = body.view().single_use_temps();
+    for block in body.blocks {
+        let called =
+            called_operation(block).and_then(|value| Some((changed_property(value)?, Some(value))));
+        let stated = block.statements.iter().filter_map(|statement| {
+            written_property(statement).map(|written| (written, statement.value()))
+        });
+        for ((base, key), value) in stated.chain(called) {
+            let declared = body.local_decl(base).map(|decl| decl.ty);
+            let arms = declared.map(|ty| receiver_types(&mir.types, ty));
+            let ty = arms.and_then(|all| all.into_iter().find(is_untyped));
+            if declared.is_some() && ty.is_none() {
+                continue;
             }
+            let written = match value {
+                Some(Rvalue::DictAssign { sources, .. }) => sources
+                    .iter()
+                    .flat_map(|source| copied_entries(mir, body, source, &single_use))
+                    .collect(),
+                Some(Rvalue::Use(operand)) => vec![Written {
+                    key,
+                    value: known_type(mir, body, operand),
+                }],
+                Some(_) | None => vec![Written { key, value: None }],
+            };
+            writes.extend(written.into_iter().map(|one| SeenAt {
+                slot: Some((body.owner, base)),
+                ty,
+                act: Act::Write(one),
+            }));
         }
     }
     writes
@@ -320,14 +334,14 @@ fn copied_entries<'mir>(
     body: MirBody<'mir>,
     source: &Operand,
     single_use: &HashSet<LocalId>,
-) -> Vec<UntypedWrite<'mir>> {
+) -> Vec<Written<'mir>> {
     if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = source
         && single_use.contains(local)
         && let Some(entries) = literal_entries(body, *local)
     {
         return entries
             .iter()
-            .map(|(name, value)| UntypedWrite {
+            .map(|(name, value)| Written {
                 key: PropertyKey::of_index(name),
                 value: known_type(mir, body, value),
             })
@@ -338,7 +352,7 @@ fn copied_entries<'mir>(
         Some(Type::Dict(_, value)) => Some(*value),
         Some(_) | None => None,
     };
-    vec![UntypedWrite {
+    vec![Written {
         key: PropertyKey::Computed,
         value,
     }]

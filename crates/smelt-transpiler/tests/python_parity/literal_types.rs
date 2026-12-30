@@ -5,8 +5,8 @@ use crate::verified_program;
 
 /// `Literal[v1, v2]` is the type its values have.
 ///
-/// Rule: the Rust type of a `Literal` is that of its values: `String` for
-/// strings, a generated enum for values of several types, `Option` beside
+/// Rule: the Rust type of a `Literal` is that of its values: an enum of the texts
+/// for strings, a generated enum for values of several types, `Option` beside
 /// `None`, the enum for an enum member. `ty` spells what a body returns that
 /// way too: `-> int | str` returning a string literal is `int |
 /// Literal["neg"]`. Read as a class named `Literal`, it made the return a
@@ -22,8 +22,8 @@ fn literal_types() -> TestResult {
     for (function, returned) in [
         ("pick", "-> SmeltUnion"),
         ("mixed", "-> SmeltUnion"),
-        ("maybe", "-> Option<String>"),
-        ("comma", "-> String"),
+        ("maybe", "-> Option<Yes>"),
+        ("comma", "-> ABOrC"),
     ] {
         let text = generated_fn(&program, function)?;
         ensure(

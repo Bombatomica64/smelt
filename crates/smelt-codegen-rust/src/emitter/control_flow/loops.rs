@@ -756,7 +756,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, labels)
+                self.match_label_text_for_scrutinee(&arm.label, labels)?
             ));
             if arm.target != join {
                 self.emit_join_region_arm(arm.target, join, stop, out)?;
@@ -770,7 +770,8 @@ impl FunctionEmitter<'_> {
                 self.emit_join_region_arm(default_block, join, stop, out)?;
                 out.push_str("        }\n");
             }
-            _ => out.push_str("        _ => {}\n"),
+            None if labels.name_all => {}
+            Some(_) | None => out.push_str("        _ => {}\n"),
         }
         match_declared.close();
         out.push_str("    }\n");

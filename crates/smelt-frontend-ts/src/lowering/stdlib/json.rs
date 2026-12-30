@@ -448,6 +448,7 @@ impl ModuleBuilder<'_> {
             | Type::FixedInt(_)
             | Type::Float
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr
             // A symbol serializes like `undefined`: dropped from an object,
             // `null` in an array; the erased serializer applies that rule.

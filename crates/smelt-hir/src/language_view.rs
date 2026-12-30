@@ -137,6 +137,7 @@ fn children(ty: &Type) -> Vec<TypeId> {
         | Type::FixedInt(_)
         | Type::BigInt
         | Type::String
+        | Type::Variants(_)
         | Type::PyStr
         | Type::Symbol
         | Type::PropKey
@@ -216,6 +217,7 @@ fn map(types: &mut TypeInterner, ty: TypeId, language: SourceLanguage, depth: us
         | Type::FixedInt(_)
         | Type::BigInt
         | Type::String
+        | Type::Variants(_)
         | Type::PyStr
         | Type::Symbol
         | Type::PropKey

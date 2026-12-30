@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 107156,
-      "generic": 2871,
-      "erased": 7513
+      "concrete": 107883,
+      "generic": 2875,
+      "erased": 7562
     },
     "reads": {
-      "concrete": 9064,
+      "concrete": 9196,
       "generic": 466,
-      "erased": 530
+      "erased": 538
     },
     "calls": {
-      "concrete": 25427,
+      "concrete": 25577,
       "generic": 444,
-      "erased": 1719
+      "erased": 1728
     }
   },
   "test_files": [],
@@ -5376,7 +5376,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/literal_types.py": {
       "values": {
-        "concrete": 74,
+        "concrete": 78,
         "generic": 0,
         "erased": 0
       },
@@ -5387,6 +5387,40 @@
       },
       "calls": {
         "concrete": 22,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/literal_union_values.py": {
+      "values": {
+        "concrete": 433,
+        "generic": 4,
+        "erased": 44
+      },
+      "reads": {
+        "concrete": 87,
+        "generic": 0,
+        "erased": 8
+      },
+      "calls": {
+        "concrete": 78,
+        "generic": 0,
+        "erased": 9
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/literal_unions.py": {
+      "values": {
+        "concrete": 290,
+        "generic": 0,
+        "erased": 5
+      },
+      "reads": {
+        "concrete": 45,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 72,
         "generic": 0,
         "erased": 0
       }

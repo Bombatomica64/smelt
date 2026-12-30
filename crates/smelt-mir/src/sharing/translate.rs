@@ -1166,7 +1166,13 @@ fn closed_locals(source: Source<'_>, row: usize, body: MirBody<'_>) -> Vec<Optio
 fn is_plain(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
         Some(
-            Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::None(_) | Type::Never,
+            Type::Bool
+            | Type::Int
+            | Type::Float
+            | Type::FixedInt(_)
+            | Type::Variants(_)
+            | Type::None(_)
+            | Type::Never,
         ) => true,
         Some(Type::Optional(item, _)) => is_plain(mir, *item),
         Some(Type::Tuple(items) | Type::Union(items)) => {

@@ -96,7 +96,8 @@ impl From<Mir> for PlannedMir {
 /// (`class_getter_slots`), its generic calls' results have their
 /// destination's type (`destination_instances`), a generic function read at an
 /// instance has its declared value too (`declared_values`), the type that stores a record
-/// read at several is in the type table (`record_storage`), and a record seen as
+/// read at several is in the type table (`record_storage`), a union of string literals that only its own
+/// texts get into is an enum (`smelt_mir::literal_variants`), and a record seen as
 /// one that stores a property's presence stores it too (`structural_views`).
 pub struct SettledProgram<'mir> {
     /// The settled program.
@@ -162,7 +163,7 @@ impl<'mir> SettledProgram<'mir> {
             Cow::Owned(changed) => kept_properties(changed),
         };
         let asked = crate::record_storage::settled(Self::with_kept_reads(declared, strays)?);
-        let complete = Self::with_untyped_builds(asked);
+        let complete = with_variants(Self::with_untyped_builds(asked));
         let views = StructuralViews::plan(&complete);
         let keyed = crate::structural_views::presence_of_sources(&complete, &views);
         if keyed.is_empty() {
@@ -196,8 +197,7 @@ impl<'mir> SettledProgram<'mir> {
         let throws = StrayProperties::of(&settled);
         let types = settled.types.clone();
         let mut copy = settled.into_owned();
-        // Planning asked about types the program does not spell.
-        copy.types.forget_late();
+        forget_planned_types(&mut copy);
         smelt_mir::read_kept_values(&mut copy, &|object, field| {
             object_records(&types, object).any(|record| {
                 strays.may_be_undeclared(record, field)
@@ -271,6 +271,30 @@ impl<'mir> SettledProgram<'mir> {
             plan: RepresentationPlan::decide(self, kind)?,
         })
     }
+}
+
+/// Drops the types that planning asked about and `mir` does not spell. A variable that
+/// had one would be of whichever type is made next.
+fn forget_planned_types(mir: &mut Mir) {
+    mir.types.forget_late();
+    debug_assert!(
+        mir.bodies()
+            .flat_map(|body| body.locals)
+            .all(|local| mir.types.get(local.ty).is_some()),
+        "a variable has a type that only planning asked about"
+    );
+}
+
+/// `settled` with the literal unions that can be enums as that.
+fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
+    if settled.literal_texts.is_empty() {
+        return settled;
+    }
+    let mut copy = settled.into_owned();
+    let names = crate::other_names::of(&copy);
+    forget_planned_types(&mut copy);
+    smelt_mir::literal_variants::settle_literal_variants(&mut copy, &names);
+    Cow::Owned(copy)
 }
 
 /// `krate` with what only `program`, the program lowered from it, tells, so that it is

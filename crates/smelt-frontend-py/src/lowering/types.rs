@@ -477,7 +477,11 @@ impl ModuleBuilder<'_> {
         let aliased = self.annotation_to_hir(value);
         self.function_type_params = enclosing;
         if let Ok(ty) = aliased {
-            self.type_aliases.insert(name, TypeAliasDef { ty, params });
+            let mut texts = self.stated_texts(value);
+            if let Some(union) = &mut texts {
+                union.name.get_or_insert_with(|| name.clone());
+            }
+            self.type_aliases.insert(name, TypeAliasDef { ty, params, texts });
         }
         true
     }
@@ -826,7 +830,8 @@ impl ModuleBuilder<'_> {
     /// Lower `Literal[v1, v2]` (PEP 586) to the type its values have: `str`
     /// for `Literal["r", "w"]`, a union for values of several types, the enum
     /// for `Literal[Color.RED]`. `ty` checked which values are allowed; the
-    /// Rust type holds any value of that type.
+    /// type holds any value of that type. Which declarations state a union of
+    /// strings is noted beside them (`literal_texts.rs`).
     fn literal_annotation(&mut self, values: &Expr, span: Span) -> Result<TypeId, SmeltError> {
         let members = match values {
             Expr::Tuple(tuple) => tuple.elts.as_slice(),
