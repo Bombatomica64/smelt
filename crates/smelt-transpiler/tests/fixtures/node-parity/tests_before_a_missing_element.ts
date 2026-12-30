@@ -156,17 +156,19 @@ async function withLater<R>(
 async function main(): Promise<void> {
   const add = async (sum: number, item: number): Promise<number> => sum + item;
   console.log(await foldLater([1, 2, 3], add), await foldLater([1, 2], add, 10));
-  console.log(copiedFirst([1], 2), copiedFirst<number>([1], undefined));
-  console.log(aroundALoop([1], 2), copiedAroundALoop([1], 2));
-  console.log(afterAThrow([1], 2), afterAThrow<number>([], 2));
-  console.log(inAClosure([1], 2), byAClosure([1], 2), calledInside([1]));
-  console.log(asked([1], 2), caller([1]), byDefault([1]), byDefault([1], 2));
-  console.log(throughAValue([1], asked), askingLater([1]));
-  const box = { held: 1 };
-  console.log(keptInABox(box, [1]), keptInABox(box, [1]));
-  console.log(asserted([1], 2), asserted<number>([1], undefined), inOneBlock([1], 2));
+  console.log(copiedFirst(["a"], "b"), copiedFirst<string>(["a"], undefined));
+  console.log(aroundALoop(["a"], "b"), copiedAroundALoop(["a"], "b"));
+  console.log(afterAThrow(["a"], "b"), afterAThrow<string>([], "b"));
+  console.log(inAClosure(["a"], "b"), byAClosure(["a"], "b"), calledInside(["a"]));
+  console.log(asked(["a"], "b"), caller(["a"]), byDefault(["a"]), byDefault(["a"], "b"));
+  console.log(throughAValue([1], asked), askingLater(["a"]));
+  const box = { held: "a" };
+  console.log(keptInABox(box, ["a"]), keptInABox(box, ["a"]));
+  console.log(asserted(["a"], "b"), asserted<string>(["a"], undefined), inOneBlock(["a"], "b"));
   const list = [1];
   console.log(toldFirst(list, [1]), toldFirst(list, [1]));
+  // A missing number is told from the others even where it is typed.
+  console.log(aroundALoop([1], 2), caller([1]), byDefault([1]), inOneBlock([1], 2));
   const seen: string[] = [];
   const answer = await withLater(async (add) => {
     add((failed) => seen.push(failed === undefined ? "fine" : "failed"));

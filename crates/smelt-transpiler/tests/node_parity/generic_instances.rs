@@ -743,6 +743,11 @@ fn a_test_before_a_missing_element_finds_the_argument() -> TestResult {
     ensure(
         program.contains("fn with_later<R: "),
         format!("`with_later` is not generic in:\n{program}"),
+    )?;
+    // An earlier call may have put one in the list `given` is.
+    ensure(
+        !program.contains("fn told_first<T: "),
+        format!("`told_first` is generic in:\n{program}"),
     )
 }
 
