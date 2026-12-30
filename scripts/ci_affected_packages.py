@@ -120,8 +120,10 @@ def select(
     for path in changed:
         member = owning_member(path, directories)
         readers = {name for entry, names in PATH_RULES.items() if matches(path, entry) for name in names}
-        if member is not None or readers:
-            seeds |= readers | ({member} if member else set())
+        if member is not None:
+            readers.add(member)
+        if readers:
+            seeds.update(readers)
             continue
         if any(matches(path, entry) for entry in IGNORED):
             continue
