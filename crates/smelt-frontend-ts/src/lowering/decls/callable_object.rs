@@ -476,6 +476,17 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::TypeParam { .. }) => selected(ty),
+            // A parameter a signature inside `ty` lists is no name of the callee's.
+            Some(Type::Function(signature)) if !signature.type_params.is_empty() => {
+                let types = &self.ctx.krate.types;
+                let selected = |param| {
+                    !matches!(types.get(param), Some(Type::TypeParam { name })
+                        if signature.type_params.contains(name))
+                        && selected(param)
+                };
+                let mut parts = signature.params.iter().chain([&signature.return_ty]);
+                parts.any(|part| self.type_mentions_type_param_where(*part, &selected))
+            }
             Some(other) => other
                 .children()
                 .any(|child| self.type_mentions_type_param_where(child, selected)),

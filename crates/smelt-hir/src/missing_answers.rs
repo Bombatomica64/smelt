@@ -22,6 +22,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::own_params::listed;
 use crate::static_calls::{closures_of, produced_values, stored_values};
 use crate::{
     Body, BodyId, Crate, ExprId, ExprKind, FunctionType, Item, LocalId, Span, Type, TypeId,
@@ -90,7 +91,10 @@ fn declared_signature(krate: &Crate, body: &Body, callee: ExprId) -> Option<Func
     let node = body.exprs.get(callee.0 as usize)?;
     if let ExprKind::Item(item, _) = &node.kind {
         return match krate.items.get(item.0 as usize)? {
-            Item::Function(function) => Some(function.function_type()),
+            Item::Function(function) => Some(FunctionType {
+                type_params: listed(&function.type_params),
+                ..function.function_type()
+            }),
             _ => None,
         };
     }

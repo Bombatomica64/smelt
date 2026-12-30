@@ -89,7 +89,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             presence_tests: super::super::presence_tested_locals::PresenceTests::default(),
             any_written_bindings: HashSet::new(),
             any_written_returns: HashSet::new(),
-            hoisted_return_signatures: HashSet::new(),
+            hoisted_return_signatures: HashMap::new(),
             unchecked_params: HashSet::new(),
             open_callback_arguments: HashSet::new(),
             open_record_callbacks: HashMap::new(),

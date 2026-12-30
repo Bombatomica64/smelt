@@ -339,7 +339,7 @@ impl ModuleBuilder<'_> {
     /// `context`, the signature expected of the closure at `span`, as the closure's body has
     /// it: the parameters it lists are the ones the closure writes itself, when it writes as
     /// many, else they are declared for the body in the scope of the closure's `own`, and
-    /// join those.
+    /// join those. A declaration that returns a function of the type has them so too.
     pub(in crate::lowering) fn context_in_body(
         &mut self,
         context: FunctionType,
@@ -362,8 +362,12 @@ impl ModuleBuilder<'_> {
                 self.module_key.as_str(),
                 span.start
             );
+            let mut names = std::iter::once("T".to_owned())
+                .chain((1u32..).map(|number| format!("T{number}")))
+                .filter(|name| self.types.param_type(name).is_none());
+            let spelling = names.nth(position).unwrap_or_default();
             let symbols = &mut self.ctx.krate.symbols;
-            let name = symbols.intern_rendered(&key, &format!("T{position}"));
+            let name = symbols.intern_rendered(&key, &spelling);
             let param = self.ctx.krate.types.intern(Type::TypeParam { name });
             self.types
                 .rebind_innermost(&format!("\u{1f}expected:{}", name.0), param);

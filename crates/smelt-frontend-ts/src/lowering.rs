@@ -2048,8 +2048,9 @@ struct ModuleBuilder<'ctx> {
     any_written_returns: HashSet<u32>,
     /// Span starts of the generic function types a declaration returns whose
     /// type parameters it took as its own (`ty/annotations/callables.rs`,
-    /// `push_hoisted_return_type_params`): lowering one resolves them there.
-    hoisted_return_signatures: HashSet<u32>,
+    /// `push_hoisted_return_type_params`): lowering one resolves them there. A
+    /// name of such a type is the type given.
+    hoisted_return_signatures: HashMap<u32, Option<smelt_hir::TypeId>>,
     /// Span starts of the parameters of functions defined in an object
     /// literal cast `as any`, which accept any value; see `unchecked_params`.
     unchecked_params: HashSet<u32>,

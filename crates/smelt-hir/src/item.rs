@@ -130,11 +130,11 @@ pub struct Function {
 }
 
 impl Function {
-    /// The type of this function as a value.
+    /// The type of this function as a value, in the type parameters it declares:
+    /// where the value is used says what they are, as at a call.
     #[must_use]
     pub fn function_type(&self) -> FunctionType {
         FunctionType {
-            type_params: crate::own_params::listed(&self.type_params),
             rest: self.rest,
             required_params: self.required_params,
             is_async: self.is_async,

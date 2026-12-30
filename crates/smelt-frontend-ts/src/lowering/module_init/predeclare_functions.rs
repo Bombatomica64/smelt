@@ -255,7 +255,7 @@ impl ModuleBuilder<'_> {
         let Some(id) = &function.id else {
             return;
         };
-        let Ok(type_params) = self.push_function_type_parameter_scope(
+        let Ok(_type_params) = self.push_function_type_parameter_scope(
             function.type_parameters.as_deref(),
             crate::lowering::ty::element_params::FunctionSignature::of_function(function),
         ) else {
@@ -271,7 +271,6 @@ impl ModuleBuilder<'_> {
         let result = self.forward_function_type(function, id.name.as_str());
         self.pop_type_parameter_scope();
         if let Ok((symbol, ty, rest)) = result {
-            let ty = self.listing_own_params(ty, &type_params);
             self.functions
                 .set_forward_type(id.name.to_string(), symbol, ty);
             if let Some(rest) = rest {

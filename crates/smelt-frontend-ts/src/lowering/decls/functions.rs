@@ -48,13 +48,9 @@ impl ModuleBuilder<'_> {
         &mut self,
         method: &oxc::ast::ast::MethodDefinition<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        self.with_method_type_parameter_scope(
-            method.value.type_parameters.as_deref(),
-            |this, own| {
-                let ty = this.method_signature_function_type_in_scope(method)?;
-                Ok(this.listing_own_params(ty, &own))
-            },
-        )
+        self.with_method_type_parameter_scope(method.value.type_parameters.as_deref(), |this, _| {
+            this.method_signature_function_type_in_scope(method)
+        })
     }
 
     /// [`Self::method_signature_function_type`] with the method's type

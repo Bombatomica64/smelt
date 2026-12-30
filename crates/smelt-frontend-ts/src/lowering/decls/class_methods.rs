@@ -217,15 +217,9 @@ impl ModuleBuilder<'_> {
                 "this-parameter abstract methods are not lowered yet",
             ));
         }
-        self.with_method_type_parameter_scope(
-            method.value.type_parameters.as_deref(),
-            |this, own| {
-                Ok(MethodSig {
-                    type_params: smelt_hir::own_params::listed(&own),
-                    ..this.abstract_class_method_sig_in_scope(method)?
-                })
-            },
-        )
+        self.with_method_type_parameter_scope(method.value.type_parameters.as_deref(), |this, _| {
+            this.abstract_class_method_sig_in_scope(method)
+        })
     }
 
     /// The declared or inferred return type of a class method's signature.

@@ -699,10 +699,10 @@ impl ModuleBuilder<'_> {
     /// Callers use this to reject such a type rather than propagate it.
     pub(in crate::lowering) fn type_param_is_out_of_scope(&self, ty: smelt_hir::TypeId) -> bool {
         // A same-named parameter of another declaration (`sumBy`'s `T` seen inside
-        // `meanBy<T>`) is a different type and is out of scope, and one a signature
-        // lists as its own is no name of the callee's.
-        matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { name })
-            if !name.is_own_param() && !self.types.any_scope_holds(ty))
+        // `meanBy<T>`) is a different type and is out of scope, and so is one a
+        // signature lists, read off that signature.
+        matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { .. }))
+            && !self.types.any_scope_holds(ty)
     }
 
     /// Whether union arm `item` is a plain interface (no heritage) that
