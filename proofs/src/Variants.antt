@@ -385,6 +385,28 @@ line_covers (p ∷ ps) values l k m (inl q) j =
 line_covers (p ∷ ps) values l k m (inr i) j =
     in_right (stored_at p values) (line ps values) (k, m) (line_covers ps values l k m i j)
 
+-- A union told apart: `values` are what the property may hold, each with the arm of the union whose object it is in.
+-- Taking the object at another type goes on only in an arm that `enters` it, and throws in the others
+-- (`Mir::never_enters` in arm_entry.rs, which the generated Rust is written by too). So only what is in such an arm is
+-- a definition of the property at that type
+unfoldable pub taken : (ℕ → Bool) → List (ℕ × Made) → ℕ → List Def
+taken enters [] k = []
+taken enters (v ∷ vs) k = cond (enters v.0) ((k, v.1) ∷ taken enters vs k) (taken enters vs k)
+
+-- and nothing that can get there is missed
+pub taken_covers : (enters : ℕ → Bool) (values : List (ℕ × Made)) (a k : ℕ) (m : Made)
+    → enters a ≡ true → In (a, m) values → In (k, m) (taken enters values k)
+unfolding taken
+taken_covers enters [] a k m e i = absurd i
+taken_covers enters (v ∷ vs) a k m e i = go (enters v.0) refl i (taken_covers enters vs a k m e)
+  where
+    go : (b : Bool) → enters v.0 ≡ b → In (a, m) (v ∷ vs) → (In (a, m) vs → In (k, m) (taken enters vs k))
+        → In (k, m) (cond b ((k, v.1) ∷ taken enters vs k) (taken enters vs k))
+    go true p (inl q) rest = inl (subst (λ z. ◌≡◌ {A = Def} (k, v.1) (k, z.1)) q refl)
+    go true p (inr j) rest = inr (rest j)
+    go false p (inl q) rest = absurd (grind_qf (e, p, subst (λ z. enters z.0 ≡ enters v.0) q refl))
+    go false p (inr j) rest = rest j
+
 -- Slots that hold the same storage are one group, `g`. An object may also go through a record that does not declare
 -- the property: its cell is there all the same, at a slot `hid`. Where such an object is then seen at a record that
 -- does declare it, the slot it comes from is `asked`, and so is every one before it. `s` are the groups whose texts are

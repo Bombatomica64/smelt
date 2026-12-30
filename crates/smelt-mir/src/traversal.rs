@@ -644,7 +644,7 @@ impl Statement {
 
 impl Terminator {
     /// Visit every operand this terminator reads, including an indirect callee.
-    pub fn reads(&self, mut visit: impl FnMut(&Operand)) {
+    pub fn reads<'read>(&'read self, mut visit: impl FnMut(&'read Operand)) {
         walk_terminator_operands!(self, visit, reads);
     }
 

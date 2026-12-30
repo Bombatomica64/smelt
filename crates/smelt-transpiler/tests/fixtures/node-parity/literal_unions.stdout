@@ -1,3 +1,9 @@
+[ 'calm1', 'x', '-', 'brisk' ] [{"kind":"paid","pace":"calm","n":1},{"kind":"sent","to":"x"},{"kind":"held"},{"kind":"held","pace":"brisk"}]
+[ 'rose', '2', 'teal' ]
+[ 'teal', 9 ]
+e1
+lo
+hi
 x { mode: 'slow', name: 'x', extra: 'slow' }
 slow slow undefined slow { mode: 'slow', name: 'x' } {"mode":"slow","name":"x"}
 slow slow Big { mode: 'slow', other: 'slow', size: 1 }

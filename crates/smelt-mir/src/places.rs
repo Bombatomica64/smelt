@@ -651,7 +651,11 @@ impl<'mir> Places<'mir> {
                 self.unite(source, target);
             }
             (Type::Union(arms), _) => {
+                let taken_as = self.node(target).ty;
                 for position in 0..arms.len() {
+                    if !is_bound && self.is_left_out(arms, position, taken_as) {
+                        continue;
+                    }
                     if let Some(arm) = self.part_of(&from, position)
                         && (matches!(wanted, Type::Union(_)) || self.may_be(&arm, &to))
                     {
@@ -660,8 +664,14 @@ impl<'mir> Places<'mir> {
                 }
             }
             (_, Type::Union(arms)) => {
+                let own = self.node(source).ty;
+                let has_its_own = !is_bound && arms.contains(&own);
                 let mut entered = false;
-                for position in 0..arms.len() {
+                for (position, declared) in arms.iter().enumerate() {
+                    // It goes into the arm of its very type.
+                    if has_its_own && *declared != own {
+                        continue;
+                    }
                     if let Some(arm) = self.part_of(&to, position)
                         && self.may_be(&from, &arm)
                     {
@@ -708,6 +718,34 @@ impl<'mir> Places<'mir> {
         {
             self.meet(Way::One, &own, &other);
         }
+    }
+
+    /// Whether a value in the arm at `position` of the union `arms` is never taken as
+    /// `target`, which is some of those arms: it is narrowed away, and taking it throws.
+    fn is_left_out(&self, arms: &[TypeId], position: usize, target: TypeId) -> bool {
+        let types = &self.mir.types;
+        let kept = match types.get(target) {
+            Some(Type::Union(kept)) => kept.as_slice(),
+            _ => std::slice::from_ref(&target),
+        };
+        let Some(arm) = arms.get(position) else {
+            return false;
+        };
+        let Some(Type::Class { name: from, .. }) = types.get(*arm) else {
+            return false;
+        };
+        kept.len() < arms.len()
+            && !kept.contains(arm)
+            && !self.is_generic(*arm)
+            && kept.iter().all(|other| {
+                arms.contains(other)
+                    && !self.is_generic(*other)
+                    && match types.get(*other) {
+                        Some(Type::Class { name: to, .. }) => self.mir.never_enters(*from, *to),
+                        Some(Type::String | Type::List(_) | Type::Set(_) | Type::Tuple(_)) => true,
+                        kind => self.is_empty(kind),
+                    }
+            })
     }
 
     /// Whether a value of `arm`, one of the types of a union, may be what `other` holds.
@@ -873,6 +911,10 @@ impl<'mir> Places<'mir> {
             return;
         };
         self.origins.entry(*name).or_default().insert(*origin);
+        // An object is one of a class below its own only if that class made it, and then
+        // what the class adds is in its own properties.
+        let is_made_there =
+            self.mir.has_class(*name) && self.mir.class_derives_from(*name, *origin);
         for field in self.record_fields(*name) {
             let Some(shown) = self.property(to, field) else {
                 continue;
@@ -881,7 +923,7 @@ impl<'mir> Places<'mir> {
                 self.meet(Way::One, &own, &shown);
             } else if let Some(method) = self.method(from, field) {
                 self.meet_function(&shown, method, from);
-            } else {
+            } else if !is_made_there {
                 // Something else answers it, or it is added.
                 self.unsaid.insert((*origin, field));
                 self.open_seen(&shown);

@@ -548,6 +548,43 @@ export function f(): void { const car = Object.freeze(new Car()); console.log(ca
     assert_eq!(property_enums(frozen, "mode"), ["fast|slow"]);
 }
 
+/// The other objects of a union never have a property that they do not declare, so they
+/// bring nothing in: not where the objects are told apart, and not where one goes in.
+#[test]
+fn the_objects_of_a_union_keep_their_own_properties() {
+    let events = "interface Paid { kind: 'paid'; mode: Mode }
+interface Sent { kind: 'sent'; to: string }
+interface Lost { kind: 'lost'; mode?: Mode }
+type Event = Paid | Sent | Lost;
+export function f(event: Event): string {
+  if (event.kind === 'sent') return event.to;
+  return event.kind === 'paid' ? event.mode : (event.mode ?? '-');
+}
+export function g(to: string): Event[] { return [{ kind: 'paid', mode: 'fast' }, { kind: 'sent', to }]; }
+";
+    assert_eq!(property_enums(events, "mode"), ["fast|slow", "fast|slow"]);
+    assert_eq!(property_enums(events, "kind"), ["lost|paid|sent"; 3]);
+    let shapes = "class Base { constructor(public n: number) {} }
+class Car extends Base { constructor(public mode: Mode) { super(1); } }
+class Dot { constructor(public size: string) {} }
+export function f(shape: Car | Dot): string { return shape instanceof Car ? shape.mode : shape.size; }
+export function g(base: Base): string { return base instanceof Car ? base.mode : '-'; }
+export const all: Base[] = [new Car('fast'), new Base(2)];
+export const more: (Car | Dot)[] = [new Car('slow'), new Dot('x')];
+";
+    assert_eq!(property_enums(shapes, "mode"), ["fast|slow"]);
+}
+
+/// An object that has all the other type asks for can be taken as it.
+#[test]
+fn an_object_of_a_union_that_fits_another_brings_its_text() {
+    let source = "interface Wide { mode: string; n: number }
+interface Slim { mode: Mode }
+export function f(v: Wide | Slim): Slim { return v as Slim; }
+";
+    assert_eq!(property_enums(source, "mode"), ["string", "string"]);
+}
+
 /// All that a value from outside has in it can hold any text, however deep.
 #[test]
 fn a_record_from_outside_has_any_text() {

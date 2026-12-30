@@ -12,6 +12,7 @@ use crate::{verified_program, verify_decided_difference, verify_node_parity};
 fn literal_unions() -> TestResult {
     let modules = [
         "absences.ts",
+        "arms.ts",
         "classes.ts",
         "conversions.ts",
         "inside.ts",
@@ -46,6 +47,11 @@ fn literal_unions() -> TestResult {
         "JsString, gear: Mode) -> Self {",
         // What tells the records of a union apart.
         "kind: CircleOrRectOrSquare,",
+        // What only one of them has.
+        "pace: Pace,",
+        "pace: Option<Pace>,",
+        "tint: RoseOrTeal,",
+        "level: HiOrLo,",
         // Inside other types.
         "modes: SmeltList<Mode>,",
         "by: SmeltJsMap<Mode, f64>,",

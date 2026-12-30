@@ -2,6 +2,7 @@
 import { run as absences } from "./absences.ts";
 import { run as conversions } from "./conversions.ts";
 import { run as texts } from "./texts.ts";
+import "./arms.ts";
 import "./classes.ts";
 import { run as inside } from "./inside.ts";
 import "./operations.ts";

@@ -416,6 +416,21 @@ impl<'run, 'mir> Reader<'run, 'mir> {
 
     /// Reads what is at `at` in `block`.
     fn read(&mut self, at: At<'mir>, block: BlockId) {
+        // A property is read at one type from all the objects of a union, also where it
+        // is only looked at: `event.kind === "paid"`.
+        let look = |operand: &'mir Operand| {
+            if operand.local().is_none() {
+                self.operand(operand);
+            }
+        };
+        match at {
+            At::Statement(statement) => {
+                if let Some(value) = statement.value() {
+                    value.reads(look);
+                }
+            }
+            At::End(terminator) => terminator.reads(look),
+        }
         match at {
             At::Statement(statement) => self.statement(statement),
             At::End(terminator) => self.terminator(terminator, block),

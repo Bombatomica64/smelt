@@ -32,6 +32,7 @@
 )]
 
 pub mod absent_locals;
+mod arm_entry;
 pub mod arm_fields;
 pub mod borrow_region;
 /// What the branches a run took say of the locals.
