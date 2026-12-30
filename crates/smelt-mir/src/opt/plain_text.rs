@@ -52,8 +52,8 @@ fn marked_places(found: &Definitions<'_>) -> HashSet<PlaceId> {
             .or_default()
             .push(places.root(*to));
     }
-    let written = found.texts.iter().filter(|(_, text)| text.contains('%'));
-    let written = written.map(|(place, _)| *place);
+    let texts = found.texts.iter();
+    let written = texts.filter_map(|(place, text)| text.contains('%').then_some(*place));
     // What a caller outside the program gives may be any text.
     let outside = found.outside.iter().map(|(place, _)| *place);
     let mut open: Vec<_> = written

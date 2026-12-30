@@ -205,11 +205,11 @@ impl<'mir> Definitions<'mir> {
     fn join_fields(&mut self, record: Symbol, parent: Symbol, given: &[Seen]) {
         for name in self.places.record_fields(parent) {
             let declared = |owner| self.places.declared(owner, name);
-            let (Some(own), Some(other)) = (declared(record), declared(parent)) else {
+            let (Some(own_ty), Some(other_ty)) = (declared(record), declared(parent)) else {
                 continue;
             };
-            let own = self.places.slot(Slot::Field(record, name), own);
-            let other = self.places.slot(Slot::Field(parent, name), other);
+            let own = self.places.slot(Slot::Field(record, name), own_ty);
+            let other = self.places.slot(Slot::Field(parent, name), other_ty);
             let shown = self.places.at(other, parent, given.to_vec());
             self.places.meet(Way::One, &own.into(), &shown);
         }
@@ -244,10 +244,10 @@ impl<'mir> Definitions<'mir> {
                         Some(self.answer_of(own))
                     } else {
                         // The first is the object.
-                        self.parameter_of(own, position + 1)
+                        self.parameter_of(own, position.saturating_add(1))
                     };
                     match body {
-                        Some(body) => self.places.meet(Way::One, &body.into(), &shown),
+                        Some(runs) => self.places.meet(Way::One, &runs.into(), &shown),
                         None => self.places.open_seen(&shown),
                     }
                 }
@@ -265,16 +265,17 @@ impl<'mir> Definitions<'mir> {
         given: &[Seen],
     ) {
         for position in 1..own.params.len().max(other.params.len()) {
-            let shown = self.parameter_of(other, position);
-            let shown = shown.map(|place| self.places.at(place, ancestor, given.to_vec()));
-            match (self.parameter_of(own, position), shown) {
-                (Some(place), Some(shown)) => self.places.meet(Way::One, &place.into(), &shown),
-                // One that is left out is `undefined`.
-                (Some(_), None) | (None, Some(_)) | (None, None) => {}
+            // One that is left out is `undefined`.
+            if let (Some(place), Some(other_place)) = (
+                self.parameter_of(own, position),
+                self.parameter_of(other, position),
+            ) {
+                let shown = self.places.at(other_place, ancestor, given.to_vec());
+                self.places.meet(Way::One, &place.into(), &shown);
             }
         }
-        let (gives, shown) = (self.answer_of(own), self.answer_of(other));
-        let shown = self.places.at(shown, ancestor, given.to_vec());
+        let (gives, other_gives) = (self.answer_of(own), self.answer_of(other));
+        let shown = self.places.at(other_gives, ancestor, given.to_vec());
         if own.is_async == other.is_async {
             self.places.meet(Way::One, &gives.into(), &shown);
         } else {
@@ -312,29 +313,20 @@ impl<'mir> Definitions<'mir> {
                 self.places.kind(function),
                 Some(Type::Function(held)) if held.params.len() == signature.params.len()
             );
-            let own = if is_method {
-                self.places.part(function, position)
-            } else {
-                None
-            };
-            match own {
+            if is_method && let Some(own) = self.places.part(function, position) {
                 // The property gives the promise, the signature what that settles to.
-                Some(own) => {
-                    let is_settled = matches!(self.places.kind(own), Some(Type::Future(_)))
-                        && !matches!(mir.types.get(ty), Some(Type::Future(_)));
-                    let held = if is_settled {
-                        self.places.part(own, 0)
-                    } else {
-                        Some(own)
-                    };
-                    if let Some(held) = held {
-                        self.places.meet(Way::One, &place.into(), &held.into());
-                    }
-                }
-                None => {
-                    self.places.open(place);
-                    self.places.open(function);
-                }
+                let is_settled = matches!(self.places.kind(own), Some(Type::Future(_)))
+                    && !matches!(mir.types.get(ty), Some(Type::Future(_)));
+                let settled = if is_settled {
+                    self.places.part(own, 0)
+                } else {
+                    None
+                };
+                self.places
+                    .meet(Way::One, &place.into(), &settled.unwrap_or(own).into());
+            } else {
+                self.places.open(place);
+                self.places.open(function);
             }
         }
     }

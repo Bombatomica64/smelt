@@ -505,6 +505,25 @@ export function f(): void { const car = new Car(); console.log(car.mode); car.mo
     assert_eq!(property_enums(unset, "mode"), ["string"]);
 }
 
+/// All that a value from outside has in it can hold any text, however deep.
+#[test]
+fn a_record_from_outside_has_any_text() {
+    let source = "interface Job { mode: Mode; n: number }
+interface Batch { first: Job; rest: Job[] }
+function shown(job: Job): string { return job.mode === 'fast' ? 'f' + job.n : 's'; }
+export function f(text: string): void { console.log(shown(JOB)); }
+";
+    let found = |job: &str| property_enums(&source.replace("JOB", job), "mode");
+    assert_eq!(found("{ mode: 'slow', n: 1 }"), ["fast|slow"]);
+    assert_eq!(found("JSON.parse(text) as Job"), ["string"]);
+    assert_eq!(found("(JSON.parse(text) as Batch).first"), ["string"]);
+    // Nothing reads what is in it.
+    let kept = "interface Job { mode: Mode; n: number }
+export function f(text: string): void { const all = JSON.parse(text) as (Job | null)[]; console.log(all); }
+";
+    assert_eq!(property_enums(kept, "mode"), ["string"]);
+}
+
 #[test]
 fn methods_that_other_classes_override_keep_their_unions() {
     let source = "abstract class Shape {

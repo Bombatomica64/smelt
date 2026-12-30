@@ -76,11 +76,10 @@ impl LiteralVariants {
             .zip(0..)
             .collect();
         let names = union_names(mir);
-        let unions = numbers.keys().filter_map(|own| {
+        let stated = numbers.keys().filter_map(|own| {
             let name = names.get(own.as_slice()).map(|name| (*name).to_owned());
             TextUnion::new(name, own.iter().map(|text| (*text).to_owned()).collect())
         });
-        let unions = unions.collect();
         let enums = texts
             .iter()
             .filter_map(|(place, own)| Some((*place, *numbers.get(own)?)))
@@ -88,7 +87,7 @@ impl LiteralVariants {
         Some(Self {
             places: definitions.places.graph,
             enums,
-            unions,
+            unions: stated.collect(),
         })
     }
 
@@ -101,6 +100,10 @@ impl LiteralVariants {
 
     /// `ty`, the type of the values in `place`, with an enum for each text that can be
     /// one.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn typed(&self, types: &mut TypeInterner, place: PlaceId, ty: TypeId) -> TypeId {
         let Some(kind) = types.get(ty).cloned() else {
             return ty;
@@ -114,10 +117,9 @@ impl LiteralVariants {
                 None => return ty,
             },
             _ => {
-                let mut position = 0;
+                let mut positions = 0..;
                 let parts = kind.try_map_children(|part| {
-                    let own = self.places.known_part(place, position);
-                    position += 1;
+                    let own = self.places.known_part(place, positions.next()?);
                     Some(own.map_or(part, |inside| self.typed(types, inside, part)))
                 });
                 match parts {

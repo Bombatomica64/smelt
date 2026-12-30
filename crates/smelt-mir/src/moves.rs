@@ -58,11 +58,7 @@ macro_rules! define_moves {
     )*) => {
         impl Rvalue {
             /// How this operation moves its values, if anybody described it.
-            #[expect(
-                unused_variables,
-                clippy::wildcard_enum_match_arm,
-                reason = "each arm binds every field and a fact reads the ones it needs; the forms the table has not are read by hand"
-            )]
+            #[expect(unused_variables, reason = "each arm binds every field and a fact reads the ones it needs")]
             fn moves(&self) -> Option<Moves> {
                 match self {
                     $(Self::$name $({ $($field,)* })? => smelt_hir::op_moves!($($fact $fact_value)*),)*
@@ -72,12 +68,6 @@ macro_rules! define_moves {
 
             /// The operands of an operation somebody described, each with what is done
             /// with it, and what the operation gives.
-            #[expect(
-                unused_mut,
-                unused_variables,
-                clippy::wildcard_enum_match_arm,
-                reason = "an operation without operands adds none; the forms the table has not are read by hand"
-            )]
             pub(crate) fn moved(&self) -> Option<(Operands<'_>, Moved)> {
                 let moves = self.moves()?;
                 let mut line = moves.operands.iter().copied();
@@ -92,12 +82,6 @@ macro_rules! define_moves {
             }
 
             /// [`Self::moved`], to rewrite the operands.
-            #[expect(
-                unused_mut,
-                unused_variables,
-                clippy::wildcard_enum_match_arm,
-                reason = "an operation without operands adds none; the forms the table has not are read by hand"
-            )]
             pub(crate) fn moved_mut(&mut self) -> Option<(Vec<(&mut Operand, Moved)>, Moved)> {
                 let moves = self.moves()?;
                 let mut line = moves.operands.iter().copied();

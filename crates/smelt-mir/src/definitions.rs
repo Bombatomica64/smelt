@@ -65,6 +65,9 @@ pub(crate) enum Value<'mir> {
     Unknown,
 }
 
+/// A place that code outside the program puts texts in, with the union each is one of.
+type Outside<'mir> = (PlaceId, Option<&'mir TextUnion>);
+
 /// Every definition of every place of a program.
 pub(crate) struct Definitions<'mir> {
     /// The places, with those that are open and the texts copied between them.
@@ -78,7 +81,7 @@ pub(crate) struct Definitions<'mir> {
     pub(crate) declared: Vec<(PlaceId, &'mir TextUnion)>,
     /// The places that code outside the program puts texts in, with the union each of
     /// those is one of. Without one it is any.
-    pub(crate) outside: Vec<(PlaceId, Option<&'mir TextUnion>)>,
+    pub(crate) outside: Vec<Outside<'mir>>,
 }
 
 impl<'mir> Definitions<'mir> {
@@ -95,11 +98,11 @@ impl<'mir> Definitions<'mir> {
         let shared = (follow == Follow::Whole).then(|| SharedLocals::of(mir));
         for body in mir.bodies() {
             let mut reader = Reader::new(mir, body, follow, &mut found);
-            let tests = shared
+            let tested_here = shared
                 .as_ref()
                 .and_then(|program| tested_texts(mir, body, program));
             for block in body.blocks {
-                if let Some(tests) = &tests {
+                if let Some(tests) = &tested_here {
                     tests.walk(block, &mut |at, tested| {
                         reader.tested.clone_from(tested);
                         reader.read(at, block.id);
@@ -124,8 +127,8 @@ impl<'mir> Definitions<'mir> {
         match value {
             Value::At(from) => self.places.meet(Way::Given, &from, to),
             Value::Tested(from, texts) => {
-                let (from, target) = (self.places.place_of(&from), self.places.place_of(to));
-                self.tested.push((from, target));
+                let target = self.places.place_of(to);
+                self.tested.push((self.places.place_of(&from), target));
                 for text in texts {
                     self.give(Value::Text(text), to);
                 }
@@ -262,10 +265,10 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         if let Place::Local(local) = place
             && let Some(texts) = self.tested.of(*local)
         {
-            let texts = texts.iter().copied().collect();
+            let found = texts.iter().copied().collect();
             return self
                 .local(*local)
-                .map_or(Value::Unknown, |seen| Value::Tested(seen, texts));
+                .map_or(Value::Unknown, |seen| Value::Tested(seen, found));
         }
         if self.follow == Follow::Characters
             && let Place::Index { base, .. } = place
@@ -320,6 +323,10 @@ impl<'run, 'mir> Reader<'run, 'mir> {
     }
 
     /// The places of what `key` names in `object`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn parts_at(&mut self, object: &Seen, key: PropertyKey<'_>) -> Option<Vec<Seen>> {
         match self.found.places.kind_of(object)? {
             Type::Union(arms) => {
@@ -501,6 +508,10 @@ impl<'run, 'mir> Reader<'run, 'mir> {
     }
 
     /// Puts what the promise `future` settles to in `to`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn settled(&mut self, future: &'mir Operand, to: &Seen) {
         let promise = match self.operand(future) {
             Value::At(seen)
@@ -512,6 +523,13 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         };
         if let Some(held) = self.found.places.part_of(&promise, 0) {
             self.found.places.meet(Way::Given, &held, to);
+        }
+    }
+
+    /// Hands each of `operands` to something that may do anything with it.
+    fn leak_all(&mut self, operands: &'mir [Operand]) {
+        for operand in operands {
+            self.leak(operand);
         }
     }
 
@@ -541,14 +559,14 @@ impl<'run, 'mir> Reader<'run, 'mir> {
                 };
                 let mut bound = self.stated(*function, own, stated, block);
                 if matches!(own.origin, HirOrigin::ClassMethod { .. })
-                    && let Some((this, object)) = own.params.first().zip(args.first())
-                    && let Some(this) = self.parameter(*function, own, *this)
-                    && let Value::At(object) = self.operand(object)
+                    && let Some((this, receiver)) = own.params.first().zip(args.first())
+                    && let Some(declared) = self.parameter(own, *this)
+                    && let Value::At(object) = self.operand(receiver)
                 {
-                    let more = self.found.places.bound_by(&this.into(), &object);
-                    bound.extend(more.iter().flat_map(|more| more.iter().cloned()));
+                    let of_class = self.found.places.bound_by(&declared.into(), &object);
+                    bound.extend(of_class.iter().flat_map(|all| all.iter().cloned()));
                 }
-                self.pass(*function, own, args, bound, to);
+                self.pass(own, args, &bound, to);
             }
             Callee::BaseInit(function) => {
                 let Some(own) = self.mir.function(*function) else {
@@ -561,8 +579,7 @@ impl<'run, 'mir> Reader<'run, 'mir> {
                 let answer = Slot::Answer(BodyOwner::Function(*function));
                 let made = self.found.places.slot(answer, own.return_ty);
                 let bound = self.found.places.bound_by(&made.into(), to);
-                let bound = bound.map_or_default(|own| own.to_vec());
-                self.arguments(*function, own, given, &bound);
+                self.arguments(own, given, bound.as_ref().map_or(&[], |all| all.as_slice()));
             }
             Callee::Indirect(called) => self.call_value(called, args, to),
             Callee::Builtin(builtin) => {
@@ -577,26 +594,18 @@ impl<'run, 'mir> Reader<'run, 'mir> {
                     | BuiltinFn::ListedPrototypeMembers => false,
                 };
                 if !is_only_read {
-                    args.iter().for_each(|arg| self.leak(arg));
+                    self.leak_all(args);
                 }
                 self.found.give(Value::Unknown, to);
             }
         }
     }
 
-    /// The place of the parameter `param` of `function`.
-    fn parameter(
-        &mut self,
-        function: FuncId,
-        own: &MirFunction,
-        param: LocalId,
-    ) -> Option<PlaceId> {
+    /// The place of the parameter `param` of `own`.
+    fn parameter(&mut self, own: &MirFunction, param: LocalId) -> Option<PlaceId> {
         let ty = own.locals.get(param.index())?.ty;
-        Some(
-            self.found
-                .places
-                .slot(Slot::Local(BodyOwner::Function(function), param), ty),
-        )
+        let slot = Slot::Local(BodyOwner::Function(own.id), param);
+        Some(self.found.places.slot(slot, ty))
     }
 
     /// What the call that ends `block` states the type parameters of `function` to be.
@@ -637,22 +646,19 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         bound
     }
 
-    /// Passes `args` to `function`, whose type parameters are `bound`, and its result to
+    /// Passes `args` to `own`, whose type parameters are `bound`, and its result to
     /// `to`.
     fn pass(
         &mut self,
-        function: FuncId,
         own: &'mir MirFunction,
         args: &'mir [Operand],
-        bound: Vec<(Symbol, Seen)>,
+        bound: &[(Symbol, Seen)],
         to: &Seen,
     ) {
-        self.arguments(function, own, args, &bound);
-        let place = self
-            .found
-            .places
-            .slot(Slot::Answer(BodyOwner::Function(function)), own.return_ty);
-        let answer = Seen::bound(place, &bound);
+        self.arguments(own, args, bound);
+        let slot = Slot::Answer(BodyOwner::Function(own.id));
+        let place = self.found.places.slot(slot, own.return_ty);
+        let answer = Seen::bound(place, bound);
         if own.is_async
             && matches!(self.found.places.kind_of(to), Some(Type::Future(_)))
             && let Some(settled) = self.found.places.part_of(to, 0)
@@ -663,17 +669,16 @@ impl<'run, 'mir> Reader<'run, 'mir> {
         }
     }
 
-    /// Passes `args` to `function`, whose type parameters are `bound`. An argument the
+    /// Passes `args` to `own`, whose type parameters are `bound`. An argument the
     /// call leaves out is `undefined`.
     fn arguments(
         &mut self,
-        function: FuncId,
         own: &'mir MirFunction,
         args: &'mir [Operand],
         bound: &[(Symbol, Seen)],
     ) {
         for (param, arg) in own.params.iter().zip(args) {
-            if let Some(place) = self.parameter(function, own, *param) {
+            if let Some(place) = self.parameter(own, *param) {
                 self.give(arg, &Seen::bound(place, bound));
             }
         }
@@ -683,12 +688,12 @@ impl<'run, 'mir> Reader<'run, 'mir> {
     fn call_value(&mut self, called: &'mir Operand, args: &'mir [Operand], to: &Seen) {
         let value = self.operand(called);
         let Value::At(function) = &value else {
-            args.iter().for_each(|arg| self.leak(arg));
+            self.leak_all(args);
             return self.found.give(Value::Unknown, to);
         };
         let Some(Type::Function(declared)) = self.found.places.kind_of(function) else {
             self.found.leak(&value);
-            args.iter().for_each(|arg| self.leak(arg));
+            self.leak_all(args);
             return self.found.give(Value::Unknown, to);
         };
         for (position, arg) in args.iter().enumerate() {

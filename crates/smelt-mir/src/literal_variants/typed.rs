@@ -43,6 +43,10 @@ pub(super) fn part_type(mir: &Mir, ty: TypeId, position: usize) -> Option<TypeId
 }
 
 /// The type of an element of the container `ty`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other kind is treated alike, a new one included"
+)]
 pub(super) fn element_type(mir: &Mir, ty: TypeId) -> Option<TypeId> {
     match mir.types.get(peel_optional(&mir.types, ty).0)? {
         Type::List(item) | Type::Dict(_, item) | Type::JsMap(_, item) => Some(*item),
@@ -53,6 +57,10 @@ pub(super) fn element_type(mir: &Mir, ty: TypeId) -> Option<TypeId> {
 
 /// The type of the property `field` of an object of type `ty`: the same one for each
 /// record of a union.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other kind is treated alike, a new one included"
+)]
 pub(super) fn property_type(mir: &mut Mir, ty: TypeId, field: Symbol) -> Option<TypeId> {
     let held = peel_optional(&mir.types, ty).0;
     match mir.types.get(held)?.clone() {
@@ -63,7 +71,7 @@ pub(super) fn property_type(mir: &mut Mir, ty: TypeId, field: Symbol) -> Option<
             let mut owners = mir.class_mro(name).into_iter();
             let owner = owners.find(|class| {
                 let own = mir.class_named(*class);
-                own.is_some_and(|own| own.fields.iter().any(|one| one.name == field))
+                own.is_some_and(|found| found.fields.iter().any(|one| one.name == field))
             });
             let given = class_arguments(mir, held, owner.unwrap_or(name));
             Some(substitute_and_intern(&mut mir.types, declared, &given))
@@ -79,13 +87,13 @@ fn class_arguments(mir: &mut Mir, ty: TypeId, class: Symbol) -> HashMap<Symbol, 
     let Some(Type::Class { name, args }) = mir.types.get(held).cloned() else {
         return HashMap::new();
     };
-    let named = |of: &Mir, record, args: &[TypeId]| -> HashMap<_, _> {
+    let named = |of: &Mir, record, stated: &[TypeId]| -> HashMap<_, _> {
         let params = of.class_named(record).map(|own| &own.type_params);
         let interface = || of.interface_named(record).map(|own| &own.type_params);
         let names = params.or_else(interface).into_iter().flatten();
         names
             .map(|param| param.name)
-            .zip(args.iter().copied())
+            .zip(stated.iter().copied())
             .collect()
     };
     let mut given = named(mir, name, &args);
@@ -94,10 +102,10 @@ fn class_arguments(mir: &mut Mir, ty: TypeId, class: Symbol) -> HashMap<Symbol, 
         let Some(own) = mir.class_named(record) else {
             break;
         };
-        let (Some(base), passed) = (own.base, own.base_args.clone()) else {
+        let (Some(base), arguments) = (own.base, own.base_args.clone()) else {
             break;
         };
-        let passed: Vec<_> = passed
+        let passed: Vec<_> = arguments
             .into_iter()
             .map(|arg| substitute_and_intern(&mut mir.types, arg, &given))
             .collect();
@@ -130,7 +138,7 @@ pub(super) fn signature(
         HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. } => None,
     };
     let mut given = match object.zip(class) {
-        Some((ty, class)) => class_arguments(mir, ty, class),
+        Some((ty, declaring)) => class_arguments(mir, ty, declaring),
         None => HashMap::new(),
     };
     if let Some(TypeArguments::Each(arguments)) = stated {

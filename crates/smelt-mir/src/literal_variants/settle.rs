@@ -65,8 +65,8 @@ fn blocks_of(mir: &mut Mir, owner: BodyOwner) -> &mut Vec<BasicBlock> {
 fn retype(mir: &mut Mir, found: &LiteralVariants) {
     let types = &mut mir.types;
     let mut records = HashMap::new();
-    let mut settle = |types: &mut TypeInterner, slot, ty: &mut TypeId| {
-        let made = found.retyped(types, slot, *ty);
+    let mut settle = |interner: &mut TypeInterner, slot, ty: &mut TypeId| {
+        let made = found.retyped(interner, slot, *ty);
         if made != *ty {
             records.insert(made, *ty);
             *ty = made;
@@ -115,8 +115,8 @@ fn retype(mir: &mut Mir, found: &LiteralVariants) {
             settle_signature(types, class.name, method, &mut settle);
         }
         for field in &mut class.static_fields {
-            let global = field.global.and_then(|index| usize::try_from(index).ok());
-            if let Some(global) = global.and_then(|index| mir.globals.get(index)) {
+            let index = field.global.and_then(|own| usize::try_from(own).ok());
+            if let Some(global) = index.and_then(|own| mir.globals.get(own)) {
                 field.ty = global.ty;
             }
         }
@@ -142,11 +142,9 @@ fn retype(mir: &mut Mir, found: &LiteralVariants) {
             }
         }
     }
-    for index in 0..mir.globals.len() {
-        let ty = mir.globals[index].ty;
-        let union = union_in(&mir.types, ty);
-        if let Some(union) = union
-            && let MirGlobalInit::Constant(constant) = &mut mir.globals[index].init
+    for global in &mut mir.globals {
+        if let Some(union) = union_in(&mir.types, global.ty)
+            && let MirGlobalInit::Constant(constant) = &mut global.init
         {
             name_text(&mir.variants, constant, union);
         }
@@ -155,11 +153,11 @@ fn retype(mir: &mut Mir, found: &LiteralVariants) {
     let reads: Vec<_> = records
         .iter()
         .flat_map(|(made, was)| {
-            let read = mir
+            let of_it = mir
                 .keyed_record_reads
                 .iter()
                 .filter(move |(record, _)| record == was);
-            read.map(move |(_, read)| (*made, *read))
+            of_it.map(move |(_, read)| (*made, *read))
         })
         .collect();
     mir.keyed_record_reads.extend(reads);
@@ -433,6 +431,10 @@ impl Rewriter<'_> {
 
     /// `operand` for a slot of the enum `union`, or for one of text. What it reads is
     /// converted where it is stored.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn given(&mut self, operand: &mut Operand, union: Option<u32>, before: &mut Vec<Statement>) {
         match operand {
             Operand::Copy(place) | Operand::Move(place) if union.is_some() => {
@@ -470,6 +472,10 @@ impl Rewriter<'_> {
     }
 
     /// The type of the keys of the map `object`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn key_type(&self, object: Option<TypeId>) -> Option<TypeId> {
         let held = peel_optional(&self.mir.types, object?).0;
         match self.mir.types.get(held)? {
@@ -622,6 +628,10 @@ impl Rewriter<'_> {
 
     /// The operands of `value`, by its line in the op table. One without any works on
     /// text.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn by_line(
         &mut self,
         value: &mut Rvalue,
@@ -643,7 +653,7 @@ impl Rewriter<'_> {
         if let Some(ty) = into {
             self.spell(ty, gives, &mut letters);
         }
-        for (operand, moved) in value.moved_mut().map(|(own, _)| own).unwrap_or_default() {
+        for (operand, moved) in value.moved_mut().map_or_default(|(own, _)| own) {
             let union = match moved {
                 Moved::Is(letter) => letters.get(&letter).copied().flatten(),
                 _ => None,
@@ -694,6 +704,10 @@ impl Rewriter<'_> {
     }
 
     /// The entries of a literal that is stored in something of type `into`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn entries(
         &mut self,
         entries: &mut [(Operand, Operand)],
@@ -726,6 +740,10 @@ impl Rewriter<'_> {
     }
 
     /// The property that `text` names of an object of type `ty`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn field_named(&self, ty: Option<TypeId>, text: &str) -> Option<Symbol> {
         match self.mir.types.get(ty?)? {
             Type::Union(arms) => arms

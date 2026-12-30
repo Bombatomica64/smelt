@@ -8,7 +8,7 @@ use smelt_hir::{AsyncOp, Symbol, Type};
 use super::{Follow, Reader, Value};
 use crate::int_bools::declared_field;
 use crate::lower::settled_fields;
-use crate::places::{Seen, Slot, Way};
+use crate::places::{Answer, Seen, Slot, Way};
 use crate::stray_properties::PropertyKey;
 use crate::{BodyOwner, LocalId, Operand, Rvalue};
 
@@ -19,6 +19,15 @@ struct Letters<'mir> {
     inside: Vec<(u8, Seen)>,
     /// The values that are given at one.
     given: Vec<(u8, Value<'mir>)>,
+}
+
+impl Letters<'_> {
+    /// Whether anything stands at `letter`.
+    fn has(&self, letter: u8) -> bool {
+        let mut inside = self.inside.iter().map(|(own, _)| own);
+        let mut given = self.given.iter().map(|(own, _)| own);
+        inside.any(|own| *own == letter) || given.any(|own| *own == letter)
+    }
 }
 
 impl<'mir> Reader<'_, 'mir> {
@@ -42,20 +51,20 @@ impl<'mir> Reader<'_, 'mir> {
                 global,
                 value: stored,
             } => {
-                if let Some(global) = self.global(*global) {
-                    self.give(stored, &global);
+                if let Some(place) = self.global(*global) {
+                    self.give(stored, &place);
                 }
                 self.give(stored, to);
             }
             Rvalue::GlobalTextPush { global, piece } => {
-                let Some(global) = self.global(*global) else {
+                let Some(place) = self.global(*global) else {
                     return;
                 };
                 let added = match self.follow {
                     Follow::Characters => self.operand(piece),
                     Follow::Whole => Value::Unknown,
                 };
-                self.found.give(added, &global);
+                self.found.give(added, &place);
             }
             Rvalue::List(items) | Rvalue::Set(items) => {
                 let item = match self.found.places.kind_of(to) {
@@ -217,6 +226,10 @@ impl<'mir> Reader<'_, 'mir> {
     }
 
     /// What `key` names in the object `operand`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn part(&mut self, operand: &'mir Operand, key: PropertyKey<'_>) -> Value<'mir> {
         let own = match self.operand(operand) {
             Value::At(object)
@@ -448,8 +461,11 @@ impl<'mir> Reader<'_, 'mir> {
         self.found.places.meet_body(
             to,
             closure.as_mir_body(),
-            (closure.return_ty, closure.is_async),
-            0,
+            Answer {
+                ty: closure.return_ty,
+                is_async: closure.is_async,
+                skipped: 0,
+            },
             None,
         );
     }
@@ -470,15 +486,16 @@ impl<'mir> Reader<'_, 'mir> {
             (AsyncOp::Resolve, [_, value], Some(held)) => self.settled(value, &held),
             (AsyncOp::Resolve, [_], _)
             | (AsyncOp::Sleep | AsyncOp::PySleep | AsyncOp::ExitDrain, ..) => {}
-            (AsyncOp::SpawnLocal | AsyncOp::CreateTask, [promise], _)
+            (AsyncOp::SpawnLocal | AsyncOp::CreateTask | AsyncOp::PyRun, [promise], _)
             | (AsyncOp::WaitFor, [promise, _], _) => self.give(promise, to),
-            (AsyncOp::PyRun, [promise], _) => self.settled(promise, to),
             (AsyncOp::Finally, [promise, callback], _) => {
                 self.give(promise, to);
                 self.leak(callback);
             }
             (AsyncOp::Race | AsyncOp::Any, _, Some(held)) => {
-                args.iter().for_each(|arg| self.awaited(arg, &held));
+                for arg in args {
+                    self.awaited(arg, &held);
+                }
             }
             (AsyncOp::All | AsyncOp::PyGather, _, Some(held)) => {
                 let is_tuple = matches!(self.found.places.kind_of(&held), Some(Type::Tuple(_)));
@@ -502,24 +519,20 @@ impl<'mir> Reader<'_, 'mir> {
                     Value::At(own) => self.found.places.part_of(own, 0),
                     _ => None,
                 };
-                let is_function = resolve.as_ref().is_some_and(|own| {
-                    matches!(self.found.places.kind_of(own), Some(Type::Function(_)))
-                });
-                match resolve.filter(|_| is_function) {
-                    // An executor may be called with nothing to resolve to.
-                    Some(resolve) => {
-                        if let Some(given) = self.found.places.part_of(&resolve, 0) {
-                            self.found.places.meet(Way::One, &given, &held);
-                        }
+                if let Some(called) = resolve
+                    && matches!(self.found.places.kind_of(&called), Some(Type::Function(_)))
+                {
+                    // One that takes nothing resolves to nothing.
+                    if let Some(given) = self.found.places.part_of(&called, 0) {
+                        self.found.places.meet(Way::One, &given, &held);
                     }
-                    None => {
-                        self.found.leak(&value);
-                        self.found.places.open_seen(&held);
-                    }
+                } else {
+                    self.found.leak(&value);
+                    self.found.places.open_seen(&held);
                 }
             }
             _ => {
-                args.iter().for_each(|arg| self.leak(arg));
+                self.leak_all(args);
                 self.found.give(Value::Unknown, to);
             }
         }
@@ -555,37 +568,35 @@ impl<'mir> Reader<'_, 'mir> {
         callback: &'mir Operand,
         held: &Seen,
     ) {
-        let own = self.operand(promise);
-        let next = self.operand(callback);
-        if let (Value::At(own), Value::At(next)) = (&own, &next)
+        let (waited, called_next) = (self.operand(promise), self.operand(callback));
+        if let (Value::At(own), Value::At(next)) = (&waited, &called_next)
             && matches!(self.found.places.kind_of(own), Some(Type::Future(_)))
             && let Some(Type::Function(called)) = self.found.places.kind_of(next)
             && let Some(value) = self.found.places.part_of(own, 0)
             && let Some(mut gives) = self.found.places.part_of(next, called.params.len())
         {
-            let takes = if called.params.is_empty() {
-                None
-            } else {
-                self.found.places.part_of(next, 0)
-            };
             if op == AsyncOp::Catch {
-                // What was thrown may be anything.
-                if let Some(takes) = takes {
-                    self.found.places.open_seen(&takes);
-                }
                 self.found.places.meet(Way::One, &value, held);
-            } else if let Some(takes) = takes {
-                self.found.places.meet(Way::Given, &value, &takes);
+            }
+            if !called.params.is_empty()
+                && let Some(takes) = self.found.places.part_of(next, 0)
+            {
+                if op == AsyncOp::Catch {
+                    // What was thrown may be anything.
+                    self.found.places.open_seen(&takes);
+                } else {
+                    self.found.places.meet(Way::One, &value, &takes);
+                }
             }
             if matches!(self.found.places.kind_of(&gives), Some(Type::Future(_)))
                 && let Some(settled) = self.found.places.part_of(&gives, 0)
             {
                 gives = settled;
             }
-            self.found.places.meet(Way::Given, &gives, held);
+            self.found.places.meet(Way::One, &gives, held);
         } else {
-            self.found.leak(&own);
-            self.found.leak(&next);
+            self.found.leak(&waited);
+            self.found.leak(&called_next);
             self.found.places.open_seen(held);
         }
     }
@@ -616,6 +627,10 @@ impl<'mir> Reader<'_, 'mir> {
 
     /// Notes what stands at each letter of `moved` in `value`. Answers whether the value
     /// is what the line says.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other kind is treated alike, a new one included"
+    )]
     fn spell(&mut self, value: &Value<'mir>, moved: Moved, letters: &mut Letters<'mir>) -> bool {
         match moved {
             Moved::Read => true,
@@ -645,8 +660,8 @@ impl<'mir> Reader<'_, 'mir> {
         };
         let count = kind.children().count();
         let mut part = |reader: &mut Self, position, own| {
-            let place = reader.found.places.part_of(seen, position);
-            place.is_some_and(|place| reader.spell_inside(&place, own, letters))
+            let inside = reader.found.places.part_of(seen, position);
+            inside.is_some_and(|place| reader.spell_inside(&place, own, letters))
         };
         match moved {
             Moved::Read => true,
@@ -697,11 +712,19 @@ impl<'mir> Reader<'_, 'mir> {
         match gives {
             Moved::Read => self.made(value, to),
             Moved::Is(_) => {}
-            // Something else than the container, a `None` say, is not of the letters.
             Moved::Of(_) | Moved::SeenOf(_) | Moved::Each(_) | Moved::Function(..) => {
-                if !self.spell_inside(to, gives, &mut letters) {
+                let mut made = Letters::default();
+                // Something else than the container, a `None` say, is not of the letters.
+                if !self.spell_inside(to, gives, &mut made) {
                     self.found.give(Value::Unknown, to);
                 }
+                for (letter, place) in &made.inside {
+                    // Nobody said what is there.
+                    if !letters.has(*letter) {
+                        self.found.places.open_seen(place);
+                    }
+                }
+                letters.inside.append(&mut made.inside);
             }
         }
         let Letters { inside, given } = letters;
@@ -728,32 +751,12 @@ impl<'mir> Reader<'_, 'mir> {
                         .map(|(_, held)| held),
                 );
             }
-            let read = if read.is_empty() {
+            let all = if read.is_empty() {
                 Value::Unknown
             } else {
                 Value::Any(read)
             };
-            self.found.give(read, to);
-        }
-        // Letters the operands do not have: nobody said what is there.
-        if let Moved::Of(_) = gives {
-            self.unspelled(gives, &inside, to);
-        }
-    }
-
-    /// Opens each place of `to` whose letter no operand has.
-    fn unspelled(&mut self, gives: Moved, inside: &[(u8, Seen)], to: &Seen) {
-        let mut own = Letters::default();
-        self.spell_inside(to, gives, &mut own);
-        for (letter, place) in own.inside {
-            let count = inside.iter().filter(|(other, _)| *other == letter).count();
-            let own_place = self.found.places.place_of(&place);
-            let others = inside.iter().filter(|(other, seen)| {
-                *other == letter && self.found.places.place_of(seen) != own_place
-            });
-            if others.count() == 0 && count <= 1 {
-                self.found.places.open_seen(&place);
-            }
+            self.found.give(all, to);
         }
     }
 }

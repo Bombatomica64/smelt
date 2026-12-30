@@ -29,17 +29,14 @@ impl ModuleBuilder<'_> {
         let stated = |annotation: Span| {
             facts
                 .type_node_id_at(&self.path, annotation.start, annotation.end)
-                .map(|ty| literal_texts(facts, ty, &mut Vec::new()))
-                .unwrap_or_default()
+                .map_or_default(|ty| literal_texts(facts, ty, &mut Vec::new()))
         };
         let values = declared
             .found
             .iter()
             .map(|(declaration, annotation)| (*declaration, stated(*annotation)));
-        let methods = declared.methods.iter().map(|(declaration, parts)| {
-            let parts = parts
-                .iter()
-                .map(|part| part.map(stated).unwrap_or_default());
+        let methods = declared.methods.iter().map(|(declaration, annotations)| {
+            let parts = annotations.iter().map(|part| part.map_or_default(stated));
             (*declaration, LiteralTexts::around(parts))
         });
         let noted: Vec<_> = values

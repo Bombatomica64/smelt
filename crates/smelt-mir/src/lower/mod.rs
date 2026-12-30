@@ -65,6 +65,10 @@ mod function_slots;
 /// Whole-program MIR analyses that run after core HIR lowering.
 mod passes;
 
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "also run on the finished program, and by no other crate"
+)]
 pub(crate) use passes::inherited_types::intern_inherited_member_types;
 pub use passes::read_kept_values;
 #[expect(
