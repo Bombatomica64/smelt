@@ -29,7 +29,7 @@ pub mod Loan
 pub mod Moved
 pub mod Names
 pub mod Open
-pub mod Parts
+pub mod Places
 pub mod Plain
 pub mod Presence
 pub mod Point
@@ -45,4 +45,5 @@ pub mod Table
 pub mod Tuples
 pub mod Turns
 pub mod TypeTests
+pub mod Variants
 pub mod View

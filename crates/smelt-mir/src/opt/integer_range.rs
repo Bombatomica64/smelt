@@ -664,6 +664,7 @@ fn integral_constant(constant: &Constant) -> Option<i128> {
         | Constant::PyInt(_)
         | Constant::String(_)
         | Constant::StringUnits(_)
+        | Constant::Variant(..)
         | Constant::Symbol(_)
         | Constant::Undefined
         | Constant::None => None,
@@ -2760,6 +2761,7 @@ fn negative_constant_magnitude(operand: &Operand) -> Option<i64> {
         | Constant::PyInt(_)
         | Constant::String(_)
         | Constant::StringUnits(_)
+        | Constant::Variant(..)
         | Constant::Symbol(_)
         | Constant::Undefined
         | Constant::None) => integral_constant(other)?,

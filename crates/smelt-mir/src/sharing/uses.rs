@@ -77,6 +77,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::BindThis { .. }
             | Rvalue::BindOwnThis { .. }
             | Rvalue::ConcatSpread { .. }
+            | Rvalue::CallableObjectAssign { .. }
             | Rvalue::HttpCreateServer { .. }
             | Rvalue::HttpCreateFetchServer { .. }
             | Rvalue::ResponseNew { .. }
@@ -195,13 +196,6 @@ impl<'mir> Held<'mir> {
             Rvalue::ListReduce { initial, .. } => Self::These(initial.iter().collect()),
             Rvalue::DictSet { key, value, .. } => Self::These([key, value].into()),
             Rvalue::DictSetDefault { key, default, .. } => Self::These([key, default].into()),
-            Rvalue::CallableObjectAssign {
-                callable, props, ..
-            } => Self::These(
-                std::iter::once(callable)
-                    .chain(props.iter().map(|(_, held)| held))
-                    .collect(),
-            ),
             Rvalue::RecordSpread { entries, .. } => {
                 Self::These(entries.iter().map(|(_, held)| held).collect())
             }

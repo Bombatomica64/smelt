@@ -333,6 +333,7 @@ mod functools_tests;
 mod itertools_tests;
 mod kept_members_tests;
 mod lang_features_tests;
+mod literal_text_tests;
 mod name_resolution_tests;
 mod packages_tests;
 mod py_collections_tests;

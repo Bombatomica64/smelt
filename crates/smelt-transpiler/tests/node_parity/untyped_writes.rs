@@ -39,6 +39,16 @@ fn a_use_of_the_declared_type_throws_after_any_wrote() -> TestResult {
     verify_decided_difference("written_through_any_throws")
 }
 
+/// Rule (#706): a part of such a record that is moved out at its last read, given back
+/// by a function, or looked at in place is asked for a kept value first.
+///
+/// The same decided difference: Node goes on with the wrong value, or fails where it
+/// calls a method that the value does not have; the program throws at the read.
+#[test]
+fn a_part_of_a_record_is_not_taken_past_a_kept_value() -> TestResult {
+    verify_decided_difference("marked_parts")
+}
+
 /// Rule (#706): an object that was stored as a dictionary, and is then read as a
 /// record, is one object for both, whatever either is given.
 ///

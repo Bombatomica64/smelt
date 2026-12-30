@@ -53,7 +53,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, labels)
+                self.match_label_text_for_scrutinee(&arm.label, labels)?
             ));
             let arm_flow = self.emit_match_arm(self.block(arm.target)?, join, out)?;
             arms_diverge = arms_diverge && arm_flow.diverges();
@@ -65,7 +65,7 @@ impl FunctionEmitter<'_> {
             let arm_flow = self.emit_match_arm(self.block(default_block)?, join, out)?;
             arms_diverge = arms_diverge && arm_flow.diverges();
             out.push_str("        }\n");
-        } else {
+        } else if !labels.name_all {
             // A synthesized empty catch-all arm falls through, so the match as
             // a whole never diverges.
             out.push_str("        _ => {}\n");
@@ -221,7 +221,7 @@ impl FunctionEmitter<'_> {
         for arm in arms {
             out.push_str(&format!(
                 "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, labels)
+                self.match_label_text_for_scrutinee(&arm.label, labels)?
             ));
             self.emit_loop_branch_inner(
                 self.block(arm.target)?,
@@ -243,7 +243,7 @@ impl FunctionEmitter<'_> {
                 &mut visited.clone(),
             )?;
             out.push_str("        }\n");
-        } else {
+        } else if !labels.name_all {
             out.push_str("        _ => {}\n");
         }
         // Every arm ended with the set reset to the snapshot; close the
@@ -371,9 +371,11 @@ impl FunctionEmitter<'_> {
         arms: &[smelt_mir::MatchArm],
         out: &mut String,
     ) -> Result<MatchLabels, EmitError> {
+        let scrutinee_ty = self.operand_ty(scrutinee)?;
         let labels = MatchLabels {
-            scrutinee_ty: self.operand_ty(scrutinee)?,
+            scrutinee_ty,
             by_units: self.match_reads_units(scrutinee, arms)?,
+            name_all: self.mir.arms_name_all(scrutinee_ty, arms),
         };
         let reads_element = scrutinee
             .place()
@@ -467,11 +469,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// Converts a constant to its match label text.
-    fn match_label_expr(&self, constant: &Constant) -> RustExpr {
+    fn match_label_expr(&self, constant: &Constant) -> Result<RustExpr, EmitError> {
         if let Constant::String(value) = constant {
-            RustExpr::chain(format!("{value:?}"))
+            Ok(RustExpr::chain(format!("{value:?}")))
         } else {
-            constant_expr(constant, self.indexes_utf16())
+            constant_expr(constant, self.indexes_utf16(), self.context)
         }
     }
 
@@ -482,8 +484,9 @@ impl FunctionEmitter<'_> {
         MatchLabels {
             scrutinee_ty,
             by_units,
+            ..
         }: MatchLabels,
-    ) -> String {
+    ) -> Result<String, EmitError> {
         if by_units {
             let spelled = if let Constant::String(text) = constant {
                 Some(text.encode_utf16().collect::<Vec<_>>())
@@ -494,11 +497,7 @@ impl FunctionEmitter<'_> {
             };
             if let Some(label_units) = spelled {
                 let label = format!("{label_units:?}");
-                return if matches!(self.mir.types.get(scrutinee_ty), Some(Type::Optional(..))) {
-                    format!("Some({label})")
-                } else {
-                    label
-                };
+                return Ok(self.label_in_optional(scrutinee_ty, label));
             }
         }
         if matches!(
@@ -506,14 +505,28 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) if self.mir.types.get(*inner).is_some_and(Type::is_text)
         ) && let Constant::String(value) = constant
         {
-            return format!("Some({value:?})");
+            return Ok(format!("Some({value:?})"));
         }
         if self.mir.types.get(scrutinee_ty) == Some(&Type::PyInt)
             && let Constant::PyInt(digits) = constant
         {
-            return format!("Some({digits})");
+            return Ok(format!("Some({digits})"));
         }
-        self.match_label_expr(constant).into_string()
+        let label = self.match_label_expr(constant)?.into_string();
+        Ok(if matches!(constant, Constant::Variant(..)) {
+            self.label_in_optional(scrutinee_ty, label)
+        } else {
+            label
+        })
+    }
+
+    /// `label`, of what a scrutinee of type `ty` holds, as a label of the scrutinee.
+    fn label_in_optional(&self, ty: TypeId, label: String) -> String {
+        if matches!(self.mir.types.get(ty), Some(Type::Optional(..))) {
+            format!("Some({label})")
+        } else {
+            label
+        }
     }
 }
 
@@ -525,6 +538,8 @@ pub(super) struct MatchLabels {
     scrutinee_ty: TypeId,
     /// Whether the head answers the code units of a string.
     by_units: bool,
+    /// Whether the arms name every value there is, so that nothing is left for a `_`.
+    pub(super) name_all: bool,
 }
 
 /// Where the arms of a function-level `match` rejoin (see

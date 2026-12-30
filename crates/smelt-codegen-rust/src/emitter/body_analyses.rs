@@ -35,6 +35,14 @@ pub(super) struct BodyAnalyses {
 }
 
 impl BodyAnalyses {
+    /// Those of a program that `facts` is known of.
+    pub(super) fn with(facts: Facts) -> Self {
+        Self {
+            facts: OnceCell::from(facts),
+            ..Self::default()
+        }
+    }
+
     /// See [`super::EmitContext::read_only_arguments`].
     pub(super) fn read_only_arguments(&self, mir: &Mir) -> &ReadOnlyArguments {
         self.read_only_arguments

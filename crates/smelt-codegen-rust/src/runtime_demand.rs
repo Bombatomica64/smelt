@@ -181,6 +181,8 @@ declare_needs! {
     /// the JavaScript string runtime converts through it, and a Python program
     /// calls it on its own `String`s.
     StringToNumber,
+    /// The enums of the program's unions of string literals.
+    Variants,
     /// The `JsString` UTF-16 string type and its borrowed `JsStr` view.
     JsString,
     /// `JsNull`, the Rust type of a value typed exactly `null`.
@@ -2081,6 +2083,7 @@ impl RuntimeDemand {
         }
         match value {
             Constant::Symbol(_) => self.add(Need::Symbol),
+            Constant::Variant(..) => self.add(Need::Variants),
             Constant::BigInt(_) => self.add(Need::BigInt),
             // A Python `int` literal is the arbitrary-precision `int` runtime.
             Constant::PyInt(_) => self.add(Need::PyInt),
@@ -2307,6 +2310,7 @@ impl RuntimeDemand {
                 Type::String => self.add(Need::JsString),
                 Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
+                Type::Variants(_) => self.add(Need::Variants),
                 Type::Dict(key, _) if record_keys.use_smelt_record(&mir.types, *key) => {
                     self.add(Need::Record);
                 }
@@ -3265,6 +3269,7 @@ impl RuntimeDemand {
                         mir.types.get(item),
                         Some(
                             Type::String
+                                | Type::Variants(_)
                                 | Type::PyStr
                                 | Type::Bool
                                 | Type::Int

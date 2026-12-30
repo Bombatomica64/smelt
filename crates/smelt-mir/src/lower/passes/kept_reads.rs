@@ -137,6 +137,7 @@ impl Known {
                 Some(
                     Type::Bool
                         | Type::String
+                        | Type::Variants(_)
                         | Type::Float
                         | Type::Int
                         | Type::FixedInt(_)

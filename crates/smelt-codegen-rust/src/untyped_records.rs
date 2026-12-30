@@ -594,7 +594,7 @@ fn global_type(mir: &Mir, global: u32) -> Option<TypeId> {
 
 /// The records a value of one of `types` is or leads to, through containers and
 /// the properties of records.
-fn records_within(mir: &Mir, types: impl Iterator<Item = TypeId>) -> HashSet<Symbol> {
+pub(crate) fn records_within(mir: &Mir, types: impl Iterator<Item = TypeId>) -> HashSet<Symbol> {
     let mut found = HashSet::new();
     let mut seen = HashSet::new();
     let mut pending: Vec<TypeId> = types.collect();

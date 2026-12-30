@@ -53,6 +53,10 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
         }
     }
 
+    for line in crate::variant_enums::emit_variant_enums(mir, context)?.lines() {
+        writer.line(line);
+    }
+
     for line in emitter::absence_policy::emit_absence_policies(mir, context)?.lines() {
         writer.line(line);
     }

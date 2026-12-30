@@ -150,7 +150,7 @@ export function run(): string {
         rust_items(&source, &["fn run"]),
         r#"fn run() -> JsString {
 let _smelt_tmp_0: Options = Options { width: Some(smelt_text!("short").clone()) };
-let _smelt_tmp_1: JsString = format(&_smelt_tmp_0);
+let _smelt_tmp_1: JsString = format(_smelt_tmp_0);
 return _smelt_tmp_1;
 }"#
     );

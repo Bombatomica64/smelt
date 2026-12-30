@@ -109,7 +109,7 @@ fn bump (FuncId(6)) -> None
     %1 param by: Float
     %2 temp: Float
   bb0:
-    %2 = move %0.field15 + move %1
+    %2 = copy %0.field15 + move %1
     %0.field15 = move %2
     return undefined
 
@@ -190,9 +190,9 @@ fn next (FuncId(12)) -> Float
     %0 param this: Counter
     %1 temp: Float
   bb0:
-    %1 = move %0.field30 + 2.0
+    %1 = copy %0.field30 + 2.0
     %0.field30 = move %1
-    return move %0.field30
+    return copy %0.field30
 
 fn new (FuncId(13)) -> FromThree
   locals
@@ -240,8 +240,8 @@ fn describe (FuncId(17)) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = move %0.field34 + ":"
-    %2 = move %1 + move %0.field38
+    %1 = copy %0.field34 + ":"
+    %2 = move %1 + copy %0.field38
     return move %2
 
 fn new (FuncId(18)) -> Router<E>

@@ -703,7 +703,7 @@ fn a_union_field_is_stored_in_the_generic_enum() {
 fn a_union_field_at_a_function_is_the_instance_at_unknown() {
     let (source, read) = union_field("T | string", "() => number", "");
     assert!(source.contains("held: SmeltUnion"), "{source}");
-    assert!(read.contains("c: &Cell<SmeltUnknown>"), "{read}");
+    assert!(read.contains("c: Cell<SmeltUnknown>"), "{read}");
 }
 
 /// A union field that stays erased, because the program also has the record at
@@ -915,8 +915,7 @@ fn a_stray_property_is_looked_at_in_its_cell() {
     assert!(size.contains("smelt_typed_read("), "{size}");
     assert!(!size.contains(".clone()"), "{size}");
     let late = rust_fn(&source, "late");
-    let read = late.find("smelt_typed_read(");
-    assert!(read.is_some() && read < late.find("println!"), "{late}");
+    assert!(late.contains(".label.clone();"), "{late}");
 }
 
 /// A class's objects may be read at any type of its hierarchy, so a property
