@@ -148,6 +148,8 @@ thread_local! {
     //~ Whether some shape has ever kept a value beside its record, or hidden a
     //~ property of it. Until then no shape has to be looked up to know that.
     static SMELT_SHAPES_KEEP: ::std::cell::Cell<bool> = const { ::std::cell::Cell::new(false) };
+    //~ Whether some object has ever had a shape. Until then a write has none to change.
+    static SMELT_SHAPES_EXIST: ::std::cell::Cell<bool> = const { ::std::cell::Cell::new(false) };
 }
 
 impl SmeltOpenShape {
@@ -155,6 +157,7 @@ impl SmeltOpenShape {
     fn keeps(&self) -> bool { !self.extras.is_empty() || !self.deleted.is_empty() }
     //~ Run `write`, and note whether the shape keeps something after it.
     fn changed<R>(&mut self, write: impl FnOnce(&mut Self) -> R) -> R {
+        SMELT_SHAPES_EXIST.with(|exist| exist.set(true));
         let answer = write(self);
         if self.keeps() { SMELT_SHAPES_KEEP.with(|keep| keep.set(true)); }
         answer
@@ -243,7 +246,11 @@ fn smelt_open_shape_write<R>(object: &dyn SmeltLiveObject, write: impl FnOnce(&m
 }
 
 /// The value of the data key `key` of the record behind a view, if it has one.
+//~
+//~ A dictionary that became a view (`smelt_live_become`) is asked nothing, here and
+//~ below: its value type may not have what the object behind it holds.
 fn smelt_live_get(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) -> Option<SmeltUnknown> {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_get(&source, key); }
     let key = key.as_js_str();
     let open = smelt_open_shape_read(object.smelt_live_address(), |shape| {
         if let Some((_, value)) = shape.extras.iter().find(|(name, _)| name.as_js_str() == key) { return Some(Some(value.clone())); }
@@ -256,6 +263,7 @@ fn smelt_live_get(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
 /// Write the data key `key` of the record behind a view: into its field when
 /// the record type declares it, else as an undeclared property of the object.
 fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText, value: SmeltUnknown) {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_set(&source, key, value); }
     let key = key.as_js_str();
     //~ An absent optional property written through a view is a NEW own
     //~ property, last in key order (`{ b }` typed `{ a?, b }` lists `b, a`
@@ -303,6 +311,7 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
 //~ other typed field cannot be absent, so the deleted property keeps its last
 //~ value in the record and is hidden from every view instead.
 fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_remove(&source, key); }
     let key = key.as_js_str();
 // @smelt:if viewed_objects
     if object.smelt_accessors().is_some() { object.smelt_field_remove(key); return; }
@@ -327,6 +336,7 @@ fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl Smel
 
 /// Every data property of the record behind a view, in the object's own-key order.
 fn smelt_live_entries(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<(JsString, SmeltUnknown)> {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_entries(&source); }
     let fields = smelt_live_present(&**object);
     let Some((order, extras, deleted)) = smelt_open_shape_read(object.smelt_live_address(), |shape| (shape.order.clone(), shape.extras.clone(), shape.deleted.clone())) else { return fields };
     //~ A field shadowed by a value of another type is listed as that value.
@@ -349,6 +359,7 @@ fn smelt_live_entries(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<(JsStr
 //~ what a refresh of the whole view (`SmeltStoreCell::sync`) would do. Any
 //~ other record answers from its entries, as before.
 fn smelt_live_keys(object: &::std::rc::Rc<dyn SmeltLiveObject>) -> Vec<JsString> {
+    if let Some(source) = object.smelt_live_source() { return smelt_live_keys(&source); }
 // @smelt:if viewed_objects
     if let Some(held) = object.smelt_accessors() { return held.own_keys(); }
 // @smelt:end
@@ -518,6 +529,7 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V>
     fn smelt_live_address(&self) -> usize { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_live_address(); } /*@end*/::std::rc::Rc::as_ptr(&self.record.store).cast::<()>() as usize }
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { &self.record }
     fn smelt_live_become(&self, record: ::std::rc::Rc<dyn SmeltLiveObject>) -> bool {
+        if let Some(source) = self.smelt_live_source() { return source.smelt_live_become(record); }
         if !self.record.store.is_adoptable() { return false; }
         let erase = ::std::rc::Rc::clone(&self.erase);
         *self.record.store.live.borrow_mut() = Some(SmeltLiveLink { object: record, key: |name| name, wrap: ::std::rc::Rc::new(V::smelt_from_unknown), unwrap: ::std::rc::Rc::new(move |value| erase(value)), same: |_, _| false, apply: |store, entries, same| store.resync(entries, same), keeps: |_| false/*@if strays*/, fits: None/*@end*/ });
@@ -580,6 +592,13 @@ impl SmeltLiveObject for SmeltAccessorObject {
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.store.clone() }
     fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0.store).cast::<()>() as usize }
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { self }
+    //~ One that no read of runs code is an object like any other.
+    fn smelt_live_become(&self, record: ::std::rc::Rc<dyn SmeltLiveObject>) -> bool {
+        if !self.0.store.is_adoptable() || self.0.runs_code() { return false; }
+        *self.0.store.live.borrow_mut() = Some(SmeltLiveLink::erased(record));
+        true
+    }
+    fn smelt_live_source(&self) -> Option<::std::rc::Rc<dyn SmeltLiveObject>> { self.0.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object)) }
 }
 
 impl<K, V> SmeltRecord<K, V> {
@@ -639,9 +658,13 @@ impl SmeltObject {
     //~ proxy (see `SmeltAccessorObject`), converting by `wrap`/`unwrap` at each access;
     //~ `None` for any other object.
     fn smelt_accessor_view<V: 'static>(&self, wrap: impl Fn(SmeltUnknown) -> V + 'static, unwrap: impl Fn(&V) -> SmeltUnknown + 'static) -> Option<SmeltRecord<JsString, V>> {
-        let runs_code = |entry: &SmeltFieldEntry<JsString, SmeltUnknown>| matches!(&entry.value, SmeltUnknown::Object(value) if smelt_is_accessor(value))/*@if construct*/ || entry.key.eq_str_prefix("__smelt_method:__smelt_proxy_target")/*@end*/;
-        if self.store.is_live() || !self.store.borrow().entries().any(runs_code) { return None; }
+        if self.store.is_live() || !self.runs_code() { return None; }
         Some(self.smelt_dictionary_view(wrap, unwrap))
+    }
+    //~ Whether a read of a property can run code: it stores an accessor, or is a proxy.
+    fn runs_code(&self) -> bool {
+        let runs_code = |entry: &SmeltFieldEntry<JsString, SmeltUnknown>| matches!(&entry.value, SmeltUnknown::Object(value) if smelt_is_accessor(value))/*@if construct*/ || entry.key.eq_str_prefix("__smelt_method:__smelt_proxy_target")/*@end*/;
+        self.store.borrow().entries().any(runs_code)
     }
     //~ A typed dictionary that reads and writes this object, which stays the store.
     fn smelt_dictionary_view<V: 'static>(&self, wrap: impl Fn(SmeltUnknown) -> V + 'static, unwrap: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, V> {

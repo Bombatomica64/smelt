@@ -1,7 +1,7 @@
 class ListRouter fields [Public name: String, Public items: List<T>] constructor Some(FuncId(2)) methods [FuncId(0), FuncId(1)]
-class App fields [Public router: Router<String>, Public get_path: fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String] constructor Some(FuncId(3)) methods [FuncId(4)]
+class App fields [Public router: Router<String>, Public get_path: fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String] constructor Some(FuncId(3)) methods [FuncId(4)]
 interface Router
-interface SmeltRecord8bd13dccfa873884
+interface SmeltRecordfb2b2f64d874765e
 interface Options
 
 fn add (FuncId(0)) -> None
@@ -47,9 +47,9 @@ fn new (FuncId(3)) -> App<E>
     %5 temp: ListRouter<String>
     %6 temp: Router<String>
     %7 temp: fn(String) -> String
-    %8 temp: fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String
+    %8 temp: fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String
     %9 temp: Router<String>
-    %10 temp: fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String
+    %10 temp: fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String
   bb0:
     %2 = copy %1.field11
     %3 = copy %2 == none

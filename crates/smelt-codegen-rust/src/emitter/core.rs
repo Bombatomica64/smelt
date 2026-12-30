@@ -60,6 +60,7 @@ impl<'mir> FunctionEmitter<'mir> {
             .copied()
             .filter(|param| emitter.lends_parameter(function, *param))
             .collect();
+        emitter.predeclare_viewed_lists();
         let parts = emitter.part_references();
         emitter.by_reference_param_locals.extend(parts);
         Ok(emitter)

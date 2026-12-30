@@ -365,6 +365,10 @@ impl LoweringCtx<'_> {
 
     /// Whether `value` reads a local holding a function.
     fn takes_function(&self, value: &Rvalue) -> bool {
+        // A bind makes a function and runs none.
+        if matches!(value, Rvalue::BindThis { .. } | Rvalue::BindOwnThis { .. }) {
+            return false;
+        }
         let mut takes_function = false;
         value.reads(|operand| {
             takes_function |= operand

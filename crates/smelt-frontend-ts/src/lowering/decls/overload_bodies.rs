@@ -540,6 +540,10 @@ impl ModuleBuilder<'_> {
                 self.take_back_body(early.body);
                 Attempt::Waits(wanted)
             }
+            Some((lowered, _)) if self.is_the_declaration(&body.function, &lowered) => {
+                self.take_back_body(lowered.body);
+                Attempt::DoesNotSettle
+            }
             Some((lowered, _)) if self.settles(&lowered, body.kept) => {
                 Attempt::Lowered(Box::new(lowered))
             }
@@ -547,6 +551,26 @@ impl ModuleBuilder<'_> {
         };
         self.waiting_instances.insert(id, body);
         attempt
+    }
+
+    /// Whether `instance` is the declaration of `name` over again: it has the same
+    /// signature, and that body erases nothing either.
+    fn is_the_declaration(&self, name: &str, instance: &Function) -> bool {
+        let declaration = self
+            .items
+            .get(name)
+            .and_then(|id| self.ctx.krate.items.get(usize::try_from(id.0).ok()?));
+        let Some(Item::Function(declared)) = declaration else {
+            return false;
+        };
+        let slots = |function: &Function| -> Vec<TypeId> {
+            function.params.iter().map(|param| param.ty).collect()
+        };
+        declared.return_ty == instance.return_ty
+            && slots(declared) == slots(instance)
+            && declared.body.is_some_and(|body| {
+                !static_calls::body_mentions_erased(&self.ctx.krate, body, None)
+            })
     }
 
     /// Lower the instances that wait for each other. Each has its item before
@@ -970,7 +994,8 @@ impl ModuleBuilder<'_> {
             }
         }
         // An arm another holds all of says nothing (`[Error, undefined]` next
-        // to `[unknown, undefined]`).
+        // to `[unknown, undefined]`), nor does a claimed tuple where the body gives a
+        // list of such items.
         let arms = match self.ctx.krate.types.get(claim) {
             Some(Type::Union(arms)) => arms.clone(),
             _ => vec![claim],
@@ -978,13 +1003,21 @@ impl ModuleBuilder<'_> {
         let arms: Vec<TypeId> = arms
             .into_iter()
             .filter(|arm| {
-                !produced
-                    .iter()
-                    .any(|ty| ty != arm && self.type_accepts_all_of(*ty, *arm))
+                !produced.iter().any(|ty| {
+                    ty != arm
+                        && (self.type_accepts_all_of(*ty, *arm) || self.lists_items_of(*ty, *arm))
+                })
             })
             .chain(produced.iter().copied())
             .collect();
         self.union_of_member_types(&arms)
+    }
+
+    /// Whether `list` is a list whose items can be all those of the tuple `tuple`.
+    fn lists_items_of(&self, list: TypeId, tuple: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        matches!((types.get(list), types.get(tuple)), (Some(Type::List(item)), Some(Type::Tuple(items)))
+            if items.iter().all(|part| self.type_accepts_all_of(*item, *part)))
     }
 
     /// The types of what `body` produces ([`static_calls::produced_values`])

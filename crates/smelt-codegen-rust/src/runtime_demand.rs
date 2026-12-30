@@ -1792,6 +1792,12 @@ impl RuntimeDemand {
             demand.add(Need::DeepEq);
         }
         demand.close();
+        // A method taken as a value runs on the receiver its call names, where
+        // some call, a closure's included, names one.
+        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
+        {
+            demand.add(Need::MethodReceivers);
+        }
         let is_typed_dict = |class: &smelt_mir::MirClass| {
             let mut protocols = class.protocols.iter();
             protocols
@@ -1804,12 +1810,6 @@ impl RuntimeDemand {
         let names_exit = mir.symbols.lookup_rendered("SystemExit", "SystemExit");
         if demand.has(Need::PyException) && names_exit.is_some() {
             demand.add(Need::PyExit);
-        }
-        // A method taken as a value runs on the receiver its call names, where
-        // some call, a closure's included, names one.
-        if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
-        {
-            demand.add(Need::MethodReceivers);
         }
         // A class converts itself under a directive by its own methods. What
         // its own type cannot draw or convert is erased, which only a program
@@ -2731,6 +2731,11 @@ impl RuntimeDemand {
                 .filter_map(|local| locals.get(usize::try_from(local.0).ok()?))
                 .any(|decl| !matches!(mir.types.get(decl.ty), Some(Type::Dict(..))))
         {
+            self.add(Need::Unknown);
+        }
+        // A call of a function with the elements of a list (`f.apply(x, list)`)
+        // hands each over as the erased value it is until its place is known.
+        if matches!(value, Rvalue::ClosureCallSpread { .. }) {
             self.add(Need::Unknown);
         }
         // A narrowing read of `T | undefined` at a type parameter that renders

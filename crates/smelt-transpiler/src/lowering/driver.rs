@@ -136,6 +136,12 @@ impl SeededLowering {
         }
     }
 
+    /// Tell which records may own properties they do not declare.
+    pub(super) fn with_open_records(mut self, records: &BTreeSet<String>) -> Self {
+        self.ts.open_records = records.iter().cloned().collect();
+        self
+    }
+
     /// Spell declaration-derived names from `directory`, the manifest's.
     pub(super) fn in_project(mut self, directory: &std::path::Path) -> Self {
         self.ts.project_dir = directory.to_path_buf();

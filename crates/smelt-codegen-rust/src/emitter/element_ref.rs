@@ -342,7 +342,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// Writes the end of the views that are no longer used when `at` starts: a
-    /// statement, or the callee of the call its block consists of.
+    /// statement, or the callee of the call or the target of the jump its block
+    /// consists of.
     pub(super) fn give_back_before<T>(&self, at: &T, out: &mut String) -> Result<(), EmitError> {
         let Some(ends) = self.given_back().get(&std::ptr::from_ref(at).cast()) else {
             return Ok(());
@@ -411,6 +412,7 @@ impl FunctionEmitter<'_> {
                     (None, Some(Terminator::Call { callee, .. })) => {
                         std::ptr::from_ref(callee).cast()
                     }
+                    (None, Some(Terminator::Goto(target))) => std::ptr::from_ref(target).cast(),
                     _ => continue,
                 };
                 let ends = found.entry(at).or_default();
@@ -501,8 +503,8 @@ impl FunctionEmitter<'_> {
     /// - neither binding lives in shared closure storage or a maybe-unbound
     ///   binding, which have read paths of their own;
     /// - the list's binding is declared before the view's, so it outlives the
-    ///   guard: the list is a parameter, or a hoisted binding with a lower id
-    ///   (hoisted declarations are emitted in id order), or the view is
+    ///   guard: the list is a parameter or a capture, or a hoisted binding with a
+    ///   lower id (hoisted declarations are emitted in id order), or the view is
     ///   declared at its definition, after the list;
     /// - no call takes the local by `&mut`, which a view cannot lend.
     fn element_views(&self) -> &HashMap<LocalId, ElementView> {
@@ -566,11 +568,53 @@ impl FunctionEmitter<'_> {
         Ok(self.outlives(list, local) && !self.lends_mutably(local))
     }
 
+    /// Declares up front each list that would only be refused a view for being declared
+    /// after it: the hoisted declarations are in the order of the locals, and the list has
+    /// to be dropped last ([`Self::outlives`]).
+    ///
+    /// Only a list that statements alone assign, as every other local declared up front:
+    /// a call or an `await` declares its answer where it is given.
+    pub(super) fn predeclare_viewed_lists(&mut self) {
+        let views = self.body_views().into_iter().flat_map(|body| &body.views);
+        let hoisted = views.filter(|(local, _)| {
+            self.predeclared_locals.contains(local)
+                && self
+                    .local_decl(**local)
+                    .is_ok_and(|it| self.copy_costs(it.ty))
+        });
+        let lists: Vec<LocalId> = hoisted
+            .flat_map(|(local, view)| view.lists.range(..*local))
+            .filter(|list| !self.function.params.contains(list) && !self.local_is_vec_list(**list))
+            .filter(|list| self.definitions_of(**list).next().is_some())
+            .filter(|list| !self.is_an_answer(**list))
+            .copied()
+            .collect();
+        self.predeclared_locals.extend(lists);
+    }
+
+    /// Whether a call or an `await` of this body gives `local` its value.
+    fn is_an_answer(&self, local: LocalId) -> bool {
+        let mut ends = self
+            .function
+            .blocks
+            .iter()
+            .filter_map(|block| block.terminator.as_ref());
+        ends.any(|end| {
+            matches!(end, Terminator::Call { dest, .. } | Terminator::Await { dest, .. } if *dest == local)
+        })
+    }
+
     /// Whether the variable of `base` is there wherever that of `local` is, a
     /// reference to what it holds. A view gives its list back when it is dropped, so
     /// it has to be dropped first.
     pub(super) fn outlives(&self, base: LocalId, local: LocalId) -> bool {
-        if self.function.params.contains(&base) || !self.predeclared_locals.contains(&local) {
+        let closure = self.closure.and_then(|id| self.mir.closure(id));
+        let mut captures = closure.into_iter().flat_map(|it| &it.captures);
+        if self.function.params.contains(&base)
+            // It is bound where the closure is made.
+            || captures.any(|it| it.target_local == Some(base))
+            || !self.predeclared_locals.contains(&local)
+        {
             return true;
         }
         let is_view = self
@@ -649,29 +693,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a view that replaces the copy of a value of type `ty` saves work.
-    /// Copying a record copies each field, and copying a counted handle (a
-    /// string, a collection, a function, an erased value, an instance) writes
-    /// its count twice and leaves a drop behind. A number, a boolean or an
-    /// absence is copied for less than a guard costs. A type parameter may be
-    /// instantiated at a record.
     pub(super) fn copy_costs(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::TypeParam { .. }) => true,
-            Some(
-                Type::Class { .. }
-                | Type::String
-                | Type::Unknown
-                | Type::List(_)
-                | Type::Set(_)
-                | Type::Dict(..)
-                | Type::JsMap(..)
-                | Type::Function(_),
-            ) => true,
-            Some(Type::Tuple(items) | Type::Union(items)) => {
-                items.iter().any(|item| self.copy_costs(*item))
-            }
-            Some(Type::Optional(inner, _)) => self.copy_costs(*inner),
-            _ => false,
-        }
+        smelt_mir::sharing::copy_costs(&self.mir.types, ty)
     }
 }

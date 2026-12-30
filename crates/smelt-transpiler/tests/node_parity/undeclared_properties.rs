@@ -49,10 +49,11 @@ fn a_property_held_at_another_type_is_not_read_as_declared() -> TestResult {
 #[test]
 fn a_property_given_at_another_type_is_not_read_as_declared() -> TestResult {
     let program = verified_program("record_view_property_added_elsewhere", &[])?;
-    for (record, ty) in [("Text", "JsString"), ("Count", "f64")] {
+    // Untyped code writes a number to `b`, which a `Text` cannot hold: it shares the object.
+    for (record, stored, ty) in [("Text", "TextInner", "JsString"), ("Count", "Count", "f64")] {
         ensure(
             program.contains(&format!(
-                "struct {record} {{\n    a: f64,\n    b: Option<{ty}>,"
+                "struct {stored} {{\n    a: f64,\n    b: Option<{ty}>,"
             )),
             format!("`{record}` is a record of its own"),
         )?;

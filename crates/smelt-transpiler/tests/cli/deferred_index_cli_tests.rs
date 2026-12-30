@@ -253,6 +253,24 @@ fn ensure_locals(generated: &str, locals: &[(&str, &str)]) -> TestResult {
     Ok(())
 }
 
+/// Check that each variable, which holds what an erased function answered, is read
+/// at its claimed type: a value of the arm is taken as it is.
+///
+/// Such an answer may be missing whatever the type says, so its variable keeps the
+/// erased value and only a use that needs the type checks it
+/// (`lowering/claimed_results.rs`). That the check names the arm shows that the call's
+/// type was evaluated.
+fn ensure_claims(generated: &str, claims: &[(&str, &str)]) -> TestResult {
+    for (name, arm) in claims {
+        let read = format!("= match {name} {{ SmeltUnknown::{arm}(smelt_value) => smelt_value,");
+        ensure(
+            generated.contains(&read),
+            format!("missing `{read}` in:\n{generated}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Rule (`deferred_index.rs`): the declared return of a function item that
 /// indexes a type parameter is evaluated by each call that binds it.
 ///
@@ -288,25 +306,26 @@ fn indexed_access_return_is_typed_at_each_call() -> TestResult {
         &generated,
         &[
             ("x", "f64"),
-            ("name", "JsString"),
+            ("name", "SmeltUnknown"),
             ("from", "Point"),
             ("nickname", "Option<JsString>"),
-            ("score", "f64"),
+            // The key may not be in the dictionary.
+            ("score", "Option<f64>"),
             ("kept", "Option<f64>"),
             ("skipped", "Option<f64>"),
-            ("last", "f64"),
+            ("last", "SmeltUnknown"),
+            ("last_of_person", "SmeltUnknown"),
             // Read only in this frame, the list is a plain `Vec`
             // (`emitter::vec_list_locals`); its element type is what is pinned.
             ("values", "Vec<f64>"),
-            ("from_y", "f64"),
+            ("from_y", "SmeltUnknown"),
             ("by_key", "f64"),
             ("after_spread", "Point"),
         ],
     )?;
-    // `string | number`: a generated union, not the erased value.
-    ensure(
-        generated.contains("    let last_of_person: SmeltUnion"),
-        format!("`lastValue(person)` is not a generated union:\n{generated}"),
+    ensure_claims(
+        &generated,
+        &[("name", "String"), ("last", "Number"), ("from_y", "Number")],
     )?;
     ensure_node_agrees(
         &[("main.ts", source)],
@@ -338,12 +357,14 @@ fn overload_indexed_access_return_is_typed_at_each_call() -> TestResult {
         &[
             ("of_list", "f64"),
             ("of_point", "f64"),
-            ("age", "f64"),
-            ("name", "JsString"),
+            // `field` has one erased body, where `first` has a typed one for each call.
+            ("age", "SmeltUnknown"),
+            ("name", "SmeltUnknown"),
             // A frame-owned list: a plain `Vec` (`emitter::vec_list_locals`).
             ("all", "Vec<f64>"),
         ],
     )?;
+    ensure_claims(&generated, &[("age", "Number"), ("name", "String")])?;
     ensure(
         generated.contains("    let of_person: SmeltUnion"),
         format!("`first(person)` is not a generated union:\n{generated}"),
@@ -384,9 +405,10 @@ fn unevaluated_indexed_access_keeps_the_erased_result() -> TestResult {
             ("of_counter", "SmeltUnknown"),
             ("inner", "SmeltUnknown"),
             ("of_unknown", "SmeltUnknown"),
-            ("forwarded", "f64"),
+            ("forwarded", "SmeltUnknown"),
         ],
     )?;
+    ensure_claims(&generated, &[("forwarded", "Number")])?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",

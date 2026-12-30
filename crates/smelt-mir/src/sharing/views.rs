@@ -45,7 +45,7 @@ pub enum LoanEnd {
     /// Right after a statement: the last that uses the view on this way.
     After(usize, usize),
     /// Before the first statement of a block that no longer uses it, or before
-    /// the call the block consists of.
+    /// the call or the jump the block consists of.
     Before(usize),
 }
 
@@ -241,9 +241,9 @@ struct Flow<'a> {
     names: HashMap<LocalId, Vec<LocalId>>,
     /// The points that a throw which is caught leads to.
     caught: HashSet<usize>,
-    /// The terminators in front of which a view can be given back: calls that no
+    /// The terminators in front of which a view can be given back: jumps, and calls that no
     /// handler of the body catches.
-    calls: HashSet<usize>,
+    ends_before: HashSet<usize>,
 }
 
 impl<'a> Flow<'a> {
@@ -268,7 +268,7 @@ impl<'a> Flow<'a> {
             written: Vec::with_capacity(count),
             names: HashMap::new(),
             caught: HashSet::new(),
-            calls: HashSet::new(),
+            ends_before: HashSet::new(),
         };
         for (position, block) in body.blocks.iter().enumerate() {
             let row = u32::try_from(position).ok()?;
@@ -297,8 +297,11 @@ impl<'a> Flow<'a> {
                     found.caught.insert(target);
                 }
             }
-            if matches!(terminator, Terminator::Call { unwind: None, .. }) {
-                found.calls.insert(point);
+            if matches!(
+                terminator,
+                Terminator::Goto(_) | Terminator::Call { unwind: None, .. }
+            ) {
+                found.ends_before.insert(point);
             }
             found
                 .written
@@ -592,7 +595,7 @@ impl Range<'_> {
             return Some(LoanEnd::After(block, statement));
         }
         let (block, statement) = *self.flow.places.get(to)?;
-        let has_place = statement.is_some() || self.flow.calls.contains(&to);
+        let has_place = statement.is_some() || self.flow.ends_before.contains(&to);
         let ways = self.flow.ways.before.get(to)?;
         (has_place && !self.flow.caught.contains(&to) && ways.iter().all(|way| is_set(live, *way)))
             .then_some(LoanEnd::Before(block))

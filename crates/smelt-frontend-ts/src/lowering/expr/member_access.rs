@@ -2136,11 +2136,16 @@ impl ModuleBuilder<'_> {
         let optional_access = optional_access && Self::expr_ty(body, receiver) == receiver_ty;
         // `o?.[key]` of a declared record is the read of the present record,
         // and `undefined` without one.
-        if optional_access
-            && access_receiver_ty != receiver_ty
-            && let Some(ty) =
-                self.keyof_record_read_type(access_receiver_ty, Self::expr_ty(body, index))
-        {
+        let index_ty = Self::expr_ty(body, index);
+        let declared = optional_access
+            .then(|| self.keyof_record_read_type(access_receiver_ty, index_ty))
+            .flatten();
+        let is_record = declared.is_some() || self.is_open_record(access_receiver_ty);
+        if optional_access && is_record && access_receiver_ty != receiver_ty {
+            let ty = match declared {
+                Some(ty) => ty,
+                None => self.index_type(access_receiver_ty)?,
+            };
             let present = body.push_expr(Expr {
                 kind: ExprKind::TypeAssert { value: receiver },
                 ty: access_receiver_ty,
@@ -2154,8 +2159,11 @@ impl ModuleBuilder<'_> {
                 ty,
                 span: self.span(member.span.start, member.span.end),
             });
+            let read = self.open_record_read(read, (access_receiver_ty, index_ty), body);
             return Ok(self.wrap_optional_receiver_method(receiver, read, member.span, body));
         }
+        // A record that is never absent is read as `o[key]` is.
+        let optional_access = optional_access && !is_record;
         if optional_access {
             let value_ty = self.index_type(access_receiver_ty)?;
             let ty = self.optional_chain_result_type(value_ty);
@@ -2267,7 +2275,6 @@ impl ModuleBuilder<'_> {
                 span: self.span(member.span.start, member.span.end),
             }));
         }
-        let index_ty = Self::expr_ty(body, index);
         if let Some(ty) = self.keyof_record_read_type(access_receiver_ty, index_ty) {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::Index { receiver, index },
@@ -2282,6 +2289,7 @@ impl ModuleBuilder<'_> {
             span: self.span(member.span.start, member.span.end),
         });
         let read = self.record_lookup(read, body);
+        let read = self.open_record_read(read, (access_receiver_ty, index_ty), body);
         Ok(self.checker_tuple_element_read(member.span, member.object.span(), read, body))
     }
 

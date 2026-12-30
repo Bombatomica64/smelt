@@ -789,15 +789,17 @@ impl ModuleBuilder<'_> {
         // that references a module-body local therefore reports an unresolved
         // name instead of mis-resolving one.
         let value = self.with_empty_lexical_scope(|this| {
-            if this.ctx.assertion_view_slots.contains_key(&item)
-                && let Some(value) = this.asserted_slot_value(init, &mut init_body)?
-            {
-                return Ok(value);
+            if let Some(&asserted) = this.ctx.assertion_view_slots.get(&item) {
+                if let Some(value) = this.asserted_slot_value(init, &mut init_body)? {
+                    return Ok(value);
+                }
+                return this.claim_held_by_slot((item, asserted), init, &mut init_body);
             }
             this.expression_with_hint(init, &mut init_body, Some(global_ty))
         })?;
         init_body.push_stmt(smelt_hir::Stmt::Return(Some(value)));
-        self.install_global_initializer(item, name, init_body, global_ty, span);
+        let slot_ty = self.mutable_global_type(item).unwrap_or(global_ty);
+        self.install_global_initializer(item, name, init_body, slot_ty, span);
         Ok(())
     }
 

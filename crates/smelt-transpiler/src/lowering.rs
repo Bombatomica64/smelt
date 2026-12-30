@@ -426,19 +426,29 @@ pub(crate) struct ReadyLowering {
     report: CheckReport,
 }
 
+/// What a lowered program tells about its sources, for lowering them again.
+#[derive(Default)]
+struct Learned {
+    /// The Python classes whose members no container keeps as they are.
+    left_out: BTreeSet<String>,
+    /// The records whose objects may own properties their type does not declare.
+    open_records: BTreeSet<String>,
+}
+
 /// Runs what every lowering does first, in the order it must happen: the
 /// seed scan, then the predeclaration pass, so no module body lowers before
 /// the crate-wide facts exist.
 fn prepare_run<'run>(
     run: &'run ManifestLowering,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
-    left_out: &BTreeSet<String>,
+    learned: &Learned,
 ) -> Result<Prepared<'run>, Box<dyn std::error::Error>> {
     let ordered = run.sources.iter().collect::<Vec<_>>();
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
     let lowering = SeededLowering::new(seed)
         .in_project(&run.project_dir)
-        .leaving_out(left_out)
+        .leaving_out(&learned.left_out)
+        .with_open_records(&learned.open_records)
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
@@ -451,45 +461,58 @@ fn lower_run(
     lower_agreeing(run, inputs).1
 }
 
-/// [`lower_run`], and the Python classes left out of the containers for it.
+/// [`lower_run`], and what had to be learned for it. Two things are known of the lowered
+/// program alone, and the sources are lowered again with them.
 ///
 /// A container keeps the members of an `Enum` as they are where the program asks for
 /// them, and the places one container goes to must agree on that
 /// (`smelt_codegen_rust::parted_classes`). Where they do not, or where the program does
 /// not lower with it, the program is lowered again without: its containers then hold what
 /// their types say.
+///
+/// A record that is read at a computed key may own properties it does not declare
+/// (`smelt_codegen_rust::open_records`). Which objects a program makes, and what it adds
+/// to them, does not depend on how it is lowered, so that is asked until it is known.
 fn lower_agreeing(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
-) -> (
-    BTreeSet<String>,
-    Result<LoweredCrate, Box<dyn std::error::Error>>,
-) {
-    let mut left_out = BTreeSet::new();
+) -> (Learned, Result<LoweredCrate, Box<dyn std::error::Error>>) {
+    let mut learned = Learned::default();
     loop {
-        let prepared = match prepare_run(run, inputs.ts_facts, &left_out) {
+        let prepared = match prepare_run(run, inputs.ts_facts, &learned) {
             Ok(prepared) => prepared,
-            Err(error) => return (left_out, Err(error)),
+            Err(error) => return (learned, Err(error)),
         };
         let kept = prepared.lowering.classes_in_containers();
         let lowered = lower_prepared(run, inputs, prepared);
-        let parted = match &lowered {
-            _ if kept.is_empty() => BTreeSet::new(),
-            Ok(whole) => smelt_mir::lower_hir(&whole.krate).map_or_else(
-                |_| kept.clone(),
-                |mir| {
-                    let start = std::time::Instant::now();
-                    let parted = smelt_codegen_rust::parted_classes(&mir, &kept);
-                    timing::report("mir.parted_classes", start.elapsed());
-                    parted
-                },
-            ),
-            Err(_) => kept,
+        let asks_records = learned.open_records.is_empty()
+            && lowered
+                .as_ref()
+                .is_ok_and(|whole| !whole.krate.keyed_record_reads.is_empty());
+        let mir = lowered
+            .as_ref()
+            .ok()
+            .filter(|_| asks_records || !kept.is_empty())
+            .and_then(|whole| lower(&whole.krate).ok());
+        let open_records = mir
+            .as_ref()
+            .filter(|_| asks_records)
+            .map_or_default(smelt_codegen_rust::open_records);
+        let parted = match &mir {
+            _ if kept.is_empty() => kept,
+            Some(settled) => {
+                let start = std::time::Instant::now();
+                let parted = smelt_codegen_rust::parted_classes(settled, &kept);
+                timing::report("mir.parted_classes", start.elapsed());
+                parted
+            }
+            None => kept,
         };
-        if parted.is_empty() {
-            return (left_out, lowered);
+        if parted.is_empty() && open_records.is_empty() {
+            return (learned, lowered);
         }
-        left_out.extend(parted);
+        learned.left_out.extend(parted);
+        learned.open_records.extend(open_records);
     }
 }
 
@@ -591,14 +614,14 @@ impl ReadyLowering {
     ) -> Result<Vec<ManifestDiagnostic>, Box<dyn std::error::Error>> {
         let _quiet = QuietPanics::install();
         let inputs = self.module_inputs();
-        let mut prepared = prepare_run(&self.run, inputs.ts_facts, &BTreeSet::new())?;
+        let mut prepared = prepare_run(&self.run, inputs.ts_facts, &Learned::default())?;
         if !prepared.lowering.classes_in_containers().is_empty() {
-            let (left_out, agreed) = lower_agreeing(&self.run, inputs);
+            let (learned, agreed) = lower_agreeing(&self.run, inputs);
             // One that lowers whole has no blocker to recover from.
             if let Ok(whole) = agreed {
                 return Ok(self.reported(&whole.krate, &whole.sources, erasure));
             }
-            prepared = prepare_run(&self.run, inputs.ts_facts, &left_out)?;
+            prepared = prepare_run(&self.run, inputs.ts_facts, &learned)?;
         }
         let Prepared {
             ordered,
@@ -855,8 +878,10 @@ fn optimize_and_settle(
     smelt_codegen_rust::settle_destination_instances(&mut mir);
     smelt_codegen_rust::settle_declared_values(&mut mir);
     smelt_mir::drop_unused_records(&mut mir);
-    let mir = mir.into();
-    Ok(EmittableMir { mir, settled })
+    Ok(EmittableMir {
+        mir: mir.into(),
+        settled,
+    })
 }
 
 /// Whether panic messages are currently silenced on this thread.
