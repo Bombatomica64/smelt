@@ -803,7 +803,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         let imported = running.as_ref().unwrap_or(parsed);
         let structured = self.with_typed_dicts_written(imported);
         let checked = structured.as_ref().unwrap_or(imported);
-        let aliased = with_methods_written(checked);
+        let aliased = with_methods_written(checked, &self.ctx.program_classes.dataclass_fields);
         let methodical = aliased.as_ref().unwrap_or(checked);
         let declining = self.with_declining_methods(methodical);
         let run = declining.as_ref().unwrap_or(methodical);
