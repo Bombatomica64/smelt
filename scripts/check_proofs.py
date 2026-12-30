@@ -44,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "loans", "sharing")
+              "installed", "open", "turns", "presence", "loans", "sharing", "variants")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -70,6 +70,7 @@ PRESENCE_TESTS = {
     "is_null": "(Presence.equals true Presence.null)", "loosely_null": "(Presence.equals false Presence.null)",
 }
 SEEN_ANSWERS = ("viewed", "copied")
+VARIANT_ANSWERS = {"variants": "variants", "text": "stays_text"}
 PLAIN_ANSWERS = ("printed", "formatted")
 # What the callback of a list operation is given as its index, and the statements of turns.json.
 TURN_ANSWERS = ("position", "any")
@@ -515,6 +516,43 @@ def render_plain(case):
     return f"Plain.plan {len(case['definitions'])} [ {definitions} ] {asked} ≡ Plain.{case['answer']}"
 
 
+def render_variants(case):
+    """The AnTT type of one case of variants.json."""
+    only_keys(case, ("name", "unions", "definitions", "views", "asked", "answer"))
+    slots, texts = list(case["unions"]), {}
+
+    def text(value):
+        return texts.setdefault(value, len(texts))
+
+    def made(value):
+        if value is None:
+            return "Variants.other"
+        if isinstance(value, str):
+            return f"(Variants.read {slots.index(value)})"
+        (kind, inner), = value.items()
+        if kind == "text":
+            return f"(Variants.text {text(inner)})"
+        if kind == "tested":
+            return f"(Variants.tested [ {', '.join(str(text(one)) for one in inner)} ])"
+        raise CaseError(f"unknown text `{kind}`")
+
+    # Slots are one variable where an object goes between their records, one step or several.
+    group = list(range(len(slots)))
+    casts = []
+    for records in case.get("views", ()):
+        pair = [slots.index(f"{record}.mode") for record in records]
+        casts += [f"({pair[0]}, {pair[1]})", f"({pair[1]}, {pair[0]})"]
+        kept, gone = group[pair[0]], group[pair[1]]
+        group = [kept if one == gone else one for one in group]
+    reach = f"(λ a. λ b. eqb (Variants.spelled [ {', '.join(map(str, group))} ] a) (Variants.spelled [ {', '.join(map(str, group))} ] b))"
+    definitions = ", ".join(f"({slots.index(name)}, {made(value)})" for name, value in case["definitions"])
+    asked = slots.index(case["asked"])
+    union = ", ".join(str(text(one)) for one in case["unions"][case["asked"]])
+    seen_at = f"[ {', '.join(casts)} ]" if casts else "[]"
+    return (f"Variants.decide {len(case['definitions'])} {reach} [ {definitions} ] {seen_at} {asked} [ {union} ]"
+            f" ≡ Variants.{VARIANT_ANSWERS[case['answer']]}")
+
+
 def render_turns(case):
     """The AnTT type of one case of turns.json."""
     only_keys(case, ("name", "body", "asked", "answer"))
@@ -956,6 +994,8 @@ from smelt.Tuples use any, at, place, short, tuple
 use smelt.Tuples
 use smelt.Turns
 use smelt.TypeTests
+use smelt.Variants
+from native.Bool use eqb
 from native.Int use computes, neg_of_nat, of_nat
 from native.List use get_or
 from std.Bool use cond, false, true
@@ -964,12 +1004,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Open.runs Plain.runs Presence.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, loans, sharing):
+           type_tests, requests, called, installed, opened, turns, presence, loans, sharing, variants):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -982,7 +1022,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("request", requests, render_request), ("called", called, render_called),
              ("installed", installed, render_installed), ("open", opened, render_open),
              ("turns", turns, render_turns), ("presence", presence, render_presence),
-             ("loan", loans, render_loan), ("sharing", sharing, sharing_cases.render))
+             ("loan", loans, render_loan), ("sharing", sharing, sharing_cases.render),
+             ("variants", variants, render_variants))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -1022,6 +1063,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(PLAIN_ANSWERS) - {case["answer"] for case in texts}
     if missing:
         raise CaseError(f"no plain case expects {sorted(missing)}")
+    missing = set(VARIANT_ANSWERS) - {case["answer"] for case in variants}
+    if missing:
+        raise CaseError(f"no variants case expects {sorted(missing)}")
     missing = set(CALL_CHECKS) - {case["answer"] for case in installed}
     if missing:
         raise CaseError(f"no installed case expects {sorted(missing)}")

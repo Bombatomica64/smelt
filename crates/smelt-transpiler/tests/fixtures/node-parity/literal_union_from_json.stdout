@@ -1,0 +1,6 @@
+TypeError
+TypeError
+TypeError
+TypeError
+a line line { kind: 'line', x: 1, to: 2 }
+true { mode: 'fast', n: 3 }

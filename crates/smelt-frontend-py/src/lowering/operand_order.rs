@@ -122,7 +122,7 @@ impl ModuleBuilder<'_> {
             target.body.push(Stmt::FunctionDef(method));
         }
         if extended.is_some() {
-            self.type_aliases.insert(operand, TypeAliasDef { params: Vec::new(), ty: class_ty });
+            self.type_aliases.insert(operand, TypeAliasDef::of(class_ty));
         }
         Ok(extended)
     }

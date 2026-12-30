@@ -148,6 +148,7 @@ mod tests {
                     ty: types.intern(ty.clone()),
                     visibility: Visibility::Public,
                     optional: false,
+                    span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
                 })
                 .collect(),
             methods: Vec::new(),

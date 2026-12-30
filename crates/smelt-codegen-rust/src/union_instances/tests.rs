@@ -122,6 +122,7 @@ fn slot_program(types: TypeInterner, union: TypeId) -> Mir {
             ty: union,
             visibility: smelt_hir::Visibility::Public,
             optional: false,
+            span: smelt_hir::Span::new(smelt_hir::FileId(0), 0, 0),
         }],
         methods: Vec::new(),
         decode_facts: Vec::new(),

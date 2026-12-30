@@ -308,5 +308,6 @@ impl ModuleBuilder<'_> {
     ) {
         self.publish_module_bindings(&module.items);
         self.record_private_functions(program, &module.items);
+        self.note_literal_texts(program);
     }
 }

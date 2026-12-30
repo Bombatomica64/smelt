@@ -508,6 +508,7 @@ pub(crate) fn type_supports_partial_eq_where(
             | Type::BigInt
             | Type::Float
             | Type::String
+            | Type::Variants(_)
             | Type::PyStr
             | Type::Symbol
             | Type::PropKey

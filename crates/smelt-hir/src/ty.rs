@@ -60,6 +60,13 @@ pub enum Type {
     /// text asks [`Type::is_text`]; logic that holds for one language's
     /// strings matches its variant.
     PyStr,
+    /// One of the texts of a union of string literals, by its index in the program's
+    /// `variants`.
+    ///
+    /// No frontend makes it: a literal union is a [`Type::String`] until the finished
+    /// program is known to put only these texts in the variable
+    /// (`smelt_mir::literal_variants`).
+    Variants(u32),
     /// A Python value of no static type: what an annotation of `Any` or
     /// `object` declares.
     ///
@@ -297,6 +304,7 @@ impl Type {
             | Self::FixedInt(_)
             | Self::BigInt
             | Self::String
+            | Self::Variants(_)
             | Self::PyStr
             | Self::Symbol
             | Self::PropKey
@@ -354,6 +362,7 @@ impl Type {
             | Self::FixedInt(_)
             | Self::BigInt
             | Self::String
+            | Self::Variants(_)
             | Self::PyStr
             | Self::Symbol
             | Self::PropKey
@@ -427,7 +436,7 @@ impl Type {
             Self::Bool => Some(UnknownKind::Bool),
             Self::Int | Self::PyInt | Self::Float | Self::FixedInt(_) => Some(UnknownKind::Number),
             Self::BigInt => Some(UnknownKind::BigInt),
-            Self::String | Self::PyStr => Some(UnknownKind::String),
+            Self::String | Self::Variants(_) | Self::PyStr => Some(UnknownKind::String),
             Self::Symbol => Some(UnknownKind::Symbol),
             Self::Function(_) => Some(UnknownKind::Function),
             Self::List(_) | Self::Tuple(_) => Some(UnknownKind::Array),

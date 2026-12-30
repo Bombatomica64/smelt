@@ -1264,6 +1264,7 @@ impl<'mir> Analysis<'mir> {
             | Type::BigInt
             | Type::String
             | Type::PyStr
+            | Type::Variants(_)
             | Type::Symbol
             | Type::PropKey
             | Type::Never
@@ -1752,6 +1753,7 @@ impl<'mir> Analysis<'mir> {
                 | Type::FixedInt(_)
                 | Type::BigInt
                 | Type::String
+                | Type::Variants(_)
                 | Type::PyStr
                 | Type::Symbol
                 | Type::PropKey
@@ -1783,6 +1785,7 @@ impl<'mir> Analysis<'mir> {
                     | Type::FixedInt(_)
                     | Type::BigInt
                     | Type::String
+                    | Type::Variants(_)
                     | Type::PyStr
                     | Type::Symbol
                     | Type::PropKey

@@ -17,7 +17,7 @@
 //! `try` around it can catch it.
 //!
 //! Only in a program that can put a value of another type in a typed container
-//! ([`crate::wide_stores`]), and only off a container other code can reach.
+//! ([`crate::seen_at`]), and only off a container other code can reach.
 
 use std::collections::{HashMap, HashSet};
 
@@ -34,7 +34,7 @@ use super::wide_reads::{Records, accepted_reads, body_mut};
 /// Gives the type of a dynamic value to each variable that only shows what it
 /// read off a container.
 pub(in crate::lower) fn keep_strays(mir: &mut Mir) {
-    if !crate::wide_stores::stores_through_a_wider_name(mir) {
+    if !crate::seen_at::stores_through_a_wider_name(mir) {
         return;
     }
     let dynamic = mir.types.intern(Type::PyValue);
