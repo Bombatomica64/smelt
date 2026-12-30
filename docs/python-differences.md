@@ -39,10 +39,10 @@ Fixtures: `int_in_a_float_slot`, `int_in_a_float_union`. A `.stdout` is what the
 
 Nobody decided to keep these: each is a place the compiler does not follow CPython yet.
 
-### A member of a `StrEnum` in a container declared through an alias
+### A member of a `StrEnum` in a container declared through an alias, or in a `TypedDict`
 
-Listed on 2026-12-28, narrowed on 2026-12-30. Such a member prints as its value. Fixture:
-`enum_members_behind_an_alias`.
+Listed on 2026-12-28, narrowed on 2026-12-30. Such a member prints as its value. Fixtures:
+`enum_members_behind_an_alias`, `enum_members_in_typed_dicts`.
 
 ```python
 type Names = list[str]
@@ -58,7 +58,8 @@ and `isinstance`, `repr`, `type` and `is` answer as in CPython.
 
 A container is shared by every place it goes to, so all of them must have one type. The compiler checks that on the
 finished program. Where two places disagree, as with the alias above, the containers of the whole program keep the text
-of that class alone; a container is never copied for it. A place for one value keeps the member either way.
+of that class alone; a container is never copied for it. A place for one value keeps the member either way,
+except a field of a `TypedDict`: neither `label: str` nor `names: list[str]` in one keeps it.
 
 The text is the same, so `==`, `in`, `print(name)`, sorting and lookups give the same result. `repr` and the text of the
 container differ, and `isinstance(name, Color)` is `False`. A container declared with the class, `list[str | Color]`,

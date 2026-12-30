@@ -8,18 +8,18 @@ class Color(StrEnum):
     RED = "red"
 
 
-type Rows = Iterator[list[str]]
+type Rows = Iterator[tuple[int, list[str]]]
 
 
 class Table:
     def __init__(self) -> None:
-        self.rows: list[list[str]] = [[Color.RED], []]
+        self.rows: list[tuple[int, list[str]]] = [(1, [Color.RED]), (2, [])]
 
     def each(self) -> Rows:
         return iter(self.rows)
 
 
 table = Table()
-for row in table.each():
+for _, row in table.each():
     row.append("x")
-print(table.rows, table.rows[0][0] == "red")
+print(table.rows, table.rows[0][1][0] == "red")

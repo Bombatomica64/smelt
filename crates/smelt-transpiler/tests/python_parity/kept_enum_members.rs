@@ -50,7 +50,15 @@ fn members_in_containers() -> TestResult {
 /// container, and what is put in it at one place is there at the others.
 ///
 /// Planted defects (2026-12-30, each restored after):
-/// PLANTS
+/// 1. no check that the two ends of a flow agree: both `behind_an_alias_and_any` and
+///    `behind_an_iterated_alias` lose writes; 2. an iterator not compared by its items:
+///    `behind_an_iterated_alias`; 3. what goes into an `Any` not paired with what is read
+///    out of one: `behind_an_alias_and_any`; 4. no shared links between names: seven of
+///    these fixtures; 5. a just-made container compared as a whole: three; 6. a container
+///    made without a declaration not an origin: two; 7. a slice one level too deep:
+///    `changed_lists`; 8. fields of a record without `__init__` not items: the named tuple
+///    and shown record fixtures; 9. an `Any` read from a global not paired:
+///    `behind_an_alias_and_any`.
 #[test]
 fn one_container_in_many_places() -> TestResult {
     verified_program("enum_members_in_a_list_of_two_names")?;
@@ -78,13 +86,15 @@ fn members_in_records_and_unpacked_names() -> TestResult {
     verified_program("enum_members_in_unpacked_names").map(drop)
 }
 
-/// The recorded limit: a container declared through an alias keeps the text. The places
+/// The recorded limit: a container declared through an alias, or a field of a
+/// `TypedDict`, keeps the text. The places
 /// it goes to then disagree, so every container of the program does, and none is copied.
 #[test]
 fn a_container_behind_an_alias_keeps_the_text() -> TestResult {
     verified_difference("enum_members_behind_an_alias")?;
     verified_difference("enum_members_behind_an_alias_and_any")?;
-    verified_difference("enum_members_behind_an_iterated_alias").map(drop)
+    verified_difference("enum_members_behind_an_iterated_alias")?;
+    verified_difference("enum_members_in_typed_dicts").map(drop)
 }
 
 /// Behaviour, against `CPython`: parameters, defaults, answers, fields, properties,
