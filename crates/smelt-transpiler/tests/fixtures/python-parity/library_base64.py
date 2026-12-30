@@ -17,3 +17,10 @@ for invalid in ["A", "Zg", "Zg=", "☃"]:
         print(decode(invalid))
     except ValueError as error:
         print(str(error))
+
+print(int.from_bytes(decode("-_8="), "big"))
+print(int.from_bytes(b"\xff\x00", signed=True))
+print(int.from_bytes(b"\x00\xff", "little", signed=True))
+print(int.from_bytes(bytes=b"\x00\xff", byteorder="little"))
+print(int.from_bytes(b"\x01\x00\x00\x00\x00\x00\x00\x00\x00"))
+print(int.from_bytes(b"", signed=True))

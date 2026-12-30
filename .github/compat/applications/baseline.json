@@ -102,8 +102,7 @@
       "lowering": {
         "type-constraint: function 'X' must have an explicit return type annotation": 2,
         "unsupported-lowering: a value of type `X` has no known method `X`: annotate it": 1,
-        "unsupported-lowering: json.loads() text argument must be a string": 1,
-        "unsupported-lowering: unresolved name 'X'": 1
+        "unsupported-lowering: lambda expressions need an expected `X` type from their context (…)": 1
       }
     },
     "dashboard/api.py": {

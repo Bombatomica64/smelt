@@ -72,6 +72,13 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
     .only_answers(),
     PyLibraryRow::new(
         super::PyLibraryKind::ClassMethod,
+        "builtins.int.from_bytes",
+        "(bytes: bytes, byteorder: str = 'big', *, signed: bool = False) -> int",
+        "SmeltPyBytes::integer",
+    )
+    .only_answers(),
+    PyLibraryRow::new(
+        super::PyLibraryKind::ClassMethod,
         "builtins.bytes.fromhex",
         "(string: str, /) -> bytes",
         "SmeltPyBytes::from_hex",

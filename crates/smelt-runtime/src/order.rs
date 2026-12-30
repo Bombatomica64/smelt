@@ -83,6 +83,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyCell"),
     Entry::Item("SmeltPyLruCache"),
     Entry::Item("smelt_py_json_loads"),
+    Entry::Item("impl_SmeltPyJsonInput_for_SmeltPyBytes"),
     Entry::Item("smelt_py_json_indent"),
     Entry::Item("smelt_string_to_number"),
     Entry::Item("smelt_parse_int"),

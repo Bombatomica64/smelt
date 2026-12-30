@@ -7,3 +7,9 @@ Invalid base64-encoded string: number of data characters (1) cannot be 1 more th
 Incorrect padding
 Incorrect padding
 string argument should contain only ASCII characters
+64511
+-256
+-256
+65280
+18446744073709551616
+0

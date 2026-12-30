@@ -15,6 +15,18 @@ impl SmeltPyBytes {
     }
     fn len(&self) -> SmeltPyInt { self.0.len().into() }
     fn hex(&self) -> String { self.0.iter().flat_map(|&byte| Self::hex_digits(byte)).collect() }
+    //~ `int.from_bytes` reads a magnitude or a two's-complement integer.
+    fn integer(bytes: &Self, byteorder: &str, signed: bool) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
+        use ::num_bigint::{BigInt, Sign};
+        let value = match (byteorder, signed) {
+            ("big", false) => BigInt::from_bytes_be(Sign::Plus, &bytes.0),
+            ("little", false) => BigInt::from_bytes_le(Sign::Plus, &bytes.0),
+            ("big", true) => BigInt::from_signed_bytes_be(&bytes.0),
+            ("little", true) => BigInt::from_signed_bytes_le(&bytes.0),
+            _ => return Err(smelt_py_value_error("byteorder must be either 'little' or 'big'")),
+        };
+        Ok(SmeltPyInt::from_big(value))
+    }
     fn from_hex(text: &str) -> Result<Self, Box<dyn ::std::error::Error>> {
         let invalid = |i| smelt_py_value_error(&format!("non-hexadecimal number found in fromhex() arg at position {i}"));
         // CPython checks ASCII before parsing pairs. Whitespace may separate

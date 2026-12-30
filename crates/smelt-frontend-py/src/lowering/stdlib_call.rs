@@ -225,10 +225,13 @@ impl ModuleBuilder<'_> {
         self.intern_type(Type::List(any));
         self.intern_type(Type::Dict(any, any));
         let text = self.expression(&call.arguments.args[0], body)?;
-        if self.ctx.krate.types.get(Self::expr_ty(body, text)) != Some(&Type::PyStr) {
+        let input = Self::expr_ty(body, text);
+        if self.ctx.krate.types.get(input) != Some(&Type::PyStr)
+            && !self.library_class_of(input).is_some_and(|class| class.class == smelt_stdlib::PyLibraryClass::Bytes)
+        {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
-                "json.loads() text argument must be a string",
+                "json.loads() requires a string or bytes",
             ));
         }
         Ok(Some(body.push_expr(HirExpr {
