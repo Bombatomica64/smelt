@@ -51,6 +51,7 @@ mod int_in_a_float;
 mod int_members;
 mod item_methods;
 mod joined_containers;
+mod kept_enum_members;
 mod known_containers;
 mod library_files;
 mod library_regex;

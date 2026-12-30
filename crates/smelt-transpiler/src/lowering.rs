@@ -478,7 +478,7 @@ fn lower_agreeing(
                 |_| kept.clone(),
                 |mir| smelt_codegen_rust::parted_classes(&mir, &kept),
             ),
-            Err(_) => kept.clone(),
+            Err(_) => kept,
         };
         if parted.is_empty() {
             return (left_out, lowered);
