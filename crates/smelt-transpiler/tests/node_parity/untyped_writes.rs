@@ -49,6 +49,14 @@ fn a_part_of_a_record_is_not_taken_past_a_kept_value() -> TestResult {
     verify_decided_difference("marked_parts")
 }
 
+/// Rule (#706): the same for a property of a generic class whose object is held at
+/// other type arguments. What was looked at in place there was dereferenced as the guard
+/// that only a view answers, and the crate did not compile.
+#[test]
+fn a_property_of_a_generic_class_is_looked_at_after_any_wrote() -> TestResult {
+    verify_node_parity("marked_generic_class")
+}
+
 /// Rule (#706): an object that was stored as a dictionary, and is then read as a
 /// record, is one object for both, whatever either is given.
 ///
