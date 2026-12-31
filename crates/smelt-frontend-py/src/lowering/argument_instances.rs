@@ -507,6 +507,10 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let name = self.function_instance(function, &solution)?;
+        // The copy that this call asks for is the function it names.
+        if name == function.name.as_str() {
+            return Ok(None);
+        }
         let mut rewritten = call.clone();
         rewritten.func = Box::new(name_expr(&name, call.func.range()));
         let dropped = |param: Option<&str>| param.is_some_and(|known| solution.classes.contains_key(known));

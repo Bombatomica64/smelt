@@ -665,7 +665,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(aug.range);
         let ty = Self::expr_ty(body, current);
         self.note_operand(&aug.value);
-        let rhs = self.expression(&aug.value, body)?;
+        let rhs = self.updating_value(&aug.value, ty, body)?;
         let in_place = !self.is_reflected_by(aug.op, rhs, body);
         if in_place && self.in_place_update(aug.op, (current, rhs), span, body, block)? {
             return Ok(None);

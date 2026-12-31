@@ -25,6 +25,16 @@ const COUNTS_LOWERED: &str = "for __smelt_item, __smelt_count in list(__smelt_on
 const POSITIVE_KEPT: &str = "for __smelt_item, __smelt_count in list(__smelt_one.items()):\n    if __smelt_count <= 0:\n        del __smelt_one[__smelt_item]\n";
 
 impl ModuleBuilder<'_> {
+    /// The value of `written` in `target op= written`, where `target` is of type `ty`: a
+    /// display has the items that a list, a set or a dictionary takes.
+    fn updating_value(&mut self, written: &Expr, ty: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let hint = match (written, self.ctx.krate.types.get(ty)) {
+            (Expr::List(_) | Expr::ListComp(_), Some(Type::List(_))) | (Expr::Set(_) | Expr::SetComp(_), Some(Type::Set(_))) | (Expr::Dict(_) | Expr::DictComp(_), Some(Type::Dict(..))) => Some(ty),
+            _ => None,
+        };
+        self.expression_with_hint(written, body, hint)
+    }
+
     /// Run `current op= other` in `block` where `current` is a container that the
     /// operator changes in place. Whether it is one.
     fn in_place_update(&mut self, op: Operator, (current, other): AskedPair, span: Span, body: &mut Body, block: smelt_hir::BlockId) -> Result<bool, SmeltError> {

@@ -915,7 +915,7 @@ impl ModuleBuilder<'_> {
         let (_, operand) = self.py_collection_index_operand(&container, &sub.slice, body)?;
         let index = Self::py_collection_temporary(operand, span, body, block);
         let current = Self::py_collection_subscript_read_lowered(&container, receiver, index, span, body);
-        let rhs = self.expression(&aug.value, body)?;
+        let rhs = self.updating_value(&aug.value, container.value, body)?;
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
         })?;

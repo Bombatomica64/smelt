@@ -328,7 +328,7 @@ impl ModuleBuilder<'_> {
         let read = self.place_read(written, body)?;
         let current = self.subscript_update_read(read, body);
         self.note_operand(&aug.value);
-        let given = self.expression(&aug.value, body)?;
+        let given = self.updating_value(&aug.value, Self::expr_ty(body, current), body)?;
         let is_set = matches!(self.ctx.krate.types.get(Self::expr_ty(body, current)), Some(Type::Set(_)));
         let rhs = if is_set { self.view_as_set(given, body) } else { given };
         let in_place = !self.is_reflected_by(aug.op, rhs, body);

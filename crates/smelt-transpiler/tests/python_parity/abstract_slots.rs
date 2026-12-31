@@ -23,3 +23,10 @@ fn results_and_names_keep_what_they_are_given() -> TestResult {
 fn classes_share_the_types_of_a_slot() -> TestResult {
     verified_program("abstract_slots_of_classes").map(drop)
 }
+
+/// Behaviour, against `CPython`: the items of a container, which displays, stores and
+/// methods put there, by each name that has it.
+#[test]
+fn items_keep_what_they_are_given() -> TestResult {
+    verified_program("abstract_items").map(drop)
+}
