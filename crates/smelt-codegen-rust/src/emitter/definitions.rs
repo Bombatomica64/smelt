@@ -49,7 +49,12 @@ pub(super) fn read_of(value: &Rvalue) -> Option<(&Place, Option<usize>)> {
 
 /// The local that `value` is read out of.
 pub(super) fn base_of(value: &Rvalue) -> Option<LocalId> {
-    match read_of(value)?.0 {
+    let place = if let Rvalue::PresentValue { value: operand, .. } = value {
+        operand.place()?
+    } else {
+        read_of(value)?.0
+    };
+    match place {
         Place::Local(base) | Place::Field { base, .. } | Place::Index { base, .. } => Some(*base),
         Place::Global { .. } => None,
     }

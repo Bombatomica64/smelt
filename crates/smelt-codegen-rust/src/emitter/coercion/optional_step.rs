@@ -314,16 +314,10 @@ impl FunctionEmitter<'_> {
             }
             OptionalStep::Unwrapped => {
                 let absence = self.optional_absence(source);
-                // One narrowed to the union it holds is present.
-                let absent_value = self.held_absence(target, absence, scope)?;
-                Ok(
-                    match absent_value.filter(|_| self.concrete_union_members(target).is_none()) {
-                        Some(absent) => {
-                            owned.postfix(format!(".unwrap_or({})", absent.delimited()))
-                        }
-                        None => owned.postfix(PRESENT_AFTER_NARROWING),
-                    },
-                )
+                Ok(match self.absence_unwrapped(target, absence, scope)? {
+                    Some(absent) => owned.postfix(format!(".unwrap_or({})", absent.delimited())),
+                    None => owned.postfix(PRESENT_AFTER_NARROWING),
+                })
             }
             OptionalStep::UnwrappedConverted => {
                 let optional = (payload(source), self.optional_absence(source));
