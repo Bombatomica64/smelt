@@ -167,9 +167,10 @@ fn is_kept(word: &str) -> bool {
 
 /// The pieces listed in the file at `path`, none when there is no such file.
 pub(super) fn read(path: &Path) -> HashSet<String> {
-    fs::read_to_string(path)
-        .map(|text| text.lines().map(str::to_owned).collect())
-        .unwrap_or_default()
+    fs::read_to_string(path).map_or_else(
+        |_| HashSet::new(),
+        |text| text.lines().map(str::to_owned).collect(),
+    )
 }
 
 /// Adds to the file at `path` those of `pieces` it does not list.
