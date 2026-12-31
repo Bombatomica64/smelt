@@ -423,8 +423,9 @@ impl<'p> Unit<'p> {
                     }
                 }
                 AstKind::Function(function) => {
-                    let answers = !function.r#async && !function.generator;
-                    if !answers || !(function.body.as_ref()).is_some_and(|body| is_answered(body)) {
+                    let is_plain = !function.r#async && !function.generator;
+                    if !is_plain || !(function.body.as_ref()).is_some_and(|body| is_answered(body))
+                    {
                         silent.insert(node.id());
                     }
                     functions.push((node.id(), &*function.params, function.span));
@@ -468,11 +469,11 @@ impl<'p> Unit<'p> {
             unit.functions.insert(span.start, function);
         }
         for (start, name, within) in answered {
-            if let Some((parameters, answers, span)) = unnamed.remove(&start) {
+            if let Some((parameters, given, span)) = unnamed.remove(&start) {
                 let function = NamedFunction {
                     name,
                     parameters,
-                    answers,
+                    answers: given,
                     span,
                     within: Some(within),
                 };
@@ -781,7 +782,7 @@ impl<'p> Search<'_, 'p> {
                             .get(parameter)
                             .and_then(|argument| self.value(index, argument.as_expression()?))
                             && !(self.makers.get(&maker))
-                                .is_some_and(|making| making.parameters.contains(&own))
+                                .is_some_and(|of| of.parameters.contains(&own))
                             && self.function(maker).is_some()
                         {
                             found.push((maker, own));
@@ -920,18 +921,18 @@ impl<'p> Search<'_, 'p> {
             given.push((parameter, self.given(unit, argument, copy)?));
         }
         if let Some(known) =
-            (self.copies.iter()).position(|copy| copy.maker == maker && copy.given == given)
+            (self.copies.iter()).position(|one| one.maker == maker && one.given == given)
         {
             return Some(known);
         }
         // A class that a copy of this function makes, while that copy is still being
         // followed: each copy asks for the next.
-        let from_open = |given: &Given| matches!(given, Given::Made { copy: Some(copy), .. } if self.open.contains(copy));
-        if self.open.iter().any(|open| {
-            self.copies
-                .get(*open)
-                .is_some_and(|copy| copy.maker == maker)
-        }) && given.iter().any(|(_, given)| from_open(given))
+        let from_open = |class: &Given| matches!(class, Given::Made { copy: Some(by), .. } if self.open.contains(by));
+        if self
+            .open
+            .iter()
+            .any(|open| self.copies.get(*open).is_some_and(|one| one.maker == maker))
+            && given.iter().any(|(_, class)| from_open(class))
         {
             self.endless.push(maker);
             return None;
@@ -948,15 +949,14 @@ impl<'p> Search<'_, 'p> {
             generic: HashMap::new(),
         });
         self.open.push(id);
-        let calls = self.calls_in(maker);
-        for call in calls {
-            let Some((called, _)) = self.called(maker.0, call) else {
+        for inner in self.calls_in(maker) {
+            let Some((called, _)) = self.called(maker.0, inner) else {
                 continue;
             };
-            if let Some(copied) = self.copy_of(maker.0, call, Some(id)) {
-                let calls = Self::calls_of(&called, call, copied);
-                if let Some(copy) = self.copies.get_mut(id) {
-                    copy.calls.extend(calls.map(|(_, at, called)| (at, called)));
+            if let Some(copied) = self.copy_of(maker.0, inner, Some(id)) {
+                let calls = Self::calls_of(&called, inner, copied);
+                if let Some(written) = self.copies.get_mut(id) {
+                    written.calls.extend(calls.map(|(_, at, own)| (at, own)));
                 }
             } else {
                 self.is_read(called.maker);
@@ -990,12 +990,12 @@ impl<'p> Search<'_, 'p> {
     fn standing(&self, maker: Maker, given: &[(usize, Given)]) -> Option<Standing> {
         let mut standing = Standing::default();
         let mut beside = Vec::new();
-        for (index, given) in given {
+        for (index, one) in given {
             let Given::Made {
                 module,
                 place: (class, _),
                 copy,
-            } = given
+            } = one
             else {
                 continue;
             };
@@ -1024,9 +1024,9 @@ impl<'p> Search<'_, 'p> {
             let is_seen = beside.into_iter().all(|(name, start)| {
                 (unit.semantic.scoping().find_binding(scope, name.into()))
                     .and_then(|symbol| self.bound(maker.0, symbol))
-                    .is_some_and(|value| {
-                        matches!(value, Value::Class(_, class) if class.span.start == start)
-                    })
+                    .is_some_and(
+                        |value| matches!(value, Value::Class(_, seen) if seen.span.start == start),
+                    )
             });
             if !is_seen || !unit.means_the_same(self.function(maker)?.declared(), scope) {
                 return None;
@@ -1056,11 +1056,11 @@ impl<'p> Search<'_, 'p> {
     /// A name for the copy of `maker` for `given`.
     fn name(&self, maker: Maker, given: &[(usize, Given)]) -> Option<String> {
         let mut name = self.function(maker)?.name.to_owned();
-        for (_, given) in given {
+        for (_, class) in given {
             name.push('#');
-            match given {
-                Given::Named(class) => name.push_str(&class.name),
-                Given::Host(class) => name.push_str(class),
+            match class {
+                Given::Named(own) => name.push_str(&own.name),
+                Given::Host(own) => name.push_str(own),
                 Given::Made { copy, .. } => {
                     let copy = copy.and_then(|copy| self.copies.get(copy));
                     name.push_str(copy.map_or("local", |copy| &copy.name));
@@ -1093,7 +1093,7 @@ impl<'p> Search<'_, 'p> {
                 match self.copy_of(index, call, None) {
                     Some(copy) => followed.extend(
                         Self::calls_of(&called, call, copy)
-                            .map(|(unit, at, called)| (unit.unwrap_or(index), at, called)),
+                            .map(|(module, at, own)| (module.unwrap_or(index), at, own)),
                     ),
                     None => self.is_read(called.maker),
                 }
@@ -1189,10 +1189,10 @@ impl<'p> Search<'_, 'p> {
                         && heritage.type_arguments.is_none()
                     {
                         let parameters = self.parameters_of(given);
-                        if let Some(copy) = self.copies.get_mut(id)
+                        if let Some(written) = self.copies.get_mut(id)
                             && !parameters.is_empty()
                         {
-                            copy.generic.insert(place(class), parameters);
+                            written.generic.insert(place(class), parameters);
                         }
                     }
                     match given {
@@ -1236,10 +1236,10 @@ impl<'p> Search<'_, 'p> {
                 place: (start, _),
                 copy,
             } => {
-                let found = self.by_key.get(module).and_then(|unit| {
-                    let module = self.units.get(*unit)?;
-                    match module.semantic.nodes().kind(*module.classes.get(start)?) {
-                        AstKind::Class(class) => Some((*unit, class)),
+                let found = self.by_key.get(module).and_then(|index| {
+                    let unit = self.units.get(*index)?;
+                    match unit.semantic.nodes().kind(*unit.classes.get(start)?) {
+                        AstKind::Class(class) => Some((*index, class)),
                         _ => None,
                     }
                 });
@@ -1293,13 +1293,13 @@ impl<'p> Search<'_, 'p> {
             && at_top(nodes.parent_id(node))
             && let Some(init) = &declarator.init
             && let Some(Given::Made {
-                module,
+                module: declared_in,
                 place: declared,
                 copy,
             }) = self.given(unit, init, None)
         {
             let made = MadeBase {
-                module,
+                module: declared_in,
                 place: place_in(declared, copy),
             };
             found.held.insert(made.clone());
@@ -1310,11 +1310,11 @@ impl<'p> Search<'_, 'p> {
     /// Adds `class` and every class it extends to `extended`.
     fn extend(&mut self, class: QualifiedExport, extended: &mut HashSet<QualifiedExport>) {
         let mut next = Some(class);
-        while let Some(class) = next.take() {
-            let declared = self.exported(&class);
-            if extended.insert(class)
-                && let Some(Value::Class(unit, class)) = declared
-                && let Some(heritage) = &class.heritage
+        while let Some(name) = next.take() {
+            let value = self.exported(&name);
+            if extended.insert(name)
+                && let Some(Value::Class(unit, declared)) = value
+                && let Some(heritage) = &declared.heritage
                 && let Some(Given::Named(base)) = self.given(unit, &heritage.expression, None)
             {
                 next = Some(base);

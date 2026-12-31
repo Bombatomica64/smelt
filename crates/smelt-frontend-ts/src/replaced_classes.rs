@@ -33,22 +33,29 @@
 //! (`lowering::decorators`): where every decorator of a class does, it stays as it is
 //! written. One whose function the names do not say is left to the build.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "parsing and lowering a module read it; `pub` here would be an unreachable_pub"
+)]
+
 use oxc::allocator::{Allocator, Box as ArenaBox, CloneIn as _, TakeIn as _, Vec as ArenaVec};
 use oxc::ast::ast::{
     ArrowFunctionExpression, BindingIdentifier, Class, ClassElement, Declaration, ExportSpecifier,
-    Expression, FormalParameters, Function, IdentifierReference, ImportSpecifier, Program,
-    PropertyKey, ReturnStatement, SimpleAssignmentTarget, Statement, StaticBlock,
-    VariableDeclaration,
+    Expression, FormalParameters, Function, IdentifierReference, ImportNamespaceSpecifier,
+    ImportSpecifier, ObjectProperty, Program, PropertyDefinition, PropertyKey, ReturnStatement,
+    SimpleAssignmentTarget, Statement, StaticBlock, StaticMemberExpression, VariableDeclaration,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{Visit, VisitMut, walk, walk_mut};
 use oxc::span::{GetSpan as _, Span};
 use oxc::syntax::scope::ScopeFlags;
 use smelt_ts_model::{TsType, TsTypeFacts, TsTypeKind};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use crate::context::{AddInitializer, ModuleKey};
+use crate::lowering::static_name_text;
 use crate::prototype_members::parse;
 
 /// The class decorators of a program whose answer is known.
@@ -60,7 +67,7 @@ pub struct ReplacedClasses {
 
 /// The class decorators of a module whose answer is known, by where each starts.
 #[derive(Debug, Clone, Default)]
-pub struct KnownAnswers {
+pub(crate) struct KnownAnswers {
     /// Those whose answer takes the place of the class, and whether each can answer
     /// nothing, which leaves the class.
     pub(crate) other: HashMap<u32, bool>,
@@ -150,33 +157,56 @@ struct Functions<'f> {
     facts: &'f TsTypeFacts,
     /// Each, by its module and where it starts.
     all: Vec<(ModuleKey, u32, Answers)>,
-    /// The names of the variables that can hold another function than the one the
-    /// checker shows, which is one of the same type.
-    unsteady: HashSet<String>,
+    /// The names that can mean another one than the checker shows, which has the same
+    /// type.
+    unsteady: Unsteady,
+    /// The names of module namespaces, each with its module.
+    namespaces: HashSet<(ModuleKey, String)>,
+}
+
+/// Names, in any module, of what can be another function than the checker shows.
+#[derive(Debug, Default)]
+struct Unsteady {
+    /// Of variables.
+    variables: HashSet<String>,
+    /// Of members, whatever object they are of.
+    members: HashSet<String>,
+    /// Of objects whose members can: one read as more than the object of
+    /// `name.member`, as what gets it can change it, and one not written where it is
+    /// named.
+    objects: HashSet<String>,
+}
+
+impl Unsteady {
+    /// How many there are.
+    fn count(&self) -> usize {
+        [&self.variables, &self.members, &self.objects]
+            .map(HashSet::len)
+            .iter()
+            .sum()
+    }
 }
 
 impl<'f> Functions<'f> {
     /// Those of `programs`.
     fn of(programs: &[(&str, Program<'_>)], facts: &'f TsTypeFacts) -> Self {
         let mut all = Vec::new();
-        let mut unsteady = HashSet::new();
+        let mut found = FoundFunctions::default();
+        let mut namespaces = HashSet::new();
         for (path, program) in programs {
-            let mut found = FoundFunctions::default();
             found.visit_program(program);
             let key = ModuleKey::of_path(path);
-            all.extend((found.done.into_iter()).map(|(start, one)| (key.clone(), start, one)));
-            unsteady.extend(found.unsteady);
+            namespaces.extend(found.namespaces.drain(..).map(|name| (key.clone(), name)));
+            all.extend((found.done.drain(..)).map(|(start, one)| (key.clone(), start, one)));
         }
+        let mut unsteady = found.unsteady;
         // A module that hands such a name on can give it another.
         loop {
-            let before = unsteady.len();
+            let before = unsteady.count();
             for (_, program) in programs {
-                let mut renamed = RenamedNames {
-                    unsteady: &mut unsteady,
-                };
-                renamed.visit_program(program);
+                RenamedNames(&mut unsteady).visit_program(program);
             }
-            if unsteady.len() == before {
+            if unsteady.count() == before {
                 break;
             }
         }
@@ -184,6 +214,7 @@ impl<'f> Functions<'f> {
             facts,
             all,
             unsteady,
+            namespaces,
         }
     }
 
@@ -207,12 +238,19 @@ impl<'f> Functions<'f> {
                 .min_by_key(|(_, start, _)| *start)?;
             Some((*start, found))
         };
-        let is_steady = |name: &str| !self.unsteady.contains(name);
+        let is_steady = |name: &str| !self.unsteady.variables.contains(name);
+        // Nothing writes to a namespace: its members are the variables of its module.
+        let keeps = |object: &str, member: &str| {
+            (self.namespaces).contains(&(ModuleKey::of_path(path), object.to_owned()))
+                || !(self.unsteady.members.contains(member)
+                    || self.unsteady.objects.contains(object))
+        };
         match callee.get_inner_expression() {
             Expression::Identifier(name) if is_steady(&name.name) => Some(declared(callee)?.1),
             Expression::StaticMemberExpression(member)
-                if matches!(member.object, Expression::Identifier(_))
-                    && is_steady(&member.property.name) =>
+                if is_steady(&member.property.name)
+                    && matches!(&member.object, Expression::Identifier(object)
+                        if keeps(&object.name, &member.property.name)) =>
             {
                 Some(declared(callee)?.1)
             }
@@ -274,7 +312,9 @@ struct FoundFunctions {
     /// Those visited, by where each starts.
     done: Vec<(u32, Answers)>,
     /// See [`Functions::unsteady`].
-    unsteady: HashSet<String>,
+    unsteady: Unsteady,
+    /// The module namespaces of the module that is visited.
+    namespaces: Vec<String>,
 }
 
 impl FoundFunctions {
@@ -283,7 +323,17 @@ impl FoundFunctions {
         for function in &mut self.around {
             function.is_the_first &= function.first.as_deref() != Some(name);
         }
-        self.unsteady.insert(name.to_owned());
+        self.unsteady.variables.insert(name.to_owned());
+    }
+
+    /// Marks the member `key` as one that can hold something else, unless `value` is a
+    /// function or the name of one ([`RenamedNames`] follows that).
+    fn member(&mut self, key: &PropertyKey<'_>, value: &Expression<'_>) {
+        let value = value.get_inner_expression();
+        if !value.is_function() && !matches!(value, Expression::Identifier(_)) {
+            let name = key.static_name().map(static_name_text);
+            self.unsteady.members.extend(name.map(Cow::into_owned));
+        }
     }
 }
 
@@ -320,7 +370,16 @@ impl<'a> Visit<'a> for FoundFunctions {
         for declarator in &variable.declarations {
             let is_function = variable.kind.is_const()
                 && (declarator.init.as_ref()).is_some_and(Expression::is_function);
+            let is_object = (declarator.init.as_ref()).is_some_and(|value| {
+                matches!(
+                    value.get_inner_expression(),
+                    Expression::ObjectExpression(_)
+                )
+            });
             for name in declarator.id.get_binding_identifiers() {
+                if !is_object {
+                    self.unsteady.objects.insert(name.name.to_string());
+                }
                 if !is_function {
                     self.changed(&name.name);
                 } else if let Some(function) = self.around.last_mut() {
@@ -332,26 +391,53 @@ impl<'a> Visit<'a> for FoundFunctions {
         walk::walk_variable_declaration(self, variable);
     }
 
+    fn visit_import_namespace_specifier(&mut self, namespace: &ImportNamespaceSpecifier<'a>) {
+        self.namespaces.push(namespace.local.name.to_string());
+    }
+
+    fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
+        self.member(&property.key, &property.value);
+        walk::walk_object_property(self, property);
+    }
+
+    fn visit_property_definition(&mut self, field: &PropertyDefinition<'a>) {
+        if let Some(value) = &field.value {
+            self.member(&field.key, value);
+        }
+        walk::walk_property_definition(self, field);
+    }
+
+    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+        if !matches!(member.object, Expression::Identifier(_)) {
+            walk::walk_static_member_expression(self, member);
+        }
+    }
+
+    fn visit_identifier_reference(&mut self, name: &IdentifierReference<'a>) {
+        self.unsteady.objects.insert(name.name.to_string());
+    }
+
     fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
-        if let Some(name) = target.get_identifier_name() {
-            self.changed(name);
+        if let SimpleAssignmentTarget::AssignmentTargetIdentifier(name) = target {
+            self.changed(&name.name);
+        } else if let Some(member) = target.get_identifier_name() {
+            self.unsteady.members.insert(member.to_owned());
         }
         walk::walk_simple_assignment_target(self, target);
     }
 }
 
-/// The visitor that finds the names by which modules import and export one that is
-/// [`Functions::unsteady`].
-struct RenamedNames<'n> {
-    /// Those names.
-    unsteady: &'n mut HashSet<String>,
-}
+/// The visitor that finds the names by which modules import and export the unsteady
+/// ones, and by which objects hold them.
+struct RenamedNames<'n>(&'n mut Unsteady);
 
 impl RenamedNames<'_> {
     /// `from` is `to` on the other side.
     fn renamed(&mut self, from: &str, to: &str) {
-        if self.unsteady.contains(from) {
-            self.unsteady.insert(to.to_owned());
+        for names in [&mut self.0.variables, &mut self.0.objects] {
+            if names.contains(from) {
+                names.insert(to.to_owned());
+            }
         }
     }
 }
@@ -359,6 +445,18 @@ impl RenamedNames<'_> {
 impl<'a> Visit<'a> for RenamedNames<'_> {
     fn visit_import_specifier(&mut self, specifier: &ImportSpecifier<'a>) {
         self.renamed(&specifier.imported.name(), &specifier.local.name);
+    }
+
+    fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
+        if let (Some(key), Expression::Identifier(name)) = (
+            property.key.static_name(),
+            property.value.get_inner_expression(),
+        ) {
+            if self.0.variables.contains(name.name.as_str()) {
+                self.0.members.insert(static_name_text(key).into_owned());
+            }
+        }
+        walk::walk_object_property(self, property);
     }
 
     fn visit_export_specifier(&mut self, specifier: &ExportSpecifier<'a>) {
@@ -393,7 +491,7 @@ fn can_begin_later(element: &ClassElement<'_>) -> bool {
 
 /// Writes the classes of `program` that one of the decorators `replaced` takes the
 /// place of; see the module docs. `initializers` says whether a decorator can add one.
-pub fn rewrite<'a>(
+pub(crate) fn rewrite<'a>(
     program: &mut Program<'a>,
     replaced: &HashMap<u32, bool>,
     initializers: AddInitializer,
@@ -538,7 +636,7 @@ impl<'a> Writer<'_, 'a> {
         if adds {
             after.push_str("for (const run of $added) run.call($class);");
         }
-        let parameters = class.type_parameters.clone_in(self.allocator);
+        let declared = class.type_parameters.clone_in(self.allocator);
         class.id = Some(BindingIdentifier::new(
             at,
             self.allocator.alloc_str(&own(&name)),
@@ -564,20 +662,20 @@ impl<'a> Writer<'_, 'a> {
             class,
             &self.allocator,
         )));
-        let mut written = parse(&after, self.allocator);
-        filling.visit_program(&mut written);
-        for statement in &mut written.body {
+        let mut following = parse(&after, self.allocator);
+        filling.visit_program(&mut following);
+        for statement in &mut following.body {
             let alias = match statement {
                 Statement::TSTypeAliasDeclaration(alias) => alias,
-                Statement::ExportDeclaration(export) => match &mut export.declaration {
+                Statement::ExportDeclaration(shared) => match &mut shared.declaration {
                     Declaration::TSTypeAliasDeclaration(alias) => alias,
                     _ => continue,
                 },
                 _ => continue,
             };
-            alias.type_parameters = parameters.clone_in(self.allocator);
+            alias.type_parameters = declared.clone_in(self.allocator);
         }
-        body.extend(written.body);
+        body.extend(following.body);
         *free = filling.free;
     }
 

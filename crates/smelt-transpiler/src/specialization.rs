@@ -178,7 +178,7 @@ fn prepare_in(
         shown.get(path).is_some_and(|read_at| {
             replaced.has(read_at, start)
                 || facts
-                    .and_then(|facts| facts.type_at(read_at, start, end))
+                    .and_then(|checked| checked.type_at(read_at, start, end))
                     .is_some_and(TsType::is_nothing)
         })
     };

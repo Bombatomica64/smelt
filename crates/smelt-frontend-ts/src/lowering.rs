@@ -958,7 +958,11 @@ pub fn predeclare_program_types(
 
 /// Parse the module at `path`. Nothing of it is changed, except that a statement
 /// that gives a prototype several members is one per member.
-pub fn parse_as_written<'a>(
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the scan for replaced classes calls it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) fn parse_as_written<'a>(
     allocator: &'a Allocator,
     source: &'a str,
     path: &str,

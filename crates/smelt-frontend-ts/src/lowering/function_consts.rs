@@ -89,7 +89,11 @@ fn declared_function<'a>(
 
 /// The function that `declaration`, a `const` of one name, holds, as a declaration
 /// of that name; the initializer is taken out of it.
-pub fn function_of_const<'a>(
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the copies of functions are written with it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) fn function_of_const<'a>(
     declaration: &mut VariableDeclaration<'a>,
     builder: &AstBuilder<'a>,
     allocator: &'a Allocator,

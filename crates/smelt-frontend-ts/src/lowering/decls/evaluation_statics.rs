@@ -462,10 +462,10 @@ impl ModuleBuilder<'_> {
         class: &oxc::ast::ast::Class<'_>,
     ) -> Option<smelt_hir::Symbol> {
         let heritage = class.heritage.as_ref()?;
-        if let Expression::Identifier(identifier) = heritage.expression.without_parentheses() {
-            if self.classes.contains(identifier.name.as_str()) {
-                return None;
-            }
+        if let Expression::Identifier(identifier) = heritage.expression.without_parentheses()
+            && self.classes.contains(identifier.name.as_str())
+        {
+            return None;
         }
         let place = (class.span.start, class.span.end);
         if let Some(made) = (self.ctx.class_copies).made_base(&self.module_key, place) {

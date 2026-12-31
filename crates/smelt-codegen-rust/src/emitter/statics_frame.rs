@@ -338,7 +338,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<String>, EmitError> {
         match half
             .and_then(|id| self.function_by_id(id))
-            .map(|half| half.origin)
+            .map(|function| function.origin)
         {
             Some(smelt_mir::HirOrigin::ClassMethod { method, .. }) => {
                 self.method_rust_name(method).map(Some)
