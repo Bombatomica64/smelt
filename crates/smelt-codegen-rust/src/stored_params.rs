@@ -231,16 +231,14 @@ mod tests {
         let mut types = TypeInterner::default();
         let own = types.intern(Type::TypeParam { name: T });
         let names: Vec<Symbol> = (10..40).map(Symbol).collect();
-        let mut fields: Vec<TypeId> = names
-            .iter()
-            .map(|name| {
-                types.intern(Type::Class {
-                    name: *name,
-                    args: vec![own],
-                })
+        let mut record_of = |name: &Symbol| {
+            types.intern(Type::Class {
+                name: *name,
+                args: vec![own],
             })
-            .collect();
-        let asked = fields[0];
+        };
+        let asked = record_of(&Symbol(10));
+        let mut fields: Vec<TypeId> = names.iter().map(record_of).collect();
         fields.push(own);
         let records = names.iter().map(|name| record(*name, &fields)).collect();
 

@@ -296,10 +296,18 @@ fn settle_reached(
     let by_id: HashMap<FuncId, &Search<'_>> =
         searched.iter().map(|(id, search)| (*id, search)).collect();
     let mut found = Reached::new();
-    let mut grows = true;
-    while grows {
-        grows = false;
-        for (id, search) in searched {
+    let mut visits = Visits::of(searched, |search| {
+        search
+            .left_by
+            .iter()
+            .map(|(callee, _, _)| *callee)
+            .collect()
+    });
+    while visits.are_due() {
+        for (at, (id, search)) in searched.iter().enumerate() {
+            if !visits.take(at) {
+                continue;
+            }
             let reached = search.reached(asked, through, |callee, part, given| {
                 let is_in = |within: &Reached, variable: &Variable| {
                     within
@@ -324,7 +332,7 @@ fn settle_reached(
             });
             if found.get(id).map_or(0, HashSet::len) < reached.len() {
                 found.insert(*id, reached);
-                grows = true;
+                visits.changed(*id);
             }
         }
     }
@@ -345,11 +353,12 @@ fn carry_calls(kinds: &StoredKinds<'_>, searched: &mut [(FuncId, Search<'_>)]) {
         .enumerate()
         .map(|(at, (id, _))| (*id, at))
         .collect();
-    let mut grows = true;
-    while grows {
-        grows = false;
+    let mut visits = Visits::of(searched, |search| {
+        search.converting.iter().map(|call| call.callee).collect()
+    });
+    while visits.are_due() {
         for at in 0..searched.len() {
-            let Some((_, caller)) = searched.get(at) else {
+            let Some((_, caller)) = searched.get(at).filter(|_| visits.take(at)) else {
                 continue;
             };
             let mut steps = Vec::new();
@@ -362,11 +371,62 @@ fn carry_calls(kinds: &StoredKinds<'_>, searched: &mut [(FuncId, Search<'_>)]) {
                     left.extend(parts.filter(|(part, _)| callee.leaves_function(*part)));
                 }
             }
-            if let Some((_, own)) = searched.get_mut(at) {
-                grows |= own.flow.add_ways(steps);
+            if let Some((id, own)) = searched.get_mut(at) {
+                let mut grows = own.flow.add_ways(steps);
                 for (_, variable) in left {
                     grows |= own.flow.receive(variable);
                 }
+                if grows {
+                    visits.changed(*id);
+                }
+            }
+        }
+    }
+}
+
+/// Which searched functions a fixpoint over the calls has still to visit: each once,
+/// and again whenever one it calls has changed since. The others would find what they
+/// found before.
+struct Visits {
+    /// The positions of the functions that call each one.
+    callers: HashMap<FuncId, Vec<usize>>,
+    /// Whether the function at each position is to be visited.
+    due: Vec<bool>,
+}
+
+impl Visits {
+    /// All of `searched`, where `callees` names the functions one depends on.
+    fn of(
+        searched: &[(FuncId, Search<'_>)],
+        callees: impl Fn(&Search<'_>) -> HashSet<FuncId>,
+    ) -> Self {
+        let mut callers: HashMap<FuncId, Vec<usize>> = HashMap::new();
+        for (at, (_, search)) in searched.iter().enumerate() {
+            for callee in callees(search) {
+                callers.entry(callee).or_default().push(at);
+            }
+        }
+        Self {
+            callers,
+            due: vec![true; searched.len()],
+        }
+    }
+
+    /// Whether any is left.
+    fn are_due(&self) -> bool {
+        self.due.contains(&true)
+    }
+
+    /// Whether the one at position `at` is to be visited, which it now is.
+    fn take(&mut self, at: usize) -> bool {
+        self.due.get_mut(at).is_some_and(std::mem::take)
+    }
+
+    /// Have those that call `callee` visited again.
+    fn changed(&mut self, callee: FuncId) {
+        for at in self.callers.get(&callee).into_iter().flatten() {
+            if let Some(due) = self.due.get_mut(*at) {
+                *due = true;
             }
         }
     }
@@ -874,6 +934,10 @@ impl<'mir> Search<'mir> {
             }
         }
         let called = smelt_mir::list_escape::rvalue_called_operands(value);
+        // No program shows today that a method called on a union, or on an object of a
+        // bound, is of the program and not given to it: what such a call is given is
+        // converted to its arms, which costs its type parameter by itself
+        // ([`UseReason::Inspected`]). A rule that types those arguments relies on this.
         let runs_a_method = matches!(
             value,
             Rvalue::UnionMethod { .. }

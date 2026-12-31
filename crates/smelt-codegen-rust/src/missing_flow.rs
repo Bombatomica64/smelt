@@ -28,7 +28,10 @@
     reason = "the walk is shared with the search and the lifting"
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    cell::LazyCell,
+    collections::{HashMap, HashSet},
+};
 
 use smelt_hir::{Symbol, Type, TypeId, TypeParamDef};
 use smelt_mir::{
@@ -204,7 +207,9 @@ impl MissingFlow {
         sources: impl IntoIterator<Item = Variable>,
         by: LeftBy,
     ) -> HashSet<Variable> {
-        let every: HashSet<Kind> = self.storing.values().flatten().copied().collect();
+        let every = LazyCell::new(|| -> HashSet<Kind> {
+            self.storing.values().flatten().copied().collect()
+        });
         let mut used_up = HashSet::new();
         let mut pending: Vec<(Variable, Kind)> = Vec::new();
         for source in sources {
@@ -214,7 +219,7 @@ impl MissingFlow {
                 used_up.insert(source);
             }
             let of = if self.holds_own_function(&source) {
-                Some(&every)
+                Some(&*every)
             } else {
                 self.storing.get(&source)
             };
