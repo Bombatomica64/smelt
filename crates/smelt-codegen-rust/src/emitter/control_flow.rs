@@ -171,6 +171,15 @@ impl FunctionEmitter<'_> {
         Ok(self.flow.last_flow())
     }
 
+    /// Emits the blocks of the whole body, as [`Self::emit_region_flow`]. Every body is
+    /// written through here, so none is left with a view that is not given back in time
+    /// ([`Self::check_given_back`]).
+    pub(super) fn emit_blocks(&self, out: &mut String) -> Result<Flow, EmitError> {
+        let tail = self.emit_region_flow(self.entry_block()?, out)?;
+        self.check_given_back()?;
+        Ok(tail)
+    }
+
     /// Emits a `while` loop headed by `block`, then the region after it at
     /// `else_block`. The body runs from `then_block` up to the header, or up to
     /// `latch_block`, whose statements then close each iteration.

@@ -85,8 +85,9 @@ use smelt_mir::{
 };
 
 use crate::{
+    given_values::holds_given,
     id_index,
-    missing_elements::{HeldMissing, Question, may_be_of_param},
+    missing_elements::{HeldMissing, Question, may_be_of_param, whole_local},
 };
 
 /// The type an inspected `operand` is read at: a whole local's, or a record's
@@ -202,6 +203,17 @@ pub(crate) fn recovers_callable(
     operand_is_bare_type_param(mir, locals, source, name)
 }
 
+/// The type parameter a value of type `ty` is one of, where the value says itself
+/// whether it is absent: a `T`, or a `T | undefined`, whose `None` answers as
+/// `undefined` does.
+pub(crate) fn absence_answering_param(mir: &Mir, ty: TypeId) -> Option<TypeId> {
+    let of = match mir.types.get(ty) {
+        Some(Type::Optional(payload, smelt_hir::Absence::Undefined)) => *payload,
+        _ => ty,
+    };
+    matches!(mir.types.get(of), Some(Type::TypeParam { .. })).then_some(of)
+}
+
 /// What the equalities and tag tests of a body ask about the absence of a type parameter's
 /// value.
 #[derive(Clone, Copy, Debug, Default)]
@@ -220,7 +232,7 @@ pub(crate) fn absences_asked_of_params(
 ) -> AskedAbsences {
     let is_param = |operand: &Operand| {
         crate::place_types::operand_ty(mir, locals, operand)
-            .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::TypeParam { .. })))
+            .is_some_and(|ty| absence_answering_param(mir, ty).is_some())
     };
     let mut asked = AskedAbsences::default();
     let mut absent_locals = None;
@@ -275,6 +287,10 @@ pub(crate) struct InspectedBody<'fact> {
     owner: BodyOwner,
     /// Its locals.
     locals: &'fact [LocalDecl],
+    /// Its blocks.
+    blocks: &'fact [BasicBlock],
+    /// The position of the block that asks; `None` for the body as a whole.
+    pub(crate) block: Option<usize>,
     /// The temporaries that only hold an absent value ([`absent_only_locals`]).
     absent: HashMap<LocalId, Absent>,
     /// The missing values of a type parameter the function may hold
@@ -296,6 +312,8 @@ impl<'fact> InspectedBody<'fact> {
             mir,
             owner,
             locals,
+            blocks,
+            block: None,
             absent: absent_only_locals(locals, blocks),
             missing,
         }
@@ -303,9 +321,19 @@ impl<'fact> InspectedBody<'fact> {
 
     /// Whether what `operand` reads may be a missing value of a type parameter.
     pub(crate) fn may_be_missing(&self, operand: &Operand, asked: Question) -> bool {
-        (self.missing)().reaches(self.owner, operand, asked)
+        let held = (self.missing)();
+        held.reaches(self.owner, operand, asked)
+            && (held.everywhere || !self.is_as_given(operand))
             && inspected_type(self.mir, self.locals, operand)
                 .is_none_or(|ty| may_be_of_param(self.mir, ty))
+    }
+
+    /// Whether the asking block finds in `operand` the value the caller gave.
+    fn is_as_given(&self, operand: &Operand) -> bool {
+        let body = (self.owner, self.locals, self.blocks);
+        whole_local(operand)
+            .zip(self.block)
+            .is_some_and(|(local, block)| holds_given(self.mir, body, local, block))
     }
 
     /// Whether what `operand` reads may be one, or a container that holds one.

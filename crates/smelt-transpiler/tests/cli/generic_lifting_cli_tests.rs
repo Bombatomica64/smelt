@@ -162,10 +162,10 @@ console.log(JSON.stringify(report({ tag: "numbers" })));
 /// `dropFirstBy`/`heapMaybeInsert` shape.
 #[test]
 fn erased_throwing_callee_writes_through_to_its_generic_caller() -> TestResult {
-    let source = r#"// `dropCopiesOfFirst` compares its `T`s, so it keeps the erased signature
+    let source = r#"// `dropCopiesOfFirst` is declared over untyped items
 // (`&mut SmeltList<SmeltUnknown>`), and it can throw. `withoutRepeats` only
 // moves its `T` and hands its own list to that callee to be mutated in place.
-function dropCopiesOfFirst<T>(list: T[]): void {
+function dropCopiesOfFirst(list: unknown[]): void {
   if (list.length === 0) {
     throw new Error("empty list");
   }

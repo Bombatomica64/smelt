@@ -544,6 +544,11 @@ pub(crate) fn emit_reference_record_storage(
                     context,
                     *declared_name,
                 )?,
+                subclasses: crate::class_widening::overrides::subclasses(
+                    mir,
+                    context,
+                    *declared_name,
+                )?,
             },
             &widened_fields,
         ));

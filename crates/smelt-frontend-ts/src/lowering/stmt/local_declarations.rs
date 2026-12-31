@@ -900,6 +900,10 @@ impl ModuleBuilder<'_> {
             let value = value
                 .map(|value| self.claim_held_by_binding((declarator, annotated_ty), value, body));
             let value = value.map(|value| {
+                self.item_at_slot(value, annotated_ty, body)
+                    .unwrap_or(value)
+            });
+            let value = value.map(|value| {
                 if let (Some(held), BindingPattern::BindingIdentifier(binding)) =
                     (held, &declarator.id)
                 {

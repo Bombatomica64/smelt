@@ -239,7 +239,7 @@ impl Crate {
     /// nothing.
     #[must_use]
     pub fn asking_values(&self, kept: &dyn Fn(crate::TypeId, Symbol) -> bool) -> Option<Self> {
-        let is_kept = |body: &crate::Body, value| {
+        let is_kept = |body: &Body, value| {
             body.handed_properties(value).any(|(receiver, field)| {
                 body.expression(receiver)
                     .is_some_and(|object| kept(object.ty, field))

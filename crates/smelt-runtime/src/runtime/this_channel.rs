@@ -130,12 +130,13 @@ fn smelt_bind_this(callee: SmeltUnknown, receiver: SmeltUnknown) -> SmeltUnknown
 // @smelt:item-end
 
 // @smelt:item smelt_called_on when method_receivers
-/// The instance a call of a method taken as a value names (`f.call(other)`), if it names one: else, and where what it names is no such instance (`{ upper: f.upper }`), the method runs on the one it was read from.
-fn smelt_called_on<T: SmeltFromUnknown + Clone + 'static>() -> Option<T> {
+/// The instance a call of a method taken as a value names (`f.call(other)`), if it names one: else, and where what it names is no such instance (`{ upper: f.upper }`), the method runs on the one it was read from. An object with an accessor for one of the `fields` of the class is none: to ask it would run the accessor.
+fn smelt_called_on<T: SmeltFromUnknown + Clone + 'static>(fields: &[&str]) -> Option<T> {
     let binding = smelt_take_this();
     if let Some(instance) = binding.instance() { return Some(instance); }
     match binding.erased() {
         SmeltUnknown::Undefined | SmeltUnknown::Null => None,
+        SmeltUnknown::Object(object) if fields.iter().any(|field| smelt_written_accessor(&object, &JsString::from(*field)).is_some()) => None,
         receiver => smelt_converted(|| SmeltFromUnknown::smelt_from_unknown(receiver)).ok(),
     }
 }

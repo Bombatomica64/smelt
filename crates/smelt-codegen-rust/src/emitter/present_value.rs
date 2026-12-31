@@ -91,24 +91,6 @@ impl FunctionEmitter<'_> {
         self.rendered_at_type(&present, present_ty, dest_ty, &self.render_scope())
     }
 
-    /// A reference to what the optional at `place`, of type `ty`, holds, or the
-    /// `TypeError` (`message`) of an absent one.
-    pub(super) fn present_reference(
-        &self,
-        (place, ty): (&RustExpr, TypeId),
-        message: &smelt_hir::AbsentMessage,
-    ) -> RustExpr {
-        let mut held = ty;
-        let mut present = place.clone();
-        while let Some(Type::Optional(inner, absence)) = self.mir.types.get(held)
-            && *absence != smelt_hir::Absence::Declined
-        {
-            held = *inner;
-            present = present_or_throw(&present.postfix(".as_ref()"), message.of(*absence));
-        }
-        present
-    }
-
     /// The record in `value`, which tells `null` from `undefined`, or the
     /// `TypeError` of using the one it holds.
     pub(super) fn present_record(&self, value: &RustExpr) -> RustExpr {

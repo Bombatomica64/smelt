@@ -746,7 +746,8 @@ impl ModuleBuilder<'_> {
         Ok(body.push_expr(HirExpr { kind: ExprKind::Block(outer), ty: list_ty, span }))
     }
 
-    /// Lower Python `range(...)` as a materialized `list[int]`.
+    /// Lower Python `range(...)`: the object, which its readers list the numbers of
+    /// (`range_objects.rs`).
     pub(super) fn range_call_expression(
         &mut self,
         call: &ruff_python_ast::ExprCall,
@@ -808,18 +809,13 @@ impl ModuleBuilder<'_> {
                 ));
             }
         }
-        // Materialized as `CPython` would iterate it, exact at every
-        // magnitude. Only a step that may be zero can raise (`ValueError`), so
-        // a nonzero constant step keeps the infallible form.
-        if Self::is_nonzero_constant(step, body) {
-            let ty = self.intern_type(Type::List(int_ty));
-            return Ok(Some(body.push_expr(HirExpr {
-                kind: ExprKind::ListRange { start, end, step },
-                ty,
-                span,
-            })));
-        }
-        Ok(Some(self.py_numeric_call(smelt_hir::PyNumericOp::Range, vec![start, end, step], span, body)))
+        // Only a step that may be zero can raise (`ValueError`), so a nonzero
+        // constant step keeps the infallible form.
+        let is_safe = Self::is_nonzero_constant(step, body);
+        let ctor = if is_safe { smelt_hir::PyCollectionCtor::Range } else { smelt_hir::PyCollectionCtor::RangeChecked };
+        let ty = self.range_type();
+        let kind = ExprKind::PyCollectionNew { ctor, args: vec![start, end, step] };
+        Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
     }
 
     /// Lower Python `list.extend(other)` calls for same-typed lists.

@@ -481,8 +481,10 @@ impl ModuleBuilder<'_> {
         let given = self.expression(iterable, body)?;
         let value = self.stepped(given, body)?;
         let ty = Self::expr_ty(body, value);
-        if matches!(self.ctx.krate.types.get(ty), Some(Type::Generator { .. })) {
-            return Ok(value);
+        // The steps of a loop over it, where it is a container that loops walk.
+        let steps = self.walked_iterable(value, body);
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, steps)), Some(Type::Generator { .. })) {
+            return Ok(steps);
         }
         if self.iterator_method(ty).is_some() {
             return self.protocol_method_expr(ProtocolMethodCall { receiver: value, method: "__iter__".to_owned(), args: Vec::new() }, body);

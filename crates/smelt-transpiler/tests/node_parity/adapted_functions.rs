@@ -172,3 +172,18 @@ fn dictionaries_answered_by_untyped_functions() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: a function is one function on both sides of an untyped value, and every
+/// place that converts one calls the same two runtime functions for it.
+///
+/// Behaviour, against Node: `===`, `length`, `name`, own properties, `this`, optional
+/// and rest parameters, what it throws, and functions in records, lists and callable
+/// objects, after one trip through `any` and after two.
+#[test]
+fn functions_there_and_back() -> TestResult {
+    let program = verified_program("functions_there_and_back", &[])?;
+    ensure(
+        !program.contains("smelt_origin_identity"),
+        format!("a conversion of a function is written out:\n{program}"),
+    )
+}

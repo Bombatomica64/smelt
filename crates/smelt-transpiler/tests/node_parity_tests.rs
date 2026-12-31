@@ -46,6 +46,11 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
     )?;
+    generated_sources(&project)
+}
+
+/// The text of every module generated in `project`.
+fn generated_sources(project: &TempProject) -> TestResult<String> {
     Ok(fs::read_dir(project.path().join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
         .collect::<Result<Vec<_>, _>>()?
@@ -56,6 +61,11 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
 /// `<name>.stdout` holds the generated program's output and `<name>.node.stdout`
 /// Node's, so the lines in which they differ are the whole difference.
 fn verify_decided_difference(name: &str) -> TestResult {
+    decided_difference_program(name).map(drop)
+}
+
+/// [`verify_decided_difference`], for the text of the generated program.
+fn decided_difference_program(name: &str) -> TestResult<String> {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let node = fs::read_to_string(fixtures.join(format!("{name}.node.stdout")))?;
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
@@ -70,7 +80,8 @@ fn verify_decided_difference(name: &str) -> TestResult {
         name,
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
-    )
+    )?;
+    generated_sources(&project)
 }
 
 /// Build fixture `name` in the time zones `zones`: one `smelt build`, then for
@@ -2922,6 +2933,17 @@ fn date_local_tz() -> TestResult {
         "date_local_tz",
         &[],
         &["America/New_York", "Asia/Kolkata", "Australia/Sydney"],
+    )
+}
+
+/// The parts of a `Date` outside their calendar range, across the hours a zone skips
+/// and repeats.
+#[test]
+fn date_parts_as_numbers() -> TestResult {
+    verify_node_parity_in_zones(
+        "date_parts_as_numbers",
+        &[],
+        &["Europe/Rome", "America/New_York"],
     )
 }
 
@@ -6861,4 +6883,22 @@ fn cast_to_list() -> TestResult {
 #[test]
 fn cast_to_object() -> TestResult {
     verify_decided_difference("cast_to_object")
+/// The value a `Map` has for a key, with the `Map` written in each way and by each
+/// name before and after its last use.
+#[test]
+fn map_value_in_place() -> TestResult {
+    verified_program("map_value_in_place", &[]).map(drop)
+}
+
+/// A test for `undefined` or `null` with the absent value on the left.
+#[test]
+fn absence_on_the_left() -> TestResult {
+    verified_program("absence_on_the_left", &[]).map(drop)
+}
+
+/// A list and a `Map` written right after a choice whose branches use a value in them
+/// last.
+#[test]
+fn last_use_in_a_branch() -> TestResult {
+    verified_program("last_use_in_a_branch", &[]).map(drop)
 }

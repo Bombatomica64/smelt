@@ -159,14 +159,16 @@ impl ModuleBuilder<'_> {
         if self.is_open_annotation(annotation) { self.slot_for(declared, given).unwrap_or(declared) } else { declared }
     }
 
-    /// The value of a variable annotated `annotation`, which lowers to
-    /// `declared`.
-    fn open_variable_value(&mut self, (annotation, declared): (&Expr, TypeId), written: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let Expr::Tuple(_) = written else {
-            return self.expression_with_hint(written, body, Some(declared));
+    /// The value of the variable `name` annotated `annotation`, which lowers to
+    /// `declared`, and the type the variable has ([`Self::open_variable_type`]).
+    fn open_variable_value(&mut self, name: &str, (annotation, declared): (&Expr, TypeId), written: &Expr, body: &mut Body) -> Result<(smelt_hir::ExprId, TypeId), SmeltError> {
+        let slot = if self.scope.single_binding.contains(name) && self.is_open_annotation(annotation) {
+            let argument = GivenArgument { name: name.to_owned(), annotation: annotation.clone(), declared: Some(declared), value: written.clone(), is_rest: false };
+            self.argument_type(&argument, body).and_then(|given| self.slot_for(declared, given)).unwrap_or(declared)
+        } else {
+            declared
         };
-        let hint = (!self.is_open_annotation(annotation)).then_some(declared);
-        self.expression_with_hint(written, body, hint)
+        Ok((self.expression_with_hint(written, body, Some(slot))?, slot))
     }
 
     /// Whether a method takes `arg` for `slot`, an abstract collection that
@@ -358,7 +360,7 @@ impl ModuleBuilder<'_> {
             }
             return answers.iter().all(|answer| *answer == Some(false)).then_some(false);
         }
-        let name = expr_simple_name(class).filter(|name| !self.program_binds_name(name) && matches!(*name, "int" | "bool" | "float" | "str" | "list" | "dict" | "set" | "frozenset" | "tuple"))?;
+        let name = expr_simple_name(class).filter(|name| !self.program_binds_name(name) && matches!(*name, "int" | "bool" | "float" | "str" | "list" | "dict" | "set" | "frozenset" | "tuple" | "range"))?;
         let own: &[&str] = match self.ctx.krate.types.get(ty)? {
             // An `int` may hold a `bool`.
             Type::PyInt if name == "bool" => return None,
@@ -374,6 +376,7 @@ impl ModuleBuilder<'_> {
             Type::Tuple(_) => &["tuple"],
             Type::Class { .. } if self.any_length_item(ty).is_some() => &["tuple"],
             Type::Class { .. } if self.frozen_members(ty).is_some() => &["frozenset"],
+            Type::Class { .. } if self.is_range(ty) => &["range"],
             Type::Function(_) => &[],
             _ => return None,
         };
@@ -698,7 +701,7 @@ impl ModuleBuilder<'_> {
         let hinted = self.expression_with_hint(&argument.value, body, hint);
         let lowered = hinted.or_else(|_unfit| self.expression(&argument.value, body)).ok();
         self.purpose = enclosing;
-        let ty = Self::expr_ty(body, lowered?);
+        let ty = Self::expr_ty(body, self.whole_tuple(lowered?, body));
         // An argument inside another one is typed again with each of them.
         if enclosing == LoweringPurpose::Type {
             self.argument_types.insert(key, ty);

@@ -100,3 +100,37 @@ fn decided_branches() -> TestResult {
 fn switch_writes_scrutinee() -> TestResult {
     verified_program("switch_writes_scrutinee", &[]).map(drop)
 }
+
+/// Rule: a `switch` whose `default` is not last tests every label first, in source
+/// order, then runs the bodies from the first one on until one leaves it.
+///
+/// Behaviour, against Node: a `default` that runs into a later case, one that shares
+/// its body with later labels, labels at the end without a body, labels that are
+/// calls, `break` and a labelled `continue`, a variable of the switch, unions,
+/// `typeof` and untyped values. Such a `switch` that never falls through stays a
+/// `match`.
+#[test]
+fn default_not_last() -> TestResult {
+    let program = verified_program("default_not_last", &[])?;
+    let empty = generated_fn(&program, "empty")?;
+    ensure(
+        empty.contains("match n {") && !empty.contains("__switch_entry"),
+        format!("a `switch` without fall-through is a `match`:\n{empty}"),
+    )
+}
+
+/// Rule: `case` labels that share a body are one arm.
+///
+/// Behaviour, against Node: shared bodies that return, `break`, `continue` a loop with
+/// a label and without, throw, loop, run into the next body, declare variables that a
+/// closure keeps, and share with `default`; over texts, numbers, unions, optional and
+/// untyped values.
+#[test]
+fn shared_switch_bodies() -> TestResult {
+    let program = verified_program("shared_switch_bodies", &[])?;
+    let kind = generated_fn(&program, "kind")?;
+    ensure(
+        kind.contains(r#""a" | "b" | "c" =>"#) && kind.matches("early ").count() == 1,
+        format!("a shared body is written once for each label:\n{kind}"),
+    )
+}

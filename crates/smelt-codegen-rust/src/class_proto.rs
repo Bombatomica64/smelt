@@ -967,14 +967,17 @@ fn prototype_method_entries(
 /// The methods `class`'s prototype object names whose own body a subclass
 /// overrides: each is emitted once more in the class's `impl`, under its
 /// [`crate::classes::super_copy_name`], without the dispatch to the override
-/// (see [`crate::class_polymorphism::method_overridden_below`]). Empty when
-/// the program never reaches a class prototype reflectively.
+/// (see [`crate::class_polymorphism::method_overridden_below`]). So is one that
+/// a value holds and a call runs on another instance. Empty when the program
+/// does neither.
 pub(crate) fn prototype_own_copies(
     mir: &Mir,
     context: &EmitContext,
     class: &MirClass,
 ) -> Result<Vec<FuncId>, EmitError> {
-    if !class_has_prototype_methods(mir, context, class)? {
+    let on_prototype = class_has_prototype_methods(mir, context, class)?;
+    let as_values = context.demand().has(Need::MethodReceivers);
+    if !on_prototype && !as_values {
         return Ok(Vec::new());
     }
     let mut copies = Vec::new();
@@ -988,9 +991,13 @@ pub(crate) fn prototype_own_copies(
         let Some(source_name) = mir.names.get(name).or_else(|| mir.symbols.get(name)) else {
             continue;
         };
+        let named = on_prototype && method_is_proto_eligible(mir, context, class.name, function);
+        // A method taken as a value runs its own body on what its call names.
+        let taken =
+            as_values && smelt_mir::this_channel::method_asks_for_receiver(mir, class.name, name);
         if source_name.starts_with(SETTER_PREFIX)
             || source_name.starts_with(GETTER_PREFIX)
-            || !method_is_proto_eligible(mir, context, class.name, function)
+            || !(named || taken)
         {
             continue;
         }

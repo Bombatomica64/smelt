@@ -315,25 +315,7 @@ impl FunctionEmitter<'_> {
             let receiver = SlotReceiver::WeakSelf {
                 handle: instance.to_owned(),
             };
-            if let Some(substituted_closure) =
-                self.virtual_method_slot_closure(instance_ty, instance_ty, slot, &receiver)?
-            {
-                // A slot a nested base level stores keeps that level's
-                // declared ABI (`record_slot_abi`); the closure is spelled at
-                // the substituted type.
-                let closure = match self
-                    .structural_record_fields(instance_ty)
-                    .and_then(|fields| fields.into_iter().find(|field| field.name == slot))
-                {
-                    // Bound at the type the slot is stored at.
-                    Some(_) if self.redeclared_field_storage(instance_ty, slot).is_some() => {
-                        substituted_closure
-                    }
-                    Some(field) => self
-                        .record_slot_abi_adapter(&substituted_closure, instance_ty, &field)?
-                        .unwrap_or(substituted_closure),
-                    None => substituted_closure,
-                };
+            if let Some(closure) = self.own_virtual_slot(instance_ty, slot, &receiver)? {
                 let name = self.context.names().field_text(self.mir, slot);
                 bindings.push(format!(
                     "{instance}.0.borrow_mut().{name} = {closure};",
@@ -345,6 +327,55 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         Ok(Some(RustExpr::from(bindings.join(" "))))
+    }
+
+    /// The method slot `slot` of an instance of type `instance_ty`, in its class's `impl`:
+    /// the class's own method on `receiver`, as the slot is stored.
+    fn own_virtual_slot(
+        &self,
+        instance_ty: TypeId,
+        slot: Symbol,
+        receiver: &SlotReceiver,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(substituted_closure) =
+            self.virtual_method_slot_closure(instance_ty, instance_ty, slot, receiver)?
+        else {
+            return Ok(None);
+        };
+        // A slot a nested base level stores keeps that level's declared ABI
+        // (`record_slot_abi`); the closure is spelled at the substituted type.
+        let field = self
+            .structural_record_fields(instance_ty)
+            .and_then(|fields| fields.into_iter().find(|field| field.name == slot));
+        Ok(Some(match field {
+            // Bound at the type the slot is stored at.
+            Some(_) if self.redeclared_field_storage(instance_ty, slot).is_some() => {
+                substituted_closure
+            }
+            Some(stored) => self
+                .record_slot_abi_adapter(&substituted_closure, instance_ty, &stored)?
+                .unwrap_or(substituted_closure),
+            None => substituted_closure,
+        }))
+    }
+
+    /// What a view of `class` answers for the method slot `slot`, in the class's `impl`:
+    /// the method on the view, where it runs on one ([`Self::runs_on_views`]) and the
+    /// slot holds nothing else. The slot of the object would convert the arguments to
+    /// the object's own types.
+    pub(crate) fn viewed_slot(
+        &self,
+        class: &MirClass,
+        slot: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let runs = self.context.strays().holds_the_method(slot)
+            && self
+                .find_class_method_function(class.name, slot)
+                .is_some_and(|method| self.runs_on_views(class.name, method));
+        match crate::classes::class_self_type(self.mir, class.name).filter(|_| runs) {
+            Some(own) => self.own_virtual_slot(own, slot, &SlotReceiver::View),
+            None => Ok(None),
+        }
     }
 
     /// How the parameters of a slot closure are spelled in `scope`. The
@@ -665,10 +696,9 @@ impl FunctionEmitter<'_> {
         // declared at its own parameters (`Rc<dyn Fn(&T) -> ..>` inside
         // `impl<T> Base<T>`), so the closure takes them as declared.
         let lexical = self.render_scope();
-        let field_substitution = if matches!(receiver, SlotReceiver::WeakSelf { .. }) {
-            lexical.substitution()
-        } else {
-            self.slot_parameter_substitution(function_ty, &lexical)
+        let field_substitution = match receiver {
+            SlotReceiver::WeakSelf { .. } | SlotReceiver::View => lexical.substitution(),
+            SlotReceiver::SourceValue => self.slot_parameter_substitution(function_ty, &lexical),
         };
         let params = self
             .callback_arg_decls(function_ty, &field_substitution, MutablePrefix::Apply)?
@@ -787,7 +817,19 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
-        let method_name = self.method_rust_name(method)?;
+        // The slot of an instance holds the method of its class, whichever
+        // instance the call names.
+        let own_body = if matches!(receiver, SlotReceiver::WeakSelf { .. }) {
+            self.class_for_type(target)
+                .filter(|class| self.method_takes_receiver(class.name, method, target))
+                .and_then(|class| self.own_body_name(class.name, method))
+        } else {
+            None
+        };
+        let method_name = match own_body {
+            Some(name) => name,
+            None => self.method_rust_name(method)?,
+        };
         let receiver_mut = if method_mutates_this(source_function) {
             "mut "
         } else {
@@ -795,6 +837,8 @@ impl FunctionEmitter<'_> {
         };
         let receiver_value = if let SlotReceiver::WeakSelf { handle } = receiver {
             format!("::std::rc::Rc::downgrade(&{handle}.0)")
+        } else if matches!(receiver, SlotReceiver::View) {
+            "self.clone()".to_owned()
         } else if direct_source_function.is_some()
             || inherited_source_function.is_some()
             || dispatches_to_source_field
@@ -813,16 +857,19 @@ impl FunctionEmitter<'_> {
         let receiver_rebind = match receiver {
             SlotReceiver::WeakSelf { .. } => {
                 let own = "Self(smelt_virtual_receiver.upgrade().expect(\"a virtual method slot outlived its instance\"))";
-                if self
+                if let Some(class) = self
                     .class_for_type(target)
-                    .is_some_and(|class| self.method_takes_receiver(class.name, method, target))
+                    .filter(|class| self.method_takes_receiver(class.name, method, target))
                 {
-                    Cow::Owned(format!("smelt_called_on().unwrap_or_else(|| {own})"))
+                    let named = self.called_instance_expr(class.name, target)?;
+                    Cow::Owned(format!("{named}.unwrap_or_else(|| {own})"))
                 } else {
                     Cow::Borrowed(own)
                 }
             }
-            SlotReceiver::SourceValue => Cow::Borrowed("smelt_virtual_receiver.clone()"),
+            SlotReceiver::SourceValue | SlotReceiver::View => {
+                Cow::Borrowed("smelt_virtual_receiver.clone()")
+            }
         };
         let call = if dispatches_to_source_field {
             if args.is_empty() {
@@ -1124,4 +1171,6 @@ pub(super) enum SlotReceiver {
         /// The Rust name of the new instance handle.
         handle: String,
     },
+    /// The view `self`; see `FunctionEmitter::viewed_slot`.
+    View,
 }
