@@ -566,10 +566,10 @@ mod tests {
     #[test]
     fn decorators_that_return_nothing_run_with_the_program() {
         let is_detected = |source: &str| {
-            let returns_nothing = |_: &str, start: u32, end: u32| {
-                let place = |offset| usize::try_from(offset).expect("a small source");
-                source
-                    .get(place(start)..place(end))
+            let returns_nothing = |_: &str, start: u32, _: u32| {
+                usize::try_from(start)
+                    .ok()
+                    .and_then(|from| source.get(from..))
                     .is_some_and(|decorator| decorator.starts_with("@noted"))
             };
             let inputs = [module("model.ts", HostLanguage::TypeScript, source, &[])];
