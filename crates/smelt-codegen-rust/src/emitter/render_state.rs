@@ -10,7 +10,8 @@
 use super::{EmitContext, local_analysis};
 use crate::runtime_demand::Need;
 use crate::{
-    RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX,
+    RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX, RECORD_VIEW_HELPER_PREFIX,
+    VALUE_ERASURE_HELPER_PREFIX,
 };
 use smelt_hir::TypeId;
 use smelt_mir::{FunctionKind, Mir};
@@ -96,6 +97,15 @@ pub(crate) struct MintedItems {
     /// [`crate::RECORD_ADAPTER_HELPER_PREFIX`].
     pub(crate) record_adapter_helpers:
         ::std::cell::RefCell<::std::collections::BTreeMap<(String, String), (usize, String)>>,
+    /// One function per record that is seen at other type arguments and holds
+    /// itself (`next?: Link<V>`): the view of what it holds calls the function again
+    /// (see `FunctionEmitter::write_retarget`).
+    ///
+    /// Keyed by the two types and the function's signature, which has the type
+    /// parameters they name; the value is `(ordinal, body)`. Helper names start with
+    /// [`crate::RECORD_VIEW_HELPER_PREFIX`].
+    pub(crate) record_view_helpers:
+        RefCell<std::collections::BTreeMap<(u32, u32, String), (usize, String)>>,
     /// One function per source type whose values erase by that type, not by
     /// their Rust type (see `FunctionEmitter::hoisted_erasure`).
     ///
@@ -137,6 +147,8 @@ pub(super) struct MintedMark {
     record_conversion_helpers: Vec<String>,
     /// Keys of `record_adapter_helpers`.
     record_adapter_helpers: Vec<(String, String)>,
+    /// Keys of `record_view_helpers`.
+    record_view_helpers: Vec<(u32, u32, String)>,
     /// Keys of `value_erasure_helpers`.
     value_erasure_helpers: Vec<(u32, String)>,
     /// Keys of `union_arm_names`.
@@ -169,6 +181,7 @@ impl MintedItems {
             function_item_generic_accessors,
             record_conversion_helpers,
             record_adapter_helpers,
+            record_view_helpers,
             value_erasure_helpers,
             union_arm_names,
             console_inspect_used,
@@ -194,6 +207,7 @@ impl MintedItems {
                 .collect(),
             record_conversion_helpers: record_conversion_helpers.borrow().keys().cloned().collect(),
             record_adapter_helpers: record_adapter_helpers.borrow().keys().cloned().collect(),
+            record_view_helpers: record_view_helpers.borrow().keys().cloned().collect(),
             value_erasure_helpers: value_erasure_helpers.borrow().keys().cloned().collect(),
             union_arm_names: union_arm_names.borrow().keys().copied().collect(),
             console_inspect_used: console_inspect_used.get(),
@@ -217,6 +231,7 @@ impl MintedItems {
             function_item_generic_accessors,
             record_conversion_helpers,
             record_adapter_helpers,
+            record_view_helpers,
             value_erasure_helpers,
             union_arm_names,
             console_inspect_used,
@@ -239,6 +254,7 @@ impl MintedItems {
         });
         retain_keys(record_conversion_helpers, &mark.record_conversion_helpers);
         retain_keys(record_adapter_helpers, &mark.record_adapter_helpers);
+        retain_keys(record_view_helpers, &mark.record_view_helpers);
         retain_keys(value_erasure_helpers, &mark.value_erasure_helpers);
         retain_keys(union_arm_names, &mark.union_arm_names);
         console_inspect_used.set(mark.console_inspect_used);
@@ -515,6 +531,12 @@ impl EmitContext {
         {
             out.push_str(&format!(
                 "\nfn {RECORD_ADAPTER_HELPER_PREFIX}{ordinal}(smelt_value: {source_text}) -> {target_text} {{\n    {body}\n}}\n"
+            ));
+        }
+        for ((_, _, signature), (ordinal, body)) in self.minted.record_view_helpers.borrow().iter()
+        {
+            out.push_str(&format!(
+                "\nfn {RECORD_VIEW_HELPER_PREFIX}{ordinal}{signature} {{\n    {body}\n}}\n"
             ));
         }
         // The erasures by source type (see `EmitContext::value_erasure_helpers`).

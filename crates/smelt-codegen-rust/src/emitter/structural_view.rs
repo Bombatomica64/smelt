@@ -801,15 +801,8 @@ impl FunctionEmitter<'_> {
         (source, own_record, target): (TypeId, TypeId, TypeId),
         spelled: &HashSet<Symbol>,
     ) -> Result<RustExpr, EmitError> {
-        let (
-            Some(Type::Class { name: from, .. }),
-            Some(Type::Class { args: own_args, .. }),
-            Some(Type::Class { name: to, args }),
-        ) = (
-            self.mir.types.get(source),
-            self.mir.types.get(own_record),
-            self.mir.types.get(target),
-        )
+        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
         else {
             return Err(EmitError::new("internal: a view of no record"));
         };
@@ -823,6 +816,24 @@ impl FunctionEmitter<'_> {
                 &self.rendered_type(own_record)?.argument_list(),
                 value,
             )?
+        };
+        if crate::view_retarget::holds_itself(self.mir, *to) {
+            return self.view_by_function(&own, (own_record, target), *to, spelled);
+        }
+        self.retarget_text(&own, (own_record, target), spelled)
+    }
+
+    /// `own`, a record of type `own_record`, at the type arguments of `target`.
+    fn retarget_text(
+        &self,
+        own: &str,
+        (own_record, target): (TypeId, TypeId),
+        spelled: &HashSet<Symbol>,
+    ) -> Result<RustExpr, EmitError> {
+        let (Some(Type::Class { args: own_args, .. }), Some(Type::Class { name: to, args })) =
+            (self.mir.types.get(own_record), self.mir.types.get(target))
+        else {
+            return Err(EmitError::new("internal: a view of no record"));
         };
         let handle = self.retargeted_type(target, spelled)?.expression_path();
         let handed = crate::view_retarget::handed_properties(self.mir, *to);
@@ -857,6 +868,65 @@ impl FunctionEmitter<'_> {
             "{handle}::smelt_retarget_as({own}, {}, {}{conversions})",
             codecs(own_args)?,
             codecs(args)?
+        )))
+    }
+
+    /// [`Self::retarget_text`] of a record `name` that may hold another of its own: by a
+    /// function of the module, whose conversions of what it holds call it again
+    /// (`EmitContext::record_view_helpers`).
+    ///
+    /// That recursion is finite at run time, through a record that holds itself too: a
+    /// property is converted when it is read.
+    fn view_by_function(
+        &self,
+        own: &str,
+        (own_record, target): (TypeId, TypeId),
+        name: Symbol,
+        spelled: &HashSet<Symbol>,
+    ) -> Result<RustExpr, EmitError> {
+        let mut params = Vec::new();
+        for ty in [own_record, target] {
+            crate::generic_bindings::visit_type_params(self.mir, ty, &mut |param| {
+                if spelled.contains(&param) && !params.contains(&param) {
+                    params.push(param);
+                }
+                false
+            });
+        }
+        let bounds = crate::classes::view_param_bounds(self.mir, self.context, name);
+        let generics = params
+            .into_iter()
+            .filter_map(|param| self.mir.symbols.get(param))
+            .map(|param| {
+                format!(
+                    "{}: {bounds}",
+                    crate::names::type_param(param).into_string()
+                )
+            })
+            .collect::<Vec<_>>();
+        let generics = if generics.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", generics.join(", "))
+        };
+        let signature = format!(
+            "{generics}(smelt_value: {}) -> {}",
+            self.retargeted_type(own_record, spelled)?.into_string(),
+            self.retargeted_type(target, spelled)?.into_string()
+        );
+        let ordinal = self.hoisted_helper(
+            &self.context.minted.record_view_helpers,
+            (own_record.0, target.0, signature),
+            || {
+                // The expansions in progress at this call are not the function's.
+                let _suspended =
+                    helper_reservation::suspend(&self.conversions.type_expansion_stack);
+                self.retarget_text("smelt_value", (own_record, target), spelled)
+            },
+        )?;
+        Ok(RustExpr::atom(format!(
+            "{}{ordinal}({own})",
+            crate::RECORD_VIEW_HELPER_PREFIX
         )))
     }
 
@@ -921,6 +991,22 @@ impl FunctionEmitter<'_> {
             (Some(Type::Optional(held, _)), Some(Type::Optional(wanted, _))) => self
                 .seen_list_text(*held, *wanted, scope)?
                 .map(|list| format!("smelt_value.map(|smelt_value| {list})")),
+            // A record is seen in place at either side: no item is another object.
+            (Some(Type::List(held)), Some(Type::List(wanted)))
+                if self.is_seen_item(*held, *wanted) =>
+            {
+                Some(format!(
+                    "smelt_value.linked_view(|smelt_value| Ok({}), |smelt_value| Ok({}), ::std::rc::Rc::new(|_, _, _, _, _| ()), |smelt_step| smelt_step())",
+                    self.seen_item_text(*held, *wanted, scope)?,
+                    self.seen_item_text(*wanted, *held, scope)?
+                ))
+            }
+            // Through the erased value each would be a copy: the items are converted.
+            (Some(Type::List(held)), Some(Type::List(wanted)))
+                if self.holds_seen_record(*held, *wanted) =>
+            {
+                None
+            }
             (Some(Type::List(held)), Some(Type::List(wanted)))
                 if self.crosses_whole(*held, *wanted) =>
             {
@@ -932,6 +1018,64 @@ impl FunctionEmitter<'_> {
             }
             _ => None,
         })
+    }
+
+    /// Whether an item of type `held` of a list is, at `wanted`, a record that is seen in
+    /// place, an optional one, or a list of such.
+    fn is_seen_item(&self, held: TypeId, wanted: TypeId) -> bool {
+        match (self.mir.types.get(held), self.mir.types.get(wanted)) {
+            (Some(Type::Optional(own, _)), Some(Type::Optional(seen, _)))
+            | (Some(Type::List(own)), Some(Type::List(seen))) => self.is_seen_item(*own, *seen),
+            _ => {
+                held != wanted
+                    && self.sees_in_place(held, wanted)
+                    && self.sees_in_place(wanted, held)
+            }
+        }
+    }
+
+    /// The item `smelt_value` of type `from` at `to` ([`Self::is_seen_item`]).
+    fn seen_item_text(
+        &self,
+        from: TypeId,
+        to: TypeId,
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        if let Some(list) = self.seen_list_text(from, to, scope)? {
+            return Ok(list);
+        }
+        let item = self.rendered_at_type(&RustExpr::bound("smelt_value"), from, to, scope)?;
+        Ok(item.delimited().to_string())
+    }
+
+    /// Whether a value of type `held` holds a record, outside any other record, that is
+    /// seen in place where the value goes to `wanted`: the conversion then reaches each
+    /// one, which through the erased value would be a copy.
+    pub(super) fn holds_seen_record(&self, held: TypeId, wanted: TypeId) -> bool {
+        if held == wanted {
+            return false;
+        }
+        if self.sees_in_place(held, wanted) {
+            return true;
+        }
+        let (Some(own), Some(seen)) = (self.mir.types.get(held), self.mir.types.get(wanted)) else {
+            return false;
+        };
+        match (own, seen) {
+            (Type::Union(arms), Type::Union(others)) => arms.iter().any(|arm| {
+                others
+                    .iter()
+                    .any(|other| self.holds_seen_record(*arm, *other))
+            }),
+            (Type::Class { .. }, _) | (_, Type::Class { .. }) => false,
+            _ => {
+                std::mem::discriminant(own) == std::mem::discriminant(seen)
+                    && own
+                        .children()
+                        .zip(seen.children())
+                        .any(|(part, other)| self.holds_seen_record(part, other))
+            }
+        }
     }
 
     /// The erasure of a list item of type `ty`, lent.

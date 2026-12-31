@@ -113,6 +113,30 @@ pub(crate) fn handed_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, TypeI
         .collect()
 }
 
+/// Whether an object of `target` may hold another one, through the properties that a
+/// wrapper is handed the conversions of: those then have themselves inside.
+pub(crate) fn holds_itself(mir: &Mir, target: Symbol) -> bool {
+    let mut pending: Vec<TypeId> = Vec::new();
+    let open = |record: Symbol, pending: &mut Vec<TypeId>| {
+        pending.extend(handed_properties(mir, record).into_iter().map(|(_, ty)| ty));
+    };
+    open(target, &mut pending);
+    let mut seen = HashSet::new();
+    while let Some(ty) = pending.pop() {
+        let Some(kind) = mir.types.get(ty).filter(|_| seen.insert(ty)) else {
+            continue;
+        };
+        if let Type::Class { name, .. } = kind {
+            if *name == target {
+                return true;
+            }
+            open(*name, &mut pending);
+        }
+        pending.extend(kind.children());
+    }
+    false
+}
+
 /// Leave in `targets` only those whose further views can be given from a
 /// wrapper: each is `targets`' own, with no handed property (whose
 /// conversions a wrapper does not have for another record), or names no type
