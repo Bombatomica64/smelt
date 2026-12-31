@@ -17,19 +17,24 @@
 //! to a temporary there ([`LoweringCtx::lower_spread_literal`]), which is dropped
 //! again where one step is enough.
 
+use std::collections::{HashMap, HashSet};
+
 use smelt_hir::{Expr, ExprId, RecordMerge, Symbol, TypeId};
 
 use super::super::context::LoweringCtx;
 use super::checked_reads::push_temp;
 use super::wide_reads::body_mut;
-use crate::list_borrow::{SpreadRead, Taking, record_name, spread_reads};
+use crate::list_borrow::{Site, SpreadRead, Taking, for_each_site, record_name, spread_reads};
 use crate::{
-    BasicBlock, BlockId, Callee, LocalDecl, LocalId, LowerError, Mir, Operand, Place, ReadMut,
-    Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, Callee, LocalDecl, LocalId, LowerError, Mir, Operand, Place, Read,
+    ReadMut, Rvalue, Statement, Terminator,
 };
 
 /// A declared field of a record: its name, its type and whether it may be missing.
 type DeclaredField = (Symbol, TypeId, bool);
+
+/// Where the object in each local is merged into a literal.
+type Literals = HashMap<LocalId, Site>;
 
 /// The parts of a literal that merges objects: the new object, what is merged into
 /// it, and which of those are the literal's own properties.
@@ -72,26 +77,39 @@ impl LoweringCtx<'_> {
 ///
 /// A body has too many locals.
 pub(in crate::lower) fn read_spreads_in_order(mir: &mut Mir) -> Result<(), LowerError> {
-    let mut spreads = spread_reads(mir);
-    // The last first: what is put after a statement moves those after it.
-    spreads.sort_by_key(|spread| std::cmp::Reverse(spread.bound));
-    for spread in spreads {
-        let fields = declared_fields(mir, spread);
-        let Some((locals, blocks)) = body_mut(mir, spread.body) else {
+    let spreads = spread_reads(mir);
+    for of_body in spreads.chunk_by(|one, next| one.body == next.body) {
+        let fields: Vec<Vec<DeclaredField>> = of_body
+            .iter()
+            .map(|spread| {
+                if spread.is_first && spread.taking != Taking::Merge {
+                    declared_fields(mir, *spread)
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect();
+        let Some((locals, blocks)) = of_body
+            .first()
+            .and_then(|spread| body_mut(mir, spread.body))
+        else {
             continue;
         };
         let mut read = Reading {
             locals,
             blocks,
-            spread,
+            after: HashMap::new(),
+            dropped: HashSet::new(),
         };
-        match (spread.taking, spread.is_first) {
-            (Taking::Fields, true) => read.read_fields(fields)?,
-            (Taking::Object, true) => read.copy_object(&fields)?,
-            (Taking::Merge, true) => read.merge_first()?,
-            (Taking::Merge, false) => read.drop_binding(),
-            (Taking::Fields | Taking::Object, false) => {}
+        let literals = read.replace_operands(of_body, &fields)?;
+        for (spread, declared) in of_body.iter().zip(&fields) {
+            match (spread.taking, spread.is_first) {
+                (Taking::Object, true) => read.copy_object(*spread, declared)?,
+                (Taking::Merge, true) => read.merge_first(*spread, &literals)?,
+                (Taking::Fields, _) | (Taking::Object | Taking::Merge, false) => {}
+            }
         }
+        read.finish();
     }
     Ok(())
 }
@@ -107,58 +125,130 @@ fn declared_fields(mir: &Mir, spread: SpreadRead) -> Vec<DeclaredField> {
         .collect()
 }
 
-/// The body of a spread, as its object is read.
+/// A body, as the objects of its spreads are read. It is walked twice, however many
+/// spreads it has.
 struct Reading<'mir> {
     /// The locals of the body.
     locals: &'mir mut Vec<LocalDecl>,
-    /// Its blocks.
+    /// Its blocks. No statement moves before [`Self::finish`].
     blocks: &'mir mut Vec<BasicBlock>,
-    /// The spread.
-    spread: SpreadRead,
+    /// The statements to put after one of them.
+    after: HashMap<Site, Vec<Statement>>,
+    /// Those to leave out.
+    dropped: HashSet<Site>,
 }
 
 impl Reading<'_> {
-    /// Reads the fields that the literal takes.
-    fn read_fields(&mut self, fields: Vec<DeclaredField>) -> Result<(), LowerError> {
-        let mut reads = Vec::new();
-        for (field, ty, _) in fields {
-            let place = Place::Field {
-                base: self.spread.source,
-                field,
+    /// Gives the literals of `spreads` what they take: the fields read first, one of
+    /// `declared`, or the object itself where a merge needs no binding. Answers where
+    /// each object is merged.
+    fn replace_operands(
+        &mut self,
+        spreads: &[SpreadRead],
+        declared: &[Vec<DeclaredField>],
+    ) -> Result<Literals, LowerError> {
+        let mut by_field = HashSet::new();
+        let mut merged = HashSet::new();
+        for spread in spreads {
+            match spread.taking {
+                Taking::Fields if spread.is_first => by_field.insert(spread.source),
+                Taking::Merge => merged.insert(spread.source),
+                Taking::Fields | Taking::Object => false,
             };
-            let mut is_read = false;
-            self.visit_operands(|operand| is_read |= operand.place() == Some(&place));
-            if is_read {
-                let read = self.new_local(ty)?;
-                self.visit_operands(|operand| {
-                    if operand.place() == Some(&place) {
-                        *operand = Operand::Copy(Place::Local(read));
+        }
+        let mut literals = HashMap::new();
+        let mut taken = HashSet::new();
+        for_each_site(self.blocks, |site, statement, terminator| {
+            let mut note = |operand: &Operand| match operand.place() {
+                Some(Place::Field { base, field }) if by_field.contains(base) => {
+                    taken.insert((*base, *field));
+                }
+                Some(Place::Local(local)) if merged.contains(local) => {
+                    literals.insert(*local, site);
+                }
+                _ => {}
+            };
+            if let Some(stated) = statement {
+                stated.reads(|read| {
+                    if let Read::Operand(operand) = read {
+                        note(operand);
                     }
                 });
-                reads.push(Statement::Assign {
-                    dest: read,
-                    value: Rvalue::Use(Operand::Copy(place)),
-                });
+            }
+            if let Some(end) = terminator {
+                end.reads(note);
+            }
+        });
+        let mut reads = HashMap::new();
+        let mut given = HashMap::new();
+        for (spread, fields) in spreads.iter().zip(declared) {
+            let source = spread.source;
+            for &(field, ty, _) in fields {
+                if taken.contains(&(source, field)) {
+                    let read = self.new_local(source, ty)?;
+                    reads.insert((source, field), read);
+                    self.put_after(*spread, read, Rvalue::Use(field_of(source, field)));
+                }
+            }
+            if spread.taking == Taking::Merge
+                && !spread.is_first
+                && let Some(Statement::Assign {
+                    value: Rvalue::Use(object),
+                    ..
+                }) = self.binding(*spread)
+            {
+                given.insert(source, object.clone());
+                self.dropped.insert(spread.bound);
             }
         }
-        self.insert(reads);
-        Ok(())
+        let replace = |operand: &mut Operand| {
+            let value = match operand.place() {
+                Some(Place::Field { base, field }) => reads
+                    .get(&(*base, *field))
+                    .map(|read| Operand::Copy(Place::Local(*read))),
+                Some(Place::Local(local)) => given.get(local).cloned(),
+                _ => None,
+            };
+            if let Some(given_value) = value {
+                *operand = given_value;
+            }
+        };
+        if !(reads.is_empty() && given.is_empty()) {
+            for block in &mut *self.blocks {
+                for statement in &mut block.statements {
+                    statement.reads_mut(|read| {
+                        if let ReadMut::Operand(operand) = read {
+                            replace(operand);
+                        }
+                    });
+                }
+                if let Some(end) = &mut block.terminator {
+                    end.reads_mut(replace);
+                }
+            }
+        }
+        Ok(literals)
     }
 
-    /// Copies the object, one of `fields`, and binds the copy instead.
-    fn copy_object(&mut self, fields: &[DeclaredField]) -> Result<(), LowerError> {
-        let held = self.new_local(self.spread.ty)?;
-        if let Some(Statement::Assign { dest, .. }) = self.binding() {
+    /// Copies the object of `spread`, with the fields `declared`, and binds the copy
+    /// instead.
+    fn copy_object(
+        &mut self,
+        spread: SpreadRead,
+        declared: &[DeclaredField],
+    ) -> Result<(), LowerError> {
+        let held = self.new_local(spread.source, spread.ty)?;
+        if let Some(Statement::Assign { dest, .. }) = self.binding(spread) {
             *dest = held;
         }
         let whole = Operand::Copy(Place::Local(held));
         let copy = Rvalue::RecordSpread {
-            entries: fields
+            entries: declared
                 .iter()
                 .filter(|(.., optional)| !optional)
-                .map(|&(field, ..)| (field, Operand::Copy(Place::Field { base: held, field })))
+                .map(|&(field, ..)| (field, field_of(held, field)))
                 .collect(),
-            copies: fields
+            copies: declared
                 .iter()
                 .filter(|(.., optional)| *optional)
                 .map(|(field, ..)| (*field, whole.clone()))
@@ -166,29 +256,26 @@ impl Reading<'_> {
             sources: vec![whole],
             written: vec![None],
         };
-        self.insert(vec![Statement::Assign {
-            dest: self.spread.source,
-            value: copy,
-        }]);
+        self.put_after(spread, spread.source, copy);
         Ok(())
     }
 
-    /// Merges the object, and what the literal has before it, where the spread
-    /// stands.
-    fn merge_first(&mut self) -> Result<(), LowerError> {
-        let source = self.spread.source;
-        let Some((into, _, _)) = literal_of(self.blocks, source) else {
+    /// Merges the object of `spread`, and what its literal has before it, where the
+    /// spread stands. The spreads of a literal are merged from the first to the last.
+    fn merge_first(&mut self, spread: SpreadRead, literals: &Literals) -> Result<(), LowerError> {
+        let source = spread.source;
+        let Some(site) = literals.get(&source).copied() else {
             return Ok(());
         };
-        let Some(ty) = into
-            .local()
+        let target = literal_at(self.blocks, site).and_then(|(into, ..)| into.local());
+        let Some(ty) = target
             .and_then(|local| self.locals.get(local.index()))
             .map(|decl| decl.ty)
         else {
             return Ok(());
         };
-        let started = self.new_local(ty)?;
-        let Some((target, sources, own)) = literal_of(self.blocks, source) else {
+        let started = self.new_local(source, ty)?;
+        let Some((into, sources, own)) = literal_at(self.blocks, site) else {
             return Ok(());
         };
         let count = sources
@@ -197,47 +284,20 @@ impl Reading<'_> {
             .map_or(sources.len(), |at| at.saturating_add(1));
         let later = sources.split_off(count);
         let value = Rvalue::DictAssign {
-            target: std::mem::replace(target, Operand::Move(Place::Local(started))),
+            target: std::mem::replace(into, Operand::Move(Place::Local(started))),
             sources: std::mem::replace(sources, later),
             merge: RecordMerge::Literal {
                 own: own.iter().copied().filter(|at| *at < count).collect(),
             },
         };
         *own = own.iter().filter_map(|at| at.checked_sub(count)).collect();
-        self.insert(vec![Statement::Assign {
-            dest: started,
-            value,
-        }]);
+        self.put_after(spread, started, value);
         Ok(())
     }
 
-    /// Gives the literal the object itself, and drops the temporary that bound it.
-    fn drop_binding(&mut self) {
-        let source = self.spread.source;
-        let Some(Statement::Assign {
-            value: Rvalue::Use(bound),
-            ..
-        }) = self.binding()
-        else {
-            return;
-        };
-        let object = bound.clone();
-        self.visit_operands(|operand| {
-            if operand.local() == Some(source) {
-                *operand = object.clone();
-            }
-        });
-        let (block, position) = self.position();
-        if let Some(found) = self.blocks.get_mut(block)
-            && position < found.statements.len()
-        {
-            found.statements.remove(position);
-        }
-    }
-
-    /// Adds a temporary of type `ty`.
-    fn new_local(&mut self, ty: TypeId) -> Result<LocalId, LowerError> {
-        let bound = self.locals.get(self.spread.source.index());
+    /// Adds a temporary of type `ty` for a spread bound to `source`.
+    fn new_local(&mut self, source: LocalId, ty: TypeId) -> Result<LocalId, LowerError> {
+        let bound = self.locals.get(source.index());
         let span = bound
             .ok_or_else(|| LowerError {
                 message: "a spread's object is out of range".to_owned(),
@@ -250,47 +310,41 @@ impl Reading<'_> {
         })
     }
 
-    /// The block and the statement that bind the object.
-    fn position(&self) -> (usize, usize) {
-        let (block, statement) = self.spread.bound;
-        (
-            BlockId(block).index(),
-            usize::try_from(statement).unwrap_or(usize::MAX),
-        )
+    /// The statement that binds the object of `spread`.
+    fn binding(&mut self, spread: SpreadRead) -> Option<&mut Statement> {
+        let (block, statement) = spread.bound;
+        let found = self.blocks.get_mut(BlockId(block).index())?;
+        found.statements.get_mut(usize::try_from(statement).ok()?)
     }
 
-    /// The statement that binds the object.
-    fn binding(&mut self) -> Option<&mut Statement> {
-        let (block, position) = self.position();
-        self.blocks.get_mut(block)?.statements.get_mut(position)
+    /// Sets `dest` to `value` right after the object of `spread` is bound.
+    fn put_after(&mut self, spread: SpreadRead, dest: LocalId, value: Rvalue) {
+        let after = self.after.entry(spread.bound).or_default();
+        after.push(Statement::Assign { dest, value });
     }
 
-    /// Puts `reads` right after the object is bound.
-    fn insert(&mut self, reads: Vec<Statement>) {
-        let (block, position) = self.position();
-        let after = position.saturating_add(1);
-        if let Some(found) = self.blocks.get_mut(block)
-            && after <= found.statements.len()
-        {
-            found.statements.splice(after..after, reads);
-        }
-    }
-
-    /// Visits every operand that the body reads.
-    fn visit_operands(&mut self, mut visit: impl FnMut(&mut Operand)) {
-        for block in &mut *self.blocks {
-            for statement in &mut block.statements {
-                statement.reads_mut(|read| {
-                    if let ReadMut::Operand(operand) = read {
-                        visit(operand);
-                    }
-                });
-            }
-            if let Some(end) = &mut block.terminator {
-                end.reads_mut(&mut visit);
+    /// Puts the new statements in their places.
+    fn finish(mut self) {
+        let sites = self.after.keys().chain(&self.dropped);
+        let changed: HashSet<u32> = sites.map(|site| site.0).collect();
+        for index in changed {
+            let Some(block) = self.blocks.get_mut(BlockId(index).index()) else {
+                continue;
+            };
+            for (at, statement) in (0..).zip(std::mem::take(&mut block.statements)) {
+                if !self.dropped.contains(&(index, at)) {
+                    block.statements.push(statement);
+                }
+                let after = self.after.remove(&(index, at));
+                block.statements.extend(after.into_iter().flatten());
             }
         }
     }
+}
+
+/// A read of the field `field` of the record in `base`.
+const fn field_of(base: LocalId, field: Symbol) -> Operand {
+    Operand::Copy(Place::Field { base, field })
 }
 
 /// The parts of a merging literal: the new object, the objects merged into it, and
@@ -301,35 +355,29 @@ type LiteralParts<'mir> = (
     &'mir mut Vec<usize>,
 );
 
-/// The literal of `blocks` that merges `source`.
-fn literal_of(blocks: &mut [BasicBlock], source: LocalId) -> Option<LiteralParts<'_>> {
-    blocks
-        .iter_mut()
-        .flat_map(|block| {
-            let end = if let Some(Terminator::Call {
-                callee: Callee::Op(value, _),
-                ..
-            }) = &mut block.terminator
-            {
-                Some(&mut **value)
-            } else {
-                None
-            };
-            let statements = block.statements.iter_mut();
-            statements.filter_map(Statement::value_mut).chain(end)
-        })
-        .find_map(|value| {
-            let Rvalue::DictAssign {
-                target,
-                sources,
-                merge: RecordMerge::Literal { own },
-            } = value
-            else {
-                return None;
-            };
-            let merges = sources
-                .iter()
-                .any(|operand| operand.local() == Some(source));
-            merges.then_some((target, sources, own))
-        })
+/// The merging literal at `site`.
+fn literal_at(blocks: &mut [BasicBlock], site: Site) -> Option<LiteralParts<'_>> {
+    let block = blocks.get_mut(BlockId(site.0).index())?;
+    let value = if site.1 == u32::MAX {
+        let Some(Terminator::Call {
+            callee: Callee::Op(value, _),
+            ..
+        }) = &mut block.terminator
+        else {
+            return None;
+        };
+        &mut **value
+    } else {
+        let at = usize::try_from(site.1).ok()?;
+        block.statements.get_mut(at)?.value_mut()?
+    };
+    let Rvalue::DictAssign {
+        target,
+        sources,
+        merge: RecordMerge::Literal { own },
+    } = value
+    else {
+        return None;
+    };
+    Some((target, sources, own))
 }

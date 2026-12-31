@@ -14,7 +14,7 @@
 //! `proofs/src/Spread.antt` proves that where no store counts, reading late reads the
 //! same.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{RecordMerge, Symbol, Type, TypeId, TypeInterner};
@@ -71,8 +71,8 @@ struct Spread {
     is_followed: bool,
     /// Whether its object is a copy that nothing else holds ([`Uses::is_own_copy`]).
     is_own: bool,
-    /// The sites in between.
-    between: Vec<Site>,
+    /// What runs in between.
+    between: Stretch,
     /// Those that may store into an object or run program code.
     acting: Vec<Site>,
 }
@@ -105,7 +105,11 @@ pub(crate) fn spread_reads(mir: &Mir) -> Vec<SpreadRead> {
     if in_question {
         let mut analysis = Analysis::new(mir);
         analysis.solve_effects();
+        let bodies = analysis.bodies.iter().enumerate();
         let stores = Stores {
+            bodies: bodies
+                .map(|(at, body)| (BodyOwner::from(body.key), at))
+                .collect(),
             all: analysis.every_store(),
             objects: objects(mir),
             analysis,
@@ -135,6 +139,8 @@ pub(crate) fn spread_reads(mir: &Mir) -> Vec<SpreadRead> {
 struct Stores<'mir> {
     /// What each statement may do.
     analysis: Analysis<'mir>,
+    /// The position of each body in it.
+    bodies: HashMap<BodyOwner, usize>,
     /// Every one the program makes.
     all: RecordStores,
     /// The records that may be one object.
@@ -145,9 +151,8 @@ impl Stores<'_> {
     /// Whether what runs between `spread` and the building of its literal may store
     /// into its object.
     fn may_reach(&self, spread: &Spread) -> bool {
-        let key = spread.read.body;
-        let mut bodies = self.analysis.bodies.iter();
-        let Some(body) = bodies.find(|body| BodyOwner::from(body.key) == key) else {
+        let position = self.bodies.get(&spread.read.body);
+        let Some(body) = position.and_then(|at| self.analysis.bodies.get(*at)) else {
             return false;
         };
         spread.acting.iter().any(|site| {
@@ -156,7 +161,7 @@ impl Stores<'_> {
             let called = self
                 .analysis
                 .stores_of_called_code(body, statement, terminator, &self.all);
-            let is_new = own.is_into_made(body, |made| spread.between.contains(&made));
+            let is_new = own.is_into_made(body, |made| spread.between.contains(made));
             (!is_new && self.reach(&own.stores, spread.read.ty))
                 || self.reach(&called, spread.read.ty)
                 || (self.may_be_list(spread.read.ty)
@@ -197,7 +202,7 @@ impl Stores<'_> {
 /// The spreads in the literals of `body`.
 fn spreads_of(mir: &Mir, body: MirBody<'_>) -> Vec<Spread> {
     let mut found = Vec::new();
-    let mut uses = None;
+    let mut of_body = None;
     for_each_site(body.blocks, |built, statement, terminator| {
         let Some(value) = site_value(statement, terminator) else {
             return;
@@ -206,7 +211,8 @@ fn spreads_of(mir: &Mir, body: MirBody<'_>) -> Vec<Spread> {
             let Some(ty) = body.local_decl(source).map(|decl| decl.ty) else {
                 continue;
             };
-            let Some(bound) = binding(body.blocks, source) else {
+            let uses = of_body.get_or_insert_with(|| Uses::of(body.blocks));
+            let Some(bound) = uses.bound.get(&source).copied() else {
                 continue;
             };
             // A field of a generic record has the type its arguments give it.
@@ -217,15 +223,13 @@ fn spreads_of(mir: &Mir, body: MirBody<'_>) -> Vec<Spread> {
                 Taking::Fields if is_generic => Taking::Object,
                 Taking::Fields | Taking::Object | Taking::Merge => spread_as,
             };
-            let is_own = uses
-                .get_or_insert_with(|| Uses::of(body.blocks))
-                .is_own_copy(source);
-            let between = sites_between(body.blocks, bound, built);
-            let acting = between
-                .iter()
-                .copied()
-                .filter(|site| !is_own && may_store_or_run(body.blocks, *site))
-                .collect();
+            let is_own = uses.is_own_copy(source);
+            let between = Stretch::of(&uses.predecessors, bound, built);
+            let acting = if is_own {
+                Vec::new()
+            } else {
+                between.sites_of(&uses.acting)
+            };
             found.push(Spread {
                 read: SpreadRead {
                     body: body.owner,
@@ -315,13 +319,28 @@ struct Uses {
     names: HashMap<LocalId, LocalId>,
     /// Those set to a copy of an object: its values, not its getters.
     copies: HashSet<LocalId>,
+    /// The statement that sets a local, the last one of several.
+    bound: HashMap<LocalId, Site>,
+    /// The sites that may store into an object or run program code, in order.
+    acting: Vec<Site>,
+    /// The blocks each block is entered from.
+    predecessors: Vec<Vec<usize>>,
 }
 
 impl Uses {
     /// Those of the body with `blocks`.
     fn of(blocks: &[BasicBlock]) -> Self {
-        let mut uses = Self::default();
-        for_each_site(blocks, |_, statement, terminator| {
+        let mut uses = Self {
+            predecessors: FlowGraph::with_yields(blocks, 0).predecessors(),
+            ..Self::default()
+        };
+        for_each_site(blocks, |site, statement, terminator| {
+            if may_store_or_run(statement, terminator) {
+                uses.acting.push(site);
+            }
+            if let Some(local) = statement.and_then(Statement::defs) {
+                uses.bound.insert(local, site);
+            }
             let value = site_value(statement, terminator);
             // Taking a key out of an object hands it to no one.
             let emptied = match value {
@@ -391,60 +410,74 @@ pub(crate) fn record_name(types: &TypeInterner, ty: TypeId) -> Option<Symbol> {
     }
 }
 
-/// The statement that binds `local`, which is bound once.
-fn binding(blocks: &[BasicBlock], local: LocalId) -> Option<Site> {
-    let mut bound = None;
-    for_each_site(blocks, |site, statement, _| {
-        if statement.and_then(Statement::defs) == Some(local) {
-            bound = Some(site);
+/// Whether a statement or a terminator may store into an object or run program code.
+/// Most only read or compute.
+fn may_store_or_run(statement: Option<&Statement>, terminator: Option<&Terminator>) -> bool {
+    matches!(
+        statement,
+        Some(Statement::AssignPlace { .. } | Statement::DictEntryUpdate { .. })
+    ) || matches!(
+        terminator,
+        Some(Terminator::Call { .. } | Terminator::Await { .. })
+    ) || site_value(statement, terminator).is_some_and(|value| {
+        value.mutated_receiver().is_some() || !matches!(Runs::by(value), Runs::Nothing)
+    })
+}
+
+/// The sites that may run after one and before another.
+struct Stretch {
+    /// The first, which comes before the last on every path.
+    from: Site,
+    /// The last.
+    to: Site,
+    /// The blocks that run whole in between.
+    whole: BTreeSet<u32>,
+}
+
+impl Stretch {
+    /// That between `from` and `to`, where `predecessors` are the blocks each block
+    /// of the body is entered from.
+    fn of(predecessors: &[Vec<usize>], from: Site, to: Site) -> Self {
+        let position = |block: u32| usize::try_from(block).unwrap_or(usize::MAX);
+        let whole = if from.0 == to.0 {
+            BTreeSet::new()
+        } else {
+            FlowGraph::between(predecessors, position(from.0), position(to.0))
+                .into_iter()
+                .filter_map(|block| u32::try_from(block).ok())
+                .collect()
+        };
+        Self { from, to, whole }
+    }
+
+    /// Whether `site` is one of them.
+    fn contains(&self, site: Site) -> bool {
+        if self.whole.contains(&site.0) {
+            return site != self.to;
         }
-    });
-    bound
-}
-
-/// Whether the statement or the terminator at `at` may store into an object or run
-/// program code. Most only read or compute.
-fn may_store_or_run(blocks: &[BasicBlock], at: Site) -> bool {
-    let mut found = false;
-    for_each_site(blocks, |site, statement, terminator| {
-        found |= site == at
-            && (matches!(
-                statement,
-                Some(Statement::AssignPlace { .. } | Statement::DictEntryUpdate { .. })
-            ) || matches!(
-                terminator,
-                Some(Terminator::Call { .. } | Terminator::Await { .. })
-            ) || site_value(statement, terminator).is_some_and(|value| {
-                value.mutated_receiver().is_some() || !matches!(Runs::by(value), Runs::Nothing)
-            }));
-    });
-    found
-}
-
-/// The sites that may run after `from` and before `to`, which `from` comes before
-/// on every path.
-fn sites_between(blocks: &[BasicBlock], from: Site, to: Site) -> Vec<Site> {
-    let position = |block: u32| usize::try_from(block).unwrap_or(usize::MAX);
-    let (first, last) = (position(from.0), position(to.0));
-    let whole = if first == last {
-        Vec::new()
-    } else {
-        FlowGraph::with_yields(blocks, first).between(first, last)
-    };
-    let mut sites = Vec::new();
-    for_each_site(blocks, |site, _, _| {
-        let follows = site.0 == from.0 && site.1 > from.1;
-        let precedes = site.0 == to.0 && site.1 < to.1;
-        let is_between = if first == last {
+        let follows = site.0 == self.from.0 && site.1 > self.from.1;
+        let precedes = site.0 == self.to.0 && site.1 < self.to.1;
+        if self.from.0 == self.to.0 {
             follows && precedes
         } else {
-            follows || precedes || whole.contains(&position(site.0))
-        };
-        if is_between && site != to {
-            sites.push(site);
+            follows || precedes
         }
-    });
-    sites
+    }
+
+    /// Those of `sites`, which are in order, that are.
+    fn sites_of(&self, sites: &[Site]) -> Vec<Site> {
+        let mut blocks = self.whole.clone();
+        blocks.extend([self.from.0, self.to.0]);
+        blocks
+            .into_iter()
+            .flat_map(|block| {
+                let start = sites.partition_point(|site| site.0 < block);
+                let in_block = sites.get(start..).unwrap_or_default().iter().copied();
+                in_block.take_while(move |site| site.0 == block)
+            })
+            .filter(|site| self.contains(*site))
+            .collect()
+    }
 }
 
 #[cfg(test)]

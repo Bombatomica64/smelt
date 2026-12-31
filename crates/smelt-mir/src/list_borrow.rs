@@ -123,7 +123,7 @@ use crate::list_escape::{
 };
 use crate::{
     BasicBlock, BuiltinFn, Callee, ClosureId, Constant, FuncId, GlobalProjection, LocalDecl,
-    LocalId, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
+    LocalId, LocalKind, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 /// How codegen may read an element of one list local in one body.
@@ -282,7 +282,7 @@ impl ListBorrowFacts {
 
 /// A statement position inside one body: block index and statement index
 /// (`u32::MAX` for the terminator).
-type Site = (u32, u32);
+pub(crate) type Site = (u32, u32);
 
 /// Where a local's value may come from, as seen inside its body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -439,6 +439,8 @@ struct BodyFacts<'mir> {
     confined: Vec<bool>,
     /// The operands of every `return`.
     returns: Vec<&'mir Operand>,
+    /// The temporaries that only ever hold an object the body made, and where.
+    made: HashMap<LocalId, Vec<Site>>,
 }
 
 /// What [`BodyFacts::new`] needs of a function or a closure.
@@ -485,7 +487,19 @@ impl<'mir> BodyFacts<'mir> {
         // form loops).
         let mut copies: Vec<(LocalId, LocalId)> = Vec::new();
         let mut returns = Vec::new();
+        let mut made: HashMap<LocalId, Vec<Site>> = HashMap::new();
+        let mut held = HashSet::new();
         for_each_site(blocks, |site, statement, terminator| {
+            let defined = statement
+                .and_then(Statement::defs)
+                .or_else(|| terminator.and_then(Terminator::defs));
+            if let Some(local) = defined {
+                if site_value(statement, terminator).is_some_and(record_stores::makes_object) {
+                    made.entry(local).or_default().push(site);
+                } else {
+                    held.insert(local);
+                }
+            }
             match statement {
                 Some(
                     Statement::Assign { dest, value }
@@ -535,6 +549,12 @@ impl<'mir> BodyFacts<'mir> {
                 break;
             }
         }
+        // A variable of the source may be set by a closure, too.
+        let is_temp = |local: &LocalId| {
+            let decl = locals.get(local.index());
+            decl.is_some_and(|found| matches!(found.kind, LocalKind::Temp))
+        };
+        made.retain(|local, _| is_temp(local) && !held.contains(local));
         Self {
             key,
             locals,
@@ -542,6 +562,7 @@ impl<'mir> BodyFacts<'mir> {
             origins,
             confined,
             returns,
+            made,
         }
     }
 
@@ -693,7 +714,7 @@ fn local_index(local: LocalId) -> usize {
 }
 
 /// Visit every statement and terminator of `blocks` with its [`Site`].
-fn for_each_site<'b>(
+pub(crate) fn for_each_site<'b>(
     blocks: &'b [BasicBlock],
     mut visit: impl FnMut(Site, Option<&'b Statement>, Option<&'b Terminator>),
 ) {
