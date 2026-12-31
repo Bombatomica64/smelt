@@ -25,6 +25,8 @@ const METHOD: &str = "smelt_method";
 struct InstanceMethod<'mir> {
     /// The class of the instance.
     class: Symbol,
+    /// The type of the instance.
+    instance_ty: TypeId,
     /// The method, spelled in that class.
     function: Cow<'mir, MirFunction>,
     /// The function a call of it is, with the types the instance gives it.
@@ -211,6 +213,7 @@ impl FunctionEmitter<'_> {
         };
         Ok(Some(InstanceMethod {
             class,
+            instance_ty: receiver_ty,
             function,
             written,
             takes_receiver: self.method_takes_receiver(class, method, receiver_ty),
@@ -265,23 +268,19 @@ impl FunctionEmitter<'_> {
             None => self.method_rust_name(method)?,
         };
         Ok(Some(SuperValueReceiver {
-            taken: format!(
-                "smelt_called_on::<{}>{}",
-                self.rendered_type(instance_ty)?,
-                self.asked_fields(class)
-            ),
+            taken: self.called_instance_expr(class, instance_ty)?,
             body,
         }))
     }
 
-    /// The instance of `class` a call names, if it names one. An object with an
-    /// accessor for a field of the class is none, and is not asked.
-    pub(super) fn called_instance_expr(&self, class: Symbol) -> String {
-        format!("smelt_called_on{}", self.asked_fields(class))
-    }
-
-    /// The argument of `smelt_called_on`: the names of the fields of `class`.
-    fn asked_fields(&self, class: Symbol) -> String {
+    /// The instance of `class`, at the type `instance_ty`, a call names, if it
+    /// names one. An object with an accessor for a field of the class is none, and
+    /// is not asked.
+    pub(super) fn called_instance_expr(
+        &self,
+        class: Symbol,
+        instance_ty: TypeId,
+    ) -> Result<String, EmitError> {
         let fields = crate::classes::find_class(self.mir, class)
             .map_or_default(|declared| crate::classes::effective_class_fields(self.mir, declared));
         let names = fields
@@ -290,7 +289,11 @@ impl FunctionEmitter<'_> {
             .filter_map(|field| self.symbol_source_name(field.name).ok())
             .map(|name| format!("{name:?}"))
             .collect::<Vec<_>>();
-        format!("(&[{}])", names.join(", "))
+        Ok(format!(
+            "smelt_called_on::<{}>(&[{}])",
+            self.rendered_type(instance_ty)?,
+            names.join(", ")
+        ))
     }
 
     /// The call of `found`, named `method`, on the captured instance with the
@@ -310,7 +313,7 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::chain(on(RECEIVER, &name)).owned());
         }
         // Taken before the arguments convert, which may call something.
-        let named = self.called_instance_expr(found.class);
+        let named = self.called_instance_expr(found.class, found.instance_ty)?;
         let Some(own) = self.own_body_name(found.class, method) else {
             let receiver = format!("{named}.as_ref().unwrap_or(&{RECEIVER})");
             return Ok(RustExpr::chain(on(&receiver, &name)).owned());

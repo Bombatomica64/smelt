@@ -31,4 +31,26 @@ const held: Counter = l;
 const seen = held.add;
 console.log(seen.call(new Loud(), 1), seen.call(louder, 1), louder.count, l.count);
 console.log(Counter.prototype.add.call(l, 1), Counter.prototype.label.call(l), l.count);
+// A generic method is found through the class of the instance, not through a slot.
+class Tagger {
+  count = 0;
+  tag<T>(value: T): string { this.count += 1; return `${String(value)}#${this.count}`; }
+}
+class LoudTagger extends Tagger {
+  override tag<T>(value: T): string { return `loud ${super.tag(value)}`; }
+}
+class LouderTagger extends LoudTagger {
+  override tag<T>(value: T): string { return `louder ${super.tag(value)}`; }
+}
+const plain = new Tagger();
+const loudly = new LoudTagger();
+const loudest = new LouderTagger();
+console.log(plain.tag.call(loudly, "a"), loudly.count, plain.count);
+console.log(loudly.tag.call(new LoudTagger(), 1), loudly.tag.call(loudest, 1), loudly.count, loudest.count);
+const own: (value: string) => string = plain.tag;
+const over: (value: number) => string = loudly.tag;
+const wide: Tagger = loudly;
+const read: (value: string) => string = wide.tag;
+console.log(own.call(loudly, "b"), over.call(loudest, 2), read.call(loudly, "c"), read.call(new LoudTagger(), "d"));
+console.log(loudly.count, loudest.count, plain.count);
 export {};

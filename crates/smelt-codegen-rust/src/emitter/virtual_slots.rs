@@ -829,7 +829,7 @@ impl FunctionEmitter<'_> {
                     .class_for_type(target)
                     .filter(|class| self.method_takes_receiver(class.name, method, target))
                 {
-                    let named = self.called_instance_expr(class.name);
+                    let named = self.called_instance_expr(class.name, target)?;
                     Cow::Owned(format!("{named}.unwrap_or_else(|| {own})"))
                 } else {
                     Cow::Borrowed(own)

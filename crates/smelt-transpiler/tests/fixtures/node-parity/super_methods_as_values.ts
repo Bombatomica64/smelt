@@ -33,4 +33,20 @@ console.log(short.over().call(names, " long "), short.over().call(short, " wide 
 console.log(short.run(), short.items.join("|"));
 console.log(need.call(short, 0), need.call(shelf, 1));
 try { need.call(names, 9); } catch (error) { console.log(String(error)); }
+// Held in a static field, it does not run on the instance of the code around the call.
+class Counter {
+  count = 0;
+  add(by: number): number { this.count += by; return by; }
+}
+class Loud extends Counter {
+  override add(by: number): number { return super.add(by * 2); }
+  above(): (by: number) => number { return super.add; }
+}
+class Held {
+  static run: (by: number) => number = (by) => by;
+}
+Held.run = new Loud().above();
+function outer(this: Counter, by: number): number { return Held.run(by) + this.count; }
+const around = new Counter();
+console.log(outer.call(around, 3), around.count);
 export {};
