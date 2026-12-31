@@ -10,6 +10,11 @@ const SLOT: Symbol = Symbol(12);
 const T: Symbol = Symbol(0);
 const U: Symbol = Symbol(1);
 
+/// What `mir` says of missing elements.
+fn missing(mir: &Mir) -> MissingElements {
+    MissingElements::of(mir, &smelt_mir::narrowing::AssertedOptionals::compute(mir))
+}
+
 /// The union `Leaf<first> | Node<second>`.
 fn leaf_or_node(types: &mut TypeInterner, first: TypeId, second: TypeId) -> TypeId {
     let leaf = types.intern(Type::Class {
@@ -150,8 +155,7 @@ fn an_instance_lists_its_arms_in_the_order_of_the_enum() {
     record_at(&mut types, SLOT, float);
     let mir = slot_program(types, generic);
 
-    let found =
-        FieldUnions::of(&mir, &|_| false, &MissingElements::of(&mir)).instance(&mir, instance);
+    let found = FieldUnions::of(&mir, &|_| false, &missing(&mir)).instance(&mir, instance);
 
     assert_eq!(
         found.map(|enum_at| (enum_at.generic, enum_at.arms, enum_at.arguments)),
@@ -171,8 +175,7 @@ fn a_bare_parameter_stands_for_a_record_too() {
     record_at(&mut types, SLOT, boxed);
     let mir = slot_program(types, generic);
 
-    let found =
-        FieldUnions::of(&mir, &|_| false, &MissingElements::of(&mir)).instance(&mir, instance);
+    let found = FieldUnions::of(&mir, &|_| false, &missing(&mir)).instance(&mir, instance);
 
     assert_eq!(
         found.and_then(|enum_at| enum_at.argument(T)),
@@ -194,7 +197,7 @@ fn a_union_one_instance_dissolves_in_has_no_enum() {
     record_at(&mut types, SLOT, string);
     let mir = slot_program(types, generic);
 
-    let unions = FieldUnions::of(&mir, &|_| false, &MissingElements::of(&mir));
+    let unions = FieldUnions::of(&mir, &|_| false, &missing(&mir));
 
     assert_eq!(unions.instance(&mir, generic), None);
     assert_eq!(unions.instance(&mir, instance), None);
@@ -223,7 +226,7 @@ fn a_union_with_an_enum_anyway_keeps_an_instance_two_could_hold() {
         slot.fields.extend(second);
     }
 
-    let unions = FieldUnions::of(&mir, &|_| false, &MissingElements::of(&mir));
+    let unions = FieldUnions::of(&mir, &|_| false, &missing(&mir));
 
     assert_eq!(
         unions.instance(&mir, instance).map(|found| found.generic),

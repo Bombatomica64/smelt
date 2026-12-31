@@ -24,6 +24,24 @@
     {"name": "two_that_swap_and_one_replaced", "places": {"p": "number", "q": "number"},
      "gets": [["p", "new"], ["q", "p"], ["p", "q"], ["q", "erased"]], "ask": "p", "answer": "accessor"},
     {"name": "a_conversion_to_another_type", "places": {"p": "number", "q": "number", "other": "string"},
-     "gets": [["p", "new"], ["q", "p"], ["other", "erased"]], "ask": "q", "answer": "record"}
+     "gets": [["p", "new"], ["q", "p"], ["other", "erased"]], "ask": "q", "answer": "record"},
+    {"name": "written_through_a_wider_one", "places": {"p": "number", "wide": "unknown"},
+     "gets": [["p", "new"], ["wide", "p"]], "writes": ["wide"], "answer": "beside"},
+    {"name": "only_read_through_a_wider_one", "places": {"p": "number", "wide": "unknown"},
+     "gets": [["p", "new"], ["wide", "p"]], "writes": ["p"], "answer": "field"},
+    {"name": "written_beside_a_wider_one", "places": {"p": "number", "wide": "unknown", "own": "unknown"},
+     "gets": [["p", "new"], ["wide", "p"], ["own", "new"]], "writes": ["own"], "answer": "field"},
+    {"name": "written_after_a_copy", "places": {"p": "number", "wide": "unknown", "again": "unknown"},
+     "gets": [["p", "new"], ["wide", "p"], ["again", "wide"]], "writes": ["again"], "answer": "beside"},
+    {"name": "written_where_a_wider_one_may_come", "places": {"p": "number", "wide": "unknown"},
+     "gets": [["p", "new"], ["wide", "new"], ["wide", "p"]], "writes": ["wide"], "answer": "beside"},
+    {"name": "written_through_a_narrower_one", "places": {"wide": "unknown", "p": "number"},
+     "gets": [["wide", "new"], ["p", "wide"]], "writes": ["p"], "answer": "field"},
+    {"name": "written_through_two_others", "places": {"p": "number", "wide": "unknown", "text": "string"},
+     "gets": [["p", "new"], ["wide", "p"], ["text", "wide"]], "writes": ["text"], "answer": "beside"},
+    {"name": "written_in_what_was_erased", "places": {"p": "number", "text": "string"},
+     "gets": [["p", "new"], ["text", "erased"]], "writes": ["text"], "answer": "beside"},
+    {"name": "both_only_built", "places": {"p": "number", "own": "unknown"},
+     "gets": [["p", "new"], ["own", "new"]], "writes": ["p", "own"], "answer": "field"}
   ]
 }

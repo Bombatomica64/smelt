@@ -31,8 +31,8 @@ const TYPED: &[&str] = &[
 /// as `undefined` is.
 ///
 /// Types: the answer comes from an erased copy of each value, so the parameter
-/// stays a Rust generic. Whether two missing elements are equal is no such
-/// question: a typed one is not `undefined`. A function value has none of the
+/// stays a Rust generic. An element compared is held as an option, so two missing ones
+/// are equal and the function is generic too. A function value has none of the
 /// bounds of a type parameter, so the call that gives one, and no other, is
 /// made at the erased value.
 #[test]
@@ -58,7 +58,7 @@ fn questions_of_type_parameters() -> TestResult {
     }
     let missing = generated_fn(&program, "missing_is")?;
     ensure(
-        missing.starts_with('('),
+        missing.starts_with("<T: ") && missing.matches(": Option<T> =").count() == 2,
         format!("two missing elements are told apart:\n{missing}"),
     )
 }

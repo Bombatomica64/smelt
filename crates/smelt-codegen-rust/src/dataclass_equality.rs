@@ -24,9 +24,10 @@ use smelt_mir::{Mir, MirClass, MirField};
 use crate::EmitError;
 use crate::class_polymorphism::{concrete_classes, descendant_handles, upcast_handle_expr};
 use crate::classes::{effective_class_fields, find_class};
-use crate::emitter::EmitContext;
 use crate::emitter::py_text_protocol::protocol_method_call;
-use crate::rust::RustExpr;
+use crate::emitter::{EmitContext, FunctionEmitter};
+use crate::rust::{RustExpr, RustType};
+use crate::type_substitution::TypeSubstitution;
 
 /// The fields `==` compares of two instances of exactly `class`
 /// ([`declared_compared_fields`]).
@@ -379,6 +380,69 @@ pub(crate) fn polymorphic_bounds(
         })
         .collect();
     format!(" where {}", bounds.join(", "))
+}
+
+/// The Rust types that must compare for the `fields` of the class `owner`,
+/// which declares `params`, to compare: the type of a field, or the type
+/// parameters it mentions when it holds `owner` again. A bound on such a type
+/// would ask for the very `impl` it stands on, which rustc never finishes
+/// (E0275).
+pub(crate) fn types_that_must_compare<'a>(
+    mir: &Mir,
+    context: &EmitContext,
+    (owner, params): (Symbol, &[Symbol]),
+    fields: impl IntoIterator<Item = &'a MirField>,
+) -> Result<Vec<RustType>, EmitError> {
+    let carried = context
+        .type_param_elision()
+        .retain_carried(owner, params.to_vec());
+    let mut compared = Vec::new();
+    for field in fields {
+        if holds_class(mir, field.ty, owner) {
+            let mentioned = carried
+                .iter()
+                .filter(|name| crate::generic_bindings::type_param_occurs(mir, field.ty, **name))
+                .map(|name| {
+                    mir.types
+                        .intern_late(smelt_hir::Type::TypeParam { name: *name })
+                });
+            compared.extend(mentioned);
+        } else {
+            compared.push(field.ty);
+        }
+    }
+    let scoped = params.iter().copied().collect();
+    let lexical = TypeSubstitution::lexical(&scoped);
+    compared
+        .into_iter()
+        .map(|ty| FunctionEmitter::rust_type_with_scoped_type_params(mir, context, ty, &lexical))
+        .collect()
+}
+
+/// Whether a value of `ty` may hold an instance of `class`, itself or in the
+/// fields of the classes it mentions.
+pub(crate) fn holds_class(mir: &Mir, ty: TypeId, class: Symbol) -> bool {
+    let mut seen = HashSet::new();
+    let mut open = vec![ty];
+    while let Some(next) = open.pop() {
+        if !seen.insert(next) {
+            continue;
+        }
+        let Some(found) = mir.types.get(next) else {
+            continue;
+        };
+        open.extend(found.children());
+        if let smelt_hir::Type::Class { name, .. } = found {
+            if *name == class {
+                return true;
+            }
+            if let Some(held) = find_class(mir, *name) {
+                let fields = effective_class_fields(mir, held);
+                open.extend(fields.into_iter().map(|field| field.ty));
+            }
+        }
+    }
+    false
 }
 
 /// Whether values of `ty` compare by value with `==` in generated Rust: no

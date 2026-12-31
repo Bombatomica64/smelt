@@ -58,7 +58,9 @@ KEYS = [KEYED]
 
 HANDLE = {"name": "a", "places": {"p": "number", "w": "unknown"}, "gets": [["p", "new"], ["w", "p", "closure"], ["p", "erased"]],
           "ask": "p", "answer": "accessor"}
-HANDLES = [HANDLE, {**HANDLE, "name": "b", "answer": "record"}]
+WRITTEN = {"name": "c", "places": {"p": "number", "q": "unknown"}, "gets": [["p", "new"], ["q", "p"]], "writes": ["q"],
+           "answer": "beside"}
+HANDLES = [HANDLE, {**HANDLE, "name": "b", "answer": "record"}, WRITTEN, {**WRITTEN, "name": "d", "answer": "field"}]
 TUPLE = {"name": "a", "places": {"p": ["tuple", "number", "string"], "ps": ["list", ["tuple", "number", "string"]], "a": "any"},
          "flows": [["p", "ps[0]"], ["ps", "a"]], "writes": ["a[0]"], "ask": "p", "answer": "shared"}
 TUPLES = [TUPLE, {**TUPLE, "name": "b", "answer": "value"}]
@@ -209,8 +211,16 @@ class Render(unittest.TestCase):
     def test_a_handle_case_numbers_its_places_and_types(self):
         self.assertEqual(
             check_proofs.render_handle(HANDLE),
-            "Handles.read 2 (λ k. get_or [ 0, 1 ] k 0) [ (0, Handles.made), (1, Handles.copy 0), (0, Handles.other) ] "
+            "Handles.read 2 (λ k. get_or [ 1, 0 ] k 0) [ (0, Handles.made), (1, Handles.copy 0), (0, Handles.other) ] "
             "0 ≡ Handles.accessor")
+
+    def test_a_handle_case_names_the_places_that_are_written(self):
+        self.assertEqual(
+            check_proofs.render_handle(WRITTEN),
+            "Handles.beside 2 (λ k. get_or [ 1, 0 ] k 0) [ (0, Handles.made), (1, Handles.copy 0) ] [ 1 ] [ 0, 1 ] ≡ true")
+        for change in ({"answer": "record"}, {"writes": ["x"]}, {"ask": "p"}):
+            with self.subTest(change), self.assertRaises((check_proofs.CaseError, KeyError)):
+                check_proofs.render_handle({**WRITTEN, **change})
 
     def test_a_handle_case_outside_the_format_is_refused(self):
         for change in ({"place": {}}, {"answer": "maybe"}, {"ask": "x"}, {"gets": [["p", "x"]]}, {"gets": [["x", "new"]]},

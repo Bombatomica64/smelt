@@ -261,6 +261,7 @@ impl ModuleBuilder<'_> {
             let span = self.span(method.value.params.span.start, method.value.params.span.end);
             return Ok(MethodSig {
                 name: self.property_key_symbol(&method.key)?,
+                type_params: Vec::new(),
                 params: vec![ParamSig {
                     name,
                     ty: list_ty,
@@ -350,6 +351,7 @@ impl ModuleBuilder<'_> {
         };
         let sig = MethodSig {
             name: self.property_key_symbol(&method.key)?,
+            type_params: Vec::new(),
             params,
             rest,
             required_params: None,

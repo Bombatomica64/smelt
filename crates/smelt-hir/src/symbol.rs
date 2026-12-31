@@ -99,6 +99,10 @@ pub struct SymbolInterner {
     shared: std::collections::HashMap<String, Symbol>,
 }
 
+/// What a type parameter that a signature lists is called ([`crate::own_params`]): no code
+/// names one, so it is read in messages alone.
+const OWN_PARAM_NAME: &str = "T";
+
 impl SymbolInterner {
     /// Returns whether slot `idx` was interned from `rendered`/`key`.
     fn slot_matches(&self, idx: usize, key: &str, rendered: &str) -> bool {
@@ -250,12 +254,18 @@ impl SymbolInterner {
     #[must_use]
     /// Resolves `symbol` back to its Rust-facing rendering, if it still exists.
     pub fn get(&self, symbol: Symbol) -> Option<&str> {
+        if symbol.is_own_param() {
+            return Some(OWN_PARAM_NAME);
+        }
         self.symbols.get(symbol.0 as usize).map(String::as_str)
     }
 
     #[must_use]
     /// Resolves `symbol` back to the exact source spelling it was interned from.
     pub fn source(&self, symbol: Symbol) -> Option<&str> {
+        if symbol.is_own_param() {
+            return Some(OWN_PARAM_NAME);
+        }
         let idx = symbol.0 as usize;
         let rendered = self.symbols.get(idx).map(String::as_str)?;
         Some(match self.sources.get(idx).map(String::as_str) {

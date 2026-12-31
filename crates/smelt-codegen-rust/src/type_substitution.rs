@@ -247,7 +247,9 @@ impl<'a> TypeSubstitution<'a> {
         if self.spells(name) {
             return Ok(Resolved::Spelled(name));
         }
-        let Some(bindings) = self.bindings else {
+        // A function value is one Rust closure, which is not generic: what each call of it
+        // gives for a parameter of its own is an erased value.
+        let Some(bindings) = self.bindings.filter(|_| !name.is_own_param()) else {
             return Ok(Resolved::Erased);
         };
         match bindings.get(name) {

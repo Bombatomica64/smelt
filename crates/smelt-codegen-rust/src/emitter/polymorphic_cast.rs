@@ -178,22 +178,30 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("internal: an upcast between no two classes"))?;
         let target_type = self.type_rust_name(to)?;
         let method = crate::class_polymorphism::upcast_method_name(&target_type);
+        let may_be_view = crate::class_widening::handle_may_be_view(self.mir, self.context, source);
+        if may_be_view && !value.is_trivial_place() {
+            // The handle is asked for its view first, so it is made once.
+            let bound = RustExpr::path("smelt_upcast");
+            return Ok(format!(
+                "{{ let smelt_upcast = {}; {} }}",
+                value.delimited(),
+                self.upcast_cell_text(&bound, source, target)?
+            ));
+        }
         let held = crate::structural_views::cases::held_by(self.mir, self.context, from, value);
         let direct = if self.context.is_polymorphic_class(from) {
             format!("{}.{method}()", held.tight())
         } else {
             held.into_string()
         };
-        Ok(
-            if crate::class_widening::handle_may_be_view(self.mir, self.context, source) {
-                format!(
-                    "match {}.smelt_view() {{ Some(smelt_view) => smelt_view.{method}(), None => {direct} }}",
-                    value.tight()
-                )
-            } else {
-                direct
-            },
-        )
+        Ok(if may_be_view {
+            format!(
+                "match {}.smelt_view() {{ Some(smelt_view) => smelt_view.{method}(), None => {direct} }}",
+                value.tight()
+            )
+        } else {
+            direct
+        })
     }
 
     /// Whether `target` is a widened class type (`crate::class_widening`) and
@@ -481,7 +489,11 @@ impl FunctionEmitter<'_> {
             return Ok(String::new());
         };
         let method_name = self.method_rust_name(method)?;
+        let of_views = self
+            .method_impl_owner()
+            .is_some_and(|owner| self.runs_on_views(owner, self.function));
         let mut arms = String::new();
+        let mut view_arms = String::new();
         for found in self.overrides(given_count)? {
             let Override {
                 concrete,
@@ -515,12 +527,30 @@ impl FunctionEmitter<'_> {
             arms.push_str(&format!(
                 "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{concrete_type}Inner{generics}>>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n"
             ));
+            if of_views {
+                let answer_of_view = self.write_override_forward(
+                    forward,
+                    &format!("smelt_handle.{method_name}{absences}"),
+                )?;
+                view_arms.push_str(&format!(
+                    "        if let Some(smelt_handle) = smelt_own.downcast_ref::<{concrete_type}{generics}>() {{ return {answer_of_view}; }}\n"
+                ));
+            }
         }
         if arms.is_empty() {
             return Ok(String::new());
         }
+        // A view has its object as one of the object's own class.
+        let through_view = if of_views {
+            format!(
+                "    if let Some(smelt_view) = self.smelt_view() {{\n        let smelt_own = smelt_view.{}();\n{view_arms}    }}\n",
+                crate::class_widening::overrides::OWN_CLASS
+            )
+        } else {
+            String::new()
+        };
         Ok(format!(
-            "    {{\n        let smelt_any = self.0.clone().smelt_any();\n{arms}        let _ = smelt_any;\n    }}\n"
+            "{through_view}    {{\n        let smelt_any = self.0.clone().smelt_any();\n{arms}        let _ = smelt_any;\n    }}\n"
         ))
     }
 
@@ -643,6 +673,7 @@ impl FunctionEmitter<'_> {
                 mut types,
             } in self.forwarded_classes(owner_class, &owner_param_idents, concrete)?
             {
+                self.add_inherited_type_params(concrete, implementation, &mut types);
                 self.add_own_type_params(implementation, &mut types);
                 let Some(forward) = self.override_forward(implementation, &types, given_count)?
                 else {
@@ -744,6 +775,36 @@ impl FunctionEmitter<'_> {
                 fixed,
             },
         }])
+    }
+
+    /// Adds to `types` what the type parameters of the class that declares
+    /// `implementation` stand for, where `concrete` inherits it.
+    fn add_inherited_type_params(
+        &self,
+        concrete: Symbol,
+        implementation: FuncId,
+        types: &mut OverrideTypes,
+    ) {
+        let Some(HirOrigin::ClassMethod { class, .. }) = self
+            .function_by_id(implementation)
+            .map(|target| &target.origin)
+        else {
+            return;
+        };
+        if *class == concrete {
+            return;
+        }
+        let bindings = CalleeTypeParamBindings::stated(
+            types.substitution.iter().map(|(param, ty)| (*param, *ty)),
+        );
+        let inherited = crate::classes::inherited_type_substitution(self.mir, concrete, *class);
+        types
+            .substitution
+            .extend(inherited.into_iter().map(|(param, ty)| {
+                let here =
+                    crate::generic_bindings::substituted_type_id_interning(self.mir, ty, &bindings);
+                (param, here.unwrap_or(ty))
+            }));
     }
 
     /// Adds to `types` what the type parameters of the method `implementation`

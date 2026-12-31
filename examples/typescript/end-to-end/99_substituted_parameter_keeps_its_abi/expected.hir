@@ -72,9 +72,8 @@ interned types
   t5 = Chain<Float>
   t6 = String
   t7 = Chain<String>
-  t8 = Unknown
-  t9 = None
-  t10 = fn(Float) -> Chain<Float>
-  t11 = List<Float>
-  t12 = fn(String) -> Chain<String>
-  t13 = List<String>
+  t8 = None
+  t9 = fn(Float) -> Chain<Float>
+  t10 = List<Float>
+  t11 = fn(String) -> Chain<String>
+  t12 = List<String>

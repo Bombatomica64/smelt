@@ -62,6 +62,15 @@ impl GenericDecision {
         self.lifted.len()
     }
 
+    /// Whether `function` declares its type parameter `name`, and not as a Rust generic.
+    pub(crate) fn erases(&self, function: &MirFunction, name: Symbol) -> bool {
+        function.type_params.iter().any(|param| param.name == name)
+            && !self
+                .lifted
+                .get(&function.id)
+                .is_some_and(|lifted| lifted.contains(&name))
+    }
+
     /// The uses that keep type parameters erased.
     pub(crate) const fn uses(&self) -> &TypeParamUses {
         &self.uses
@@ -159,7 +168,7 @@ impl EmitContext {
                 if allowed.is_empty() {
                     continue;
                 }
-                let missing = || self.lifting_facts.missing(mir).held_by(function);
+                let missing = || self.body_analyses.missing_elements(mir).held_by(function);
                 let mut found = Vec::new();
                 // In declaration order: the set has none.
                 for param in &function.type_params {
