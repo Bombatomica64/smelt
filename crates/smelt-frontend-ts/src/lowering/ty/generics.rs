@@ -290,6 +290,147 @@ impl ModuleBuilder<'_> {
         self.push_constraint_resolving_scope(params, false)
     }
 
+    /// The function type `ty` where its signature declares the type parameters `declared`.
+    pub(in crate::lowering) fn listing_own_params(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        declared: &[TypeParamDef],
+    ) -> smelt_hir::TypeId {
+        self.listing_params(ty, smelt_hir::own_params::listed(declared))
+    }
+
+    /// [`Self::listing_own_params`] where the parameters `written` are in scope.
+    pub(in crate::lowering) fn listing_params_in_scope(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        written: Option<&oxc::ast::ast::TSTypeParameterDeclaration<'_>>,
+    ) -> smelt_hir::TypeId {
+        let written = written.into_iter().flat_map(|written| &written.params);
+        let in_scope = written.filter_map(|param| {
+            let param = self.types.param_type(param.name.name.as_str())?;
+            match self.ctx.krate.types.get(param) {
+                Some(Type::TypeParam { name }) => Some(*name),
+                _ => None,
+            }
+        });
+        let type_params = in_scope.collect();
+        self.listing_params(ty, type_params)
+    }
+
+    /// The function type `ty` where its signature lists `type_params`.
+    fn listing_params(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        type_params: Vec<smelt_hir::Symbol>,
+    ) -> smelt_hir::TypeId {
+        let types = &mut self.ctx.krate.types;
+        match types.get(ty) {
+            Some(Type::Function(function)) if !type_params.is_empty() => {
+                let function = FunctionType {
+                    type_params,
+                    ..function.clone()
+                };
+                self.ctx.krate.own_params.extend(types.own_names(&function));
+                types.intern(Type::Function(function))
+            }
+            _ => ty,
+        }
+    }
+
+    /// `context`, the signature expected of the closure at `span`, as the closure's body has
+    /// it: the parameters it lists are the ones the closure writes itself, when it writes as
+    /// many, else they are declared for the body in the scope of the closure's `own`, and
+    /// join those. A declaration that returns a function of the type has them so too.
+    pub(in crate::lowering) fn context_in_body(
+        &mut self,
+        context: FunctionType,
+        span: Span,
+        own: &mut Vec<TypeParamDef>,
+    ) -> FunctionType {
+        let written = smelt_hir::own_params::listed(own);
+        let mut declared = Vec::new();
+        if written.len() == context.type_params.len() {
+            let types = &mut self.ctx.krate.types;
+            declared.extend(
+                written
+                    .into_iter()
+                    .map(|name| types.intern(Type::TypeParam { name })),
+            );
+        }
+        for position in declared.len()..context.type_params.len() {
+            let key = format!(
+                "T{position}\u{1f}tp{}:@{}",
+                self.module_key.as_str(),
+                span.start
+            );
+            let mut names = std::iter::once("T".to_owned())
+                .chain((1u32..).map(|number| format!("T{number}")))
+                .filter(|name| self.types.param_type(name).is_none());
+            let spelling = names.nth(position).unwrap_or_default();
+            let symbols = &mut self.ctx.krate.symbols;
+            let name = symbols.intern_rendered(&key, &spelling);
+            let param = self.ctx.krate.types.intern(Type::TypeParam { name });
+            self.types
+                .rebind_innermost(&format!("\u{1f}expected:{}", name.0), param);
+            declared.push(param);
+            own.push(TypeParamDef {
+                name,
+                constraint: None,
+                default: None,
+                span,
+                implicit_param: None,
+                callable_view: None,
+            });
+        }
+        if declared.is_empty() {
+            context
+        } else {
+            self.ctx.krate.types.opened(&context, &declared)
+        }
+    }
+
+    /// Reads `answer`, what a call answers, outside the signature called: a parameter the
+    /// signature lists is one no scope declares there, an open position.
+    pub(in crate::lowering) fn open_answer(
+        &mut self,
+        answer: smelt_hir::ExprId,
+        body: &mut smelt_hir::Body,
+    ) {
+        let index = usize::try_from(answer.0).ok();
+        let Some(node) = index.and_then(|index| body.exprs.get_mut(index)) else {
+            return;
+        };
+        let listed = self.ctx.krate.types.unlisted_own_params(node.ty);
+        if listed.is_empty() {
+            return;
+        }
+        let open: HashMap<_, _> = listed
+            .into_iter()
+            .map(|own| {
+                let key = format!("T\u{1f}answered:{}", own.0);
+                let name = self.ctx.krate.symbols.intern_rendered(&key, "T");
+                self.ctx.krate.own_params.push((name, own));
+                (own, self.ctx.krate.types.intern(Type::TypeParam { name }))
+            })
+            .collect();
+        node.ty = self.substitute_type_params(node.ty, &open);
+    }
+
+    /// Gives `closure`, lowered in the scope of the type parameters `declared`, the type a
+    /// value of it has outside.
+    pub(in crate::lowering) fn close_signature(
+        &mut self,
+        closure: smelt_hir::ExprId,
+        declared: &[TypeParamDef],
+        body: &mut smelt_hir::Body,
+    ) {
+        let ty = self.listing_own_params(Self::expr_ty(body, closure), declared);
+        let index = usize::try_from(closure.0).ok();
+        if let Some(node) = index.and_then(|index| body.exprs.get_mut(index)) {
+            node.ty = ty;
+        }
+    }
+
     /// The scope [`Self::push_closure_type_parameter_scope`] describes; with
     /// `keep_erased_bounds`, a parameter whose constraint admits every object
     /// (`T extends JSONValue | {} | InvalidJSONValue`, see [`Self::bound_erases`])

@@ -260,7 +260,7 @@ export async function attempt(limit: number): Promise<number> {
     let body = rust_fn(&source, "attempt");
     assert_eq!(body.matches("loop {").count(), 1, "{body}");
     assert_eq!(body.matches(".await").count(), 1, "{body}");
-    assert_eq!(body.matches("catch_unwind").count(), 1, "{body}");
+    assert_eq!(body.matches("smelt_catch_panic(").count(), 1, "{body}");
     assert!(body.contains("continue;"), "{body}");
 }
 

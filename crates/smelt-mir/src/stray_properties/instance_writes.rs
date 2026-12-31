@@ -17,18 +17,22 @@
 //! A handle that only ever held objects made at its own type, like the `this` of a
 //! constructor, shows no other instance: a write through it is of the type its object
 //! has.
+//!
+//! Neither does any handle in Python: a type parameter that a class writes is invariant
+//! there, so a `Holder[int]` is given for no other `Holder`.
 
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::record_views::counts_as_number;
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Symbol, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
+use smelt_hir::{Language, Symbol, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
 
 use super::{
     Property, PropertyKey, Record, Seen, changed_property, mentions_param, receiver_types, records,
     seen_as, written_property,
 };
 use crate::int_bools::operand_ty;
+use crate::opt::shared_locals::SharedLocals;
 use crate::type_arguments::substitute_and_intern;
 use crate::{
     BodyOwner, Callee, ClosureId, FuncId, HirOrigin, LocalId, Mir, MirBody, MirFunction, Operand,
@@ -126,6 +130,49 @@ fn leaves(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
     }
 }
 
+/// The sort of value a scalar of type `ty` is.
+fn scalar_sort(types: &TypeInterner, ty: TypeId) -> Option<Type> {
+    Some(match types.get(ty)? {
+        Type::Float | Type::Int | Type::FixedInt(_) => Type::Float,
+        Type::String | Type::Variants(_) => Type::String,
+        own @ (Type::Bool | Type::BigInt | Type::Symbol) => own.clone(),
+        _ => return None,
+    })
+}
+
+/// Whether a value of `mir` can be taken at a type that is not its own: one is of no
+/// known type somewhere, or is asserted to be of another.
+fn has_untyped(mir: &Mir) -> bool {
+    let mut found = false;
+    mir.visit_types(&mut |ty| found |= !found && is_untyped(&mir.types, ty));
+    found
+        || mir
+            .bodies()
+            .flat_map(|body| body.blocks)
+            .flat_map(|block| &block.statements)
+            .any(|statement| matches!(statement.value(), Some(Rvalue::UnknownCast { .. })))
+}
+
+/// Whether a value of type `ty` is, or holds, one of no known type.
+fn is_untyped(types: &TypeInterner, ty: TypeId) -> bool {
+    types.get(ty).is_none_or(|found| {
+        *found == Type::Unknown || found.children().any(|child| is_untyped(types, child))
+    })
+}
+
+/// Whether no value is of both types. A `Holder<number>` is no `Holder<string>`, so in
+/// a program that is typed throughout ([`has_untyped`]) no handle of the one shows an
+/// object made as the other.
+fn disjoint(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
+    match (types.get(held), types.get(wide)) {
+        (Some(Type::Union(arms)), _) => arms.iter().all(|arm| disjoint(types, *arm, wide)),
+        (_, Some(Type::Union(arms))) => arms.iter().all(|arm| disjoint(types, held, *arm)),
+        _ => scalar_sort(types, held)
+            .zip(scalar_sort(types, wide))
+            .is_some_and(|(own, seen)| own != seen),
+    }
+}
+
 /// The search of one program.
 struct Search<'mir, 'types> {
     /// The program.
@@ -134,6 +181,8 @@ struct Search<'mir, 'types> {
     types: &'types mut TypeInterner,
     /// The function each closure is made in.
     makers: HashMap<ClosureId, FuncId>,
+    /// The variables of each body that a closure can write.
+    shared: SharedLocals,
     /// The [`built_locals`] of the bodies asked about.
     built: HashMap<BodyOwner, HashSet<LocalId>>,
 }
@@ -151,7 +200,7 @@ impl<'mir> Search<'mir, '_> {
     fn is_built(&mut self, body: MirBody<'_>, local: LocalId) -> bool {
         self.built
             .entry(body.owner)
-            .or_insert_with(|| built_locals(self.mir, body))
+            .or_insert_with(|| built_locals(self.mir, &self.shared, body))
             .contains(&local)
     }
 
@@ -182,13 +231,18 @@ impl<'mir> Search<'mir, '_> {
         None
     }
 
-    /// Every write the bodies of the program do themselves.
+    /// Every write the bodies of the program do themselves, but for those in Python (see
+    /// the module docs).
     fn own_writes(&mut self) -> Vec<Write<'mir>> {
         let mut found = Vec::new();
         for body in self.mir.bodies() {
             let Some(function) = self.function_of(body.owner) else {
                 continue;
             };
+            let written_in = self.mir.function(function).map(|own| own.language);
+            if written_in == Some(Language::Python) {
+                continue;
+            }
             for (base, ty, key) in body_writes(self.mir, body) {
                 let mut seen = receiver_types(self.types, ty);
                 seen.retain(|through| self.generic(*through));
@@ -445,10 +499,12 @@ pub fn instance_writes(mir: &Mir, types: &mut TypeInterner) -> Vec<InstanceWrite
     if mir.classes.iter().all(|class| class.type_params.is_empty()) {
         return Vec::new();
     }
+    let is_typed = !has_untyped(mir);
     let mut search = Search {
         mir,
         types,
         makers: mir.closure_owners(),
+        shared: SharedLocals::of(mir),
         built: HashMap::new(),
     };
     let writes = search.concrete_writes();
@@ -483,6 +539,7 @@ pub fn instance_writes(mir: &Mir, types: &mut TypeInterner) -> Vec<InstanceWrite
             {
                 if let Some(wide) = view.property(own)
                     && leaves(search.types, own.ty, wide)
+                    && !(is_typed && disjoint(search.types, own.ty, wide))
                 {
                     found.push(InstanceWrite {
                         owner: object.owner,
@@ -549,23 +606,12 @@ fn body_writes<'mir>(mir: &'mir Mir, body: MirBody<'mir>) -> Vec<BodyWrite<'mir>
 }
 
 /// The locals of `body` that only ever hold objects made at the local's own type.
-fn built_locals(mir: &Mir, body: MirBody<'_>) -> HashSet<LocalId> {
+fn built_locals(mir: &Mir, shared: &SharedLocals, body: MirBody<'_>) -> HashSet<LocalId> {
     let mut made: HashSet<LocalId> = HashSet::new();
     let mut copied: Vec<(LocalId, LocalId)> = Vec::new();
     let mut other: HashSet<LocalId> = body.params.iter().copied().collect();
-    other.extend(body.captures.iter().filter_map(|it| it.target_local));
-    // A closure may give a variable it shares another object.
-    other.extend(
-        body.blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .flat_map(|it| {
-                let Some(Rvalue::Closure { captures, .. }) = it.value() else {
-                    return Vec::new();
-                };
-                captures.iter().filter_map(Operand::local).collect()
-            }),
-    );
+    // A closure may give a variable it writes another object.
+    other.extend(shared.of_body(body.owner).into_iter().flatten());
     let ty = |local: LocalId| Some(peel_optional(&mir.types, body.local_decl(local)?.ty).0);
     for block in body.blocks {
         for statement in &block.statements {

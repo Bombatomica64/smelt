@@ -1,0 +1,5 @@
+True False True
+True False True 0
+Tree(value=1, kids=[Tree(value=2, kids=[]), Tree(value=3, kids=[Tree(value=4, kids=[])])])
+True False True
+True False False

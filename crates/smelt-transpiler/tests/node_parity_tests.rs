@@ -2925,6 +2925,17 @@ fn date_local_tz() -> TestResult {
     )
 }
 
+/// The parts of a `Date` outside their calendar range, across the hours a zone skips
+/// and repeats.
+#[test]
+fn date_parts_as_numbers() -> TestResult {
+    verify_node_parity_in_zones(
+        "date_parts_as_numbers",
+        &[],
+        &["Europe/Rome", "America/New_York"],
+    )
+}
+
 /// Zoned dates retain their instant and use the explicit zone for local
 /// fields, mutation and formatting in both erased and typed Date paths.
 #[test]
@@ -6817,4 +6828,24 @@ fn number_remainder() -> TestResult {
 #[test]
 fn unused_receivers() -> TestResult {
     verified_program("unused_receivers", &[]).map(drop)
+}
+
+/// The value a `Map` has for a key, with the `Map` written in each way and by each
+/// name before and after its last use.
+#[test]
+fn map_value_in_place() -> TestResult {
+    verified_program("map_value_in_place", &[]).map(drop)
+}
+
+/// A test for `undefined` or `null` with the absent value on the left.
+#[test]
+fn absence_on_the_left() -> TestResult {
+    verified_program("absence_on_the_left", &[]).map(drop)
+}
+
+/// A list and a `Map` written right after a choice whose branches use a value in them
+/// last.
+#[test]
+fn last_use_in_a_branch() -> TestResult {
+    verified_program("last_use_in_a_branch", &[]).map(drop)
 }

@@ -1,0 +1,8 @@
+3 s! undefined 2
+now
+8 8 true
+14
+6 7
+true 0 3
+11
+accessor seen false; init made 5; init size 3; init pair 4; init #inner 6; set size 8; get size; get pair; set pair 7; get pair; get made; set made 6; get made; get #inner; set #inner 7; get #inner; init size 3; init pair 4; init #inner 6; get size; init size 3; init pair 4; init #inner 6; get size; get pair

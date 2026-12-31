@@ -90,7 +90,7 @@ impl ModuleBuilder<'_> {
         let declared = if let Some(facts) = self.class_param_facts.get(&class) {
             let default = facts.get(index)?.default.clone()?;
             let names = self.class_params(class).iter().filter_map(|param| self.ctx.krate.symbols.get(*param).map(str::to_owned)).collect();
-            let enclosing = std::mem::replace(&mut self.function_type_params, names);
+            let enclosing = std::mem::replace(&mut self.function_type_params, ScopedParams::of(names));
             let lowered = self.annotation_to_hir(&default).ok();
             self.function_type_params = enclosing;
             lowered?

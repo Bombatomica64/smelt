@@ -263,10 +263,11 @@ impl FunctionEmitter<'_> {
         let dropped_binding = rendered.shape() == RustShape::Erased && !faithfully_unknown;
         debug_assert!(
             !dropped_binding,
-            "type parameter `{}` was reported Concrete at type {bound:?} while emitting `{}`, but \
+            "type parameter `{}` was reported Concrete at type {:?} while emitting `{}`, but \
              rendered as `SmeltUnknown`: the call site's binding reached the renderer and was then \
              erased",
             self.symbol_name(name).unwrap_or("<unnameable>"),
+            self.mir.types.get(bound),
             self.seam_context_name(),
         );
     }

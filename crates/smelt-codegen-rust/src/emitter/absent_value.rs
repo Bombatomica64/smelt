@@ -97,6 +97,21 @@ impl FunctionEmitter<'_> {
             .transpose()
     }
 
+    /// What an optional of `target` gives a slot of type `target` where it holds nothing,
+    /// or `None` where it has to hold a value.
+    pub(super) fn absence_unwrapped(
+        &self,
+        target: TypeId,
+        absence: smelt_hir::Absence,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        // One narrowed to the union it holds is present.
+        if self.concrete_union_members(target).is_some() {
+            return Ok(None);
+        }
+        self.held_absence(target, absence, scope)
+    }
+
     /// What the type parameter `name`, a generic of the function being emitted,
     /// spells `absence` as. Its instantiation says, through the parameter's
     /// conversion: `None` for an optional, `NaN` for a number, `"undefined"` for

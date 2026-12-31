@@ -477,7 +477,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        self.push_closure_function_type_parameter_scope(
+        let own = self.push_closure_function_type_parameter_scope(
             function.type_parameters.as_deref(),
             crate::lowering::ty::element_params::FunctionSignature::of_function(function),
         )?;
@@ -507,6 +507,7 @@ impl ModuleBuilder<'_> {
                     }
                 });
             Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
+                type_params: smelt_hir::own_params::listed(&own),
                 required_params: Some(required_params),
                 is_async: function.r#async,
                 ..FunctionType::new(params, return_ty)

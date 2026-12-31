@@ -178,6 +178,8 @@ impl FunctionEmitter<'_> {
                     (None, _) => self.value_at_type(arg, target_ty)?,
                 };
                 rendered_args.push(self.given_to(function, param, value).into_string());
+            } else if let Some(value) = self.present_argument((function, param), arg, target_ty)? {
+                rendered_args.push(value.into_string());
             } else {
                 let value = self.value_at_type(arg, target_ty)?;
                 rendered_args.push(self.given_to(function, param, value).into_string());

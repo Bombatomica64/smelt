@@ -967,14 +967,17 @@ fn prototype_method_entries(
 /// The methods `class`'s prototype object names whose own body a subclass
 /// overrides: each is emitted once more in the class's `impl`, under its
 /// [`crate::classes::super_copy_name`], without the dispatch to the override
-/// (see [`crate::class_polymorphism::method_overridden_below`]). Empty when
-/// the program never reaches a class prototype reflectively.
+/// (see [`crate::class_polymorphism::method_overridden_below`]). So is one that
+/// a value holds and a call runs on another instance. Empty when the program
+/// does neither.
 pub(crate) fn prototype_own_copies(
     mir: &Mir,
     context: &EmitContext,
     class: &MirClass,
 ) -> Result<Vec<FuncId>, EmitError> {
-    if !class_has_prototype_methods(mir, context, class)? {
+    let on_prototype = class_has_prototype_methods(mir, context, class)?;
+    let as_values = context.demand().has(Need::MethodReceivers);
+    if !on_prototype && !as_values {
         return Ok(Vec::new());
     }
     let mut copies = Vec::new();
@@ -988,9 +991,13 @@ pub(crate) fn prototype_own_copies(
         let Some(source_name) = mir.names.get(name).or_else(|| mir.symbols.get(name)) else {
             continue;
         };
+        let named = on_prototype && method_is_proto_eligible(mir, context, class.name, function);
+        // A method taken as a value runs its own body on what its call names.
+        let taken =
+            as_values && smelt_mir::this_channel::method_asks_for_receiver(mir, class.name, name);
         if source_name.starts_with(SETTER_PREFIX)
             || source_name.starts_with(GETTER_PREFIX)
-            || !method_is_proto_eligible(mir, context, class.name, function)
+            || !(named || taken)
         {
             continue;
         }
@@ -1509,24 +1516,15 @@ pub(crate) fn static_receiver_path(
     context: &EmitContext,
     class: smelt_hir::Symbol,
 ) -> Result<String, EmitError> {
-    let rust_class = context.names().type_name(class)?.as_str().to_owned();
-    let erased_params: Vec<String> = crate::classes::find_class(mir, class)
-        .into_iter()
-        .flat_map(|found| &found.type_params)
-        .map(|param| {
-            crate::emitter::record_absence::listed_placeholder(
-                context,
-                class,
-                param.name,
-                "SmeltUnknown",
-            )
-        })
-        .collect();
-    Ok(if erased_params.is_empty() {
-        rust_class
-    } else {
-        format!("{rust_class}::<{}>", erased_params.join(", "))
-    })
+    let mut path = context.names().type_name(class)?.as_str().to_owned();
+    if let Some(found) = crate::classes::find_class(mir, class) {
+        let args = crate::classes::every_param_at(context, found, "SmeltUnknown");
+        if !args.is_empty() {
+            path.push_str("::");
+            path.push_str(&args);
+        }
+    }
+    Ok(path)
 }
 
 /// A class's static methods as `(property key, erased function)` entries of its

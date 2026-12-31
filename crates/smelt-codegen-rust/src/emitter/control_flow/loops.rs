@@ -754,13 +754,10 @@ impl FunctionEmitter<'_> {
     ) -> Result<(), EmitError> {
         let labels = self.open_match(scrutinee, arms, out)?;
         let match_declared = self.declared_scope();
-        for arm in arms {
-            out.push_str(&format!(
-                "        {} => {{\n",
-                self.match_label_text_for_scrutinee(&arm.label, labels)?
-            ));
-            if arm.target != join {
-                self.emit_join_region_arm(arm.target, join, stop, out)?;
+        for (label, target) in self.shared_arms(arms, default, labels)? {
+            out.push_str(&format!("        {label} => {{\n"));
+            if target != join {
+                self.emit_join_region_arm(target, join, stop, out)?;
             }
             out.push_str("        }\n");
             match_declared.reset();

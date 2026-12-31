@@ -1,0 +1,13 @@
+2 True False
+{range(0, 3): 2}
+[range(0, 3), 'a', {range(0, 2): 1}, {range(0, 4)}] True True 1 True False
+frozenset({range(0, 1)}) True True
+range object index out of range
+9 range(0, 10, 3) 4 1 0 True False 9 [0, 1] [9, 8]
+True True False True False
+overflow Python int too large to convert to C ssize_t
+True some
+range(0, 0)
+True True True
+True False False
+False True True

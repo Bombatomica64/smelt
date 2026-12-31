@@ -1581,9 +1581,12 @@ impl FunctionEmitter<'_> {
         let length = function
             .required_params
             .unwrap_or_else(|| function.rest.unwrap_or(function.params.len()));
-        let register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE;
-        Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_function_value = {value_text}; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) {{ smelt_callable_object }} else {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text}); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); {register}(&smelt_erased_function, {length}.0); SmeltUnknown::Function(smelt_erased_function) }} }}", value_text = value_text.delimited()
-        ))))
+        self.untyped_read(
+            Need::ErasedCallable,
+            format_args!(
+                "smelt_erase_callable({value_text}, {length}.0, |smelt_function_value| ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text}))",
+                value_text = value_text.as_block_value()
+            ),
+        )
     }
 }

@@ -133,16 +133,51 @@ impl LoweredSources {
     }
 }
 
+/// Who runs the definition-time code of a run, once its sources are checked.
+#[derive(Clone, Copy)]
+enum Specialize<'run> {
+    /// No one: each definition only the host could make is reported.
+    Never,
+    /// The host of a manifest, at this path.
+    Manifest(&'run Config, &'run Path),
+    /// The same, where code the host cannot run counts as [`Self::Never`].
+    Scan(&'run Config, &'run Path),
+    /// The host of the program with this entry.
+    Program(&'run Path),
+}
+
+impl Specialize<'_> {
+    /// Runs the code of `sources`, but the class decorators that the checker, by
+    /// `facts`, says answer nothing: the program calls those.
+    fn run(
+        self,
+        sources: &[&ManifestSource],
+        facts: Option<&smelt_ts_model::TsTypeFacts>,
+    ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>> {
+        match self {
+            Self::Never => Ok(PreparedSpecialization::none()),
+            Self::Manifest(config, path) => {
+                crate::specialization::prepare(config, path, sources, facts)
+            }
+            Self::Scan(config, path) => {
+                Ok(crate::specialization::prepare(config, path, sources, facts)
+                    .unwrap_or_else(|_unrunnable| PreparedSpecialization::none()))
+            }
+            Self::Program(entry) => crate::specialization::prepare_file(entry, sources, facts),
+        }
+    }
+}
+
 /// One lowering run, resolved and ready; see the module docs.
-pub(crate) struct ManifestLowering {
+pub(crate) struct ManifestLowering<'run> {
     /// Every source of the run, in dependency order.
     sources: Vec<ManifestSource>,
     /// Frontend file id of each source.
     file_ids: Vec<FileId>,
     /// Rust-facing module body name of each source.
     module_names: Vec<String>,
-    /// Materialized specialization data.
-    specialization: PreparedSpecialization,
+    /// Who runs its definition-time code.
+    specialize: Specialize<'run>,
     /// Project sources the dependency closure did not reach.
     outside_crate: HashSet<String>,
     /// Directory paths in erasure records are relative to.
@@ -154,15 +189,14 @@ pub(crate) struct ManifestLowering {
     run_order: Vec<Option<u32>>,
 }
 
-impl ManifestLowering {
+impl<'run> ManifestLowering<'run> {
     /// Resolves the entries of the manifest at `manifest_path`.
     pub(crate) fn for_manifest(
-        config: &Config,
-        manifest_path: &Path,
+        config: &'run Config,
+        manifest_path: &'run Path,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::resolve(config, manifest_path, |sources| {
-            crate::specialization::prepare(config, manifest_path, sources)
-        })
+        let specialize = Specialize::Manifest(config, manifest_path);
+        Self::resolve(config, manifest_path, specialize)
     }
 
     /// Like [`Self::for_manifest`], for a caller that only enumerates
@@ -171,25 +205,19 @@ impl ManifestLowering {
     /// unspecialized, and lowering reports each as `specialization-required`
     /// beside every other blocker, instead of the run ending with none.
     pub(crate) fn for_blocker_scan(
-        config: &Config,
-        manifest_path: &Path,
+        config: &'run Config,
+        manifest_path: &'run Path,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::resolve(config, manifest_path, |sources| {
-            Ok(
-                crate::specialization::prepare(config, manifest_path, sources)
-                    .unwrap_or_else(|_unrunnable| PreparedSpecialization::none()),
-            )
-        })
+        let specialize = Specialize::Scan(config, manifest_path);
+        Self::resolve(config, manifest_path, specialize)
     }
 
-    /// Resolves the manifest's entries, with `specialize` deciding what
-    /// definition-time code materializes to.
+    /// Resolves the manifest's entries, with `specialize` running its
+    /// definition-time code.
     fn resolve(
         config: &Config,
         manifest_path: &Path,
-        specialize: impl FnOnce(
-            &[&ManifestSource],
-        ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>>,
+        specialize: Specialize<'run>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let manifest_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
         let test_paths = discover_test_paths(config, manifest_dir)?;
@@ -228,7 +256,6 @@ impl ManifestLowering {
             .into());
         }
         let ordered = sources.iter().collect::<Vec<_>>();
-        let specialization = timing::measure("manifest.specialize", || specialize(&ordered))?;
         let outside_crate = sources_outside_crate(config, manifest_dir, &ordered);
         // The program's entry module is the crate's `main`: its top-level code
         // is what running the program runs, as `for_file` names its target.
@@ -249,7 +276,7 @@ impl ManifestLowering {
             sources,
             file_ids,
             module_names,
-            specialization,
+            specialize,
             outside_crate,
             project_dir: manifest_dir.to_path_buf(),
             focus: None,
@@ -263,24 +290,20 @@ impl ManifestLowering {
     /// No code runs: a definition only the host could make is reported as
     /// `specialization-required`.
     pub(crate) fn for_file(file: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::resolve_file(file, |_| Ok(PreparedSpecialization::none()))
+        Self::resolve_file(file, Specialize::Never)
     }
 
     /// [`Self::for_file`], with definition-time code run as a build runs it, so
     /// the crate is the one `smelt build` emits.
-    pub(crate) fn for_program(file: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::resolve_file(file, |sources| {
-            crate::specialization::prepare_file(Path::new(file), sources)
-        })
+    pub(crate) fn for_program(file: &'run str) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::resolve_file(file, Specialize::Program(Path::new(file)))
     }
 
-    /// Resolves `file` and its local imports, with `specialize` deciding what
-    /// definition-time code materializes to.
+    /// Resolves `file` and its local imports, with `specialize` running its
+    /// definition-time code.
     fn resolve_file(
         file: &str,
-        specialize: impl FnOnce(
-            &[&ManifestSource],
-        ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>>,
+        specialize: Specialize<'run>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let target = PathBuf::from(file);
         let root = read_manifest_source(target.clone())?;
@@ -289,7 +312,6 @@ impl ManifestLowering {
         let sources = in_dependency_order(closure);
         let focus = sources.iter().position(|source| source.path == target);
         let ordered = sources.iter().collect::<Vec<_>>();
-        let specialization = specialize(&ordered)?;
         let module_names = manifest_module_names(&ordered, |source| {
             if source.path == target {
                 ENTRY_MODULE_NAME.to_owned()
@@ -304,7 +326,7 @@ impl ManifestLowering {
             sources,
             file_ids,
             module_names,
-            specialization,
+            specialize,
             outside_crate: HashSet::new(),
             project_dir: PathBuf::from("."),
             focus,
@@ -329,7 +351,7 @@ impl ManifestLowering {
     ///
     /// When a cross-language provider fails to lower: the full lowering
     /// would fail on the same module.
-    pub(crate) fn check(self) -> Result<Checked<ReadyLowering>, Box<dyn std::error::Error>> {
+    pub(crate) fn check(self) -> Result<Checked<ReadyLowering<'run>>, Box<dyn std::error::Error>> {
         let ordered = self.sources.iter().collect::<Vec<_>>();
         let graph = ModuleGraph::new(&ordered);
         let mut stubs = CrossLanguageStubs::default();
@@ -368,9 +390,13 @@ impl ManifestLowering {
             ))
         });
         let report = CheckReport::new(ts_check.language_check(&graph), python);
+        let specialization = timing::measure("manifest.specialize", || {
+            self.specialize.run(&ordered, ts_check.facts.as_ref())
+        })?;
         Ok(Checked::new(
             ReadyLowering {
                 run: self,
+                specialization,
                 ts_check,
                 report: report.clone(),
             },
@@ -399,7 +425,7 @@ impl ManifestLowering {
             file_ids: file_ids(sources.len())?,
             module_names,
             sources,
-            specialization: PreparedSpecialization::none(),
+            specialize: Specialize::Never,
             outside_crate: HashSet::new(),
             project_dir: self.project_dir.clone(),
             focus: None,
@@ -411,7 +437,7 @@ impl ManifestLowering {
             crate::type_gate::LanguageCheck::Absent,
         );
         let inputs = ModuleInputs {
-            specialization: &run.specialization,
+            specialization: &PreparedSpecialization::none(),
             ts_facts,
             check: &unchecked,
         };
@@ -420,9 +446,11 @@ impl ManifestLowering {
 }
 
 /// A run whose sources were checked, ready to lower; see [`ManifestLowering::check`].
-pub(crate) struct ReadyLowering {
+pub(crate) struct ReadyLowering<'run> {
     /// The resolved run.
-    run: ManifestLowering,
+    run: ManifestLowering<'run>,
+    /// Materialized specialization data.
+    specialization: PreparedSpecialization,
     /// What the TypeScript checker made of the sources (its facts feed lowering).
     ts_check: TsCheck,
     /// The checkers' verdict, which decides how far each source is trusted.
@@ -461,7 +489,7 @@ impl Learned {
 /// seed scan, then the predeclaration pass, so no module body lowers before
 /// the crate-wide facts exist.
 fn prepare_run<'run>(
-    run: &'run ManifestLowering,
+    run: &'run ManifestLowering<'_>,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
     learned: &Learned,
 ) -> Result<Prepared<'run>, Box<dyn std::error::Error>> {
@@ -478,7 +506,7 @@ fn prepare_run<'run>(
 
 /// Lowers every source of `run` into one crate; the first file that fails stops it.
 fn lower_run(
-    run: &ManifestLowering,
+    run: &ManifestLowering<'_>,
     inputs: ModuleInputs<'_>,
 ) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
     lower_agreeing(run, inputs).1
@@ -510,7 +538,7 @@ fn lower_run(
 /// Each time adds a class or a type parameter, or takes a record from those that are closed,
 /// of which a program has so many.
 fn lower_agreeing(
-    run: &ManifestLowering,
+    run: &ManifestLowering<'_>,
     inputs: ModuleInputs<'_>,
 ) -> (Learned, Result<LoweredCrate, Box<dyn std::error::Error>>) {
     let mut learned = Learned::default();
@@ -583,7 +611,7 @@ fn open_records_of(mir: &smelt_mir::Mir) -> BTreeSet<String> {
 
 /// Lowers every source of `run`, which `prepared` is ready for.
 fn lower_prepared(
-    run: &ManifestLowering,
+    run: &ManifestLowering<'_>,
     inputs: ModuleInputs<'_>,
     prepared: Prepared<'_>,
 ) -> Result<LoweredCrate, Box<dyn std::error::Error>> {
@@ -648,11 +676,11 @@ fn lower_prepared(
     })
 }
 
-impl ReadyLowering {
+impl ReadyLowering<'_> {
     /// The whole-crate inputs of this run's module lowerings.
     fn module_inputs(&self) -> ModuleInputs<'_> {
         ModuleInputs {
-            specialization: &self.run.specialization,
+            specialization: &self.specialization,
             ts_facts: self.ts_check.facts.as_ref(),
             check: &self.report,
         }
