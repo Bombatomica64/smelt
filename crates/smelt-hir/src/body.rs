@@ -435,9 +435,10 @@ impl Body {
         let ExprKind::UnknownCast { value, .. } = self.expression(expr)?.kind else {
             return None;
         };
-        match self.expression(value)?.kind {
-            ExprKind::PresentValue { value: held, .. } => Some(held),
-            _ => Some(value),
+        if let ExprKind::PresentValue { value: held, .. } = self.expression(value)?.kind {
+            Some(held)
+        } else {
+            Some(value)
         }
     }
 
