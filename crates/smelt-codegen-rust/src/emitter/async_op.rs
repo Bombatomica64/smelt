@@ -378,7 +378,7 @@ impl FunctionEmitter<'_> {
     fn promise_reaction(
         &self,
         (handler, handler_text): (&Operand, &str),
-        (given, given_ty): (&RustExpr, Option<TypeId>),
+        (given, given_ty): (&RustExpr, TypeId),
         output_ty: TypeId,
         passed: &str,
     ) -> Result<String, EmitError> {
@@ -397,10 +397,7 @@ impl FunctionEmitter<'_> {
         };
         match self.promise_handler(ty) {
             Handler::Typed { function, absences } => {
-                let argument = match given_ty {
-                    Some(source_ty) => self.promised_argument(function, given, source_ty)?,
-                    None => given.clone(),
-                };
+                let argument = self.promised_argument(function, given, given_ty)?;
                 let called = if absences == 0 {
                     handler_text
                 } else {
@@ -423,10 +420,7 @@ impl FunctionEmitter<'_> {
                 })
             }
             Handler::Untyped => {
-                let argument = match given_ty {
-                    Some(source_ty) => self.erase_rendered(given, source_ty)?,
-                    None => given.clone(),
-                };
+                let argument = self.erase_rendered(given, given_ty)?;
                 let answer = answered(
                     &self.untyped_handler_call(&argument)?,
                     self.type_id(Type::Unknown)?,
@@ -1376,7 +1370,7 @@ impl FunctionEmitter<'_> {
         let value = RustExpr::path("smelt_value");
         let fulfilled = self.promise_reaction(
             (callback, &callback_expr),
-            (&value, Some(*value_ty)),
+            (&value, *value_ty),
             *output_ty,
             &self.passed_value(callback, *value_ty, *output_ty)?,
         )?;
@@ -1387,7 +1381,7 @@ impl FunctionEmitter<'_> {
                 (on_rejected, &rejected_expr),
                 (
                     &crate::thrown::thrown_value_expr(&RustExpr::path("smelt_error")),
-                    None,
+                    self.type_id(Type::Unknown)?,
                 ),
                 *output_ty,
                 "Err(smelt_error)",
@@ -1478,7 +1472,7 @@ impl FunctionEmitter<'_> {
             (callback, &callback_expr),
             (
                 &crate::thrown::thrown_value_expr(&RustExpr::path("smelt_error")),
-                None,
+                self.type_id(Type::Unknown)?,
             ),
             *output_ty,
             "Err(smelt_error)",

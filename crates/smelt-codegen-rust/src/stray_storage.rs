@@ -20,7 +20,8 @@
 //! So is an optional property that a view declares and the record does not, when
 //! the record is untyped (`crate::untyped_records`): `{ a: number }` read from an
 //! `any` and seen as `{ a: number; b?: string }` may have a `b` of any type
-//! ([`StrayPlan::may_be_undeclared`]).
+//! ([`StrayPlan::may_be_undeclared`]). So is the `message` of an `Error`, once the
+//! program writes one through an object without a type.
 //!
 //! An `int32` property seen as a `number` is one of them: `1.5` is a `number`
 //! its `i32` does not have, and is not cut to fit.
@@ -359,6 +360,7 @@ impl StrayPlan {
         }
         plan.mistyped = !plan.stored.is_empty();
         plan.keep_undeclared(mir, views, &targets);
+        plan.keep_error_texts(mir, &keys);
         plan.find_in_sides(mir, views);
         let stored: Vec<(u32, u32)> = plan.stored.iter().copied().collect();
         for (record, field) in stored {
@@ -414,6 +416,36 @@ impl StrayPlan {
                     self.stored.insert((source.0, field.name.0));
                 }
             }
+        }
+    }
+
+    /// Adds the texts of the error classes of the language that the program may
+    /// overwrite with another value through an object without a type. Every value of
+    /// such a class is that object.
+    fn keep_error_texts(&mut self, mir: &Mir, keys: &OpenKeys<'_>) {
+        if !keys.has_untyped_writes() {
+            return;
+        }
+        let is_error = |name: Symbol| {
+            crate::stdlib::stdlib_class_of_class_symbol(mir, name)
+                == Some(smelt_stdlib::StdlibClass::Error)
+        };
+        let classes: Vec<Symbol> = (mir.types.all().iter())
+            .filter_map(|ty| match ty {
+                Type::Class { name, .. } if is_error(*name) => Some(*name),
+                _ => None,
+            })
+            .collect();
+        let Some(text) = mir.types.lookup(&Type::String).filter(|_| !classes.is_empty()) else {
+            return;
+        };
+        let texts = ["name", "message", "stack"]
+            .into_iter()
+            .filter_map(|name| mir.symbols.lookup_rendered(name, name))
+            .filter(|field| keys.write_untyped(*field, text));
+        for field in texts {
+            self.undeclared
+                .extend(classes.iter().map(|class| (class.0, field.0)));
         }
     }
 

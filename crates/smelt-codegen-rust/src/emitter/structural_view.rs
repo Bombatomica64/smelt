@@ -187,6 +187,15 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(held, _)) => (*held, true),
             _ => (object_ty, false),
         };
+        if self.is_error_type(record) {
+            let value = self.operand_borrow_expr(object)?;
+            let test = format!("holds_no_text({:?})", self.symbol_source_name(field)?);
+            return Ok(value.postfix(if optional {
+                format!(".as_ref().is_some_and(|smelt_own| smelt_own.{test})")
+            } else {
+                format!(".{test}")
+            }));
+        }
         let Some(Type::Class { name, .. }) = self.mir.types.get(record).filter(|_| {
             self.is_reference_class_type(record) && !self.reads_accessor(record, field)
         }) else {

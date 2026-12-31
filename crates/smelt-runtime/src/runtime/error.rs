@@ -38,6 +38,8 @@ impl SmeltError {
     pub fn stack(&self) -> Option<JsString> { match self.property("stack") { SmeltUnknown::Undefined => None, held => Some(Self::as_text("stack", held)) } }
     /// A property as it is, whatever was written there.
     pub fn property(&self, name: &str) -> SmeltUnknown { smelt_get_unknown_field(&self.value, name) }
+    /// Whether untyped code wrote something that is no text into a property that is one.
+    pub fn holds_no_text(&self, name: &str) -> bool { !matches!(self.property(name), SmeltUnknown::String(_) | SmeltUnknown::Undefined) }
     /// `error[name] = value`.
     pub fn set_property(&self, name: &str, value: impl IntoSmeltUnknown) { smelt_index_assign(&mut self.value.clone(), name, value.into_smelt_unknown()); }
     //~ What `===` compares: which object it is, and for a value that is none, which
