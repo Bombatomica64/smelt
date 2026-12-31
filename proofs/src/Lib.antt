@@ -12,6 +12,7 @@ pub mod Copies
 pub mod Cycle
 pub mod Default
 pub mod Differ
+pub mod Endless
 pub mod Exact
 pub mod Fact
 pub mod Fewest
@@ -35,6 +36,7 @@ pub mod Plain
 pub mod Presence
 pub mod Point
 pub mod Promised
+pub mod Receiver
 pub mod Requests
 pub mod Seen
 pub mod Settled

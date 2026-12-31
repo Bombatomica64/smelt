@@ -76,8 +76,7 @@ pub struct ListSpliceItem {
 /// op table.
 macro_rules! define_expr_kind {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
@@ -217,10 +216,10 @@ macro_rules! define_expr_kind {
             },
             Await(ExprId),
             $(
-                $(#[$meta])*
+                /// Described at its entry in `op_table.rs`.
                 $name $({
                     $(
-                        $(#[$field_meta])*
+                        /// Described at the entry in `op_table.rs`.
                         $field: $crate::op_field_ty!(ExprId, ListSpliceItem, $kind),
                     )*
                 })?,
@@ -235,8 +234,7 @@ crate::for_each_op!(define_expr_kind);
 /// `updates_state` facts.
 macro_rules! define_expr_state_update {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
@@ -270,8 +268,7 @@ crate::for_each_op!(define_expr_state_update);
 /// Generates [`ExprKind::is_fallible`] from the op table's `fallible` facts.
 macro_rules! define_expr_is_fallible {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
@@ -303,8 +300,7 @@ crate::for_each_op!(define_expr_is_fallible);
 /// and `side_effect` facts.
 macro_rules! define_expr_runs_code_or_stores {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {

@@ -199,15 +199,6 @@ impl Properties {
             .then(|| vec![Literal::Bool(true), Literal::Bool(false)])
     }
 
-    /// Whether a literal-typed property of both holds nothing `target` admits:
-    /// the discriminant alone says the two are different arms.
-    fn is_told_apart_from(&self, target: &Self) -> bool {
-        target.literals.iter().any(|(field, admitted)| {
-            self.literals_of(*field)
-                .is_some_and(|held| !held.iter().any(|value| admitted.contains(value)))
-        })
-    }
-
     /// How many properties `arm` declares too.
     fn shared_with(&self, arm: &Self) -> usize {
         self.declared
@@ -401,10 +392,10 @@ impl<'mir> Fitting<'mir> {
             return mir.class_derives_from(*from, *to).then(Vec::new);
         }
         mir.interface_named(*to)?;
-        let (held, asked) = (self.facts.of(mir, source), self.facts.of(mir, target));
-        if held.is_told_apart_from(&asked) {
+        if mir.never_enters(*from, *to) {
             return None;
         }
+        let (held, asked) = (self.facts.of(mir, source), self.facts.of(mir, target));
         if held.declared.is_empty() && !mir.has_class(*from) {
             return None;
         }

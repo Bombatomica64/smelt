@@ -173,6 +173,9 @@ declare_needs! {
     Date,
     /// JavaScript `Math.round`.
     MathRound,
+    /// JavaScript `%` of two numbers, asked for by the emitter
+    /// ([`EMITTED_NEEDS`]): only it knows which are left to `f64`.
+    NumberRemainder,
     /// JavaScript `Math.max`/`Math.min` of two numbers.
     MathExtrema,
     /// The `parseInt`/`parseFloat` prefix parsers.
@@ -407,6 +410,8 @@ declare_needs! {
     PyTuple,
     /// Python's `frozenset` (`py_frozen_set.rs`).
     PyFrozenSet,
+    /// A view of a dictionary that a program keeps (`py_dict_view.rs`).
+    PyDictView,
     /// The checks of a Python call bound at run time (`py_call_binding.rs`).
     PyCallBinding,
     /// The calls of a Python function value whose argument count only the run
@@ -934,6 +939,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::PyFrozenSet,
         &[Need::PyException, Need::PyInt, Need::PyRepr, Need::PrimSet],
     ),
+    (Need::PyDictView, &[Need::PyRepr, Need::SmeltList]),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
     (
@@ -1448,6 +1454,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
+    Need::NumberRemainder,
     Need::SharedContainers,
     Need::PyListSort,
     Need::PyException,
@@ -1806,6 +1813,10 @@ impl RuntimeDemand {
         if demand.has(Need::PyValue) && mir.classes.iter().any(is_typed_dict) {
             demand.add(Need::PyTypedDict);
         }
+        // A view that no static type names is the runtime's own.
+        if demand.has(Need::PyDictView) && demand.has(Need::PyValue) {
+            demand.add(Need::PyValueMethods);
+        }
         // Only a program that names `SystemExit` ends with a status of its own.
         let names_exit = mir.symbols.lookup_rendered("SystemExit", "SystemExit");
         if demand.has(Need::PyException) && names_exit.is_some() {
@@ -1849,12 +1860,14 @@ impl RuntimeDemand {
             demand.close();
         }
         // The `SmeltPyTyped` impl of a generic class prints and compares the
-        // values of its type parameters.
+        // values of its type parameters. A view gives its dictionary to a name of
+        // no static type, also one a generic function made.
         if demand.has(Need::PyValue)
-            && mir
+            && (mir
                 .classes
                 .iter()
                 .any(|class| !class.type_params.is_empty())
+                || demand.has(Need::PyDictView) && has_type_parameters(mir))
         {
             demand.add(Need::PyTypedParams);
         }
@@ -2436,6 +2449,7 @@ impl RuntimeDemand {
             ClassRuntime::PyTemporary => self.add(Need::PyTemporary),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::PyFrozenSet => self.add(Need::PyFrozenSet),
+            ClassRuntime::PyDictView => self.add(Need::PyDictView),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
             ClassRuntime::EventEmitter => self.add(Need::EventEmitter),

@@ -249,12 +249,17 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let element = &chain.expression;
         self.note_optional_receivers(element);
-        if let Some(expr) = self.chain_after_optional_call(element, body, &mut |this, arena| {
+        let after_call = self.chain_after_optional_call(element, body, &mut |this, arena| {
             this.chain_element(element, arena)
-        })? {
-            return Ok(expr);
-        }
-        self.chain_element(element, body)
+        })?;
+        let value = match after_call {
+            Some(value) => value,
+            None => self.chain_element(element, body)?,
+        };
+        Ok(match element {
+            ChainElement::CallExpression(call) => self.claimed_call(call, call.span, value, body),
+            _ => value,
+        })
     }
 
     /// Lower the last link of an optional chain, and through it the others.
@@ -301,7 +306,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         match element {
-            ChainElement::CallExpression(call) => self.call_expression(call, body),
+            ChainElement::CallExpression(call) => self.answered_call(call, body),
             ChainElement::StaticMemberExpression(member) => self.static_member(member, body),
             ChainElement::ComputedMemberExpression(member) => {
                 self.computed_member_value(member, None, body)
@@ -869,7 +874,11 @@ impl ModuleBuilder<'_> {
                 // instance, which is the object itself.
                 self.checker_instance_read(object.span, held, body)
             }
-            object => self.expression(object, body)?,
+            object => {
+                let held = self.expression(object, body)?;
+                let property = member.property.name.as_str();
+                self.arms_with_member(object.span(), held, property, body)
+            }
         };
         // A read of a member takes its receiver as it stands; a write keeps the
         // local itself so the store lands on it, not on a projected copy.

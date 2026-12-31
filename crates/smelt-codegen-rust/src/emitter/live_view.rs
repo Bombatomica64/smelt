@@ -739,10 +739,10 @@ impl FunctionEmitter<'_> {
         if !live {
             return Ok(held);
         }
-        let held = held.map_or_else(|| declared.to_string(), |test| test.delimited().to_owned());
+        let typed = held.map_or_else(|| declared.to_string(), |test| test.delimited().to_owned());
         let receiver = self.operand_borrow_expr(operand)?;
         Ok(Some(RustExpr::chain(format!(
-            "smelt_live_has({}, {field:?}, {held})",
+            "smelt_live_has({}, {field:?}, {typed})",
             self.object_address(&receiver.tight(), ty, *name)
         ))))
     }

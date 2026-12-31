@@ -132,6 +132,7 @@ mod claimed_answer;
 mod class_getter_slot;
 mod class_keyed_read;
 mod class_keyed_write;
+pub(crate) mod class_receivers;
 mod closure_call;
 mod closures;
 mod coercion;
@@ -406,9 +407,8 @@ pub(crate) struct EmitContext {
     demand: RuntimeDemand,
     /// See [`Self::linked_functions`].
     linked_functions: HashSet<TypeId>,
-    /// Which frames must discard the `this` channel's receiver at entry
-    /// (`this_frame`).
-    this_channel: smelt_mir::this_channel::ThisChannelPlan,
+    /// Which frames clear the `this` channel at entry (`this_frame`).
+    clearing_frames: std::cell::OnceCell<smelt_mir::this_channel::ClearingFrames>,
     /// The module bodies `main` runs at start, in order (`crate::startup`).
     startup: crate::startup::Startup,
     /// The generated traits of class- and interface-bounded type parameters
@@ -877,7 +877,7 @@ impl EmitContext {
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,
-            this_channel: smelt_mir::this_channel::ThisChannelPlan::new(mir),
+            clearing_frames: std::cell::OnceCell::new(),
             minted: render_state::MintedItems::default(),
             startup: crate::startup::Startup::default(),
         };

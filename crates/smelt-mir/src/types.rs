@@ -386,6 +386,8 @@ impl Mir {
 pub struct MirClosure {
     /// Unique closure identifier.
     pub id: ClosureId,
+    /// The expression that makes it, which [`Mir::literal_texts`] may say more of.
+    pub span: Span,
     /// Parameter local IDs.
     pub params: Vec<LocalId>,
     /// Index of the packed rest parameter, if this closure came from `...args`.
@@ -1304,8 +1306,7 @@ impl Constant {
 /// table.
 macro_rules! define_rvalue {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
@@ -1472,10 +1473,10 @@ macro_rules! define_rvalue {
             /// Await a future and produce its output.
             Await(Operand),
             $(
-                $(#[$meta])*
+                /// Described at its entry in `op_table.rs`.
                 $name $({
                     $(
-                        $(#[$field_meta])*
+                        /// Described at the entry in `op_table.rs`.
                         $field: smelt_hir::op_field_ty!(Operand, MirListSpliceItem, $kind),
                     )*
                 })?,

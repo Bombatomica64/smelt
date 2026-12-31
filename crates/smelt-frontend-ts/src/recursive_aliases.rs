@@ -36,6 +36,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
+use smelt_hir::strong_components::strong_components;
+
 use oxc::ast::StaticPropertyName;
 use oxc::ast::ast::{
     Program, PropertyKey, TSArrayType, TSFunctionType, TSInterfaceDeclaration, TSIntersectionType,
@@ -475,7 +477,7 @@ struct Dependencies {
     needs: Vec<Vec<usize>>,
     /// The component of each node; a component needs only itself and those
     /// numbered below it.
-    components: Vec<usize>,
+    components: HashMap<usize, usize>,
     /// The nodes an intersection repeats the members of, and those they need.
     repeated: Vec<bool>,
     /// The nodes that need a repeated one.
@@ -497,11 +499,11 @@ impl Dependencies {
     /// writes out (`type Json = Json[] | string`) is a larger type each time.
     fn rounds(&self, is_later: impl Fn(&(ModuleKey, u32), &(ModuleKey, u32)) -> bool) -> Rounds {
         let mut order: Vec<usize> = (0..self.needs.len()).collect();
-        order.sort_by_key(|node| self.components.get(*node));
+        order.sort_by_key(|node| self.components.get(node));
         let declaration = |node: usize| self.declarations.get(node.div_euclid(2));
         let mut settled: HashMap<usize, usize> = HashMap::new();
-        for group in order.chunk_by(|a, b| self.components.get(*a) == self.components.get(*b)) {
-            let Some(own) = group.first().and_then(|node| self.components.get(*node)) else {
+        for group in order.chunk_by(|a, b| self.components.get(a) == self.components.get(b)) {
+            let Some(own) = group.first().and_then(|node| self.components.get(node)) else {
                 continue;
             };
             let mut rounds = 1_usize;
@@ -511,7 +513,7 @@ impl Dependencies {
                     let waits = declaration(*node)
                         .zip(declaration(*target))
                         .is_some_and(|(from, to)| is_later(from, to));
-                    match self.components.get(*target) {
+                    match self.components.get(target) {
                         Some(component) if component == own => comes_back |= waits,
                         Some(component) => {
                             let needed = settled.get(component).copied().unwrap_or(1);
@@ -523,8 +525,12 @@ impl Dependencies {
             }
             settled.insert(*own, rounds.saturating_add(usize::from(comes_back)));
         }
+        let settled_at = |node: usize| {
+            let component = self.components.get(&node);
+            component.and_then(|own| settled.get(own)).copied()
+        };
         let mut found = Rounds::default();
-        for (node, component) in self.components.iter().enumerate() {
+        for node in 0..self.needs.len() {
             let is_concerned = |nodes: &[bool]| nodes.get(node).copied().unwrap_or_default();
             if (is_concerned(&self.repeated)
                 || is_concerned(&self.repeating)
@@ -533,7 +539,7 @@ impl Dependencies {
             {
                 let of_module = found.0.entry(module.clone()).or_default();
                 let rounds = of_module.entry(*start).or_default();
-                *rounds = (*rounds).max(settled.get(component).copied().unwrap_or(1));
+                *rounds = (*rounds).max(settled_at(node).unwrap_or(1));
             }
         }
         found
@@ -624,19 +630,22 @@ impl RecursiveAliases {
             }
         }
         let graph = &edges;
-        let component = &components(graph);
+        let component = &strong_components(0..graph.len(), |node| {
+            let out = graph.get(node).into_iter().flatten();
+            out.map(|(target, _)| *target).collect()
+        });
         // The references of a node to nodes of its own component.
         let inside_node = move |node: usize| {
-            let own = component.get(node);
+            let own = component.get(&node);
             graph
                 .get(node)
                 .into_iter()
                 .flatten()
-                .filter(move |(target, _)| component.get(*target) == own)
+                .filter(move |(target, _)| component.get(target) == own)
         };
         let growing_components: HashSet<usize> = (0..graph.len())
             .filter(|node| inside_node(*node).any(|(_, reference)| reference.grows))
-            .filter_map(|node| component.get(node).copied())
+            .filter_map(|node| component.get(&node).copied())
             .collect();
         // The references of a declaration that lie on a cycle, in either view.
         let growing = &growing_components;
@@ -646,7 +655,7 @@ impl RecursiveAliases {
                 .map(move |view| view.node(index))
                 .filter(move |node| {
                     component
-                        .get(*node)
+                        .get(node)
                         .is_some_and(|own| !growing.contains(own))
                 })
                 .flat_map(inside_node)
@@ -714,10 +723,10 @@ impl RecursiveAliases {
         }
         // What a component needs is in itself or in those numbered below it.
         let mut by_component: Vec<usize> = (0..graph.len()).collect();
-        by_component.sort_by_key(|node| component.get(*node));
+        by_component.sort_by_key(|node| component.get(node));
         let mut repeating = vec![false; graph.len()];
         let mut concerned: HashSet<usize> = HashSet::new();
-        for group in by_component.chunk_by(|a, b| component.get(*a) == component.get(*b)) {
+        for group in by_component.chunk_by(|a, b| component.get(a) == component.get(b)) {
             let needs_repeated = group.iter().any(|node| {
                 graph.get(*node).into_iter().flatten().any(|(target, _)| {
                     repeated.get(*target) == Some(&true) || concerned.contains(target)
@@ -798,131 +807,5 @@ impl RecursiveAliases {
         self.declarations
             .get(module)
             .is_some_and(|starts| starts.range(span).next().is_some())
-    }
-}
-
-/// The strongly connected component of each node of a graph (Tarjan's
-/// algorithm, with its own stack so that a long chain of aliases is no
-/// recursion of the compiler's).
-fn components<T>(edges: &[Vec<(usize, T)>]) -> Vec<usize> {
-    /// What the walk knows of one node.
-    #[derive(Clone, Copy, Default)]
-    struct Visit {
-        /// The order it was reached in, from 1; 0 before.
-        order: usize,
-        /// The earliest node on the stack it reaches.
-        low: usize,
-        /// The next edge to follow.
-        next: usize,
-        /// Its component, once closed.
-        component: Option<usize>,
-    }
-    let mut visits = vec![Visit::default(); edges.len()];
-    let mut reached = 0_usize;
-    let mut closed = 0_usize;
-    let mut open: Vec<usize> = Vec::new();
-    for root in 0..edges.len() {
-        let mut path = vec![root];
-        while let Some(&node) = path.last() {
-            let Some(mut visit) = visits.get(node).copied() else {
-                break;
-            };
-            if visit.component.is_some() {
-                path.pop();
-                continue;
-            }
-            if visit.order == 0 {
-                reached = reached.saturating_add(1);
-                visit.order = reached;
-                visit.low = reached;
-                open.push(node);
-            }
-            let edge = edges.get(node).and_then(|out| out.get(visit.next));
-            visit.next = visit.next.saturating_add(1);
-            if let Some((target, _)) = edge {
-                match visits.get(*target) {
-                    Some(seen) if seen.component.is_some() => {}
-                    Some(seen) if seen.order != 0 => visit.low = visit.low.min(seen.order),
-                    _ => path.push(*target),
-                }
-                if let Some(slot) = visits.get_mut(node) {
-                    *slot = visit;
-                }
-                continue;
-            }
-            if let Some(slot) = visits.get_mut(node) {
-                *slot = visit;
-            }
-            path.pop();
-            if visit.low == visit.order {
-                while let Some(member) = open.pop() {
-                    if let Some(slot) = visits.get_mut(member) {
-                        slot.component = Some(closed);
-                    }
-                    if member == node {
-                        break;
-                    }
-                }
-                closed = closed.saturating_add(1);
-            }
-            if let Some(parent) = path.last().and_then(|parent| visits.get_mut(*parent)) {
-                parent.low = parent.low.min(visit.low);
-            }
-        }
-    }
-    visits
-        .into_iter()
-        .map(|visit| visit.component.unwrap_or(usize::MAX))
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
-
-    use super::components;
-
-    /// Edges without data.
-    fn graph(edges: &[&[usize]]) -> Vec<Vec<(usize, ())>> {
-        edges
-            .iter()
-            .map(|out| out.iter().map(|target| (*target, ())).collect())
-            .collect()
-    }
-
-    /// Whether the components of `edges` are the groups of nodes `expected`.
-    fn components_are(edges: &[&[usize]], expected: &[&[usize]]) -> bool {
-        let found = components(&graph(edges));
-        let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for (node, component) in found.into_iter().enumerate() {
-            groups.entry(component).or_default().push(node);
-        }
-        groups.into_values().collect::<BTreeSet<_>>()
-            == expected.iter().map(|group| group.to_vec()).collect()
-    }
-
-    #[test]
-    fn nodes_of_one_cycle_share_a_component() {
-        assert!(components_are(
-            &[&[1], &[2], &[0, 3], &[3], &[0]],
-            &[&[0, 1, 2], &[3], &[4]],
-        ));
-    }
-
-    #[test]
-    fn two_cycles_through_one_node_are_one_component() {
-        assert!(components_are(
-            &[&[1, 2], &[0], &[3], &[0]],
-            &[&[0, 1, 2, 3]],
-        ));
-    }
-
-    #[test]
-    fn a_long_chain_does_not_exhaust_the_stack() {
-        const LENGTH: usize = 200_000;
-        let mut edges: Vec<Vec<(usize, ())>> = (1..=LENGTH).map(|next| vec![(next, ())]).collect();
-        edges.push(Vec::new());
-        let distinct: BTreeSet<usize> = components(&edges).into_iter().collect();
-        assert_eq!(distinct.len(), LENGTH + 1);
     }
 }

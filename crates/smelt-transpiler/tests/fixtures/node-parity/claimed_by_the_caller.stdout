@@ -1,0 +1,5 @@
+undefined undefined [ undefined ] { s: undefined }
+text string [ 'text' ]
+[ undefined ] { z: undefined } null
+true
+4 6

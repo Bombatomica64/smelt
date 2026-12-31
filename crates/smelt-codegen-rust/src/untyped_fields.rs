@@ -35,7 +35,9 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{GlobalProjection, HirOrigin, Mir, MirBody, Place, Rvalue, Statement};
+use smelt_mir::{
+    BodyOwner, GlobalProjection, HirOrigin, LocalId, Mir, MirBody, Place, Rvalue, Statement,
+};
 
 use crate::classify::record_fields;
 
@@ -51,7 +53,17 @@ pub(crate) struct UntypedFields {
 impl UntypedFields {
     /// Those of `mir`, where `open` are the records some object of which code without
     /// types may have ([`crate::untyped_records`]).
-    pub(crate) fn of(mir: &Mir, mut open: HashSet<Symbol>) -> Self {
+    pub(crate) fn of(mir: &Mir, open: HashSet<Symbol>) -> Self {
+        Self::unless_unread(mir, open, |_, _| false)
+    }
+
+    /// [`Self::of`], where no code sees the class values that `is_unread` names, by
+    /// the body and the local it puts them in.
+    pub(crate) fn unless_unread(
+        mir: &Mir,
+        mut open: HashSet<Symbol>,
+        is_unread: impl Fn(BodyOwner, LocalId) -> bool,
+    ) -> Self {
         let mut groups = Groups::default();
         for class in &mir.classes {
             if let Some(base) = class.base {
@@ -67,12 +79,22 @@ impl UntypedFields {
             .map(|class| class.name)
             .chain(mir.interfaces.iter().map(|interface| interface.name))
             .collect();
-        let mut globals = HashSet::new();
+        let mut fields = Self::default();
         for body in mir.bodies() {
+            let statements = body.blocks.iter().flat_map(|block| &block.statements);
+            let unread: HashSet<*const Rvalue> = statements
+                .filter(|statement| {
+                    let made = statement.defs();
+                    made.is_some_and(|local| is_unread(body.owner, local))
+                })
+                .filter_map(|statement| statement.value().map(std::ptr::from_ref))
+                .collect();
             let values = body.blocks.iter().flat_map(smelt_mir::BasicBlock::values);
             for value in values {
-                if let Rvalue::ClassValue { class, .. } = value {
-                    globals.extend(static_globals(mir, *class));
+                if let Rvalue::ClassValue { class, .. } = value
+                    && !unread.contains(&std::ptr::from_ref(value))
+                {
+                    fields.open_class(mir, *class);
                 }
                 if let Rvalue::UnknownCast {
                     value: cast,
@@ -92,12 +114,17 @@ impl UntypedFields {
             }
         }
         let reached: HashSet<Symbol> = open.iter().map(|record| groups.root(*record)).collect();
-        let members = named
+        fields.members = named
             .into_iter()
             .filter(|record| reached.contains(&groups.root(*record)))
             .flat_map(|record| member_names(mir, record))
             .collect();
-        Self { members, globals }
+        fields
+    }
+
+    /// Adds the static fields of `class`, which the program has as a value.
+    pub(crate) fn open_class(&mut self, mir: &Mir, class: Symbol) {
+        self.globals.extend(static_globals(mir, class));
     }
 
     /// Whether code without types can write the property `member` of some object.

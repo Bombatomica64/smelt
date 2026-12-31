@@ -1,7 +1,7 @@
 //! The enums of the program's unions of string literals.
 //!
 //! ```rust,ignore
-//! #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+//! #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 //! pub enum Mode {
 //!     Fast,
 //!     Slow,
@@ -122,8 +122,13 @@ pub(crate) fn emit_variant_enums(mir: &Mir, context: &EmitContext) -> Result<Str
             .names()
             .variants(compact_index(union, "literal union")?)?;
         let name = names.name.as_str();
-        let arms: Vec<_> = names
-            .arms
+        // In the order of the texts, which JavaScript compares by UTF-16 code unit: the
+        // arms compare as they do.
+        let mut ordered: Vec<_> = names.arms.iter().collect();
+        if !crate::stdlib::has_python(mir) {
+            ordered.sort_by(|(left, _), (right, _)| left.encode_utf16().cmp(right.encode_utf16()));
+        }
+        let arms: Vec<_> = ordered
             .iter()
             .map(|(_, arm)| EnumArm {
                 name: arm.as_str().to_owned(),
@@ -133,11 +138,19 @@ pub(crate) fn emit_variant_enums(mir: &Mir, context: &EmitContext) -> Result<Str
         let decl = EnumDecl {
             name,
             params: &[],
-            derives: &["Clone", "Copy", "Debug", "PartialEq", "Eq", "Hash"],
+            derives: &[
+                "Clone",
+                "Copy",
+                "Debug",
+                "PartialEq",
+                "Eq",
+                "PartialOrd",
+                "Ord",
+                "Hash",
+            ],
             arms: &arms,
         };
-        let texts: Vec<_> = names
-            .arms
+        let texts: Vec<_> = ordered
             .iter()
             .map(|(text, arm)| format!("{arm} = {text:?}"))
             .collect();

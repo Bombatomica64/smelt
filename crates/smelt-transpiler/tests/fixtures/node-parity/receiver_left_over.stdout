@@ -1,0 +1,67 @@
+member host
+by name none/none,none
+deep none
+in operations none,none/2,1/none
+from places none,none,none,none
+as members the record
+caught caught,none
+arrow host+none/host+none
+items none none,none none none
+closures none none none
+kept none none
+call none+first+first none+given+none
+apply none+second+second none+given+none
+bind none+third+third none+given+none
+bound callback bound bound,bound none
+handed on owner+none+owner inner+none+inner
+thrown 1 none none
+thrown 2 none none
+generator none,none,none,lazy,none
+stepped none,none
+class none+box+none none none none+box+none none
+setter new none
+getter none text none json "none"
+constructed none,instance
+untyped list none,none none,none
+empty slots undefined undefined ,,none,none
+slots more none more none none none none more none,none,none,none
+items in slots none none more none,none,none,none none none
+static slot Slots none MoreSlots none
+own this asked none other none asked none
+method values second none none none none
+refused called none none,refusing none none,held none none,bound none none none
+resumed by set none1,none2
+resumed by map none
+resumed by list none1,none2
+resumed by mapped none1!,none2!
+resumed by spread none1,none2
+resumed by pattern none1,none2
+resumed by extreme 2
+resumed by record {"b":"none"}
+resumed by loop none1
+resumed by delegate none1,none2
+resumed by push none1,none2
+resumed by rest none1,none2
+resumed by looseSpread none1,none2
+resumed by looseSet none1,none2
+resumed by looseLoop none1
+resumed by looseList none1,none2
+resumed by looseMap none
+resumed by words none,none1
+resumed by wordSet none,none1
+resumed by wordLoop none
+resumed by looseWords none,none1
+resumed by steps none1,none2
+resumed by stepLoop none1
+resumed by cursor list cursor none,list cursor none
+closed cursor
+resumed by cursorPattern list cursor none
+closed cursor
+resumed by cursorLoop list cursor none
+resumed by cursorSteps list cursor none,list cursor none
+async generator none none,none,flow
+async none,none,none
+async method none,waits,none
+both none,waits,none none,none,none none,none,none
+then none
+kept emitted none; aborted none; timer none; settled none; slow none none1,none2

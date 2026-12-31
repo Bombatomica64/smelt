@@ -395,7 +395,7 @@ impl FunctionEmitter<'_> {
             if params.contains(&local)
                 || self.is_local_declared(local)
                 || self.enumeration().is_some_and(|plan| plan.replaces(local))
-                || self.discarded_map_result(local)?
+                || self.is_discarded_receiver(local)?
                 || (self.holds_one_closure(local) && !self.closure_binding_is_read(local)?)
             {
                 continue;
