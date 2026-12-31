@@ -130,7 +130,6 @@ mod module_map;
 pub(crate) mod names;
 mod object_text;
 mod options;
-pub(crate) mod other_names;
 mod packed_calls;
 pub(crate) mod param_scopes;
 mod parted_containers;
@@ -196,6 +195,7 @@ pub use emitter::call_attribution::{
     DestinationArgument, Implementation, ImplementationKind, Slot, StatedArgument, TypeArgument,
     TypeView,
 };
+pub use emitter::class_receivers::settle_class_receivers;
 pub use emitter::erasure_view::{
     ErasedUse, ErasureView, LossStage, Lowered, Origin, PlannedSignature, UseKind,
 };

@@ -770,11 +770,16 @@ pub struct HirCtx {
     /// `scan_makes_iterators`. Without them, every value that can be iterated
     /// holds its items in a list, which a `for...of` over an untyped value walks.
     pub makes_iterators: bool,
-    /// The records whose objects may own properties their type does not declare, by
-    /// name (`smelt_codegen_rust::open_records`). Only the lowered program tells, so
-    /// this is empty the first time a program is lowered. A read of one at a computed
-    /// key answers what is there (`deferred_index::open_record_read`).
-    pub open_records: HashSet<String>,
+    /// The records whose objects own the properties their type declares and no others,
+    /// by name; the objects of every other record may own more
+    /// (`smelt_codegen_rust::open_records`). A read of an open one at a computed key
+    /// answers what is there (`deferred_index::open_record_read`). Only the lowered
+    /// program tells, so this is `None` the first time, when all are taken for closed.
+    pub closed_records: Option<HashSet<String>>,
+    /// The type parameters without an end of instances (`smelt_hir::endless_params`), by the
+    /// name of what declares them: `unknown` in every use of the type. Only the lowered
+    /// declarations tell, so this is empty the first time.
+    pub endless_params: smelt_hir::endless_params::EndlessParams,
     /// Those of the members `stdout`, `stderr`, `env` and `argv` that some source of
     /// the crate names: only these does `process` read as a value carry, which a
     /// program that asks it for its version does not pay for.
@@ -1108,7 +1113,8 @@ impl HirCtx {
             written_host_globals: HashSet::new(),
             sets_integrity_levels: false,
             makes_iterators: false,
-            open_records: HashSet::new(),
+            closed_records: None,
+            endless_params: smelt_hir::endless_params::EndlessParams::default(),
             named_process_members: HashSet::new(),
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),

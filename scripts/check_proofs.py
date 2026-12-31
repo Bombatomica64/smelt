@@ -44,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "receiver")
+              "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -90,6 +90,8 @@ TESTED_TYPES = {
 }
 # How many types each way of making one takes, for requests.json; `None` is any number.
 REQUESTED = {"number": 0, "text": 0, "list": 1, "set": 1, "tuple": None}
+# How an edge of endless.json leads from one type parameter to another: with it, or with a larger type.
+ENDLESS_STEPS = {"gives": "false", "grows": "true"}
 GENERIC_ANSWERS = ("generic", "erased")
 CALL_CHECKS = ("direct", "checked")
 CALLED_ANSWERS = {"typed": "true", "whole": "false"}
@@ -538,20 +540,34 @@ def render_variants(case):
             return f"(Variants.tested [ {', '.join(str(text(one)) for one in inner)} ])"
         raise CaseError(f"unknown text `{kind}`")
 
-    # Slots are one variable where an object goes between their records, one step or several.
+    # What is seen at several slots is one group, named by one of them. A record without the property has a hidden slot.
+    views = [[one if one.endswith("[]") else f"{one}.mode" for one in pair] for pair in case.get("views", ())]
+    declared = len(slots)
+    slots += sorted({name for pair in views for name in pair} - set(slots))
+    casts = [(slots.index(source), slots.index(target)) for source, target in views]
     group = list(range(len(slots)))
-    casts = []
-    for records in case.get("views", ()):
-        pair = [slots.index(f"{record}.mode") for record in records]
-        casts += [f"({pair[0]}, {pair[1]})", f"({pair[1]}, {pair[0]})"]
-        kept, gone = group[pair[0]], group[pair[1]]
-        group = [kept if one == gone else one for one in group]
-    reach = f"(λ a. λ b. eqb (Variants.spelled [ {', '.join(map(str, group))} ] a) (Variants.spelled [ {', '.join(map(str, group))} ] b))"
-    definitions = ", ".join(f"({slots.index(name)}, {made(value)})" for name, value in case["definitions"])
+    for source, target in casts:
+        if source < declared and target < declared:
+            kept, gone = group[source], group[target]
+            group = [kept if one == gone else one for one in group]
+    # Where an object of a record without the property is seen at one that has it, any text may be there: at that slot,
+    # and at every slot the object may have come from.
+    asked_at, shown = set(), {target for source, target in casts if source >= declared > target}
+    found = {source for source, target in casts if source >= declared > target}
+    while found - asked_at:
+        asked_at |= found
+        found = {source for source, target in casts if target in asked_at}
+    definitions = [f"({slots.index(name)}, {made(value)})" for name, value in case["definitions"]]
+    definitions += [f"({slot}, Variants.other)" for slot in sorted(asked_at | shown) if slot < declared]
     asked = slots.index(case["asked"])
     union = ", ".join(str(text(one)) for one in case["unions"][case["asked"]])
-    seen_at = f"[ {', '.join(casts)} ]" if casts else "[]"
-    return (f"Variants.decide {len(case['definitions'])} {reach} [ {definitions} ] {seen_at} {asked} [ {union} ]"
+    seen_at = f"[ {', '.join(map(str, casts))} ]" if casts else "[]"
+    def among(chosen):
+        return f"(λ a. Variants.mem a [ {', '.join(map(str, chosen))} ])" if chosen else "(λ a. false)"
+
+    hidden, is_asked = among(range(declared, len(slots))), among(sorted(asked_at))
+    return (f"Variants.grouped {len(definitions)} (Variants.spelled [ {', '.join(map(str, group))} ]) {hidden} {is_asked}"
+            f" [ {', '.join(definitions)} ] {seen_at} {asked} [ {union} ]"
             f" ≡ Variants.{VARIANT_ANSWERS[case['answer']]}")
 
 
@@ -794,6 +810,23 @@ def render_request(case):
     return f"Requests.taken {size + 1} [] [ {asks} ] ≡ {case['taken']}"
 
 
+def render_endless(case):
+    """The AnTT type of one case of endless.json: what each parameter is, one after the other."""
+    only_keys(case, ("name", "params", "edges", "endless"))
+    number = {name: index for index, name in enumerate(case["params"])}
+    if not set(case["endless"]) <= set(number):
+        raise CaseError("an endless parameter is not among the parameters")
+    edges = []
+    for source, step, target in case["edges"]:
+        if step not in ENDLESS_STEPS:
+            raise CaseError(f"unknown step `{step}`")
+        edges.append(f"record {{ from = {number[source]}; to = {number[target]}; grows = {ENDLESS_STEPS[step]} }}")
+    answers = ", ".join(f"Endless.{'erased' if name in case['endless'] else 'kept'}" for name in number)
+    asked = ", ".join(map(str, number.values()))
+    given = f"[ {', '.join(edges)} ]" if edges else "[]"
+    return f"Endless.answers {len(number)} {given} [ {asked} ] ≡ [ {answers} ]"
+
+
 def presence_test(test):
     """A test of presence.json as a `Presence.Test`."""
     if isinstance(test, list):
@@ -1003,6 +1036,7 @@ from smelt.Default use field, storage
 use smelt.Default
 from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
 use smelt.Differ
+use smelt.Endless
 use smelt.Generics
 use smelt.Installed
 use smelt.Handles
@@ -1045,12 +1079,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, receivers):
+           type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1064,7 +1098,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("installed", installed, render_installed), ("open", opened, render_open),
              ("turns", turns, render_turns), ("presence", presence, render_presence),
              ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
-             ("variants", variants, render_variants), ("receiver", receivers, render_receiver))
+             ("variants", variants, render_variants), ("endless", endless, render_endless),
+             ("receiver", receivers, render_receiver))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -1134,6 +1169,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(sharing_cases.ANSWERS) - {case["answer"] for case in sharing}
     if missing:
         raise CaseError(f"no sharing case expects {sorted(missing)}")
+    missing = {False, True} - {param in case["endless"] for case in endless for param in case["params"]}
+    if missing:
+        raise CaseError(f"no endless case expects {missing}")
     return "\n".join(text)
 
 

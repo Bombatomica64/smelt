@@ -11,7 +11,8 @@
 //! collection receivers.
 
 use smelt_hir::{
-    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId, type_normalize::is_checked_at_once,
+    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId,
+    type_normalize::{is_checked_at_once, peel_optional},
 };
 
 use crate::{
@@ -72,6 +73,10 @@ impl LoweringCtx<'_> {
                     // the type of what it reads, so a read at a narrowed type is
                     // no conversion and forwarding can remove it.
                     let read = self.local_read(*local, &expr)?;
+                    if read.local() != self.locals.get(local).copied() {
+                        // Unwrapped into a temporary, or known to be absent.
+                        return Ok(read);
+                    }
                     let ty = match read.local() {
                         Some(read_local) => self.mir_local(read_local)?.ty,
                         None => expr.ty,
@@ -415,8 +420,8 @@ impl LoweringCtx<'_> {
                 )?
             }
             ExprKind::TypeAssert { value } => {
-                let source_ty = self.hir_expr(*value)?.ty;
-                let lowered_value = self.lower_expr(*value)?;
+                let mut source_ty = self.hir_expr(*value)?.ty;
+                let mut lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
                 // So does one of an erased value to a list, which runs its
@@ -426,9 +431,16 @@ impl LoweringCtx<'_> {
                 let iterates =
                     erased && matches!(self.krate.types.get(expr.ty), Some(Type::List(_)));
                 // So does one that nobody wrote, of an erased value to a primitive.
-                let claimed = erased
+                // An erased value holds the absence of an optional one too.
+                let answered = peel_optional(&self.krate.types, source_ty).0;
+                let claimed = self.krate.types.get(answered) == Some(&Type::Unknown)
                     && self.body.flow_narrowed(expr_id).is_some()
                     && is_checked_at_once(&self.krate.types, expr.ty);
+                if claimed && answered != source_ty {
+                    lowered_value =
+                        self.assign_temp(answered, expr.span, Rvalue::Use(lowered_value))?;
+                    source_ty = answered;
+                }
                 let read = if claimed {
                     Rvalue::ClaimedRead {
                         value: lowered_value,
@@ -1104,6 +1116,10 @@ impl LoweringCtx<'_> {
                 dest,
                 value: Rvalue::Use(operand),
             });
+            // A closure may have made it absent since the test.
+            if self.volatile_locals.contains(self.body.id, local) {
+                self.reads.narrowed.push((dest, local_ty));
+            }
             return Ok(Operand::Copy(Place::Local(dest)));
         }
         Ok(operand)
@@ -1114,7 +1130,7 @@ impl LoweringCtx<'_> {
     fn drops_absence(&self, stored_ty: TypeId, read_ty: TypeId) -> bool {
         matches!(self.krate.types.get(stored_ty), Some(Type::Optional(..)))
             && !matches!(self.krate.types.get(read_ty), Some(Type::Optional(..)))
-            && smelt_hir::type_normalize::peel_optional(&self.krate.types, stored_ty).0 == read_ty
+            && peel_optional(&self.krate.types, stored_ty).0 == read_ty
     }
 
     /// The arguments of a call to the source function `function`.
@@ -1674,8 +1690,7 @@ impl LoweringCtx<'_> {
             narrowed = (element_ty != ty && !erases).then_some(element_ty);
         } else if let Some(Type::Optional(inner, _)) = optional_shape {
             if !(*inner == ty || optional_ty == ty || erases) {
-                let base =
-                    smelt_hir::type_normalize::peel_optional(&self.krate.types, optional_ty).0;
+                let base = peel_optional(&self.krate.types, optional_ty).0;
                 if self.krate.types.get(base) == Some(&Type::Unknown) {
                     return Ok(None);
                 }
@@ -2296,7 +2311,7 @@ impl LoweringCtx<'_> {
         let Some(decl) = self.function.locals.get(base.index()) else {
             return ReadConversion::Never;
         };
-        let base_ty = smelt_hir::type_normalize::peel_optional(types, decl.ty).0;
+        let base_ty = peel_optional(types, decl.ty).0;
         if self
             .volatile_locals
             .erased_receivers()
@@ -2427,7 +2442,7 @@ impl LoweringCtx<'_> {
         // Asserted at another type than the present value of the place's own, the
         // temporary is a converted copy, whatever its representation.
         let is_converted = asserted_from.is_some_and(|place_ty| {
-            let present = smelt_hir::type_normalize::peel_optional(&self.krate.types, place_ty).0;
+            let present = peel_optional(&self.krate.types, place_ty).0;
             self.function
                 .locals
                 .get(local.index())

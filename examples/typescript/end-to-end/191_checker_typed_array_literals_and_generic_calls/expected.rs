@@ -6610,14 +6610,14 @@ fn main() {
     words = _smelt_tmp_14;
     _smelt_tmp_15 = JsString::join(words.get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'join')")).borrow().iter(), smelt_text!("+"));
     _smelt_tmp_16 = JsString::join(words.get(1).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'join')")).borrow().iter(), smelt_text!("+"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_15), SmeltFormatArg::Text(&_smelt_tmp_16)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_15, _smelt_tmp_16)); };
     _smelt_tmp_18 = (7.0, smelt_text!("seven").clone());
     let _smelt_tmp_19: (JsString, f64) = swap(_smelt_tmp_18);
     label = _smelt_tmp_19.0;
     count = _smelt_tmp_19.1;
     _smelt_tmp_22 = label.to_upper_case();
     _smelt_tmp_23 = count + 1.0;
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_22), SmeltFormatArg::Number(_smelt_tmp_23)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_22, smelt_console_number(_smelt_tmp_23))); };
     _smelt_tmp_25 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![5.0, 12.0, 8.0, 20.0]; smelt_list_items });
     let _smelt_tmp_27: SmeltList<f64> = keep(&_smelt_tmp_25, &|&closure_arg_0: &f64| -> bool {
     let _smelt_tmp_1: bool = closure_arg_0 > 9.0;

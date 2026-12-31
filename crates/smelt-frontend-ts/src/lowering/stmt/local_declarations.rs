@@ -865,12 +865,20 @@ impl ModuleBuilder<'_> {
                 (lower_init(self), Vec::new())
             };
             let value = value_result?;
+            // Declared as what it claims to be, a claim is one as without the annotation.
+            let annotated_ty = annotated_ty.filter(|declared| {
+                value.is_none_or(|value| {
+                    self.claimed_answer(value, body).is_none()
+                        || Self::expr_ty(body, value) != *declared
+                })
+            });
             let annotated_ty =
                 self.presence_widened_binding_type(declarator, annotated_ty, value, body);
             let annotated_ty = self.absent_read_widened_binding_type(annotated_ty, value, body);
             let value =
                 value.map(|value| self.keyed_read_into_optional_slot(value, annotated_ty, body));
-            let value = value.map(|value| self.claim_held_by_binding(declarator, value, body));
+            let value = value
+                .map(|value| self.claim_held_by_binding((declarator, annotated_ty), value, body));
             let value = value.map(|value| {
                 self.item_at_slot(value, annotated_ty, body)
                     .unwrap_or(value)

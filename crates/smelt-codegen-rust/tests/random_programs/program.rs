@@ -28,10 +28,14 @@ pub(crate) enum Feature {
     Optionals,
     /// `Record<string, number>` and `Record<string, number[]>`.
     Records,
+    /// Lists of strings, items and unions, and an element of one held in a `const`.
+    Elements,
+    /// A union of records told apart by a literal field.
+    Unions,
 }
 
 /// Every [`Feature`], in the order the profiles take them.
-pub(crate) const FEATURES: [Feature; 8] = [
+pub(crate) const FEATURES: [Feature; 10] = [
     Feature::Strings,
     Feature::Lists,
     Feature::Items,
@@ -40,6 +44,8 @@ pub(crate) const FEATURES: [Feature; 8] = [
     Feature::Exceptions,
     Feature::Optionals,
     Feature::Records,
+    Feature::Elements,
+    Feature::Unions,
 ];
 
 /// A `number` expression.
@@ -149,6 +155,56 @@ pub(crate) enum Item {
     Spread(Pick, Num),
 }
 
+/// An expression of the program's union type.
+#[derive(Debug, Clone)]
+pub(crate) enum Shape {
+    /// A value in scope: an alias of it.
+    Var(Pick),
+    /// A record of one arm.
+    Literal(Pick, Box<Fields>),
+    /// `c ? a : b`.
+    Choose(Box<Cond>, Box<Self>, Box<Self>),
+}
+
+/// What the fields of a union's record are given, each taking the value of its
+/// type.
+#[derive(Debug, Clone)]
+pub(crate) struct Fields {
+    /// For a number, also inside a nested record.
+    pub(crate) number: Num,
+    /// For a string.
+    pub(crate) text: Text,
+    /// For a list, also inside a nested record.
+    pub(crate) list: List,
+    /// For an optional.
+    pub(crate) maybe: Maybe,
+    /// The arm of a field that is a union itself.
+    pub(crate) inner: Pick,
+}
+
+/// An element for a list of [`Many`]: the renderer takes the value of the list's
+/// element type.
+#[derive(Debug, Clone)]
+pub(crate) struct One {
+    /// For a `string[]`.
+    pub(crate) text: Text,
+    /// For an `Item[]`.
+    pub(crate) item: Item,
+    /// For a list of the union.
+    pub(crate) shape: Shape,
+}
+
+/// A list of strings, items or unions.
+#[derive(Debug, Clone)]
+pub(crate) enum Many {
+    /// A list in scope: an alias of it.
+    Var(Pick),
+    /// `[a, b, ..]`, the pick choosing the element type.
+    Literal(Pick, Vec<One>),
+    /// `list.slice()`: other list, same elements.
+    Copy(Pick),
+}
+
 /// A `number | undefined` expression.
 #[derive(Debug, Clone)]
 pub(crate) enum Maybe {
@@ -179,6 +235,12 @@ pub(crate) enum Value {
     Item(Item),
     /// `number | undefined`.
     Maybe(Maybe),
+    /// The program's union.
+    Shape(Shape),
+    /// A field that every arm a union value may be of has, whatever its type.
+    Field(Pick),
+    /// A list of strings, items or unions.
+    Many(Many),
     /// A new `Record<string, number>`.
     Counts,
     /// A new `Record<string, number[]>`.
@@ -196,6 +258,8 @@ pub(crate) enum Head {
     OverLength(Pick),
     /// `for (const x of xs)`.
     Of(Pick),
+    /// `for (const x of list)`, the element a string, an item or a union.
+    Each(Pick),
     /// `while (c && fuel < n)`.
     While(Cond, Pick),
     /// `do { .. } while (c && fuel < n)`.
@@ -237,6 +301,24 @@ pub(crate) enum Stmt {
     Count(Pick, Pick, Num),
     /// Append to a group, creating it when absent.
     Group(Pick, Pick, bool, Num),
+    /// `if (k < list.length) { list[k] = a; }`, the list one of [`Many`].
+    SetOne(Pick, Pick, One),
+    /// `list.push(a)`.
+    AddOne(Pick, One),
+    /// A list of [`Many`] made shorter, emptied or turned around in place.
+    Cut(Pick, Pick),
+    /// A union value given to a function that writes into it.
+    Give(Pick, Num),
+    /// `if (k < list.length) { const x = list[k]; .. }`: the element is held while
+    /// the block runs.
+    Hold(Box<Held>, Vec<Self>),
+    /// `let x = first; for (const y of list) { x = y; }`, the list one of
+    /// [`Many`] that may be empty. The block uses `x`, and after its last use the
+    /// list is written.
+    Last(Box<Walked>, Vec<Self>),
+    /// A test of a union value's literal field: the value, how the test is
+    /// spelled, the arms it lets through, and the two ways on.
+    Narrow(Pick, Pick, Pick, Vec<Self>, Vec<Self>),
     /// `if (c) {..} else {..}`.
     If(Cond, Vec<Self>, Vec<Self>),
     /// `if (optional !== undefined) {..}`, the optional a number inside.
@@ -257,6 +339,31 @@ pub(crate) enum Stmt {
     Closure(bool, Vec<Self>, Num),
     /// A closure called for its effects.
     Run(Pick, Num),
+}
+
+/// An element of a list that a variable holds.
+#[derive(Debug, Clone)]
+pub(crate) struct Held {
+    /// The list.
+    pub(crate) list: Pick,
+    /// Where in it the element is.
+    pub(crate) at: Index,
+    /// The list gets a second name when the condition holds, and is made shorter
+    /// or turned around through that while the element is held; the pick says how.
+    pub(crate) written: Option<(Pick, Cond)>,
+}
+
+/// A list whose last element a variable takes from a loop.
+#[derive(Debug, Clone)]
+pub(crate) struct Walked {
+    /// The list.
+    pub(crate) list: Pick,
+    /// What the variable holds first: a variable in scope.
+    pub(crate) first: Pick,
+    /// The value of that when there is none.
+    pub(crate) new: One,
+    /// How the list is made shorter or turned around at the end.
+    pub(crate) how: Pick,
 }
 
 /// The field an assignment writes.
@@ -284,6 +391,9 @@ pub(crate) struct Helper {
 /// A whole program.
 #[derive(Debug, Clone)]
 pub(crate) struct Program {
+    /// The arms of its union type, each a pick per field for the field's type;
+    /// empty for a program without one.
+    pub(crate) union: Vec<Vec<Pick>>,
     /// Its top-level functions.
     pub(crate) helpers: Vec<Helper>,
     /// Its statements.

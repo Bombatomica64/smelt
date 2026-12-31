@@ -11,7 +11,7 @@ mod checker_parts;
 
 use std::collections::HashMap;
 
-use smelt_hir::type_normalize::{admit_undefined, peel_optional};
+use smelt_hir::type_normalize::{admit_undefined, is_checked_at_once, peel_optional};
 use smelt_hir::{
     Body, ExprId, Item, ItemId, ParameterList, Span, Symbol, Type, TypeArgument, TypeArgumentValue,
     TypeArguments, TypeId, UnresolvedTypeArgument,
@@ -25,6 +25,71 @@ impl ModuleBuilder<'_> {
     /// The type arguments of the call or `new` at `span`.
     pub(in crate::lowering) fn source_type_args(&mut self, span: oxc::span::Span) -> TypeArguments {
         self.type_args_at(span, false)
+    }
+
+    /// The type arguments of `call`; see [`Self::state_claims`].
+    pub(in crate::lowering) fn source_call_type_args(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> TypeArguments {
+        let mut stated = self.type_args_at(call.span, false);
+        self.state_claims(call, &mut stated);
+        stated
+    }
+
+    /// States the arguments of `call` that are a claim about its answer
+    /// ([`Self::is_claimed_by_caller`]) as the untyped value that it answers.
+    fn state_claims(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        stated: &mut TypeArguments,
+    ) {
+        let TypeArguments::Each(arguments) = stated else {
+            return;
+        };
+        let Some(claims) = self.checker_callee_claims(call) else {
+            return;
+        };
+        for argument in arguments {
+            if let TypeArgumentValue::Resolved(ty) = argument.value
+                && self.is_claimed_by_caller(argument.param, ty, &claims)
+            {
+                argument.value =
+                    TypeArgumentValue::Resolved(self.unknown_type(NotNewErasure::TypeArgument));
+            }
+        }
+    }
+
+    /// Whether only the caller says what type `call` answers: it names one that no
+    /// parameter of the function is of.
+    pub(in crate::lowering) fn names_its_answer(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> bool {
+        let TypeArguments::Each(arguments) = self.type_args_at(call.span, true) else {
+            return false;
+        };
+        let Some(claims) = self.checker_callee_claims(call) else {
+            return false;
+        };
+        arguments.iter().any(|argument| {
+            matches!(argument.value, TypeArgumentValue::Resolved(ty)
+                if self.is_claimed_by_caller(argument.param, ty, &claims))
+        })
+    }
+
+    /// Whether a call that gives the type parameter `param` the type `given` only claims
+    /// that its answer is one, of which `claims` tells ([`Self::checker_callee_claims`]):
+    /// nothing the call was given is (`get<T>(key: string): T`). The answer is then read as
+    /// `super::claimed_results` says.
+    pub(in crate::lowering) fn is_claimed_by_caller(
+        &self,
+        param: Symbol,
+        given: TypeId,
+        claims: impl Fn(&str) -> bool,
+    ) -> bool {
+        is_checked_at_once(&self.ctx.krate.types, given)
+            && support::source_spelling(&self.ctx.krate, param).is_some_and(claims)
     }
 
     /// [`Self::source_type_args`]. An overload's arguments are those of its own
@@ -66,17 +131,26 @@ impl ModuleBuilder<'_> {
     ) -> TypeArguments {
         let mut stated = self.type_args_at(call.span, own_body);
         self.admit_absent_arguments(&mut stated, item, args, body);
-        let (TypeArguments::Each(arguments), Item::Function(function)) =
-            (&mut stated, self.item_ref(item))
-        else {
+        let Item::Function(function) = self.item_ref(item) else {
+            self.state_claims(call, &mut stated);
             return stated;
         };
         let lowered: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
-        let declared: Vec<Symbol> = function
+        let dropped: Vec<String> = function
             .type_params
             .iter()
-            .map(|param| param.name)
+            .filter(|own| {
+                !lowered
+                    .iter()
+                    .any(|param| self.mentions_type_param_named(*param, own.name))
+            })
+            .filter_map(|own| support::source_spelling(&self.ctx.krate, own.name))
+            .map(str::to_owned)
             .collect();
+        self.state_claims(call, &mut stated);
+        let TypeArguments::Each(arguments) = &mut stated else {
+            return stated;
+        };
         let Some(names) = self.checker_callee_parameters_name(call) else {
             return stated;
         };
@@ -84,14 +158,7 @@ impl ModuleBuilder<'_> {
             let Some(name) = support::source_spelling(&self.ctx.krate, argument.param) else {
                 continue;
             };
-            let is_dropped = self
-                .declared_as(&declared, argument.param)
-                .is_some_and(|own| {
-                    !lowered
-                        .iter()
-                        .any(|param| self.mentions_type_param_named(*param, own))
-                });
-            if is_dropped && names(name) {
+            if dropped.iter().any(|own| own == name) && names(name) {
                 argument.value =
                     TypeArgumentValue::Unresolved(UnresolvedTypeArgument::DroppedByLowering);
             }

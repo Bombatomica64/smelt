@@ -39,10 +39,16 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use ruff_python_ast::visitor::transformer::Transformer as _;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{CmpOp, Expr, ModModule, Parameters, Pattern, Stmt};
 use ruff_text_size::Ranged;
 use ruff_text_size::TextRange;
+
+use crate::lowering::{
+    ModuleBuilder, QuotedAnnotations, TypedDicts, typed_dict_names,
+    with_functional_typed_dicts_written,
+};
 
 /// The class of a value that is an `int` and in a slot for a `float`.
 const INT: &str = "int";
@@ -77,6 +83,18 @@ const CONTAINERS: &[&str] = &[
     "sorted",
     "dict",
     "deque",
+];
+
+/// What is written around a type and is no container of it.
+const NO_CONTAINERS: &[&str] = &[
+    "Optional",
+    "Union",
+    "Annotated",
+    "ClassVar",
+    "Final",
+    "NotRequired",
+    "ReadOnly",
+    "Required",
 ];
 
 /// The methods of a container that answer an item of it, or a copy.
@@ -119,6 +137,8 @@ enum Slot {
     Local(usize, String),
     /// A variable of a module.
     Global(String),
+    /// What the type alias with this name stands for: one type wherever it is named.
+    Alias(String),
 }
 
 /// How an argument is given that no one parameter is named for.
@@ -199,9 +219,11 @@ struct Declared {
     classes: Vec<String>,
     /// How many containers it nests: 2 for `dict[str, list[int]]`.
     depth: i8,
-    /// Whether it may be a container of more than it says: `Any`, a type parameter, an
-    /// alias.
+    /// Whether it may be a container of more than it says: `Any`, a type parameter.
     is_open: bool,
+    /// The other names in it, which may be those of aliases, each with the containers
+    /// around it.
+    named: Vec<(String, i8)>,
 }
 
 /// The slots of a program and what happens to them.
@@ -224,6 +246,8 @@ struct Slots {
     classes: BTreeMap<String, Vec<Constructed>>,
     /// The names of the program's functions.
     functions: HashSet<String>,
+    /// The keys that the `TypedDict`s of the program declare, each an attribute here.
+    keys: HashSet<String>,
     /// How many containers each slot nests, none for one that holds no container.
     depths: BTreeMap<Slot, i8>,
 }
@@ -310,7 +334,19 @@ impl KeptMembers {
 
     /// Read the parsed `modules`. No container keeps the classes `left_out`.
     pub(crate) fn of_modules(modules: &[(String, ModModule)], left_out: &BTreeSet<String>) -> Self {
-        let mut slots = Slots::default();
+        let written = modules.iter().map(|(_, module)| {
+            let functional = with_functional_typed_dicts_written(module, &typed_dict_names(module));
+            let mut body = functional.unwrap_or_else(|| module.clone());
+            for stmt in &mut body.body {
+                QuotedAnnotations.visit_stmt(stmt);
+            }
+            body
+        });
+        let bodies = written.collect::<Vec<_>>();
+        let mut slots = Slots {
+            keys: TypedDicts::read(bodies.iter()).keys(),
+            ..Slots::default()
+        };
         let mut declared_in = HashMap::new();
         for (path, module) in modules {
             for class in slots.read_enums(&module.body, "") {
@@ -318,7 +354,7 @@ impl KeptMembers {
             }
         }
         let mut functions = 0;
-        for (index, (_, module)) in modules.iter().enumerate() {
+        for (index, module) in bodies.iter().enumerate() {
             let mut reader = Reader {
                 slots: &mut slots,
                 module: index,
@@ -431,10 +467,20 @@ impl Slot {
             Self::Param(_, name)
             | Self::Attribute(name)
             | Self::Local(_, name)
-            | Self::Global(name) => Some(name),
+            | Self::Global(name)
+            | Self::Alias(name) => Some(name),
             Self::Position(..) | Self::Return(_) | Self::Given(..) => None,
         }
     }
+}
+
+/// The parameters and the answer of what is called by `name`, with those of `function`,
+/// each from where a value comes to where it goes.
+fn called_links(name: &str, function: &str) -> Vec<(Slot, Slot)> {
+    let place = |of: &str, index| Slot::Position(of.to_owned(), index);
+    let given = (0..CALLED_THROUGH).map(|index| (place(name, index), place(function, index)));
+    let answer = [function, name].map(|of| Slot::Return(of.to_owned()));
+    given.chain([answer.into()]).collect()
 }
 
 /// The names of `Outer.Color`, the outermost first.
@@ -530,6 +576,19 @@ impl Slots {
         }
     }
 
+    /// Each slot declared by the name of an alias, with that of the alias and the
+    /// containers around it.
+    fn aliased(&self) -> Vec<(Slot, Slot, i8)> {
+        let declared = self.declared.iter();
+        let written = declared.flat_map(|(slot, each)| each.iter().map(move |one| (slot, one)));
+        let named = written.flat_map(|(slot, one)| one.named.iter().map(move |name| (slot, name)));
+        let aliases =
+            named.map(|(slot, (name, around))| (slot.clone(), Slot::Alias(name.clone()), *around));
+        aliases
+            .filter(|(_, alias, _)| self.declared.contains_key(alias))
+            .collect()
+    }
+
     /// Find how many containers each slot nests: as its annotation says, or as many as
     /// what is put in one whose annotation does not say.
     fn measure(&mut self) {
@@ -538,8 +597,17 @@ impl Slots {
             (slot.clone(), depths.max().unwrap_or(0))
         });
         self.depths = written.filter(|(_, depth)| *depth > 0).collect();
+        let aliased = self.aliased();
         loop {
             let mut changed = false;
+            for (slot, alias, around) in &aliased {
+                let held = self.depths.get(alias).copied().unwrap_or(0);
+                let depth = held.saturating_add(*around).min(DEEPEST);
+                if depth > self.depths.get(slot).copied().unwrap_or(0) {
+                    self.depths.insert(slot.clone(), depth);
+                    changed = true;
+                }
+            }
             for (origin, slot) in &self.flows {
                 let mut declared = self.declared.get(slot).into_iter().flatten();
                 if declared.any(|each| !each.is_open) {
@@ -656,15 +724,21 @@ impl Slots {
                 continue;
             };
             for function in functions.into_iter().filter(|function| *function != name) {
-                links.extend((0..CALLED_THROUGH).map(|index| {
-                    let place = |of: &str| Slot::Position(of.to_owned(), index);
-                    (place(name), place(function))
-                }));
-                links.push((
-                    Slot::Return(function.to_owned()),
-                    Slot::Return(name.to_owned()),
-                ));
+                links.extend(called_links(name, function));
             }
+        }
+        links
+    }
+
+    /// The slots that have one type with that of an alias: each that names it, and what
+    /// the functions held by the two take and answer.
+    fn alias_links(&self) -> Vec<(Slot, Slot)> {
+        let mut links = Vec::new();
+        for (slot, alias, _) in self.aliased() {
+            if let (Some(name), Some(other)) = (slot.called_as(), alias.called_as()) {
+                links.extend(called_links(name, other));
+            }
+            links.push((slot, alias));
         }
         links
     }
@@ -712,22 +786,36 @@ impl Slots {
         }
     }
 
-    /// What is asked of each slot, or of one that its values go on to.
+    /// What is asked of each slot, or of one that its values go on to. A question about a
+    /// container is one about each name it has: `put(names, what)` puts `what` in it.
     fn asked_later(&self) -> BTreeMap<&Slot, BTreeSet<&Asked>> {
         let mut asked: BTreeMap<&Slot, BTreeSet<&Asked>> = BTreeMap::new();
         for (slot, question) in &self.asked {
             asked.entry(slot).or_default().insert(question);
         }
+        // All that `print` is given is no one container: only what a function of the
+        // program takes is.
+        let sources = self
+            .flows
+            .iter()
+            .filter_map(|(origin, _)| self.source(origin));
+        let read: HashSet<&Slot> = sources.chain(self.declared.keys()).collect();
         loop {
             let mut changed = false;
             for (origin, slot) in &self.flows {
                 let Some(from) = self.source(origin) else {
                     continue;
                 };
-                let questions = asked.get(slot).cloned().unwrap_or_default();
-                let before = asked.entry(from).or_default();
-                for question in questions {
-                    changed |= before.insert(question);
+                let mut sides = vec![(slot, from)];
+                if read.contains(slot) && self.is_shared(from, slot) {
+                    sides.push((from, slot));
+                }
+                for (one, other) in sides {
+                    let questions = asked.get(one).cloned().unwrap_or_default();
+                    let before = asked.entry(other).or_default();
+                    for question in questions {
+                        changed |= before.insert(question);
+                    }
                 }
             }
             for (origin, slot) in &self.items {
@@ -819,13 +907,14 @@ impl Slots {
         left_out: &BTreeSet<String>,
     ) -> (Vec<(usize, TextRange, Vec<String>)>, BTreeSet<String>) {
         self.measure();
-        let links = self.links();
+        let mut links = self.links();
         self.flows.extend(
             links
                 .iter()
                 .map(|(from, to)| (Source::Slot(from.clone()).into(), to.clone())),
         );
         self.measure();
+        links.extend(self.alias_links());
         let mut found = Vec::new();
         let mut contained = BTreeSet::new();
         for (slot, mut classes) in self.kept_by_slot(&links) {
@@ -955,6 +1044,7 @@ impl Reader<'_> {
             classes: Vec::new(),
             depth: 0,
             is_open: false,
+            named: Vec::new(),
         };
         let mut pending = vec![(annotation, 0_i8)];
         while let Some((expr, around)) = pending.pop() {
@@ -963,10 +1053,12 @@ impl Reader<'_> {
                     declared.names.push((name.id.to_string(), name.range));
                 }
                 Expr::Subscript(subscript) => {
-                    let is_choice =
-                        matches!(last_name(&subscript.value), Some("Optional" | "Union"));
-                    let depth = around.saturating_add(i8::from(!is_choice));
+                    let is_around = last_name(&subscript.value)
+                        .is_some_and(|name| NO_CONTAINERS.contains(&name));
+                    let depth = around.saturating_add(i8::from(!is_around));
                     declared.depth = declared.depth.max(depth.min(DEEPEST));
+                    let named = self.declared_name(&subscript.value).map(str::to_owned);
+                    declared.named.extend(named.map(|name| (name, around)));
                     // A callable's own parameters are no items of it.
                     if last_name(&subscript.value) != Some("Callable") {
                         pending.push((&subscript.slice, depth));
@@ -982,13 +1074,41 @@ impl Reader<'_> {
                     pending.extend(tuple.elts.iter().map(|each| (each, around)));
                 }
                 other => {
-                    let named = last_name(other);
-                    declared.is_open |= named.is_some_and(|name| !SCALARS.contains(&name));
+                    let named = self.declared_name(other).map(str::to_owned);
+                    let class = named.filter(|name| !SCALARS.contains(&name.as_str()));
+                    declared.is_open |= class.is_some();
+                    declared.named.extend(class.map(|name| (name, around)));
                 }
             }
             declared.classes.extend(self.enums_named(expr));
         }
         declared
+    }
+
+    /// `Rows = Table[int]`, where `Table` is an alias.
+    fn alias_of_alias<'a>(&self, stmt: &'a Stmt) -> Option<(&'a str, &'a Expr)> {
+        let assign = stmt.as_assign_stmt()?;
+        let [Expr::Name(target)] = assign.targets.as_slice() else {
+            return None;
+        };
+        let base = self.declared_name(&assign.value.as_subscript_expr()?.value)?;
+        let is_alias = self
+            .slots
+            .declared
+            .contains_key(&Slot::Alias(base.to_owned()));
+        is_alias.then(|| (target.id.as_str(), assign.value.as_ref()))
+    }
+
+    /// The slot of the entry `key` of a `TypedDict`, where one declares it.
+    fn entry(&self, key: &Expr) -> Option<Slot> {
+        let named = key.as_string_literal_expr()?.value.to_str();
+        let is_declared = self.slots.keys.contains(named);
+        is_declared.then(|| Slot::Attribute(named.to_owned()))
+    }
+
+    /// Where the entry `key` of a `TypedDict` comes from, seen from its value.
+    fn entry_origin(&self, key: &Expr) -> Option<Origin> {
+        self.entry(key).map(|slot| Source::Slot(slot).into())
     }
 
     /// The slot the name `name` reads.
@@ -1176,7 +1296,10 @@ impl Reader<'_> {
             Expr::Subscript(subscript) if subscript.slice.is_slice_expr() => {
                 self.origins(&subscript.value)
             }
-            Expr::Subscript(subscript) => self.origins_at(&subscript.value, -1),
+            Expr::Subscript(subscript) => {
+                let items = self.origins_at(&subscript.value, -1).into_iter();
+                items.chain(self.entry_origin(&subscript.slice)).collect()
+            }
             Expr::If(choice) => [&choice.body, &choice.orelse]
                 .into_iter()
                 .flat_map(|side| self.origins(side))
@@ -1195,8 +1318,12 @@ impl Reader<'_> {
             Expr::Dict(dict) => dict
                 .items
                 .iter()
-                .flat_map(|item| item.key.iter().chain([&item.value]))
-                .flat_map(|part| self.origins_at(part, 1))
+                .flat_map(|item| {
+                    let parts = item.key.iter().chain([&item.value]);
+                    let entry = item.key.as_ref().and_then(|key| self.entry_origin(key));
+                    let origins = parts.flat_map(|part| self.origins(part)).chain(entry);
+                    origins.map(|origin| origin.within(1))
+                })
                 .collect(),
             Expr::ListComp(made) => self.origins_at(&made.elt, 1),
             Expr::SetComp(made) => self.origins_at(&made.elt, 1),
@@ -1294,6 +1421,7 @@ impl Reader<'_> {
             };
             origins.extend(self.origins_at(&method.value, level));
             origins.extend(self.all_origins(given));
+            origins.extend(given.first().and_then(|key| self.entry_origin(key)));
         }
         origins
     }
@@ -1363,6 +1491,9 @@ impl Reader<'_> {
                 return self.assign(&subscript.value, value, level);
             }
             Expr::Subscript(subscript) => {
+                if let Some(entry) = self.entry(&subscript.slice) {
+                    self.store_at(&entry, value, level);
+                }
                 let around = level.saturating_add(1);
                 self.assign(&subscript.value, value, around);
                 self.put_item(&subscript.value, value);
@@ -1388,7 +1519,13 @@ impl Reader<'_> {
         let slot = match target {
             Expr::Name(name) => self.named(name.id.as_str()),
             Expr::Attribute(attribute) => Slot::Attribute(attribute.attr.to_string()),
-            Expr::Subscript(inner) => return self.put_item(&inner.value, value),
+            Expr::Subscript(inner) => {
+                self.put_item(&inner.value, value);
+                match self.entry(&inner.slice) {
+                    Some(entry) => entry,
+                    None => return,
+                }
+            }
             _ => return,
         };
         for origin in self.origins(value) {
@@ -1637,10 +1774,18 @@ fn annotated_field(member: &Stmt) -> Option<String> {
         Expr::Subscript(subscript) => last_name(&subscript.value),
         named => last_name(named),
     };
-    let Expr::Name(name) = field.target.as_ref() else {
-        return None;
-    };
-    (kind != Some("ClassVar")).then(|| name.id.to_string())
+    let name = field_name(&field.target)?;
+    (kind != Some("ClassVar")).then(|| name.to_owned())
+}
+
+/// The name a class body gives the field it declares as `target`: a key of a
+/// `TypedDict` made by a call is written as text.
+fn field_name(target: &Expr) -> Option<&str> {
+    match target {
+        Expr::Name(name) => Some(name.id.as_str()),
+        Expr::StringLiteral(key) => Some(key.value.to_str()),
+        _ => None,
+    }
 }
 
 /// The names `body` binds, those of the functions in it aside.
@@ -1677,6 +1822,13 @@ fn bound_names(parameters: &Parameters, body: &[Stmt]) -> HashSet<String> {
 
 impl<'a> Visitor<'a> for Reader<'_> {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        let is_outermost = self.scopes.is_empty() && self.classes.is_empty();
+        if let Some((name, value)) = ModuleBuilder::type_alias_parts(stmt)
+            .or_else(|| self.alias_of_alias(stmt))
+            .filter(|_| is_outermost)
+        {
+            self.declare(Slot::Alias(name.to_owned()), value);
+        }
         match stmt {
             Stmt::ClassDef(class) => {
                 let bases = class
@@ -1761,17 +1913,14 @@ impl<'a> Visitor<'a> for Reader<'_> {
                 }
             }
             Stmt::AnnAssign(assign) => {
-                let slots = match (
-                    assign.target.as_ref(),
-                    self.classes.last(),
-                    self.scopes.is_empty(),
-                ) {
+                let target = assign.target.as_ref();
+                let slots = match (target, field_name(target), self.classes.last()) {
                     // A field of a class, and a parameter of a dataclass.
-                    (Expr::Name(name), Some(class), _) => vec![
-                        Slot::Attribute(name.id.to_string()),
-                        Slot::Param(class.clone(), name.id.to_string()),
+                    (_, Some(name), Some(class)) => vec![
+                        Slot::Attribute(name.to_owned()),
+                        Slot::Param(class.clone(), name.to_owned()),
                     ],
-                    (Expr::Name(name), ..) => vec![self.named(name.id.as_str())],
+                    (_, Some(name), None) => vec![self.named(name)],
                     (Expr::Attribute(attribute), ..) => {
                         vec![Slot::Attribute(attribute.attr.to_string())]
                     }
@@ -1822,6 +1971,12 @@ impl<'a> Visitor<'a> for Reader<'_> {
                     self.store_at(&slot, value, 1);
                 }
             }
+            Expr::YieldFrom(given) => {
+                if let Some(scope) = self.scopes.last() {
+                    let slot = Slot::Return(scope.name.clone());
+                    self.store(&slot, &given.value);
+                }
+            }
             Expr::Compare(compared) => {
                 if compared
                     .ops
@@ -1850,6 +2005,14 @@ impl<'a> Visitor<'a> for Reader<'_> {
                     );
                     let question = if is_repr { Asked::Object } else { Asked::Items };
                     self.ask(&shown.expression, &question);
+                }
+            }
+            Expr::Dict(display) => {
+                for item in &display.items {
+                    let slot = item.key.as_ref().and_then(|key| self.entry(key));
+                    if let Some(entry) = slot {
+                        self.store(&entry, &item.value);
+                    }
                 }
             }
             Expr::ListComp(made) => self.comprehension(&made.generators),

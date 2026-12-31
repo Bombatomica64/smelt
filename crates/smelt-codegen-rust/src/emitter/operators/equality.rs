@@ -397,6 +397,7 @@ impl FunctionEmitter<'_> {
                     | Type::Float
                     | Type::String
                     | Type::PyStr
+                    | Type::Variants(_)
                     | Type::List(_)
                     | Type::Dict(_, _)
                     | Type::Set(_)

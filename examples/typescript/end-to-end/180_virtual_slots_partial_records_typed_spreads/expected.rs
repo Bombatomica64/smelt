@@ -1646,7 +1646,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let _smelt_tmp_41: SmeltList<JsString> = _smelt_tmp_39.map(&*_smelt_tmp_40);
     _smelt_tmp_42 = JsString::join(_smelt_tmp_41.borrow().iter(), smelt_text!(","));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_38), SmeltFormatArg::Text(&_smelt_tmp_42)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_38, _smelt_tmp_42)); };
     defaults = Options { origin: smelt_text!("*").clone(), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(5.0)) };
     _smelt_tmp_45 = PartialOptions { origin: None::<JsString>, credentials: SmeltPresence::Present(Some(true)), max_age: SmeltPresence::Absent };
     let _smelt_tmp_46: Options = merge(&_smelt_tmp_45);

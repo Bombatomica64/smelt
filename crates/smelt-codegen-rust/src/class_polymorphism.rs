@@ -1503,9 +1503,10 @@ pub(crate) fn erased_dictionary_storage(
 }
 
 /// The roots of the class hierarchies whose runtime class name the program
-/// reads: an `instanceof`/`isinstance` test names one of their classes, a write
-/// through an interface can be refused by a getter a subclass overrides, or a
-/// change of an instance by its integrity level, and the error names its class. Only those handles get [`class_name_method`].
+/// reads: an `instanceof`/`isinstance` test names one of their classes, an `in` asks for
+/// a key that only a subclass has, a write through an interface can be refused by a
+/// getter a subclass overrides, or a change of an instance by its integrity level, and
+/// the error names its class. Only those handles get [`class_name_method`].
 pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
     let mut roots = HashSet::new();
     let mut read = |class| roots.insert(crate::class_identity::hierarchy_root(mir, class));
@@ -1513,6 +1514,9 @@ pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
         if let smelt_mir::Rvalue::InstanceOf { class, .. } = value {
             read(*class);
         }
+    }
+    for class in classes_asked_for_subclass_members(mir) {
+        read(class);
     }
     for ty in crate::place_types::guarded_types(mir) {
         if let Some(&smelt_hir::Type::Class { name, .. }) = mir.types.get(ty) {
@@ -1523,6 +1527,25 @@ pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
         read(class);
     });
     roots
+}
+
+/// The classes an instance of which is asked for a key that only subclasses have
+/// (`"y" in point`): the answer is the instance's class.
+pub(crate) fn classes_asked_for_subclass_members(mir: &Mir) -> HashSet<Symbol> {
+    let mut found = HashSet::new();
+    for body in mir.bodies() {
+        for value in body.blocks.iter().flat_map(smelt_mir::BasicBlock::values) {
+            if let smelt_mir::Rvalue::DictContainsKey { dict, key, .. } = value
+                && let smelt_mir::Operand::Const(smelt_mir::Constant::String(member)) = key
+                && let Some(ty) = crate::place_types::operand_ty(mir, body.locals, dict)
+                && let Some(&smelt_hir::Type::Class { name, .. }) = mir.types.get(ty)
+                && !crate::classes::subclasses_with(mir, name, member).is_empty()
+            {
+                found.insert(name);
+            }
+        }
+    }
+    found
 }
 
 /// The inherent `smelt_class_name` method of a handle of a polymorphic

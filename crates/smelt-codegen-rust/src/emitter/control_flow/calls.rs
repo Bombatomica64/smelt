@@ -225,6 +225,7 @@ impl FunctionEmitter<'_> {
                 value: RustExpr::path("__smelt_value"),
                 dest_type,
                 failures: Failures::ErrorOrPanic,
+                borrows: false,
             });
         }
         let rendered = self.rendered_call(callee, args, Some(ty))?;
@@ -239,6 +240,7 @@ impl FunctionEmitter<'_> {
                 value: self.infallible_result_value(callee, args, ty)?,
                 dest_type,
                 failures: Failures::Panic,
+                borrows: false,
             });
         }
         let suspends = rendered.suspends();
@@ -255,6 +257,7 @@ impl FunctionEmitter<'_> {
             } else {
                 Failures::ErrorOrPanic
             },
+            borrows: in_place && self.call_reads_through_ref_cell(callee, args),
         })
     }
 
@@ -297,7 +300,23 @@ impl FunctionEmitter<'_> {
             value,
             dest_type,
             failures: Failures::Error,
+            borrows: self.operand_reads_through_ref_cell(future),
         })
+    }
+
+    /// Whether what a call is given is read through a cell it leaves borrowed
+    /// ([`Self::operand_reads_through_ref_cell`]).
+    fn call_reads_through_ref_cell(&self, callee: &Callee, args: &[Operand]) -> bool {
+        let mut found = args
+            .iter()
+            .any(|operand| self.operand_reads_through_ref_cell(operand));
+        let mut read = |operand: &Operand| found |= self.operand_reads_through_ref_cell(operand);
+        match callee {
+            Callee::Op(op, _) => op.reads(&mut read),
+            Callee::Indirect(function) => read(function),
+            Callee::Static(..) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
+        }
+        found
     }
 
     /// Emit `attempt` as the terminator whose normal successor is `target`
@@ -522,10 +541,20 @@ impl FunctionEmitter<'_> {
         attempt: &Attempt,
         handler: smelt_mir::ExceptionHandler,
     ) -> Result<(String, String), EmitError> {
-        let opening = |subject: &str, success: &str| {
-            format!("    match {subject} {{\n        {success} => {{\n")
+        // A `match` keeps what its subject borrows until the last arm ends, and the
+        // arms are the rest of the `try`, which may assign the same variable.
+        let (computed, result) = if attempt.borrows {
+            let result = attempt.result.delimited();
+            (
+                format!("    let smelt_outcome = {result};\n"),
+                "smelt_outcome",
+            )
+        } else {
+            (String::new(), attempt.result.delimited())
         };
-        let result = attempt.result.delimited();
+        let opening = |subject: &str, success: &str| {
+            format!("{computed}    match {subject} {{\n        {success} => {{\n")
+        };
         let success = attempt.failures.success_pattern();
         let Some(binding) = handler.exception_local else {
             return Ok((
@@ -757,6 +786,9 @@ struct Attempt {
     dest_type: Option<String>,
     /// How the expression fails.
     failures: Failures,
+    /// Whether computing it leaves a cell borrowed until the statement ends. Under
+    /// `catch_unwind` a call lets go of it at the end of its closure.
+    borrows: bool,
 }
 
 /// The channels an [`Attempt`] can fail through.

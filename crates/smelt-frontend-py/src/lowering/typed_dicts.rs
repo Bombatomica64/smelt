@@ -74,7 +74,7 @@ enum KeyUse {
 
 /// The `TypedDict`s of a program and what it asks of them.
 #[derive(Debug, Clone, Default)]
-struct TypedDicts {
+pub(crate) struct TypedDicts {
     /// Each class, by its qualified name.
     classes: std::collections::BTreeMap<String, TypedDictClass>,
     /// The keys written as literals, with the use.
@@ -310,7 +310,7 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for DisplayReader<'_> {
 }
 
 /// The names a module gives `typing.TypedDict` and the modules that have it.
-fn typed_dict_names(module: &ModModule) -> HashSet<String> {
+pub(crate) fn typed_dict_names(module: &ModModule) -> HashSet<String> {
     let mut names = HashSet::new();
     for stmt in &module.body {
         match stmt {
@@ -330,7 +330,7 @@ fn typed_dict_names(module: &ModModule) -> HashSet<String> {
 
 /// `module` with each `Row = TypedDict("Row", {..})` written as a class
 /// statement. `None` when it has none.
-fn with_functional_typed_dicts_written(module: &ModModule, names: &HashSet<String>) -> Option<ModModule> {
+pub(crate) fn with_functional_typed_dicts_written(module: &ModModule, names: &HashSet<String>) -> Option<ModModule> {
     let mut written = module.clone();
     let mut is_changed = false;
     for stmt in &mut written.body {
@@ -447,8 +447,13 @@ fn literal_type_name(stmt: &Stmt) -> Option<(String, Expr)> {
 }
 
 impl TypedDicts {
+    /// The keys that a class of the program declares.
+    pub(crate) fn keys(&self) -> HashSet<String> {
+        self.classes.values().flat_map(|class| &class.entries).map(|entry| entry.key.clone()).collect()
+    }
+
     /// Read the modules of a program, each parsed.
-    fn read<'module>(program: impl Iterator<Item = &'module ModModule>) -> Self {
+    pub(crate) fn read<'module>(program: impl Iterator<Item = &'module ModModule>) -> Self {
         let mut found = Self::default();
         let modules = program.collect::<Vec<_>>();
         let named = modules.iter().map(|module| typed_dict_names(module)).collect::<Vec<_>>();

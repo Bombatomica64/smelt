@@ -1600,6 +1600,34 @@ impl ModuleBuilder<'_> {
         self.checker_narrowed_read(assign.span, None, stored, body)
     }
 
+    /// The variable `read` reads, as it is declared, when a literal field tells
+    /// the arms of its union apart, or those a test left there: what the test left
+    /// says nothing about the value an assignment gives it.
+    fn whole_union_place(&self, read: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let mut place = read;
+        while let Some(ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. }) =
+            body.expr_at(place).map(|expr| &expr.kind)
+        {
+            place = *value;
+        }
+        let Some((ExprKind::Local(local), span)) = body
+            .expr_at(place)
+            .map(|expr| (expr.kind.clone(), expr.span))
+        else {
+            return read;
+        };
+        let declared = Self::local_ty(body, local);
+        let is_apart = |ty| self.arms_told_apart(ty);
+        if !is_apart(declared) && !is_apart(Self::expr_ty(body, read)) {
+            return read;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty: declared,
+            span,
+        })
+    }
+
     /// Convert assignment target to expression.
     pub(in crate::lowering) fn assignment_target_expr(
         &mut self,
@@ -1608,12 +1636,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         match target {
-            AssignmentTarget::AssignmentTargetIdentifier(ident) => self.identifier_expression(
-                ident.name.as_str(),
-                ident.span.start,
-                ident.span.end,
-                body,
-            ),
+            AssignmentTarget::AssignmentTargetIdentifier(ident) => {
+                let (start, end) = (ident.span.start, ident.span.end);
+                let read = self.identifier_expression(ident.name.as_str(), start, end, body)?;
+                Ok(self.whole_union_place(read, body))
+            }
             AssignmentTarget::StaticMemberExpression(member) => {
                 self.static_member_assignment_target(member, body)
             }
