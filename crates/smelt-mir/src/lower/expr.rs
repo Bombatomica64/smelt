@@ -67,6 +67,7 @@ impl LoweringCtx<'_> {
             ExprKind::Literal(literal) => {
                 Operand::Const(lower_literal_as(literal, self.krate.types.get(expr.ty)))
             }
+            kind if let Some(listed) = self.listed_range(kind, expr.ty, expr.span)? => listed,
             ExprKind::Local(local) => {
                 if self.volatile_locals.contains(self.body.id, *local) {
                     // Not cached: each evaluation is its own read. The snapshot has
@@ -1030,6 +1031,11 @@ impl LoweringCtx<'_> {
                     Some(expr.span),
                 ));
             }
+            ExprKind::DictAssign {
+                target,
+                sources,
+                merge: smelt_hir::RecordMerge::Literal { own },
+            } => self.lower_spread_literal(&expr, (*target, sources, own))?,
             transcribed_op_pattern!() => self.lower_transcribed_op(&expr)?,
         };
 

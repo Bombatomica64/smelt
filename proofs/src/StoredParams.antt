@@ -1,0 +1,226 @@
+-- Which variables can have a missing element in them, by their type alone?
+--
+-- A list read past its end gives `undefined`, which is no value of the type parameter the list is of. A function that
+-- takes or gives a `T` has no value of `T` in it, and nor has a record all of whose fields are such functions.
+-- `StoredKinds` in stored_params.rs says which: it keeps, of each record, the parameters its fields store, filled until
+-- every record agrees with those it has in it (`Settled`). A record whose fields it does not know stores all of its own.
+-- A record may have itself in it at other arguments (`next: Nest<T[]>`): only its parameters are asked for, never its
+-- arguments, so there is one answer for all of them.
+--
+-- `free_sound`: where the answer is no, every value is one of the type as far as missing elements go, so whatever
+-- is passed to such a variable leaves it whole. `ways_sound`: so `MissingFlow::holding`, which stops at such a variable
+-- and follows a missing element as one of each parameter it can become, still reaches all that one can be in, in every
+-- run and in any order.
+--
+-- A function made in the body can be called with a missing element. That is a definition of its parameter, which the
+-- Rust finds by reaching the variable the function is in, so it goes through such a variable whatever its type
+-- (`MissingFlow::holds_own_function`). That it finds each is trusted, as it is that every definition is there.
+--
+-- `apart_sound`: a new list and the list of `T` it took its items from have nothing in common that a missing element can
+-- be put in, unless a `T` may be seen as another type (`MissingFlow::is_seen_as_another`).
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Default use In
+from smelt.HeldValues use put
+from smelt.TypeTests use Value
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some, some_inj
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub data Ty : Type 0 where
+  plain : Ty                      -- a number, a text, an object without a parameter
+  function : Ty                   -- whatever it takes and gives
+  param : ℕ → Ty
+  one : Ty → Ty                   -- a list, a set, an optional
+  both : Ty → Ty → Ty             -- a map, a union, a tuple
+  record_ : ℕ → (ℕ → Ty) → Ty     -- a record at the arguments of its parameters
+
+-- the types of the fields of each record, and the parameters it declares
+abbrev pub Fields : Type 0
+Fields = ℕ → List Ty
+
+abbrev pub Declared : Type 0
+Declared = ℕ → List ℕ
+
+unfoldable pub any : {A : Type 0} → (A → Bool) → List A → Bool
+any f [] = false
+any f (x ∷ xs) = f x || any f xs
+
+-- where a type is written: in the function, or in a record at these arguments
+pub data Env : Type 0 where
+  top : Env
+  under : (ℕ → Ty) → Env → Env
+
+-- a value of the type has one of the parameter q of the function in it
+pub data Holds (F : Fields) : Env → Ty → ℕ → Type 0 where
+  here : {q : ℕ} → Holds F top (param q) q
+  up : {b : ℕ → Ty} {e : Env} {p q : ℕ} → Holds F e (b p) q → Holds F (under b e) (param p) q
+  item : {e : Env} {t : Ty} {q : ℕ} → Holds F e t q → Holds F e (one t) q
+  key : {e : Env} {t u : Ty} {q : ℕ} → Holds F e t q → Holds F e (both t u) q
+  value : {e : Env} {t u : Ty} {q : ℕ} → Holds F e u q → Holds F e (both t u) q
+  field : {e : Env} {r : ℕ} {b : ℕ → Ty} {t : Ty} {q : ℕ}
+    → In t (F r) → Holds F (under b e) t q → Holds F e (record_ r b) q
+
+-- of each record, the parameters of its own it stores
+abbrev pub Table : Type 0
+Table = ℕ → ℕ → Bool
+
+-- does a value of the type store one of the parameter p, by the table?
+unfoldable pub names : Table → Declared → Ty → ℕ → Bool
+names O P plain p = false
+names O P function p = false
+names O P (param q) p = eqb q p
+names O P (one t) p = names O P t p
+names O P (both t u) p = names O P t p || names O P u p
+names O P (record_ r b) p = any (λ x. O r x && names O P (b x) p) (P r)
+
+-- What the filling ends at: what a field of a record stores is a parameter of the record, and in the table.
+abbrev pub Settled : Fields → Declared → Table → Type 0
+Settled F P O = (r : ℕ) (t : Ty) (p : ℕ) → In t (F r) → names O P t p ≡ true → In p (P r) × (O r p ≡ true)
+
+left_true : (a b : Bool) → a ≡ true → (a || b) ≡ true
+left_true true b e = refl
+left_true false b e = absurd (grind_qf e)
+
+right_true : (a b : Bool) → b ≡ true → (a || b) ≡ true
+right_true true b e = refl
+right_true false b e = e
+
+both_true : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+both_true true b e h = h
+both_true false b e h = absurd (grind_qf e)
+
+itself : (x : ℕ) → eqb x x ≡ true
+itself x = (eqb-eq-true_iff x x).1 refl
+
+found_any : {A : Type 0} (f : A → Bool) (xs : List A) (x : A) → In x xs → f x ≡ true → any f xs ≡ true
+unfolding any
+found_any f [] x i e = absurd i
+found_any f (y ∷ ys) x (inl p) e =
+    left_true (f y) (any f ys) (subst (λ z. f z ≡ true) (sym p) e)
+found_any f (y ∷ ys) x (inr i) e = right_true (f y) (any f ys) (found_any f ys x i e)
+
+-- the parameter p there is the parameter q of the function, as the table has it
+Meets : (O : Table) (P : Declared) → Env → ℕ → ℕ → Type 0
+Meets O P top p q = p ≡ q
+Meets O P (under b e) p q = (x : ℕ) × (names O P (b p) x ≡ true) × Meets O P e x q
+
+found : (F : Fields) (P : Declared) (O : Table) → Settled F P O → {e : Env} {t : Ty} {q : ℕ} → Holds F e t q
+    → (p : ℕ) × (names O P t p ≡ true) × Meets O P e p q
+unfolding names Meets
+found F P O c (here {q = q}) = (q, itself q, refl)
+found F P O c (up {p = p} h) = (p, itself p, found F P O c h)
+found F P O c (item h) = found F P O c h
+found F P O c (key {t = t} {u = u} h) =
+    let k = found F P O c h in (k.0, left_true (names O P t k.0) (names O P u k.0) k.1, k.2)
+found F P O c (value {t = t} {u = u} h) =
+    let k = found F P O c h in (k.0, right_true (names O P t k.0) (names O P u k.0) k.1, k.2)
+found F P O c (field {r = r} {b = b} {t = t} i h) =
+    let k = found F P O c h in
+    let s = c r t k.0 i k.1 in
+    (k.2.0,
+      found_any (λ x. O r x && names O P (b x) k.2.0) (P r) k.0 s.0
+        (both_true (O r k.0) (names O P (b k.0) k.2.0) s.1 k.2.1),
+      k.2.2)
+
+-- does a value of type t have one of a parameter in it, of those the function has?
+unfoldable pub stores : Table → Declared → List ℕ → Ty → Bool
+stores O P Q t = any (λ q. names O P t q) Q
+
+-- where the answer is no, it has none
+pub free_sound : (F : Fields) (P : Declared) (O : Table) → Settled F P O → (Q : List ℕ) (t : Ty)
+    → stores O P Q t ≡ false → (q : ℕ) → In q Q → Holds F top t q → ⊥
+unfolding stores Meets
+free_sound F P O c Q t e q i h =
+    let k = found F P O c h in
+    absurd (grind_qf (e, found_any (λ x. names O P t x) Q q i (subst (λ x. names O P t x ≡ true) k.2 k.1)))
+
+-- A missing `U` can become a missing `T`: by a bound (`U extends T`, which a store crosses without a cast, and a guard
+-- `item is U` the other way), by a cast, through an erased place, which is a kind of its own here, and in a function that
+-- is called. `W` are these steps, and a value may take any number of them.
+pub data Way (W : List (ℕ × ℕ)) : ℕ → ℕ → Type 0 where
+  same : {p : ℕ} → Way W p p
+  then : {p q r : ℕ} → In (p, q) W → Way W q r → Way W p r
+
+-- A bare `T` has no place to put anything in. To put something in one it has to be seen as another type first, by one
+-- step or more, be it as one that is made of `T` again (`T extends T[]`). `ways` is what `close_ways` finds: all that
+-- each kind may become by one step or more.
+pub data Seen (W : List (ℕ × ℕ)) (t : ℕ) : ℕ → Type 0 where
+  as_ : {p q : ℕ} → In (t, p) W → Way W p q → Seen W t q
+
+abbrev pub Closes : List (ℕ × ℕ) → (ℕ → List ℕ) → Type 0
+Closes W ways = (t q : ℕ) → Seen W t q → In q (ways t)
+
+-- is a value of t seen as anything but the erased kind, e?
+unfoldable pub seen_as_another : (ℕ → List ℕ) → ℕ → ℕ → Bool
+seen_as_another ways e t = any (λ q. not (eqb q e)) (ways t)
+
+-- A new list and the one its items came from share those items alone. If the answer is no, whatever is put in one of
+-- them is put there as an erased value: no missing element of a type parameter gets from one list to the other.
+pub apart_sound : (W : List (ℕ × ℕ)) (ways : ℕ → List ℕ) → Closes W ways → (e t : ℕ)
+    → seen_as_another ways e t ≡ false → (q : ℕ) → Seen W t q → q ≡ e
+unfolding seen_as_another
+apart_sound W ways c e t u q s = go (eqb q e) refl
+  where
+    go : (b : Bool) → eqb q e ≡ b → q ≡ e
+    go true d = (eqb-eq-true_iff q e).0 d
+    go false d =
+        absurd (grind_qf (u, found_any (λ x. not (eqb x e)) (ways t) q (c t q s) (subst (λ b. not b ≡ true) (sym d) refl)))
+
+-- how a variable is defined: with a value of its type, with an element that may be missing, or from a variable
+pub data Move : Type 0 where
+  whole : Move
+  missing : Move
+  from_ : ℕ → Move
+
+-- What such a definition can give a variable of type t. A part of the new value that is of q is made of parts that are of
+-- a kind which can become q, so it is there where those are.
+pub data Makes (F : Fields) (W : List (ℕ × ℕ)) (Fit : ℕ → Value → Type 0) (T : ℕ → Ty) (σ : ℕ → Option Value) (t : Ty)
+    : Move → Value → Type 0 where
+  typed : {w : Value} → ((q : ℕ) → Holds F top t q → Fit q w) → Makes F W Fit T σ t whole w
+  lost : {w : Value} → Makes F W Fit T σ t missing w
+  made : {x : ℕ} {v w : Value} → σ x ≡ some v
+    → ((q : ℕ) → Holds F top t q → ((p : ℕ) → Way W p q → Holds F top (T x) p → Fit p v) → Fit q w)
+    → Makes F W Fit T σ t (from_ x) w
+
+-- what the variables can hold after some of the moves ran, in any order
+pub data Moved (F : Fields) (W : List (ℕ × ℕ)) (Fit : ℕ → Value → Type 0) (T : ℕ → Ty) (p : List (ℕ × Move))
+    : (ℕ → Option Value) → Type 0 where
+  none_ran : Moved F W Fit T p (λ x. none)
+  ran : {σ : ℕ → Option Value} {x : ℕ} {m : Move} {w : Value}
+    → Moved F W Fit T p σ → In (x, m) p → Makes F W Fit T σ (T x) m w → Moved F W Fit T p (put σ x (some w))
+
+-- The pairs of a variable and a parameter the walk did not reach, `s`: it goes from every variable to those it is passed
+-- to, as each kind the value can become there, and stops only where the type has no value of that one.
+abbrev pub Walked : (ℕ → ℕ → Bool) → List (ℕ × ℕ) → (ℕ → ℕ → Bool) → List (ℕ × Move) → Type 0
+Walked stored W s p =
+    ((y q : ℕ) → In (y, missing) p → stored y q ≡ true → s y q ≡ true → ⊥)
+      × ((y x q r : ℕ) → In (y, from_ x) p → stored y q ≡ true → s y q ≡ true → Way W r q → s x r ≡ true)
+
+-- So a pair it did not reach is a variable with no missing value of that parameter, at every point of every run.
+pub ways_sound : (F : Fields) (P : Declared) (O : Table) → Settled F P O → (W : List (ℕ × ℕ)) (Fit : ℕ → Value → Type 0)
+    (T : ℕ → Ty) (s : ℕ → ℕ → Bool) (p : List (ℕ × Move)) → Walked (λ x q. names O P (T x) q) W s p
+    → (σ : ℕ → Option Value) → Moved F W Fit T p σ
+    → (x q : ℕ) → s x q ≡ true → (v : Value) → σ x ≡ some v → Holds F top (T x) q → Fit q v
+unfolding put Meets
+ways_sound F P O c W Fit T s p k σ none_ran x q u v e h = absurd (grind_qf e)
+ways_sound F P O c W Fit T s p k σ (ran {σ = τ} {x = y} {m = m} {w = w} r i g) x q u v e h =
+    go (ways_sound F P O c W Fit T s p k τ r) (eqb x y) refl e
+  where
+    Old : Type 0
+    Old = (z o : ℕ) → s z o ≡ true → (a : Value) → τ z ≡ some a → Holds F top (T z) o → Fit o a
+    written : {t : Ty} {o : ℕ} → Holds F top t o → names O P t o ≡ true
+    written {t = t} a = let f = found F P O c a in subst (λ z. names O P t z ≡ true) f.2 f.1
+    new : Old → (d : Move) → In (y, d) p → Makes F W Fit T τ (T y) d w → s y q ≡ true → Holds F top (T y) q → Fit q w
+    new old whole j (typed f) a b = f q b
+    new old missing j lost a b = absurd (k.0 y q j (written b) a)
+    new old (from_ z) j (made {v = o} l f) a b =
+        f q b (λ t way d. old z t (k.1 y z q t j (written b) a way) o l d)
+    go : Old → (b : Bool) → eqb x y ≡ b → cond b (some w) (τ x) ≡ some v → Fit q v
+    go old false d l = old x q u v l h
+    go old true d l =
+        let a : x ≡ y = (eqb-eq-true_iff x y).0 d in
+        subst (λ z. Fit q z) (some_inj.0 l)
+          (new old m i g (subst (λ z. s z q ≡ true) a u) (subst (λ z. Holds F top (T z) q) a h))

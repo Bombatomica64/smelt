@@ -211,9 +211,11 @@ impl BoundTraitPlan {
                 written.push(write.field);
             }
         }
+        let given = mir.given_classes();
         let mut traits = IndexMap::new();
         for (bound, bound_uses) in uses {
-            if let Some(mut planned) = plan_trait(mir, names, bound, &bound_uses) {
+            let classes = given.get(&bound).map_or(&[][..], Vec::as_slice);
+            if let Some(mut planned) = plan_trait(mir, names, (bound, &bound_uses), classes) {
                 let base_name = format!("{}Like", names.type_name(bound)?);
                 names
                     .claim_generated_type(&base_name)
@@ -438,7 +440,13 @@ enum BoundDecl<'mir> {
 }
 
 /// Plan one bound's trait, or `None` when it cannot have one (module docs).
-fn plan_trait(mir: &Mir, names: &RustNames, bound: Symbol, uses: &BoundUses) -> Option<BoundTrait> {
+/// `given` are the classes calls give as a parameter with the bound.
+fn plan_trait(
+    mir: &Mir,
+    names: &RustNames,
+    (bound, uses): (Symbol, &BoundUses),
+    given: &[Symbol],
+) -> Option<BoundTrait> {
     let decl = if let Some(class) = crate::classes::find_class(mir, bound) {
         class
             .type_params
@@ -504,10 +512,19 @@ fn plan_trait(mir: &Mir, names: &RustNames, bound: Symbol, uses: &BoundUses) -> 
         return None;
     }
 
-    let candidates = match decl {
+    let mut candidates = match decl {
         BoundDecl::Class(_) => class_implementors(mir, bound),
         BoundDecl::Interface(_) => interface_implementors(mir, bound),
     };
+    // What holds a value as the bound, or writes to it, knows only the classes
+    // that declare it ([`upcast_flows`], [`is_written_in_place`]).
+    if !uses.is_upcast && uses.written.is_empty() {
+        for class in given {
+            if !candidates.iter().any(|(name, _)| name == class) {
+                candidates.push((*class, true));
+            }
+        }
+    }
     // One that cannot provide every member has no impl, be it the bound itself (a
     // protocol whose field is written): a call that gives it is found by
     // [`BoundTrait::implemented_by`].

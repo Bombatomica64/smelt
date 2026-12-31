@@ -632,12 +632,24 @@ impl ModuleBuilder<'_> {
             .collect()
     }
 
-    /// Append the type parameter names occurring in `ty`.
+    /// Append the type parameter names occurring in `ty`, without those a
+    /// signature inside it lists as its own.
     pub(in crate::lowering) fn collect_type_params(&self, ty: TypeId, names: &mut Vec<Symbol>) {
         match self.ctx.krate.types.get(ty) {
             Some(Type::TypeParam { name }) => {
                 if !names.contains(name) {
                     names.push(*name);
+                }
+            }
+            Some(Type::Function(signature)) if !signature.type_params.is_empty() => {
+                let mut inside = Vec::new();
+                for part in signature.params.iter().chain([&signature.return_ty]) {
+                    self.collect_type_params(*part, &mut inside);
+                }
+                for name in inside {
+                    if !signature.type_params.contains(&name) && !names.contains(&name) {
+                        names.push(name);
+                    }
                 }
             }
             Some(other) => {

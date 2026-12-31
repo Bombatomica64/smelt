@@ -1019,6 +1019,7 @@ impl ModuleBuilder<'_> {
         }));
         let sig = MethodSig {
             name: method_symbol,
+            type_params: Vec::new(),
             params: param_sigs,
             rest: None,
             required_params: None,

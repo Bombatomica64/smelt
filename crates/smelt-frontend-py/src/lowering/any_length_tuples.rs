@@ -31,16 +31,17 @@ impl ModuleBuilder<'_> {
 
     /// The type an expression of type `ty` is read at: a tuple of any length as
     /// the list of its items, a frozen set as the set of them, a view of a
-    /// dictionary as the list of what it shows.
+    /// dictionary as the list of what it shows, a `range` as that of its numbers.
     fn viewed_type(&mut self, ty: TypeId) -> TypeId {
-        let item = self.any_length_item(ty).or_else(|| self.view_of(ty).map(|(_, item)| item));
+        let shown = self.any_length_item(ty).or_else(|| self.view_of(ty).map(|(_, item)| item));
+        let item = if self.is_range(ty) { Some(self.intern_type(Type::PyInt)) } else { shown };
         let list = item.map(|held| self.intern_type(Type::List(held)));
         list.or_else(|| self.frozen_members(ty)).unwrap_or(ty)
     }
 
     /// Whether an operand of type `ty` is read as its items ([`Self::viewed_type`]).
     fn is_read_as_items(&self, ty: TypeId) -> bool {
-        self.is_immutable_container(ty) || self.view_of(ty).is_some()
+        self.is_immutable_container(ty) || self.view_of(ty).is_some() || self.is_range(ty)
     }
 
     /// `value` as an operand: at its [`Self::viewed_type`], unless `hint` asks for
@@ -54,7 +55,7 @@ impl ModuleBuilder<'_> {
         Self::py_collection_op(smelt_hir::PyCollectionMethod::Items, value, Vec::new(), viewed, Self::expr_span(body, value), body)
     }
 
-    /// The tuple, frozen set or view `value` is the items of
+    /// The tuple, frozen set, view or range `value` is the items of
     /// ([`Self::items_view`]); any other value is itself.
     fn whole_tuple(&self, value: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
         match Self::expr_kind(body, value) {
@@ -89,7 +90,7 @@ impl ModuleBuilder<'_> {
         body.push_expr(HirExpr { kind, ty, span })
     }
 
-    /// Whether a slot of type `slot` may hold a tuple, a frozen set or a view as itself:
+    /// Whether a slot of type `slot` may hold such a container as itself:
     /// one of its type, of no static type, or of a type the program's caller
     /// chooses.
     fn slot_holds_tuple(&self, slot: TypeId) -> bool {
@@ -183,8 +184,11 @@ impl ModuleBuilder<'_> {
     /// a container of tuples is a tuple.
     fn tuple_operands(&mut self, op: CmpOp, (left, right): AskedPair, body: &mut Body) -> Result<AskedPair, SmeltError> {
         if matches!(op, CmpOp::In | CmpOp::NotIn) {
-            let Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) = self.ctx.krate.types.get(Self::expr_ty(body, right)) else {
-                return Ok((left, right));
+            let container = Self::expr_ty(body, right);
+            let item = match self.ctx.krate.types.get(container) {
+                Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => item,
+                Some(Type::PyValue) => container,
+                _ => return Ok((left, right)),
             };
             // A set is looked up as the frozen set of its members.
             let is_set = self.frozen_members(item) == Some(Self::expr_ty(body, left)) && !self.is_frozen_view(left, body);
@@ -302,13 +306,14 @@ impl ModuleBuilder<'_> {
         Ok(joined.map(|list| self.tuple_of_items(list, body)))
     }
 
-    /// `t[i]` of a tuple of any length, where `receiver` is its items.
+    /// `t[i]` of a tuple of any length or a `range`, where `receiver` is its items.
     fn any_length_subscript(&mut self, receiver: smelt_hir::ExprId, index: &Expr, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let tuple = self.whole_tuple(receiver, body);
-        let Some(item) = self.any_length_item(Self::expr_ty(body, tuple)) else {
+        let int = self.intern_type(Type::PyInt);
+        let ty = Self::expr_ty(body, tuple);
+        let Some(item) = self.any_length_item(ty).or_else(|| self.is_range(ty).then_some(int)) else {
             return Ok(None);
         };
-        let int = self.intern_type(Type::PyInt);
         let asked = self.expression(index, body)?;
         let number = self.number_beside(asked, int, body);
         if Self::expr_ty(body, number) != int {
@@ -318,7 +323,7 @@ impl ModuleBuilder<'_> {
         Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::GetIndex, tuple, vec![position], item, span, body)))
     }
 
-    /// `t.count(x)` and `t.index(x)` of a tuple of any length.
+    /// `t.count(x)` and `t.index(x)` of a tuple of any length or a `range`.
     fn any_length_method(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let (Expr::Attribute(attr), [sought], []) = (call.func.as_ref(), call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
             return Ok(None);
@@ -328,16 +333,20 @@ impl ModuleBuilder<'_> {
             "index" => smelt_hir::PyCollectionMethod::Index,
             _ => return Ok(None),
         };
-        let Some(item) = self.static_held_type(&attr.value, body).and_then(|ty| self.any_length_item(ty)) else {
+        let int = self.intern_type(Type::PyInt);
+        let is_range = |this: &Self, ty| this.is_range(ty).then_some(int);
+        let is_written = matches!(attr.value.as_ref(), Expr::Call(made) if expr_simple_name(&made.func) == Some("range") && !self.program_binds_name("range"));
+        let held = self.static_held_type(&attr.value, body).and_then(|ty| self.any_length_item(ty).or_else(|| is_range(self, ty)));
+        let Some(item) = held.or_else(|| is_written.then_some(int)) else {
             return Ok(None);
         };
         let items = self.expression(&attr.value, body)?;
         let tuple = self.whole_tuple(items, body);
         let value = self.compared_item(sought, item, body)?;
-        if self.any_length_item(Self::expr_ty(body, tuple)).is_none() || Self::expr_ty(body, value) != item {
+        let ty = Self::expr_ty(body, tuple);
+        if self.any_length_item(ty).or_else(|| is_range(self, ty)).is_none() || Self::expr_ty(body, value) != item {
             return Ok(None);
         }
-        let int = self.intern_type(Type::PyInt);
         Ok(Some(Self::py_collection_op(method, tuple, vec![value], int, self.span(call.range()), body)))
     }
 }

@@ -66,7 +66,11 @@ impl ModuleBuilder<'_> {
         let function_hint = self.contextual_function_type(type_hint);
         let reserved_return_ty =
             self.reserved_return_type(name_text, self.span(arrow.span.start, arrow.span.end));
-        let (arrow_type_params, predeclared, body, params, rest, required_params, return_ty) = self.with_function_type_parameter_scope(arrow.type_parameters.as_deref(), crate::lowering::ty::element_params::FunctionSignature::of_arrow(arrow), |this, arrow_type_params| {
+        let (arrow_type_params, predeclared, body, params, rest, required_params, return_ty) = self.with_function_type_parameter_scope(arrow.type_parameters.as_deref(), crate::lowering::ty::element_params::FunctionSignature::of_arrow(arrow), |this, mut arrow_type_params| {
+            // A constant at a generic signature is generic as the signature is.
+            let at = this.span(arrow.span.start, arrow.span.end);
+            let function_hint = function_hint
+                .map(|signature| this.context_in_body(signature, at, &mut arrow_type_params));
             let explicit_return_ty = match arrow
                 .return_type
                 .as_ref()

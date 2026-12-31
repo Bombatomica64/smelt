@@ -347,6 +347,11 @@ pub trait SmeltFromUnknown {
     //~ of the type: a record has no empty value to ask.
     const LIST_ITEM_KIND: &'static str = "object";
     // @smelt:end
+    // @smelt:if strays
+    //~ A fact of the type, as converting `null` to any other type throws.
+    /// Whether `null` is a value of this type.
+    const TAKES_NULL: bool = false;
+    // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self;
     // @smelt:if int32_values
     //~ An `int32` has no value for a fraction, so its conversion throws, and
@@ -395,6 +400,9 @@ impl<T> SmeltErasure<T> {
 impl SmeltFromUnknown for SmeltUnknown {
     // @smelt:if list_links
     const LIST_ITEM_KIND: &'static str = "value";
+    // @smelt:end
+    // @smelt:if strays
+    const TAKES_NULL: bool = true;
     // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         value
@@ -601,7 +609,7 @@ impl<K: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
 //~ that is a plain array (e.g. produced outside this stage's marker path,
 //~ or a genuine dynamic-interop array coerced to a `Set`) still decodes as
 //~ set members via SameValueZero insert. Any other value yields an empty set.
-impl<T: SmeltFromUnknown/*@if nested_containers*/ + 'static/*@end*/> SmeltFromUnknown for Option<T> { /*@if nested_containers*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) } fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown { match (self, erasure.held::<SmeltErasure<T>>()) { (Some(value), Some(held)) => value.smelt_share(held), (value, _) => (erasure.value)(value) } } /*@end*//*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; /*@if int32_values*/fn smelt_from_property(value: SmeltUnknown, key: &str) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_property(other, key)) } } fn smelt_admits(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || T::smelt_admits(value) } /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
+impl<T: SmeltFromUnknown/*@if nested_containers*/ + 'static/*@end*/> SmeltFromUnknown for Option<T> { /*@if nested_containers*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) } fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown { match (self, erasure.held::<SmeltErasure<T>>()) { (Some(value), Some(held)) => value.smelt_share(held), (value, _) => (erasure.value)(value) } } /*@end*//*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*//*@if strays*/const TAKES_NULL: bool = true; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; /*@if int32_values*/fn smelt_from_property(value: SmeltUnknown, key: &str) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_property(other, key)) } } fn smelt_admits(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || T::smelt_admits(value) } /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
 impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ SmeltJsMember + 'static> SmeltFromUnknown for SmeltJsSet<T> {
     // @smelt:if live_containers
     // @smelt:if nested_containers

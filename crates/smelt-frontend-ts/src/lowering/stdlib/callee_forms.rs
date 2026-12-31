@@ -229,10 +229,8 @@ impl ModuleBuilder<'_> {
             return Ok(expr);
         }
         // A private static that holds a function: `C.#double(4)`.
-        if !call.optional
-            && !member.optional
-            && let Some(callee) =
-                self.static_member_read(&member.object, &private_name, member.span, body)?
+        if let Some(callee) =
+            self.static_member_read(&member.object, &private_name, member.span, body)?
         {
             let span = self.span(call.span.start, call.span.end);
             let callee = self.called_on_class(callee, &member.object, body, span)?;

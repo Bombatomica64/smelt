@@ -3652,13 +3652,16 @@ impl Respeller<'_, '_> {
         }
     }
 
-    /// A structural type that is exactly one call signature, as a function type.
+    /// A structural type that is exactly one call or construct signature, as a
+    /// function or constructor type.
     fn callable(&self, object: &TsObjectType, depth: usize) -> Option<String> {
-        let [signature] = object.call_signatures.as_slice() else {
-            return None;
+        let (called, made) = (&object.call_signatures, &object.construct_signatures);
+        let (prefix, signature) = match (called.as_slice(), made.as_slice()) {
+            ([signature], []) => ("", signature),
+            ([], [signature]) => ("new ", signature),
+            _ => return None,
         };
         if !object.properties.is_empty()
-            || !object.construct_signatures.is_empty()
             || !object.index_signatures.is_empty()
             || !signature.type_parameters.is_empty()
         {
@@ -3692,7 +3695,7 @@ impl Respeller<'_, '_> {
             })
             .collect::<Option<Vec<_>>>()?;
         let result = self.respell(signature.return_type, depth)?;
-        Some(format!("(({}) => {result})", parameters.join(", ")))
+        Some(format!("({prefix}({}) => {result})", parameters.join(", ")))
     }
 }
 

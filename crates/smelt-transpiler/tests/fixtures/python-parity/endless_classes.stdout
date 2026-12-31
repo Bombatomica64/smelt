@@ -1,0 +1,12 @@
+A True
+2 B True
+Tree(1, [Tree([2], []), Tree([3, 4], [])]) 3 [1, 2]
+[2, 9] 2
+13
+6 [5, 6] True 2
+['a', 'a'] Y 3
+N True ['n']
+3 True True
+6 5 2
+[4, 5]
+2 3 2

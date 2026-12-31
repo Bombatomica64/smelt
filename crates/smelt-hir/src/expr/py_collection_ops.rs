@@ -201,6 +201,20 @@ pub enum PyCollectionMethod {
     RangeHasNext,
     /// The next number of a `range` that has one left: `[]`.
     RangeNext,
+    /// The numbers of a held `range`, which a loop walks: `[]`.
+    RangeWalk,
+    /// `len(r)` of a held `range`: `[]`, a machine integer; `OverflowError` for
+    /// more numbers than one counts.
+    RangeLen,
+    /// `r.start`: `[]`.
+    RangeStart,
+    /// `r.stop`: `[]`.
+    RangeStop,
+    /// `r.step`: `[]`.
+    RangeStep,
+    /// `r[start:stop:step]` of a `range`: three optional machine integers, a new
+    /// `range`; `ValueError` for a zero step.
+    Slice,
     /// `reversed(r)` of a `range`: `[]`, a new range.
     Reversed,
 }
@@ -218,7 +232,7 @@ impl PyCollectionMethod {
             Self::ExtendLeft => "extendleft",
             Self::Rotate => "rotate",
             Self::Clear => "clear",
-            Self::Len => "len",
+            Self::Len | Self::RangeLen => "len",
             Self::SetIndex | Self::Set => "set",
             Self::Contains => "contains",
             Self::Count => "count",
@@ -252,6 +266,11 @@ impl PyCollectionMethod {
             Self::MoveToEnd => "move_to_end",
             Self::RangeHasNext => "has_next",
             Self::RangeNext => "next",
+            Self::RangeWalk => "walk",
+            Self::RangeStart => "start",
+            Self::RangeStop => "stop",
+            Self::RangeStep => "step",
+            Self::Slice => "slice",
             Self::Reversed => "reversed",
         }
     }
@@ -273,6 +292,8 @@ impl PyCollectionMethod {
                 | Self::GetItem
                 | Self::PopItem
                 | Self::MoveToEnd
+                | Self::Slice
+                | Self::RangeLen
         )
     }
 
@@ -347,6 +368,12 @@ impl PyCollectionMethod {
                 | Self::Minus
                 | Self::GetItem
                 | Self::RangeHasNext
+                | Self::RangeWalk
+                | Self::RangeLen
+                | Self::RangeStart
+                | Self::RangeStop
+                | Self::RangeStep
+                | Self::Slice
                 | Self::Reversed
         )
     }

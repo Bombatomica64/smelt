@@ -215,11 +215,14 @@ impl ModuleBuilder<'_> {
         Ok((beside(self, left, one, other != rhs)?, beside(self, right, other, one != lhs)?))
     }
 
-    /// `needle in keys`, where `keys` are those of a dictionary: a lookup in it.
-    /// `None` where the needle is of another type than they are, or `keys` are none.
+    /// `needle in keys`, where `keys` are those of a dictionary or the numbers of a
+    /// `range`: a lookup in it. `None` where the needle is of another type than they
+    /// are, or `keys` are none.
     fn view_contains(&mut self, needle: smelt_hir::ExprId, keys: smelt_hir::ExprId, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
         let whole = self.whole_tuple(keys, body);
-        if self.view_of(Self::expr_ty(body, whole)) != Some((View::Keys, Self::expr_ty(body, needle))) {
+        let (ty_of_keys, sought) = (Self::expr_ty(body, whole), Self::expr_ty(body, needle));
+        let is_in_range = self.is_range(ty_of_keys) && self.ctx.krate.types.get(sought) == Some(&Type::PyInt);
+        if !is_in_range && self.view_of(ty_of_keys) != Some((View::Keys, sought)) {
             return None;
         }
         let ty = self.intern_type(Type::Bool);

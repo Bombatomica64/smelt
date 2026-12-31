@@ -488,7 +488,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        self.push_closure_function_type_parameter_scope(
+        let own = self.push_closure_function_type_parameter_scope(
             function.type_parameters.as_deref(),
             crate::lowering::ty::element_params::FunctionSignature::of_function(function),
         )?;
@@ -518,6 +518,7 @@ impl ModuleBuilder<'_> {
                     }
                 });
             Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
+                type_params: smelt_hir::own_params::listed(&own),
                 required_params: Some(required_params),
                 is_async: function.r#async,
                 ..FunctionType::new(params, return_ty)
@@ -889,6 +890,10 @@ impl ModuleBuilder<'_> {
                 value.map(|value| self.keyed_read_into_optional_slot(value, annotated_ty, body));
             let value = value
                 .map(|value| self.claim_held_by_binding((declarator, annotated_ty), value, body));
+            let value = value.map(|value| {
+                self.item_at_slot(value, annotated_ty, body)
+                    .unwrap_or(value)
+            });
             let value = value.map(|value| {
                 if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
                     self.collection_iterated_once(declarator, value, body)

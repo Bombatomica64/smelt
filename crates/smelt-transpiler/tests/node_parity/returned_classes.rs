@@ -141,3 +141,12 @@ fn private_statics_are_of_the_class_each_call_makes() -> TestResult {
 fn an_inherited_static_method_keeps_the_statics_it_names() -> TestResult {
     verified_program("statics_per_evaluation", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a class is given as a value to a function that a static
+/// or a field holds, as to any other function. A generic one is constructed there
+/// without types, and one made on each call is the one of that call. Neither
+/// program compiled. The same call hands an iterable over as one.
+#[test]
+fn classes_given_to_held_functions() -> TestResult {
+    verified_program("classes_given_to_held_functions", &[]).map(drop)
+}

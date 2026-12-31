@@ -126,9 +126,14 @@ impl RepresentationPlan {
                  it were made without",
             ));
         }
-        trace_decision("final", Some(plan.generics.function_count()));
-        plan.generics.trace_uses(mir);
         Ok(plan)
+    }
+
+    /// With `SMELT_GENERIC_DECISION_TRACE` set, print what this plan, the last one of
+    /// `mir`, decided.
+    pub(crate) fn trace(&self, mir: &Mir) {
+        trace_decision("final", Some(self.generics.function_count()));
+        self.generics.trace_uses(mir);
     }
 
     /// What `mir` needs of the runtime for its generic items, which `context`
@@ -241,7 +246,6 @@ impl RepresentationPlan {
     }
 
     /// Which type parameters are Rust generics.
-    #[cfg(test)]
     pub(crate) const fn generics(&self) -> &GenericDecision {
         &self.generics
     }
