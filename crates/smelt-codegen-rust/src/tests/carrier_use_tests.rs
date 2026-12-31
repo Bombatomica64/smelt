@@ -21,7 +21,7 @@ use crate::{SettledProgram, emit_source};
 
 /// The languages a program here is written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Source {
+pub(super) enum Source {
     /// TypeScript.
     Ts,
     /// Python.
@@ -976,7 +976,7 @@ print(len(held))
 ];
 
 /// The optimized MIR of `program`.
-fn lowered(language: Source, program: &str) -> Mir {
+pub(super) fn lowered(language: Source, program: &str) -> Mir {
     let krate = match language {
         Source::Ts => {
             let mut ctx = HirCtx::new();
@@ -999,7 +999,7 @@ fn lowered(language: Source, program: &str) -> Mir {
 }
 
 /// Whether `mir` is planned to carry the erased runtime.
-fn carries_the_runtime(mir: &Mir) -> bool {
+pub(super) fn carries_the_runtime(mir: &Mir) -> bool {
     let Ok(settled) = SettledProgram::of(mir) else {
         panic!("settling failed");
     };

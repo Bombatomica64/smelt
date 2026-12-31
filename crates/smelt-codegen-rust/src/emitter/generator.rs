@@ -1,6 +1,7 @@
 //! Generator operations: yielding, resuming, reading a result and `yield*`
 //! delegation inside the emitted coroutine body.
 
+use super::carrier_use::Moves;
 use super::*;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
@@ -671,6 +672,99 @@ impl FunctionEmitter<'_> {
                 RustExpr::atom("Default::default()")
             },
         )
+    }
+
+    /// The values the operation `value` of a Python generator, whose result goes to a
+    /// `slot`, moves; `None` for one that needs the erased runtime or is not known to
+    /// do without.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "`moves_of` names every operation and sends the ones of a generator here"
+    )]
+    pub(super) fn generator_moves(
+        &self,
+        value: &Rvalue,
+        slot: TypeId,
+    ) -> Result<Option<Moves>, EmitError> {
+        let types = &self.mir.types;
+        let ty = |operand: &Operand| self.operand_ty(operand);
+        // What a generator yields, takes and returns.
+        let ends_of = |generator| match types.get(generator) {
+            Some(&Type::Generator {
+                yield_ty,
+                next_ty,
+                return_ty,
+                ..
+            }) => Some((yield_ty, next_ty, return_ty)),
+            _ => None,
+        };
+        Ok(match value {
+            Rvalue::GeneratorDone { .. } | Rvalue::GeneratorStarted { .. } => Some(Moves::new()),
+            // A step is of the generator's own types.
+            Rvalue::GeneratorNext {
+                generator,
+                value: sent,
+                kind,
+                ..
+            } => {
+                let Some((_, next, returned)) = ends_of(ty(generator)?) else {
+                    return Ok(None);
+                };
+                let taken = match kind {
+                    smelt_hir::GeneratorResumeKind::Next => next,
+                    smelt_hir::GeneratorResumeKind::Return => returned,
+                    // An exception is thrown as it is, any other value erased.
+                    smelt_hir::GeneratorResumeKind::Throw => {
+                        let thrown = sent.as_ref().map(ty).transpose()?;
+                        let is_typed = thrown.is_some_and(|given| self.is_py_exception_type(given));
+                        return Ok(is_typed.then(Moves::new));
+                    }
+                };
+                let given = sent.as_ref().map(ty).transpose()?;
+                Some(given.into_iter().map(|own| (own, taken)).collect())
+            }
+            Rvalue::GeneratorValue { result } => match types.get(ty(result)?) {
+                Some(&Type::GeneratorResult {
+                    yield_ty,
+                    return_ty,
+                }) => Some(vec![(yield_ty, slot), (return_ty, slot)]),
+                _ => None,
+            },
+            Rvalue::GeneratorYield {
+                value: given,
+                delegate: None,
+                ..
+            } if self.default_is_typed(slot) => Some(vec![(ty(given)?, self.body_yield_ty()?)]),
+            Rvalue::GeneratorCollect { generator, .. } => ends_of(ty(generator)?)
+                .zip(self.element_of(slot))
+                .map(|((yielded, ..), item)| vec![(yielded, item)]),
+            Rvalue::GeneratorDelegate { generator } => {
+                let iterable = ty(generator)?;
+                let Some((yielded, sent, returned)) = ends_of(self.function.return_ty) else {
+                    return Ok(None);
+                };
+                match types.get(iterable) {
+                    Some(&Type::Generator {
+                        yield_ty,
+                        next_ty,
+                        return_ty,
+                        ..
+                    }) => Some(vec![
+                        (yield_ty, yielded),
+                        (sent, next_ty),
+                        (returned, return_ty),
+                        (return_ty, slot),
+                    ]),
+                    Some(Type::List(item) | Type::Set(item)) => Some(vec![(*item, yielded)]),
+                    Some(Type::PyStr) => Some(vec![(iterable, yielded)]),
+                    Some(Type::Tuple(items)) => {
+                        Some(items.iter().map(|item| (*item, yielded)).collect())
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
     }
 
     /// `yield*`: forward every step of the delegate, then evaluate to its return.

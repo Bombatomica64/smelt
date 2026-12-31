@@ -306,6 +306,18 @@ impl FunctionEmitter<'_> {
         {
             return Ok(Some(index));
         }
+        // Python's `bool` is an `int`, and either is taken for a `float`.
+        if let Some(own @ (Type::Bool | Type::PyInt)) = types.get(source) {
+            let whole = only(&|member| types.get(member) == Some(&Type::PyInt));
+            let float = || only(&|member| types.get(member) == Some(&Type::Float));
+            let is_python = crate::stdlib::is_python(self.mir);
+            if let Some(index) = whole
+                .or_else(float)
+                .filter(|_| is_python || *own != Type::Bool)
+            {
+                return Ok(Some(index));
+            }
+        }
         // An enum of string literals is a text.
         if matches!(types.get(source), Some(Type::Variants(_)))
             && let Some(index) = only(&|member| types.get(member).is_some_and(Type::is_text))
@@ -653,9 +665,17 @@ impl FunctionEmitter<'_> {
         let holds_erased = members
             .iter()
             .any(|member| self.call_arm_erased_ty(*member, scope).is_some());
+        // A Python tuple has no identity a program can write through, so each arm
+        // becomes the wanted tuple item by item.
+        let is_tuple = |ty| matches!(self.mir.types.get(ty), Some(Type::Tuple(_)));
+        let by_items = crate::stdlib::is_python(self.mir)
+            && is_tuple(target)
+            && members
+                .iter()
+                .all(|arm| is_tuple(*arm) && self.as_another_array(*arm, target).is_some());
         // Decided before the target is asked about: an erased one is recorded
         // as an erasure of this caller.
-        if !taken && !all_enter && !holds_erased {
+        if !taken && !all_enter && !holds_erased && !by_items {
             return Ok(None);
         }
         // Once some arm is taken, at an erased target (`pick<T>(..): T |
@@ -769,10 +789,12 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a value of type `source` converted to `target` is still that
-    /// value: a number is, and an object when the conversion shares it
-    /// ([`Self::shared_object`]).
+    /// value: a number is, a Python tuple, whose items alone tell it, and an object
+    /// when the conversion shares it ([`Self::shared_object`]).
     fn keeps_the_value(&self, source: TypeId, target: TypeId) -> Result<bool, EmitError> {
-        if matches!(self.mir.types.get(target), Some(Type::Float)) {
+        let is_item_by_item = crate::stdlib::is_python(self.mir)
+            && matches!(self.mir.types.get(target), Some(Type::Tuple(_)));
+        if is_item_by_item || matches!(self.mir.types.get(target), Some(Type::Float)) {
             return Ok(true);
         }
         Ok(self.shared_object(source, target)?.is_some())
@@ -816,15 +838,17 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Whether some value is of both element types: they are one type, or one of
-    /// them is a union with an arm that agrees, or two arrays whose elements do.
+    /// Whether some value is of both element types: they are one type, one is a
+    /// class below the other or a number Python takes for it, one of them is a union
+    /// with an arm that agrees, or they are two arrays whose elements do. An absent
+    /// value is one of any optional.
     fn elements_may_agree(&self, held: TypeId, wanted: TypeId) -> bool {
-        let peel = |ty| peel_optional(&self.mir.types, ty).0;
-        let (from, to) = (peel(held), peel(wanted));
-        if from == to {
+        let types = &self.mir.types;
+        let (from, to) = (peel_optional(types, held).0, peel_optional(types, wanted).0);
+        if from == to || to != wanted && matches!(types.get(from), Some(Type::None(_))) {
             return true;
         }
-        match (self.mir.types.get(from), self.mir.types.get(to)) {
+        match (types.get(from), types.get(to)) {
             (Some(Type::Union(arms)), _) => {
                 arms.iter().any(|arm| self.elements_may_agree(*arm, to))
             }
@@ -834,7 +858,12 @@ impl FunctionEmitter<'_> {
             (Some(Type::List(from_item)), Some(Type::List(to_item))) => {
                 self.elements_may_agree(*from_item, *to_item)
             }
-            _ => false,
+            (Some(Type::Tuple(_)), Some(Type::Tuple(_))) => {
+                self.as_another_array(from, to).is_some()
+            }
+            (Some(Type::Bool), Some(Type::PyInt | Type::Float))
+            | (Some(Type::PyInt), Some(Type::Float)) => crate::stdlib::is_python(self.mir),
+            _ => self.is_class_below(from, to),
         }
     }
 

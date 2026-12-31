@@ -4,6 +4,7 @@
 //! canonical tagged enum. Truly dynamic members (`unknown`, unscoped type
 //! parameters, or erased host shapes) continue to use `SmeltUnknown`.
 
+use super::carrier_use::Moves;
 use super::render_scope::UnionReturn;
 use super::*;
 use crate::emitter::counted_calls::can_hold;
@@ -336,6 +337,30 @@ impl FunctionEmitter<'_> {
             arms.join(", "),
             receiver_text = receiver_text.delimited()
         )))
+    }
+
+    /// The values a call of `method` of the union `receiver` moves: the arguments to
+    /// the parameters of each arm's method, and its answer to a `slot`; `None` where
+    /// the arms are not told apart by an enum.
+    pub(super) fn union_method_moves(
+        &self,
+        receiver: &Operand,
+        method: Symbol,
+        args: &[Operand],
+        slot: TypeId,
+    ) -> Result<Option<Moves>, EmitError> {
+        let Some(members) = self.concrete_union_members(self.operand_ty(receiver)?) else {
+            return Ok(None);
+        };
+        let mut moves = Moves::new();
+        for member in members {
+            let own = self.union_member_method(*member, method)?;
+            for (given, param) in args.iter().zip(own.params) {
+                moves.push((self.operand_ty(given)?, param));
+            }
+            moves.push((own.return_ty, slot));
+        }
+        Ok(Some(moves))
     }
 
     /// The answer of `call`, of type `returned`, stored at `dest_ty`. A method
