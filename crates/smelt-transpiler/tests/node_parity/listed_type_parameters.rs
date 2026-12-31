@@ -34,12 +34,18 @@ fn a_missing_item_is_put_in_a_list_by_a_call() -> TestResult {
 /// Behaviour, against Node: a function item, a method and an arrow given where such a
 /// type is expected are the same functions there.
 /// Shape: a record that holds such a function is built as its own type, so nothing
-/// takes it for a value of any type and it stays a plain struct.
+/// takes it for a value of any type and it stays a plain struct. A generic function
+/// given at a generic signature takes what the closure there is given, unconverted.
 #[test]
 fn one_signature_is_one_type() -> TestResult {
-    for name in ["own_items", "own_methods", "own_returned"] {
+    for name in ["own_methods", "own_returned"] {
         verified_program(name, &[])?;
     }
+    let program = verified_program("own_items", &[])?;
+    ensure(
+        program.contains("= pairs(closure_arg_0, closure_arg_1.clone());"),
+        format!("a function is given something else than its closure is in:\n{program}"),
+    )?;
     let program = verified_program("own_results", &[])?;
     ensure(
         !program.contains("smelt_origin()"),

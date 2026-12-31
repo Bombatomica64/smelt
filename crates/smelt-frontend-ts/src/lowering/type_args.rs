@@ -231,7 +231,12 @@ impl ModuleBuilder<'_> {
                 .expected_of_name
                 .filter(|(start, _)| *start == span.start)
                 .map(|(_, expected)| expected)
-                .filter(|expected| !self.type_mentions_out_of_scope_type_param(*expected)),
+                .filter(|expected| {
+                    // A place of a signature that is generic itself takes no instance.
+                    !matches!(self.ctx.krate.types.get(*expected), Some(Type::Function(place))
+                        if !place.type_params.is_empty())
+                        && !self.type_mentions_out_of_scope_type_param(*expected)
+                }),
         };
         if bindings.is_empty()
             && let Some(instance) = instance
