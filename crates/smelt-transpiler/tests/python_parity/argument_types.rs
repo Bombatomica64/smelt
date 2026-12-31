@@ -316,3 +316,24 @@ fn try_return_paths() -> TestResult {
 fn callback_defaults() -> TestResult {
     verified_modules("callback_defaults")
 }
+
+/// A missing method signature rolls back the class and its pending bodies together.
+#[test]
+fn failed_class_keeps_the_signature_error() -> TestResult {
+    let project = TempProject::new()?;
+    let root = project.path();
+    fs::create_dir_all(root.join("src"))?;
+    fs::write(root.join("Smelt.toml"), MANIFEST)?;
+    fs::write(
+        root.join("src/main.py"),
+        "class Box:\n    def __init__(self, value: int):\n        self.value = value\n\n    def choose(self, other):\n        return other\n",
+    )?;
+    let Err(error) = smelt_in(root, &["build"]) else {
+        return Err("expected a missing method signature".into());
+    };
+    let message = error.to_string();
+    ensure(
+        message.contains("Box.choose") && !message.contains("unknown class field"),
+        message,
+    )
+}

@@ -337,3 +337,112 @@ impl ModuleBuilder<'_> {
         local
     }
 }
+
+/// Calls through one receiver field in the current method's scope.
+struct FieldCalls<'a> {
+    /// First parameter of the method.
+    receiver: &'a str,
+    /// Attribute holding the function.
+    field: &'a str,
+    /// Calls in this scope.
+    calls: Vec<&'a ruff_python_ast::ExprCall>,
+}
+
+impl<'a> ruff_python_ast::visitor::Visitor<'a> for FieldCalls<'a> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        if !matches!(stmt, Stmt::ClassDef(_) | Stmt::FunctionDef(_)) {
+            ruff_python_ast::visitor::walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Expr::Call(call) = expr
+            && let Expr::Attribute(attr) = call.func.as_ref()
+            && attr.attr.as_str() == self.field
+            && matches!(attr.value.as_ref(), Expr::Name(name) if name.id.as_str() == self.receiver)
+        {
+            self.calls.push(call);
+        }
+        if !matches!(expr, Expr::Lambda(_)) {
+            ruff_python_ast::visitor::walk_expr(self, expr);
+        }
+    }
+}
+
+impl ModuleBuilder<'_> {
+    /// A function stored by the constructor needs a single signature before
+    /// fields are laid out. Ask for the same copy as a direct call would use.
+    fn with_callback_instances(&mut self, class: &StmtClassDef) -> Result<Option<StmtClassDef>, SmeltError> {
+        let Some((index, init)) = class.body.iter().enumerate().find_map(|(index, stmt)| match stmt {
+            Stmt::FunctionDef(method) if method.name.as_str() == "__init__" => Some((index, method)),
+            _ => None,
+        }) else { return Ok(None); };
+        let Some(receiver) = init.parameters.iter_non_variadic_params().next() else { return Ok(None); };
+        let mut changed = None;
+        if !init.parameters.iter_non_variadic_params().any(|param| {
+            matches!(param.default.as_deref(), Some(Expr::Name(name)) if self.lowered_per_call.contains_key(name.id.as_str()))
+        }) {
+            return Ok(None);
+        }
+        for stmt in &constructor_statements(init) {
+            let Stmt::Assign(assign) = stmt else { continue; };
+            let ([Expr::Attribute(attr)], Expr::Name(source)) = (assign.targets.as_slice(), assign.value.as_ref()) else { continue; };
+            if !matches!(attr.value.as_ref(), Expr::Name(name) if name.id.as_str() == receiver.name().as_str()) {
+                continue;
+            }
+            let Some(param) = init.parameters.find(source.id.as_str()).filter(|p| p.annotation().is_none()) else { continue; };
+            let Some(Expr::Name(default)) = param.default.as_deref() else { continue; };
+            let Some(function) = self.generic_functions.get(default.id.as_str()).cloned() else { continue; };
+            if self.runs_per_call(default.id.as_str()).is_none() {
+                continue;
+            }
+            let Some(solution) = self.field_call_solution(class, attr.attr.as_str(), &function) else { continue; };
+            let copy = self.function_instance(&function, &solution)?;
+            let updated = changed.get_or_insert_with(|| class.clone());
+            if let Some(Stmt::FunctionDef(method)) = updated.body.get_mut(index) {
+                let params = &mut method.parameters;
+                for slot in params.posonlyargs.iter_mut().chain(&mut params.args).chain(&mut params.kwonlyargs) {
+                    if slot.name() == param.name() {
+                        slot.default = Some(Box::new(name_expr(&copy, default.range)));
+                    }
+                }
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Only literal arguments and typed method parameters supply evidence.
+    /// A conflicting call cannot describe a single stored function value.
+    fn field_call_solution(&mut self, class: &StmtClassDef, field: &str, function: &StmtFunctionDef) -> Option<CallSolution> {
+        let mut solution = CallSolution::default();
+        for stmt in &class.body {
+            let Stmt::FunctionDef(method) = stmt else { continue; };
+            let Some(first) = method.parameters.iter_non_variadic_params().next() else { continue; };
+            let mut found = FieldCalls { receiver: first.name().as_str(), field, calls: Vec::new() };
+            ruff_python_ast::visitor::Visitor::visit_body(&mut found, &method.body);
+            for call in found.calls {
+                let slots = arguments_for(function, call, |param, value, rest| {
+                    // Direct-call copies discard defaults for supplied slots.
+                    // A stored function must retain them for subsequent calls.
+                    if rest || param.annotation.is_some() || function.parameters.find(param.name.as_str())?.default.is_some() {
+                        return None;
+                    }
+                    let ty = match value {
+                        Expr::Name(name) => {
+                            let input = method.parameters.find(name.id.as_str())?;
+                            self.annotation_to_hir(input.annotation()?).ok()?
+                        }
+                        _ => self.literal_value_type(value)?,
+                    };
+                    Some((param.name.to_string(), ty))
+                })?;
+                for (name, ty) in slots {
+                    if solution.slots.insert(name, ty).is_some_and(|known| known != ty) {
+                        return None;
+                    }
+                }
+            }
+        }
+        (!solution.slots.is_empty()).then_some(solution)
+    }
+}

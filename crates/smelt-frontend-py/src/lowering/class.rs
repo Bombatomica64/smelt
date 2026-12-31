@@ -130,7 +130,9 @@ impl ModuleBuilder<'_> {
         hir_module: &mut Module,
     ) -> Result<(), SmeltError> {
         let expanded = self.with_dict_methods(class)?;
-        let definition = expanded.as_ref().unwrap_or(class);
+        let base_definition = expanded.as_ref().unwrap_or(class);
+        let specialized = self.with_callback_instances(base_definition)?;
+        let definition = specialized.as_ref().unwrap_or(base_definition);
         let before = self.class_fields.get(class_name_str).cloned();
         // The class's own parameters are type parameters in its fields and
         // methods.
@@ -141,6 +143,13 @@ impl ModuleBuilder<'_> {
         self.param_bounds = enclosing_bounds;
         self.function_type_params = enclosing;
         if result.is_err() {
+            // The queued methods depend on the layout we are rolling back.
+            // Lowering them afterwards would report their own fields as missing.
+            self.deferred_bodies.retain(|job| {
+                !class.range.contains_range(job.func.range)
+                    || job.scope.qualname.as_deref().and_then(|name| name.rsplit_once('.'))
+                        .is_none_or(|(owner, _)| owner != class_name_str)
+            });
             match before {
                 Some(fields) => {
                     self.class_fields.insert(class_name_str.to_owned(), fields);
@@ -1358,26 +1367,7 @@ impl ModuleBuilder<'_> {
                 }));
             }
 
-            // `self.a, self.b = a, b` declares each field as the matching
-            // single assignment would.
-            let statements = initializer.body.iter().flat_map(|statement| match statement {
-                Stmt::Assign(assign) => match (assign.targets.as_slice(), assign.value.as_ref()) {
-                    ([Expr::Tuple(targets)], Expr::Tuple(values)) if targets.elts.len() == values.elts.len() => targets
-                        .elts
-                        .iter()
-                        .zip(&values.elts)
-                        .map(|(target, value)| {
-                            let mut single = assign.clone();
-                            single.targets = vec![target.clone()];
-                            single.value = Box::new(value.clone());
-                            Stmt::Assign(single)
-                        })
-                        .collect::<Vec<_>>(),
-                    _ => vec![statement.clone()],
-                },
-                _ => vec![statement.clone()],
-            });
-            for statement in &statements.collect::<Vec<_>>() {
+            for statement in &constructor_statements(initializer) {
                 let Some((field_name, field_ty, target)) = self.constructor_field_declaration(
                     statement,
                     &receivers,
@@ -2653,4 +2643,25 @@ impl ModuleBuilder<'_> {
     }
 
     // Class helper lowering continues in `class_init.rs`.
+}
+
+/// Pair each field in a parallel assignment with its own initializer.
+fn constructor_statements(initializer: &StmtFunctionDef) -> Vec<Stmt> {
+    initializer.body.iter().flat_map(|statement| match statement {
+        Stmt::Assign(assign) => match (assign.targets.as_slice(), assign.value.as_ref()) {
+            ([Expr::Tuple(targets)], Expr::Tuple(values)) if targets.elts.len() == values.elts.len() => targets
+                .elts
+                .iter()
+                .zip(&values.elts)
+                .map(|(target, value)| {
+                    let mut single = assign.clone();
+                    single.targets = vec![target.clone()];
+                    single.value = Box::new(value.clone());
+                    Stmt::Assign(single)
+                })
+                .collect::<Vec<_>>(),
+            _ => vec![statement.clone()],
+        },
+        _ => vec![statement.clone()],
+    }).collect()
 }

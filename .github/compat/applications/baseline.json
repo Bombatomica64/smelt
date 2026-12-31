@@ -81,11 +81,11 @@
         "import-not-found": 1
       },
       "lowering": {
-        "type-constraint: method 'X' must have an explicit return type annotation": 6,
+        "type-constraint: method 'X' must have an explicit return type annotation": 13,
+        "unsupported-lowering: unknown class field `X`": 7,
         "unsupported-lowering: `X` is not supported: Smelt has no mapping for this imported API": 4,
-        "type-constraint: function 'X' must have an explicit return type annotation": 4,
         "unsupported-lowering: parameter 'X' admits None and defaults to something else; Smelt cannot tell an omitted argument from None there": 3,
-        "unsupported-lowering: unknown class field `X`": 3,
+        "type-constraint: function 'X' must have an explicit return type annotation": 2,
         "unsupported-lowering: class 'X': multiple inheritance needs every base to be a class of this module; 'X' is not": 1
       }
     },
@@ -108,8 +108,7 @@
     "dashboard/api.py": {
       "checker": {},
       "lowering": {
-        "type-constraint: function 'X' must have an explicit return type annotation": 2,
-        "unsupported-lowering: parameter 'X' admits None and defaults to something else; Smelt cannot tell an omitted argument from None there": 1
+        "type-constraint: method 'X' must have an explicit return type annotation": 1
       }
     }
   }

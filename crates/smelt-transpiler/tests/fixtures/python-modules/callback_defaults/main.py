@@ -46,3 +46,18 @@ try:
     print(Counter(renamed).run(8))
 except TypeError:
     print("unexpected keyword")
+
+
+def scale(value, factor=3):
+    return value * factor
+
+
+class Multiplier:
+    def __init__(self, factor: int, transform=scale):
+        self.factor, self.transform = factor, transform
+
+    def apply(self, value: int) -> int:
+        return self.transform(value, factor=self.factor) + self.transform(value)
+
+
+print(Multiplier(2).apply(4))
