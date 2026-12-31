@@ -57,6 +57,9 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{BasicBlock, ClosureId, Mir, Rvalue, Statement};
+use smelt_stdlib::StdlibClass;
+
+use crate::stdlib::stdlib_class_of_class_symbol;
 
 /// Per-nominal-type record of which declared parameter positions survive into
 /// the emitted Rust.
@@ -150,6 +153,11 @@ pub(crate) fn compute(mir: &Mir) -> TypeParamElision {
         .iter()
         .map(|class| class.name)
         .chain(mir.interfaces.iter().map(|interface| interface.name))
+        // A container of Python's library is rendered with its arguments.
+        .chain(mir.types.all().iter().filter_map(|ty| match ty {
+            Type::Class { name, .. } if is_python_container(mir, *name) => Some(*name),
+            _ => None,
+        }))
         .collect();
 
     for class in &mir.classes {
@@ -325,6 +333,22 @@ fn declare(carried: &mut HashMap<Symbol, Vec<bool>>, name: Symbol, arity: usize)
     if flags.len() > arity {
         flags.truncate(arity);
     }
+}
+
+/// Whether `name` is a generic container of Python's standard library, as `KeysView[T]`.
+fn is_python_container(mir: &Mir, name: Symbol) -> bool {
+    matches!(
+        stdlib_class_of_class_symbol(mir, name),
+        Some(
+            StdlibClass::PyDeque
+                | StdlibClass::PyCounter
+                | StdlibClass::PyDefaultDict
+                | StdlibClass::PyOrderedDict
+                | StdlibClass::PyTuple
+                | StdlibClass::PyFrozenSet
+                | StdlibClass::PyDictView
+        )
+    )
 }
 
 /// Returns whether position `index` of `name` is carried in the working map.

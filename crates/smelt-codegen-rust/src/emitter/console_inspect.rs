@@ -836,6 +836,12 @@ impl FunctionEmitter<'_> {
     /// the program is Python's alone or one of them only occurs in a Python
     /// crate (`is_python_only_type`), where the trait is demanded.
     pub(crate) fn union_has_py_repr(&self, ty: TypeId) -> bool {
+        self.union_has_py_repr_where(ty, &[])
+    }
+
+    /// Whether the union `ty` has a `SmeltPyRepr` impl where each of `params`, type
+    /// parameters, has one.
+    pub(super) fn union_has_py_repr_where(&self, ty: TypeId, params: &[Symbol]) -> bool {
         let Some(Type::Union(members)) = self.mir.types.get(ty) else {
             return false;
         };
@@ -846,7 +852,7 @@ impl FunctionEmitter<'_> {
                     .any(|member| self.is_python_only_type(*member)))
             && members.iter().all(|member| {
                 !matches!(self.mir.types.get(*member), Some(Type::Union(_)))
-                    && self.type_has_py_repr(*member)
+                    && self.type_has_py_repr_where(*member, params)
             })
     }
 
@@ -878,20 +884,30 @@ impl FunctionEmitter<'_> {
     /// (`runtime/py_repr.rs`): Python's scalars, `None`, and lists, tuples,
     /// dicts and sets of such values.
     pub(super) fn type_has_py_repr(&self, ty: TypeId) -> bool {
+        self.type_has_py_repr_where(ty, &[])
+    }
+
+    /// [`Self::type_has_py_repr`] where each of `params`, type parameters, has one.
+    pub(super) fn type_has_py_repr_where(&self, ty: TypeId, params: &[Symbol]) -> bool {
         match self.mir.types.get(ty) {
+            Some(Type::TypeParam { name }) => params.contains(name),
             Some(Type::PyInt | Type::PyValue) => true,
             Some(scalar) if is_printed_scalar(scalar) => true,
             Some(Type::Optional(inner, _) | Type::List(inner) | Type::Set(inner)) => {
-                self.type_has_py_repr(*inner)
+                self.type_has_py_repr_where(*inner, params)
             }
             Some(Type::Tuple(items)) => {
-                items.len() <= 6 && items.iter().all(|item| self.type_has_py_repr(*item))
+                items.len() <= 6
+                    && items
+                        .iter()
+                        .all(|item| self.type_has_py_repr_where(*item, params))
             }
             Some(Type::Dict(key, value)) => {
-                self.type_has_py_repr(*key) && self.type_has_py_repr(*value)
+                self.type_has_py_repr_where(*key, params)
+                    && self.type_has_py_repr_where(*value, params)
             }
-            Some(Type::Union(_)) => self.union_has_py_repr(ty),
-            Some(Type::Class { .. }) if self.py_collection_has_repr(ty) => true,
+            Some(Type::Union(_)) => self.union_has_py_repr_where(ty, params),
+            Some(Type::Class { .. }) if self.py_collection_has_repr(ty, params) => true,
             Some(Type::Class { name, .. })
                 if py_text_protocol::class_has_python_repr(self.mir, self.context, *name) =>
             {
