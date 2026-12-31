@@ -27,7 +27,7 @@
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
 use crate::lowering::support::source_spelling;
 use oxc::ast::ast::{Expression, ObjectExpression, ObjectPropertyKind, PropertyKey};
-use smelt_hir::{Body, Expr, ExprKind, Field, Type};
+use smelt_hir::{Body, Expr, ExprKind, Field, Span, Type};
 use std::borrow::Cow;
 
 use super::ModuleBuilder;
@@ -152,7 +152,22 @@ impl ModuleBuilder<'_> {
                 ),
             ));
         }
-        // Committed: from here on every expression is part of the result.
+        self.lower_in_place(body, span, |this, body| {
+            this.spread_record(pieces, (target, &target_fields), span, body)
+        })
+        .map(Some)
+    }
+
+    /// Builds the record `target`, with the fields `target_fields`, from the
+    /// properties `pieces` of a literal. Each is evaluated in its turn, into the
+    /// block that lowers now.
+    fn spread_record(
+        &mut self,
+        pieces: Vec<Piece<'_>>,
+        (target, target_fields): (smelt_hir::TypeId, &[Field]),
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let written = pieces
             .iter()
             .map(|piece| match piece {
@@ -276,7 +291,7 @@ impl ModuleBuilder<'_> {
             }
             copy_pairs.extend(sources.into_iter().map(|source| (field.name, source)));
         }
-        Ok(Some(body.push_expr(Expr {
+        Ok(body.push_expr(Expr {
             kind: ExprKind::RecordSpread {
                 entries,
                 copies: copy_pairs,
@@ -285,7 +300,7 @@ impl ModuleBuilder<'_> {
             },
             ty: target,
             span,
-        })))
+        }))
     }
 
     /// Whether reading `expression` can have no effect: an identifier, or a

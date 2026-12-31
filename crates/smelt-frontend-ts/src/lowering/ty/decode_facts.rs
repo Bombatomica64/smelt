@@ -153,7 +153,7 @@ impl ModuleBuilder<'_> {
                 // The alias was lowered before this reference (its facts were
                 // computed then), so the recursion stops at an alias that
                 // refers to itself: its own facts are not yet recorded.
-                let symbol = self.intern_type_name(name.name.as_str());
+                let symbol = self.resolve_type_reference_symbol(name.name.as_str());
                 self.find_type_alias(symbol)
                     .and_then(|alias| alias.decode_facts.clone())
                     .unwrap_or_else(open_facts)

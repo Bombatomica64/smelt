@@ -19,14 +19,30 @@ use oxc::ast::ast::{
     TSNamespaceDeclarationBody, TSSignature,
 };
 use oxc::ast::builder::AstBuilder;
+use oxc::ast_visit::{VisitMut, walk_mut};
 
-/// Merge the interfaces of `program`, those of its namespaces included.
+/// Merge the interfaces of `program`, those of its namespaces, bodies and blocks
+/// included.
 ///
 /// Runs once `module_shapes` gave the members of a namespace in several blocks
 /// their paths, so such a namespace is an ambient one here, which exports all it
 /// declares: its blocks are one.
 pub(crate) fn merge<'a>(program: &mut Program<'a>, allocator: &'a Allocator) {
-    merge_statements(&mut program.body, allocator);
+    Merging { allocator }.visit_program(program);
+}
+
+/// Merges the interfaces of each statement list, from the outside in: a namespace
+/// is joined before its block is read.
+struct Merging<'a> {
+    /// Where the program lives.
+    allocator: &'a Allocator,
+}
+
+impl<'a> VisitMut<'a> for Merging<'a> {
+    fn visit_statements(&mut self, statements: &mut ArenaVec<'a, Statement<'a>>) {
+        merge_statements(statements, self.allocator);
+        walk_mut::walk_statements(self, statements);
+    }
 }
 
 /// Merge the interfaces `statements` declare under one name.
@@ -39,9 +55,6 @@ fn merge_statements<'a>(statements: &mut ArenaVec<'a, Statement<'a>>, allocator:
             let times = declared.entry(interface.id.name.to_string()).or_default();
             *times = times.saturating_add(1);
             repeats |= *times > 1;
-        }
-        if let Some(block) = block_of(statement) {
-            merge_statements(&mut block.body, allocator);
         }
     }
     if !repeats {
@@ -166,16 +179,5 @@ fn interface_of<'s, 'a>(
             _ => None,
         },
         _ => None,
-    }
-}
-
-/// The statements of the namespace `statement` declares.
-fn block_of<'s, 'a>(statement: &'s mut Statement<'a>) -> Option<&'s mut TSModuleBlock<'a>> {
-    let mut namespace = namespace_of(statement)?;
-    loop {
-        match &mut namespace.body {
-            TSNamespaceDeclarationBody::TSModuleBlock(block) => return Some(block),
-            TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) => namespace = inner,
-        }
     }
 }

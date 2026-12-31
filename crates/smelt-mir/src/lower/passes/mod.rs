@@ -19,6 +19,7 @@ mod kept_reads;
 pub(super) mod list_checks;
 pub(super) mod null_checks;
 pub(super) mod shown_values;
+pub(super) mod spread_reads;
 pub(super) mod throwing;
 pub(super) mod unbound_bindings;
 pub(super) mod unset_fields;

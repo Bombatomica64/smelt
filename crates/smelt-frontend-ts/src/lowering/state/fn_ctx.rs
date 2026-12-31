@@ -111,17 +111,16 @@ pub(in crate::lowering) struct FnCtx {
     /// Whether a lifted specialization callable keeps its concrete `this` type
     /// through `this as T` assertions.
     pub(in crate::lowering) preserve_receiver: bool,
-    /// Names whose local this body reserved ahead of their declaration
-    /// because a closure in an EARLIER statement already reads them.
+    /// The locals this body reserved ahead of their declaration because a
+    /// closure in an EARLIER statement already reads them.
     ///
     /// The declaration must assign INTO that reserved local instead of
     /// pushing a second one, or the earlier capture would observe a slot
     /// nothing ever writes; it takes its reservation with
-    /// [`ModuleBuilder::take_forward_local_reservation`]. Reservations name
-    /// locals of THIS body, so they live and die with its context: one left
-    /// behind by a declaration that failed to lower cannot be taken by a
-    /// same-named declaration in a sibling body.
-    forward_referenced_locals: HashSet<String>,
+    /// [`ModuleBuilder::take_forward_local_reservation`]. They are
+    /// locals of THIS body, so they live and die with its context, and are not
+    /// kept by name: a block may declare the same name before the declaration.
+    forward_referenced_locals: HashSet<smelt_hir::LocalId>,
     /// Reserved locals a nested block already declared (unassigned) at its
     /// entry: JavaScript creates a block's bindings when the block is
     /// entered, so a closure created before the declaration captures the
@@ -357,20 +356,26 @@ impl ModuleBuilder<'_> {
         self.fn_ctx.block_entry_locals.contains(&local)
     }
 
-    /// Reserve the local of `name` for its later declaration in this body; see
+    /// Reserve `local` for its later declaration in this body; see
     /// `FnCtx::forward_referenced_locals`.
-    pub(in crate::lowering) fn reserve_forward_local(&mut self, name: String) {
-        self.fn_ctx.forward_referenced_locals.insert(name);
+    pub(in crate::lowering) fn reserve_forward_local(&mut self, local: smelt_hir::LocalId) {
+        self.fn_ctx.forward_referenced_locals.insert(local);
     }
 
-    /// Take this body's reservation for `name`, returning whether there was one.
-    pub(in crate::lowering) fn take_forward_local_reservation(&mut self, name: &str) -> bool {
-        self.fn_ctx.forward_referenced_locals.remove(name)
+    /// Take this body's reservation of `local`, returning whether there was one.
+    pub(in crate::lowering) fn take_forward_local_reservation(
+        &mut self,
+        local: smelt_hir::LocalId,
+    ) -> bool {
+        self.fn_ctx.forward_referenced_locals.remove(&local)
     }
 
-    /// Whether this body reserved `name` ahead of its declaration.
-    pub(in crate::lowering) fn is_forward_referenced_local(&self, name: &str) -> bool {
-        self.fn_ctx.forward_referenced_locals.contains(name)
+    /// Whether this body reserved `local` ahead of its declaration.
+    pub(in crate::lowering) fn is_forward_referenced_local(
+        &self,
+        local: smelt_hir::LocalId,
+    ) -> bool {
+        self.fn_ctx.forward_referenced_locals.contains(&local)
     }
 
     /// Defer a postfix update's store when a variable initializer is being

@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId};
 
-use super::{Analysis, BodyFacts, HazardRoute, ListBorrowFacts, for_each_site, site_value};
+use super::{Analysis, BodyFacts, HazardRoute, ListBorrowFacts, Site, for_each_site, site_value};
 use crate::{BodyKey, LocalId, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator};
 
 /// The record fields read by a statement that may store into the same object,
@@ -150,6 +150,27 @@ pub(super) struct OwnStore {
     pub(super) through: Option<LocalId>,
     /// What the store may reach.
     pub(super) stores: RecordStores,
+}
+
+impl OwnStore {
+    /// Whether the store is into an object that `body` made itself, at a site that
+    /// `counts`. No name an object had before such a site is one of it.
+    pub(super) fn is_into_made(&self, body: &BodyFacts<'_>, counts: impl Fn(Site) -> bool) -> bool {
+        self.through
+            .and_then(|base| body.made.get(&base))
+            .is_some_and(|made| made.iter().copied().all(counts))
+    }
+}
+
+/// Whether `value` makes an object.
+pub(super) const fn makes_object(value: &Rvalue) -> bool {
+    matches!(
+        value,
+        Rvalue::Dict(..)
+            | Rvalue::DictCopy { .. }
+            | Rvalue::Struct { .. }
+            | Rvalue::RecordSpread { .. }
+    )
 }
 
 impl Analysis<'_> {
