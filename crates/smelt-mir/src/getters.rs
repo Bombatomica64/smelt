@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner, TypeParamDef};
 
 use crate::getter_names::{GetterNames, ReadKey, STATIC_GETTER, STATIC_SETTER};
+use crate::json_extras::decode_targets;
 use crate::stray_properties::{PropertyKey, property_writes};
 use crate::{
     BasicBlock, Body, Callee, Constant, HirOrigin, Mir, Operand, Place, Read, Rvalue, Terminator,
@@ -40,6 +41,8 @@ pub(crate) struct Getters {
     stored: GetterNames,
     /// These and those the classes declare: what an erased value can have.
     declared: GetterNames,
+    /// Whether a record may keep properties that its type does not declare.
+    keeps_undeclared: bool,
 }
 
 /// What a type says about the values it admits, as far as it can rule out that
@@ -323,6 +326,7 @@ impl Getters {
         Self {
             stored: mir.stored_getters.clone(),
             declared: mir.declared_getters.clone(),
+            keeps_undeclared: !decode_targets(mir).is_empty(),
             ..Self::of(&classes, &sides, &interfaces, &mir.accessor_fields)
                 .bounded(&mir.types, &params)
         }
@@ -377,6 +381,7 @@ impl Getters {
             members,
             stored: GetterNames::default(),
             declared: GetterNames::default(),
+            keeps_undeclared: false,
         }
     }
 
@@ -473,6 +478,24 @@ impl Getters {
         named_arms(types, receiver)
             .into_iter()
             .any(|owner| self.members.contains(&(owner, member)))
+    }
+
+    /// Whether spreading an object of type `source` into a literal can run a getter.
+    /// It reads the properties the type declares, and any other the object was parsed
+    /// with, but none of a class: those are the prototype's.
+    pub(crate) fn spread_may_run(&self, mir: &Mir, source: TypeId) -> bool {
+        let present = smelt_hir::type_normalize::peel_optional(&mir.types, source).0;
+        let declared = match mir.types.get(present) {
+            Some(Type::Class { name, .. }) => mir.interface_named(*name),
+            _ => None,
+        };
+        match declared {
+            Some(record) if !self.keeps_undeclared => record
+                .fields
+                .iter()
+                .any(|field| self.stored.may_be(field.name)),
+            _ => self.are_stored(),
+        }
     }
 
     /// Whether `member` of a class instance or a record of type `receiver` can be

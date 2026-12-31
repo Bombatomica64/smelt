@@ -1649,6 +1649,10 @@ impl<'mir> Analysis<'mir> {
                 false
             }
             Runs::OwnGetters(read) => self.stored_getters && self.is_object(frame.body, &read),
+            Runs::Spreads(sources) => sources.iter().any(|source| {
+                self.operand_ty(frame.body, source)
+                    .is_none_or(|ty| self.getters.spread_may_run(self.mir, ty))
+            }),
             Runs::Accessors(read) => self.erased_getters && self.is_object(frame.body, &read),
             Runs::Member(receiver, field) => self
                 .operand_ty(frame.body, receiver)

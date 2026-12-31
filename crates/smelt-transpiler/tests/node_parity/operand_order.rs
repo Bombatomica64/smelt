@@ -198,3 +198,12 @@ fn operand_calls_in_place() -> TestResult {
 fn spread_reads_in_order() -> TestResult {
     verified_program("spread_reads_in_order", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a typed literal with a spread among other arguments. What
+/// is written before it runs first, and can still change or replace the object spread.
+/// A getter that a class declares is no property of the object, and the object a rest
+/// pattern made has none.
+#[test]
+fn spread_takes_its_turn() -> TestResult {
+    verified_program("spread_takes_its_turn", &[]).map(drop)
+}

@@ -45,3 +45,14 @@ late_sound (stores ∷ rest) n a σ τ l e (stored k v r) = absurd (grind_qf e)
 -- one store that counts is enough for the two to differ, so the spread is read first there
 pub storing_differs : (n a : ℕ) (σ : State) (v : ℤ) → Run n (stores ∷ []) σ (set σ a v) × (set σ a v a ≡ v)
 storing_differs n a σ v = (stored a v stop, set_same σ a v a refl)
+
+-- Stores that all go into other objects than `a`: what runs while only the spread holds `a`
+-- (`Uses::is_own_copy`), whatever that is.
+pub data Others (a : ℕ) : State → State → Type 0 where
+  none : {σ : State} → Others a σ σ
+  other : {σ τ : State} (k : ℕ) (v : ℤ) → a ≢ k → Others a (set σ k v) τ → Others a σ τ
+
+-- an object that nothing else holds is the same at the end
+pub own_sound : (a : ℕ) (σ τ : State) → Others a σ τ → τ a ≡ σ a
+own_sound a σ τ none = refl
+own_sound a σ τ (other k v new r) = own_sound a (set σ k v) τ r ∙ set_other σ k v a new

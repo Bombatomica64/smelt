@@ -8,12 +8,13 @@
 //! binds `a`, evaluates the later properties, and then builds the object from what
 //! the bound one holds. That is the same unless what runs in between may store into
 //! the object ([`RecordStores`]), or reading a property has an effect of its own: a
-//! getter runs in its turn, and also for a property that a later one replaces.
+//! getter runs in its turn, and also for a property that a later one replaces. An
+//! object that the body copied for this spread alone ([`Uses::is_own_copy`]) has neither.
 //!
 //! `proofs/src/Spread.antt` proves that where no store counts, reading late reads the
 //! same.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{RecordMerge, Symbol, Type, TypeId, TypeInterner};
@@ -23,7 +24,7 @@ use super::{Analysis, Frame, Runs, Site, for_each_site, site_value};
 use crate::flow_graph::FlowGraph;
 use crate::getters::Getters;
 use crate::json_extras::extras_records;
-use crate::{BasicBlock, BodyOwner, LocalId, Mir, MirBody, Rvalue, Statement, Terminator};
+use crate::{BasicBlock, BodyOwner, LocalId, Mir, MirBody, Read, Rvalue, Statement, Terminator};
 
 /// How the literal around a spread takes the properties of its object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +69,8 @@ struct Spread {
     read: SpreadRead,
     /// Whether the literal has a property after it.
     is_followed: bool,
+    /// Whether its object is a copy that nothing else holds ([`Uses::is_own_copy`]).
+    is_own: bool,
     /// The sites in between.
     between: Vec<Site>,
     /// Those that may store into an object or run program code.
@@ -90,7 +93,7 @@ pub(crate) fn spread_reads(mir: &Mir) -> Vec<SpreadRead> {
     let getters = Getters::of_mir(mir);
     let mut in_question = false;
     for spread in &mut spreads {
-        let has_getter = may_have_getter(mir, &getters, spread);
+        let has_getter = !spread.is_own && getters.spread_may_run(mir, spread.read.ty);
         if has_getter && spread.read.taking == Taking::Fields {
             spread.read.taking = Taking::Object;
         }
@@ -194,6 +197,7 @@ impl Stores<'_> {
 /// The spreads in the literals of `body`.
 fn spreads_of(mir: &Mir, body: MirBody<'_>) -> Vec<Spread> {
     let mut found = Vec::new();
+    let mut uses = None;
     for_each_site(body.blocks, |built, statement, terminator| {
         let Some(value) = site_value(statement, terminator) else {
             return;
@@ -213,11 +217,14 @@ fn spreads_of(mir: &Mir, body: MirBody<'_>) -> Vec<Spread> {
                 Taking::Fields if is_generic => Taking::Object,
                 Taking::Fields | Taking::Object | Taking::Merge => spread_as,
             };
+            let is_own = uses
+                .get_or_insert_with(|| Uses::of(body.blocks))
+                .is_own_copy(source);
             let between = sites_between(body.blocks, bound, built);
             let acting = between
                 .iter()
                 .copied()
-                .filter(|site| may_store_or_run(body.blocks, *site))
+                .filter(|site| !is_own && may_store_or_run(body.blocks, *site))
                 .collect();
             found.push(Spread {
                 read: SpreadRead {
@@ -229,6 +236,7 @@ fn spreads_of(mir: &Mir, body: MirBody<'_>) -> Vec<Spread> {
                     is_first: false,
                 },
                 is_followed,
+                is_own,
                 between,
                 acting,
             });
@@ -290,20 +298,85 @@ fn sources_of(value: &Rvalue) -> Vec<SpreadObject> {
     }
 }
 
-/// Whether reading a property of the object of `spread` may run a getter.
-fn may_have_getter(mir: &Mir, getters: &Getters, spread: &Spread) -> bool {
-    let declared = record_name(&mir.types, spread.read.ty)
-        .and_then(|record| mir.interface_named(record))
-        .map(|declared| &declared.fields);
-    declared.map_or_else(
-        // A class's own getters are its prototype's, which a spread leaves out.
-        || getters.are_stored(),
-        |fields| {
-            fields
-                .iter()
-                .any(|field| getters.declared_read_may_run(&mir.types, spread.read.ty, field.name))
-        },
-    )
+/// Counts one more for `local`.
+fn count(counts: &mut HashMap<LocalId, usize>, local: LocalId) {
+    let counted = counts.entry(local).or_default();
+    *counted = counted.saturating_add(1);
+}
+
+/// What the statements of a body do with each local.
+#[derive(Default)]
+struct Uses {
+    /// How often it is set.
+    sets: HashMap<LocalId, usize>,
+    /// How often its value is handed on.
+    hands_on: HashMap<LocalId, usize>,
+    /// The locals set to another one.
+    names: HashMap<LocalId, LocalId>,
+    /// Those set to a copy of an object: its values, not its getters.
+    copies: HashSet<LocalId>,
+}
+
+impl Uses {
+    /// Those of the body with `blocks`.
+    fn of(blocks: &[BasicBlock]) -> Self {
+        let mut uses = Self::default();
+        for_each_site(blocks, |_, statement, terminator| {
+            let value = site_value(statement, terminator);
+            // Taking a key out of an object hands it to no one.
+            let emptied = match value {
+                Some(Rvalue::DictRemoveKey { dict, .. }) => dict.local(),
+                _ => None,
+            };
+            let mut hand_on = |local: LocalId| {
+                if emptied != Some(local) {
+                    count(&mut uses.hands_on, local);
+                }
+            };
+            if let Some(stated) = statement {
+                stated.reads(|read| match read {
+                    Read::Base(local) => hand_on(local),
+                    Read::Operand(operand) => operand.local().into_iter().for_each(&mut hand_on),
+                });
+            }
+            if let Some(end) = terminator {
+                end.reads(|operand| operand.local().into_iter().for_each(&mut hand_on));
+            }
+            let set = statement
+                .and_then(Statement::defs)
+                .or_else(|| terminator.and_then(Terminator::defs));
+            if let Some(local) = set {
+                count(&mut uses.sets, local);
+                match value {
+                    Some(Rvalue::Use(from)) => {
+                        uses.names.extend(from.local().map(|named| (local, named)));
+                    }
+                    Some(Rvalue::DictCopy { .. }) => {
+                        uses.copies.insert(local);
+                    }
+                    _ => {}
+                }
+            }
+        });
+        uses
+    }
+
+    /// Whether the object in `local` is a copy that the body made and only ever
+    /// handed on to `local`, and from there once: nothing else can store into it.
+    fn is_own_copy(&self, mut local: LocalId) -> bool {
+        let is_once =
+            |counts: &HashMap<LocalId, usize>, of: LocalId| counts.get(&of).copied() == Some(1);
+        while is_once(&self.sets, local) && is_once(&self.hands_on, local) {
+            if self.copies.contains(&local) {
+                return true;
+            }
+            let Some(from) = self.names.get(&local) else {
+                return false;
+            };
+            local = *from;
+        }
+        false
+    }
 }
 
 /// The class or interface that `ty` names.
@@ -464,6 +537,29 @@ mod tests {
                    return { ...rest, k: gone };\n\
                  }\n\
                  export function g(v: any, k: string): any { return { ...v, n: f(v, k) }; }",
+                false,
+            ),
+            // Nothing else holds the copy that the rest pattern made.
+            (
+                "export function g(v: any, k: string, f: () => number): any {\n\
+                   const { [k]: gone, ...rest } = v as Record<string, unknown>;\n\
+                   return { ...rest, k: f() };\n\
+                 }",
+                false,
+            ),
+            (
+                "export function g(v: any, k: string): any {\n\
+                   const { [k]: gone, ...rest } = v as Record<string, unknown>;\n\
+                   const f = (): number => { rest.c = 9; return 1; };\n\
+                   return { ...rest, k: f() };\n\
+                 }",
+                true,
+            ),
+            // The getter of a class is its prototype's.
+            (
+                "class Got { n = 1; get s(): string { return 'b'; } }\n\
+                 export const got: One = new Got();\n\
+                 export function g(v: One): One { return { ...v, s: 'c' }; }",
                 false,
             ),
             // The spread is last.
