@@ -616,6 +616,9 @@ impl ModuleBuilder<'_> {
     /// binding gets, `ModuleBuilder::force_module_slot_init`). A field whose
     /// initializer reads an earlier static initializes that one first, which
     /// is the order the touches already impose.
+    ///
+    /// A field with a literal is stored again after any of them, since that code
+    /// may have written it: `static { add(C); } static count = 1` leaves 1.
     pub(in crate::lowering) fn touch_class_static_initializers(
         &mut self,
         class_item: smelt_hir::ItemId,
@@ -629,6 +632,7 @@ impl ModuleBuilder<'_> {
             .static_fields
             .iter()
             .enumerate()
+            .filter(|(_, field)| field.inherited.is_none())
             .filter_map(|(place, field)| {
                 let after_fields = place.saturating_add(1);
                 (field.storage).map(|item| (after_fields, item, field.span))
@@ -637,7 +641,7 @@ impl ModuleBuilder<'_> {
                 matches!(
                     self.item_ref(*item),
                     Item::MutableGlobal(global)
-                        if matches!(global.init, smelt_hir::MutableGlobalInit::Initializer(_))
+                        if !matches!(global.init, smelt_hir::MutableGlobalInit::Pending)
                 )
             })
             .collect::<Vec<_>>();
@@ -653,13 +657,68 @@ impl ModuleBuilder<'_> {
         }
         // Typed UNIT: a unit-typed `GlobalGet` is a bare touch of the cell.
         let unit = self.ctx.krate.types.intern(Type::UNDEFINED);
+        let mut ran_code = false;
         for (_, item, span) in touched {
-            let read = body.push_expr(Expr {
-                kind: ExprKind::GlobalGet { item },
-                ty: unit,
-                span,
-            });
-            body.push_stmt_to_block(block, smelt_hir::Stmt::Expr(read));
+            let stored = self.literal_of_global(item);
+            let (kind, ty) = match stored {
+                None => {
+                    ran_code = true;
+                    (ExprKind::GlobalGet { item }, unit)
+                }
+                // The cell is made with its literal. The code before it may have
+                // written the field, which the class then defines afresh.
+                Some((literal, literal_ty, ty)) if ran_code => {
+                    let value = body.push_expr(Expr {
+                        kind: ExprKind::Literal(literal),
+                        ty: literal_ty,
+                        span,
+                    });
+                    (ExprKind::GlobalSet { item, value }, ty)
+                }
+                Some(_) => continue,
+            };
+            let step = body.push_expr(Expr { kind, ty, span });
+            body.push_stmt_to_block(block, smelt_hir::Stmt::Expr(step));
+        }
+    }
+
+    /// The literal the global `item` is made with, the literal's type and the
+    /// global's; `None` where making it runs an expression.
+    fn literal_of_global(
+        &mut self,
+        item: smelt_hir::ItemId,
+    ) -> Option<(Literal, smelt_hir::TypeId, smelt_hir::TypeId)> {
+        let Item::MutableGlobal(global) = self.item_ref(item) else {
+            return None;
+        };
+        let ty = global.ty;
+        match &global.init {
+            smelt_hir::MutableGlobalInit::Literal(literal) => {
+                let literal = literal.clone();
+                let own = match &literal {
+                    Literal::String(_) => self.ctx.krate.types.intern(Type::String),
+                    Literal::Float(_) => self.ctx.krate.types.intern(Type::Float),
+                    Literal::Bool(_) => self.ctx.krate.types.intern(Type::Bool),
+                    Literal::Undefined => self.ctx.krate.types.intern(Type::UNDEFINED),
+                    _ => ty,
+                };
+                Some((literal, own, ty))
+            }
+            // A literal of a wider type (`static title: string | undefined = "t"`).
+            smelt_hir::MutableGlobalInit::Initializer(initializer) => {
+                let Item::Function(function) = self.item_ref(*initializer) else {
+                    return None;
+                };
+                let body = usize::try_from(function.body?.0).ok()?;
+                let [value] = self.ctx.krate.bodies.get(body)?.exprs.as_slice() else {
+                    return None;
+                };
+                let ExprKind::Literal(literal) = &value.kind else {
+                    return None;
+                };
+                Some((literal.clone(), value.ty, ty))
+            }
+            smelt_hir::MutableGlobalInit::Pending => None,
         }
     }
 
