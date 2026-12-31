@@ -539,10 +539,7 @@ export function zipLike<T>(
         body.contains("let _smelt_tmp_2: SmeltUnknown = iteratee.clone().expect("),
         "the guarded callee must reach the runtime call without its Option: {body}"
     );
-    assert!(
-        body.contains("match &smelt_source_value { SmeltUnknown::Function"),
-        "{body}"
-    );
+    assert!(body.contains("smelt_typed_callable::<dyn Fn("), "{body}");
 }
 
 #[test]

@@ -930,6 +930,9 @@ fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
 #[allow(dead_code)]
 fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// What `call` answers, or the panic a `catch` around it receives.
+#[allow(dead_code)]
+fn smelt_catch_panic<T>(call: impl FnOnce() -> T) -> ::std::thread::Result<T> { smelt_panic_catch_enter(); let caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)); smelt_panic_catch_leave(); caught }
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
@@ -946,10 +949,7 @@ fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); SMELT
 /// What `convert` makes of an untyped value, or the error it throws: a value the type
 /// excludes (`undefined` at a record).
 fn smelt_converted<T>(convert: impl FnOnce() -> T) -> Result<T, SmeltPanic> {
-    smelt_panic_catch_enter();
-    let converted = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(convert));
-    smelt_panic_catch_leave();
-    converted.map_err(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => *error, Err(other) => ::std::panic::resume_unwind(other) } })
+    smelt_catch_panic(convert).map_err(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => *error, Err(other) => ::std::panic::resume_unwind(other) } })
 }
 /// Throw the `TypeError` JavaScript throws where an absent value is used as an
 /// object.
@@ -4232,6 +4232,7 @@ fn smelt_erased_truthy(value: &SmeltUnknown) -> bool {
         SmeltUnknown::Bool(value) => *value,
         SmeltUnknown::Number(value) => *value != 0.0 && !value.is_nan(),
         SmeltUnknown::String(value) => !value.is_empty(),
+        SmeltUnknown::BigInt(value) => !::num_traits::Zero::is_zero(value),
         _ => true,
     }
 }
@@ -5351,15 +5352,37 @@ impl SmeltFromUnknown for JsNull {
     }
 }
 
+/// What a string literal says.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltLiteral { Text(&'static str), Units(&'static [u16]) }
+
+/// The text of the literal `slot` belongs to, built when it is first read.
+#[allow(dead_code)]
+#[inline]
+fn smelt_literal_text(slot: &'static ::std::thread::LocalKey<::std::cell::Cell<Option<&'static JsString>>>, literal: SmeltLiteral) -> &'static JsString {
+    if let Some(text) = slot.get() { return text; }
+    let text = smelt_new_literal_text(literal);
+    slot.set(Some(text));
+    text
+}
+
+#[allow(dead_code)]
+#[cold]
+#[inline(never)]
+fn smelt_new_literal_text(literal: SmeltLiteral) -> &'static JsString {
+    Box::leak(Box::new(match literal { SmeltLiteral::Text(text) => JsString::from(text), SmeltLiteral::Units(units) => JsString::from_units(units) }))
+}
+
 /// The text of a string literal: built once, and lent to each evaluation.
 #[allow(unused_macros)]
 macro_rules! smelt_text {
     (@shared $text:expr) => {{
-        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
-        TEXT.with(|text| *text)
+        thread_local! { static TEXT: ::std::cell::Cell<Option<&'static JsString>> = const { ::std::cell::Cell::new(None) }; }
+        smelt_literal_text(&TEXT, $text)
     }};
-    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
-    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+    ([$($unit:literal),*]) => { smelt_text!(@shared SmeltLiteral::Units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared SmeltLiteral::Text($text)) };
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
@@ -5940,14 +5963,14 @@ pub(crate) fn kind<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 's
 }
 
 pub(crate) fn truthy<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> bool {
-    let _smelt_tmp_1: bool = !(match &(value).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true });
+    let _smelt_tmp_1: bool = !(smelt_erased_truthy(&(value).smelt_into_shared_unknown()));
     let _smelt_tmp_2: bool = !(_smelt_tmp_1);
     return _smelt_tmp_2;
 }
 
 pub(crate) fn or_else<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, fallback: T) -> T {
     let mut _smelt_tmp_3: T;
-    let _smelt_tmp_2: bool = match &(value.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
+    let _smelt_tmp_2: bool = smelt_erased_truthy(&(value.clone()).smelt_into_shared_unknown());
     let _smelt_tmp_3: T = if _smelt_tmp_2 { value } else { fallback };
     return _smelt_tmp_3;
 }
@@ -5965,7 +5988,7 @@ pub(crate) fn compact<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
     item = items.borrow()[_smelt_tmp_4].clone();
-    _smelt_tmp_7 = match &(item.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
+    _smelt_tmp_7 = smelt_erased_truthy(&(item.clone()).smelt_into_shared_unknown());
     if _smelt_tmp_7 {
     _smelt_tmp_8 = { let smelt_push_item = item; out.push(smelt_push_item); out.len() as f64 };
     } else {
@@ -6041,7 +6064,7 @@ pub(crate) fn append_if_present<T: Clone + Default + IntoSmeltUnknown + SmeltFro
 pub(crate) fn push_if_truthy<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(mut items: &mut SmeltList<T>, value: T) -> f64 {
     let _smelt_tmp_3: f64;
     let _smelt_tmp_4: f64;
-    let _smelt_tmp_2: bool = match &(value.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
+    let _smelt_tmp_2: bool = smelt_erased_truthy(&(value.clone()).smelt_into_shared_unknown());
     if _smelt_tmp_2 {
     _smelt_tmp_3 = { let smelt_push_item = value; items.borrow_mut().push(smelt_push_item); items.len() as f64 };
     }

@@ -922,6 +922,9 @@ fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
 #[allow(dead_code)]
 fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// What `call` answers, or the panic a `catch` around it receives.
+#[allow(dead_code)]
+fn smelt_catch_panic<T>(call: impl FnOnce() -> T) -> ::std::thread::Result<T> { smelt_panic_catch_enter(); let caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)); smelt_panic_catch_leave(); caught }
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
@@ -3522,6 +3525,33 @@ fn smelt_value_of_method(receiver: SmeltUnknown) -> SmeltUnknown {
 /// Box a primitive the way `Object(value)` does; objects pass through.
 fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = match value { SmeltUnknown::Number(_) => ("__smelt_number", value), SmeltUnknown::Bool(_) => ("__smelt_boolean", value), SmeltUnknown::Symbol(_) => ("__smelt_symbol", value), SmeltUnknown::String(_) => ("__smelt_string", value), SmeltUnknown::Null | SmeltUnknown::Undefined => return SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), other => return other }; let fields = Vec::from([(marker.to_owned(), SmeltUnknown::Bool(true)), ("value".to_owned(), boxed)]); SmeltUnknown::Object(SmeltObject::new(fields)) }
 
+/// The number an erased value holds: a date's time, a text's or a boolean's
+/// number, `NaN` for what has none.
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
+    match value {
+        SmeltUnknown::Number(value) => *value,
+        SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
+        SmeltUnknown::String(value) => smelt_js_string_to_number(value),
+        SmeltUnknown::Bool(value) => f64::from(u8::from(*value)),
+        SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
+    }
+}
+
+/// The text an erased value holds: a string's own, else the text of the value.
+/// An absent value has none, and reads as the empty text.
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
+}
+
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
+    match value {
+        SmeltUnknown::String(value) => value.to_string(),
+        SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
+        other => other.to_string(),
+    }
+}
+
 /// Resolve the AbortSignal record behind an abort controller or signal object.
 fn smelt_abort_signal_object(object: &SmeltObject) -> Option<SmeltObject> { if object.contains_key("__smelt_abortsignal") { return Some(object.clone()); } match object.get("signal") { Some(SmeltUnknown::Object(signal)) if signal.contains_key("__smelt_abortsignal") => Some(signal), _ => None } }
 /// The `AbortError` reason `abort()` uses when the caller names none.
@@ -5276,15 +5306,37 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// What a string literal says.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltLiteral { Text(&'static str), Units(&'static [u16]) }
+
+/// The text of the literal `slot` belongs to, built when it is first read.
+#[allow(dead_code)]
+#[inline]
+fn smelt_literal_text(slot: &'static ::std::thread::LocalKey<::std::cell::Cell<Option<&'static JsString>>>, literal: SmeltLiteral) -> &'static JsString {
+    if let Some(text) = slot.get() { return text; }
+    let text = smelt_new_literal_text(literal);
+    slot.set(Some(text));
+    text
+}
+
+#[allow(dead_code)]
+#[cold]
+#[inline(never)]
+fn smelt_new_literal_text(literal: SmeltLiteral) -> &'static JsString {
+    Box::leak(Box::new(match literal { SmeltLiteral::Text(text) => JsString::from(text), SmeltLiteral::Units(units) => JsString::from_units(units) }))
+}
+
 /// The text of a string literal: built once, and lent to each evaluation.
 #[allow(unused_macros)]
 macro_rules! smelt_text {
     (@shared $text:expr) => {{
-        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
-        TEXT.with(|text| *text)
+        thread_local! { static TEXT: ::std::cell::Cell<Option<&'static JsString>> = const { ::std::cell::Cell::new(None) }; }
+        smelt_literal_text(&TEXT, $text)
     }};
-    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
-    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+    ([$($unit:literal),*]) => { smelt_text!(@shared SmeltLiteral::Units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared SmeltLiteral::Text($text)) };
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
@@ -5712,12 +5764,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     holder = _smelt_tmp_10;
     _smelt_tmp_11 = holder.__smelt_get___smelt_symbol_unique__at_813();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_11))); };
-    _smelt_tmp_13 = match smelt_seen_not_null(&smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number(smelt_receiver.__smelt_symbol_unique_described_at_841(match smelt_seen_not_null(&smelt_given0.unwrap_or(SmeltUnknown::Undefined), "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64)) }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_described_at_841")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![SmeltUnknown::Number(1.0 as f64)]), "value"), "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN };
+    _smelt_tmp_13 = smelt_untyped_number(smelt_seen_not_null(&smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number(smelt_receiver.__smelt_symbol_unique_described_at_841(smelt_untyped_number(smelt_seen_not_null(&smelt_given0.unwrap_or(SmeltUnknown::Undefined), "number"))) as f64)) }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_described_at_841")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![SmeltUnknown::Number(1.0 as f64)]), "value"), "number"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_13))); };
-    _smelt_tmp_15 = match smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_for_shared()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_for_shared")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_15 = smelt_untyped_text(smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_for_shared()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_for_shared")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
-    _smelt_tmp_17 = match smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_unique_same_at_914()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_same_at_914")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
-    _smelt_tmp_18 = match smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_unique_same_at_945()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_same_at_945")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_17 = smelt_untyped_text(smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_unique_same_at_914()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_same_at_914")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string"));
+    _smelt_tmp_18 = smelt_untyped_text(smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_unique_same_at_945()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_same_at_945")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string"));
     _smelt_tmp_19 = _smelt_tmp_17 + &_smelt_tmp_18;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19)); };
     let _smelt_tmp_21: JsString = holder.plain();

@@ -1,0 +1,49 @@
+number 2.5
+number 1
+number NaN
+text 6
+truth yes
+truth yes
+truth yes
+truth yes
+truth no
+truth no
+truth yes
+truth yes
+truth yes
+filter 7
+function 1b
+no function throws TypeError
+5 5 true 15
+6 6
+map entries [ 'a', 1 ]
+set items 7
+text items a|ñ|😀
+spread ABC
+null list throws TypeError
+list of number throws TypeError
+closed
+endless 3
+one,two,three,four one,two,three,four 4
+v 5
+1a+b;2
+2 a,c
+8 id,tags
+42 1
+5 1 id,n,x
+9 5
+5 1 id,n,x
+9 5
+5 1 id,n
+9 5
+9
+bigint truth 0,1
+bigint filter 2
+some false
+bigint
+boxed keys 0,1,2
+boxed truth yes
+boxed sum 5
+size,label 3
+3
+t

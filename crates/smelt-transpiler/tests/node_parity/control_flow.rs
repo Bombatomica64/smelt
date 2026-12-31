@@ -100,3 +100,19 @@ fn decided_branches() -> TestResult {
 fn switch_writes_scrutinee() -> TestResult {
     verified_program("switch_writes_scrutinee", &[]).map(drop)
 }
+
+/// Rule: `case` labels that share a body are one arm.
+///
+/// Behaviour, against Node: shared bodies that return, `break`, `continue` a loop with
+/// a label and without, throw, loop, run into the next body, declare variables that a
+/// closure keeps, and share with `default`; over texts, numbers, unions, optional and
+/// untyped values.
+#[test]
+fn shared_switch_bodies() -> TestResult {
+    let program = verified_program("shared_switch_bodies", &[])?;
+    let kind = generated_fn(&program, "kind")?;
+    ensure(
+        kind.contains(r#""a" | "b" | "c" =>"#) && kind.matches("early ").count() == 1,
+        format!("a shared body is written once for each label:\n{kind}"),
+    )
+}

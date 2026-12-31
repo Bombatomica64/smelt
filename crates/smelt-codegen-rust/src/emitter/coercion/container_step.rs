@@ -660,8 +660,11 @@ impl FunctionEmitter<'_> {
                 format_args!("{}", of_view(&shared)),
             )));
         }
-        let view =
-            self.accessor_view_text("smelt_source.shared_object()", item.as_str(), wanted)?;
+        let view = self.accessor_view_text(
+            "smelt_source.shared_object()",
+            &format!("move |smelt_value: SmeltUnknown| {}", item.delimited()),
+            wanted,
+        )?;
         let rebuilt = self.write_dict_entries(&RustExpr::path("smelt_source"), ends, scope)?;
         let Some(viewing) = view else {
             return Err(EmitError::new(

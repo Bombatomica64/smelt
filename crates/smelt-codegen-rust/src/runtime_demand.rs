@@ -137,6 +137,31 @@ declare_needs! {
     /// A `String`, `Number` or `Boolean` object, which converts to the
     /// primitive it holds: the program constructs one, or boxes a value.
     BoxedPrimitives,
+    /// An untyped value read as a number (`smelt_untyped_number`). Recorded by the
+    /// emitter when it writes one, like the five below ([`EMITTED_NEEDS`]).
+    UntypedNumber,
+    /// One read as a text (`smelt_untyped_text`).
+    UntypedText,
+    /// One read as a typed list (`smelt_untyped_list`).
+    UntypedList,
+    /// One read as a list of erased items (`smelt_untyped_items`).
+    UntypedItems,
+    /// One read as a typed dictionary (`smelt_untyped_dictionary`).
+    UntypedDictionary,
+    /// One read as a dictionary of erased values (`smelt_untyped_entries`).
+    UntypedEntries,
+    /// An untyped value read as a typed function (`smelt_typed_callable`).
+    TypedCallable,
+    /// A typed function made an untyped value (`smelt_erase_callable`).
+    ErasedCallable,
+    /// An untyped value read as an erased function (`smelt_callable_handle_read`).
+    CallableHandleRead,
+    /// A typed function made an erased one (`smelt_callable_handle_of`).
+    CallableHandleOf,
+    /// `new Date(y, m, ..)` and `Date.UTC` (`smelt_date_from_parts`).
+    DateFromParts,
+    /// A time value read as a number (`smelt_time_value`).
+    TimeValue,
     /// A member the program gives to the prototype object of a built-in.
     PrototypeMembers,
     /// One that `JSON.stringify` asks, so no value writes itself.
@@ -1009,6 +1034,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // The error of a module is a thrown value, caught across an unwind too.
     (Need::ModuleState, &[Need::Timers, Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
+    (Need::UntypedItems, &[Need::UntypedList]),
     (Need::RecordViews, &[Need::UnionArmExcluded]),
     (Need::ListLength, &[Need::PanicRaise]),
     (Need::PyListSort, &[Need::PyException, Need::PanicRoute]),
@@ -1477,6 +1503,18 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PyRepr,
     Need::PythonNumberFormat,
     Need::ShortestDigits,
+    Need::UntypedNumber,
+    Need::UntypedText,
+    Need::UntypedList,
+    Need::UntypedItems,
+    Need::UntypedDictionary,
+    Need::UntypedEntries,
+    Need::TypedCallable,
+    Need::ErasedCallable,
+    Need::CallableHandleRead,
+    Need::CallableHandleOf,
+    Need::DateFromParts,
+    Need::TimeValue,
 ];
 
 /// The closed set of everything one program demands of the runtime.

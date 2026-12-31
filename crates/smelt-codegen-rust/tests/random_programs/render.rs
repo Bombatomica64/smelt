@@ -1618,7 +1618,7 @@ impl Renderer {
         let Some((index, var)) = choose(&candidates, pick)
             .and_then(|index| Some((*index, self.vars.get(*index)?.clone())))
         else {
-            return self.bare_block(then);
+            return self.numbered_switch(pick, form, [then, other]);
         };
         // The checker follows a test kept in a `const` only for a `const`.
         let constant = var.writers == Writers::Nobody && !var.narrowed && var.before.is_none();
@@ -1702,6 +1702,32 @@ impl Renderer {
             slot.arms = if known { rest } else { 0 };
         }
         false
+    }
+
+    /// A `switch` over a number, two blocks with several labels each: the first
+    /// may run into the second, and the second may be the `default` too. `true`
+    /// when it leaves whatever the number is.
+    fn numbered_switch(&mut self, pick: Pick, form: Pick, [then, other]: [&Vec<Stmt>; 2]) -> bool {
+        let Some(number) = self.place(Ty::Num, pick) else {
+            return self.bare_block(then);
+        };
+        let falls = form & 1 == 0;
+        let takes_rest = form & 2 == 0;
+        let switched = self.frame.switched.replace(self.frame.loops.len());
+        self.line(&format!(
+            "switch ({number} % 5) {{ case 0: case 1: case 2: {{"
+        ));
+        let then_left = self.block(then);
+        self.line(if falls { "}" } else { "break; }" });
+        self.line(if takes_rest {
+            "case 3: default: {"
+        } else {
+            "case 3: case 4: {"
+        });
+        let other_left = self.block(other);
+        self.line("} }");
+        self.frame.switched = switched;
+        takes_rest && other_left && (then_left || falls)
     }
 
     /// A block in which the variable at `index`, `var` outside, is of `arms`:
