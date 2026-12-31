@@ -1000,25 +1000,25 @@ pub struct SmeltPrimSet<T> {
 impl<T> SmeltPrimSet<T> {
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
+    fn smelt_next_position(&self, from: usize) -> usize { let found = self.store.borrow().entries.next_position(from); found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { self.store.borrow().entries.at(position).cloned() }
+    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { let found = self.store.borrow().entries.at(position).cloned(); found }
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
     fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPrimSetStore { entries: SmeltSlots::new(), index: ::std::collections::HashMap::new() })) } }
-    fn len(&self) -> usize { self.store.borrow().entries.len() }
-    fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
+    fn len(&self) -> usize { let found = self.store.borrow().entries.len(); found }
+    fn is_empty(&self) -> bool { let found = self.store.borrow().entries.is_empty(); found }
 }
 
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSet<T> {
-    fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+    fn fresh_copy(&self) -> Self where T: 'static { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn contains(&self, value: &T) -> bool { self.store.borrow().index.contains_key(value) }
+    fn contains(&self, value: &T) -> bool { let store = self.store.borrow(); store.index.contains_key(value) }
     fn insert(&self, value: T) -> bool { let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }
-    fn remove(&self, value: &T) -> bool { let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { return false }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
+    fn remove(&self, value: &T) -> bool { let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { return false; }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
     fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index.clear(); }
     fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
