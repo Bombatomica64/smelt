@@ -196,7 +196,8 @@ function invoke(callback: (value: number) => number, fallback?: (value: number) 
     );
 
     assert!(
-        source.contains("let smelt_not_callable:") && source.contains("smelt_value_not_callable()"),
+        source.contains("smelt_typed_callable::<dyn Fn(f64) -> f64>(smelt_not_null(")
+            && source.contains("adapter(::std::rc::Rc::new(|_| smelt_value_not_callable()))"),
         "{source}"
     );
 }

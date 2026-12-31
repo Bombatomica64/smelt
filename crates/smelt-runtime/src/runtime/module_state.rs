@@ -62,10 +62,7 @@ impl SmeltModule {
 
     /// `run`, a throw it makes across a callable that returns no error included.
     fn caught(run: fn() -> Result<(), Box<dyn ::std::error::Error>>) -> Result<(), Box<dyn ::std::error::Error>> {
-        smelt_panic_catch_enter();
-        let ran = ::std::panic::catch_unwind(run);
-        smelt_panic_catch_leave();
-        match ran {
+        match smelt_catch_panic(run) {
             Ok(ran) => ran,
             Err(panic) if panic.downcast_ref::<SmeltPanic>().is_some() => Err(smelt_throw(smelt_panic_error_value(&*panic))),
             Err(panic) => ::std::panic::resume_unwind(panic),

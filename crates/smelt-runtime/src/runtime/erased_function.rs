@@ -136,3 +136,25 @@ impl SmeltErasedFunction {
 }
 
 // @smelt:item-end
+
+// @smelt:item smelt_callable_handle_read when erased_function & callable_handle_read
+/// The function an erased `value` holds, one JavaScript function with it; one that
+/// throws when called where it holds none. `length` is what its type says, for a
+/// function that knows no other.
+fn smelt_callable_handle_read(value: SmeltUnknown, length: f64) -> SmeltErasedFunction {
+    let Some(function) = smelt_erased_callable(&value) else { return SmeltErasedFunction { callback: ::std::rc::Rc::new(|_| smelt_value_not_callable()), length: 0.0, object: None }; };
+    let identity = smelt_canonical_function_identity(&function);
+    let callback: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown> = ::std::rc::Rc::new(move |args| smelt_erased_invoke(&function, args));
+    smelt_link_function_identity_key(&callback, identity);
+    SmeltErasedFunction { callback, length: smelt_function_length_or(&value, length), object: match value { SmeltUnknown::Object(object) => Some(object), _ => None } }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_callable_handle_of when erased_function & callable_handle_of
+/// The erased form of the typed function `source`, which `callback` calls: one
+/// JavaScript function with it.
+fn smelt_callable_handle_of<F: ?Sized + 'static>(source: &::std::rc::Rc<F>, callback: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown>, length: f64) -> SmeltErasedFunction {
+    smelt_link_function_identity(&callback, source);
+    SmeltErasedFunction { callback, length, object: None }
+}
+// @smelt:item-end

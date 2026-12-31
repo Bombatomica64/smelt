@@ -315,6 +315,13 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "text_entries" => {
             Some(demand.has(Need::UntypedDictionary) || demand.has(Need::UntypedEntries))
         }
+        // A generic class converts the functions it stores through both.
+        "typed_callable" => {
+            Some(demand.has(Need::TypedCallable) || demand.has(Need::ArgumentAliases))
+        }
+        "erased_callable" => {
+            Some(demand.has(Need::ErasedCallable) || demand.has(Need::ArgumentAliases))
+        }
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
         "crypto_any" => Some(
@@ -634,6 +641,10 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "untyped_items" => Need::UntypedItems,
         "untyped_dictionary" => Need::UntypedDictionary,
         "untyped_entries" => Need::UntypedEntries,
+        "callable_handle_read" => Need::CallableHandleRead,
+        "callable_handle_of" => Need::CallableHandleOf,
+        "date_from_parts" => Need::DateFromParts,
+        "time_value" => Need::TimeValue,
         "prototype_members" => Need::PrototypeMembers,
         "prototype_to_json" => Need::PrototypeToJson,
         "number_locale" => Need::NumberLocale,

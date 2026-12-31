@@ -154,7 +154,8 @@ fn union_enum_members_render_in_the_enum_scope() {
         .get(..recovery.find("\n}\n").unwrap_or(recovery.len()))
         .unwrap_or(recovery);
     assert!(
-        recovery.contains("Rc<dyn Fn() -> Box_<T>>") && !recovery.contains("Box_<SmeltUnknown>"),
+        recovery.contains("smelt_typed_callable::<dyn Fn() -> Box_<T>>(")
+            && !recovery.contains("Box_<SmeltUnknown>"),
         "the callable member's adapter keeps the enum's `T`: {recovery}"
     );
     let outcome = union_declaration(&source, "M2(Many<T>)");
