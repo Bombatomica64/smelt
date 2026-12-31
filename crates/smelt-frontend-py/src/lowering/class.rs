@@ -133,7 +133,11 @@ impl ModuleBuilder<'_> {
         // The class's own parameters are type parameters in its fields and
         // methods.
         let params = self.class_type_param_names(class);
-        let enclosing = std::mem::replace(&mut self.function_type_params, params.clone());
+        let class_symbol = self.intern_name(class_name_str);
+        let positions = self.ctx.krate.types.erased_positions(class_symbol).iter();
+        let erased = positions.filter_map(|position| params.get(*position).cloned()).collect();
+        let scoped = ScopedParams { names: params.clone(), erased };
+        let enclosing = std::mem::replace(&mut self.function_type_params, scoped);
         let enclosing_bounds = self.enter_bounds(&params, class.type_params.as_deref(), ParamBounds::new());
         let result = self.lower_class_def(class, class_name_str, module, hir_module);
         self.param_bounds = enclosing_bounds;
@@ -195,7 +199,7 @@ impl ModuleBuilder<'_> {
             is_protocol,
             protocol_parents,
         } = self.resolve_class_bases(class, materialized.as_ref(), span, class_name_str)?;
-        let param_names = self.function_type_params.clone();
+        let param_names = self.function_type_params.names.clone();
         let type_params = self.type_param_defs(&param_names, span);
         // An exception root's base is a builtin exception class, which is no
         // program class: what it contributes is synthesized on the root
@@ -1185,6 +1189,7 @@ impl ModuleBuilder<'_> {
         protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
         protocols.extend(self.typed_dict_protocol(class_sym, class_name_str));
+        protocols.extend(self.named_tuple_fields.contains_key(class_name_str).then_some(ClassProtocol::PyNamedTuple));
         protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|found| ClassProtocol::PyEnum { also: found.also }));
         let class_item = Item::Class(Box::new(Class {
             name: class_sym,
@@ -1685,6 +1690,7 @@ impl ModuleBuilder<'_> {
             .and_then(|annotation| self.annotation_to_hir(annotation))?;
         Ok(MethodSig {
             name: self.intern_name(func.name.as_str()),
+            type_params: Vec::new(),
             params,
             rest: None,
             required_params: None,
@@ -2367,13 +2373,15 @@ impl ModuleBuilder<'_> {
         let mut own_params = self.function_type_param_names(func);
         if is_static || self.is_classmethod(func)? {
             let annotations = func.parameters.iter().filter_map(|param| param.annotation()).chain(func.returns.as_deref()).collect::<Vec<_>>();
-            let named = class_params.iter().filter(|name| annotations.iter().any(|annotation| mentions_one_of(annotation, [name.as_str()])));
+            let named = class_params.names.iter().filter(|name| annotations.iter().any(|annotation| mentions_one_of(annotation, [name.as_str()])));
             let missing = named.filter(|name| !own_params.contains(name)).cloned().collect::<Vec<_>>();
             own_params.extend(missing);
+            // Each has the type of the call, whatever an instance holds.
+            self.function_type_params.erased.clear();
         } else {
-            own_params.retain(|name| !class_params.contains(name));
+            own_params.retain(|name| !class_params.names.contains(name));
         }
-        self.function_type_params.extend(own_params.iter().cloned());
+        self.function_type_params.names.extend(own_params.iter().cloned());
         let class_bounds = self.enter_bounds(&own_params, func.type_params.as_deref(), self.param_bounds.clone());
         let lowered = self.class_method_in_scope(class_name_str, class_sym, class_ty, func, is_static, slot, &own_params);
         self.param_bounds = class_bounds;

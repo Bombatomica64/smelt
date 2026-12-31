@@ -385,28 +385,7 @@ impl FunctionEmitter<'_> {
         let Some(class_item) = crate::classes::find_class(self.mir, class) else {
             return Ok(RustExpr::loose("*self").cloned_value());
         };
-        let mut class_name = crate::classes::class_name_text(self.context, class_item)?;
-        // Only the parameters the emitted struct declares are spelled: an
-        // elided position has no slot to fill (see `crate::generic_elision`).
-        let carried_params = self.context.type_param_elision().retain_carried(
-            class_item.name,
-            class_item.type_params.iter().collect::<Vec<_>>(),
-        );
-        if !carried_params.is_empty() {
-            let args = carried_params
-                .iter()
-                .map(|param| {
-                    record_absence::listed_placeholder(
-                        self.context,
-                        class,
-                        param.name,
-                        "SmeltUnknown",
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            class_name = format!("{class_name}::<{args}>");
-        }
+        let class_name = crate::class_proto::static_receiver_path(self.mir, self.context, class)?;
         let mut fields = self
             .class_fields(class_item)
             .into_iter()
@@ -415,7 +394,11 @@ impl FunctionEmitter<'_> {
                 Ok(format!("{name}: self.{name}.clone()"))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
-        if !carried_params.is_empty() {
+        if self
+            .context
+            .type_param_elision()
+            .emits_phantom(class, class_item.type_params.len())
+        {
             fields.push("_smelt_phantom: ::std::marker::PhantomData".to_owned());
         }
         // The rebuilt receiver is this same instance: it keeps its class.

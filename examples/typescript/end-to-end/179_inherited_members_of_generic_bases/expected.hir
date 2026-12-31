@@ -112,8 +112,8 @@ interned types
   t23 = Nums
   t24 = Parser<Float>
   t25 = Base<T>
-  t26 = Unknown
-  t27 = None
+  t26 = None
+  t27 = Unknown
   t28 = fn(T, Float, List<T>) -> String
   t29 = List<Unknown>
   t30 = Middle<T>

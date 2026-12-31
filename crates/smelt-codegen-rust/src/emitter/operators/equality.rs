@@ -520,7 +520,7 @@ impl FunctionEmitter<'_> {
 
     /// The test that an optional of type `ty`, whose present value is an
     /// `inner`, is the absent value `other`.
-    fn absence_test(
+    pub(in crate::emitter) fn absence_test(
         &self,
         ty: TypeId,
         inner: TypeId,
@@ -1135,7 +1135,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Writes `test` of the optional `value`.
-    fn write_absence_test(test: AbsenceTest, value: &RustExpr) -> RustExpr {
+    pub(in crate::emitter) fn write_absence_test(test: AbsenceTest, value: &RustExpr) -> RustExpr {
         match test {
             AbsenceTest::Constant(answer) => RustExpr::path(answer.to_string()),
             AbsenceTest::Missing => value.postfix(".is_none()"),
@@ -1329,11 +1329,11 @@ impl FunctionEmitter<'_> {
         // `SmeltUnknown` (`Type::Unknown`, generic type params, erased class
         // types, non-concrete unions), but a CONCRETE union renders as a
         // tagged enum (`SmeltUnionN`) and must be projected via
-        // `into_smelt_unknown()` before `same_js_key`/`js_strict_eq`/`==`
+        // `into_smelt_unknown()` before `same_key`/`js_strict_eq`/`==`
         // resolve. Routing both sides through `erase()` handles that case
         // without special-casing the union arm.
         let lhs_text = self.erase(lhs)?.inspected();
-        // `js_strict_eq`/`same_js_key` take `&SmeltUnknown` and only read it,
+        // `js_strict_eq`/`same_key` take `&SmeltUnknown` and only read it,
         // so an already-erased right-hand side is BORROWED rather than cloned
         // and then borrowed. `erase` on such an operand is the ordinary value
         // read, which appends a `.clone()`; for a string-valued unknown that
@@ -1356,7 +1356,7 @@ impl FunctionEmitter<'_> {
         } else if matches!(op, BinOp::StrictEq | BinOp::StrictNotEq) {
             // `Object.is` (SameValue): `NaN` equals `NaN` and `0` differs
             // from `-0`, references compare by identity. SameValueZero
-            // (`same_js_key`) would answer `true` for `Object.is(0, -0)`.
+            // (`same_key`) would answer `true` for `Object.is(0, -0)`.
             RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(

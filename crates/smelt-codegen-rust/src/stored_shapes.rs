@@ -289,7 +289,7 @@ impl Shape {
             Self::Set(item) => format!("SmeltJsSet<{}>", item.target(params)),
             Self::Map(key, value) => {
                 let keys = if **key == Self::Data {
-                    fresh(params, " + SmeltJsKeyEq")
+                    fresh(params, " + SmeltKey")
                 } else {
                     key.target(params)
                 };

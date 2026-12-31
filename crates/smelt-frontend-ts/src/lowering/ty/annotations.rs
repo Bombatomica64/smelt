@@ -354,6 +354,11 @@ impl ModuleBuilder<'_> {
                 })
             }
             TSType::TSTypeReference(reference) => {
+                if let Some(&Some(opened)) =
+                    self.hoisted_return_signatures.get(&reference.span.start)
+                {
+                    return Ok(opened);
+                }
                 let ty = self.type_reference_to_hir(reference)?;
                 // An array-like interface admits any list, which no struct of
                 // its named members can hold.

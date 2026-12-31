@@ -486,42 +486,10 @@ pub(super) fn body_file(mir: &Mir, body: MirBody<'_>) -> String {
 /// Map every closure to the index of the function whose emitted body contains
 /// it (directly, or through an enclosing closure).
 pub(crate) fn closure_owners(mir: &Mir) -> HashMap<ClosureId, usize> {
-    /// The closures a body constructs.
-    fn created(blocks: &[BasicBlock]) -> impl Iterator<Item = ClosureId> + '_ {
-        blocks.iter().flat_map(|block| {
-            block.statements.iter().filter_map(|statement| {
-                if let Some(Rvalue::Closure { id, .. }) = statement.value() {
-                    Some(*id)
-                } else {
-                    None
-                }
-            })
-        })
-    }
-    let mut owners = HashMap::new();
-    for (index, function) in mir.functions.iter().enumerate() {
-        for id in created(&function.blocks) {
-            owners.entry(id).or_insert(index);
-        }
-    }
-    // Nested closures inherit their parent's owner; iterate to a fixpoint.
-    loop {
-        let mut changed = false;
-        for closure in &mir.closures {
-            let Some(owner) = owners.get(&closure.id).copied() else {
-                continue;
-            };
-            for id in created(&closure.blocks) {
-                if let std::collections::hash_map::Entry::Vacant(entry) = owners.entry(id) {
-                    entry.insert(owner);
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            return owners;
-        }
-    }
+    mir.closure_owners()
+        .into_iter()
+        .filter_map(|(closure, function)| Some((closure, usize::try_from(function.0).ok()?)))
+        .collect()
 }
 
 impl FunctionEmitter<'_> {

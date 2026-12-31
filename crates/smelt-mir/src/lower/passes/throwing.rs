@@ -18,11 +18,13 @@ use super::super::{local_index, usize_from_u32};
 /// function's name and current throwing flag — is snapshotted per iteration.
 /// One struct rather than four parallel arguments: the two rules that need
 /// them would otherwise take six and seven positional parameters.
-struct CrateThrowFacts {
+struct CrateThrowFacts<'a> {
     /// Interned types, for reading local declarations.
     types: smelt_hir::TypeInterner,
     /// Class table, for resolving a method call on a class receiver.
     classes: Vec<crate::MirClass>,
+    /// The classes calls give as a type parameter, by its bound.
+    given: &'a std::collections::HashMap<Symbol, Vec<Symbol>>,
     /// Each function's name, indexed by function id.
     function_names: Vec<Symbol>,
     /// Whether each function is written in Python, indexed by id.
@@ -106,6 +108,7 @@ fn override_families(mir: &Mir) -> Vec<Family> {
 /// Marks functions that can reach an uncaught throw directly or through calls.
 pub(in crate::lower) fn propagate_throwing_functions(mir: &mut Mir) {
     let families = override_families(mir);
+    let given = mir.given_classes();
     loop {
         // A method reached through an optional chain is an `Rvalue`, not a call
         // terminator, so the statement rule below resolves it against the class
@@ -113,6 +116,7 @@ pub(in crate::lower) fn propagate_throwing_functions(mir: &mut Mir) {
         let facts = CrateThrowFacts {
             types: mir.types.clone(),
             classes: mir.classes.clone(),
+            given: &given,
             function_names: mir
                 .functions
                 .iter()
@@ -257,7 +261,7 @@ fn statement_can_throw(
     statement: &Statement,
     locals: &[LocalDecl],
     projected_binds: &std::collections::HashSet<crate::LocalId>,
-    facts: &CrateThrowFacts,
+    facts: &CrateThrowFacts<'_>,
 ) -> bool {
     let types = &facts.types;
     let Statement::Assign { value, .. } = statement else {
@@ -344,7 +348,7 @@ fn optional_method_can_throw(
     receiver: &crate::Operand,
     method: Symbol,
     locals: &[LocalDecl],
-    facts: &CrateThrowFacts,
+    facts: &CrateThrowFacts<'_>,
 ) -> bool {
     let types = &facts.types;
     let Some(local) = receiver.local() else {
@@ -376,14 +380,15 @@ fn optional_method_can_throw(
 /// Returns whether a method called through the class or interface `bound`
 /// (`Rvalue::BoundMethod`) can throw.
 ///
-/// The receiver may be any class that is, extends, or implements the bound, so
+/// The receiver may be any class that is, extends, or implements the bound, or that
+/// a call gives as a parameter with the bound ([`Mir::given_classes`]), so
 /// every such class is asked — through its own base chain, since an inherited
 /// method is the receiver's method too. Interface-typed object literals carry
 /// their methods as closure fields, which the emitter calls without a `Result`
 /// (the same as a direct call on an interface value), so they add nothing. A
 /// Python class has a protocol by its members, without naming it, so every one
 /// that declares the method counts.
-fn bound_method_can_throw(bound: Symbol, method: Symbol, facts: &CrateThrowFacts) -> bool {
+fn bound_method_can_throw(bound: Symbol, method: Symbol, facts: &CrateThrowFacts<'_>) -> bool {
     let class_named = |name: Symbol| facts.classes.iter().find(|class| class.name == name);
     // Every class `class` derives from, itself first, through any base.
     let ancestry = |class: &crate::MirClass| {
@@ -424,7 +429,11 @@ fn bound_method_can_throw(bound: Symbol, method: Symbol, facts: &CrateThrowFacts
     facts
         .classes
         .iter()
-        .filter(|class| reaches_bound(class) || is_protocol && is_python(class))
+        .filter(|class| {
+            reaches_bound(class)
+                || is_protocol && is_python(class)
+                || (facts.given.get(&bound)).is_some_and(|given| given.contains(&class.name))
+        })
         .any(|class| {
             ancestry(class)
                 .into_iter()

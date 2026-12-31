@@ -46,6 +46,11 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
     )?;
+    generated_sources(&project)
+}
+
+/// The text of every module generated in `project`.
+fn generated_sources(project: &TempProject) -> TestResult<String> {
     Ok(fs::read_dir(project.path().join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
         .collect::<Result<Vec<_>, _>>()?
@@ -56,6 +61,11 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
 /// `<name>.stdout` holds the generated program's output and `<name>.node.stdout`
 /// Node's, so the lines in which they differ are the whole difference.
 fn verify_decided_difference(name: &str) -> TestResult {
+    decided_difference_program(name).map(drop)
+}
+
+/// [`verify_decided_difference`], for the text of the generated program.
+fn decided_difference_program(name: &str) -> TestResult<String> {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let node = fs::read_to_string(fixtures.join(format!("{name}.node.stdout")))?;
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
@@ -70,7 +80,8 @@ fn verify_decided_difference(name: &str) -> TestResult {
         name,
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
-    )
+    )?;
+    generated_sources(&project)
 }
 
 /// Build fixture `name` in the time zones `zones`: one `smelt build`, then for
@@ -4724,7 +4735,7 @@ fn map_callback_pipeline() -> TestResult {
     ensure(
         first.contains("SmeltJsMap<K, T>")
             && first.contains("Fn(&T, f64, &SmeltList<T>) -> K")
-            && forward.contains("G: SmeltJsKeyEq")
+            && forward.contains("G: SmeltKey")
             && forward.contains("Fn(&T) -> G")
             && forward.contains("first_by(rows,")
             && program.contains("SmeltList<Row>")
@@ -6083,7 +6094,7 @@ fn mapped_typeof_narrowing() -> TestResult {
 
 /// Functions as `Set` members and `Map` keys compare by identity, the
 /// identity typed `===` compares (`Rc::ptr_eq`), without erasing them: the
-/// runtime's `SmeltJsMember` and `SmeltJsKeyEq` for `Rc<F>`. A
+/// runtime's `SmeltKey` for `Rc<F>`. A
 /// function-typed local is declared at its type (`control_flow.rs`), so
 /// `has(&g)` and `SmeltJsSet::from([g.clone()])` see `Rc<dyn Fn(..)>`, not
 /// the closure's own `Rc<{closure}>`. Main failed rustc (E0277 `Rc<dyn Fn>:

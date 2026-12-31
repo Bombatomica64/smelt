@@ -23,7 +23,7 @@
     reason = "crate-visible items are shared with the crate root and the emitter shards"
 )]
 
-use std::{cell::OnceCell, collections::HashSet};
+use std::collections::HashSet;
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
@@ -37,15 +37,12 @@ use crate::{
     generic_bindings,
     generic_elision::TypeParamElision,
     id_index,
-    missing_elements::MissingElements,
     record_keys::{KEY_BOUNDS, RecordKeys},
 };
 
-/// What the lifting asks of the whole program, each computed on first ask.
+/// What the lifting asks of the whole program.
 #[derive(Debug, Default)]
 pub(crate) struct LiftingFacts {
-    /// The functions that may hand back a missing value.
-    missing: OnceCell<MissingElements>,
     /// The type parameters that stand only for record keys.
     record_keys: RecordKeys,
 }
@@ -55,7 +52,6 @@ impl LiftingFacts {
     pub(crate) fn of(mir: &Mir) -> Self {
         Self {
             record_keys: RecordKeys::of(mir),
-            ..Self::default()
         }
     }
 
@@ -74,11 +70,6 @@ impl LiftingFacts {
         name: Symbol,
     ) -> bool {
         !self.record_keys.contains(name) && type_param_used_as_map_key(mir, function, name)
-    }
-
-    /// The program's functions that may hand back a missing value.
-    pub(crate) fn missing(&self, mir: &Mir) -> &MissingElements {
-        self.missing.get_or_init(|| MissingElements::of(mir))
     }
 }
 
@@ -484,7 +475,7 @@ pub(crate) fn type_param_refusal(
         && !is_named_by_calls(mir, function, owned_callback_params, name)
     {
         if holds_a_union_of(mir, function, name) {
-            return Some(crate::type_param_uses::UseReason::CopiedIntoArgument.label());
+            return Some("a list of a union with it would be converted into a copy at the call");
         }
         return Some("no inference source in the emitted signature");
     }
@@ -500,12 +491,12 @@ pub(crate) fn type_param_refusal(
 /// Whether `name` is used as a map key anywhere in this function's locals.
 ///
 /// A `SmeltJsMap`/`SmeltRecord` key is compared through the erased JavaScript
-/// key-equality projection, which needs `SmeltJsKeyEq` — a trait a bare `T` does
+/// key-equality projection, which needs `SmeltKey` — a trait a bare `T` does
 /// not carry, and which generated unions do not implement. The generic bounds
 /// cannot support it, and `classes::map_key_bounds` applies the same rule to a class's
 /// fields; free functions had no equivalent, which is how es-toolkit's `keyBy`
 /// lifted a key-position parameter and failed at its call sites with
-/// "the trait bound `SmeltUnion480: SmeltJsKeyEq` is not satisfied".
+/// "the trait bound `SmeltUnion480: SmeltKey` is not satisfied".
 ///
 /// Emitting the bound instead of refusing the lift would not help: the error is
 /// at the *instantiation*, where the concrete type genuinely lacks the impl.
@@ -1596,7 +1587,7 @@ pub(crate) fn function_impl_generics_list(
     // directions at call boundaries, invisibly to any analysis of the MIR body.
     // `flatMap` erases a `U` outbound to call `flatten`, and `pull`/`xor`/
     // `isSubset` un-erase a `T` inbound the same way. Generated records and unions
-    // emit `SmeltFromUnknown` (and unions `SmeltJsKeyEq`) so the bounds are
+    // emit `SmeltFromUnknown` (and unions `SmeltKey`) so the bounds are
     // satisfiable.
     //
     // Only the lifted parameters get a bound; a constrained sibling erases and
@@ -1621,7 +1612,7 @@ pub(crate) fn function_impl_generics_list(
             let key_bound = if facts.record_keys.contains(param.name) {
                 format!("{KEY_BOUNDS} + ")
             } else if key_bounds.contains(&(function.id, param.name)) {
-                "SmeltJsKeyEq + ".to_owned()
+                "SmeltKey + ".to_owned()
             } else {
                 String::new()
             };

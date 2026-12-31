@@ -422,7 +422,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash + SmeltPropertyKey, V: SmeltPyType
 }
 // @smelt:end
 // @smelt:if js_keyed
-impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyMapping<K, V> for SmeltJsMap<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyMapping<K, V> for SmeltJsMap<K, V> {
     fn read(&self, key: &K) -> Option<V> { self.get(key) }
     fn put(&self, key: K, value: V) { self.clone().insert(key, value); }
     fn take(&self, key: &K) -> Option<V> { self.clone().remove(key) }
@@ -517,6 +517,31 @@ fn smelt_py_view_method(view: &SmeltPyDictView, call: &SmeltPyArguments<'_>) -> 
         _ => None,
     })
 }
+// @smelt:if py_range_object
+
+/// The methods of a `range`, which looks for a number without a walk.
+fn smelt_py_range_method(range: &SmeltPyRangeObject, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+    //~ A whole `float` is the `int` it equals.
+    let sought = |value: &SmeltPyValue| <SmeltPyInt as SmeltPyTyped>::from_py_key(value);
+    Ok(Some(match call.method {
+        "__len__" => SmeltPyValue::Int(range.smelt_len()?),
+        "__getitem__" => if let [key] = call.values {
+            SmeltPyValue::Int(range.get(smelt_py_position(key, "range")?)?)
+        } else {
+            let [from, to, step] = smelt_py_bounds(call.values)?;
+            range.slice(from, to, step)?.into_py_value()
+        },
+        "__contains__" => SmeltPyValue::Bool(sought(&call.values[0]).is_some_and(|number| range.contains(&number))),
+        "count" => SmeltPyValue::Int(sought(call.only()?).map_or(SmeltPyInt::Small(0), |number| range.count(&number))),
+        "index" => {
+            let given = call.only()?;
+            let number = sought(given).ok_or_else(|| smelt_py_value_error("sequence.index(x): x not in sequence"))?;
+            SmeltPyValue::Int(range.index(&number)?)
+        }
+        _ => return Ok(None),
+    }))
+}
+// @smelt:end
 
 /// The method of a dictionary, which reads a missing key with `missing` and is
 /// copied by `copy`.
@@ -629,7 +654,7 @@ impl<T: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyMembers<T> for SmeltPrimSe
 }
 // @smelt:end
 // @smelt:if js_keyed
-impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyMembers<T> for SmeltJsSet<T> {
+impl<T: SmeltPyTyped + SmeltKey> SmeltPyMembers<T> for SmeltJsSet<T> {
     fn holds(&self, member: &T) -> bool { self.contains(member) }
     fn put(&self, member: T) { self.clone().insert(member); }
     fn take(&self, member: &T) -> bool { self.clone().remove(member) }
@@ -896,9 +921,12 @@ fn smelt_py_iterate(value: &SmeltPyValue) -> Result<SmeltGenerator<SmeltPyValue,
     let view = value.stored_as::<SmeltPyDictView>();
     let walked = view.as_ref().map_or(value, |view| &view.0.dict);
     let items = smelt_py_iterated(walked)?;
+    let is_ordered = walked.type_name() == "OrderedDict";
     let changing = match walked.parts() { Some(SmeltPyParts::Set(_)) => Some("Set"), Some(SmeltPyParts::Dict(_)) => Some("dictionary"), _ => None };
     Ok(SmeltGenerator::new(move |_command| {
-        if let Some(kind) = changing && smelt_py_len(&held)? != SmeltPyInt::from(items.len()) { return Err(smelt_py_runtime_error(&format!("{kind} changed size during iteration"))); }
+        //~ A loop that gave the last entry of an `OrderedDict` is over.
+        if is_ordered && next >= items.len() { return Ok(SmeltGeneratorResult::Complete(())); }
+        if let Some(kind) = changing && smelt_py_len(&held)? != SmeltPyInt::from(items.len()) { return Err(smelt_py_runtime_error(&if is_ordered { "OrderedDict mutated during iteration".to_owned() } else { format!("{kind} changed size during iteration") })); }
         next += 1;
         let Some(item) = items.get(next - 1).cloned() else { return Ok(SmeltGeneratorResult::Complete(())) };
         let Some(view) = view.as_ref().filter(|view| !matches!(view.0.viewed, SmeltPyViewed::Keys)) else { return Ok(SmeltGeneratorResult::Yielded(item)) };

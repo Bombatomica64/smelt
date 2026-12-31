@@ -19,7 +19,7 @@ fn a_mark_that_does_not_hold_is_a_warning() -> TestResult {
     )?;
     fs::write(
         root.join("Smelt.toml"),
-        "[project]
+        r#"[project]
 name = "marks"
 version = "0.1.0"
 
@@ -29,7 +29,7 @@ entries = ["src/main.ts"]
 [output]
 target = "out"
 build = false
-",
+"#,
     )?;
     let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
         .current_dir(root)

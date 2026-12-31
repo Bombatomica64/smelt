@@ -94,7 +94,7 @@ pub trait SmeltPyObject {
 /// A builtin type `isinstance` tests a dynamic value for.
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
-pub enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple/*@if py_frozen_set*/, FrozenSet/*@end*/ }
+pub enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple/*@if py_frozen_set*/, FrozenSet/*@end*//*@if py_range_object*/, Range/*@end*/ }
 
 /// The contents of a builtin container, each at its dynamic value.
 #[allow(dead_code)]
@@ -111,6 +111,9 @@ pub enum SmeltPyParts {
     //~ What a view of a dictionary shows of it now.
     View(SmeltPyViewed, Vec<SmeltPyValue>),
     // @smelt:end
+    // @smelt:if py_range_object
+    Range(SmeltPyRangeObject),
+    // @smelt:end
 }
 
 #[allow(dead_code)]
@@ -126,6 +129,9 @@ impl SmeltPyParts {
             // @smelt:if py_collections
             Self::Deque(items, _) => format!("deque([{}])", join(items)),
             // @smelt:end
+            // @smelt:if py_range_object
+            Self::Range(range) => range.py_repr(),
+            // @smelt:end
             Self::Dict(entries) => format!("{{{}}}", entries.iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", ")),
         }
     }
@@ -137,14 +143,24 @@ impl SmeltPyParts {
             // @smelt:if py_collections
             Self::Deque(items, _) => Self::List(items).into_js(),
             // @smelt:end
+            // @smelt:if py_range_object
+            Self::Range(range) => range.into_smelt_unknown(),
+            // @smelt:end
             Self::Dict(entries) => SmeltUnknown::Object(SmeltObject::new(entries.into_iter().map(|(key, value)| (smelt_property_key(&key.into_js()), value.into_js())).collect())),
         }
     }
     // @smelt:end
-    const fn len(&self) -> usize {
+    // @smelt:if py_range_object
+    fn len(&self) -> usize {
+    // @smelt:else
+//=     const fn len(&self) -> usize {
+    // @smelt:end
         match self {
             Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_collections*/| Self::Deque(items, _) /*@end*//*@if py_value_methods*/| Self::View(_, items) /*@end*/=> items.len(),
             Self::Dict(entries) => entries.len(),
+            // @smelt:if py_range_object
+            Self::Range(range) => range.len().ok().and_then(|len| usize::try_from(len).ok()).unwrap_or(usize::MAX),
+            // @smelt:end
         }
     }
     //~ What a loop over it gives.
@@ -152,6 +168,9 @@ impl SmeltPyParts {
         match self {
             Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_collections*/| Self::Deque(items, _) /*@end*//*@if py_value_methods*/| Self::View(_, items) /*@end*/=> items,
             Self::Dict(entries) => entries.into_iter().map(|(key, _)| key).collect(),
+            // @smelt:if py_range_object
+            Self::Range(range) => range.items().to_vec().into_iter().map(SmeltPyValue::Int).collect(),
+            // @smelt:end
         }
     }
     //~ The members of a set, and of a view that compares as one: that of a
@@ -172,6 +191,9 @@ impl PartialEq for SmeltPyParts {
         match (self, other) {
             (Self::List(left), Self::List(right)) | (Self::Tuple(left), Self::Tuple(right)) /*@if py_collections*/| (Self::Deque(left, _), Self::Deque(right, _)) /*@end*/=> left == right,
             (Self::Dict(left), Self::Dict(right)) => left.len() == right.len() && left.iter().all(|entry| right.contains(entry)),
+            // @smelt:if py_range_object
+            (Self::Range(left), Self::Range(right)) => left == right,
+            // @smelt:end
             _ => false,
         }
     }
@@ -296,7 +318,7 @@ impl SmeltPyValue {
                 (Some(SmeltPyParts::List(_)), SmeltPyBuiltin::List)
                     | (Some(SmeltPyParts::Tuple(_)), SmeltPyBuiltin::Tuple)
                     | (Some(SmeltPyParts::Set(_)), SmeltPyBuiltin::Set)
-                    | (Some(SmeltPyParts::Dict(_)), SmeltPyBuiltin::Dict)
+                    | (Some(SmeltPyParts::Dict(_)), SmeltPyBuiltin::Dict)/*@if py_range_object*/ | (Some(SmeltPyParts::Range(_)), SmeltPyBuiltin::Range)/*@end*/
             ),
             _ => false,
         }
@@ -396,6 +418,12 @@ impl SmeltPyValue {
             Self::Str(value) => smelt_py_hash_text(value),
             Self::Object(object) => match object.parts() {
                 Some(SmeltPyParts::Tuple(items)) => smelt_py_hash_tuple(&items.iter().map(Self::py_hash).collect::<Vec<_>>()),
+                // @smelt:if py_range_object
+                Some(SmeltPyParts::Range(range)) => {
+                    let (count, first, step) = range.told();
+                    smelt_py_hash_tuple(&[Some(count), first, step].map(|part| part.map_or(Self::None, Self::Int).py_hash()))
+                }
+                // @smelt:end
                 // @smelt:if py_frozen_set
                 Some(SmeltPyParts::Set(items)) if self.is_frozen_set() => smelt_py_hash_frozen(&items.iter().map(Self::py_hash).collect::<Vec<_>>()),
                 // @smelt:end
@@ -526,12 +554,11 @@ pub enum SmeltPyHashed {
 }
 // @smelt:end
 // @smelt:if js_keyed
-impl SmeltJsKeyEq for SmeltPyValue {
-    fn same_js_key(&self, other: &Self) -> bool { self == other }
+impl SmeltKey for SmeltPyValue {
+    fn same_key(&self, other: &Self) -> bool { self == other }
+    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
     // @smelt:if py_object_hash
-    fn js_key_hash(&self) -> Option<u64> { self.hash_key::<SmeltFieldHasher>().map_or_else(|part| smelt_panic_throw(smelt_py_unusable(self.type_name(), "a dict key", part)), Some) }
-    // @smelt:else
-//=     fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+    fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { self.hash_key::<SmeltFieldHasher>().map(Some).map_err(|part| [self.type_name(), part]) }
     // @smelt:end
 }
 // @smelt:end
@@ -587,6 +614,9 @@ impl SmeltPyValue {
             Self::Object(object) => match object.parts() {
                 // @smelt:if py_object_hash
                 Some(SmeltPyParts::Tuple(items)) => return Self::hash_all(&items, state),
+                // @smelt:if py_range_object
+                Some(SmeltPyParts::Range(range)) => range.hash(state),
+                // @smelt:end
                 // @smelt:if py_frozen_set
                 //~ The members in any order.
                 Some(SmeltPyParts::Set(items)) if self.is_frozen_set() => {
@@ -1038,7 +1068,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
 
 //~ The set and the dict of members a Rust hash set cannot hold: a `float`.
 // @smelt:if js_keyed
-impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyTyped for SmeltJsSet<T> {
+impl<T: SmeltPyTyped + SmeltKey> SmeltPyTyped for SmeltJsSet<T> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Set) }
     fn py_type_name() -> &'static str { "set" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -1062,7 +1092,7 @@ impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyTyped for SmeltJsSet<T> {
         value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) /*@if py_frozen_set*/if !value.is_frozen_set() /*@end*/=> items.iter().map(T::from_py_value).collect(), _ => None })
     }
 }
-impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMap<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMap<K, V> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Dict) }
     fn py_type_name() -> &'static str { "dict" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -1118,6 +1148,34 @@ impl<T: SmeltPyTyped> SmeltPyTyped for SmeltPyTuple<T> {
     fn from_py_key(value: &SmeltPyValue) -> Option<Self> {
         value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Tuple(items) => items.iter().map(T::from_py_key).collect::<Option<Vec<T>>>().map(|items| Self::new(items.into())), _ => None })
     }
+}
+// @smelt:end
+// @smelt:if py_range_object
+
+impl SmeltPyTyped for SmeltPyRangeObject {
+    // @smelt:if py_value_ops
+    fn smelt_len(&self) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { self.len().map(SmeltPyInt::from) }
+    // @smelt:end
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Range) }
+    fn py_type_name() -> &'static str { "range" }
+    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
+            value: self,
+            name: "range",
+            parts: |range| SmeltPyParts::Range(range.clone()),
+            shown: None,
+            identity: |range| Some(::std::rc::Rc::as_ptr(&range.0).addr()),
+            // @smelt:if py_value_ops
+            change: None,
+            // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(smelt_py_range_method),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: None,
+            // @smelt:end
+        })
+    }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
 }
 // @smelt:end
 
@@ -1220,7 +1278,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
             change: None,
             // @smelt:end
             // @smelt:if py_value_methods
-            methods: Some(|dict, call| smelt_py_dict_method(&dict.store, call, |_| None, || dict.copy().into_py_value())),
+            methods: Some(|dict, call| { let before = dict.len(); let answer = smelt_py_dict_method(&dict.store, call, |_| None, || dict.copy().into_py_value()); if dict.len() != before { dict.changes.set(dict.changes.get() + 1); } answer }),
             // @smelt:end
             // @smelt:if py_wide
             wide: None,
@@ -1662,12 +1720,6 @@ fn smelt_py_carried<T: Clone + 'static>(value: SmeltUnknown) -> Result<T, SmeltU
 
 impl IntoSmeltUnknown for SmeltPyValue {
     fn into_smelt_unknown(self) -> SmeltUnknown { smelt_py_value_into_erased(self) }
-    //~ A set member by Python's rule, not JavaScript's: a tuple by its items.
-    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
-// @smelt:if py_object_hash
-    fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { self.hash_key::<SmeltFieldHasher>().map(Some).map_err(|part| [self.type_name(), part]) }
-// @smelt:end
 // @smelt:if nullish_test
     fn smelt_is_nullish(&self) -> bool { matches!(self, Self::None) }
 // @smelt:end

@@ -670,7 +670,6 @@ fn emit_class_type(
     // `TrieRouter<T> { root: Node<T> }` needs `Node<T>: Clone`, which pulls
     // the whole generated bound set — a requirement of `Node`, not of
     // `TrieRouter`, and one only its own use sites can discharge.
-    let value_field_types = field_types.clone();
     if !derives_clone {
         let mut field_names = fields
             .iter()
@@ -690,31 +689,43 @@ fn emit_class_type(
             &impl_field_types,
             true,
         );
-        if supports_partial_eq && compared_names.is_none() {
-            emit_partial_eq_impl_for_value_class(
-                writer,
-                &name,
-                &type_params,
-                &type_params,
-                &field_names,
-                &impl_field_types,
-            );
-        }
     }
-    if let Some(compared) = compared_names.filter(|_| supports_partial_eq) {
-        let compared_types: Vec<crate::rust::RustType> = fields
+    if supports_partial_eq && (!derives_clone || compared_names.is_some()) {
+        let is_compared = |field_name: &String| {
+            compared_names
+                .as_ref()
+                .is_none_or(|compared| compared.contains(field_name))
+        };
+        let (mut names, compared): (Vec<_>, Vec<_>) = fields
             .iter()
-            .zip(value_field_types)
-            .filter(|(field, _)| compared.contains(&context.names().field_text(mir, field.name)))
-            .map(|(_, ty)| ty)
-            .collect();
+            .map(|field| (context.names().field_text(mir, field.name), field))
+            .filter(|(field_name, _)| is_compared(field_name))
+            .unzip();
+        if identity.is_some() && compared_names.is_none() {
+            names.push(crate::class_identity::CLASS_IDENTITY_FIELD.to_owned());
+        }
+        let params: Vec<_> = class.type_params.iter().map(|param| param.name).collect();
+        // A field that holds the class again is no bound of the `impl`, so the
+        // classes of the cycle ask theirs of its type parameters.
+        let holds_itself = compared
+            .iter()
+            .any(|field| crate::dataclass_equality::holds_class(mir, field.ty, class.name));
         emit_partial_eq_impl_for_value_class(
             writer,
             &name,
+            if holds_itself {
+                &impl_generics
+            } else {
+                &type_params
+            },
             &type_params,
-            &type_params,
-            &compared,
-            &compared_types,
+            &names,
+            &crate::dataclass_equality::types_that_must_compare(
+                mir,
+                context,
+                (class.name, &params),
+                compared,
+            )?,
         );
     }
     if !class.static_fields.is_empty() {

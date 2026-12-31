@@ -198,7 +198,9 @@ fn protocol_methods(protocol: &MirClassProtocol) -> Vec<FuncId> {
             std::iter::once(method).chain(written).collect()
         }
         MirClassProtocol::Hash { method } => method.into_iter().collect(),
-        MirClassProtocol::ObjectRepr { .. } | MirClassProtocol::PyEnum { .. } => Vec::new(),
+        MirClassProtocol::ObjectRepr { .. }
+        | MirClassProtocol::PyEnum { .. }
+        | MirClassProtocol::PyNamedTuple => Vec::new(),
         MirClassProtocol::PyException { args, context, .. } => {
             std::iter::once(args).chain(context).collect()
         }

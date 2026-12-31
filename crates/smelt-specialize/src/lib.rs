@@ -28,7 +28,7 @@ pub use cache_key::{
 };
 pub use detection::{
     DetectionReason, ModuleDetection, ModuleInput, calls_decorators_in_place,
-    detect_specialization_modules,
+    detect_specialization_modules, has_decorators,
 };
 pub use manifest::{
     AdapterRequirement, BindingMode, CallableProvenance, ClassDefinition, ConstructorShape,

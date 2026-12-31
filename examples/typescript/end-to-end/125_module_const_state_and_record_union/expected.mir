@@ -116,9 +116,10 @@ closure ClosureId(0) -> Dict<String, String | List<String>>
     %22 temp: Bool
     %23 temp: List<String>
     %24 temp: List<String>
-    %25 temp: Float
-    %26 temp: Optional<String | List<String>>
-    %27 temp: Bool
+    %25 temp: String
+    %26 temp: Float
+    %27 temp: Optional<String | List<String>>
+    %28 temp: Bool
   bb0:
     %1 = {}
     %8 = ["name", "hey"]
@@ -146,9 +147,9 @@ closure ClosureId(0) -> Dict<String, String | List<String>>
     %18 = primitive_cast_bool move %17
     switch move %18 ? bb7 : bb8
   bb6:
-    %26 = copy %1?.[copy %4]
-    %27 = move %26 == none
-    switch move %27 ? bb13 : bb14
+    %27 = copy %1?.[copy %4]
+    %28 = move %27 == none
+    switch move %28 ? bb13 : bb14
   bb7:
     %20 = copy %1?.[copy %4]
     %19 = unknown_is Array move %20
@@ -165,7 +166,8 @@ closure ClosureId(0) -> Dict<String, String | List<String>>
     goto bb11
   bb11:
     %24 = present copy %1[copy %4] else "Cannot read properties of undefined (reading 'push')"
-    %25 = list_push copy %24, move %5
+    %25 = move %5 default undefined
+    %26 = list_push copy %24, move %25
     %1[move %4] = move %24
     goto bb12
   bb12:
