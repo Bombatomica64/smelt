@@ -721,15 +721,14 @@ impl FunctionEmitter<'_> {
                 }
                 Some(value) => rendered.push(self.given_to(function, param, value)),
                 None => {
-                    let target = match kind {
-                        StaticArgumentKind::AtType(ty)
-                        | StaticArgumentKind::Coerced { target_ty: ty } => Some(*ty),
-                        _ => None,
+                    let optional = if let StaticArgumentKind::AtType(ty)
+                    | StaticArgumentKind::Coerced { target_ty: ty } = kind
+                    {
+                        self.present_argument((function, param), arg, *ty)?
+                    } else {
+                        None
                     };
-                    let optional = target
-                        .map(|ty| self.present_argument((function, param), arg, ty))
-                        .transpose()?;
-                    if let Some(value) = optional.flatten() {
+                    if let Some(value) = optional {
                         rendered.push(value);
                     } else if let Some(value) = self.handle_argument(kind, function, args, index)? {
                         rendered.push(value);

@@ -418,7 +418,7 @@ fn constant<'pool>(pool: &[&'pool str], pick: Pick) -> &'pool str {
 /// that is given it, by a callback or by a closure.
 fn map_write(map: &str, looked: &Looked, how: Pick) -> String {
     let key = looked_key(looked);
-    let write = match (how / 5) % 3 {
+    let write = match how.div_euclid(5) % 3 {
         0 => format!("{map}.delete({key})"),
         1 => format!("{map}.clear()"),
         // A value that is there, since an empty `Map` has none to give.
