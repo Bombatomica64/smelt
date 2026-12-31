@@ -80,13 +80,13 @@ impl FunctionEmitter<'_> {
         {
             if let (
                 [
-                    Statement::Assign {
+                    then_statement @ Statement::Assign {
                         dest: then_dest,
                         value: then_value,
                     },
                 ],
                 [
-                    Statement::Assign {
+                    else_statement @ Statement::Assign {
                         dest: else_dest,
                         value: else_value,
                     },
@@ -94,6 +94,7 @@ impl FunctionEmitter<'_> {
             ) = (then.statements.as_slice(), else_.statements.as_slice())
                 && then_dest == else_dest
                 && !self.flow.escapes_catch(*then_dest)
+                && self.give_back_alike(then_statement, else_statement)
             {
                 let local = self.local_decl(*then_dest)?;
                 let name = self.local_name(*then_dest)?;
@@ -114,11 +115,12 @@ impl FunctionEmitter<'_> {
                     else_text = else_text.as_block_value()
                 ));
                 self.mark_local_declared(*then_dest);
+                self.give_back_after_either(then_statement, else_statement, out)?;
                 return self.emit_block(self.block(*then_target)?, out);
             }
             if let (
-                Some((then_prefix, then_dest, then_value)),
-                Some((else_prefix, else_dest, else_value)),
+                Some((then_prefix, then_last, then_dest, then_value)),
+                Some((else_prefix, else_last, else_dest, else_value)),
             ) = (
                 branch_trailing_assignment(then.statements.as_slice()),
                 branch_trailing_assignment(else_.statements.as_slice()),
@@ -150,21 +152,25 @@ impl FunctionEmitter<'_> {
                 for statement in then_prefix {
                     self.emit_statement(statement, out)?;
                 }
+                self.give_back_before(then_last, out)?;
                 let then_text = self.bound_value(then_dest, then_value)?;
                 out.push_str(&format!(
                     "    {name} = {then_text};\n",
                     then_text = then_text.delimited()
                 ));
+                self.give_back_after(then_last, out)?;
                 out.push_str("    } else {\n");
                 branch_declared.reset();
                 for statement in else_prefix {
                     self.emit_statement(statement, out)?;
                 }
+                self.give_back_before(else_last, out)?;
                 let else_text = self.bound_value(then_dest, else_value)?;
                 out.push_str(&format!(
                     "    {name} = {else_text};\n",
                     else_text = else_text.delimited()
                 ));
+                self.give_back_after(else_last, out)?;
                 out.push_str("    }\n");
                 branch_declared.close();
                 return self.emit_block(self.block(*then_target)?, out);
@@ -528,14 +534,14 @@ impl FunctionEmitter<'_> {
     }
 }
 
-/// Returns the prefix and final local assignment for branch bodies that end by
+/// Returns the prefix, the final local assignment and its parts for branch bodies that end by
 /// assigning the value consumed after the branch rejoins.
 fn branch_trailing_assignment(
     statements: &[Statement],
-) -> Option<(&[Statement], LocalId, &Rvalue)> {
+) -> Option<(&[Statement], &Statement, LocalId, &Rvalue)> {
     let (last, prefix) = statements.split_last()?;
     let Statement::Assign { dest, value } = last else {
         return None;
     };
-    Some((prefix, *dest, value))
+    Some((prefix, last, *dest, value))
 }

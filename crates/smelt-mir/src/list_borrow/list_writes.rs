@@ -193,7 +193,11 @@ impl Analysis<'_> {
 }
 
 /// The local whose container `value` looks a key up in, to answer its value or nothing.
-pub(crate) fn looked_up_in(value: &Rvalue) -> Option<LocalId> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "read by the sharing model, outside this module"
+)]
+pub(crate) const fn looked_up_in(value: &Rvalue) -> Option<LocalId> {
     if let Rvalue::DictGet {
         dict,
         default: None,

@@ -6831,3 +6831,10 @@ fn map_value_in_place() -> TestResult {
 fn absence_on_the_left() -> TestResult {
     verified_program("absence_on_the_left", &[]).map(drop)
 }
+
+/// A list and a `Map` written right after a choice whose branches use a value in them
+/// last.
+#[test]
+fn last_use_in_a_branch() -> TestResult {
+    verified_program("last_use_in_a_branch", &[]).map(drop)
+}

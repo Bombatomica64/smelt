@@ -138,8 +138,19 @@ The random programs check the same promise on shapes nobody wrote down (`tests/r
 | `arm_fields`: the arm is read once | 1 | 78 |
 | `arm_fields`: every arm stores the field | 0 of 1,024 | none |
 
-The last one changes the generated Rust of many programs and the output of none: the emitter asks the same question again
+The last of these changes the generated Rust of many programs and the output of none: the emitter asks the same question again
 in `union_projection.rs`.
+
+For a `Map`, of the first 512:
+
+| Left out | Failing seeds | First |
+| --- | --- | --- |
+| `ListWrites::and_maps`: every write | 83 | 14 |
+| the same: a write by a call | 3 | 377 |
+| the same: a write by any other statement | 32 | 14 |
+| `give_back_before` and `give_back_after` of a value | 8 | 74 |
+
+The unit test `a_value_used_after_its_map_is_written_is_copied` has each way to write a `Map` in turn, a call among them.
 
 ## Where a view gives its list back
 

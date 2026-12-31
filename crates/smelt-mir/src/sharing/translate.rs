@@ -913,11 +913,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     /// the same type. Then it is a site.
     fn names_again(&mut self, dest: LocalId, value: &Rvalue) -> bool {
         let wanted = self.body.local_decl(dest).map(|decl| decl.ty);
-        let mut read = self.value_read(value).filter(|it| Some(it.ty) == wanted);
-        if read.is_none() {
-            read = self.present_read(value).filter(|it| Some(it.ty) == wanted);
+        let mut found = self.value_read(value).filter(|it| Some(it.ty) == wanted);
+        if found.is_none() {
+            found = self.present_read(value).filter(|it| Some(it.ty) == wanted);
         }
-        let Some(read) = read else {
+        let Some(read) = found else {
             return false;
         };
         let Some(to) = self.named(dest) else {

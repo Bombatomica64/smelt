@@ -69,13 +69,13 @@ impl FunctionEmitter<'_> {
         let views = self.views_through(local);
         for value in self.assigned_to(local) {
             let base = if let Some((base, _)) = self.present_reference(local, value)? {
-                Some(base).filter(|_| self.is_plain_binding(base).unwrap_or(false))
+                self.is_plain_binding(base)?.then_some(base)
             } else {
                 self.part_read(value)?
                     .and_then(|part| part.text.is_some().then_some(part.base))
             };
             let mut through = views.iter().chain([&local]);
-            if !base.is_some_and(|it| through.all(|local| self.outlives(it, *local))) {
+            if !base.is_some_and(|it| through.all(|view| self.outlives(it, *view))) {
                 return Ok(false);
             }
         }

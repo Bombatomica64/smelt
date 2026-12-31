@@ -275,6 +275,8 @@ struct Var {
     closure_written: bool,
     /// Whether it is a `let` read at a narrowed type.
     narrowed: bool,
+    /// Whether it is there only by a test for `undefined`.
+    tested: bool,
     /// For a closure, what calling it can do.
     effects: Effects,
 }
@@ -613,6 +615,7 @@ impl Renderer {
             writers,
             closure_written: false,
             narrowed: false,
+            tested: false,
             effects,
             arms: if ty == Ty::Shape { self.every_arm() } else { 0 },
             about: None,
@@ -1251,9 +1254,12 @@ impl Renderer {
         self.indent = self.indent.saturating_sub(1);
     }
 
-    /// Reads no field of a union value from here on in this function: the checker
-    /// narrows nothing where no way leads.
+    /// Reads no field of a union value from here on in this function, and no value that
+    /// a test showed to be there: the checker narrows nothing where no way leads.
     fn forget_arms(&mut self) {
+        for var in self.vars.iter_mut().filter(|var| var.tested) {
+            var.ty = Ty::Hidden;
+        }
         for var in self.vars.iter_mut().filter(|var| var.ty == Ty::Shape) {
             var.arms = 0;
         }
@@ -1605,6 +1611,7 @@ impl Renderer {
             renderer.line(&format!("if ({test}) {{"));
             renderer.scope(|renderer| {
                 renderer.declare(&name, elem.ty(), Writers::Nobody, Effects::default());
+                renderer.latest(|var| var.tested = true);
                 let after = write.as_ref().map_or(0, |(_, after)| *after);
                 let (before, rest) = body.split_at(after.min(body.len()));
                 if renderer.statements(before) {
@@ -1958,6 +1965,7 @@ impl Renderer {
                 ty: Ty::Num,
                 writers: Writers::Nobody,
                 narrowed: var.writers != Writers::Nobody,
+                tested: true,
                 ..var.clone()
             };
         }

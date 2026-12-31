@@ -376,6 +376,30 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether the statements `then` and `else_`, one of which runs, may be written as
+    /// one: the views they are the last to use are the same, and none ends before.
+    pub(super) fn give_back_alike(&self, then: &Statement, else_: &Statement) -> bool {
+        let [ends, others] = [then, else_].map(|statement| {
+            self.given_back()
+                .get(&std::ptr::from_ref(statement).cast())
+                .map_or((&[][..], &[][..]), |at| (&at.before[..], &at.after[..]))
+        });
+        ends == others && ends.0.is_empty()
+    }
+
+    /// Writes the end of the views that `then` and `else_`, just written as one
+    /// ([`Self::give_back_alike`]), are the last to use.
+    pub(super) fn give_back_after_either(
+        &self,
+        then: &Statement,
+        else_: &Statement,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        self.give_back_before(then, out)?;
+        self.give_back_before(else_, out)?;
+        self.give_back_after(then, out)
+    }
+
     /// Writes `drop(view);` for each of `views`.
     fn give_back(&self, views: &[LocalId], out: &mut String) -> Result<(), EmitError> {
         for view in views {

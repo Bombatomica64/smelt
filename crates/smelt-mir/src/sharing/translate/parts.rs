@@ -21,6 +21,10 @@ pub(super) type Part = (Name, Path);
 /// A read of an item of a tuple: the operand, the item, and its type.
 type ItemRead<'mir> = (&'mir Operand, usize, TypeId);
 
+/// A read of what a `Map` had for a key: the local that holds it or nothing, the
+/// operand, and the type of the value.
+type PresentRead<'mir> = (LocalId, &'mir Operand, TypeId);
+
 /// An operation that only reads a part of a variable.
 pub(super) struct PartRead<'mir> {
     /// The operand it reads it from.
@@ -145,7 +149,7 @@ impl Translation<'_, '_> {
 
     /// The local that `value` takes the value out of, where it is there, and the
     /// operand and the type: `value` is what a `Map` had for a key.
-    fn present_of<'v>(&self, value: &'v Rvalue) -> Option<(LocalId, &'v Operand, TypeId)> {
+    fn present_of<'v>(&self, value: &'v Rvalue) -> Option<PresentRead<'v>> {
         let (Rvalue::Use(operand) | Rvalue::PresentValue { value: operand, .. }) = value else {
             return None;
         };

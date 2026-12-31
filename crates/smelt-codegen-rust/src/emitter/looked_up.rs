@@ -42,10 +42,16 @@ struct Present<'a> {
 
 /// The read `value` is of a local that may hold nothing, if it is one.
 fn present_of(value: &Rvalue) -> Option<Present<'_>> {
-    let (operand, message) = match value {
-        Rvalue::Use(operand) => (operand, None),
-        Rvalue::PresentValue { value, message } => (value, Some(message)),
-        _ => return None,
+    let (operand, message) = if let Rvalue::PresentValue {
+        value: optional,
+        message,
+    } = value
+    {
+        (optional, Some(message))
+    } else if let Rvalue::Use(operand) = value {
+        (operand, None)
+    } else {
+        return None;
     };
     Some(Present {
         local: operand.local()?,
@@ -227,9 +233,9 @@ impl FunctionEmitter<'_> {
         };
         let key_ty = self.operand_ty(key)?;
         self.context.note_emitted_need(Need::MapViews);
-        let key = self.dict_key_reference_expr(key, key_ty)?;
+        let wanted = self.dict_key_reference_expr(key, key_ty)?;
         let map = self.operand_borrow_expr(dict)?;
-        Ok(map.postfix(format!(".get_ref({})", key.delimited())))
+        Ok(map.postfix(format!(".get_ref({})", wanted.delimited())))
     }
 
     /// The local that `dest = value` takes the value out of, where it is there and
