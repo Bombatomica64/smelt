@@ -356,7 +356,18 @@ impl ModuleBuilder<'_> {
                 // `extends make(2)`) names that class, whose frame the clause
                 // evaluates to (`decls::evaluation_statics`).
                 let (base, base_args) = match this.heritage_statics_owner(class) {
-                    Some(owner) => (Some(owner), Vec::new()),
+                    Some(owner) => {
+                        let stated = (class.heritage.as_ref())
+                            .map(|heritage| this.stated_arguments(heritage));
+                        let mut stated = stated.transpose()?.unwrap_or_default();
+                        // A type that says none leaves each open: `new (..) => object`.
+                        let declared = (this.ctx.evaluation_statics.get(&owner))
+                            .map_or(0, |evaluation| evaluation.type_params.len());
+                        while stated.len() < declared {
+                            stated.push(this.erase(ErasureReason::ErasedGeneric));
+                        }
+                        (Some(owner), stated)
+                    }
                     None => this.class_extends_clause(class)?,
                 };
                 // A subclass of a per-evaluation class is per-evaluation too: each
@@ -1552,6 +1563,17 @@ impl ModuleBuilder<'_> {
         Ok((Some(base), args))
     }
 
+    /// The type arguments that the clause `heritage` states.
+    fn stated_arguments(
+        &mut self,
+        heritage: &oxc::ast::ast::ClassHeritage<'_>,
+    ) -> Result<Vec<smelt_hir::TypeId>, SmeltError> {
+        (heritage.type_arguments.iter())
+            .flat_map(|arguments| &arguments.params)
+            .map(|argument| self.ts_type_to_hir(argument))
+            .collect()
+    }
+
     /// The class the clause `heritage`, spelled `name`, extends, and the type
     /// arguments it gives it. The class need not be lowered yet.
     pub(in crate::lowering) fn base_class_reference(
@@ -1585,18 +1607,7 @@ impl ModuleBuilder<'_> {
         {
             base = declared.name;
         }
-        let mut args = heritage
-            .type_arguments
-            .as_ref()
-            .map(|type_args| {
-                type_args
-                    .params
-                    .iter()
-                    .map(|arg| self.ts_type_to_hir(arg))
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .transpose()?
-            .unwrap_or_default();
+        let mut args = self.stated_arguments(heritage)?;
         // A heritage clause is a type reference and obeys the same rule as any
         // other: trailing type arguments the BASE declares a default for may be
         // omitted (`class Derived extends Slot<boolean>` where the base is

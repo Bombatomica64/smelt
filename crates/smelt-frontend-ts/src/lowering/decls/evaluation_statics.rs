@@ -271,8 +271,7 @@ impl ModuleBuilder<'_> {
                     && !self
                         .source_facts
                         .runs_once(class.span, |name| self.imports.is_test_builtin(name)))
-                || (self.ctx.class_copies)
-                    .is_extended_as_a_value(&self.module_key, (class.span.start, class.span.end)))
+                || (self.ctx.class_copies).is_used_as_a_value(&self.made_at(class)))
                 && !specialised_per_base);
         let has_heirs = !reevaluated && self.gives_statics_often(class, const_binding);
         if base.is_none() && !has_heirs && (!reevaluated || !per_evaluation) {
@@ -287,13 +286,13 @@ impl ModuleBuilder<'_> {
             .get(class_name)
             .unwrap_or(class_text)
             .to_owned();
-        let frame_name = smelt_hir::SynthesizedName::new(format!("{owner_text}__smelt_statics"));
-        let frame_text = frame_name.as_str().to_owned();
-        let frame = self.intern_synthesized_type_name(&frame_name);
-        let frame_ty = self.ctx.krate.types.intern(Type::Class {
-            name: frame,
-            args: Vec::new(),
-        });
+        let (frame, frame_ty) = match (self.ctx.reserved_frames).get(&self.made_at(class)) {
+            Some(reserved) => *reserved,
+            None => self.statics_type(&owner_text),
+        };
+        let frame_text = (self.ctx.krate.symbols.get(frame))
+            .unwrap_or_default()
+            .to_owned();
         let depth = base.as_ref().map_or(0, |base| base.depth + 1);
         let frame_field = self.intern_synthesized_name(&level_name(STATICS_FRAME_FIELD, depth));
         let base_link = base
@@ -363,6 +362,50 @@ impl ModuleBuilder<'_> {
             .insert(class_name, evaluation.clone());
         self.ctx.evaluation_frames.insert(frame, class_name);
         Some(evaluation)
+    }
+
+    /// `class`, as the scan for class copies names it.
+    fn made_at(&self, class: &oxc::ast::ast::Class<'_>) -> crate::class_copies::MadeBase {
+        crate::class_copies::MadeBase {
+            module: self.module_key.clone(),
+            place: (class.span.start, class.span.end),
+        }
+    }
+
+    /// The type of the statics of the class `owner`.
+    fn statics_type(&mut self, owner: &str) -> (smelt_hir::Symbol, smelt_hir::TypeId) {
+        let name = smelt_hir::SynthesizedName::new(format!("{owner}__smelt_statics"));
+        let frame = self.intern_synthesized_type_name(&name);
+        let ty = self.ctx.krate.types.intern(Type::Class {
+            name: frame,
+            args: Vec::new(),
+        });
+        (frame, ty)
+    }
+
+    /// The type of the class a call makes for the `const` of this module that `name`
+    /// names at `start`: that of its statics, whether the class is lowered yet or not.
+    pub(in crate::lowering) fn kept_class_type(
+        &mut self,
+        name: &str,
+        start: u32,
+    ) -> Option<smelt_hir::TypeId> {
+        let made = (self.ctx.class_copies)
+            .kept(&self.module_key, start)?
+            .clone();
+        let known = self.ctx.evaluation_statics.values().find(|evaluation| {
+            evaluation.declared_in == made.module && evaluation.declared_at == made.place
+        });
+        if let Some(evaluation) = known {
+            return Some(evaluation.frame_ty);
+        }
+        if let Some((_, ty)) = self.ctx.reserved_frames.get(&made) {
+            return Some(*ty);
+        }
+        let index = self.ctx.reserved_frames.len();
+        let reserved = self.statics_type(&format!("{name}_{index}"));
+        self.ctx.reserved_frames.insert(made, reserved);
+        Some(reserved.1)
     }
 
     /// Whether `class`, evaluated once, has a static member that a class evaluated

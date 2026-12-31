@@ -73,6 +73,7 @@ mod program_facts;
 mod prototype_members;
 mod recursive_aliases;
 mod reflect_calls;
+mod replaced_classes;
 #[doc(hidden)]
 pub mod test_support;
 mod type_declarations;
@@ -84,6 +85,7 @@ pub use program_facts::{
     analyze_abstract_members, analyze_class_objects, analyze_own_method_fields,
     analyze_private_names, analyze_type_only_brands,
 };
+pub use replaced_classes::ReplacedClasses;
 pub use untyped_imports::untyped_callback_parameter_spans;
 
 pub use context::{
@@ -99,8 +101,9 @@ pub use lowering::{
     names_decorator_context, predeclare_program_types, predeclare_type_declarations_with_facts,
     predeclare_type_declarations_with_path, record_class_copies, record_loaded_modules,
     record_module_declarations, record_module_references, record_prototype_members,
-    scan_declared_type_names, scan_makes_iterators, scan_sets_integrity_levels,
-    scan_written_host_globals, to_hir, to_hir_with_options, to_hir_with_path,
+    record_replaced_classes, scan_declared_type_names, scan_makes_iterators,
+    scan_sets_integrity_levels, scan_written_host_globals, to_hir, to_hir_with_options,
+    to_hir_with_path,
 };
 pub use module_graph::{AbsentError, AbsentModule, ModuleGraph, ModuleRecord};
 pub use module_requests::{ModuleRequest, ReExport, scan_module_requests, scan_re_exports};

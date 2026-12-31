@@ -19,6 +19,9 @@
 //! them ([`rewrite`]), so everything after it sees classes with a known parent. The
 //! function itself is left with nothing to do, unless something else reads it.
 //!
+//! A function that answers such a function is copied with it, and its call made to
+//! call that copy: `tag("a")(Point)` is `tag_Point("a")()`.
+//!
 //! A class that the program evaluates once is named in the copy. One made at each
 //! evaluation (`Tagged(Tagged(Point))`) stays the parameter, which then stands for
 //! the class of that place ([`ClassCopies::made_base`]).
@@ -33,10 +36,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use oxc::allocator::{Allocator, Box as ArenaBox, CloneIn as _, Vec as ArenaVec};
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    BindingIdentifier, BindingPattern, CallExpression, Class, Declaration, ExportDeclaration,
-    ExportDefaultDeclarationKind, ExportSpecifier, Expression, FormalParameters, Function,
-    IdentifierReference, ImportOrExportKind, ModuleExportName, Program, Statement, TSType,
-    TSTypeAnnotation, TSTypeName, TSTypeQueryExprName, VariableDeclaration,
+    ArrowFunctionExpression, BindingIdentifier, BindingPattern, CallExpression, Class, Declaration,
+    ExportDeclaration, ExportDefaultDeclarationKind, ExportSpecifier, Expression, FormalParameters,
+    Function, FunctionBody, IdentifierReference, ImportOrExportKind, ModuleExportName, Program,
+    Statement, TSType, TSTypeAnnotation, TSTypeName, TSTypeParameterDeclaration,
+    TSTypeQueryExprName, VariableDeclaration, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{Visit, VisitMut, walk, walk_mut};
@@ -78,7 +82,7 @@ enum Given {
 }
 
 /// A class made at each evaluation of its declaration, which another one extends.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct MadeBase {
     /// The module that declares it.
     pub(crate) module: ModuleKey,
@@ -94,8 +98,11 @@ pub(crate) struct ClassCopies {
     /// The class made at each evaluation that a class extends, by the module and the
     /// place of the class that does.
     bases: HashMap<(ModuleKey, Place), MadeBase>,
-    /// Those of these classes that are extended by another name than their own.
-    held: HashSet<(ModuleKey, Place)>,
+    /// The classes made at each evaluation that are used by another name than their own.
+    held: HashSet<MadeBase>,
+    /// The class made at each evaluation that a `const` of a module holds, by the
+    /// module and where the name starts.
+    kept: HashMap<(ModuleKey, u32), MadeBase>,
     /// The classes the program evaluates once that one evaluated more often extends.
     extended: HashSet<QualifiedExport>,
 }
@@ -122,6 +129,8 @@ pub(crate) struct WrittenCopies {
 struct WrittenCopy {
     /// Where the function starts.
     of: u32,
+    /// Where the one it answers starts, where the parameters are those of that one.
+    inner: Option<u32>,
     /// Its name.
     name: String,
     /// The parameters that stand for a class, and what would hide those classes. A
@@ -134,6 +143,11 @@ struct WrittenCopy {
     /// The class it stands after, where that is made at each evaluation of the
     /// statements around it. The others stand first beside their function.
     after: Option<After>,
+    /// The classes it names that the program evaluates once, by the name each has in it.
+    given: Vec<(QualifiedExport, String)>,
+    /// The type parameters that each class of it takes over from the class it is given
+    /// to extend, which says no type arguments: it extends that class at each of them.
+    generic: HashMap<Place, Vec<String>>,
 }
 
 /// The class a copy stands after.
@@ -148,8 +162,9 @@ struct After {
 /// The call of a copy.
 #[derive(Debug)]
 struct WrittenCall {
-    /// The name of the copy.
-    name: String,
+    /// The name of the copy. None where the call calls what another one answered,
+    /// which calls the copy.
+    name: Option<String>,
     /// The arguments it does not take, the last first.
     named: Vec<usize>,
 }
@@ -180,16 +195,36 @@ impl ClassCopies {
         self.modules.keys().map(|key| (specifier(key), key))
     }
 
+    /// The classes that the function `name` of `module`, a copy, names, by the name each
+    /// has in it.
+    pub(crate) fn given_to(&self, module: &ModuleKey, name: &str) -> &[(QualifiedExport, String)] {
+        let copies = self.modules.get(module).map(|written| &written.copies);
+        copies
+            .and_then(|copies| copies.iter().find(|copy| copy.name == name))
+            .map_or(&[], |copy| &copy.given)
+    }
+
+    /// Whether another module names a class of `module`.
+    pub(crate) fn names_class_of(&self, module: &ModuleKey) -> bool {
+        (self.modules.get(module)).is_some_and(|written| !written.exports.is_empty())
+    }
+
     /// The class made at each evaluation that the class at `place` of `module`
     /// extends, where what it extends says which.
     pub(crate) fn made_base(&self, module: &ModuleKey, place: Place) -> Option<&MadeBase> {
         self.bases.get(&(module.clone(), place))
     }
 
-    /// Whether a class extends the one made at each evaluation at `place` of `module`
-    /// by another name than its own: what it extends is then the class as a value.
-    pub(crate) fn is_extended_as_a_value(&self, module: &ModuleKey, place: Place) -> bool {
-        self.held.contains(&(module.clone(), place))
+    /// The class made at each evaluation that the `const` of `module` named at `start`
+    /// holds.
+    pub(crate) fn kept(&self, module: &ModuleKey, start: u32) -> Option<&MadeBase> {
+        self.kept.get(&(module.clone(), start))
+    }
+
+    /// Whether a class or a `const` gets `made` by another name than its own: what it
+    /// gets is then the class as a value.
+    pub(crate) fn is_used_as_a_value(&self, made: &MadeBase) -> bool {
+        self.held.contains(made)
     }
 
     /// Whether a class evaluated more than once extends `class`, which is evaluated
@@ -227,7 +262,7 @@ impl ClassCopies {
         };
         search.find_makers();
         let calls = search.follow_calls();
-        search.find_reads();
+        search.find_reads(&calls);
         let bases = search.bases();
         Self {
             modules: search.written(calls),
@@ -236,8 +271,7 @@ impl ClassCopies {
     }
 }
 
-/// Whether a class of `program` that may be evaluated more than once extends
-/// another.
+/// Whether a class of `program` may be evaluated more than once.
 pub(crate) fn may_have_copies(program: &Program<'_>) -> bool {
     let mut classes = RepeatedClasses::default();
     classes.visit_program(program);
@@ -256,8 +290,7 @@ struct RepeatedClasses {
 impl<'a> Visit<'a> for RepeatedClasses {
     fn enter_node(&mut self, kind: AstKind<'a>) {
         self.around += usize::from(repeats(&kind));
-        self.found |=
-            self.around > 0 && matches!(kind, AstKind::Class(class) if class.heritage.is_some());
+        self.found |= self.around > 0 && matches!(kind, AstKind::Class(_));
     }
 
     fn leave_node(&mut self, kind: AstKind<'a>) {
@@ -276,6 +309,14 @@ fn repeats(kind: &AstKind<'_>) -> bool {
                 | AstKind::WhileStatement(_)
                 | AstKind::DoWhileStatement(_)
         )
+}
+
+/// Whether nothing runs past the end of `body`, as far as its last statement says.
+fn is_answered(body: &FunctionBody<'_>) -> bool {
+    matches!(
+        body.statements.last(),
+        Some(Statement::ReturnStatement(_) | Statement::ThrowStatement(_))
+    )
 }
 
 /// What an import from `module` is from.
@@ -309,10 +350,20 @@ struct NamedFunction<'p> {
     name: &'p str,
     /// Its parameters.
     parameters: &'p FormalParameters<'p>,
-    /// What it answers, each `return` of it.
+    /// What it answers, each `return` of it. None where it may end without one, or
+    /// answers a promise or an iterator.
     answers: Vec<&'p Expression<'p>>,
     /// Where it is.
     span: Span,
+    /// The function that answers it, and nothing else, which has the name.
+    within: Option<Span>,
+}
+
+impl NamedFunction<'_> {
+    /// Where what has the name is.
+    fn declared(&self) -> Span {
+        self.within.unwrap_or(self.span)
+    }
 }
 
 /// What an expression is, as far as its names say.
@@ -344,7 +395,7 @@ impl<'p> Unit<'p> {
             classes: HashMap::new(),
         };
         let mut answers: HashMap<NodeId, Vec<&'p Expression<'p>>> = HashMap::new();
-        let mut functions = Vec::new();
+        let (mut functions, mut silent) = (Vec::new(), HashSet::new());
         for node in unit.semantic.nodes().iter() {
             match node.kind() {
                 AstKind::CallExpression(call) => unit.calls.push(call),
@@ -352,35 +403,70 @@ impl<'p> Unit<'p> {
                     unit.classes.insert(class.span.start, node.id());
                 }
                 AstKind::ReturnStatement(returned) => {
-                    if let (Some(value), Some(function)) =
-                        (&returned.argument, unit.enclosing_function(node.id()))
-                    {
+                    let Some(function) = unit.enclosing_function(node.id()) else {
+                        continue;
+                    };
+                    if let Some(value) = &returned.argument {
                         answers.entry(function).or_default().push(value);
+                    } else {
+                        silent.insert(function);
                     }
                 }
                 AstKind::Function(function) => {
+                    let answers = !function.r#async && !function.generator;
+                    if !answers || !(function.body.as_ref()).is_some_and(|body| is_answered(body)) {
+                        silent.insert(node.id());
+                    }
                     functions.push((node.id(), &*function.params, function.span));
                 }
                 AstKind::ArrowFunctionExpression(arrow) => {
                     if let Some(value) = arrow.body.as_expression() {
                         answers.entry(node.id()).or_default().push(value);
                     }
+                    let is_block = arrow.body.as_function_body();
+                    if arrow.r#async || is_block.is_some_and(|body| !is_answered(body)) {
+                        silent.insert(node.id());
+                    }
                     functions.push((node.id(), &*arrow.params, arrow.span));
                 }
                 _ => {}
             }
         }
+        let mut unnamed = HashMap::new();
+        let mut answered = Vec::new();
         for (node, parameters, span) in functions {
-            if let Some((name, _)) = unit.name_of(node) {
-                unit.functions.insert(
-                    span.start,
-                    NamedFunction {
-                        name,
-                        parameters,
-                        answers: answers.remove(&node).unwrap_or_default(),
-                        span,
-                    },
-                );
+            let answers = (answers.remove(&node))
+                .filter(|_| !silent.contains(&node))
+                .unwrap_or_default();
+            let Some((name, _)) = unit.name_of(node) else {
+                unnamed.insert(span.start, (parameters, answers, span));
+                continue;
+            };
+            if let [answer] = answers.as_slice()
+                && let answer = answer.get_inner_expression()
+                && answer.is_function()
+            {
+                answered.push((answer.span().start, name, span));
+            }
+            let function = NamedFunction {
+                name,
+                parameters,
+                answers,
+                span,
+                within: None,
+            };
+            unit.functions.insert(span.start, function);
+        }
+        for (start, name, within) in answered {
+            if let Some((parameters, answers, span)) = unnamed.remove(&start) {
+                let function = NamedFunction {
+                    name,
+                    parameters,
+                    answers,
+                    span,
+                    within: Some(within),
+                };
+                unit.functions.insert(start, function);
             }
         }
         unit
@@ -487,9 +573,30 @@ struct Copy {
     /// Its name.
     name: String,
     /// The copies its calls call.
-    calls: HashMap<Place, usize>,
+    calls: HashMap<Place, Called>,
     /// Where it stands.
     standing: Standing,
+    /// See [`WrittenCopy::generic`].
+    generic: HashMap<Place, Vec<String>>,
+}
+
+/// What a call does with a copy.
+#[derive(Clone, Copy)]
+enum Called {
+    /// It calls the copy, with the classes it does not take left out.
+    Copy(usize),
+    /// It calls the copy, which answers the function that is given the classes.
+    Outer(usize),
+    /// It calls that function.
+    Inner(usize),
+}
+
+/// A call of a function that makes a class.
+struct Call<'p> {
+    /// That function.
+    maker: Maker,
+    /// The call that answers it, by its module, where no name says it.
+    outer: Option<(usize, &'p CallExpression<'p>)>,
 }
 
 /// Where a copy stands.
@@ -506,6 +613,14 @@ impl Copy {
     /// do not give it.
     fn names(&self, index: usize, given: &Given) -> bool {
         !matches!(given, Given::Made { .. }) || self.standing.names.contains_key(&index)
+    }
+
+    /// The arguments its calls do not give, the last first.
+    fn left_out(&self) -> Vec<usize> {
+        (self.given.iter().rev())
+            .filter(|(index, given)| self.names(*index, given))
+            .map(|(index, _)| *index)
+            .collect()
     }
 }
 
@@ -552,6 +667,11 @@ impl<'p> Search<'_, 'p> {
                 Some(Value::Function((unit, arrow.span.start)))
             }
             Expression::CallExpression(call) => Some(Value::Call(unit, call)),
+            // `decorate(Shape) ?? Shape`: the class a decorator answers. One that can
+            // answer nothing is no class here.
+            Expression::LogicalExpression(either) if either.operator.is_coalesce() => {
+                self.value(unit, &either.left)
+            }
             Expression::StaticMemberExpression(member) => {
                 let Expression::Identifier(namespace) = &member.object else {
                     return None;
@@ -663,11 +783,46 @@ impl<'p> Search<'_, 'p> {
     }
 
     /// The function that makes a class which `call` of the module `unit` calls.
-    fn called(&self, unit: usize, call: &'p CallExpression<'p>) -> Option<(Maker, &Making)> {
-        let Value::Function(maker) = self.value(unit, &call.callee)? else {
-            return None;
-        };
-        Some((maker, self.makers.get(&maker)?))
+    fn called(&self, unit: usize, call: &'p CallExpression<'p>) -> Option<(Call<'p>, &Making)> {
+        let called = self.function_of(unit, call)?;
+        let making = self.makers.get(&called.maker)?;
+        Some((called, making))
+    }
+
+    /// The function that `call` of the module `unit` calls.
+    fn function_of(&self, unit: usize, call: &'p CallExpression<'p>) -> Option<Call<'p>> {
+        match self.value(unit, &call.callee)? {
+            Value::Function(maker) => Some(Call { maker, outer: None }),
+            Value::Call(at, outer) => {
+                let Value::Function(function) = self.value(at, &outer.callee)? else {
+                    return None;
+                };
+                let [answer] = self.function(function)?.answers.as_slice() else {
+                    return None;
+                };
+                let maker = (function.0, answer.get_inner_expression().span().start);
+                self.function(maker)?.within?;
+                // The outer call is made for this one: nothing else has its answer.
+                let is_only_one = match call.callee.get_inner_expression() {
+                    Expression::Identifier(name) => {
+                        at == unit
+                            && self.unit(unit).is_some_and(|unit| {
+                                let references = unit
+                                    .symbol(name)
+                                    .map(|symbol| unit.semantic.symbol_references(symbol).count());
+                                references == Some(1)
+                            })
+                    }
+                    Expression::CallExpression(_) => true,
+                    _ => false,
+                };
+                is_only_one.then_some(Call {
+                    maker,
+                    outer: Some((at, outer)),
+                })
+            }
+            _ => None,
+        }
     }
 
     /// The class `expression` of the module `unit` is, read in the copy `copy`.
@@ -679,6 +834,7 @@ impl<'p> Search<'_, 'p> {
     ) -> Option<Given> {
         match self.value(unit, expression)? {
             Value::Class(declared, class) => self.given_class(declared, class, copy),
+            Value::Global("undefined") | Value::Function(_) => None,
             Value::Global(name) => Some(Given::Host(name.to_owned())),
             Value::Parameter(maker, index) => {
                 let copy = self.copies.get(copy?)?;
@@ -686,9 +842,7 @@ impl<'p> Search<'_, 'p> {
                 Some(given.find(|(own, _)| *own == index)?.1.clone())
             }
             Value::Call(at, call) => {
-                let Value::Function(maker) = self.value(at, &call.callee)? else {
-                    return None;
-                };
+                let maker = self.function_of(at, call)?.maker;
                 let made = if self.makers.contains_key(&maker) {
                     Some(self.copy_of(at, call, copy)?)
                 } else {
@@ -696,7 +850,6 @@ impl<'p> Search<'_, 'p> {
                 };
                 self.answer(maker, made)
             }
-            Value::Function(_) => None,
         }
     }
 
@@ -749,7 +902,7 @@ impl<'p> Search<'_, 'p> {
         call: &'p CallExpression<'p>,
         copy: Option<usize>,
     ) -> Option<usize> {
-        let (maker, making) = self.called(unit, call)?;
+        let (Call { maker, .. }, making) = self.called(unit, call)?;
         let parameters = making.parameters.clone();
         let mut given = Vec::new();
         for parameter in parameters {
@@ -782,21 +935,43 @@ impl<'p> Search<'_, 'p> {
             name,
             calls: HashMap::new(),
             standing,
+            generic: HashMap::new(),
         });
         self.open.push(id);
         let calls = self.calls_in(maker);
         for call in calls {
-            if let Some(called) = self.copy_of(maker.0, call, Some(id))
-                && let Some(copy) = self.copies.get_mut(id)
-            {
-                copy.calls.insert(place(call), called);
-            } else if let Some(making) = self.called(maker.0, call).map(|(called, _)| called) {
-                self.is_read(making);
+            let Some((called, _)) = self.called(maker.0, call) else {
+                continue;
+            };
+            if let Some(copied) = self.copy_of(maker.0, call, Some(id)) {
+                let calls = Self::calls_of(&called, call, copied);
+                if let Some(copy) = self.copies.get_mut(id) {
+                    copy.calls.extend(calls.map(|(_, at, called)| (at, called)));
+                }
+            } else {
+                self.is_read(called.maker);
             }
         }
         self.open.pop();
         self.order.push(id);
         Some(id)
+    }
+
+    /// What `call`, which is `called`, and the call before it do with the copy `copy`. The
+    /// module is that of the one before; `call` itself has none.
+    fn calls_of(
+        called: &Call<'p>,
+        call: &'p CallExpression<'p>,
+        copy: usize,
+    ) -> impl Iterator<Item = (Option<usize>, Place, Called)> + use<'p> {
+        let outer =
+            (called.outer).map(|(unit, outer)| (Some(unit), place(outer), Called::Outer(copy)));
+        let own = if outer.is_some() {
+            Called::Inner(copy)
+        } else {
+            Called::Copy(copy)
+        };
+        outer.into_iter().chain([(None, place(call), own)])
     }
 
     /// Where a copy of `maker` for `given` stands: after the last of those classes that
@@ -844,7 +1019,7 @@ impl<'p> Search<'_, 'p> {
                         matches!(value, Value::Class(_, class) if class.span.start == start)
                     })
             });
-            if !is_seen || !unit.means_the_same(self.function(maker)?.span, scope) {
+            if !is_seen || !unit.means_the_same(self.function(maker)?.declared(), scope) {
                 return None;
             }
         }
@@ -892,11 +1067,11 @@ impl<'p> Search<'_, 'p> {
 
     /// Follows every call that stands in no function that makes a class: the copy of
     /// each, by its module and place.
-    fn follow_calls(&mut self) -> Vec<(usize, Place, usize)> {
+    fn follow_calls(&mut self) -> Vec<(usize, Place, Called)> {
         let mut followed = Vec::new();
         for (index, unit) in self.units.iter().enumerate() {
             for call in &unit.calls {
-                let Some((maker, _)) = self.called(index, call) else {
+                let Some((called, _)) = self.called(index, call) else {
                     continue;
                 };
                 let is_inside = unit.functions.iter().any(|(start, function)| {
@@ -907,8 +1082,11 @@ impl<'p> Search<'_, 'p> {
                     continue;
                 }
                 match self.copy_of(index, call, None) {
-                    Some(copy) => followed.push((index, place(*call), copy)),
-                    None => self.is_read(maker),
+                    Some(copy) => followed.extend(
+                        Self::calls_of(&called, call, copy)
+                            .map(|(unit, at, called)| (unit.unwrap_or(index), at, called)),
+                    ),
+                    None => self.is_read(called.maker),
                 }
             }
         }
@@ -917,7 +1095,24 @@ impl<'p> Search<'_, 'p> {
 
     /// Finds the reads of the functions that make a class that are no call: each
     /// can give the function any class.
-    fn find_reads(&mut self) {
+    fn find_reads(&mut self, followed: &[(usize, Place, Called)]) {
+        let is_followed = |unit: usize, at: Place| {
+            followed
+                .iter()
+                .any(|(index, place, _)| (*index, *place) == (unit, at))
+                || self
+                    .copies
+                    .iter()
+                    .any(|copy| copy.maker.0 == unit && copy.calls.contains_key(&at))
+        };
+        // Each function that answers one that makes a class, with that one.
+        let outer: HashMap<Maker, Maker> = (self.makers.keys())
+            .filter_map(|maker| {
+                let within = self.function(*maker)?.within?;
+                Some(((maker.0, within.start), *maker))
+            })
+            .collect();
+        let mut read = Vec::new();
         for (index, unit) in self.units.iter().enumerate() {
             let nodes = unit.semantic.nodes();
             for node in nodes.iter() {
@@ -925,7 +1120,13 @@ impl<'p> Search<'_, 'p> {
                     continue;
                 };
                 let is_known = match nodes.parent_kind(node.id()) {
-                    AstKind::CallExpression(call) => call.callee.span() == name.span,
+                    AstKind::CallExpression(call) => {
+                        call.callee.span() == name.span
+                            && (outer.is_empty()
+                                || is_followed(index, place(call))
+                                || !matches!(self.named(index, name), Some(Value::Function(function))
+                                    if outer.contains_key(&function)))
+                    }
                     AstKind::VariableDeclarator(_)
                     | AstKind::ExportSpecifier(_)
                     | AstKind::ExportDefaultDeclaration(_)
@@ -933,9 +1134,12 @@ impl<'p> Search<'_, 'p> {
                     _ => false,
                 };
                 if !is_known && let Some(Value::Function(maker)) = self.named(index, name) {
-                    self.is_read(maker);
+                    read.push(outer.get(&maker).copied().unwrap_or(maker));
                 }
             }
+        }
+        for maker in read {
+            self.is_read(maker);
         }
     }
 
@@ -948,6 +1152,9 @@ impl<'p> Search<'_, 'p> {
         for (index, unit) in units.iter().enumerate() {
             let nodes = unit.semantic.nodes();
             for node in nodes.iter() {
+                if let AstKind::VariableDeclarator(declarator) = node.kind() {
+                    self.keep(index, node.id(), declarator, &mut found);
+                }
                 let AstKind::Class(class) = node.kind() else {
                     continue;
                 };
@@ -968,7 +1175,18 @@ impl<'p> Search<'_, 'p> {
                 let is_repeated =
                     (nodes.ancestors(node.id())).any(|around| repeats(&around.kind()));
                 for copy in in_copies.chain([None]).collect::<Vec<_>>() {
-                    match self.given(index, &heritage.expression, copy) {
+                    let given = self.given(index, &heritage.expression, copy);
+                    if let (Some(id), Some(given)) = (copy, &given)
+                        && heritage.type_arguments.is_none()
+                    {
+                        let parameters = self.parameters_of(given);
+                        if let Some(copy) = self.copies.get_mut(id)
+                            && !parameters.is_empty()
+                        {
+                            copy.generic.insert(place(class), parameters);
+                        }
+                    }
+                    match given {
                         Some(Given::Made {
                             module,
                             place: declared,
@@ -980,7 +1198,7 @@ impl<'p> Search<'_, 'p> {
                             };
                             let at = place_in(place(class), copy);
                             if !is_named {
-                                found.held.insert((base.module.clone(), base.place));
+                                found.held.insert(base.clone());
                             }
                             found.bases.insert((unit.key.clone(), at), base);
                         }
@@ -993,6 +1211,91 @@ impl<'p> Search<'_, 'p> {
             }
         }
         found
+    }
+
+    /// The type parameters of the class `given`, with those it takes over from the one
+    /// it extends.
+    fn parameters_of(&mut self, given: &Given) -> Vec<String> {
+        let (unit, class, copy) = match given {
+            Given::Host(_) => return Vec::new(),
+            Given::Named(class) => match self.exported(class) {
+                Some(Value::Class(unit, class)) => (unit, class, None),
+                _ => return Vec::new(),
+            },
+            Given::Made {
+                module,
+                place: (start, _),
+                copy,
+            } => {
+                let found = self.by_key.get(module).and_then(|unit| {
+                    let module = self.units.get(*unit)?;
+                    match module.semantic.nodes().kind(*module.classes.get(start)?) {
+                        AstKind::Class(class) => Some((*unit, class)),
+                        _ => None,
+                    }
+                });
+                let Some((unit, class)) = found else {
+                    return Vec::new();
+                };
+                (unit, class, *copy)
+            }
+        };
+        let mut parameters: Vec<_> = (class.type_parameters.iter())
+            .flat_map(|declared| &declared.params)
+            .map(|parameter| parameter.name.name.to_string())
+            .collect();
+        if copy.is_some()
+            && let Some(heritage) = &class.heritage
+            && heritage.type_arguments.is_none()
+            && let Some(base) = self.given(unit, &heritage.expression, copy)
+        {
+            parameters.extend(self.parameters_of(&base));
+        }
+        parameters
+    }
+
+    /// Adds the class that `declarator`, a `const` of the module `unit` itself, gets
+    /// from a call to those `found`.
+    fn keep(
+        &mut self,
+        unit: usize,
+        node: NodeId,
+        declarator: &'p VariableDeclarator<'p>,
+        found: &mut ClassCopies,
+    ) {
+        let units = self.units;
+        let Some(module) = units.get(unit) else {
+            return;
+        };
+        let nodes = module.semantic.nodes();
+        let key = &module.key;
+        let at_top = |around: NodeId| match nodes.parent_kind(around) {
+            AstKind::Program(_) => true,
+            AstKind::ExportDeclaration(_) => {
+                matches!(
+                    nodes.parent_kind(nodes.parent_id(around)),
+                    AstKind::Program(_)
+                )
+            }
+            _ => false,
+        };
+        if let BindingPattern::BindingIdentifier(name) = &declarator.id
+            && matches!(nodes.parent_kind(node), AstKind::VariableDeclaration(all) if all.kind.is_const())
+            && at_top(nodes.parent_id(node))
+            && let Some(init) = &declarator.init
+            && let Some(Given::Made {
+                module,
+                place: declared,
+                copy,
+            }) = self.given(unit, init, None)
+        {
+            let made = MadeBase {
+                module,
+                place: place_in(declared, copy),
+            };
+            found.held.insert(made.clone());
+            found.kept.insert((key.clone(), name.span.start), made);
+        }
     }
 
     /// Adds `class` and every class it extends to `extended`.
@@ -1011,7 +1314,7 @@ impl<'p> Search<'_, 'p> {
     }
 
     /// What each module writes, with the calls `followed`.
-    fn written(self, followed: Vec<(usize, Place, usize)>) -> HashMap<ModuleKey, WrittenCopies> {
+    fn written(self, followed: Vec<(usize, Place, Called)>) -> HashMap<ModuleKey, WrittenCopies> {
         let mut written = HashMap::new();
         for (unit, at, copy) in followed {
             if let Some(call) = self.write_call(&mut written, unit, copy) {
@@ -1023,15 +1326,22 @@ impl<'p> Search<'_, 'p> {
                 continue;
             };
             let unit = copy.maker.0;
+            let Some(function) = self.function(copy.maker) else {
+                continue;
+            };
             let calls = (copy.calls.iter())
                 .filter_map(|(at, called)| {
                     Some((*at, self.write_call(&mut written, unit, *called)?))
                 })
                 .collect();
             let (mut renamed, mut parameters) = (Vec::new(), Vec::new());
+            let mut classes = Vec::new();
             for (index, given) in &copy.given {
                 let name = self.write_given(&mut written, copy, *index, given);
                 let is_named = copy.names(*index, given);
+                if let Given::Named(class) = given {
+                    classes.push((class.clone(), name.clone()));
+                }
                 if is_named {
                     renamed.extend(self.hiding(copy.maker, &name));
                 }
@@ -1039,12 +1349,15 @@ impl<'p> Search<'_, 'p> {
             }
             renamed.append(&mut parameters);
             self.module(&mut written, unit).copies.push(WrittenCopy {
-                of: copy.maker.1,
+                of: function.declared().start,
+                inner: function.within.map(|_| copy.maker.1),
                 name: copy.name.clone(),
                 renamed,
                 calls,
                 ordinal: ordinal(id),
                 after: copy.standing.after,
+                given: classes,
+                generic: copy.generic.clone(),
             });
         }
         for (maker, making) in &self.makers {
@@ -1052,7 +1365,8 @@ impl<'p> Search<'_, 'p> {
                 && let Some(function) = self.function(*maker)
             {
                 let name = function.name.to_owned();
-                (self.module(&mut written, maker.0).emptied).insert(maker.1, name);
+                (self.module(&mut written, maker.0).emptied)
+                    .insert(function.declared().start, name);
             }
         }
         for &maker in &self.endless {
@@ -1073,27 +1387,34 @@ impl<'p> Search<'_, 'p> {
             .or_default()
     }
 
-    /// The call of the copy `copy` in the module `unit`, which imports it from
-    /// another one.
+    /// What a call in the module `unit` that is `called` becomes; the module imports the
+    /// copy from another one.
     fn write_call(
         &self,
         written: &mut HashMap<ModuleKey, WrittenCopies>,
         unit: usize,
-        copy: usize,
+        called: Called,
     ) -> Option<WrittenCall> {
+        let (Called::Copy(copy) | Called::Outer(copy) | Called::Inner(copy)) = called;
         let copy = self.copies.get(copy)?;
+        if matches!(called, Called::Inner(_)) {
+            return Some(WrittenCall {
+                name: None,
+                named: copy.left_out(),
+            });
+        }
         if copy.maker.0 != unit
             && let Some(from) = self.unit(copy.maker.0)
         {
             let from = specifier(&from.key);
             (self.module(written, unit).imports).insert(copy.name.clone(), from);
         }
-        let named = (copy.given.iter().rev())
-            .filter(|(index, given)| copy.names(*index, given))
-            .map(|(index, _)| *index)
-            .collect();
+        let named = match called {
+            Called::Outer(_) => Vec::new(),
+            Called::Copy(_) | Called::Inner(_) => copy.left_out(),
+        };
         Some(WrittenCall {
-            name: copy.name.clone(),
+            name: Some(copy.name.clone()),
             named,
         })
     }
@@ -1153,7 +1474,7 @@ impl<'p> Search<'_, 'p> {
         (scoping.symbol_ids())
             .filter(|symbol| {
                 scoping.symbol_name(*symbol) == name
-                    && (function.span).contains_inclusive(scoping.symbol_span(*symbol))
+                    && (function.declared()).contains_inclusive(scoping.symbol_span(*symbol))
             })
             .map(|symbol| Renamed {
                 index: None,
@@ -1313,32 +1634,11 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
         let mut function = self.functions.get(&copy.of)?.clone_in(self.allocator);
         let name = self.allocator.alloc_str(&copy.name);
         function.id = Some(BindingIdentifier::new(function.span, name, &self.builder));
-        let mut named = Vec::new();
-        for written in copy.renamed.iter().rev() {
-            let Some(index) = written.index else {
-                continue;
-            };
-            let Some(parameter) = function.params.items.get_mut(index) else {
-                continue;
-            };
-            let unknown = TSType::new_ts_unknown_keyword(parameter.span, &self.builder);
-            let annotation = TSTypeAnnotation::boxed(parameter.span, unknown, &self.builder);
-            if let Some(annotation) = parameter.type_annotation.replace(annotation)
-                && let TSType::TSTypeReference(reference) = &annotation.type_annotation
-                && let TSTypeName::IdentifierReference(name) = &reference.type_name
-            {
-                named.push((name.name.to_string(), written.name.clone()));
-            }
-            if written.is_named {
-                function.params.items.remove(index);
-            }
-        }
-        if let Some(parameters) = &mut function.type_parameters {
-            (parameters.params)
-                .retain(|own| !named.iter().any(|(name, _)| own.name.name == name.as_str()));
-        }
-        function.type_parameters =
-            (function.type_parameters.take()).filter(|parameters| !parameters.params.is_empty());
+        let named = if copy.inner.is_none() {
+            self.leave_out(copy, &mut function.params, &mut function.type_parameters)
+        } else {
+            Vec::new()
+        };
         function.return_type = None;
         let around = self.copy.replace((copy, named));
         walk_mut::walk_function(self, &mut function, ScopeFlags::Function);
@@ -1351,6 +1651,49 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
         let declared = Declaration::FunctionDeclaration(function);
         let export = ExportDeclaration::boxed(span, declared, &self.builder);
         Some(Statement::ExportDeclaration(export))
+    }
+
+    /// Takes the parameters that `copy` names a class for out of `parameters`, and the
+    /// type parameters that say what those are. Answers the class each of these names.
+    fn leave_out(
+        &self,
+        copy: &WrittenCopy,
+        parameters: &mut FormalParameters<'a>,
+        types: &mut Option<ArenaBox<'a, TSTypeParameterDeclaration<'a>>>,
+    ) -> Vec<(String, String)> {
+        let mut named = Vec::new();
+        for written in copy.renamed.iter().rev() {
+            let Some(index) = written.index else {
+                continue;
+            };
+            let Some(parameter) = parameters.items.get_mut(index) else {
+                continue;
+            };
+            let unknown = TSType::new_ts_unknown_keyword(parameter.span, &self.builder);
+            let annotation = TSTypeAnnotation::boxed(parameter.span, unknown, &self.builder);
+            if let Some(annotation) = parameter.type_annotation.replace(annotation)
+                && let TSType::TSTypeReference(reference) = &annotation.type_annotation
+                && let TSTypeName::IdentifierReference(name) = &reference.type_name
+            {
+                named.push((name.name.to_string(), written.name.clone()));
+            }
+            if written.is_named {
+                parameters.items.remove(index);
+            }
+        }
+        if let Some(declared) = types {
+            (declared.params)
+                .retain(|own| !named.iter().any(|(name, _)| own.name.name == name.as_str()));
+        }
+        *types = types.take().filter(|declared| !declared.params.is_empty());
+        named
+    }
+
+    /// The copy being written, where the function at `start` is the one that is given its
+    /// classes.
+    fn inner_of(&self, start: u32) -> Option<&'c WrittenCopy> {
+        let (copy, _) = self.copy.as_ref()?;
+        (copy.inner == Some(start)).then_some(*copy)
     }
 
     /// Leaves the function of `statement` with nothing to do: every call of it calls
@@ -1405,6 +1748,28 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
         }
     }
 
+    /// Makes `class` one of the type parameters `given` too, and what it extends that at
+    /// each of them.
+    fn take_over(&self, class: &mut Class<'a>, given: &[String]) {
+        let names: Vec<_> = given.iter().map(|name| format!("{name}_given")).collect();
+        let text = format!("class C<{0}> extends B<{0}> {{}}", names.join(", "));
+        let mut parsed = crate::prototype_members::parse(&text, self.allocator);
+        Placed(class.span).visit_program(&mut parsed);
+        let Some(Statement::ClassDeclaration(mut parsed)) = parsed.body.pop() else {
+            return;
+        };
+        match (&mut class.type_parameters, parsed.type_parameters.take()) {
+            (Some(own), Some(mut taken)) => {
+                let taken = std::mem::replace(&mut taken.params, ArenaVec::new_in(&self.allocator));
+                own.params.extend(taken);
+            }
+            (own, taken) => *own = taken,
+        }
+        if let (Some(extends), Some(read)) = (&mut class.heritage, &mut parsed.heritage) {
+            extends.type_arguments = read.type_arguments.take();
+        }
+    }
+
     /// What `name` at `span` becomes.
     fn mention(&self, span: Span) -> Option<&'a str> {
         let (copy, _) = self.copy.as_ref()?;
@@ -1435,6 +1800,24 @@ impl<'a> Visit<'a> for Originals<'_, '_, 'a> {
 }
 
 impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
+    fn visit_function(&mut self, function: &mut Function<'a>, flags: ScopeFlags) {
+        if let Some(copy) = self.inner_of(function.span.start) {
+            let named = self.leave_out(copy, &mut function.params, &mut function.type_parameters);
+            function.return_type = None;
+            self.copy = Some((copy, named));
+        }
+        walk_mut::walk_function(self, function, flags);
+    }
+
+    fn visit_arrow_function_expression(&mut self, arrow: &mut ArrowFunctionExpression<'a>) {
+        if let Some(copy) = self.inner_of(arrow.span.start) {
+            let named = self.leave_out(copy, &mut arrow.params, &mut arrow.type_parameters);
+            arrow.return_type = None;
+            self.copy = Some((copy, named));
+        }
+        walk_mut::walk_arrow_function_expression(self, arrow);
+    }
+
     fn visit_statements(&mut self, statements: &mut ArenaVec<'a, Statement<'a>>) {
         self.depth += 1;
         let copies = self.copies;
@@ -1480,11 +1863,14 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
 
     fn visit_call_expression(&mut self, call: &mut CallExpression<'a>) {
         walk_mut::walk_call_expression(self, call);
-        let calls = (self.copy.as_ref()).map_or(&self.copies.calls, |(copy, _)| &copy.calls);
-        if let Some(written) = calls.get(&place(call)) {
-            let at = call.callee.span();
-            let name = self.allocator.alloc_str(&written.name);
-            call.callee = Expression::new_identifier(at, name, &self.builder);
+        // A copy also holds what stands around the function that makes the class.
+        let own = (self.copy.as_ref()).and_then(|(copy, _)| copy.calls.get(&place(call)));
+        if let Some(written) = own.or_else(|| self.copies.calls.get(&place(call))) {
+            if let Some(name) = &written.name {
+                let at = call.callee.span();
+                let name = self.allocator.alloc_str(name);
+                call.callee = Expression::new_identifier(at, name, &self.builder);
+            }
             call.type_arguments = None;
             for index in &written.named {
                 call.arguments.remove(*index);
@@ -1524,6 +1910,9 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
     fn visit_class(&mut self, class: &mut Class<'a>) {
         walk_mut::walk_class(self, class);
         if let Some((copy, _)) = &self.copy {
+            if let Some(given) = copy.generic.get(&place(class)) {
+                self.take_over(class, given);
+            }
             class.span.end = class.span.end.saturating_add(copy.ordinal);
         }
     }

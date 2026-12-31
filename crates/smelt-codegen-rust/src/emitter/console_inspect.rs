@@ -647,6 +647,15 @@ pub(crate) fn emit_console_inspect_support(
         {
             continue;
         }
+        // The statics of a class made at each evaluation are that class, which Node
+        // prints as `[class Name] { .. }`: its erased value says so.
+        if emitter.is_statics_frame_class(*symbol) {
+            text.push('\n');
+            text.push_str(&console_inspect_prelude::erased_impl_text(
+                &record.rust_name,
+            ));
+            continue;
+        }
         // The fields render in the struct's own scope.
         let item = FunctionEmitter::for_generated_item(
             mir,
