@@ -31,7 +31,7 @@ fn builtin_iterator_steps() -> TestResult {
     let program = verified_program("builtin_iterator_steps", &[])?;
     let walk = generated_fn(&program, "sum_after_first")?;
     ensure(
-        walk.contains("(items: SmeltList<f64>) -> f64 {") && !walk.contains("catch_unwind"),
+        walk.contains("(items: SmeltList<f64>) -> f64 {") && !walk.contains("smelt_catch_panic("),
         format!("stepping an array's iterator cannot throw:\n{walk}"),
     )
 }

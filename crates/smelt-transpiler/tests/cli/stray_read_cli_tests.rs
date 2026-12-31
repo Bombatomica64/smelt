@@ -55,13 +55,13 @@ fn a_try_catches_a_read_of_another_types_value() -> TestResult {
     for name in ["added", "returned", "stored"] {
         let function = generated_fn(&program, name)?;
         ensure(
-            function.contains("catch_unwind") && !function.contains("SmeltUnknown"),
+            function.contains("smelt_catch_panic(") && !function.contains("SmeltUnknown"),
             format!("`{name}` reads a number under its `try`:\n{function}"),
         )?;
     }
     let tag = generated_fn(&program, "tagged")?;
     ensure(
-        !tag.contains("catch_unwind"),
+        !tag.contains("smelt_catch_panic("),
         format!("a property no view widens is read as it is:\n{tag}"),
     )
 }
@@ -112,7 +112,7 @@ fn a_try_catches_a_dictionary_views_read() -> TestResult {
     )?;
     let values = generated_fn(&program, "values")?;
     ensure(
-        values.contains("catch_unwind") && !values.contains("SmeltUnknown"),
+        values.contains("smelt_catch_panic(") && !values.contains("SmeltUnknown"),
         format!("`values` reads numbers under its `try`:\n{values}"),
     )
 }
