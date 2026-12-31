@@ -441,11 +441,13 @@ impl FunctionEmitter<'_> {
                 bindings: None,
             });
         }
-        // Rung 6b: a record of the callee's own type parameters, which it erases:
-        // the caller's record has the types its object was made with.
+        // Rung 6b: a record of the callee's own type parameters, which it erases, or
+        // which this call erases (`store<unknown>(holder, "text")`): the caller's record
+        // has the types its object was made with.
         if self.is_one_type_at_other_arguments(source_ty, target_ty)
             && self.mentions_own_type_params(function, target_ty)
-            && !self.type_mentions_any(target_ty, free_function_type_params)
+            && (callee_bindings.is_none()
+                || !self.type_mentions_any(target_ty, free_function_type_params))
             && let Some(erased) = crate::generic_bindings::substituted_type_id_interning(
                 self.mir,
                 target_ty,

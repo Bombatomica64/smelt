@@ -15,6 +15,13 @@ fn a_property_holds_what_a_wider_type_wrote() -> TestResult {
     verify_node_parity("written_through_a_wider_instance")
 }
 
+/// Rule: a generic function called at `unknown` with an object made at another type
+/// argument sees that object, not one of its own type.
+#[test]
+fn a_generic_function_writes_a_narrower_object() -> TestResult {
+    verify_node_parity("wider_instance_in_a_generic_function")
+}
+
 /// Rule: a method called at a wider type argument runs the override of the object's own
 /// class, which keeps the value it is given.
 ///
