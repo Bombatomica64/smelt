@@ -90,7 +90,7 @@ pub(crate) fn keyed(mir: &Mir) -> Keyed {
                 ) {
                     pending.extend(args);
                 }
-                for class in classes_at(mir, *name) {
+                for class in mir.classes_deriving_from(*name) {
                     keyed.classes.insert(class.name);
                     let fields = compared_fields(mir, class.name).into_iter().flatten();
                     pending.extend(fields.map(|field| field.ty));
@@ -100,12 +100,6 @@ pub(crate) fn keyed(mir: &Mir) -> Keyed {
         }
     }
     keyed
-}
-
-/// The classes whose instances a slot of the class `name` holds.
-fn classes_at(mir: &Mir, name: Symbol) -> impl Iterator<Item = &MirClass> {
-    let classes = mir.classes.iter();
-    classes.filter(move |class| mir.class_derives_from(class.name, name))
 }
 
 /// Whether a value of type `ty` is a key by a rule of its own, asking nothing
@@ -186,7 +180,7 @@ fn python_key_is_typed(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> boo
         }
         // An instance is hashed by its `__hash__`, by which object it is, or by
         // the fields it compares.
-        Some(Type::Class { name, .. }) => classes_at(mir, *name).all(|class| {
+        Some(Type::Class { name, .. }) => mir.classes_deriving_from(*name).all(|class| {
             let mut fields = compared_fields(mir, class.name).into_iter().flatten();
             class.type_params.is_empty()
                 && (hash_protocol(mir, class).is_some()

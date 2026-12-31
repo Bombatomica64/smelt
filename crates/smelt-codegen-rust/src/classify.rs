@@ -1895,6 +1895,13 @@ pub(crate) fn for_each_erased_flow(
     mut flow: impl FnMut(Option<smelt_hir::TypeId>, smelt_hir::TypeId),
 ) {
     for_each_value_flow_into_parts(mir, |source, slot| flow(Some(source), slot));
+    // Asked once of a type: a `switch` casts one union to each of its arms.
+    let mut clean = HashMap::new();
+    let mut is_clean = |ty: smelt_hir::TypeId| {
+        *clean
+            .entry(ty)
+            .or_insert_with(|| !is_made_of(mir, ty, erased, &mut HashSet::new()))
+    };
     let functions = mir
         .functions
         .iter()
@@ -1930,9 +1937,7 @@ pub(crate) fn for_each_erased_flow(
                     .place()
                     .filter(|_| !member_of_erased(value))
                     .and_then(|place| stored_type(mir, locals, place));
-                let is_clean =
-                    |ty: &smelt_hir::TypeId| !is_made_of(mir, *ty, erased, &mut HashSet::new());
-                flow(source.filter(is_clean), *target);
+                flow(source.filter(|ty| is_clean(*ty)), *target);
             }
         }
     }

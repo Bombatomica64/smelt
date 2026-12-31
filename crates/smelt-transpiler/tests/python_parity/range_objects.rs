@@ -1,5 +1,5 @@
 //! A Python `range` that a program holds: the object, not the list of its numbers.
-use crate::common::TestResult;
+use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
 /// Behaviour, against `CPython`: a range in fields, parameters, results, unions and
@@ -27,24 +27,22 @@ fn ranges_as_keys() -> TestResult {
 /// in tuples of a written and of any length and in unions, also past 64 bits.
 #[test]
 fn ranges_as_parts_of_keys() -> TestResult {
-    let source = verified_program("range_keys_in_parts")?;
-    assert!(
-        !source.contains("SmeltUnknown"),
-        "it needs no untyped runtime"
-    );
-    Ok(())
+    let program = verified_program("range_keys_in_parts")?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        "the program carries the untyped runtime",
+    )
 }
 
 /// Behaviour, against `CPython`: `==` of two arms of a union that hold values of the
 /// library: of different kinds they are never equal, and no erased copy is compared.
 #[test]
 fn library_values_in_a_union() -> TestResult {
-    let source = verified_program("library_values_in_a_union")?;
-    assert!(
-        !source.contains("SmeltUnknown"),
-        "it needs no untyped runtime"
-    );
-    Ok(())
+    let program = verified_program("library_values_in_a_union")?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        "the program carries the untyped runtime",
+    )
 }
 
 /// Behaviour, against `CPython`: ranges as members and keys, and as values of no

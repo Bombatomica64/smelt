@@ -202,10 +202,9 @@ impl Held {
                     ..of_no_class(own)
                 });
             }
-            let classes = mir.classes.iter();
             return Some(Self {
-                kinds: classes
-                    .filter(|class| mir.class_derives_from(class.name, *name))
+                kinds: mir
+                    .classes_deriving_from(*name)
                     .map(|class| (Some(class.name), OwnEquality::of(mir, class)))
                     .collect(),
                 is_handle: is_handle(*name),
@@ -256,9 +255,9 @@ fn library_kind(mir: &Mir, name: Symbol) -> Option<ValueKind> {
 /// What a value of the library class `kind` holds that its `==` compares; `None` where
 /// a function or an instance of the program is among it, which Rust may not compare.
 fn library_parts(mir: &Mir, kind: &Type) -> Option<Vec<TypeId>> {
-    let is_of_program = |part: &Type| match part {
-        Type::Class { name, .. } => mir.class_named(*name).is_some(),
-        other => matches!(other, Type::Function(_)),
+    let is_of_program = |part: &Type| {
+        matches!(part, Type::Function(_))
+            || matches!(part, Type::Class { name, .. } if mir.class_named(*name).is_some())
     };
     if type_holds(mir, kind, is_of_program) {
         return None;
