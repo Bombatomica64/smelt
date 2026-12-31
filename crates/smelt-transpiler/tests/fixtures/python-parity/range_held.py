@@ -44,6 +44,10 @@ def bounds(n: int, step: int) -> range:
 ROWS = range(1, 4)
 
 
+def filled(r: range) -> bool:
+    return True if r else False
+
+
 def main() -> None:
     p = Page(range(3))
     print(p, p.lines, p == Page(range(0, 3)), [range(2), range(1, 5, 2)], (range(1),))
@@ -119,6 +123,7 @@ def main() -> None:
     print()
     it = iter(r)
     print(next(it), next(it), f"{r}", str(r), repr(r), "%s" % (r,))
+    print(filled(range(10**15)), filled(range(5, 5)))
     first, *rest = r
     print(first, rest, [*r], sorted(r, reverse=True), list(map(str, r)))
     x: Any = range(2, 5)

@@ -9,7 +9,12 @@ def spread(*args: str) -> tuple[str | None, ...]:
     return (None, *args)
 
 
+def padded(rows: list[list[int]]) -> tuple[list[int], ...]:
+    return ([], *rows, [])
+
+
 def main() -> None:
+    print(padded([[1]]), padded([]))
     print(joined((1, 2), [3]), joined((), []), spread("a", "b"), spread())
     xs = [1.5]
     t = (*xs, 2.5)
