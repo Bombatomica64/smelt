@@ -25,7 +25,7 @@
 //! cell whose slot holds a converting view of the original:
 //!
 //! ```text
-//! trait ParserSmeltView<V> { fn smelt_untyped_items(&self) -> SmeltList<V>; fn smelt_write_items(&self, value: SmeltList<V>); .. }
+//! trait ParserSmeltView<V> { fn smelt_read_items(&self) -> SmeltList<V>; fn smelt_write_items(&self, value: SmeltList<V>); .. }
 //! struct ParserSmeltViewOf<V, SmeltWV> { source: Parser<SmeltWV>, root: Rc<dyn Any>, .. }
 //! ```
 //!

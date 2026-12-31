@@ -33,6 +33,15 @@ console.log(nested.a.b.length, Object.keys(nested).join());
 const row: Row = { id: 7, tags: ["z"] }; const seen: any = row; const rd: Record<string, unknown> = seen; rd.id = 8;
 console.log(row.id, Object.keys(rd).join());
 const getter: any = { get v() { return 42; }, w: 1 }; const gd: Record<string, number> = getter; console.log(gd.v, gd.w);
+// A getter defined on an object that shows a typed record, on a plain one and through a proxy.
+const shown = { id: 1, n: 2 };
+const proxied: any = new Proxy({ id: 1, n: 2 } as any, { get(target: any, key) { return key === "x" ? 5 : target[key]; } });
+for (const held of [shown, { id: 1, n: 2 }, proxied] as any[]) {
+  if (held !== proxied) Object.defineProperty(held, "x", { get() { return 5; }, enumerable: true, configurable: true });
+  const read: Record<string, number> = held; console.log(read.x, read.id, Object.keys(read).join());
+  read.id = 9; console.log(held.id, held.x);
+}
+console.log(shown.id);
 const zero: any = 0n, one: any = 3n;
 show("bigint truth", () => [zero ? 1 : 0, one ? 1 : 0].join());
 show("bigint filter", () => ([zero, one, 0, 1] as any).filter((x: any) => x).length);

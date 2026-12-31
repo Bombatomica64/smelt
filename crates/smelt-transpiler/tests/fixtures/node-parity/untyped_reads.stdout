@@ -30,6 +30,13 @@ v 5
 2 a,c
 8 id,tags
 42 1
+5 1 id,n,x
+9 5
+5 1 id,n,x
+9 5
+5 1 id,n
+9 5
+9
 bigint truth 0,1
 bigint filter 2
 some false

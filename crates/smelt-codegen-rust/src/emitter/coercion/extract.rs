@@ -927,6 +927,8 @@ impl FunctionEmitter<'_> {
             );
         };
         let erase = format!("|smelt_typed| {}", erased_item.delimited());
+        // Asked after the view of a typed value, in either order the same: that
+        // one needs a live store, and this one refuses an object with one.
         if !is_shared
             && let Some(view) =
                 self.accessor_view_text("smelt_object", "smelt_item.clone()", item)?
