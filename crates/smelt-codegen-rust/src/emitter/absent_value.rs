@@ -500,7 +500,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// One closure for each of `elements` that reads it back from an erased value.
-    fn element_restores(
+    pub(super) fn element_restores(
         &self,
         elements: &[TypeId],
         scope: &RenderScope,

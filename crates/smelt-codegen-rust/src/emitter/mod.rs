@@ -294,6 +294,7 @@ pub(crate) mod untyped_reads;
 /// Property writes through an erased view of a reference-class instance.
 pub(crate) mod view_write_through;
 mod virtual_slots;
+pub(crate) use virtual_slots::ViewedMethod;
 mod vitest_mock;
 pub(crate) mod weak_receiver;
 pub(crate) mod wide_operation;

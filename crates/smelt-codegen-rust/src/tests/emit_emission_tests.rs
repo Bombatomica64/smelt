@@ -1729,7 +1729,7 @@ console.log(out);
     // The `seen.delete("a")` cleanup must survive on the return path. Before the
     // fix the function body contained no removal at all.
     assert!(
-        body.contains(".remove("),
+        body.contains("seen.delete("),
         "the finalizer's Map delete must be emitted, got:\n{body}"
     );
     assert!(

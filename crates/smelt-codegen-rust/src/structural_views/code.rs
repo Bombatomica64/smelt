@@ -50,6 +50,7 @@ use super::{AccessorNames, ViewInstance, answers_by_code, record_type_params, sc
 use crate::EmitError;
 use crate::accessor_prelude::is_accessor_field;
 use crate::class_getter_slots::instance_getter;
+use crate::deep_equality::mentions_type_param;
 use crate::emitter::{EmitContext, FunctionEmitter};
 
 /// The code by which an instance answers a property.
@@ -82,8 +83,10 @@ pub(super) fn own(
 
 /// The [`Code`] an instance of the class `source` answers the property `wanted` of
 /// `target` by. `None` when no view can ask it: the field is one the class keeps to
-/// itself, or an accessor's functions would have to be converted to other type
-/// arguments.
+/// itself, an accessor's functions would have to be converted to other type
+/// arguments, or the type of a generic class's code names a type parameter of the class
+/// where the view has another type: as for a stored property ([`super::field_access`]),
+/// only `unknown` is wider than that.
 pub(super) fn answering(
     mir: &Mir,
     source: Symbol,
@@ -96,13 +99,26 @@ pub(super) fn answering(
     if is_accessor_field(mir, source, wanted.name) {
         return Some(Code::Accessor);
     }
-    if instance_getter(mir, source, wanted.name).is_some() {
-        return Some(Code::Getter);
-    }
     let class = crate::classes::find_class(mir, source)?;
-    (is_callable(mir, wanted.ty)
-        && crate::classes::class_method_names(mir, class).contains(&wanted.name))
-    .then_some(Code::Method)
+    // The view is the same for every instantiation of a generic class.
+    let names_param = |ty: TypeId| !class.type_params.is_empty() && mentions_type_param(mir, ty, 0);
+    if let Some(getter) = instance_getter(mir, source, wanted.name) {
+        let is_erased = matches!(mir.types.get(wanted.ty), Some(Type::Unknown));
+        let fits = (is_erased || !names_param(getter.read_ty))
+            && !getter.write_ty.is_some_and(names_param);
+        return fits.then_some(Code::Getter);
+    }
+    let method = crate::class_polymorphism::implementing_method(mir, source, wanted.name)
+        .filter(|_| is_callable(mir, wanted.ty))
+        .and_then(|id| mir.functions.get(usize::try_from(id.0).ok()?))?;
+    let names_none = !names_param(method.return_ty)
+        && method.params.iter().all(|param| {
+            usize::try_from(param.0)
+                .ok()
+                .and_then(|index| method.locals.get(index))
+                .is_some_and(|local| !names_param(local.ty))
+        });
+    names_none.then_some(Code::Method)
 }
 
 /// Whether a property declared at `ty` holds a function when it is there.

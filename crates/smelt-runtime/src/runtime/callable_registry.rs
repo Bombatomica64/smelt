@@ -454,13 +454,13 @@ impl<F: ?Sized + 'static> SmeltFunctionOrigin for ::std::rc::Rc<F> {
 }
 
 /// Retain typed callback identity while it crosses an erased ABI.
-fn smelt_register_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>, origin: T) {
+fn smelt_register_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<impl ?Sized + 'static>, origin: T) {
     let record = origin.smelt_origin_record();
     smelt_update_callable(function, |meta| meta.wrapped = Some(record));
 }
 
 /// Recover a typed callback previously passed through an erased ABI.
-fn smelt_restore_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> Option<T> {
+fn smelt_restore_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<impl ?Sized + 'static>) -> Option<T> {
     smelt_read_callable(function, |meta| meta.wrapped.as_deref().and_then(T::smelt_from_origin_record))
 }
 
@@ -579,6 +579,13 @@ thread_local! {
 fn smelt_method_identity(key: &'static str) -> SmeltFunctionIdentity {
     SMELT_METHOD_IDENTITIES.with(|identities| identities.borrow_mut().entry(key).or_default().clone())
 }
+
+// @smelt:if method_slots
+/// Whether `function`, what a slot of an object holds, is `method`, the one its class
+/// has: nothing else was assigned to it.
+fn smelt_is_method<F: ?Sized>(function: &::std::rc::Rc<F>, method: &SmeltFunctionIdentity) -> bool { smelt_function_identity_of(smelt_callable_object_key(function)) == method.key() }
+
+// @smelt:end
 
 /// Record an erased callable's `Function.prototype.length`.
 fn smelt_register_function_length<T: ?Sized + 'static>(function: &::std::rc::Rc<T>, length: f64) { smelt_canonical_function_identity(function).0.length.set(Some(length)); }

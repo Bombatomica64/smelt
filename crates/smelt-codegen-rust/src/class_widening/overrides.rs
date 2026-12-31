@@ -10,6 +10,10 @@
 //! `Holder<number>`, and only what is behind it knows of which class that is: the view
 //! hands the object as a `Loud<unknown>` ([`OWN_CLASS`]), a view too, and the override
 //! runs on that one.
+//!
+//! A subclass that fixes the type (`class Count extends Holder<number>`) is of one type
+//! only. The view hands the object as it is, and each argument is converted to what the
+//! override takes, as it is for any function that is given a value of no known type.
 
 use std::collections::HashSet;
 
@@ -92,23 +96,42 @@ fn handed_as(
         .collect()
 }
 
-/// The subclasses of `class` that a view of it hands its object as: none unless the
-/// program writes a value through a view that the object's own type does not have.
+/// The subclasses of `class` that a view of it hands its object as. `None` where a view
+/// does not tell the class of its object ([`OWN_CLASS`]): the program writes no value
+/// through one that the object's own type does not have, or no override can be reached.
 pub(crate) fn subclasses(
     mir: &Mir,
     context: &EmitContext,
     class: Symbol,
-) -> Result<Vec<Subclass>, EmitError> {
+) -> Result<Option<Vec<Subclass>>, EmitError> {
     let Some(own) = find_class(mir, class)
         .filter(|_| context.strays().writes_through_instances() && context.is_widened_class(class))
     else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
-    concrete_classes(mir, context.polymorphic_classes(), class)
-        .into_iter()
-        .filter(|below| *below != class)
-        .filter_map(|below| Subclass::of(mir, context, own, below).transpose())
-        .collect()
+    let mut handed = Vec::new();
+    let mut tells = false;
+    for below in concrete_classes(mir, context.polymorphic_classes(), class) {
+        if below == class {
+            continue;
+        }
+        handed.extend(Subclass::of(mir, context, own, below)?);
+        tells |= is_of_one_type(mir, context, own, below);
+    }
+    Ok((tells || !handed.is_empty()).then_some(handed))
+}
+
+/// Whether `below` is a subclass of `class` of one type only, which fixes every type
+/// argument of `class` it has: a view of `class` hands its object as it is.
+pub(crate) fn is_of_one_type(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &MirClass,
+    below: Symbol,
+) -> bool {
+    find_class(mir, below).is_some_and(|own| own.type_params.is_empty())
+        && descendant_binding(mir, below, class.name)
+            .is_some_and(|found| !asks_more(mir, context, class, (below, &found)))
 }
 
 /// Whether a view of `class` reaches every override of its method `method`.
@@ -125,7 +148,10 @@ pub(crate) fn reaches_overrides(
     concrete_classes(mir, context.polymorphic_classes(), class)
         .into_iter()
         .filter(|below| *below != class && implementing_method(mir, *below, method) != own)
-        .all(|below| handed_as(mir, context, above, below).is_some())
+        .all(|below| {
+            handed_as(mir, context, above, below).is_some()
+                || is_of_one_type(mir, context, above, below)
+        })
 }
 
 /// The declaration and the body of [`OWN_CLASS`] in the view of a class with the
@@ -163,6 +189,7 @@ pub(super) fn handed_instantiations(
     for above in polymorphic_ancestors(mir, context.polymorphic_classes(), class) {
         let Some(own) = subclasses(mir, context, above)?
             .into_iter()
+            .flatten()
             .find(|it| it.class == class)
         else {
             continue;

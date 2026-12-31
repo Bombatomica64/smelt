@@ -281,6 +281,9 @@ pub(crate) struct CellImpl {
     /// The method that says whether a closure stored on the instance is shared,
     /// for a class with such closures (`emitter::weak_receiver`).
     pub(crate) closure_check: Option<Method>,
+    /// Which function is the class's method, for each slot that may hold another
+    /// ([`slot_methods`]).
+    pub(crate) slot_methods: Vec<Method>,
     /// In a multiple-inheritance hierarchy, the `impl <A>SmeltFields for
     /// <C>Inner` the trait's field view needs ([`fields_impl_text`]).
     pub(crate) fields_impl: Option<String>,
@@ -612,6 +615,7 @@ pub(crate) fn class_layout(
                 (trait_class, class.name),
                 "::std::cell::RefCell::try_borrow(self)",
             ),
+            slot_methods: slot_methods(mir, context, (trait_class, class.name))?,
             fields_impl,
         });
     }
@@ -664,6 +668,11 @@ pub(crate) fn cell_trait_declaration(
             .as_ref()
             .map(Method::item),
     );
+    methods.extend(
+        slot_methods(mir, context, (class.name, class.name))?
+            .iter()
+            .map(|method| format!("{};", method.signature)),
+    );
     if needs_unknown {
         methods.push(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown;"
@@ -698,6 +707,46 @@ pub(crate) fn cell_trait_declaration(
         cell_trait_name(&type_name),
         methods.join(" ")
     ))
+}
+
+/// The method of a cell that says which function is the method of the slot `field` (its
+/// Rust name).
+pub(crate) fn slot_method_name(field: &str) -> String {
+    format!("smelt_method_of_{}", field.trim_start_matches("r#"))
+}
+
+/// The methods the cell trait of `class` has for the slots a view asks about
+/// (`crate::emitter::ViewedMethod::Asked`): each answers the method an instance of
+/// `concrete` was built with, its class's own or the one it inherits.
+fn slot_methods(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    (class, concrete): (Symbol, Symbol),
+) -> Result<Vec<Method>, crate::EmitError> {
+    let Some(own) = find_class(mir, class).filter(|_| context.is_widened_class(class)) else {
+        return Ok(Vec::new());
+    };
+    crate::classes::own_virtual_slot_names(mir, own)
+        .into_iter()
+        .filter(|slot| context.strays().replaces_method(*slot))
+        .map(|slot| {
+            let function = implementing_method(mir, concrete, slot)
+                .and_then(|id| mir.functions.get(usize::try_from(id.0).ok()?));
+            let identity = match function {
+                Some(found) => crate::class_proto::method_identity_expr(mir, found)?,
+                None => None,
+            };
+            let name = slot_method_name(&context.names().field_text(mir, slot));
+            Ok(Method::new(
+                format!("fn {name}(&self) -> SmeltFunctionIdentity"),
+                // An abstract one is no function's.
+                identity.map_or_else(
+                    || "SmeltFunctionIdentity::default()".to_owned(),
+                    crate::rust::RustExpr::into_string,
+                ),
+            ))
+        })
+        .collect()
 }
 
 /// The conversions the cell trait of polymorphic `class` carries toward the
@@ -758,6 +807,7 @@ pub(crate) fn cell_impl_text(
         inner_view,
         upcasts,
         closure_check,
+        slot_methods,
         fields_impl: _,
     } = cell_impl;
     let mut methods = vec![
@@ -781,6 +831,7 @@ pub(crate) fn cell_impl_text(
         ),
     ];
     methods.extend(closure_check.as_ref().map(Method::item));
+    methods.extend(slot_methods.iter().map(Method::item));
     if let Some(erase_call) = erase {
         methods.push(format!(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ {}{erase_call} }}",
