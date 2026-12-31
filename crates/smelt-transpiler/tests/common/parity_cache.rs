@@ -93,6 +93,10 @@ const ORACLE_CACHE_SCHEMA: &str = "smelt-parity-oracle-v2";
 /// Default maximum disk budget for the shared cache directory, in mebibytes.
 const DEFAULT_MAX_CACHE_MB: u64 = 256;
 
+/// Size of the local list of pieces past which it starts over. One run of every suite
+/// makes about 8 MB.
+const MAX_PIECES_BYTES: u64 = 64 << 20;
+
 /// Eviction runs once per this many writes so concurrent runs stay cheap.
 const PRUNE_EVERY_WRITES: usize = 64;
 
@@ -1325,6 +1329,11 @@ fn max_cache_bytes() -> u64 {
 /// Deletes the oldest cache entries under `root` until total size is within 80%
 /// of `max_bytes`.
 fn prune_to_budget(root: &Path, max_bytes: u64) -> io::Result<()> {
+    // Every edit adds pieces and none tells which are old. Main's list stays.
+    let pieces = root.join("passed.pieces");
+    if fs::metadata(&pieces).is_ok_and(|file| file.len() > MAX_PIECES_BYTES) {
+        fs::remove_file(pieces)?;
+    }
     let mut entries: Vec<CacheEntryMeta> = Vec::new();
     let mut total: u64 = 0;
     for bucket in [
@@ -2056,7 +2065,14 @@ mod tests {
             .set_modified(older)?;
         atomic_write(&new_path, &[b'b'; 100])?;
 
+        let pieces = root.join("passed.pieces");
+        let list = fs::File::create(&pieces)?;
+        list.set_len(MAX_PIECES_BYTES)?;
         prune_to_budget(root, 150)?;
+        ensure(pieces.exists(), "a list within its limit must remain")?;
+        list.set_len(MAX_PIECES_BYTES.saturating_add(1))?;
+        prune_to_budget(root, 150)?;
+        ensure(!pieces.exists(), "a list over its limit must go")?;
         ensure(!old_path.exists(), "oldest entry must be evicted")?;
         ensure(new_path.exists(), "newest entry must remain")
     }
