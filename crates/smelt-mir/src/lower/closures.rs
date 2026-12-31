@@ -254,6 +254,10 @@ impl LoweringCtx<'_> {
                 .and_then(|item| self.function_item_kind(item))
                 .unwrap_or_else(|| FunctionKind::of(function.is_async, function.is_generator)),
             function_item_key,
+            class_item: function_item_key.and_then(|key| match self.krate.items.get(key)? {
+                smelt_hir::Item::Class(class) => Some(class.name),
+                _ => None,
+            }),
             // A function item's value wrapper reports the item's own length.
             length: closure.length.or_else(|| {
                 closure

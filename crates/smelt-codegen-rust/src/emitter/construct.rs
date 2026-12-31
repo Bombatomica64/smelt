@@ -93,6 +93,26 @@ impl FunctionEmitter<'_> {
         class: smelt_hir::Symbol,
         constructor: Option<&Operand>,
     ) -> Result<RustExpr, EmitError> {
+        let is_abstract =
+            || crate::classes::find_class(self.mir, class).is_some_and(|class| class.is_abstract);
+        let constructor_text = match constructor {
+            Some(constructor) => self.erase(constructor)?,
+            // It is a function all the same: a constructor type holds it.
+            None if is_abstract() => RustExpr::chain(format!(
+                "smelt_abstract_constructor({:?})",
+                self.symbol_source_name(class)?
+            )),
+            None => RustExpr::undefined(),
+        };
+        self.class_value_through(class, &constructor_text)
+    }
+
+    /// The class `class` as a value that constructs through `constructor_text`.
+    pub(super) fn class_value_through(
+        &self,
+        class: smelt_hir::Symbol,
+        constructor_text: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
         let mut covered = vec![class_tag(self.mir, class)];
         for candidate in &self.mir.classes {
             let mut base = candidate.base;
@@ -104,8 +124,6 @@ impl FunctionEmitter<'_> {
                 base = crate::classes::find_class(self.mir, name).and_then(|found| found.base);
             }
         }
-        let constructor_text =
-            constructor.map_or_else(|| Ok(RustExpr::undefined()), |ctor| self.erase(ctor))?;
         // Static methods are own properties of the class object
         // (`class_proto::class_static_entries`).
         let methods = crate::class_proto::class_static_entries(self.mir, self.context, class)?;

@@ -388,6 +388,7 @@ impl FunctionEmitter<'_> {
                         .borrow_mut()
                         .entry(key)
                         .or_insert_with(|| erased_function.into_string());
+                    self.keep_class_item(key, id, dest_ty)?;
                     return Ok(RustExpr::chain(format!("__smelt_fn_erased_{key}()")));
                 }
                 return Ok(erased_function);

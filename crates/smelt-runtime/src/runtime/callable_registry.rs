@@ -276,6 +276,10 @@ struct SmeltFunctionIdentityState {
     //~ Own JavaScript properties (`f.prototype`, `f.placeholder = ..`).
     properties: ::std::cell::RefCell<Option<SmeltObject>>,
 // @smelt:end
+// @smelt:if class_value
+    //~ The class value, where the function is a class at a constructor type.
+    class: ::std::cell::RefCell<Option<SmeltUnknown>>,
+// @smelt:end
 // @smelt:if py_held_call
     //~ How a call of a Python function binds its arguments.
     described: ::std::cell::RefCell<Option<SmeltPyDescribed>>,
@@ -490,8 +494,44 @@ fn smelt_register_narrowed_callable<F: ?Sized + 'static>(function: &::std::rc::R
 
 /// Recover the callable object a typed callback was narrowed from.
 fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Option<SmeltUnknown> {
-    smelt_read_callable(function, |meta| meta.callable_object.clone())
+    smelt_read_callable(function, |meta| meta.callable_object.clone()/*@if class_value*/.or_else(|| meta.class())/*@end*/)
 }
+
+/// The erased value of the typed callable `function`, which `forward` makes a
+/// function for and `record_length` gives its length.
+//~
+//~ The callable object it was read from is that value; an adapter that takes
+//~ fewer arguments (`smelt_register_narrowed_callable`) is the function it
+//~ forwards to. The identity link lets `===` see through the function made here:
+//~ two erasures of one callable make two.
+#[allow(dead_code)]
+fn smelt_erase_function<F: ?Sized + 'static>(function: &::std::rc::Rc<F>, record_length: impl FnOnce(&SmeltDynCallable), forward: impl FnOnce() -> SmeltDynCallable) -> SmeltUnknown {
+    let erased = match smelt_lookup_callable_object(function) {
+        Some(SmeltUnknown::Function(wide)) => wide,
+        Some(object) => return object,
+        None => forward(),
+    };
+    smelt_link_function_identity(&erased, function);
+    record_length(&erased);
+    SmeltUnknown::Function(erased)
+}
+
+// @smelt:if class_value
+impl SmeltCallableMeta {
+    //~ The class this callable is, at a constructor type.
+    fn class(&self) -> Option<SmeltUnknown> { self.identity.as_ref().and_then(|identity| identity.0.class.borrow().clone()) }
+}
+
+/// The identity of every function that is the class `class` at a constructor
+/// type: that of the function the class value constructs through, so a class
+/// read back from code without types is the same one.
+#[allow(dead_code)]
+fn smelt_class_identity(class: SmeltUnknown) -> SmeltFunctionIdentity {
+    let identity = smelt_erased_callable(&class).map_or_else(SmeltFunctionIdentity::constructor, |build| smelt_canonical_function_identity(&build));
+    *identity.0.class.borrow_mut() = Some(class);
+    identity
+}
+// @smelt:end
 
 // @smelt:if counted_calls
 /// The function that the typed callable at `address` holds only a part of.

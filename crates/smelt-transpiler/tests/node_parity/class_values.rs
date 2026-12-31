@@ -4,6 +4,32 @@
 use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
+/// Behaviour: a class put into a slot of a constructor type compares equal with
+/// the class, wherever each of the two is read.
+///
+/// Type preservation: the slot holds a typed constructor all the same.
+#[test]
+fn a_class_at_a_constructor_type_is_the_class() -> TestResult {
+    let program = verified_program("a_class_at_a_constructor_type", &[])?;
+    ensure(
+        program.contains("= ::std::rc::Rc<dyn Fn(f64) -> Square>;"),
+        format!("the constructor of `Square` is not typed in:\n{program}"),
+    )
+}
+
+/// Behaviour: a class or a function of any parameters is a key of a map and a
+/// member of a set by the function that it is.
+///
+/// Type preservation: the map is keyed by functions, not by untyped values.
+#[test]
+fn classes_are_keys_and_members() -> TestResult {
+    let program = verified_program("classes_as_keys_and_members", &[])?;
+    ensure(
+        program.contains("SmeltJsMap<SmeltErasedFunction, JsString>"),
+        format!("the map is not keyed by functions in:\n{program}"),
+    )
+}
+
 /// Behaviour: a class may have the name of a parameter or a variable of the
 /// generated program, or one that differs from another class's in its first
 /// letter alone.

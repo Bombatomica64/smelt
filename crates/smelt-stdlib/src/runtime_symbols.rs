@@ -819,6 +819,8 @@ pub mod boundary {
     /// The number conversion of an erased value, in a program where an object
     /// converts itself.
     pub const UNKNOWN_TO_NUMBER_CALL: &str = "smelt_unknown_to_number(";
+    /// The erased value of a typed function, by the closure that forwards to it.
+    pub const ERASE_FUNCTION_CALL: &str = "smelt_erase_function(";
     /// The functions of `untyped_read.rs` in the runtime, by the prefix only they have:
     /// an erased value read as a number, a text, a list or a dictionary.
     pub const UNTYPED_READ: &str = "smelt_untyped_";

@@ -422,6 +422,7 @@ impl ModuleBuilder<'_> {
             Argument::Identifier(identifier) => {
                 if let Some(expr) = self.class_constructor_value_expression(
                     identifier.name.as_str(),
+                    self.classes.item(identifier.name.as_str()),
                     type_hint,
                     identifier.span,
                     body,

@@ -2201,6 +2201,8 @@ impl ModuleBuilder<'_> {
             }),
             name: class_name.map(|name| self.intern_source_name(&name)),
             length: self.statics_frame_length(owner),
+            // Another class at each evaluation.
+            item: None,
         };
         self.constructor_at_slot(
             &expected,

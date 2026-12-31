@@ -584,6 +584,7 @@ mod tests {
             length: None,
             kind: crate::FunctionKind::Plain,
             function_item_key: None,
+            class_item: None,
             name: None,
             this_binding: smelt_hir::ClosureThis::Own,
             language: smelt_hir::Language::TypeScript,
