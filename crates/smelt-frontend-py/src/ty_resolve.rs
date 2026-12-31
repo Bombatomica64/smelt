@@ -112,6 +112,23 @@ impl ResolvedTypes {
         }
     }
 
+    /// Return the spellings of the types that reach what the annotation at `offset`,
+    /// an abstract collection, annotates; none where one is not known.
+    #[must_use]
+    pub(crate) fn slot_types_at(&self, offset: TextSize) -> &[String] {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()
+                .map_or(&[], |inner| inner.slot_types_at(offset.to_u32()))
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, offset);
+            &[]
+        }
+    }
+
     /// Return the `ty`-resolved parameter-type spelling for the parameter whose
     /// declaration starts at `offset`, if any.
     ///

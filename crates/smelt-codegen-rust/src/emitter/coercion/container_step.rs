@@ -602,6 +602,9 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(&read, held, *to, scope)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if wanted.is_empty() {
+            return Ok(RustExpr::atom(crate::stdlib::empty_tuple(self.mir)));
+        }
         Ok(RustExpr::atom(format!(
             "{{ let smelt_tuple_values = {}.to_vec(); {} }}",
             value.tight(),
