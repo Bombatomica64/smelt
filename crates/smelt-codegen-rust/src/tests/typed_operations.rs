@@ -512,3 +512,65 @@ print(rev([1, 2, 3]))",
 
 print(first([1, 2], lambda x: x > 1))",
 ];
+
+/// What Python programs do to a union, which is an enum of its arms: each needs no
+/// erased copy of it.
+pub(super) const PYTHON_UNIONS: &[&str] = &[
+    r"def ordered(xs: list[int | float]) -> list[int | float]:
+    return sorted(xs)
+
+print(ordered([2, 1.5]))",
+    r"def f(x: int | str | list[int] | dict[str, int] | None) -> str:
+    return json.dumps(x)
+
+print(f(1), f('a'), f([1]), f({'a': 1}), f(None))",
+    r"def f(x: int | str, y: list[int] | None) -> int:
+    return 1 if x and not y else 2
+
+print(f(0, [1]), f('a', None))",
+    r"class A:
+    def go(self, n: int) -> int:
+        return n
+
+class B:
+    def go(self, n: int) -> str:
+        return str(n)
+
+def f(x: A | B) -> None:
+    print(x.go(2))
+
+f(A())
+f(B())",
+    r"def g(xs: list[int | str], ys: list[int]) -> Iterator[int | str]:
+    yield from xs
+    yield from ys
+    yield 'end'
+
+print(list(g(['a', 1], [2])))",
+    r"def f(x: int | str) -> int | str:
+    try:
+        if isinstance(x, str):
+            raise ValueError(x)
+        return x
+    except ValueError as error:
+        return str(error)
+
+print(f(1), f('a'))",
+    r"def f(a: set[int | str], b: set[int], d: dict[int | str, float | None]) -> None:
+    a.update(b)
+    for key in list(d):
+        if d[key] is None:
+            del d[key]
+    print(len(a | b), len(d), [key for key, held in d.items() if held == 2.0])
+
+f({1, 'a'}, {2}, {1: None, 'a': 2.0})",
+    r"def f(x: bool | str, xs: list[bool | str], d: dict[bool | str, int]) -> None:
+    d[x] = 5
+    print(x in xs, xs.count(x), d.get(x), {(x, 1): 4}[(x, 1)])
+
+f(True, [True, 'a'], {})",
+    r"def f(xs: list[int | str]) -> None:
+    print(list(zip(xs, xs[1:])), [x for x in filter(lambda v: isinstance(v, int), xs)])
+
+f([1, 'a', 2])",
+];

@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use smelt_mir::{Callee, Operand, Place, Rvalue, Statement, Terminator};
 
-use super::typed_operations::{PYTHON, PYTHON_PROGRAMS, TYPESCRIPT, TYPESCRIPT_PROGRAMS};
+use super::typed_operations::{
+    PYTHON, PYTHON_PROGRAMS, PYTHON_UNIONS, TYPESCRIPT, TYPESCRIPT_PROGRAMS,
+};
 use super::*;
 use crate::emitter::plan::PlannedContext;
 use crate::{SettledProgram, emit_source};
@@ -1101,8 +1103,8 @@ fn a_typed_use_of_a_type_parameter_needs_no_erased_runtime() {
     let whole = TYPESCRIPT_PROGRAMS
         .iter()
         .map(|program| (Source::Ts, (*program).to_owned()))
-        .chain(PYTHON_PROGRAMS.iter().map(|program| {
-            let imports = "from typing import Callable, Iterator\n\n\n";
+        .chain(PYTHON_PROGRAMS.iter().chain(PYTHON_UNIONS).map(|program| {
+            let imports = "import json\nfrom typing import Callable, Iterator\n\n\n";
             (Source::Py, format!("{imports}{program}\n"))
         }));
     for (language, program) in own.chain(typescript).chain(python).chain(whole) {

@@ -8,15 +8,15 @@
 //! program emits, inherited copies and closures included, once the generics
 //! are decided ([`super::generic_decision`]).
 //!
-//! In a Python program it is asked of the values of a union too, which is an enum
-//! of its arms there, and of the casts and comparisons of objects.
+//! In a Python program it is asked of the casts and comparisons of objects too. A
+//! union there is an enum of its arms, and what is done to one beside no value of a
+//! type parameter needs nothing: its parts are types of the program's own.
 //!
 //! # The rule
 //!
-//! The answer is yes unless every operation that touches a type parameter, an
-//! instance of a generic class or a Python union is known to need nothing. What is known is
-//! in three places, each a match without a `_` arm or an allow-list whose
-//! other side is yes:
+//! The answer is yes unless every operation that touches a type parameter or an
+//! instance of a generic class is known to need nothing. What is known is in three
+//! places, each a match without a `_` arm or an allow-list whose other side is yes:
 //!
 //! - [`FunctionEmitter::moves_of`]: the operations that move a value, and
 //!   what each one moves where;
@@ -99,7 +99,6 @@ impl FunctionEmitter<'_> {
     pub(super) fn is_generic(&self, ty: TypeId) -> bool {
         self.find_component(ty, |found| {
             let declares = matches!(found, Type::TypeParam { .. })
-                || self.is_enum_of_python(found)
                 || matches!(found, Type::Class { name, args } if !args.is_empty()
                     || crate::classes::find_class(self.mir, *name)
                         .is_some_and(|class| !class.type_params.is_empty()));
@@ -109,7 +108,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a value of type `ty` is or holds one of a type parameter, or an
-    /// instance of a generic class that is not given every argument.
+    /// instance of a generic class that is not given every argument, or is a union
+    /// of Python, which an operation of a generic value may put it in.
     ///
     /// An operation on any other value is one of the program's own types, which
     /// [`crate::runtime_demand`] answers for, an instance `Box<number>` included.
