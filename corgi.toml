@@ -2,7 +2,7 @@
 # because corgi sandboxes rustc/build scripts to the declared inputs.
 [extra-inputs]
 smelt-specialize = ["guest/**"]
-smelt-parity-tests = ["../smelt-transpiler/tests/*.rs", "../smelt-transpiler/tests/common/**", "../smelt-transpiler/tests/node_parity/**", "../smelt-transpiler/tests/python_parity/**", "../../proofs/cases/**"]
+smelt-parity-tests = ["../smelt-transpiler/tests/*.rs", "../smelt-transpiler/tests/common/**", "../smelt-transpiler/tests/cli/**", "../smelt-transpiler/tests/node_parity/**", "../smelt-transpiler/tests/python_parity/**", "../../proofs/cases/**"]
 smelt-ts-types = ["vendor/**"]
 smelt-frontend-ts = ["src/lowering/**", "../smelt-transpiler/tests/fixtures/node-parity/int32_containers.ts", "../../proofs/cases/type_tests.json"]
 smelt-codegen-rust = ["tests/harness/vitest_shim.mjs", "tests/fixtures/erased_generic_list.ts", "../smelt-transpiler/tests/fixtures/node-parity/erased_generic_values.ts", "tests/random_programs/prelude.ts", "../../proofs/cases/**"]

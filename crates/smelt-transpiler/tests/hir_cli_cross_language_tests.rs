@@ -1,6 +1,8 @@
-//! Cross-language and fixture-sweep integration tests.
+//! Cross-language and fixture-sweep integration tests, and those that call the
+//! compiler's libraries.
 
 mod common;
+mod direct_caller;
 
 use std::fs;
 
