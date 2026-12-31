@@ -149,6 +149,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_js_member_hash_key"),
     Entry::Item("SmeltKey"),
     Entry::Item("impl_SmeltKey_for_SmeltList"),
+    Entry::Item("impl_SmeltKey_for_SmeltColumns"),
     Entry::Item("impl_SmeltKey_for_Option"),
     Entry::Item("smelt_py_tuple_member_hash"),
     Entry::Item("smelt_py_store_at"),

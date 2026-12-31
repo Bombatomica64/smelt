@@ -99,3 +99,7 @@ fn smelt_py_columns_read<T: ::soa_rs::SoaClone>(list: &SmeltColumns<T>, index: i
     usize::try_from(at).ok().and_then(|at| list.copy_at(at)).ok_or_else(|| smelt_py_index_error("list index out of range"))
 }
 // @smelt:item-end
+
+// @smelt:item impl_SmeltKey_for_SmeltColumns when columns & js_keyed
+impl<T: ::soa_rs::Soars> SmeltKey for SmeltColumns<T> { fn same_key(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.values, &other.values) } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.values).addr())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["list", "list"]) } /*@end*/}
+// @smelt:item-end
