@@ -172,6 +172,46 @@ impl ModuleBuilder<'_> {
         names
     }
 
+    /// Reuse a result layout already returned by the function. Only slots
+    /// already dynamic on that path (for example JSON data) may differ.
+    fn fits_return_layout(&self, source: TypeId, layout: TypeId) -> bool {
+        if source == layout {
+            return true;
+        }
+        let types = &self.ctx.krate.types;
+        match (types.get(source), types.get(layout)) {
+            (_, Some(Type::PyValue)) => true,
+            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) => {
+                parts.len() == slots.len() && parts.iter().zip(slots).all(|(&part, &slot)| self.fits_return_layout(part, slot))
+            }
+            _ => false,
+        }
+    }
+
+    /// Convert the other paths just as an explicit return annotation would.
+    fn inferred_return_layout(&mut self, body: &mut Body) -> Result<Option<TypeId>, SmeltError> {
+        let none = self.intern_type(Type::UNDEFINED);
+        let returns = body.stmts.iter().enumerate().filter_map(|(index, stmt)| match stmt {
+            HirStmt::Return(value) => Some((index, *value, value.map_or(none, |id| Self::expr_ty(body, id)))),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let Some(layout) = returns.iter().map(|&(_, _, ty)| ty).find(|&slot| {
+            returns.iter().all(|&(_, _, ty)| self.fits_return_layout(ty, slot))
+        }) else {
+            return Ok(None);
+        };
+        for (index, value, ty) in returns {
+            if ty != layout {
+                let Some(id) = value else { return Ok(None) };
+                let converted = self.at_dynamic_slot(id, layout, body)?;
+                if let Some(stmt) = body.stmts.get_mut(index) {
+                    *stmt = HirStmt::Return(Some(converted));
+                }
+            }
+        }
+        Ok(Some(layout))
+    }
+
     /// [`Self::function_def`] with its type parameters in scope.
     fn function_def_inner(&mut self, func: &StmtFunctionDef, type_param_names: &[String]) -> Result<ItemId, SmeltError> {
         let name_str = func.name.as_str();
@@ -205,7 +245,7 @@ impl ModuleBuilder<'_> {
         // exit -- including a failed parameter annotation -- so nothing of this
         // function leaks into the items and module statements lowered after it.
         let generator_scope = generator.map(|(_, scope)| scope);
-        let (fn_body, params, variadics, deferred, signature) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
+        let (mut fn_body, params, variadics, deferred, signature) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
             this.scope.qualname = Some(name_str.to_owned());
             let mut fn_body = Body::new(None, func_span);
             this.scope.generator = generator_scope;
@@ -342,18 +382,7 @@ impl ModuleBuilder<'_> {
         } else if let Some(ty) = declared {
             ty
         } else {
-            // No path falls through the end of the function. All returns
-            // must agree, including a bare return's implicit None.
-            let none = self.intern_type(Type::UNDEFINED);
-            let mut returns = fn_body.stmts.iter().filter_map(|stmt| match stmt {
-                HirStmt::Return(value) => Some(value.map_or(none, |id| Self::expr_ty(&fn_body, id))),
-                _ => None,
-            });
-            let first = returns.next().ok_or_else(missing_result)?;
-            if returns.any(|ty| ty != first) {
-                return Err(missing_result());
-            }
-            first
+            self.inferred_return_layout(&mut fn_body)?.ok_or_else(missing_result)?
         };
         let return_ty = if func.is_async { self.future_type(result) } else { result };
         let body_id = self.ctx.krate.push_body(fn_body);

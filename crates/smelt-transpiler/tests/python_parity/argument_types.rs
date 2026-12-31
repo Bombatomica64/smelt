@@ -237,6 +237,13 @@ fn inferred_return_paths() -> TestResult {
     verified_modules("return_paths")
 }
 
+/// A JSON payload and a typed fallback can share a tuple result in
+/// either source order, with arithmetic on the independent status field.
+#[test]
+fn json_return_paths() -> TestResult {
+    verified_program("json_return_paths").map(drop)
+}
+
 /// Keep a value return even on the fallthrough cases. A function with
 /// no value returns already has the result type None.
 fn managed_return_source(leaves: bool, suppresses: bool) -> String {
