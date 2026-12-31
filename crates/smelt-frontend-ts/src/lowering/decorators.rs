@@ -43,6 +43,7 @@ use oxc::ast::ast::{
 use oxc::ast_visit::{VisitMut, walk_mut};
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType, Span};
+use oxc::syntax::keyword::is_reserved_keyword;
 use smelt_hir::{ErasureReason, Type, TypeId};
 use smelt_ts_model::{TsTypeFacts, TsTypeKind};
 use std::collections::HashMap;
@@ -289,7 +290,12 @@ impl<'a> DecoratedClasses<'_, 'a> {
             });
         let plain = &key.plain;
         let holder = if method.r#static { name } else { "this" };
-        let own_name = if is_name(plain) { plain.as_str() } else { "" };
+        // A method can be named `delete`, a function expression cannot.
+        let own_name = if is_name(plain) && !is_reserved_keyword(plain) {
+            plain.as_str()
+        } else {
+            ""
+        };
         let mut value = format!(
             "function {own_name}(this: {owner}, $p{hole}){returned} \
              {{ return {holder}.#{UNDECORATED}{plain}({passed}); }}"

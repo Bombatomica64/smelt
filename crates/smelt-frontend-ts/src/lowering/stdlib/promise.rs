@@ -687,10 +687,16 @@ impl ModuleBuilder<'_> {
             _ => vec![inner_ty],
         };
         let callback_required = callback_params.len();
-        let callback_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+        let taken = FunctionType {
             required_params: Some(callback_required),
             ..FunctionType::new(callback_params, callback_return_ty)
-        }));
+        };
+        if let Some(callback) = callback_arg.as_expression() {
+            // A promise of an untyped value hands that on.
+            let start = callback.get_inner_expression().span().start;
+            self.open_record_callbacks.insert(start, taken.clone());
+        }
+        let callback_ty = self.ctx.krate.types.intern(Type::Function(taken));
         let callback = self.argument_with_hint(callback_arg, body, Some(callback_ty))?;
         let declared_callback_result = body
             .expr_at(callback)

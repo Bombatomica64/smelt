@@ -30,6 +30,7 @@ use crate::{
 /// Drops the size check and the positions of every walk whose loop cannot write
 /// the collection it walks (see the module docs).
 pub(in crate::lower) fn settle_unwritten_walks(mir: &mut Mir) {
+    let types = &mir.types;
     let walks: Vec<(CollectionStep, Walk)> = mir
         .bodies()
         .flat_map(|body| {
@@ -39,6 +40,12 @@ pub(in crate::lower) fn settle_unwritten_walks(mir: &mut Mir) {
                 .enumerate()
                 .filter_map(move |(latch, block)| {
                     let walk = walk_stepped_in(block)?;
+                    // A view of a dictionary is written through the dictionary,
+                    // which another name holds.
+                    let walked = body.locals.get(usize::try_from(walk.collection.0).ok()?)?;
+                    if matches!(types.get(walked.ty), Some(smelt_hir::Type::Class { .. })) {
+                        return None;
+                    }
                     let around = CollectionStep {
                         body: key,
                         collection: walk.collection,

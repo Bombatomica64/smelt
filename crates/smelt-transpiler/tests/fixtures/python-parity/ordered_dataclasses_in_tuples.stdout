@@ -1,0 +1,3 @@
+True False False False
+'<' not supported between instances of 'int' and 'NoneType'
+True True False

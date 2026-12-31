@@ -1,3 +1,9 @@
+[ 'calm1', 'x', '-', 'brisk' ] [{"kind":"paid","pace":"calm","n":1},{"kind":"sent","to":"x"},{"kind":"held"},{"kind":"held","pace":"brisk"}]
+[ 'rose', '2', 'teal' ]
+[ 'teal', 9 ]
+e1
+lo
+hi
 x { mode: 'slow', name: 'x', extra: 'slow' }
 slow slow undefined slow { mode: 'slow', name: 'x' } {"mode":"slow","name":"x"}
 slow slow Big { mode: 'slow', other: 'slow', size: 1 }
@@ -8,6 +14,50 @@ slow fast
 f slow true Fixed { name: 'f', gear: 'slow' }
 t fast false Told { name: 't', gear: 'fast', own: 'fast' }
 other fast fast
+4 1 [ 'fast', 'slow', 'fast' ] [ 'slow', 'slow' ] [ 'fast', 'slow', 'fast', 'slow' ] [ 'fast', 'slow', 'fast', 'slow', 'fast' ]
+[ 'fast', 'fast', 'slow', 'slow' ] [ 'fast', 'fast', 'slow', 'slow' ] fast-fast-slow-slow fast,fast,slow,slow fast,fast,slow,slow
+[ 4, 4, 4, 4 ] [ 'fast0', 'fast1', 'slow2', 'slow3' ] 16 fast slow slow
+Map(0) {} false 1 [ 'fast' ] [ [ 'fast', 1 ] ] true 0
+Set(2) { 'a', 'b' } false [ 'a', 'b' ] [ 'slow', 'c' ] slow slow
+true c
+F
+F
+S
+[ [ 'fast' ], [ 'slow', 'fast' ] ] [ 'fast', 'slow', 'fast' ] [["fast"],["slow","fast"]] [ 1, 2 ]
+{ x: [ 'fast' ] } [ [ 'fast' ] ] [ [ 'x', [ 'fast' ] ] ]
+[ 'fast', 'other' ] true
+odd [ 'odd' ]
+[ [ 'fast', 'slow' ] ] slow
+[ 'fast', 'fast' ] [ 'slow' ]
+Map(2) { 'a' => [ 'fast', 'slow' ], 'b' => [ 'fast' ] }
+undefined undefined
+slow true false
+{ mode: 'very slow', two: undefined, kind: 'b', n: 1 } {"mode":"very slow","kind":"b","n":1} very slow-undefined string 9 VERY SLOW b false
+{ mode: 'very slow', two: null, kind: 'b', n: 1 } {"mode":"very slow","two":null,"kind":"b","n":1} very slow-null string 9 VERY SLOW b false
+{ mode: 'slow', two: 'slow', kind: 'b', n: 1 } {"mode":"slow","two":"slow","kind":"b","n":1} slow-slow string 4 SLOW b false
+true true false [ 'fast', 'fast', 'very slow' ] 1 true
+fast fast
+slow
+very slow
+fast
+slow
+1 0
+u n fast none
+{ fast: 0, slow: 1, 'very slow': 0 }
+Set(2) { 'slow', 'fast' } true 1
+true slow
+slow Box { v: 'slow' }
+stringslow 1 defaultslow slow {"d":"d:slow"}
+true [ 'slow', 'fast' ] [ 4, 4 ]
+x
+fast
+slow
+[ 'fast', 'slow' ]
+1
+2
+slow fast
+[ { mode: 'fast', n: 2 }, { mode: 'slow', n: 1 } ] [ 'mode', 'n' ] { mode: 'slow', n: 2 }
+fast undefined [ undefined, 'slow' ]
 [ 'fast', 'slow' ] [ 'a', 'b' ] [ [ 'a', 'fast' ], [ 'b', 'slow' ] ]
 { mode: 'slow', n: 1, z: 2 } { mode: 'slow', n: 1 } { mode: 'slow', n: 1 }
 weird { mode: 'weird', n: 1, q: 'q' }
@@ -45,6 +95,11 @@ circle 3 2 true
 blob blob -1 { kind: 'blob', r: 1 }
 square { kind: 'square', r: 1 }
 square { kind: 'square', side: 2 }
+very slow { mode: 'slow', two: 'slow', kind: 'b', n: 1 }
+got very slow
+{ value: 'fast', done: false } { value: 'slow', done: true }
+[ 'slow', 'fast' ] 1 undefined
+slow slow true [ 's', 'ow' ] s true false
 fast 32 fast <fast:4>FAST fast
 slow undefined false string {"m":"fast","l":["fast"]}
 1
@@ -100,3 +155,14 @@ weird false
 slow [ 'slow', 'fast' ]
 slow slow! slowslow SLOW true
 slow fast false true
+[ 'slow', 'fast' ]
+[ 'fast', 'slow' ] fast
+slow 3 true
+fast slow
+done
+slow fast
+no
+fast
+slow
+fast
+[ 'slow', 'fast' ]

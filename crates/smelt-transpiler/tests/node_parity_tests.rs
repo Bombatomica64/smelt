@@ -3902,8 +3902,8 @@ fn any_slot_identity() -> TestResult {
     for typed in [
         "replace_first(SmeltList::clone(&pts).into_live_smelt_unknown())",
         "erased = SmeltList::clone(&classes).into_live_smelt_unknown()",
-        "smelt_live_has(&k.0, \"label\", true)",
-        "smelt_live_has(&k.0, \"extra\", false)",
+        "smelt_live_has(::std::rc::Rc::as_ptr(&k.0) as *const () as usize, \"label\", true)",
+        "smelt_live_has(::std::rc::Rc::as_ptr(&k.0) as *const () as usize, \"extra\", false)",
     ] {
         ensure(
             program.contains(typed),
