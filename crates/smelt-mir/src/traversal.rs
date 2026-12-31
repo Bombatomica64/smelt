@@ -17,6 +17,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use smelt_hir::{Symbol, Type, TypeArgumentValue};
+
 use crate::{
     BasicBlock, BlockId, Callee, ClosureId, FuncId, GlobalProjection, LocalDecl, LocalId,
     LocalKind, MirClosure, MirFunction, Operand, Place, Rvalue, Statement, Terminator,
@@ -861,6 +863,50 @@ impl crate::Mir {
             .iter_mut()
             .map(MirFunction::as_mir_body_mut)
             .chain(self.closures.iter_mut().map(MirClosure::as_mir_body_mut))
+    }
+
+    /// The classes that some call gives as the type argument of a parameter, by the
+    /// bound of the parameter: each has the members of the bound, or the source would
+    /// not type-check, whether it declares so or not.
+    #[must_use]
+    pub fn given_classes(&self) -> HashMap<Symbol, Vec<Symbol>> {
+        let named = |ty| match self.types.get(ty) {
+            Some(Type::Class { name, args }) if args.is_empty() => Some(*name),
+            _ => None,
+        };
+        let mut given: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
+        let calls = self
+            .bodies()
+            .flat_map(|body| body.blocks)
+            .filter_map(|block| match &block.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Static(callee, stated),
+                    ..
+                }) => Some((self.function(*callee)?, stated)),
+                _ => None,
+            });
+        for (function, stated) in calls {
+            let bounds: Vec<_> = (function.type_params.iter())
+                .filter_map(|param| Some((param.name, param.constraint.and_then(named)?)))
+                .collect();
+            if bounds.is_empty() {
+                continue;
+            }
+            // A call states them as the source names them until it is aligned.
+            let stated = stated.for_params(&function.type_params, &self.types, &self.symbols);
+            for (param, bound) in bounds {
+                if let Some(TypeArgumentValue::Resolved(ty)) = stated.of(param)
+                    && let Some(class) = named(ty)
+                    && self.classes.iter().any(|declared| declared.name == class)
+                {
+                    let classes = given.entry(bound).or_default();
+                    if !classes.contains(&class) {
+                        classes.push(class);
+                    }
+                }
+            }
+        }
+        given
     }
 
     /// The body `owner` names, if it is in range.
