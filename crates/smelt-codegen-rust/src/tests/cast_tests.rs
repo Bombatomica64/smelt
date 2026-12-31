@@ -9,9 +9,9 @@ fn count(ts: &str, name: &str, fragment: &str) -> usize {
     rust_fn(&source_for(ts), name).matches(fragment).count()
 }
 
-/// A `const` that every read needs as text is a string, converted where it is declared.
+/// A `const` read as text twice in a row is converted once.
 #[test]
-fn a_constant_read_as_text_is_declared_as_one() {
+fn a_constant_read_as_text_twice_is_converted_once() {
     let ts = "export function f(value: unknown): string {\n\
               const name = value as string;\n\
               return `${name.trim()}` + label(name);\n}\n\
@@ -25,27 +25,29 @@ fn a_constant_read_as_text_is_declared_as_one() {
     );
     let both = rust_fn(&source, "g");
     assert_eq!(both.matches("smelt_untyped_text(").count(), 1, "{both}");
-    assert!(!both.contains(": SmeltUnknown ="), "{both}");
 }
 
-/// The conversion is made where the variable is declared, not at each read in a loop or
-/// in a closure.
+/// The declaration converts nothing: a value that is no string throws at the first read
+/// that needs one, which a loop, a closure or a branch may never get to.
 #[test]
-fn a_constant_read_in_a_loop_is_converted_before_it() {
+fn a_constant_is_converted_where_it_is_read() {
     let ts = "function take(name: string): number { return name.length; }\n\
               export function f(value: unknown, n: number): number {\n\
               const name = value as string;\n  let sum = 0;\n\
               for (let i = 0; i < n; i++) sum += take(name);\n  return sum;\n}\n\
               export function g(value: unknown, xs: number[]): number[] {\n\
-              const name = value as string;\n  return xs.map((x) => x + take(name));\n}\n";
+              const name = value as string;\n  return xs.map((x) => x + take(name));\n}\n\
+              export function h(value: unknown, some: boolean): number {\n\
+              const name = value as string;\n  if (some) return 0;\n\
+              return take(name) + take(name);\n}\n";
     let source = source_for(ts);
-    for name in ["f", "g"] {
+    for (name, gate) in [("f", "loop {"), ("g", "move |"), ("h", "if some {")] {
         let body = rust_fn(&source, name);
-        assert!(
-            body.contains("let name: JsString = smelt_untyped_text("),
-            "{body}"
-        );
-        assert_eq!(body.matches("smelt_untyped_text(").count(), 1, "{body}");
+        let (before, after) = body
+            .split_once(gate)
+            .unwrap_or_else(|| panic!("no `{gate}` in {body}"));
+        assert!(!before.contains("smelt_untyped_text("), "{body}");
+        assert_eq!(after.matches("smelt_untyped_text(").count(), 1, "{body}");
     }
 }
 

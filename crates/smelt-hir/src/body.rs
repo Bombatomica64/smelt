@@ -48,10 +48,6 @@ pub struct Body {
     /// did ([`Body::push_written_cast`]).
     #[serde(default)]
     flow_narrowings: BTreeSet<ExprId>,
-    /// The locals that hold the erased value of a written cast (`const s = x as string`),
-    /// with its type.
-    #[serde(default)]
-    pub held_casts: Vec<(LocalId, TypeId)>,
     /// The element reads (`xs[i]`) whose value the source uses as an object, by
     /// expression index, each with the `TypeError` JavaScript throws when there
     /// is no such element. Any other read of a missing element answers the
@@ -237,7 +233,6 @@ impl Body {
             root: BlockId(0),
             unassigned_lets: Vec::new(),
             flow_narrowings: BTreeSet::new(),
-            held_casts: Vec::new(),
             required_elements: BTreeMap::new(),
             typed_answers: BTreeMap::new(),
         }

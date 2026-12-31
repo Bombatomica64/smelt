@@ -415,11 +415,6 @@ impl<'hir> LoweringCtx<'hir> {
         function: MirFunction,
         locals: LocalMap,
     ) -> Self {
-        let held_casts = body
-            .held_casts
-            .iter()
-            .filter_map(|(local, target)| Some((*locals.get(local)?, *target)))
-            .collect();
         Self {
             krate: shared.krate,
             item_functions: shared.item_functions,
@@ -447,10 +442,7 @@ impl<'hir> LoweringCtx<'hir> {
             type_param_bounds: HashMap::new(),
             handler_marks: HandlerMarks::default(),
             closure_handler_marks: Vec::new(),
-            reads: super::PlaceReads {
-                held_casts,
-                ..super::PlaceReads::default()
-            },
+            reads: super::PlaceReads::default(),
             closure_reads: Vec::new(),
             captured_locals: None,
         }

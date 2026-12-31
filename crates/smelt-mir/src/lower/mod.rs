@@ -151,9 +151,6 @@ struct PlaceReads {
     /// Those that hold a member at a type narrower than it is declared, each with the
     /// declared type (`passes::wide_reads`).
     narrowed: Vec<(LocalId, TypeId)>,
-    /// The variables that hold the erased value of a written cast to a primitive, with its
-    /// type (`passes::held_casts`).
-    held_casts: Vec<(LocalId, TypeId)>,
     /// Those a nested write changed and lowering stores back: the program changed the
     /// value and did not write the place (`passes::frozen_writes`).
     stored_back: HashSet<LocalId>,
@@ -1262,10 +1259,6 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // uses all accept its declared type has that type, and checks nothing. It
     // appends to blocks only, so the positions `facts` recorded still hold.
     passes::wide_reads::keep_declared_types(mir, facts);
-    // Requires: the reads of a variable that holds a cast which take any value no longer cast
-    // it. Establishes: one that each read casts holds the converted value. It changes types
-    // and statements in place, and appends to blocks, so the positions still hold.
-    passes::held_casts::convert_at_declaration(mir, facts);
     // Requires: every body lowered. Establishes: a variable that only shows items
     // of a Python container that may hold one of another type is a dynamic value.
     // It changes types and statements in place, so the positions still hold.

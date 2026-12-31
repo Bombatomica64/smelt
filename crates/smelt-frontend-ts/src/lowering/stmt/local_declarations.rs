@@ -975,7 +975,6 @@ impl ModuleBuilder<'_> {
             }
             if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
                 self.record_declared_callable_interface(binding.name.as_str(), annotated_ty);
-                self.note_held_cast(binding.name.as_str(), body);
             }
             for update in deferred_updates {
                 body.push_stmt_to_block(block, update);

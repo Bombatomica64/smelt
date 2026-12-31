@@ -6837,6 +6837,13 @@ fn cast_to_boolean() -> TestResult {
     verified_program("cast_to_boolean", &[]).map(drop)
 }
 
+/// A `const` that holds a cast throws for `null` at the first read that needs the type, not
+/// where it is declared: a loop, a closure, a branch or a throw may come before it.
+#[test]
+fn cast_read_later() -> TestResult {
+    verified_program("cast_read_later", &[]).map(drop)
+}
+
 /// Every kind of value cast to a list (`value as T`), in each kind of use.
 #[test]
 fn cast_to_list() -> TestResult {

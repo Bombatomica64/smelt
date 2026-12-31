@@ -177,16 +177,6 @@ impl ModuleBuilder<'_> {
         views.cast_views.insert(source_span(declared));
     }
 
-    /// Notes in `body` the variable `name`, just declared, when it is such a view.
-    pub(in crate::lowering) fn note_held_cast(&self, name: &str, body: &mut Body) {
-        if let Some(local) = self.scope.lookup(name)
-            && self.is_cast_view(local, body)
-            && let Some(target) = self.assertion_view(local, body)
-        {
-            body.held_casts.push((local, target));
-        }
-    }
-
     /// Whether `local` holds the erased value of a cast to a primitive
     /// ([`Self::note_cast_view`]).
     pub(in crate::lowering) fn is_cast_view(&self, local: smelt_hir::LocalId, body: &Body) -> bool {
