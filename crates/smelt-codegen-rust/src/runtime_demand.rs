@@ -149,6 +149,18 @@ declare_needs! {
     UntypedDictionary,
     /// One read as a dictionary of erased values (`smelt_untyped_entries`).
     UntypedEntries,
+    /// An untyped value read as a typed function (`smelt_typed_callable`).
+    TypedCallable,
+    /// A typed function made an untyped value (`smelt_erase_callable`).
+    ErasedCallable,
+    /// An untyped value read as an erased function (`smelt_callable_handle_read`).
+    CallableHandleRead,
+    /// A typed function made an erased one (`smelt_callable_handle_of`).
+    CallableHandleOf,
+    /// `new Date(y, m, ..)` and `Date.UTC` (`smelt_date_from_parts`).
+    DateFromParts,
+    /// A time value read as a number (`smelt_time_value`).
+    TimeValue,
     /// A member the program gives to the prototype object of a built-in.
     PrototypeMembers,
     /// One that `JSON.stringify` asks, so no value writes itself.
@@ -1483,6 +1495,12 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UntypedItems,
     Need::UntypedDictionary,
     Need::UntypedEntries,
+    Need::TypedCallable,
+    Need::ErasedCallable,
+    Need::CallableHandleRead,
+    Need::CallableHandleOf,
+    Need::DateFromParts,
+    Need::TimeValue,
 ];
 
 /// The closed set of everything one program demands of the runtime.

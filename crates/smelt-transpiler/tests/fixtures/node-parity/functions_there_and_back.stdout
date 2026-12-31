@@ -1,0 +1,24 @@
+true true true
+1
+1 1 1 1 1 1 1
+add add named untyped untyped
+sum sum [ 'label' ]
+11 3 15 11 NaN
+s0 s11 s1+2+33 t4+52
+[ 1, undefined, 1 ] [ 1, 'x', 2 ] [ undefined, undefined, 0 ]
+held:7 call:8 bound:9
+TypeError/no way TypeError/no back
+TypeError
+undefined true
+41 42 40 40 43
+true 1 1 true true 13
+true 2
+true 12 r11 1 1
+[ 11, 11 ] true 0
+12 21 2
+[ 203, 206 ]
+async 8 true
+async negative
+then 4
+caught late
+timer given

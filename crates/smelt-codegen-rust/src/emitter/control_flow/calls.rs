@@ -832,8 +832,5 @@ struct FailingArm {
 
 /// `call` run where a panic is caught, answering `Result<T, payload>`.
 fn panic_guarded(call: &RustExpr) -> RustExpr {
-    RustExpr::atom(format!(
-        "{{ smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {})); smelt_panic_catch_leave(); smelt_caught }}",
-        call.delimited()
-    ))
+    RustExpr::chain(format!("smelt_catch_panic(|| {})", call.delimited()))
 }

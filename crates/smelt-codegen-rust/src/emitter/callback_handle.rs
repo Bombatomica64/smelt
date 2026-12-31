@@ -227,6 +227,7 @@ impl FunctionEmitter<'_> {
         callback: &RustExpr,
         length: usize,
     ) -> RustExpr {
+        self.context.note_emitted_need(Need::CallableHandleOf);
         // The function may know another length than its type.
         let own_length = if self.context.demand().has(Need::FunctionLengths) {
             format!(
@@ -237,7 +238,7 @@ impl FunctionEmitter<'_> {
             format!("{length}.0")
         };
         RustExpr::atom(format!(
-            "{{ let smelt_identity_source = {source}; let smelt_erased_callback = {callback}; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction {{ callback: smelt_erased_callback, length: {own_length}, object: None }} }}",
+            "{{ let smelt_identity_source = {source}; smelt_callable_handle_of(&smelt_identity_source, {callback}, {own_length}) }}",
             source = source.cloned_value().delimited(),
             callback = callback.delimited()
         ))

@@ -968,6 +968,9 @@ fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
 #[allow(dead_code)]
 fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// What `call` answers, or the panic a `catch` around it receives.
+#[allow(dead_code)]
+fn smelt_catch_panic<T>(call: impl FnOnce() -> T) -> ::std::thread::Result<T> { smelt_panic_catch_enter(); let caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)); smelt_panic_catch_leave(); caught }
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
@@ -5290,15 +5293,37 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// What a string literal says.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltLiteral { Text(&'static str), Units(&'static [u16]) }
+
+/// The text of the literal `slot` belongs to, built when it is first read.
+#[allow(dead_code)]
+#[inline]
+fn smelt_literal_text(slot: &'static ::std::thread::LocalKey<::std::cell::Cell<Option<&'static JsString>>>, literal: SmeltLiteral) -> &'static JsString {
+    if let Some(text) = slot.get() { return text; }
+    let text = smelt_new_literal_text(literal);
+    slot.set(Some(text));
+    text
+}
+
+#[allow(dead_code)]
+#[cold]
+#[inline(never)]
+fn smelt_new_literal_text(literal: SmeltLiteral) -> &'static JsString {
+    Box::leak(Box::new(match literal { SmeltLiteral::Text(text) => JsString::from(text), SmeltLiteral::Units(units) => JsString::from_units(units) }))
+}
+
 /// The text of a string literal: built once, and lent to each evaluation.
 #[allow(unused_macros)]
 macro_rules! smelt_text {
     (@shared $text:expr) => {{
-        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
-        TEXT.with(|text| *text)
+        thread_local! { static TEXT: ::std::cell::Cell<Option<&'static JsString>> = const { ::std::cell::Cell::new(None) }; }
+        smelt_literal_text(&TEXT, $text)
     }};
-    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
-    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+    ([$($unit:literal),*]) => { smelt_text!(@shared SmeltLiteral::Units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared SmeltLiteral::Text($text)) };
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
@@ -6358,7 +6383,7 @@ pub(crate) fn read_at(target: &SmeltDataView, offset: f64) -> JsString {
     let _smelt_tmp_6: JsString;
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_8: JsString;
-    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Int16, (offset) as f64, false))); smelt_panic_catch_leave(); smelt_caught } {
+    let smelt_outcome = match smelt_catch_panic(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Int16, (offset) as f64, false)) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
         Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
@@ -6386,7 +6411,7 @@ pub(crate) fn read_at(target: &SmeltDataView, offset: f64) -> JsString {
 pub(crate) fn write_at(target: &SmeltDataView, offset: f64) -> JsString {
     let _smelt_tmp_4: bool;
     let _smelt_tmp_5: JsString;
-    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_data_view_set_throwing(&target.clone(), SmeltTypedArrayKind::Int32, (offset) as f64, 7.0, false))); smelt_panic_catch_leave(); smelt_caught } {
+    let smelt_outcome = match smelt_catch_panic(|| smelt_data_view_set_throwing(&target.clone(), SmeltTypedArrayKind::Int32, (offset) as f64, 7.0, false)) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
         Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
@@ -6420,7 +6445,7 @@ pub(crate) fn read_wide(target: &SmeltDataView, width: f64) -> JsString {
     let error;
     'smelt_try_2: {
     if _smelt_tmp_3 {
-    let _smelt_tmp_4: f64 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Uint16, (0.0) as f64, false))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_4: f64 = match smelt_catch_panic(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Uint16, (0.0) as f64, false)) {
         Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
             error = smelt_thrown_value(&*__smelt_error);
@@ -6436,7 +6461,7 @@ pub(crate) fn read_wide(target: &SmeltDataView, width: f64) -> JsString {
     } else {
     _smelt_tmp_6 = width == 4.0;
     if _smelt_tmp_6 {
-    let _smelt_tmp_7: f64 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Uint32, (0.0) as f64, false))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_7: f64 = match smelt_catch_panic(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Uint32, (0.0) as f64, false)) {
         Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
             error = smelt_thrown_value(&*__smelt_error);
@@ -6450,7 +6475,7 @@ pub(crate) fn read_wide(target: &SmeltDataView, width: f64) -> JsString {
     _smelt_tmp_8 = smelt_text!("ok:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
     return _smelt_tmp_8;
     } else {
-    let _smelt_tmp_9: f64 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Float64, (0.0) as f64, false))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_9: f64 = match smelt_catch_panic(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Float64, (0.0) as f64, false)) {
         Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
             error = smelt_thrown_value(&*__smelt_error);
@@ -6479,7 +6504,7 @@ pub(crate) fn read_byte(target: &SmeltDataView, offset: f64) -> JsString {
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: bool;
     let _smelt_tmp_6: JsString;
-    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Uint8, (offset) as f64, false))); smelt_panic_catch_leave(); smelt_caught } {
+    let smelt_outcome = match smelt_catch_panic(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Uint8, (offset) as f64, false)) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
         Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
@@ -6508,7 +6533,7 @@ pub(crate) fn brand_of(target: &SmeltDataView) -> JsString {
     let _smelt_tmp_5: JsString;
     let _smelt_tmp_6: bool;
     let _smelt_tmp_7: JsString;
-    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Float64, (0.0) as f64, false))); smelt_panic_catch_leave(); smelt_caught } {
+    let smelt_outcome = match smelt_catch_panic(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Float64, (0.0) as f64, false)) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
         Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
@@ -6538,7 +6563,7 @@ pub(crate) fn propagated(target: &SmeltDataView) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_4: bool;
     let _smelt_tmp_5: JsString;
-    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| uncaught(target))); smelt_panic_catch_leave(); smelt_caught } {
+    let smelt_outcome = match smelt_catch_panic(|| uncaught(target)) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
         Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),

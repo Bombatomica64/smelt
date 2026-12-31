@@ -197,6 +197,8 @@ impl FunctionEmitter<'_> {
                 })
                 .unwrap_or(ty)
         };
+        // The arguments that come one by one, then what adds a list of them.
+        let mut positional = Vec::new();
         let mut statements = Vec::new();
         for (index, param_ty) in function.params.iter().enumerate() {
             if function.rest == Some(index)
@@ -260,11 +262,24 @@ impl FunctionEmitter<'_> {
                 } else {
                     self.erase_rendered(&arg_text, given_ty)?.into_string()
                 };
-                statements.push(format!("smelt_call_args.push({item_text});"));
+                if statements.is_empty() {
+                    positional.push(item_text);
+                } else {
+                    statements.push(format!("smelt_call_args.push({item_text});"));
+                }
             }
         }
+        let given = RustExpr::chain(if positional.is_empty() {
+            "Vec::new()".to_owned()
+        } else {
+            format!("vec![{}]", positional.join(", "))
+        });
+        if statements.is_empty() {
+            return Ok(given);
+        }
         Ok(RustExpr::atom(format!(
-            "{{ let mut smelt_call_args = Vec::new(); {} smelt_call_args }}",
+            "{{ let mut smelt_call_args = {}; {} smelt_call_args }}",
+            given.as_block_value(),
             statements.join(" ")
         )))
     }
@@ -1130,12 +1145,13 @@ impl FunctionEmitter<'_> {
             // to its identity: a function stored through an erased-rest slot
             // (`const box: Box = { f: plain }`) is still `plain`, so
             // `box.f === plain` holds as in JavaScript.
-            // Reading a value that holds no function is legal; only calling
-            // it throws, so the adapter answers a callable that does.
-            let default_callback = "SmeltErasedFunction { callback: ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| smelt_value_not_callable()), length: 0.0, object: None }";
-            return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_value = {smelt_owned_text}; let smelt_function = smelt_erased_callable(&smelt_value); if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_erased_callback: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| (smelt_function)(smelt_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))); smelt_link_function_identity_key(&smelt_erased_callback, smelt_origin_identity); SmeltErasedFunction {{ callback: smelt_erased_callback, length: smelt_function_length_or(&smelt_value, {length}.0), object: match smelt_value {{ SmeltUnknown::Object(smelt_object) => Some(smelt_object), _ => None }} }} }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
-            ))));
+            return self.untyped_read(
+                Need::CallableHandleRead,
+                format_args!(
+                    "smelt_callable_handle_read({}, {length}.0)",
+                    smelt_owned_text.as_block_value()
+                ),
+            );
         }
         // The callback slot and its return type render in `scope`, the
         // same environment the return value is extracted in below, so a
@@ -1158,7 +1174,7 @@ impl FunctionEmitter<'_> {
             format!("(smelt_function)({args})?", args = args.delimited())
         } else {
             format!(
-                "(smelt_function)({args}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
+                "smelt_erased_invoke(&smelt_function, {args})",
                 args = args.delimited()
             )
         };
@@ -1193,38 +1209,18 @@ impl FunctionEmitter<'_> {
         } else {
             converted_return_text
         };
-        // Reading a value that holds no function is legal; only calling it
-        // throws, so the adapter answers a callable that does.
-        let default_callback = format!(
-            "{{ let smelt_not_callable: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ smelt_value_not_callable() }}); smelt_not_callable }}"
-        );
-        // A callable OBJECT whose `__smelt_call` is the erasure of a
-        // typed callable restores that callable, and the object is then
-        // recorded against the restored callback so erasing it again
-        // answers the object with its properties. Recorded against the
-        // restored callable ITSELF, the entry would own a path back to
-        // its own key (object -> `__smelt_call` adapter -> captured
-        // origin) and could never be swept (`callable_registry`), so the
-        // object is recorded against a fresh forwarding callable
-        // instead: the same JavaScript function (it is linked to the
-        // same identity below), and an allocation only the program holds.
-        //
-        // A fresh adapter of a plain erased FUNCTION records that function
-        // as the one it narrows (`smelt_register_narrowed_callable`), so
-        // erasing the adapter again answers the function itself: the typed
-        // view is a type assertion, which changes nothing at run time. An
-        // erased call through the re-erased value otherwise ran both
-        // adapters, recovering the typed result and erasing it again, on
-        // every call (remeda's prepared lazy functions, once per item). The
-        // restored origin above records nothing: the erased function wraps
-        // it, and an entry on it would keep its own key alive.
         let forwarded_args = (0..function.params.len())
             .map(|index| format!("smelt_arg{index}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_source_value = {smelt_owned_text}; let smelt_function = smelt_erased_callable(&smelt_source_value); if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: {target_text} = if let Some(smelt_original) = smelt_restore_function_origin::<{target_text}>(&smelt_function) {{ if matches!(smelt_source_value, SmeltUnknown::Object(_)) {{ ::std::rc::Rc::new(move |{params}| (smelt_original)({forwarded_args})) }} else {{ smelt_original }} }} else {{ let smelt_adapter: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let smelt_result = {call_text}; {return_text} }}); if matches!(smelt_source_value, SmeltUnknown::Function(_)) {{ smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); }} smelt_adapter }}; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
-        ))))
+        let pointee = shared_pointee(&target_text)?;
+        self.untyped_read(
+            Need::TypedCallable,
+            format_args!(
+                "smelt_typed_callable::<{pointee}>({smelt_owned_text}, |smelt_function| ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let smelt_result = {call_text}; {return_text} }}), |smelt_original| ::std::rc::Rc::new(move |{params}| (smelt_original)({forwarded_args})))",
+                smelt_owned_text = smelt_owned_text.as_block_value()
+            ),
+        )
     }
 
     /// Extraction at a tuple.
@@ -1314,4 +1310,12 @@ impl FunctionEmitter<'_> {
             None => self.generated_record_from_unknown_expr(text, target),
         }
     }
+}
+
+/// The `T` of a function type spelled `Rc<T>`.
+fn shared_pointee(shared: &str) -> Result<&str, EmitError> {
+    shared
+        .strip_prefix("::std::rc::Rc<")
+        .and_then(|rest| rest.strip_suffix('>'))
+        .ok_or_else(|| EmitError::new(format!("the function type `{shared}` is not shared")))
 }

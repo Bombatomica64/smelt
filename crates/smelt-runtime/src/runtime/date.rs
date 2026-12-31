@@ -151,6 +151,9 @@ impl SmeltFromUnknown for SmeltDate {
 /// The local time zone's offset from UTC, in seconds, at the time value `t`
 /// (`LocalTZA(t, true)`); `None` past chrono's range.
 fn smelt_date_local_offset(t: i64) -> Option<i32> { smelt_date_offset_in(t, &chrono::Local) }
+/// `LocalTime(t)`: `t` plus that offset, `NaN` where there is none.
+#[allow(dead_code)]
+fn smelt_date_local_time(t: f64) -> f64 { if !t.is_finite() { return f64::NAN; } smelt_date_local_offset(t as i64).map_or(f64::NAN, |offset| t + f64::from(offset * 1000)) }
 /// The offset at a UTC instant in the selected zone.
 fn smelt_date_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; chrono::DateTime::<chrono::Utc>::from_timestamp_millis(t).map(|utc| zone.offset_from_utc_datetime(&utc.naive_utc()).fix().local_minus_utc()) }
 //~ A wall-clock time the zone skips (the spring-forward gap) is read with the
@@ -160,8 +163,40 @@ fn smelt_date_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { u
 /// The offset, in seconds, that `UTC(t)` subtracts from the local time value
 /// `t` (whose UTC fields are the wall-clock time); `None` past chrono's range.
 fn smelt_date_utc_offset_for_local(t: i64) -> Option<i32> { smelt_date_wall_offset_in(t, &chrono::Local) }
+/// `UTC(t)` of the local time value `t`: `t` minus the offset the process zone
+/// gives that wall-clock time.
+#[allow(dead_code)]
+fn smelt_date_utc_from_local(t: i64) -> i64 { if t == i64::MIN { return t; } smelt_date_utc_offset_for_local(t).map_or(i64::MIN, |offset| t - i64::from(offset) * 1000) }
 /// The offset used to interpret wall-clock fields in the selected zone.
 fn smelt_date_wall_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; let naive = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(t)?.naive_utc(); match zone.offset_from_local_datetime(&naive) { chrono::LocalResult::Single(local) => Some(local.fix().local_minus_utc()), chrono::LocalResult::Ambiguous(first, second) => Some(first.fix().local_minus_utc().max(second.fix().local_minus_utc())), chrono::LocalResult::None => naive.checked_sub_signed(chrono::TimeDelta::days(1)).map(|before| zone.offset_from_utc_datetime(&before).fix().local_minus_utc()) } }
+// @smelt:item-end
+
+// @smelt:item smelt_date_from_parts when date_from_parts
+/// ECMA-262 `MakeDate` and `TimeClip` of a year, a month and what follows, as
+/// milliseconds: each part is truncated and may lie outside its calendar range,
+/// carrying into the next unit; a year in 0..=99 means 19xx. `i64::MIN` is `NaN`.
+//~ Only the year and the month go through the calendar; the rest is arithmetic, as
+//~ the specification states it.
+fn smelt_date_from_parts(parts: [f64; 7]) -> i64 {
+    if !parts.iter().all(|part| part.is_finite()) { return i64::MIN; }
+    let [year, month, day, hour, minute, second, milli] = parts.map(f64::trunc);
+    let year = if (0.0..=99.0).contains(&year) { 1900.0 + year } else { year };
+    let calendar_year = year + (month / 12.0).floor();
+    i32::try_from(calendar_year as i64).ok()
+        .and_then(|calendar_year| chrono::NaiveDate::from_ymd_opt(calendar_year, month.rem_euclid(12.0) as u32 + 1, 1))
+        .map(|first| {
+            let days = first.signed_duration_since(chrono::NaiveDate::default()).num_days() as i32;
+            let units = [(f64::from(days) + day - 1.0, 86_400_000.0), (hour, 3_600_000.0), (minute, 60_000.0), (second, 1_000.0), (milli, 1.0)];
+            units.map(|(count, unit)| count * unit).iter().sum::<f64>()
+        })
+        .filter(|time| time.abs() <= 8.64e15)
+        .map_or(i64::MIN, |time| time as i64)
+}
+// @smelt:item-end
+
+// @smelt:item smelt_time_value when time_value
+/// The number a time value is: `i64::MIN`, past every date, stands for `NaN`.
+fn smelt_time_value(ms: f64) -> f64 { if ms.abs() <= 8.64e15 { ms } else { f64::NAN } }
 // @smelt:item-end
 
 // @smelt:item smelt_unknown_date_zone when date_timezone_context
