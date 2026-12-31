@@ -185,3 +185,16 @@ fn operand_writes_in_place() -> TestResult {
 fn operand_calls_in_place() -> TestResult {
     verified_program("operand_calls_in_place", &[]).map(drop)
 }
+
+/// Rule: a spread takes the properties of its object where it stands, before the
+/// literal's later properties are evaluated.
+///
+/// Behaviour, against Node: records, generic ones, class instances, dictionaries,
+/// lists and untyped values, whose properties a later one sets, adds, deletes or
+/// replaces; getters, that run in their turn, also for a property that is replaced;
+/// spreads in loops, a `try` and an `async` function. A call that stores into nothing
+/// leaves the record to be read as the new one is built.
+#[test]
+fn spread_reads_in_order() -> TestResult {
+    verified_program("spread_reads_in_order", &[]).map(drop)
+}

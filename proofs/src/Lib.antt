@@ -42,6 +42,7 @@ pub mod Seen
 pub mod Settled
 pub mod Sharing
 pub mod Shrink
+pub mod Spread
 pub mod Store
 pub mod Sum
 pub mod Table

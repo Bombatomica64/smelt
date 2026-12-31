@@ -101,6 +101,7 @@ mod list_writes;
 mod method_walk;
 mod operation_code;
 mod record_stores;
+mod spread_reads;
 
 pub use captured_reads::{CapturedReads, captured_reads, operand_base};
 pub use collection_walk::{CollectionStep, collection_walks_that_write, enumerations_that_delete};
@@ -111,6 +112,7 @@ pub(crate) use operation_code::Runs;
 use operation_code::{rvalue_compared_operands, rvalue_property_key};
 use record_stores::{RecordStores, StoredReads, members};
 use smelt_hir::{Symbol, Type, TypeId};
+pub(crate) use spread_reads::{SpreadRead, Taking, record_name, spread_reads};
 
 use crate::getter_names::ReadKey;
 use crate::getters::{Getters, makes_erased_getters, stores_getters};
@@ -939,9 +941,11 @@ impl<'mir> Analysis<'mir> {
                 let mut effect = Effect::default();
                 for_each_site(body.blocks, |_, statement, terminator| {
                     effect.merge(self.site_effect(frame, statement, terminator));
-                    effect
-                        .stores
-                        .merge(&self.own_store(body, statement, terminator).stores);
+                    let own = self.own_store(body, statement, terminator);
+                    // What the caller holds is older than what the body makes.
+                    if !own.is_into_made(body, |_| true) {
+                        effect.stores.merge(&own.stores);
+                    }
                 });
                 effect.mut_fresh.clear();
                 let key = body.key;

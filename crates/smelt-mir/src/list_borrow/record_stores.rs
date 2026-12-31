@@ -15,8 +15,10 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId};
 
-use super::{Analysis, BodyFacts, HazardRoute, ListBorrowFacts, for_each_site, site_value};
-use crate::{BodyKey, LocalId, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator};
+use super::{Analysis, BodyFacts, HazardRoute, ListBorrowFacts, Site, for_each_site, site_value};
+use crate::{
+    BodyKey, LocalId, LocalKind, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
+};
 
 /// The record fields read by a statement that may store into the same object,
 /// by the body and what the statement defines (`None` for one that only
@@ -150,6 +152,44 @@ pub(super) struct OwnStore {
     pub(super) through: Option<LocalId>,
     /// What the store may reach.
     pub(super) stores: RecordStores,
+}
+
+impl OwnStore {
+    /// Whether the store is into an object that `body` made itself, at a site that
+    /// `counts`. No name an object had before such a site is one of it.
+    pub(super) fn is_into_made(&self, body: &BodyFacts<'_>, counts: impl Fn(Site) -> bool) -> bool {
+        // A variable of the source may be set by a closure, too.
+        let Some(base) = self.through.filter(|base| {
+            body.locals
+                .get(base.index())
+                .is_some_and(|decl| matches!(decl.kind, LocalKind::Temp))
+        }) else {
+            return false;
+        };
+        let (mut is_made, mut is_other) = (false, false);
+        for_each_site(body.blocks, |site, statement, terminator| {
+            let defined = statement
+                .and_then(Statement::defs)
+                .or_else(|| terminator.and_then(Terminator::defs));
+            if defined == Some(base) {
+                let makes = matches!(
+                    site_value(statement, terminator),
+                    Some(
+                        Rvalue::Dict(..)
+                            | Rvalue::DictCopy { .. }
+                            | Rvalue::Struct { .. }
+                            | Rvalue::RecordSpread { .. }
+                    )
+                );
+                if makes && counts(site) {
+                    is_made = true;
+                } else {
+                    is_other = true;
+                }
+            }
+        });
+        is_made && !is_other
+    }
 }
 
 impl Analysis<'_> {

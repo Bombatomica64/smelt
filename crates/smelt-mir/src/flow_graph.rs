@@ -114,6 +114,26 @@ impl FlowGraph {
         order
     }
 
+    /// The blocks that run between `from` and `to`, two blocks of which the first
+    /// comes before the second on every path: those on a path from one to the other
+    /// that does not come back to `from`. `to` is one of them where such a path
+    /// passes it on the way.
+    #[must_use]
+    pub fn between(&self, from: usize, to: usize) -> Vec<usize> {
+        let mut onwards = self.clone();
+        for targets in &mut onwards.successors {
+            targets.retain(|target| *target != from);
+        }
+        let mut leads_to = vec![false; self.successors.len()];
+        let back = Self::new(to, onwards.predecessors());
+        for block in back.post_order(back.successors[to].iter().copied()) {
+            leads_to[block] = true;
+        }
+        let mut between = onwards.post_order(onwards.successors[from].iter().copied());
+        between.retain(|block| leads_to[*block]);
+        between
+    }
+
     /// The blocks the entry leads to, each before the blocks it leads to, but
     /// along a cycle.
     #[must_use]
