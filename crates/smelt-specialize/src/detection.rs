@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oxc::allocator::Allocator;
-use oxc::ast::ast::{Class, ClassElement, Decorator, MethodDefinitionKind};
+use oxc::ast::ast::{Class, ClassElement, Decorator, MethodDefinition, MethodDefinitionKind};
 use oxc::ast_visit::{Visit, walk};
 use oxc::parser::Parser;
 use oxc::span::SourceType;
@@ -274,29 +274,50 @@ struct Decorators {
 }
 
 /// Whether the program itself calls the decorators of `class`, where the class is
-/// evaluated: every one of them is on a method with a body.
+/// evaluated: every one of them is on a member, none on the class.
 ///
 /// The frontend writes such a class as one that makes the calls
 /// (`smelt_frontend_ts`, `lowering/decorators.rs`), so nothing of it is left to
 /// run while the program is built. One class is never half of each.
 #[must_use]
 pub fn calls_decorators_in_place(class: &Class<'_>) -> bool {
-    let mut decorated = false;
     class.id.is_some()
         && class.decorators.is_empty()
+        && has_decorators(class)
         && class.body.body.iter().all(|element| match element {
             ClassElement::MethodDefinition(method) => {
-                decorated |= !method.decorators.is_empty();
-                (method.decorators.is_empty()
-                    || method.kind == MethodDefinitionKind::Method && method.value.body.is_some())
-                    && (method.value.params.items.iter())
-                        .all(|parameter| parameter.decorators.is_empty())
+                !decorates_a_parameter(method)
+                    && (method.decorators.is_empty()
+                        || method.kind != MethodDefinitionKind::Constructor
+                            && method.value.body.is_some())
             }
-            ClassElement::PropertyDefinition(property) => property.decorators.is_empty(),
-            ClassElement::AccessorProperty(accessor) => accessor.decorators.is_empty(),
-            ClassElement::StaticBlock(_) | ClassElement::TSIndexSignature(_) => true,
+            ClassElement::PropertyDefinition(_)
+            | ClassElement::AccessorProperty(_)
+            | ClassElement::StaticBlock(_)
+            | ClassElement::TSIndexSignature(_) => true,
         })
-        && decorated
+}
+
+/// Whether `class` or a member of it has a decorator.
+#[must_use]
+pub fn has_decorators(class: &Class<'_>) -> bool {
+    !class.decorators.is_empty()
+        || class.body.body.iter().any(|element| match element {
+            ClassElement::MethodDefinition(method) => {
+                !method.decorators.is_empty() || decorates_a_parameter(method)
+            }
+            ClassElement::PropertyDefinition(property) => !property.decorators.is_empty(),
+            ClassElement::AccessorProperty(accessor) => !accessor.decorators.is_empty(),
+            ClassElement::StaticBlock(_) | ClassElement::TSIndexSignature(_) => false,
+        })
+}
+
+/// Whether `method` has a decorator on a parameter.
+fn decorates_a_parameter(method: &MethodDefinition<'_>) -> bool {
+    let parameters = &method.value.params.items;
+    parameters
+        .iter()
+        .any(|parameter| !parameter.decorators.is_empty())
 }
 
 impl<'a> Visit<'a> for Decorators {
@@ -304,10 +325,25 @@ impl<'a> Visit<'a> for Decorators {
         if calls_decorators_in_place(class) {
             // What the members hold is read all the same.
             for element in &class.body.body {
-                if let ClassElement::MethodDefinition(method) = element {
-                    self.visit_function(&method.value, ScopeFlags::Function);
-                } else {
-                    self.visit_class_element(element);
+                match element {
+                    ClassElement::MethodDefinition(method) => {
+                        self.visit_function(&method.value, ScopeFlags::Function);
+                    }
+                    ClassElement::PropertyDefinition(field) => {
+                        field
+                            .value
+                            .iter()
+                            .for_each(|value| self.visit_expression(value));
+                    }
+                    ClassElement::AccessorProperty(accessor) => {
+                        accessor
+                            .value
+                            .iter()
+                            .for_each(|value| self.visit_expression(value));
+                    }
+                    ClassElement::StaticBlock(_) | ClassElement::TSIndexSignature(_) => {
+                        self.visit_class_element(element);
+                    }
                 }
             }
         } else {
@@ -402,18 +438,18 @@ mod tests {
     }
 
     #[test]
-    fn detects_typescript_member_decorators() -> Result<(), String> {
+    fn detects_typescript_parameter_decorators() -> Result<(), String> {
         let detected = detect_specialization_modules(&[module(
             "model.ts",
             HostLanguage::TypeScript,
-            "class Model {\n  @bound accessor value = 1;\n}",
+            "class Model {\n  constructor(@bound value: number) {}\n}",
             &[],
         )]);
         let model = detected
             .first()
             .ok_or_else(|| "model.ts was not detected".to_owned())?;
         if model.reasons != vec![DetectionReason::TypeScriptDecorator] {
-            return Err("standard member decorators were not detected".to_owned());
+            return Err("parameter decorators were not detected".to_owned());
         }
         Ok(())
     }
@@ -450,30 +486,28 @@ mod tests {
         ));
         assert!(!is_detected("const text = `${`a`}\n@name`;\n"));
         assert!(is_detected("const quote = /['\"]/;\n@sealed class A {}\n"));
-        assert!(is_detected(
-            "const half = 4 / 2; class A { @bound held = 1 } // '/"
-        ));
+        assert!(is_detected("const half = 4 / 2; @bound class A {} // '/"));
         assert!(is_detected(
             "class A { constructor(@inject private a: string) {} }"
         ));
     }
 
     #[test]
-    fn detects_same_line_typescript_member_decorators() {
+    fn detects_same_line_typescript_class_decorators() {
         let detected = detect_specialization_modules(&[module(
             "model.ts",
             HostLanguage::TypeScript,
-            "class Model { @bound held = 1 }",
+            "@bound class Model { held = 1 }",
             &[],
         )]);
         assert_eq!(detected.len(), 1);
     }
 
-    /// The program calls the decorators of a class that has them on its methods
-    /// alone. Any other decorator of the class, and one inside a method, leaves the
-    /// class to the run at build time.
+    /// The program calls the decorators of a class that has them on its members
+    /// alone. One of the class itself or of a parameter, and one inside a method,
+    /// leaves the class to the run at build time.
     #[test]
-    fn decorators_on_methods_alone_run_with_the_program() {
+    fn decorators_on_members_alone_run_with_the_program() {
         let is_detected = |source: &str| {
             !detect_specialization_modules(&[module(
                 "model.ts",
@@ -486,14 +520,17 @@ mod tests {
         for source in [
             "class A { @bound go() {} }",
             "class A { held = 1; @bound static go() {} @bound #own() {} }",
+            "class A { @bound go() {} @bound held = 1 }",
+            "class A { @bound accessor held = 1; accessor plain = 2; }",
+            "class A { @bound get held() { return 1; } @bound set held(v) {} }",
         ] {
             assert!(!is_detected(source), "{source}");
         }
         for source in [
             "@sealed class A { @bound go() {} }",
-            "class A { @bound go() {} @bound held = 1 }",
-            "class A { @bound go() {} @bound accessor held = 1 }",
-            "class A { @bound go() {} @bound get held() { return 1; } }",
+            "@sealed class A { @bound held = 1 }",
+            "class A { @bound held = 1; go(@inject held: string) {} }",
+            "class A { @bound held = class { @sealed go() { @sealed class B {} } } }",
             "class A { @bound go(@inject held: string) {} }",
             "class A { @bound go() { @sealed class B {} } }",
             "const A = class { @bound go() {} };",

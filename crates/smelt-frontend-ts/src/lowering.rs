@@ -1976,9 +1976,8 @@ struct ModuleBuilder<'ctx> {
     /// source order with the static field initializers
     /// (`ModuleBuilder::touch_class_static_initializers`).
     class_static_blocks: HashMap<smelt_hir::ItemId, Vec<StaticBlockSlot>>,
-    /// The type of each slot the class being lowered holds a decorated method
-    /// in, by the method's name (`lowering::decorators`).
-    decorated_slots: HashMap<String, smelt_hir::TypeId>,
+    /// What the slots of the class being lowered hold (`lowering::decorators`).
+    decorated_slots: decorators::SlotTypes,
     /// The per-evaluation class whose members are being lowered, if any: its
     /// constructor takes the frame, its methods and its frame's methods bind
     /// the class name to it.
