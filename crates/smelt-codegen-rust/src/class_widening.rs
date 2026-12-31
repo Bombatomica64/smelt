@@ -73,6 +73,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::classes::find_class;
+use crate::emitter::ViewedMethod;
 use crate::rust::RustExpr;
 
 /// The companion name of a widened class's converting view type.
@@ -291,7 +292,7 @@ pub(crate) struct WidenedField {
     /// source's callable behind an adapter converting exactly those.
     pub(crate) callable: Option<CallableSlot>,
     /// For the slot of a method that runs on a view: that method, on `self`.
-    pub(crate) method: Option<String>,
+    pub(crate) method: Option<ViewedMethod>,
     /// For a record over the class's parameters whose handle can be seen at
     /// other type arguments (`crate::view_retarget`): how.
     pub(crate) record: Option<RecordSlot>,
@@ -918,9 +919,7 @@ pub(crate) fn widened_fields(
             generic: mentioned.iter().any(|param| scoped.contains(param)),
             presence,
             callable,
-            method: emitter
-                .viewed_slot(class, field.name)?
-                .map(RustExpr::into_string),
+            method: emitter.viewed_slot(class, field.name)?,
             record,
             erase,
             kept,
@@ -1299,27 +1298,54 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             // view's arguments goes to the source's, the answer comes back.
             declared.push(format!("fn {view_read}(&self) -> {slot_ty};"));
             declared.push(format!("fn {view_write}(&self, value: {slot_ty});"));
-            implemented.push(format!(
-                "fn {view_read}(&self) -> {slot_ty} {{ {} }}",
-                converted(
-                    &format!("self.source.{read}().clone()"),
-                    &callable.adapter(true, idents)
+            let seen = converted(
+                &format!("self.source.{read}().clone()"),
+                &callable.adapter(true, idents),
+            );
+            let given = converted("value", &callable.adapter(false, idents));
+            // A function assigned through this view is the one it answers again.
+            let (seen, given) = if matches!(method, Some(ViewedMethod::Asked { .. })) {
+                (
+                    format!(
+                        "smelt_restore_function_origin::<{slot_ty}>(&*self.source.{read}()).unwrap_or_else(|| {{ {seen} }})"
+                    ),
+                    format!(
+                        "let smelt_origin = value.clone(); let smelt_given: {} = {{ {given} }}; smelt_register_function_origin(&smelt_given, smelt_origin); smelt_given",
+                        source_side(slot_ty, idents)
+                    ),
                 )
-            ));
+            } else {
+                (seen, given)
+            };
+            implemented.push(format!("fn {view_read}(&self) -> {slot_ty} {{ {seen} }}"));
             implemented.push(format!(
-                "fn {view_write}(&self, value: {slot_ty}) {{ *self.source.{write}() = {{ {} }}; }}",
-                converted("value", &callable.adapter(false, idents))
+                "fn {view_write}(&self, value: {slot_ty}) {{ *self.source.{write}() = {{ {given} }}; }}"
             ));
             true
         } else {
             false
         };
+        if let Some(ViewedMethod::Asked { name: called, .. }) = method {
+            declared.push(format!("fn {read}_is_method(&self) -> bool;"));
+            implemented.push(format!(
+                "fn {read}_is_method(&self) -> bool {{ smelt_is_method(&*self.source.{read}(), {called:?}) }}"
+            ));
+        }
         let (on_read, on_write) = if forwarded {
             (
-                method.as_ref().map_or_else(
-                    || format!("return SmeltFieldRead::Owned(smelt_view.{view_read}());"),
-                    |own| format!("let _ = smelt_view; return SmeltFieldRead::Owned({own});"),
-                ),
+                match method {
+                    None => format!("return SmeltFieldRead::Owned(smelt_view.{view_read}());"),
+                    Some(ViewedMethod::Held(own)) => {
+                        format!(
+                            "let _ = smelt_view; return SmeltFieldRead::Owned({});",
+                            own.delimited()
+                        )
+                    }
+                    Some(ViewedMethod::Asked { method: own, .. }) => format!(
+                        "return SmeltFieldRead::Owned(if smelt_view.{read}_is_method() {{ {} }} else {{ smelt_view.{view_read}() }});",
+                        own.delimited()
+                    ),
+                },
                 format!(
                     "let smelt_value = smelt_view.{view_read}(); return SmeltFieldWrite::converted(smelt_value, move |smelt_value| smelt_view.{view_write}(smelt_value));"
                 ),

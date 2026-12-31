@@ -65,6 +65,9 @@ declare_needs! {
     /// (`smelt_link_function_identity`): keyed by the address of the callable,
     /// so they hold no erased value.
     FunctionIdentity,
+    /// The question whether a slot still holds the method of its class
+    /// (`smelt_is_method`), which a view of an object asks.
+    MethodSlots,
     /// The containers whose keys compare by JavaScript's SameValueZero, which
     /// is also how Python finds a function: `SmeltJsMap` and `SmeltJsSet`.
     JsKeyed,
@@ -759,6 +762,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     // An adapter of a function takes the name with the identity.
     (Need::FunctionNames, &[Need::FunctionIdentity]),
+    (Need::MethodSlots, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     (
         Need::AccessorDicts,
@@ -1610,6 +1614,9 @@ impl RuntimeDemand {
         }
         if !strays.is_empty() {
             demand.add(Need::Strays);
+            if strays.replaces_methods() {
+                demand.add(Need::MethodSlots);
+            }
             if strays.sides_keep() {
                 demand.add(Need::SideProperties);
             }

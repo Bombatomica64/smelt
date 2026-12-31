@@ -48,6 +48,16 @@ fn an_override_runs_in_a_class_of_one_type() -> TestResult {
     verify_node_parity("overridden_in_a_class_of_one_type")
 }
 
+/// Rule: an object that is given a function in place of a method (`loud.set = ...`) calls
+/// that one; every other object of the program still runs the method on the view.
+///
+/// Behaviour, against Node: assigned by the object's own type and by the wider one, beside
+/// objects of the same class, and of the class above, that keep theirs.
+#[test]
+fn an_assigned_method_leaves_the_others_theirs() -> TestResult {
+    verify_node_parity("method_assigned_beside_an_override")
+}
+
 /// Rule: an inherited override takes the type arguments of the class that inherits it.
 #[test]
 fn an_inherited_override_takes_its_type_arguments() -> TestResult {

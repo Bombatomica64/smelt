@@ -468,6 +468,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "function_list_links" => Need::FunctionListLinks,
         "viewed_lists" => Need::ViewedLists,
         "function_identity" => Need::FunctionIdentity,
+        "method_slots" => Need::MethodSlots,
         "js_keyed" => Need::JsKeyed,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,

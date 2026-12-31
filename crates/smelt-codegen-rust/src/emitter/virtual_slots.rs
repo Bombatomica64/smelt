@@ -347,7 +347,7 @@ impl FunctionEmitter<'_> {
         let field = self
             .structural_record_fields(instance_ty)
             .and_then(|fields| fields.into_iter().find(|field| field.name == slot));
-        Ok(Some(match field {
+        let bound = match field {
             // Bound at the type the slot is stored at.
             Some(_) if self.redeclared_field_storage(instance_ty, slot).is_some() => {
                 substituted_closure
@@ -356,26 +356,73 @@ impl FunctionEmitter<'_> {
                 .record_slot_abi_adapter(&substituted_closure, instance_ty, &stored)?
                 .unwrap_or(substituted_closure),
             None => substituted_closure,
+        };
+        Ok(Some(match receiver {
+            SlotReceiver::WeakSelf { .. } => self.known_as_method(bound, instance_ty, slot)?,
+            SlotReceiver::SourceValue | SlotReceiver::View => bound,
         }))
+    }
+
+    /// `bound`, what the slot of the method `slot` holds in a new instance, known as that
+    /// method where the program may put another function there: a view asks
+    /// ([`ViewedMethod::Asked`]).
+    fn known_as_method(
+        &self,
+        bound: RustExpr,
+        instance_ty: TypeId,
+        slot: Symbol,
+    ) -> Result<RustExpr, EmitError> {
+        let method = self
+            .class_for_type(instance_ty)
+            .filter(|_| self.context.strays().replaces_method(slot))
+            .and_then(|class| self.find_class_method_function(class.name, slot));
+        let identity = match method {
+            // One with rest parameters may be stored erased, which has no such name.
+            Some(own) if own.rest.is_none() => {
+                crate::class_proto::method_identity_expr(self.mir, own)?
+            }
+            Some(_) | None => None,
+        };
+        Ok(match identity {
+            Some(own) => RustExpr::atom(format!(
+                "{{ let smelt_slot_method = {}; smelt_link_function_identity_key(&smelt_slot_method, {}); smelt_slot_method }}",
+                bound.delimited(),
+                own.delimited()
+            )),
+            None => bound,
+        })
     }
 
     /// What a view of `class` answers for the method slot `slot`, in the class's `impl`:
     /// the method on the view, where it runs on one ([`Self::runs_on_views`]) and the
-    /// slot holds nothing else. The slot of the object would convert the arguments to
+    /// slot holds the method. The slot of the object would convert the arguments to
     /// the object's own types.
     pub(crate) fn viewed_slot(
         &self,
         class: &MirClass,
         slot: Symbol,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let runs = self.context.strays().holds_the_method(slot)
-            && self
-                .find_class_method_function(class.name, slot)
-                .is_some_and(|method| self.runs_on_views(class.name, method));
-        match crate::classes::class_self_type(self.mir, class.name).filter(|_| runs) {
-            Some(own) => self.own_virtual_slot(own, slot, &SlotReceiver::View),
-            None => Ok(None),
-        }
+    ) -> Result<Option<ViewedMethod>, EmitError> {
+        let is_replaced = self.context.strays().replaces_method(slot);
+        let runs = self
+            .find_class_method_function(class.name, slot)
+            .is_some_and(|method| {
+                self.runs_on_views(class.name, method) && !(is_replaced && method.rest.is_some())
+            });
+        let Some(own) = crate::classes::class_self_type(self.mir, class.name).filter(|_| runs)
+        else {
+            return Ok(None);
+        };
+        let Some(method) = self.own_virtual_slot(own, slot, &SlotReceiver::View)? else {
+            return Ok(None);
+        };
+        Ok(Some(if is_replaced {
+            ViewedMethod::Asked {
+                method,
+                name: self.symbol_source_name(slot)?.to_owned(),
+            }
+        } else {
+            ViewedMethod::Held(method)
+        }))
     }
 
     /// How the parameters of a slot closure are spelled in `scope`. The
@@ -1082,6 +1129,20 @@ impl FunctionEmitter<'_> {
             .then_some(function)
         })
     }
+}
+
+/// The method that a view answers for a slot of its object.
+pub(crate) enum ViewedMethod {
+    /// Of a slot that holds it in every object.
+    Held(RustExpr),
+    /// Of one that the program assigns too: it is the answer while the slot of the object
+    /// holds the method called `name`.
+    Asked {
+        /// The method, on the view.
+        method: RustExpr,
+        /// Its name in the program.
+        name: String,
+    },
 }
 
 /// What answers a method slot of a record.
