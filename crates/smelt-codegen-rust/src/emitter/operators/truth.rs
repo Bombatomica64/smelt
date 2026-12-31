@@ -8,7 +8,6 @@ use smelt_hir::{Type, TypeId};
 use smelt_mir::{Constant, Operand};
 
 use super::super::FunctionEmitter;
-use super::super::bigint::TagReading;
 use crate::EmitError;
 use crate::rust::RustExpr;
 
@@ -79,24 +78,6 @@ pub(in crate::emitter) enum Untested {
     Dropped,
     /// It is read all the same.
     Read,
-}
-
-/// The arms of a match over an erased value that say whether it is truthy,
-/// each pattern in `open` and `close`.
-fn tag_arms(open: &str, close: &str, big_integer: &str) -> String {
-    let arm = |pattern: &str, test: &str| format!("{open}{pattern}{close} => {test}");
-    format!(
-        "{}, {}, {}, {big_integer}{open}SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_){close} => true",
-        arm("SmeltUnknown::Bool(smelt_value)", "*smelt_value"),
-        arm(
-            "SmeltUnknown::Number(smelt_value)",
-            "*smelt_value != 0.0 && !smelt_value.is_nan()"
-        ),
-        arm(
-            "SmeltUnknown::String(smelt_value)",
-            "!smelt_value.is_empty()"
-        ),
-    )
 }
 
 impl Truth {
@@ -275,11 +256,13 @@ impl FunctionEmitter<'_> {
                 } else {
                     value.read_in_place()
                 };
-                RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match &{}{erased} {{ None => false, Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, {} }}",
-                    read.tight(),
-                    tag_arms("Some(", ")", &self.present_tag_arms(TagReading::Truth)),
-                )))
+                RustExpr::chain(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "{}{erased}.as_ref().is_some_and(smelt_erased_truthy)",
+                        read.tight()
+                    ),
+                ))
             }
             Truth::Present(_) => RustExpr::atom(format!(
                 "match {} {{ Some(smelt_value) => {}, None => false }}",
@@ -343,14 +326,7 @@ impl FunctionEmitter<'_> {
                 } else {
                     value.clone()
                 };
-                RustExpr::atom(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "match {} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => false, {} }}",
-                        erased.looked_at().delimited(),
-                        tag_arms("", "", &self.optional_tag_arms(TagReading::Truth)),
-                    ),
-                ))
+                self.untyped_truth(&erased)?
             }
             Truth::Present(present) => self.write_present_truth(present, value)?,
             Truth::Always | Truth::Never => RustExpr::path((*truth == Truth::Always).to_string()),
