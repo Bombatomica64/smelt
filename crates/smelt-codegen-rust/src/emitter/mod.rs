@@ -140,6 +140,7 @@ mod coercion;
 pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
+mod looked_up;
 mod part_ref;
 mod proto_argument;
 pub(crate) mod record_absence;
@@ -592,7 +593,7 @@ impl EmitContext {
                 crate::union_instances::FieldUnions::of(
                     mir,
                     &|name| self.is_generic_candidate(mir, name),
-                    self.lifting_facts.missing(mir),
+                    self.body_analyses.missing_elements(mir),
                 )
             })
             .instance(mir, ty);

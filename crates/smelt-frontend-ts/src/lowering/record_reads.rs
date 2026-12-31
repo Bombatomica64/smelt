@@ -345,12 +345,15 @@ impl ModuleBuilder<'_> {
     /// answer for the type's Rust default than for `undefined`.
     ///
     /// A type with falsy inhabitants answers a truthiness test through its
-    /// default, but not `=== undefined`. An erased or generic type (`unknown`,
-    /// `T`) already represents `undefined` itself, and wrapping it in `Option`
-    /// would only add a second encoding of absence.
+    /// default, but not `=== undefined`. A type parameter `T` may be any type, so
+    /// its default answers no test. An erased type (`unknown`) already represents
+    /// `undefined` itself, and wrapping it in `Option` would only add a second
+    /// encoding of absence.
     pub(in crate::lowering) fn test_needs_absence(&self, ty: TypeId, test: PresenceTest) -> bool {
         !self.is_nullishable_type(ty)
             && (self.type_is_always_truthy_object_surface(ty)
+                || !matches!(test, PresenceTest::Object | PresenceTest::HandedOver)
+                    && matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { .. }))
                 || matches!(
                     test,
                     PresenceTest::HandedOver | PresenceTest::TestedAndHandedOver
@@ -409,8 +412,10 @@ impl ModuleBuilder<'_> {
             return read;
         };
         // A comparison with `undefined` reads the element itself as one that
-        // may be missing.
-        if test != PresenceTest::NullishComparison && self.test_needs_absence(ty, test) {
+        // may be missing, where its type is known.
+        let compared = test == PresenceTest::NullishComparison
+            && !matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { .. }));
+        if !compared && self.test_needs_absence(ty, test) {
             let widened = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty);
             if let Some(slot) = body.expr_at_mut(read) {
                 slot.ty = widened;
@@ -598,6 +603,57 @@ impl ModuleBuilder<'_> {
             .insert(source_span(declaration));
     }
 
+    /// Remember that the local declared at `declaration` takes an item of a list
+    /// by a pattern, which may not be there.
+    pub(in crate::lowering) fn note_item_local(&mut self, declaration: Span) {
+        self.ctx
+            .record_reads
+            .item_locals
+            .insert(source_span(declaration));
+    }
+
+    /// `item` for a slot of type `slot` that has no room for an absent one, where
+    /// it is a local that takes an item of a list by a pattern: what `xs[i]` is
+    /// there, the value its type gives a missing element. A `null` stays one, and
+    /// an erased item holds its own absence.
+    pub(in crate::lowering) fn item_at_slot(
+        &mut self,
+        item: smelt_hir::ExprId,
+        slot: Option<TypeId>,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        slot.filter(|slot| !self.admits_absent(*slot))?;
+        let ExprKind::Local(local) = body.expr_at(item)?.kind else {
+            return None;
+        };
+        let declared = source_span(body.local_at(local)?.span);
+        if !self.ctx.record_reads.item_locals.contains(&declared) {
+            return None;
+        }
+        let types = &self.ctx.krate.types;
+        let Some(&Type::Optional(ty, _)) = types.get(Self::expr_ty(body, item)) else {
+            return None;
+        };
+        if matches!(types.get(ty), Some(Type::Unknown)) {
+            return None;
+        }
+        let absent = self.ctx.krate.types.intern(Type::UNDEFINED);
+        let span = Self::body_expr_span(body, item);
+        let fallback = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Undefined),
+            ty: absent,
+            span,
+        });
+        Some(body.push_expr(Expr {
+            kind: ExprKind::OptionalDefault {
+                optional: item,
+                fallback,
+            },
+            ty,
+            span,
+        }))
+    }
+
     /// Remember that the source asserts the type of `value`, where that reads a
     /// list element or a record entry.
     pub(in crate::lowering) fn note_asserted_read(
@@ -654,6 +710,9 @@ impl ModuleBuilder<'_> {
         if asserted_read && read == value && self.record_read_may_miss(body, value) {
             let lookup = self.record_lookup(value, body);
             return self.checked_present(lookup, &hand_over, body);
+        }
+        if let Some(item) = self.item_at_slot(value, Some(slot), body) {
+            return item;
         }
         let types = &self.ctx.krate.types;
         if let Some(ExprKind::Local(local)) = body.expr_at(value).map(|expr| &expr.kind) {

@@ -1477,6 +1477,16 @@ pub(crate) fn visit_type_params(
     }
 }
 
+/// The type parameter a `T` or a `T | undefined` is a value of. One a function type
+/// lists as its own is erased, so a value of it is none.
+pub(crate) fn bare_type_param(mir: &Mir, ty: TypeId) -> Option<Symbol> {
+    let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+    let Type::TypeParam { name } = mir.types.get(payload)? else {
+        return None;
+    };
+    (!name.is_own_param()).then_some(*name)
+}
+
 /// Return whether `name` occurs anywhere inside `ty`.
 ///
 /// Answers without building a set: the crate-wide generic-safety scan asks this

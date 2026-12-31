@@ -1,0 +1,47 @@
+a 3
+b 3
+c rejected boom
+d rejected boom
+e 3
+f 9
+g rejected boom
+i 4
+j rejected boom
+then 3
+both 3
+both2 rejected boom
+catch rejected boom
+then n3
+both n3
+both2 eboom
+catch eboom
+null 1
+undef 1
+nullthen x
+nullcatch rejected boom
+callable 103
+callable any 103
+untyped promise 8
+h 7
+typed chain 10
+f await boom
+f2 h boom
+untyped finally 8
+table caught boom
+chain 103
+[n3] [3] [3]
+4 31
+5
+rec boom
+1
+run on
+done
+2
+late
+1 t
+2 t
+3 t
+1 p
+2 p
+3 p
+[ 'a', 'b' ]

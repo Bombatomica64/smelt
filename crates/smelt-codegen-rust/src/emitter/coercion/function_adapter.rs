@@ -7,6 +7,9 @@ use super::adapter_plan::{
 };
 use super::*;
 use crate::emitter::absent_value::PRESENT_AFTER_NARROWING;
+use crate::generic_bindings::{
+    TypeParamBinding, collect_type_param_occurrences, substituted_type_id_interning,
+};
 
 /// The binding of an adapter that holds the function it calls.
 const HELD_FUNCTION: &str = "_smelt_adapted_callback";
@@ -240,9 +243,10 @@ impl FunctionEmitter<'_> {
         lent: bool,
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if let Some(declared) = self.declared_item_value(operand, target)? {
+        let taken = self.as_taken(target, callee_bindings);
+        if let Some(declared) = self.declared_item_value(operand, taken)? {
             return if lent {
-                self.lent_function(&declared, target, &self.render_scope())
+                self.lent_function(&declared, taken, &self.render_scope())
                     .map(Some)
             } else {
                 Ok(Some(declared))
@@ -264,13 +268,44 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The type `target` of a parameter, or a part of it, as its function takes it: each
+    /// type parameter at what `callee_bindings` fills it with, and untyped where
+    /// they, or without them this body, declare none of that name. A parameter
+    /// this body declares stays, as [`callee_substitution`] writes it.
+    fn as_taken(
+        &self,
+        target: TypeId,
+        callee_bindings: Option<&CalleeTypeParamBindings>,
+    ) -> TypeId {
+        let Some(erased) = self.mir.types.lookup(&Type::Unknown) else {
+            return target;
+        };
+        let own = self.current_function_type_params();
+        let mut named = HashSet::new();
+        collect_type_param_occurrences(self.mir, target, &mut named);
+        let filled = named.into_iter().filter_map(|name| {
+            let bound = match callee_bindings {
+                Some(bindings) => match bindings.get(name) {
+                    Some(TypeParamBinding::Concrete(ty)) => ty,
+                    _ => erased,
+                },
+                None if own.contains(&name) => return None,
+                None => erased,
+            };
+            Some((name, bound))
+        });
+        substituted_type_id_interning(self.mir, target, &CalleeTypeParamBindings::stated(filled))
+            .unwrap_or(target)
+    }
+
     /// The declared value ([`crate::declared_values`]) of the generic function
     /// item `operand` holds at an instance, as a `target`; `None` for any other
     /// function, and for a target whose every parameter is typed.
     ///
-    /// A target with an untyped parameter (`(value: any) => unknown`) is called
-    /// with values no type was asked of. The instance would convert them to its
-    /// own types; JavaScript hands them over as they are.
+    /// A target with an untyped parameter (`(value: any) => unknown`), or one with
+    /// untyped values in it (`(into: any[]) => void`), is called with values no type
+    /// was asked of. The instance would convert them to its own types, and what it
+    /// puts in such a list as well; JavaScript hands them over as they are.
     pub(in crate::emitter) fn declared_item_value(
         &self,
         operand: &Operand,
@@ -285,7 +320,8 @@ impl FunctionEmitter<'_> {
         if self.held(held, false) == Held::Erased {
             return Ok(None);
         }
-        if !wanted.parameters().takes_untyped(types)
+        let is_untyped = |ty: &TypeId| crate::generic_lifting::type_mentions_unknown(self.mir, *ty);
+        if !wanted.params.iter().any(is_untyped)
             || crate::deep_equality::mentions_type_param(self.mir, target, 0)
         {
             return Ok(None);
@@ -425,7 +461,7 @@ impl FunctionEmitter<'_> {
             result: if answered_union.is_some() {
                 to.return_ty
             } else {
-                self.substituted_param_ty(to.return_ty, callee_bindings)
+                self.substituted_answer_ty(to.return_ty, callee_bindings)
             },
             answered_union,
             lasts_one_call: lent,
@@ -1221,6 +1257,21 @@ impl FunctionEmitter<'_> {
                 )
             })
             .unwrap_or(declared)
+    }
+
+    /// [`Self::substituted_param_ty`] for what a callback answers. A type parameter
+    /// this call fills with nothing and that has no name here is erased in the slot
+    /// the answer goes to: no answer binds it.
+    pub(in crate::emitter) fn substituted_answer_ty(
+        &self,
+        declared: TypeId,
+        callee_bindings: Option<&CalleeTypeParamBindings>,
+    ) -> TypeId {
+        if callee_bindings.is_some() {
+            self.substituted_param_ty(declared, callee_bindings)
+        } else {
+            self.as_taken(declared, None)
+        }
     }
 
     /// The explicit `-> R` return annotation a call-site adapter closure needs,
