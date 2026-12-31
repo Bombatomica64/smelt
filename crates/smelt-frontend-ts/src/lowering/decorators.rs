@@ -1,5 +1,5 @@
-//! Decorators of class members, called where the class is evaluated, and
-//! `accessor` fields.
+//! Decorators of a class and its members, called where the class is evaluated,
+//! and `accessor` fields.
 //!
 //! A decorator is a function: it gets the method and says what stands in its
 //! place. So the class
@@ -44,6 +44,21 @@
 //! ([`DecoratedClasses::accessor`]), decorated or not. Its decorator is handed
 //! the two functions and answers any of `get`, `set` and `init`.
 //!
+//! A decorator of the class itself is called when the checker says that it returns
+//! nothing; what another returns takes the place of the class, which the run at
+//! build time still does ([`smelt_specialize::calls_decorators_in_place`]):
+//!
+//! ```ts
+//! @sealed class Point { static origin = zero(); }
+//! // is
+//! class Point {
+//!   static #added_to_class = [];
+//!   static { sealed(Point, { kind: "class", name: "Point", .. }); }
+//!   static origin = zero();
+//!   static { for (const run of Point.#added_to_class) run.call(Point); }
+//! }
+//! ```
+//!
 //! The slot has the method's own type
 //! ([`ModuleBuilder::decorated_slot_types`]), so a call through it is typed
 //! whatever types the decorator declares.
@@ -62,7 +77,7 @@ use oxc::ast_visit::{VisitMut, walk_mut};
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType, Span};
 use smelt_hir::{ErasureReason, FunctionType, Type, TypeId};
-use smelt_ts_model::{TsTypeFacts, TsTypeKind};
+use smelt_ts_model::{TsType, TsTypeFacts, TsTypeKind};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -85,6 +100,8 @@ const WRITTEN: &str = "written_";
 const HELD: &str = "decorator_";
 /// What the name of the field an `accessor` keeps its value in starts with.
 const STORED: &str = "accessor_";
+/// The name of the list of what the decorators of the class itself add.
+const ADDED: &str = "added_to_class";
 /// What a private name of the class itself starts with in the text. Any other in
 /// it is one of this module's.
 const DECLARED: &str = "declared_";
@@ -329,9 +346,12 @@ impl<'a> VisitMut<'a> for DecoratedClasses<'_, 'a> {
     /// only an undecorated `accessor`, whose own functions are all that say it.
     fn visit_class(&mut self, class: &mut Class<'a>) {
         walk_mut::walk_class(self, class);
-        let in_place = smelt_specialize::calls_decorators_in_place(class);
+        let in_place = smelt_specialize::calls_decorators_in_place(class, &|decorator| {
+            self.returned(decorator.span) == Returned::Nothing
+        });
         let members = || class.body.body.iter().enumerate();
-        let written = members().any(|(position, element)| Member::of(position, element).is_some());
+        let written = !class.decorators.is_empty()
+            || members().any(|(position, element)| Member::of(position, element).is_some());
         // A class run while the program is built is written there.
         if written && (in_place || !smelt_specialize::has_decorators(class)) {
             let name = class
@@ -377,9 +397,10 @@ impl<'a> DecoratedClasses<'_, 'a> {
                 );
             }
         }
+        let callees_of_class = self.decorator_values(&class.decorators, name, &mut written);
         let callees: Vec<_> = members
             .iter()
-            .map(|member| self.decorator_values(member, name, &mut written))
+            .map(|member| self.decorator_values(member.decorators, name, &mut written))
             .collect();
         for (fields, is_static) in [(false, true), (false, false), (true, true), (true, false)] {
             for (member, own) in members.iter().zip(&callees) {
@@ -388,6 +409,7 @@ impl<'a> DecoratedClasses<'_, 'a> {
                 }
             }
         }
+        let after = self.decorate_class(class, name, &callees_of_class, &mut written);
         if of_class {
             let _ = write!(
                 written.statics,
@@ -411,19 +433,57 @@ impl<'a> DecoratedClasses<'_, 'a> {
         } else {
             String::new()
         };
-        self.splice(class, written, &made);
+        self.splice(class, written, &made, &after);
+        class.decorators = ArenaVec::new_in(&self.allocator);
     }
 
-    /// What each decorator of `member` is called by. One that is no name is
-    /// evaluated, and kept in a static of its own, before any is called.
+    /// Write the calls of the decorators of `class` itself, which `callees` name
+    /// and which return nothing, and answer the member that ends the class: it runs
+    /// what they added, once the static fields have their values.
+    fn decorate_class(
+        &self,
+        class: &Class<'a>,
+        name: &str,
+        callees: &[String],
+        written: &mut Written<'a>,
+    ) -> String {
+        if callees.is_empty() {
+            return String::new();
+        }
+        let adds = self.initializers == AddInitializer::Named;
+        let added = if adds {
+            let _ = write!(
+                written.statics,
+                "static #{ADDED}: ((this: typeof {name}) => void)[] = [];"
+            );
+            format!("{name}.#{ADDED}.push(added);")
+        } else {
+            String::new()
+        };
+        let context = format!(
+            "{{ kind: \"class\", name: {name:?}, metadata: undefined as any, \
+             addInitializer(added: (this: typeof {name}) => void) {{ {added} }} }}"
+        );
+        for (decorator, callee) in class.decorators.iter().zip(callees).rev() {
+            let called = written.call(decorator.span, callee, name, &context);
+            let _ = write!(written.statics, "static {{ {called}; }}");
+        }
+        if adds {
+            format!("static {{ for (const run of {name}.#{ADDED}) run.call({name}); }}")
+        } else {
+            String::new()
+        }
+    }
+
+    /// What each of `decorators`, all of one member or of the class, is called by.
+    /// One that is no name is evaluated, and kept in a static of its own, before any is called.
     fn decorator_values(
         &self,
-        member: &Member<'_, 'a>,
+        decorators: &[Decorator<'a>],
         name: &str,
         written: &mut Written<'a>,
     ) -> Vec<String> {
-        member
-            .decorators
+        decorators
             .iter()
             .map(|decorator| {
                 let value = written.expression(decorator.expression.clone_in(self.allocator));
@@ -848,12 +908,13 @@ impl<'a> DecoratedClasses<'_, 'a> {
 
     /// What the decorator at `span` returns.
     fn returned(&self, span: Span) -> Returned {
-        match self
+        let answered = self
             .facts
-            .and_then(|facts| facts.type_at(self.path, span.start, span.end))
-            .map(|ty| &ty.kind)
-        {
-            Some(TsTypeKind::Void | TsTypeKind::Undefined | TsTypeKind::Never) => Returned::Nothing,
+            .and_then(|facts| facts.type_at(self.path, span.start, span.end));
+        if answered.is_some_and(TsType::is_nothing) {
+            return Returned::Nothing;
+        }
+        match answered.map(|ty| &ty.kind) {
             Some(TsTypeKind::Object(object)) if !object.call_signatures.is_empty() => {
                 Returned::Function
             }
@@ -923,10 +984,10 @@ impl<'a> DecoratedClasses<'_, 'a> {
     }
 
     /// Put what is `written` into `class`: the statics first, then `made`, and
-    /// each written member where the one it stands for is.
-    fn splice(&mut self, class: &mut Class<'a>, written: Written<'a>, made: &str) {
+    /// each written member where the one it stands for is, and `after` at the end.
+    fn splice(&mut self, class: &mut Class<'a>, written: Written<'a>, made: &str, after: &str) {
         let text = format!(
-            "class Written {{ {}{made}{} }}",
+            "class Written {{ {}{made}{}{after} }}",
             written.statics, written.members
         );
         let kept = self.allocator.alloc_str(&text);
@@ -963,6 +1024,7 @@ impl<'a> DecoratedClasses<'_, 'a> {
         let added = parsed_class.body.body.take_in(&self.allocator);
         let standing: usize = written.standing.iter().map(|place| place.members).sum();
         let mut members: Vec<_> = added.into_iter().collect();
+        let last = (!after.is_empty()).then(|| members.pop()).flatten();
         let of_members = members.split_off(members.len().saturating_sub(standing));
         body.extend(members);
         // By the place they stand in: how, and the members.
@@ -1025,6 +1087,7 @@ impl<'a> DecoratedClasses<'_, 'a> {
                 _ => body.push(element),
             }
         }
+        body.extend(last);
         class.body.body = body;
     }
 

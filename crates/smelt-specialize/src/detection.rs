@@ -12,6 +12,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::HostLanguage;
 
+/// Whether the checker knows that a decorator returns nothing.
+type AnswersNothing<'s> = dyn Fn(&Decorator<'_>) -> bool + 's;
+
+/// The same of the decorator at a place of a module: the module's key, the
+/// decorator's start and its end.
+type AnswersNothingAt<'s> = dyn Fn(&str, u32, u32) -> bool + 's;
+
 /// Source graph input used by the centralized detector.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleInput {
@@ -79,8 +86,14 @@ impl ModuleDetection {
 /// Detection is intentionally conservative: false positives cost one
 /// specialization batch, while false negatives could silently skip observable
 /// definition-time behavior.
+///
+/// `answers_nothing` says whether the checker knows that the decorator at a place
+/// of a module, its start and its end, returns nothing.
 #[must_use]
-pub fn detect_specialization_modules(modules: &[ModuleInput]) -> Vec<ModuleDetection> {
+pub fn detect_specialization_modules(
+    modules: &[ModuleInput],
+    answers_nothing: &AnswersNothingAt<'_>,
+) -> Vec<ModuleDetection> {
     let known_paths = modules
         .iter()
         .map(|module| module.path.as_str())
@@ -92,7 +105,7 @@ pub fn detect_specialization_modules(modules: &[ModuleInput]) -> Vec<ModuleDetec
         .collect::<BTreeMap<_, _>>();
 
     for module in modules {
-        let mut reasons = direct_reasons(module);
+        let mut reasons = direct_reasons(module, answers_nothing);
         // A factory binding is only a guess at definition-time work. A module
         // that reaches a module of the other language cannot run in its
         // language's host at all (CPython cannot import TypeScript), so its
@@ -173,10 +186,15 @@ fn reaches_other_language(
 }
 
 /// Finds direct language-specific metaprogramming markers.
-fn direct_reasons(module: &ModuleInput) -> BTreeSet<DetectionReason> {
+fn direct_reasons(
+    module: &ModuleInput,
+    answers_nothing: &AnswersNothingAt<'_>,
+) -> BTreeSet<DetectionReason> {
     match module.language {
         HostLanguage::Python => python_reasons(&module.source),
-        HostLanguage::TypeScript => typescript_reasons(&module.source),
+        HostLanguage::TypeScript => typescript_reasons(&module.source, &|decorator| {
+            answers_nothing(&module.path, decorator.span.start, decorator.span.end)
+        }),
     }
 }
 
@@ -252,13 +270,19 @@ fn is_python_factory_binding(line: &str) -> bool {
 
 /// Whether the TypeScript module `source` has a decorator. One that does not parse
 /// has none: the frontend refuses it.
-fn typescript_reasons(source: &str) -> BTreeSet<DetectionReason> {
+fn typescript_reasons(
+    source: &str,
+    answers_nothing: &AnswersNothing<'_>,
+) -> BTreeSet<DetectionReason> {
     if !source.contains('@') {
         return BTreeSet::new();
     }
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
-    let mut decorators = Decorators { found: false };
+    let mut decorators = Decorators {
+        answers_nothing,
+        found: false,
+    };
     decorators.visit_program(&parsed.program);
     decorators
         .found
@@ -268,21 +292,26 @@ fn typescript_reasons(source: &str) -> BTreeSet<DetectionReason> {
 }
 
 /// The visitor of [`typescript_reasons`].
-struct Decorators {
+struct Decorators<'s> {
+    /// Whether a decorator returns nothing.
+    answers_nothing: &'s AnswersNothing<'s>,
     /// Whether one was met.
     found: bool,
 }
 
 /// Whether the program itself calls the decorators of `class`, where the class is
-/// evaluated: every one of them is on a member, none on the class.
+/// evaluated.
+///
+/// A decorator of the class itself has to return nothing, which `answers_nothing`
+/// says: what another returns takes the place of the class.
 ///
 /// The frontend writes such a class as one that makes the calls
 /// (`smelt_frontend_ts`, `lowering/decorators.rs`), so nothing of it is left to
 /// run while the program is built. One class is never half of each.
 #[must_use]
-pub fn calls_decorators_in_place(class: &Class<'_>) -> bool {
+pub fn calls_decorators_in_place(class: &Class<'_>, answers_nothing: &AnswersNothing<'_>) -> bool {
     class.id.is_some()
-        && class.decorators.is_empty()
+        && class.decorators.iter().all(answers_nothing)
         && has_decorators(class)
         && class.body.body.iter().all(|element| match element {
             ClassElement::MethodDefinition(method) => {
@@ -320,9 +349,9 @@ fn decorates_a_parameter(method: &MethodDefinition<'_>) -> bool {
         .any(|parameter| !parameter.decorators.is_empty())
 }
 
-impl<'a> Visit<'a> for Decorators {
+impl<'a> Visit<'a> for Decorators<'_> {
     fn visit_class(&mut self, class: &Class<'a>) {
-        if calls_decorators_in_place(class) {
+        if calls_decorators_in_place(class, self.answers_nothing) {
             // What the members hold is read all the same.
             for element in &class.body.body {
                 match element {
@@ -360,6 +389,11 @@ impl<'a> Visit<'a> for Decorators {
 mod tests {
     use super::*;
 
+    /// What is detected where the checker knows nothing of the decorators.
+    fn detect(modules: &[ModuleInput]) -> Vec<ModuleDetection> {
+        detect_specialization_modules(modules, &|_, _, _| false)
+    }
+
     fn module(
         path: &str,
         language: HostLanguage,
@@ -390,7 +424,7 @@ mod tests {
                 &["models.py"],
             ),
         ];
-        let detected = detect_specialization_modules(&modules);
+        let detected = detect(&modules);
         if detected.len() != 2 {
             return Err("candidate imports did not propagate".to_owned());
         }
@@ -429,7 +463,7 @@ mod tests {
             ),
             module("plain.py", HostLanguage::Python, "y = compute()\n", &[]),
         ];
-        let detected = detect_specialization_modules(&modules);
+        let detected = detect(&modules);
         let paths = detected
             .iter()
             .map(|detection| detection.path.as_str())
@@ -439,7 +473,7 @@ mod tests {
 
     #[test]
     fn detects_typescript_parameter_decorators() -> Result<(), String> {
-        let detected = detect_specialization_modules(&[module(
+        let detected = detect(&[module(
             "model.ts",
             HostLanguage::TypeScript,
             "class Model {\n  constructor(@bound value: number) {}\n}",
@@ -456,7 +490,7 @@ mod tests {
 
     #[test]
     fn ignores_typescript_doc_tags_and_string_at_signs() {
-        let detected = detect_specialization_modules(&[module(
+        let detected = detect(&[module(
             "plain.ts",
             HostLanguage::TypeScript,
             "/** @deprecated use next */\nexport const email = \"user@example.com\";\n",
@@ -473,13 +507,7 @@ mod tests {
     #[test]
     fn an_at_sign_is_a_decorator_only_where_the_syntax_says_so() {
         let is_detected = |source: &str| {
-            !detect_specialization_modules(&[module(
-                "main.ts",
-                HostLanguage::TypeScript,
-                source,
-                &[],
-            )])
-            .is_empty()
+            !detect(&[module("main.ts", HostLanguage::TypeScript, source, &[])]).is_empty()
         };
         assert!(!is_detected(
             "const quote = /['\"]/;\nconst at = '\\\n@name';\n"
@@ -494,7 +522,7 @@ mod tests {
 
     #[test]
     fn detects_same_line_typescript_class_decorators() {
-        let detected = detect_specialization_modules(&[module(
+        let detected = detect(&[module(
             "model.ts",
             HostLanguage::TypeScript,
             "@bound class Model { held = 1 }",
@@ -509,13 +537,7 @@ mod tests {
     #[test]
     fn decorators_on_members_alone_run_with_the_program() {
         let is_detected = |source: &str| {
-            !detect_specialization_modules(&[module(
-                "model.ts",
-                HostLanguage::TypeScript,
-                source,
-                &[],
-            )])
-            .is_empty()
+            !detect(&[module("model.ts", HostLanguage::TypeScript, source, &[])]).is_empty()
         };
         for source in [
             "class A { @bound go() {} }",
@@ -539,9 +561,37 @@ mod tests {
         }
     }
 
+    /// A decorator of the class itself is called by the program when the checker says
+    /// that it returns nothing, and only when all of the class do.
+    #[test]
+    fn decorators_that_return_nothing_run_with_the_program() {
+        let is_detected = |source: &str| {
+            let returns_nothing = |_: &str, start: u32, end: u32| {
+                source
+                    .get(start as usize..end as usize)
+                    .is_some_and(|decorator| decorator.starts_with("@noted"))
+            };
+            let inputs = [module("model.ts", HostLanguage::TypeScript, source, &[])];
+            !detect_specialization_modules(&inputs, &returns_nothing).is_empty()
+        };
+        for source in [
+            "@noted class A {}",
+            "@noted() @noted class A { @bound go() {} }",
+        ] {
+            assert!(!is_detected(source), "{source}");
+        }
+        for source in [
+            "@noted @sealed class A {}",
+            "@noted class A { go(@inject held: string) {} }",
+            "export default @noted class {}",
+        ] {
+            assert!(is_detected(source), "{source}");
+        }
+    }
+
     #[test]
     fn ignores_ordinary_undecorated_modules() {
-        let detected = detect_specialization_modules(&[module(
+        let detected = detect(&[module(
             "plain.py",
             HostLanguage::Python,
             "def add(a: int, b: int) -> int:\n    return a + b",
@@ -555,7 +605,7 @@ mod tests {
 
     #[test]
     fn ignores_ordinary_python_class_instances() {
-        let detected = detect_specialization_modules(&[module(
+        let detected = detect(&[module(
             "plain.py",
             HostLanguage::Python,
             "class Value:\n    pass\n\nVALUE = Value()\n",
@@ -572,7 +622,7 @@ mod tests {
     /// frontend lowers, not definition-time code.
     #[test]
     fn a_lowercase_container_construction_is_not_a_factory_binding() {
-        let detected = detect_specialization_modules(&[module(
+        let detected = detect(&[module(
             "main.py",
             HostLanguage::Python,
             "import collections\nfrom collections import deque\nqueue = deque()\ngroups = collections.defaultdict(list)\n",
@@ -589,7 +639,7 @@ mod tests {
     /// level still does.
     #[test]
     fn a_call_bound_inside_a_function_is_not_a_factory_binding() {
-        let indented = detect_specialization_modules(&[module(
+        let indented = detect(&[module(
             "main.py",
             HostLanguage::Python,
             "async def main() -> None:\n    results = await gather(work(2), work(3))\n",
@@ -599,7 +649,7 @@ mod tests {
             indented.is_empty(),
             "a body-local binding must not start the host"
         );
-        let top_level = detect_specialization_modules(&[module(
+        let top_level = detect(&[module(
             "main.py",
             HostLanguage::Python,
             "handler = make_handler(config)\n",
