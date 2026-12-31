@@ -62,7 +62,7 @@ use smelt_ts_model::model::{
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind, TupleRead};
 
 use super::body_arena::BodyArena;
-use super::js_text::{js_str_text, number_text};
+use super::js_text::js_str_text;
 use super::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
 use crate::context::{ModuleKey, ObjectUse, QualifiedExport};
 use crate::declared_types::{is_lib_file, same_file};
@@ -81,7 +81,11 @@ const APPARENT_TYPE_ROOTS: [&str; 4] =
 pub(in crate::lowering) struct MemberRead<'name> {
     /// Where the receiver is spelled.
     receiver: oxc::span::Span,
-    /// The member's name, unless it is computed at run time or private.
+    /// The member's name, unless it is a number, computed at run time or private.
+    ///
+    /// A position of a tuple has none: a test of one element narrows the others
+    /// (`if (m[0] === "count")` of `["count", number] | ["text", string]`), so what
+    /// the receiver declares there is what the test left of it.
     name: Option<Cow<'name, str>>,
 }
 
@@ -98,19 +102,10 @@ impl<'name> MemberRead<'name> {
     pub(in crate::lowering) fn of_computed(member: &'name ComputedMemberExpression<'_>) -> Self {
         Self {
             receiver: member.object.span(),
-            name: Self::written_key(member),
+            name: member
+                .static_property_info()
+                .map(|(_, name)| js_str_text(name)),
         }
-    }
-
-    /// The key of `receiver[key]`, when it is written there: `"name"`, or the
-    /// position `0`.
-    fn written_key(member: &'name ComputedMemberExpression<'_>) -> Option<Cow<'name, str>> {
-        if let Expression::NumericLiteral(position) = &member.expression {
-            return Some(Cow::Owned(number_text(position.value)));
-        }
-        member
-            .static_property_info()
-            .map(|(_, name)| js_str_text(name))
     }
 
     /// That of `receiver.#name`.
@@ -303,6 +298,10 @@ impl ModuleBuilder<'_> {
             _ => return None,
         };
         let facts = self.ts_facts?;
+        // A tuple changed as an array can hold another arm there, which this use takes.
+        if facts.tuple_read(&self.path, span.end) == Some(TupleRead::Anything) {
+            return None;
+        }
         let id = facts.type_id_at(&self.path, span.start, span.end)?;
         let own_type = member.and_then(|own| self.checker_declared_member_type(&own));
         if own_type.as_ref().is_some_and(|own| own.is(facts, id)) {
@@ -4249,7 +4248,7 @@ impl DeclaredMember {
     /// Adds what `receiver` declares `member` with; `false` when it does not say.
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "objects, arrays and tuples declare members; every other kind declares none"
+        reason = "objects and arrays declare members; every other kind does not say"
     )]
     fn collect(
         &mut self,
@@ -4283,18 +4282,6 @@ impl DeclaredMember {
                 }
             }
             TsTypeKind::Array { element, .. } => Some(*element),
-            TsTypeKind::Tuple { elements, .. } => member
-                .name
-                .as_deref()
-                .and_then(|name| name.parse::<usize>().ok())
-                .filter(|index| {
-                    elements
-                        .iter()
-                        .take(index.saturating_add(1))
-                        .all(|element| element.kind == TsTupleElementKind::Required)
-                })
-                .and_then(|index| elements.get(index))
-                .map(|element| element.ty),
             _ => None,
         };
         if let Some(ty) = declared {
