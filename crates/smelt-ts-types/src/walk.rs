@@ -618,8 +618,8 @@ fn generic_value_slot(converter: &mut Converter<'_>, node: P<Node>) -> Option<cr
 /// where its body is not there to read, or returns nothing.
 fn answers_nothing(declaration: P<Node>) -> bool {
     let is_empty = |value: P<Node>| {
-        let value = ast::skip_parentheses(value);
-        value.kind() == Kind::ArrayLiteralExpression && value.elements().is_empty()
+        let bare = ast::skip_parentheses(value);
+        bare.kind() == Kind::ArrayLiteralExpression && bare.elements().is_empty()
     };
     let Some(body) = declaration.body() else {
         return false;
