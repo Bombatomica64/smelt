@@ -28,7 +28,7 @@ use std::collections::HashSet;
 
 use smelt_hir::{ClosureThis, Symbol};
 use smelt_mir::opt::shared_locals::SharedLocals;
-use smelt_mir::this_channel::{blocks_read_frame_this, program_reads_receiver};
+use smelt_mir::this_channel::{blocks_read_frame_this, program_reads_receiver, super_method_of};
 use smelt_mir::{BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Rvalue, Statement, Terminator};
 
 use super::slot_function_names::{HeldFunction, OwnBody, SlotFunctions};
@@ -162,6 +162,10 @@ fn takes_receiver(mir: &Mir, owner: BodyOwner) -> bool {
             let Some(closure) = mir.closure(id) else {
                 return true;
             };
+            // `super.method` runs on the instance that its call names.
+            if super_method_of(mir, closure).is_some() {
+                return true;
+            }
             closure.this_binding
         }
     };

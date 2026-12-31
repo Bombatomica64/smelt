@@ -787,7 +787,19 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
-        let method_name = self.method_rust_name(method)?;
+        // The slot of an instance holds the method of its class, whichever
+        // instance the call names.
+        let own_body = if matches!(receiver, SlotReceiver::WeakSelf { .. }) {
+            self.class_for_type(target)
+                .filter(|class| self.method_takes_receiver(class.name, method, target))
+                .and_then(|class| self.own_body_name(class.name, method))
+        } else {
+            None
+        };
+        let method_name = match own_body {
+            Some(name) => name,
+            None => self.method_rust_name(method)?,
+        };
         let receiver_mut = if method_mutates_this(source_function) {
             "mut "
         } else {
@@ -813,11 +825,12 @@ impl FunctionEmitter<'_> {
         let receiver_rebind = match receiver {
             SlotReceiver::WeakSelf { .. } => {
                 let own = "Self(smelt_virtual_receiver.upgrade().expect(\"a virtual method slot outlived its instance\"))";
-                if self
+                if let Some(class) = self
                     .class_for_type(target)
-                    .is_some_and(|class| self.method_takes_receiver(class.name, method, target))
+                    .filter(|class| self.method_takes_receiver(class.name, method, target))
                 {
-                    Cow::Owned(format!("smelt_called_on().unwrap_or_else(|| {own})"))
+                    let named = self.called_instance_expr(class.name);
+                    Cow::Owned(format!("{named}.unwrap_or_else(|| {own})"))
                 } else {
                     Cow::Borrowed(own)
                 }

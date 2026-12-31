@@ -1,0 +1,8 @@
+n:1 s:1 b:1
+b:2 2 1 1
+b:3  c |d|e  b 
+n:2 n:3  a | kept |f
+names n:4 names s:2
+names s:3,names s:4  b |wide|ab|cd
+ b  d
+RangeError: n has no 9

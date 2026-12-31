@@ -32,7 +32,8 @@ use smelt_hir::{ClosureThis, Symbol, Type};
 
 use crate::traversal::MirBody;
 use crate::{
-    BasicBlock, Callee, HirOrigin, Mir, MirFunction, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, Callee, HirOrigin, Mir, MirClosure, MirFunction, Operand, Place, Rvalue, Statement,
+    Terminator,
 };
 
 /// Whether `blocks` read the `this` of the frame they belong to.
@@ -167,8 +168,40 @@ fn uses_its_instance(function: &MirFunction) -> bool {
     })
 }
 
-/// Whether a body reads a method off an instance without calling it, and the
-/// method asks for its receiver ([`method_asks_for_receiver`]).
+/// The method a closure stands for when it is `super.method` read as a value:
+/// it hands the instance it captured to an ancestor's method.
+#[must_use]
+pub fn super_method_of<'mir>(mir: &'mir Mir, closure: &MirClosure) -> Option<&'mir MirFunction> {
+    if closure.this_binding != ClosureThis::Forwarded {
+        return None;
+    }
+    let is_captured = |operand: &Operand| {
+        operand.local().is_some_and(|local| {
+            closure
+                .captures
+                .iter()
+                .any(|capture| capture.target_local == Some(local))
+        })
+    };
+    closure.blocks.iter().find_map(|block| {
+        let Some(Terminator::Call {
+            callee: Callee::Static(id, _),
+            args,
+            ..
+        }) = &block.terminator
+        else {
+            return None;
+        };
+        mir.function(*id).filter(|function| {
+            matches!(function.origin, HirOrigin::ClassMethod { .. })
+                && args.first().is_some_and(is_captured)
+        })
+    })
+}
+
+/// Whether a body reads a method off an instance, or off `super`, without
+/// calling it, and the method asks for its receiver
+/// ([`method_asks_for_receiver`]).
 #[must_use]
 pub fn takes_a_method_as_a_value(mir: &Mir) -> bool {
     let methods = mir
@@ -191,20 +224,27 @@ pub fn takes_a_method_as_a_value(mir: &Mir) -> bool {
             && matches!(held.and_then(|ty| mir.types.get(ty)), Some(Type::Class { name, .. })
                 if method_asks_for_receiver(mir, *name, *field))
     };
-    mir.bodies().any(|body| {
-        body.blocks.iter().any(|block| {
-            let mut read = false;
-            for value in block.statements.iter().filter_map(Statement::value) {
-                if !calls_on_its_own(value) {
-                    value.reads(|operand| read = read || is_method_read(body, operand));
-                }
-            }
-            if let Some(terminator) = &block.terminator {
-                terminator.reads(|operand| read = read || is_method_read(body, operand));
-            }
-            read
+    let of_super = mir.closures.iter().any(|closure| {
+        super_method_of(mir, closure).is_some_and(|function| {
+            matches!(function.origin, HirOrigin::ClassMethod { class, method, .. }
+                if method_asks_for_receiver(mir, class, method))
         })
-    })
+    });
+    of_super
+        || mir.bodies().any(|body| {
+            body.blocks.iter().any(|block| {
+                let mut read = false;
+                for value in block.statements.iter().filter_map(Statement::value) {
+                    if !calls_on_its_own(value) {
+                        value.reads(|operand| read = read || is_method_read(body, operand));
+                    }
+                }
+                if let Some(terminator) = &block.terminator {
+                    terminator.reads(|operand| read = read || is_method_read(body, operand));
+                }
+                read
+            })
+        })
 }
 
 /// Whether `value` binds what it reads off an object to that object, as the

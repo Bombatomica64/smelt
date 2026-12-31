@@ -1265,18 +1265,26 @@ impl FunctionEmitter<'_> {
             Vec::new()
         };
         let arg_values = rendered_args.join(", ");
-        let invoked = receiver_text.postfix(format!(
-            ".{method_name}{turbofish}({arg_values})",
-            turbofish = self.absence_turbofish(
-                if super_copy.is_some() {
-                    function
-                } else {
-                    self.entered_method(function, receiver)
-                },
-                &CallMonomorphization::given(pinned.as_ref(), function),
-                args.len(),
-            )?
-        ));
+        let turbofish = self.absence_turbofish(
+            if super_copy.is_some() {
+                function
+            } else {
+                self.entered_method(function, receiver)
+            },
+            &CallMonomorphization::given(pinned.as_ref(), function),
+            args.len(),
+        )?;
+        let mut invoked = receiver_text.postfix(format!(".{method_name}{turbofish}({arg_values})"));
+        if let Some(named) = self.super_value_receiver(function, receiver)? {
+            invoked = RustExpr::atom(format!(
+                "match {taken} {{ \
+                 Some(smelt_named) => smelt_named.{body}{turbofish}({arg_values}), \
+                 None => {invoked} }}",
+                taken = named.taken,
+                body = named.body,
+                invoked = invoked.delimited(),
+            ));
+        }
         let rendered = if prebound.is_empty() {
             invoked
         } else {
