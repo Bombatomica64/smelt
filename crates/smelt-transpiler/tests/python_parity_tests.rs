@@ -1037,6 +1037,20 @@ fn functools_lru_cache_heavy() -> TestResult {
     verify_python_parity_release("functools_lru_cache_heavy")
 }
 
+/// Lists of dataclass objects of which only fields are read, stored as one array per
+/// field: loops, comprehensions, and an index past either end.
+#[test]
+fn record_columns() -> TestResult {
+    let source = verified_program("record_columns")?;
+    for record in ["Reading", "Step"] {
+        ensure(
+            source.contains(&format!("SmeltColumns<{record}>")),
+            format!("the lists of `{record}` keep whole objects"),
+        )?;
+    }
+    Ok(())
+}
+
 /// `itertools` adapters are lazy and typed: `chain`, `islice` (pulling a
 /// shared source only as far as `CPython` does), infinite `count`/`cycle`/
 /// `repeat` ended by `islice`, `zip` or `break`, `accumulate` with and

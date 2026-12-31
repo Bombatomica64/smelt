@@ -178,6 +178,7 @@ mod viewed_handles;
 
 pub use argument_lists::settle_argument_lists;
 pub use class_getter_slots::settle_class_getter_slots;
+pub use columns::RefusedColumns;
 pub use contract::{
     MODULE_SOURCE_HEADER, NULLISH_UNKNOWN_OR_UNDEFINED_FN, OPTIONAL_UNKNOWN_OR_UNDEFINED_FN,
     PRELUDE_END_MARKER, PYTHON_TESTED_READ_FN, PYTHON_VALUE_FROM_ERASED_FN,

@@ -30,7 +30,10 @@ impl<T: ::soa_rs::Soars> SmeltColumns<T> {
     fn borrow_mut(&self) -> ::std::cell::RefMut<'_, ::soa_rs::Soa<T>> { self.values.borrow_mut() }
     fn len(&self) -> usize { self.values.borrow().len() }
     fn is_empty(&self) -> bool { self.len() == 0 }
-    //~ The record at `index`, if there is one. The list stays borrowed while it lives.
+    //~ The record at `index`, which is one of the list. The list stays borrowed while it lives.
+    #[inline]
+    fn row_at(&self, index: usize) -> SmeltRow<'_, T> { SmeltRow { values: self.values.borrow(), index } }
+    //~ The record at `index`, if there is one.
     #[inline]
     fn row(&self, index: usize) -> Option<SmeltRow<'_, T>> { let values = self.values.borrow(); (index < values.len()).then_some(SmeltRow { values, index }) }
 }
@@ -58,9 +61,6 @@ impl<T: ::soa_rs::SoaClone + PartialEq> PartialEq for SmeltColumns<T> { fn eq(&s
 // the program converts that one: a type that it does convert keeps its lists as rows.
 // So each goes through the rows.
 // @smelt:item impl_values_of_SmeltColumns when columns
-impl<T: ::soa_rs::SoaClone + SmeltInspect> SmeltInspect for SmeltColumns<T> {
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { self.rows().smelt_inspect(ctx, depth) }
-}
 // @smelt:if unknown
 impl<T: ::soa_rs::SoaClone + IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltColumns<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown { self.rows().into_smelt_unknown() }
@@ -85,4 +85,17 @@ impl<T: ::soa_rs::SoaClone + SmeltStructuredClone + Clone + 'static> SmeltStruct
 }
 // @smelt:end
 
+// @smelt:item-end
+// @smelt:item impl_SmeltInspect_for_SmeltColumns when columns
+impl<T: ::soa_rs::SoaClone + SmeltInspect> SmeltInspect for SmeltColumns<T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { self.rows().smelt_inspect(ctx, depth) }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_py_columns_read when columns & python_list_read
+/// [`smelt_py_list_read`] of a list stored by field: a copy of the record.
+fn smelt_py_columns_read<T: ::soa_rs::SoaClone>(list: &SmeltColumns<T>, index: i64) -> Result<T, Box<dyn ::std::error::Error>> {
+    let at = if index < 0 { index.saturating_add(i64::try_from(list.len()).unwrap_or(i64::MAX)) } else { index };
+    usize::try_from(at).ok().and_then(|at| list.copy_at(at)).ok_or_else(|| smelt_py_index_error("list index out of range"))
+}
 // @smelt:item-end

@@ -53,9 +53,12 @@ impl<'mir> FunctionEmitter<'mir> {
                     // Columns are only stored in their own container.
                     let holds_columns = |local: &LocalId| {
                         let at = usize::try_from(local.0).unwrap_or(usize::MAX);
-                        let ty = function.locals.get(at).and_then(|decl| mir.types.get(decl.ty));
+                        let ty = function
+                            .locals
+                            .get(at)
+                            .and_then(|decl| mir.types.get(decl.ty));
                         matches!(ty, Some(Type::List(item))
-                            if crate::columns::stored_record(mir, &context.columns, *item).is_some())
+                            if context.columns.stored_record(mir, *item).is_some())
                     };
                     plain.retain(|local| !holds_columns(local));
                     plain

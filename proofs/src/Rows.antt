@@ -169,3 +169,20 @@ pub name_reads : (n : ℕ) (kind : ℕ → ℕ) (ends : ℕ → Bool) (p : List 
 name_reads n kind ends p e c k first lives row heap a o next m t l r held =
     let kept = (place_sound n kind ends p e c k first lives a o next m t l).1 lives before in
     (kept, run_same r c (λ z. held (sym kept ∙ z)) ∙ ap heap kept)
+
+-- what runs after a copy of the object o was taken: any step but a store into o. A new object is another one
+pub data Unwritten (o : ℤ) (h : Heap) : Heap → Type 0 where
+  begins : Unwritten o h h
+  other : {h' h'' : Heap} (p v : ℤ) → Unwritten o h h' → o ≢ p → Stored h' p v h'' → Unwritten o h h''
+
+unwritten_same : (o : ℤ) (h h' : Heap) → Unwritten o h h' → h' o ≡ h o
+unwritten_same o h h' begins = refl
+unwritten_same o h h'' (other {h' = h'} p v u n (stored at others)) =
+    others o n ∙ unwritten_same o h h' u
+
+-- a copy of the record in cell c answers a read as JavaScript's object does, where nothing stores into it.
+-- An element of a list stored by field is read through such a copy where the list grows meanwhile
+pub copy_reads : {lives row : State} {heap : Heap} (heap' : Heap) (c : ℕ) → Run lives heap row
+    → lives c ≢ 𝟘 → Unwritten (lives c) heap heap' → row c ≡ heap' (lives c)
+copy_reads {lives = lives} {heap = heap} heap' c r held u =
+    run_same r c held ∙ sym (unwritten_same (lives c) heap heap' u)

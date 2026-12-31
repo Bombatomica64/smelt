@@ -455,6 +455,13 @@ impl PreparedProgram<'_> {
         &self.plan
     }
 
+    /// The record types that the program marks `@columns` and whose lists stay rows, each
+    /// with what prevents it.
+    #[must_use]
+    pub fn refused_columns(&self) -> &[crate::RefusedColumns] {
+        self.plan.refused_columns()
+    }
+
     /// Measure how much of the program reaches Rust typed; see
     /// [`crate::measure_typedness`].
     ///

@@ -23,7 +23,7 @@ use smelt_mir::list_borrow::ElementBorrow;
 impl FunctionEmitter<'_> {
     /// Whether lists of `item` are stored as columns.
     pub(super) fn has_columns(&self, item: TypeId) -> bool {
-        crate::columns::stored_record(self.mir, &self.context.columns, item).is_some()
+        self.context.columns.stored_record(self.mir, item).is_some()
     }
 
     /// The Rust type of a list of `item`, without its argument.
@@ -48,7 +48,8 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let is_item = self.enumeration().is_some_and(|plan| plan.item == local);
-        if is_item || self.function.params.contains(&local) {
+        let is_param = self.function.params.contains(&local) && !self.is_method_receiver(local);
+        if is_item || is_param {
             return Ok(Some(RustExpr::row(self.local_name(local)?)));
         }
         if self.is_element_view(local) {
@@ -97,6 +98,10 @@ impl FunctionEmitter<'_> {
         bounds: &IndexBounds,
         item: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // Only a loop reads an element that nothing asks for, and it stays in its list.
+        let IndexBounds::Required(_) = bounds else {
+            return Ok(list.postfix(format!(".row_at({})", at.delimited())));
+        };
         let missing = self.missing_element(bounds, item)?;
         Ok(list.postfix(format!(
             ".row({}).unwrap_or_else(|| {})",

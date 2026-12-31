@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use smelt_hir::list_layout::ListLayout;
 use smelt_hir::{ListCallbackOp, Span, Symbol, Type, TypeId};
 
 use crate::int_bools::operand_ty;
@@ -44,6 +45,25 @@ pub enum Kept {
     Operation,
     /// Fewer than two loops read at most half of the fields.
     FewLoops,
+    /// The program asks for rows.
+    Marked,
+}
+
+impl Kept {
+    /// The reason in words, for the author of the program.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::Shared => "a record of it changes, and several names reach it",
+            Self::Held => "something other than a list holds a record of it here",
+            Self::UsedWhole => "a record from a list is used whole here, not by its fields",
+            Self::Written => "a field of a record is written here",
+            Self::NotNew => "a record that is not made here is put into a list",
+            Self::Operation => "a list is used here in a way that needs its records whole",
+            Self::FewLoops => "fewer than two loops read at most half of its fields",
+            Self::Marked => "it is marked `@rows`",
+        }
+    }
 }
 
 /// The answer for every record type that some list holds.
@@ -93,9 +113,12 @@ impl Columns {
         let mut answer = Self::default();
         for record in reading.candidates {
             let loops = reading.loops.get(&record).copied().unwrap_or_default();
+            let mark = mir.list_layouts.get(&record).map(|(layout, _)| *layout);
             if let Some(reason) = reading.kept.get(&record) {
                 answer.kept.insert(record, *reason);
-            } else if loops < LOOPS {
+            } else if mark == Some(ListLayout::Rows) {
+                answer.kept.insert(record, (Kept::Marked, None));
+            } else if loops < LOOPS && mark.is_none() {
                 answer.kept.insert(record, (Kept::FewLoops, None));
             } else {
                 answer.stored.insert(record);
@@ -172,6 +195,9 @@ struct Reader<'body, 'mir> {
     elements: HashMap<LocalId, Element>,
     /// The locals that a literal or a constructor gives a new record, and nothing else.
     made: HashSet<LocalId>,
+    /// The locals that only ever hold a record the body made. Such a record is an object
+    /// like any other: no list has it.
+    own: HashSet<LocalId>,
     /// The locals that are given what another local holds, with it.
     renamed: Vec<(LocalId, LocalId, Span)>,
     /// The record whose class the body is a member of.
@@ -355,6 +381,7 @@ impl<'mir> Reading<'mir> {
             block: first,
             elements: HashMap::new(),
             made: HashSet::new(),
+            own: HashSet::new(),
             renamed: Vec::new(),
             member_of,
         };
@@ -456,10 +483,16 @@ impl Reader<'_, '_> {
         if made.is_empty() {
             return;
         }
+        let writes = self.body.view().assignment_counts();
+        let mut given: HashMap<LocalId, usize> = HashMap::new();
+        for local in &made {
+            *given.entry(*local).or_default() += 1;
+        }
+        given.retain(|local, count| writes.get(local) == Some(count));
+        self.own = given.into_keys().collect();
         let once =
             |counts: &HashMap<LocalId, usize>, local: &LocalId| counts.get(local) == Some(&1);
         let reads = self.body.view().read_counts();
-        let writes = self.body.view().assignment_counts();
         self.made = made
             .into_iter()
             .filter(|local| once(&reads, local) && once(&writes, local))
@@ -525,7 +558,7 @@ impl Reader<'_, '_> {
         let Some(record) = self.program.record(self.ty(dest)) else {
             return;
         };
-        if matches!(value, Rvalue::Use(read) if matches!(read.place(), Some(Place::Index { .. }))) {
+        if reads_element(value) {
             let is_looped = self.is_in_loop();
             self.elements.entry(dest).or_default().is_looped |= is_looped;
         } else if let Rvalue::Use(read) = value
@@ -682,7 +715,7 @@ impl Reader<'_, '_> {
             | Rvalue::Dict(_)
             | Rvalue::Closure { .. }
             | Rvalue::GlobalSet { .. } => value.reads(|operand| self.read_operand(operand)),
-            Rvalue::Len { .. } | Rvalue::IsEmpty { .. } => {
+            Rvalue::Len { .. } | Rvalue::IsEmpty { .. } | Rvalue::PythonListRead { .. } => {
                 value.reads(|operand| self.read_list(operand));
             }
             Rvalue::JsonStringify { .. }
@@ -739,6 +772,7 @@ impl Reader<'_, '_> {
                 self.read_operand(index);
                 self.check_list(self.ty(*base));
             }
+            Some(Place::Local(local)) if self.own.contains(local) => return,
             _ => {}
         }
         if let Some(record) = self
@@ -763,6 +797,15 @@ fn following(block: &BasicBlock) -> Vec<BlockId> {
         .as_ref()
         .map(Terminator::successors)
         .unwrap_or_default()
+}
+
+/// Whether `value` is an element of a list.
+fn reads_element(value: &Rvalue) -> bool {
+    match value {
+        Rvalue::Use(read) => matches!(read.place(), Some(Place::Index { .. })),
+        Rvalue::PythonListRead { .. } => true,
+        _ => false,
+    }
 }
 
 /// Whether `value` makes a record that nothing else names.

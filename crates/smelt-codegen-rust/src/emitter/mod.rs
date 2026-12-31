@@ -440,9 +440,9 @@ pub(crate) struct EmitContext {
     /// element; empty until the representation plan is made
     /// ([`smelt_mir::sharing`]).
     references: std::rc::Rc<smelt_mir::sharing::References>,
-    /// The record types whose lists are stored as one array per field
-    /// ([`crate::columns`]); empty until the representation plan is made.
-    columns: std::rc::Rc<HashSet<Symbol>>,
+    /// How lists of records are stored ([`crate::columns`]); all as rows until the
+    /// representation plan is made.
+    columns: std::rc::Rc<crate::columns::ListStorage>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
@@ -901,7 +901,7 @@ impl EmitContext {
 
     /// Whether lists of `record` are stored as one array per field.
     pub(crate) fn stores_columns_of(&self, record: Symbol) -> bool {
-        self.columns.contains(&record)
+        self.columns.has_columns(record)
     }
 
     /// Every declared item's Rust name.

@@ -637,6 +637,8 @@ fn lower_prepared(
             lowering.krate_mut(),
         );
         lowering.krate_mut().drain_promises_at_exit();
+        let layouts = smelt_hir::list_layout::read(lowering.krate_mut(), |file| sources.text(file));
+        lowering.krate_mut().list_layouts = layouts;
         let awaiting = importers_of_awaiting(&graph, &source_modules, lowering.krate_mut());
         mark_on_demand(&graph, &awaiting, &source_modules, lowering.krate_mut());
         Ok(LoweredCrate {

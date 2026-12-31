@@ -14,9 +14,10 @@
     reason = "the answer is shared by the plan and the emitter"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::list_layout::ListLayout;
+use smelt_hir::{Span, Symbol, Type, TypeId};
 use smelt_mir::Mir;
 use smelt_mir::columns::{self, Columns};
 
@@ -35,32 +36,109 @@ const DERIVED: [&str; 7] = [
     "SoaRaw",
 ];
 
-/// The record types of `mir` whose lists are stored as columns in the crate that `context`
-/// describes.
-pub(crate) fn decide(mir: &Mir, context: &EmitContext, kind: CrateKind) -> HashSet<Symbol> {
-    // A Python list may hold a value of another type beside its items.
-    if kind == CrateKind::Library || context.demand().has(Need::PyWide) {
-        return HashSet::new();
+/// How the lists of the program's record types are stored.
+#[derive(Debug, Default)]
+pub(crate) struct ListStorage {
+    /// The types whose lists are columns.
+    stored: HashSet<Symbol>,
+    /// The types that are marked `@columns` and stay rows.
+    refused: Vec<RefusedColumns>,
+}
+
+/// A record type that the program marks `@columns` and whose lists stay rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedColumns {
+    /// The name of the type.
+    pub record: String,
+    /// What prevents it, or the declaration where that is no single place.
+    pub at: Span,
+    /// The reason in words.
+    pub why: &'static str,
+}
+
+impl ListStorage {
+    /// The storage in the crate that `context` describes.
+    pub(crate) fn decide(mir: &Mir, context: &EmitContext, kind: CrateKind) -> Self {
+        let answer = Columns::of(mir, context.reference_classes());
+        trace(mir, &answer);
+        let untyped = if answer.stored.is_empty() {
+            HashSet::new()
+        } else {
+            reached(mir, crate::untyped_records::of(mir))
+        };
+        let prevented = answer.stored.iter().filter_map(|record| {
+            let why = if untyped.contains(record) {
+                "a record of it, or what holds a list of it, becomes a value without a type"
+            } else {
+                prevents(mir, context, kind, *record)?
+            };
+            Some((*record, why))
+        });
+        let prevented: HashMap<Symbol, &'static str> = prevented.collect();
+        let marked = mir.list_layouts.iter();
+        let refused = marked.filter_map(|(record, (layout, declared))| {
+            let (why, at) = match (answer.kept.get(record), prevented.get(record)) {
+                (Some((why, at)), _) => (why.text(), at.unwrap_or(*declared)),
+                (None, Some(why)) => (*why, *declared),
+                (None, None) if answer.stored.contains(record) => return None,
+                (None, None) => (
+                    "no list holds it, or it has type parameters, a base class, or methods without a class",
+                    *declared,
+                ),
+            };
+            (*layout == ListLayout::Columns).then(|| RefusedColumns {
+                record: mir.symbols.get(*record).unwrap_or_default().to_owned(),
+                at,
+                why,
+            })
+        });
+        let refused = refused.collect();
+        let stored = answer.stored.into_iter();
+        Self {
+            stored: stored
+                .filter(|record| !prevented.contains_key(record))
+                .collect(),
+            refused,
+        }
     }
-    let answer = Columns::of(mir, context.reference_classes());
-    trace(mir, &answer);
-    let mut stored: HashSet<Symbol> = answer.stored.into_iter().collect();
-    if stored.is_empty() {
-        return stored;
+
+    /// Whether lists of `record` are columns.
+    pub(crate) fn has_columns(&self, record: Symbol) -> bool {
+        self.stored.contains(&record)
     }
-    let untyped = reached(mir, crate::untyped_records::of(mir));
-    let interfaces = mir.interfaces.iter().map(|own| own.name);
-    let classes = mir.classes.iter().map(|own| own.name);
-    let types: HashSet<&str> = interfaces
-        .chain(classes)
-        .filter_map(|name| mir.symbols.get(name))
-        .collect();
-    stored.retain(|record| {
-        !untyped.contains(record)
-            && !is_traced(mir, context, *record)
-            && has_free_names(mir, *record, &types)
-    });
-    stored
+
+    /// The types marked `@columns` that stay rows.
+    pub(crate) fn refused(&self) -> &[RefusedColumns] {
+        &self.refused
+    }
+
+    /// The record that `ty` is, when its lists are columns.
+    pub(crate) fn stored_record(&self, mir: &Mir, ty: TypeId) -> Option<Symbol> {
+        match mir.types.get(ty)? {
+            Type::Class { name, .. } => self.has_columns(*name).then_some(*name),
+            _ => None,
+        }
+    }
+}
+
+/// What of the crate prevents that lists of `record` are columns.
+fn prevents(
+    mir: &Mir,
+    context: &EmitContext,
+    kind: CrateKind,
+    record: Symbol,
+) -> Option<&'static str> {
+    if kind == CrateKind::Library {
+        return Some("code outside a library may use the records in any way");
+    }
+    if context.demand().has(Need::PyWide) {
+        return Some("a list of the program may hold a value of another type beside its items");
+    }
+    if is_traced(mir, context, record) {
+        return Some("a record of it can be part of a cycle, which the memory management follows");
+    }
+    (!has_free_names(mir, record))
+        .then_some("a name that Smelt would give to a part of it is taken")
 }
 
 /// The records of `from` and those that a field of one leads to.
@@ -99,9 +177,15 @@ fn is_traced(mir: &Mir, context: &EmitContext, record: Symbol) -> bool {
     })
 }
 
-/// Whether what `soa-rs` declares for `record` has names of its own among `types`, and
-/// for each of its fields.
-fn has_free_names(mir: &Mir, record: Symbol, types: &HashSet<&str>) -> bool {
+/// Whether what `soa-rs` declares for `record` and for each of its fields has a name of
+/// its own.
+fn has_free_names(mir: &Mir, record: Symbol) -> bool {
+    let interfaces = mir.interfaces.iter().map(|own| own.name);
+    let classes = mir.classes.iter().map(|own| own.name);
+    let types: HashSet<&str> = interfaces
+        .chain(classes)
+        .filter_map(|name| mir.symbols.get(name))
+        .collect();
     let Some(name) = mir.symbols.get(record) else {
         return false;
     };
@@ -141,13 +225,5 @@ fn trace(mir: &Mir, answer: &Columns) {
         {
             eprintln!("columns: {name}: {line}");
         }
-    }
-}
-
-/// The record that `ty` is, when its lists are among the `stored`.
-pub(crate) fn stored_record(mir: &Mir, stored: &HashSet<Symbol>, ty: TypeId) -> Option<Symbol> {
-    match mir.types.get(ty)? {
-        Type::Class { name, .. } => stored.contains(name).then_some(*name),
-        _ => None,
     }
 }

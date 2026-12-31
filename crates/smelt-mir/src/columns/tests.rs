@@ -63,6 +63,11 @@ fn a_type_whose_elements_are_only_read_by_field_is_columns() {
         "console.log(rain([1, 2].map((at): Reading => ({ station: at, rain: at, wind: at, note: 'm' }))));",
         "const all = readings(9); for (const { wind, note } of all) console.log(wind, note);",
         "const all: Reading[] = [{ station: 1, rain: 2, wind: 3, note: 'a' }]; console.log(rain(all));",
+        "const all = readings(9); try { console.log(all[100].note); } catch { console.log('none'); }",
+        "console.log([rain, windy].map((measure) => measure(readings(4))));",
+        "const by: Record<string, Reading[]> = {}; (by['a'] ??= []).push({ station: 1, rain: 2, wind: 3, note: 'a' }); console.log(rain(by['a']));",
+        "const all = readings(2); const some = all.length > 3 ? all : undefined; console.log(rain(some ?? []));",
+        "const by = new Map([['a', readings(2)]]); for (const [name, all] of by) console.log(name, rain(all));",
     ] {
         assert_eq!(kept(body), None, "{body}");
     }
@@ -103,6 +108,26 @@ fn a_type_whose_elements_are_used_whole_is_rows() {
             Kept::NotNew,
         ),
         (
+            "const all = readings(2); const seen = new Set<Reading[]>(); seen.add(all); console.log(seen.has(all), rain(all));",
+            Kept::Held,
+        ),
+        (
+            "function count<T>(all: T[]): number { return all.length; } console.log(count(readings(2)));",
+            Kept::Operation,
+        ),
+        (
+            "const some: Reading[] | undefined = readings(1).length > 3 ? readings(2) : undefined; console.log(some?.length, some === undefined ? 0 : rain(some));",
+            Kept::Operation,
+        ),
+        (
+            "function pick(at: number): Reading[] | string { return at > 1 ? readings(2) : 'a'; } console.log(pick(1).length);",
+            Kept::Held,
+        ),
+        (
+            "class Day { readonly all = readings(2); } console.log(new Day());",
+            Kept::Operation,
+        ),
+        (
             "function twice(): Reading[] { const one: Reading = { station: 1, rain: 2, wind: 3, note: 'a' }; return [one, one]; } console.log(rain(twice()));",
             Kept::NotNew,
         ),
@@ -117,4 +142,87 @@ fn a_type_whose_records_are_written_is_rows() {
     let body =
         "const all = readings(2); for (const one of all) one.rain = 0; console.log(rain(all));";
     assert_eq!(kept(body), Some(Kept::Written));
+}
+
+/// A list of the objects of a class: the constructor makes a new one, and the methods of
+/// the class use their own object as they like.
+#[test]
+fn a_class_is_a_record_unless_a_method_is_called_on_an_element() {
+    const HIT: &str = "
+class Hit {
+  constructor(readonly at: number, readonly path: string, readonly size: number, readonly agent: string) {}
+  line(): string { return this.at + this.path; }
+}
+const hits: Hit[] = [];
+for (let i = 0; i < 4; i++) hits.push(new Hit(i, 'a', i, 'b'));
+let sum = 0; for (const hit of hits) sum += hit.size;
+let last = 0; for (const hit of hits) last = hit.at;
+console.log(sum, last);
+";
+    for (body, why) in [
+        ("console.log(new Hit(1, 'a', 2, 'b').line());", None),
+        (
+            "for (const hit of hits) console.log(hit.line());",
+            Some(Kept::UsedWhole),
+        ),
+        (
+            "class Wide extends Hit {} console.log(new Wide(1, 'a', 2, 'b').at);",
+            None,
+        ),
+    ] {
+        let mir = program(&format!("{HIT}{body}"));
+        let answer = Columns::of(&mir, &HashSet::new());
+        let mut names = mir.classes.iter().map(|own| own.name);
+        let Some(hit) = names.find(|name| mir.symbols.get(*name) == Some("Hit")) else {
+            fail("no class".to_owned());
+        };
+        let is_derived = body.contains("extends");
+        assert_eq!(answer.kept.get(&hit).map(|(kept, _)| *kept), why, "{body}");
+        let is_stored = answer.stored.contains(&hit);
+        assert_eq!(is_stored, why.is_none() && !is_derived, "{body}");
+    }
+}
+
+/// `@columns` replaces the count of loops and nothing else; `@rows` is the last word.
+#[test]
+fn a_mark_decides_where_the_rule_leaves_a_choice() {
+    use smelt_hir::list_layout::ListLayout;
+
+    const STEPS: &str = "
+interface Step { at: number; cost: number; label: string; next: number }
+const steps: Step[] = []; steps.push({ at: 1, cost: 2, label: 'a', next: 2 });
+let cost = 0; for (const one of steps) cost += one.cost; console.log(cost);
+";
+    let more =
+        "for (const one of steps) cost += one.next; for (const one of steps) cost += one.at;";
+    let whole = "function show(one: Step): void { console.log(one.at); } show(steps[0]);";
+    for (body, mark, why) in [
+        ("", None, Some(Kept::FewLoops)),
+        ("", Some(ListLayout::Columns), None),
+        (more, None, None),
+        (more, Some(ListLayout::Rows), Some(Kept::Marked)),
+        (whole, Some(ListLayout::Columns), Some(Kept::UsedWhole)),
+    ] {
+        let mut mir = program(&format!("{STEPS}{body}"));
+        let step = mir
+            .interfaces
+            .iter()
+            .find(|own| mir.symbols.get(own.name) == Some("Step"));
+        let Some((step, span)) = step.map(|own| (own.name, own.fields[0].span)) else {
+            fail("no interface".to_owned());
+        };
+        mir.list_layouts
+            .extend(mark.map(|mark| (step, (mark, span))));
+        let answer = Columns::of(&mir, &HashSet::new());
+        assert_eq!(
+            answer.kept.get(&step).map(|(kept, _)| *kept),
+            why,
+            "{mark:?} {body}"
+        );
+        assert_eq!(
+            answer.stored.contains(&step),
+            why.is_none(),
+            "{mark:?} {body}"
+        );
+    }
 }
