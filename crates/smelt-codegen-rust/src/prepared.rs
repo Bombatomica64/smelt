@@ -41,8 +41,8 @@ use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
-use smelt_mir::Mir;
 use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
+use smelt_mir::{Mir, MirFunction};
 
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
@@ -276,13 +276,16 @@ impl<'mir> SettledProgram<'mir> {
             "settling left invalid MIR: {:?}",
             smelt_mir::validate(&self.mir)
         );
-        let found = references(&self.mir, &self.planned_views.views, kind);
-        let mut mir = Cow::Borrowed(self.mir());
-        if found.0.moves_parts() {
-            found.0.give_up_parts(mir.to_mut());
+        let mut program =
+            PreparedProgram::of(Cow::Borrowed(self.mir()), &self.planned_views, kind)?;
+        let generics = program.plan.generics();
+        let erases = |function: &MirFunction, name| generics.erases(function, name);
+        if let Some(retyped) = crate::erased_literals::retyped(&self.mir, &erases) {
+            let views = PlannedViews::of(&retyped);
+            program = PreparedProgram::of(Cow::Owned(retyped), &views, kind)?;
         }
-        let plan = RepresentationPlan::decide(&mir, &self.planned_views, found)?;
-        Ok(PreparedProgram { mir, plan })
+        program.plan.trace(&program.mir);
+        Ok(program)
     }
 }
 
@@ -441,6 +444,22 @@ pub struct PreparedProgram<'mir> {
     mir: Cow<'mir, Mir>,
     /// Its final plan.
     plan: RepresentationPlan,
+}
+
+impl<'mir> PreparedProgram<'mir> {
+    /// Decide the plan of `mir`, a settled program with these `views`.
+    fn of(
+        mut mir: Cow<'mir, Mir>,
+        views: &PlannedViews,
+        kind: CrateKind,
+    ) -> Result<Self, EmitError> {
+        let found = references(&mir, &views.views, kind);
+        if found.0.moves_parts() {
+            found.0.give_up_parts(mir.to_mut());
+        }
+        let plan = RepresentationPlan::decide(&mir, views, found)?;
+        Ok(Self { mir, plan })
+    }
 }
 
 impl PreparedProgram<'_> {
