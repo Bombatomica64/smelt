@@ -5,6 +5,30 @@ use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::FunctionType;
 
+/// A handler given to `then`, `catch` or `finally`, by its type.
+enum Handler<'a> {
+    /// A function under `absences` levels of `Option`.
+    Typed {
+        /// The type it is called by.
+        function: &'a FunctionType,
+        /// How many of `undefined` and `null` may stand in its place.
+        absences: usize,
+    },
+    /// `undefined` or `null`.
+    Absent,
+    /// Any other value: a function if it turns out to be one.
+    Untyped,
+}
+
+/// The pattern that binds the function under `absences` levels of `Option`.
+fn present_pattern(absences: usize) -> String {
+    format!(
+        "{}smelt_handler{}",
+        "Some(".repeat(absences),
+        ")".repeat(absences)
+    )
+}
+
 impl FunctionEmitter<'_> {
     /// Converts a runtime-backed async operation to Rust.
     fn async_op_expr(
@@ -334,56 +358,144 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Render a `.then`/`.catch` callback invocation using an explicit callback
-    /// expression `callback_text` (e.g. a hoisted clone binding) rather than the
-    /// operand's own place text. The operand is still consulted for its function
-    /// type so the erased-`SmeltErasedFunction` calling convention is preserved.
-    fn promise_callback_invocation_with(
+    /// How a `then`, `catch` or `finally` calls a handler of type `ty`.
+    fn promise_handler(&self, ty: TypeId) -> Handler<'_> {
+        let (mut held, mut absences) = (ty, 0_usize);
+        while let Some(Type::Optional(inner, _)) = self.mir.types.get(held) {
+            (held, absences) = (*inner, absences.saturating_add(1));
+        }
+        match self.mir.types.get(held) {
+            Some(Type::Function(function)) => Handler::Typed { function, absences },
+            Some(Type::None(_)) => Handler::Absent,
+            _ => Handler::Untyped,
+        }
+    }
+
+    /// What a reaction does with a settled promise: `handler`, held as
+    /// `handler_text`, called with `given`, and its answer as the `output_ty` the
+    /// new promise settles with. JavaScript ignores a handler that is no
+    /// function: then the reaction answers `passed`, a `Result`.
+    fn promise_reaction(
         &self,
-        callback: &Operand,
+        (handler, handler_text): (&Operand, &str),
+        (given, given_ty): (&RustExpr, Option<TypeId>),
+        output_ty: TypeId,
+        passed: &str,
+    ) -> Result<String, EmitError> {
+        let ty = self.operand_ty(handler)?;
+        let answered = |settle: &str, settled_ty| -> Result<String, EmitError> {
+            let output = self.rendered_at_type(
+                &RustExpr::path("smelt_callback_value"),
+                settled_ty,
+                output_ty,
+                &self.render_scope(),
+            )?;
+            Ok(format!(
+                "{settle} Ok::<_, {ERROR_BOX}>({})",
+                output.delimited()
+            ))
+        };
+        match self.promise_handler(ty) {
+            Handler::Typed { function, absences } => {
+                let argument = match given_ty {
+                    Some(source_ty) => self.promised_argument(function, given, source_ty)?,
+                    None => given.clone(),
+                };
+                let called = if absences == 0 {
+                    handler_text
+                } else {
+                    "smelt_handler"
+                };
+                let invocation = self.promise_callback_invocation(
+                    function,
+                    &RustExpr::opaque(called),
+                    &argument,
+                )?;
+                let (settle, settled_ty) = self.promise_callback_settle(function, &invocation);
+                let answer = answered(&settle, settled_ty)?;
+                Ok(if absences == 0 {
+                    answer
+                } else {
+                    format!(
+                        "match {handler_text} {{ {present} => {{ {answer} }} _ => {passed} }}",
+                        present = present_pattern(absences),
+                    )
+                })
+            }
+            Handler::Untyped => {
+                let argument = match given_ty {
+                    Some(source_ty) => self.erase_rendered(given, source_ty)?,
+                    None => given.clone(),
+                };
+                let answer = answered(
+                    &self.untyped_handler_call(&argument)?,
+                    self.type_id(Type::Unknown)?,
+                )?;
+                Ok(format!(
+                    "match smelt_erased_callable(&{handler}) {{ Some(smelt_handler) => {{ {answer} }} None => {passed} }}",
+                    handler = self.untyped_handler(handler_text, ty)?.tight(),
+                ))
+            }
+            Handler::Absent => Ok(passed.to_owned()),
+        }
+    }
+
+    /// The handler `text` of type `ty` as an untyped value.
+    fn untyped_handler(&self, text: &str, ty: TypeId) -> Result<RustExpr, EmitError> {
+        let handler = RustExpr::path(text);
+        if self.mir.types.get(ty) == Some(&Type::Unknown) {
+            return Ok(handler);
+        }
+        self.erase_rendered(&handler, ty)
+    }
+
+    /// The call of the untyped function `smelt_handler`: the promise takes the
+    /// state of one it answers, and is rejected with what it throws.
+    fn untyped_handler_call(&self, given: &RustExpr) -> Result<String, EmitError> {
+        Ok(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "let smelt_callback_value = smelt_await_flatten((smelt_handler)(vec![{given}])?).await?;",
+                given = given.delimited()
+            ),
+        ))
+    }
+
+    /// The call of the handler `callback_text`, of type `function`, with `arg_expr`.
+    fn promise_callback_invocation(
+        &self,
+        function: &FunctionType,
         callback_text: &RustExpr,
         arg_expr: &RustExpr,
     ) -> Result<String, EmitError> {
-        // A fully erased callback value (`Type::Unknown` — e.g. a stateful
-        // `vi.fn()` mock object passed as `then(spy)`) carries its callable
-        // behind the `__smelt_call` field, so route through the standard
-        // callable-object dispatch; a non-callable value is dropped like an
-        // absent handler (the resolved value still evaluates).
-        if self.mir.types.get(self.operand_ty(callback)?) == Some(&Type::Unknown) {
+        if self.is_erased_unknown_rest_function(function) && !function.may_throw {
             return Ok(self.carrier_format(self.carrier()?, format_args!(
-                "match smelt_erased_callable({callback}) {{ Some(smelt_function) => smelt_erased_invoke(&smelt_function, vec![IntoSmeltUnknown::into_smelt_unknown({arg_expr})]), None => {{ let _ = {arg_expr}; SmeltUnknown::Undefined }} }}", callback = callback_text.looked_at().delimited(), arg_expr = arg_expr.delimited()
+                "({callback_text}).call(vec![IntoSmeltUnknown::into_smelt_unknown({arg_expr})])", callback_text = callback_text.delimited(), arg_expr = arg_expr.delimited()
             )));
         }
-        if let Some(Type::Function(function)) = self.mir.types.get(self.operand_ty(callback)?) {
-            if self.is_erased_unknown_rest_function(function) && !function.may_throw {
-                return Ok(self.carrier_format(self.carrier()?, format_args!(
-                    "({callback_text}).call(vec![IntoSmeltUnknown::into_smelt_unknown({arg_expr})])", callback_text = callback_text.delimited(), arg_expr = arg_expr.delimited()
-                )));
-            }
-            // JavaScript `.then(cb)`/`.catch(cb)` always invoke the continuation
-            // with the resolved value (or rejection reason), but a 0-arity source
-            // callback declares no parameter to receive it. Adapt to the callback's
-            // declared arity: a statically-typed closure with no parameters and no
-            // rest must be called with no arguments, dropping the value, or Rust
-            // reports E0057 (too many arguments).
-            if function.rest.is_none() && function.params.is_empty() {
-                return Ok(format!(
-                    "({{ let _ = {arg_expr}; ({callback_text})() }})",
-                    arg_expr = arg_expr.delimited(),
-                    callback_text = callback_text.delimited()
-                ));
-            }
-            // The continuation's declared parameter may be by shared reference
-            // (`callback_param_is_shared_reference`); `arg_expr` is an owned
-            // erased value, so borrow the temporary at the call.
-            if let Some(param_ty) = function.params.first().copied() {
-                let arg_text = self.callback_call_arg_expr(function, 0, param_ty, arg_expr);
-                return Ok(format!(
-                    "({callback_text})({arg_text})",
-                    callback_text = callback_text.delimited(),
-                    arg_text = arg_text.delimited()
-                ));
-            }
+        // JavaScript `.then(cb)`/`.catch(cb)` always invoke the continuation
+        // with the resolved value (or rejection reason), but a 0-arity source
+        // callback declares no parameter to receive it. Adapt to the callback's
+        // declared arity: a statically-typed closure with no parameters and no
+        // rest must be called with no arguments, dropping the value, or Rust
+        // reports E0057 (too many arguments).
+        if function.rest.is_none() && function.params.is_empty() {
+            return Ok(format!(
+                "({{ let _ = {arg_expr}; ({callback_text})() }})",
+                arg_expr = arg_expr.delimited(),
+                callback_text = callback_text.delimited()
+            ));
+        }
+        // The continuation's declared parameter may be by shared reference
+        // (`callback_param_is_shared_reference`); `arg_expr` is an owned
+        // erased value, so borrow the temporary at the call.
+        if let Some(param_ty) = function.params.first().copied() {
+            let arg_text = self.callback_call_arg_expr(function, 0, param_ty, arg_expr);
+            return Ok(format!(
+                "({callback_text})({arg_text})",
+                callback_text = callback_text.delimited(),
+                arg_text = arg_text.delimited()
+            ));
         }
         Ok(format!(
             "({callback_text})({arg_expr})",
@@ -409,19 +521,16 @@ impl FunctionEmitter<'_> {
     ///   `Result<Result<T, _>, _>`, which does not type-check.
     fn promise_callback_settle(
         &self,
-        callback: &Operand,
+        function: &FunctionType,
         invocation: &str,
-    ) -> Result<(String, TypeId), EmitError> {
-        let (callback_return_ty, may_throw) = match self.mir.types.get(self.operand_ty(callback)?) {
-            Some(Type::Function(function)) => (function.return_ty, function.may_throw),
-            _ => (self.type_id(Type::Unknown)?, false),
-        };
-        Ok(match self.mir.types.get(callback_return_ty) {
+    ) -> (String, TypeId) {
+        let callback_return_ty = function.return_ty;
+        match self.mir.types.get(callback_return_ty) {
             Some(Type::Future(item)) => (
                 format!("let smelt_callback_value = {invocation}.await?;"),
                 *item,
             ),
-            _ if may_throw => (
+            _ if function.may_throw => (
                 format!("let smelt_callback_value = {invocation}?;"),
                 callback_return_ty,
             ),
@@ -429,7 +538,7 @@ impl FunctionEmitter<'_> {
                 format!("let smelt_callback_value = {invocation};"),
                 callback_return_ty,
             ),
-        })
+        }
     }
 
     /// Hoist a `.then`/`.catch` callback out of the `Box::pin(async move { .. })`
@@ -1261,69 +1370,75 @@ impl FunctionEmitter<'_> {
         };
         let future_text = self.await_operand_expr(future)?;
         let (prelude, callback_expr) = self.promise_callback_hoist(callback)?;
-        let invocation = self.promise_callback_invocation_with(
-            callback,
-            &RustExpr::opaque(callback_expr),
-            &self.promised_argument(callback, *value_ty)?,
-        )?;
         let Some(Type::Future(output_ty)) = self.mir.types.get(dest_ty) else {
             return Err(EmitError::new("Promise.then result must be a future"));
         };
-        let (settle, settled_ty) = self.promise_callback_settle(callback, &invocation)?;
-        let output = self.rendered_at_type(
-            &RustExpr::path("smelt_callback_value"),
-            settled_ty,
+        let value = RustExpr::path("smelt_value");
+        let fulfilled = self.promise_reaction(
+            (callback, &callback_expr),
+            (&value, Some(*value_ty)),
             *output_ty,
-            &self.render_scope(),
+            &self.passed_value(callback, *value_ty, *output_ty)?,
         )?;
         if let Some(on_rejected) = rejected {
             let (rejected_prelude, rejected_expr) =
                 self.promise_callback_hoist_as(on_rejected, "smelt_promise_rejected")?;
-            let rejected_invocation = self.promise_callback_invocation_with(
-                on_rejected,
-                &RustExpr::opaque(rejected_expr),
-                &crate::thrown::thrown_value_expr(&RustExpr::path("smelt_error")),
-            )?;
-            let (rejected_settle, rejected_settled_ty) =
-                self.promise_callback_settle(on_rejected, &rejected_invocation)?;
-            let rejected_output = self.rendered_at_type(
-                &RustExpr::path("smelt_callback_value"),
-                rejected_settled_ty,
+            let recovered = self.promise_reaction(
+                (on_rejected, &rejected_expr),
+                (
+                    &crate::thrown::thrown_value_expr(&RustExpr::path("smelt_error")),
+                    None,
+                ),
                 *output_ty,
-                &self.render_scope(),
+                "Err(smelt_error)",
             )?;
             return Ok(RustExpr::atom(format!(
-                "{{ {prelude}{rejected_prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ match smelt_source.smelt_reaction_read().await {{ Ok(smelt_value) => {{ {settle} Ok::<_, {ERROR_BOX}>({output}) }} Err(smelt_error) => {{ {rejected_settle} Ok::<_, {ERROR_BOX}>({rejected_output}) }} }} }})) }}",
+                "{{ {prelude}{rejected_prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ match smelt_source.smelt_reaction_read().await {{ Ok(smelt_value) => {{ {fulfilled} }} Err(smelt_error) => {{ {recovered} }} }} }})) }}",
                 future_text = future_text.tight(),
-                output = output.delimited(),
-                rejected_output = rejected_output.delimited(),
             )));
         }
         Ok(RustExpr::atom(format!(
-            "{{ {prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ let smelt_value = smelt_source.smelt_reaction_read().await?; {settle} Ok::<_, {ERROR_BOX}>({output}) }})) }}",
+            "{{ {prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ let smelt_value = smelt_source.smelt_reaction_read().await?; {fulfilled} }})) }}",
             future_text = future_text.tight(),
-            output = output.delimited()
         )))
     }
 
-    /// What a promise of a `value_ty` gives `callback`: `smelt_value` as the type
-    /// its parameter is declared with (`.then((user: unknown) => ..)`).
+    /// The value `smelt_value` of type `value_ty` as the `output_ty` a `then`
+    /// settles with where `handler` is no function, for one that may be none.
+    fn passed_value(
+        &self,
+        handler: &Operand,
+        value_ty: TypeId,
+        output_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        if matches!(
+            self.promise_handler(self.operand_ty(handler)?),
+            Handler::Typed { absences: 0, .. }
+        ) {
+            return Ok(String::new());
+        }
+        let passed = self.rendered_at_type(
+            &RustExpr::path("smelt_value"),
+            value_ty,
+            output_ty,
+            &self.render_scope(),
+        )?;
+        Ok(format!("Ok::<_, {ERROR_BOX}>({})", passed.delimited()))
+    }
+
+    /// What a promise of a `value_ty` gives `function`: `value` as the type its
+    /// parameter is declared with (`.then((user: unknown) => ..)`).
     fn promised_argument(
         &self,
-        callback: &Operand,
+        function: &FunctionType,
+        value: &RustExpr,
         value_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let value = RustExpr::path("smelt_value");
-        match self.mir.types.get(self.operand_ty(callback)?) {
-            Some(Type::Function(function)) if function.rest != Some(0) => {
-                match function.params.first() {
-                    Some(parameter) if *parameter != value_ty => {
-                        self.rendered_at_type(&value, value_ty, *parameter, &self.render_scope())
-                    }
-                    _ => Ok(value),
-                }
+        match function.params.first() {
+            Some(parameter) if function.rest != Some(0) && *parameter != value_ty => {
+                self.rendered_at_type(value, value_ty, *parameter, &self.render_scope())
             }
-            _ => Ok(value),
+            _ => Ok(value.clone()),
         }
     }
 
@@ -1356,32 +1471,22 @@ impl FunctionEmitter<'_> {
         // binding sees the value JavaScript threw, so `error instanceof
         // Error`, `error.name` and a non-`Error` rejection reason all
         // answer as they do in the source.
-        let invocation = self.promise_callback_invocation_with(
-            callback,
-            &RustExpr::opaque(callback_expr),
-            &crate::thrown::thrown_value_expr(&RustExpr::path("smelt_error")),
-        )?;
-        // `catch` RECOVERS: the promise it answers settles with the
-        // handler's value, exactly as `then`'s does. Discarding it and
-        // answering the output type's default (`let _ = {invocation};`)
-        // made `await p.catch(() => 'fallback')` evaluate to `""` — a
-        // silent wrong value on the standard recovery idiom.
         //
-        // A handler that returns a promise is flattened, so `catch`
-        // never answers `Promise<Promise<T>>`; this is the same
-        // settle/flatten pair the `Then` arm above uses.
-        let (settle, settled_ty) = self.promise_callback_settle(callback, &invocation)?;
-        let recovered = self.rendered_at_type(
-            &RustExpr::path("smelt_callback_value"),
-            settled_ty,
+        // `catch` RECOVERS: the promise it answers settles with the
+        // handler's value, exactly as `then`'s does.
+        let recovered = self.promise_reaction(
+            (callback, &callback_expr),
+            (
+                &crate::thrown::thrown_value_expr(&RustExpr::path("smelt_error")),
+                None,
+            ),
             *output_ty,
-            &self.render_scope(),
+            "Err(smelt_error)",
         )?;
         Ok(RustExpr::atom(format!(
-            "{{ {prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ match smelt_source.smelt_reaction_read().await {{ Ok(smelt_value) => Ok::<_, {ERROR_BOX}>({fulfilled}), Err(smelt_error) => {{ {settle} Ok::<_, {ERROR_BOX}>({recovered}) }} }} }})) }}",
+            "{{ {prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ match smelt_source.smelt_reaction_read().await {{ Ok(smelt_value) => Ok::<_, {ERROR_BOX}>({fulfilled}), Err(smelt_error) => {{ {recovered} }} }} }})) }}",
             future_text = future_text.tight(),
             fulfilled = fulfilled.delimited(),
-            recovered = recovered.delimited()
         )))
     }
 
@@ -1397,21 +1502,44 @@ impl FunctionEmitter<'_> {
         };
         let future_text = self.await_operand_expr(future)?;
         let (prelude, callback_expr) = self.promise_callback_hoist(callback)?;
-        // `onFinally` takes no argument; the invocation helper drops the
-        // placeholder for a zero-parameter callback.
-        let invocation = self.promise_callback_invocation_with(
-            callback,
-            &RustExpr::opaque(callback_expr),
-            &RustExpr::unit(),
-        )?;
+        let ty = self.operand_ty(callback)?;
         // The settle step awaits a returned promise and propagates a
         // throw or rejection with `?` — which is exactly the case where
         // `finally`'s own rejection replaces the original outcome.
         // Otherwise the callback's value is discarded and the ORIGINAL
         // result (value or rejection) is the settled one.
-        let (settle, _) = self.promise_callback_settle(callback, &invocation)?;
+        let ran = match self.promise_handler(ty) {
+            Handler::Typed { function, absences } => {
+                let called = if absences == 0 {
+                    callback_expr.as_str()
+                } else {
+                    "smelt_handler"
+                };
+                // `onFinally` takes no argument; the invocation helper drops the
+                // placeholder for a zero-parameter callback.
+                let invocation = self.promise_callback_invocation(
+                    function,
+                    &RustExpr::opaque(called),
+                    &RustExpr::unit(),
+                )?;
+                let (settle, _) = self.promise_callback_settle(function, &invocation);
+                if absences == 0 {
+                    format!("{settle} let _ = smelt_callback_value;")
+                } else {
+                    format!(
+                        "if let {present} = {callback_expr} {{ {settle} let _ = smelt_callback_value; }}",
+                        present = present_pattern(absences),
+                    )
+                }
+            }
+            Handler::Untyped => format!(
+                "if let Some(smelt_handler) = smelt_erased_callable(&{handler}) {{ smelt_await_flatten((smelt_handler)(Vec::new())?).await?; }}",
+                handler = self.untyped_handler(&callback_expr, ty)?.tight(),
+            ),
+            Handler::Absent => String::new(),
+        };
         Ok(RustExpr::atom(format!(
-            "{{ {prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ let smelt_outcome = smelt_source.smelt_reaction_read().await; {settle} let _ = smelt_callback_value; smelt_outcome }})) }}",
+            "{{ {prelude}let smelt_reaction_source = {future_text}; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move {{ let smelt_outcome = smelt_source.smelt_reaction_read().await; {ran} smelt_outcome }})) }}",
             future_text = future_text.tight()
         )))
     }

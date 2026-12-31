@@ -1813,25 +1813,24 @@ impl Renderer {
     }
 
     /// A `switch` over a number, two blocks with several labels each: the first
-    /// may run into the second, and the second may be the `default` too. `true`
+    /// may run into the second, and either may be the `default` too. `true`
     /// when it leaves whatever the number is.
     fn numbered_switch(&mut self, pick: Pick, form: Pick, [then, other]: [&Vec<Stmt>; 2]) -> bool {
         let Some(number) = self.place(Ty::Num, pick) else {
             return self.bare_block(then);
         };
         let falls = form & 1 == 0;
-        let takes_rest = form & 2 == 0;
+        let (then_labels, other_labels, takes_rest) = match (form >> 1_i32) % 4 {
+            0 => ("case 0: case 1: case 2:", "case 3: case 4:", false),
+            1 => ("case 0: case 1: case 2:", "case 3: default:", true),
+            2 => ("case 0: default: case 2:", "case 3: case 4:", true),
+            _ => ("default:", "case 3: case 4:", true),
+        };
         let switched = self.frame.switched.replace(self.frame.loops.len());
-        self.line(&format!(
-            "switch ({number} % 5) {{ case 0: case 1: case 2: {{"
-        ));
+        self.line(&format!("switch ({number} % 5) {{ {then_labels} {{"));
         let then_left = self.block(then);
         self.line(if falls { "}" } else { "break; }" });
-        self.line(if takes_rest {
-            "case 3: default: {"
-        } else {
-            "case 3: case 4: {"
-        });
+        self.line(&format!("{other_labels} {{"));
         let other_left = self.block(other);
         self.line("} }");
         self.frame.switched = switched;
