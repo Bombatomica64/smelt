@@ -57,7 +57,7 @@ export function readString(value: unknown): string {
     assert_eq!(
         rust_fn(&source, "read_string"),
         r#"fn read_string(value: SmeltUnknown) -> JsString {
-let _smelt_tmp_1: JsString = match smelt_not_null(value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+let _smelt_tmp_1: JsString = smelt_untyped_text(smelt_not_null(value, "string"));
 return _smelt_tmp_1;
 }"#
     );
