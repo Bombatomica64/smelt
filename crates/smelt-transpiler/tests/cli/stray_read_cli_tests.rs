@@ -9,10 +9,10 @@
 //! Each runs its functions twice: on an untouched object, where a read answers the
 //! number as Node does, and on one a view wrote, where it is the throw.
 
-use std::{fs, path::Path};
+use std::fs;
 
 use crate::common::{
-    TempProject, TestResult, ensure, ensure_program_prints, generated_fn, smelt_in,
+    TempProject, TestResult, ensure, ensure_program_prints, generated_fn, smelt_in, workspace_root,
 };
 
 /// Builds and runs the fixture `name`, checks it prints `expected` and answers
@@ -20,8 +20,8 @@ use crate::common::{
 fn generated(name: &str, expected: &str) -> TestResult<String> {
     let temp = TempProject::new()?;
     let root = temp.path();
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/stray-reads")
+    let fixture = workspace_root()?
+        .join("crates/smelt-transpiler/tests/fixtures/stray-reads")
         .join(format!("{name}.ts"));
     fs::create_dir_all(root.join("src"))?;
     fs::copy(fixture, root.join("src/main.ts"))?;
