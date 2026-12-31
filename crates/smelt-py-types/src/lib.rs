@@ -743,8 +743,17 @@ fn displayable_type<'db>(
     if matches!(ty, Type::Dynamic(_) | Type::Never | Type::Divergent(_)) {
         return None;
     }
-    let spelling = spelling_with_class_paths(db, environment, ty);
-    normalize_spelling(&without_exclusions(&spelling))
+    normalize_spelling(&whole_spelling(db, environment, ty))
+}
+
+/// How `ty` displays a type, one that is no annotation included, without what a test
+/// proved the value is not.
+fn whole_spelling<'db>(
+    db: &'db SmeltTyDb,
+    environment: &ProgramEnvironment<'db>,
+    ty: Type<'db>,
+) -> String {
+    without_exclusions(&spelling_with_class_paths(db, environment, ty))
 }
 
 /// `spelling` without what a test proved a value is not (`list[str] & ~AlwaysFalsy`

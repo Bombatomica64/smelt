@@ -4,8 +4,6 @@
 
 use ruff_python_ast::Expr;
 use ruff_text_size::Ranged;
-use ty_python_semantic::HasType;
-use ty_python_semantic::types::Type;
 
 use crate::{TypeCollector, slots};
 
@@ -15,38 +13,28 @@ fn is_open_callable(spelling: &str) -> bool {
 }
 
 impl TypeCollector<'_, '_> {
-    /// Whether `ty` knows nothing of what `expr` is.
-    fn is_unknown(&self, expr: &Expr) -> bool {
-        expr.inferred_type(self.model)
-            .is_none_or(|ty| matches!(ty, Type::Dynamic(_) | Type::Divergent(_)))
+    /// Whether the type of `expr`, or of one of the values it may be, is one `is_open`
+    /// says yes to, or none that `ty` knows.
+    fn may_be(&self, expr: &Expr, is_open: impl Fn(&str) -> bool) -> bool {
+        self.reader.whole_spelling(expr).is_none_or(|spelling| {
+            let members = slots::union_members(&spelling).into_iter();
+            let mut parts = members.flat_map(|member| member.split(" & "));
+            parts.any(|part| matches!(part, "Any" | "object" | "Unknown") || is_open(part))
+        })
     }
 
     /// Whether `ty` knows nothing of what `expr` is, or of one of the values it may be.
     fn has_no_type(&self, expr: &Expr) -> bool {
-        let spelled = self.reader.spelling(expr);
-        self.is_unknown(expr)
-            || spelled.is_some_and(|spelling| {
-                let mut parts = spelling.split([' ', '|', '&', '(', ')']);
-                parts.any(|part| matches!(part, "Any" | "object" | "<Protocol"))
-            })
+        self.may_be(expr, |part| part.starts_with("<Protocol"))
     }
 
     /// Whether `called` may be a value of no static type, or a function whose parameters
     /// its type does not say.
     fn is_untyped_function(&self, called: &Expr) -> bool {
         // The class of the value has the method.
-        if let Expr::Attribute(method) = called
-            && self.has_no_type(&method.value)
-        {
-            return false;
-        }
-        let spelled = self.reader.spelling(called);
-        self.is_unknown(called)
-            || spelled.is_some_and(|spelling| {
-                slots::union_members(&spelling).into_iter().any(|member| {
-                    matches!(member, "Any" | "object" | "Unknown") || is_open_callable(member)
-                })
-            })
+        let is_method =
+            matches!(called, Expr::Attribute(method) if self.has_no_type(&method.value));
+        !is_method && self.may_be(called, is_open_callable)
     }
 
     /// Record what `expr` answers where it calls a function whose type does not say what
@@ -137,6 +125,14 @@ mod tests {
     #[test]
     fn calls_of_values_without_a_type() -> Result<()> {
         asks("def f(a: Any) -> None:\n    a(1)\n", &["()"])?;
+        asks(
+            "def f(a: Any, b: Any | None) -> None:\n    if a:\n        a.go()\n    if b:\n        b.go()\n",
+            &[],
+        )?;
+        asks(
+            "def f(a: Any | None) -> None:\n    if a:\n        a(1)\n    a.n\n",
+            &["()", "n"],
+        )?;
         asks(
             "def f(a: Callable[..., int] | None) -> None:\n    if a:\n        a(1)\n",
             &["()"],

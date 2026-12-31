@@ -186,6 +186,7 @@ impl LoweringCtx<'_> {
             languages: self.languages,
             rebound_host_classes: self.rebound_host_classes,
             objects_convert_themselves: self.objects_convert_themselves,
+            descriptions_are_read: self.descriptions_are_read,
             element_absences: self.element_absences,
             loop_index_ty: self.loop_index_ty,
             loop_usize_ty: self.loop_usize_ty,
