@@ -6811,3 +6811,10 @@ fn number_remainder() -> TestResult {
 fn unused_receivers() -> TestResult {
     verified_program("unused_receivers", &[]).map(drop)
 }
+
+/// The value a `Map` has for a key, with the `Map` written in each way and by each
+/// name before and after its last use.
+#[test]
+fn map_value_in_place() -> TestResult {
+    verified_program("map_value_in_place", &[]).map(drop)
+}

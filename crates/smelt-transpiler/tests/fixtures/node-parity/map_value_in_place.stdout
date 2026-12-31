@@ -7,6 +7,8 @@ b:2:b+b!2 a:1:a+a!2
 b:7:b+b!+newb:7:b+b!+new b b:2:b+b!0 b:2:b+b!
 b:2:b+b!20 no group
 b:2:b+b!2
+b:2:b+b!2b:2:b+b! b:2:b+b!2b:2:b+b!3 b:2:b+b!2b:2:b+b!2
+1b:2:b+b! qq?qqq
 none none -11 TypeError
 added x:0:x+x! 4
 none none none
@@ -16,6 +18,8 @@ none a:1:a+a!3
 none undefined none c:3:c+c!
 no item no group
 none
+none none none
+none none
 a:1:a+a!;b:2:b+b!;a:1:a+a!;a,c,x c:3:c+c!,a:1:a+a!
 abcreplaced none
 v 0 none

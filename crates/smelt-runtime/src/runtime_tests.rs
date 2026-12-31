@@ -419,6 +419,26 @@ mod map_and_set_family {
         assert_eq!(map.insert(f64::NAN, 10), Some(9), "SameValueZero after promotion");
     }
 
+    /// `get_ref` answers what `get` does, without a copy: the value where it is, under
+    /// the same rule for keys, and nothing for a key that is not there.
+    #[test]
+    fn map_value_is_found_where_it_is() {
+        let map = SmeltJsMap::from([(0.0, vec![1]), (f64::NAN, vec![2, 3])]);
+        let mut alias = map.clone();
+        for key in [0.0, -0.0, f64::NAN, 1.0] {
+            assert_eq!(map.get_ref(&key).as_deref(), map.get(&key).as_ref(), "key {key}");
+        }
+        let held = map.get_ref(&0.0);
+        assert!(alias.store.try_borrow_mut().is_err(), "the map is borrowed by either name");
+        assert_eq!(held.as_deref(), Some(&vec![1]), "the value");
+        drop(held);
+        let missing = map.get_ref(&1.0);
+        assert!(alias.store.try_borrow_mut().is_ok(), "nothing found borrows nothing");
+        assert!(missing.is_none(), "no value");
+        alias.clear();
+        assert!(map.get_ref(&0.0).is_none(), "written by the other name");
+    }
+
     /// `Map` compares keys with SameValueZero: `NaN` equals itself and `0` is `-0`.
     #[test]
     fn map_keys_use_same_value_zero() {

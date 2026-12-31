@@ -20,8 +20,8 @@
 use std::fmt::Write as _;
 
 use crate::program::{
-    Cond, Field, Fields, Head, Held, Helper, Index, Item, List, Many, Maybe, Num, One, Pick,
-    Program, Shape, Stmt, Text, Value, Walked, Writers,
+    Cond, Field, Fields, Head, Held, Helper, Index, Item, List, Looked, Many, Maybe, Num, One,
+    Pick, Program, Shape, Stmt, Text, Value, Walked, Writers,
 };
 
 /// What every generated file starts with: the `Item` type and the printers.
@@ -1089,6 +1089,15 @@ impl Renderer {
         }
     }
 
+    /// The element type that `pick` stands for.
+    fn elem(&self, pick: Pick) -> Elem {
+        const ELEMS: [Elem; 3] = [Elem::Item, Elem::Shape, Elem::Text];
+        choose(&ELEMS, pick)
+            .copied()
+            .filter(|elem| *elem != Elem::Shape || !self.union.is_empty())
+            .unwrap_or(Elem::Item)
+    }
+
     /// The lists in scope whose elements are not numbers.
     fn lists_of_many(&self) -> Vec<(String, Elem)> {
         let listed = |var: &Var| match var.ty {
@@ -1100,13 +1109,9 @@ impl Renderer {
 
     /// A list whose elements are not numbers, and its type.
     fn many(&mut self, many: &Many) -> (String, Ty) {
-        const ELEMS: [Elem; 3] = [Elem::Item, Elem::Shape, Elem::Text];
         match many {
             Many::Literal(pick, items) => {
-                let elem = choose(&ELEMS, *pick)
-                    .copied()
-                    .filter(|elem| *elem != Elem::Shape || !self.union.is_empty())
-                    .unwrap_or(Elem::Item);
+                let elem = self.elem(*pick);
                 let items: Vec<String> = items.iter().map(|one| self.one(one, elem)).collect();
                 (format!("[{}]", items.join(", ")), Ty::Many(elem))
             }
@@ -1321,6 +1326,7 @@ impl Renderer {
             }
             Stmt::Hold(held, body) => return self.hold(held, body),
             Stmt::Last(walked, body) => return self.last(walked, body),
+            Stmt::Look(looked, body) => return self.look(looked, body),
             Stmt::Narrow(pick, form, through, then, other) => {
                 return self.narrow(*pick, *form, *through, [then, other]);
             }
@@ -1554,6 +1560,83 @@ impl Renderer {
         });
         self.line("}");
         left
+    }
+
+    /// The value a `Map` has for a key read into a variable that a block uses, and
+    /// prints at its end: whatever the block does to the `Map`, the value is the same.
+    /// After that the `Map` is written.
+    fn look(&mut self, looked: &Looked, body: &[Stmt]) -> bool {
+        let elem = self.elem(looked.kind);
+        let annotation = self.annotation(elem.ty());
+        self.line("{");
+        let left = self.scope(|renderer| {
+            let map = renderer.fresh("m");
+            renderer.line(&format!("const {map} = new Map<string, {annotation}>();"));
+            for (value, key) in looked.values.iter().zip(KEYS) {
+                let value = renderer.one(value, elem);
+                renderer.line(&format!("{map}.set({key}, {value});"));
+            }
+            let write = looked.written.as_ref().map(|(how, after, test)| {
+                let other = renderer.fresh("m");
+                let test = renderer.cond(test);
+                renderer.line(&format!("let {other} = new Map<string, {annotation}>();"));
+                renderer.line(&format!("if ({test}) {{ {other} = {map}; }}"));
+                (
+                    renderer.map_write(&other, looked, *how),
+                    usize::from(*after),
+                )
+            });
+            let key = constant(&KEYS, looked.key % 4);
+            let name = renderer.fresh("e");
+            renderer.line(&format!("const {name} = {map}.get({key});"));
+            let test = match looked.test % 3 {
+                0 if elem != Elem::Text => name.clone(),
+                1 => format!("undefined !== {name}"),
+                _ => format!("{name} !== undefined"),
+            };
+            renderer.line(&format!("if ({test}) {{"));
+            renderer.scope(|renderer| {
+                renderer.declare(&name, elem.ty(), Writers::Nobody, Effects::default());
+                let after = write.as_ref().map_or(0, |(_, after)| *after);
+                let (before, rest) = body.split_at(after.min(body.len()));
+                if renderer.statements(before) {
+                    return true;
+                }
+                if let Some((write, _)) = write {
+                    renderer.line(&write);
+                }
+                let left = renderer.statements(rest);
+                if !left {
+                    renderer.print(&name, elem.ty());
+                    let write = renderer.map_write(&map, looked, looked.how);
+                    renderer.line(&write);
+                }
+                left
+            });
+            renderer.line("}");
+            renderer.line(&format!("console.log([...{map}.keys()].join());"));
+            false
+        });
+        self.line("}");
+        left
+    }
+
+    /// The statement that writes `map`, the one of `looked`: in place, by a function
+    /// that is given it, by a callback or by a closure.
+    fn map_write(&mut self, map: &str, looked: &Looked, how: Pick) -> String {
+        let key = constant(&KEYS, looked.key % 4);
+        let write = match (how >> 2_u32) % 3 {
+            0 => format!("{map}.delete({key})"),
+            1 => format!("{map}.clear()"),
+            // A value that is there, since an empty `Map` has none to give.
+            _ => format!("for (const other of [...{map}.values()]) {{ {map}.set({key}, other); }}"),
+        };
+        match how & 3 {
+            0 => format!("cutKey({map}, {key});"),
+            1 => format!("[1].forEach(() => {{ {write}; }});"),
+            2 => format!("(() => {{ {write}; }})();"),
+            _ => format!("{write};"),
+        }
     }
 
     /// Gives `list` a second name where `test` holds, and answers the statement

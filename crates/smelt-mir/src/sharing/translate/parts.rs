@@ -149,9 +149,19 @@ impl Translation<'_, '_> {
         let (Rvalue::Use(operand) | Rvalue::PresentValue { value: operand, .. }) = value else {
             return None;
         };
-        let local = operand.local().filter(|it| self.looked_up.contains(it))?;
-        let (held, ..) = peel_optional(&self.source.mir.types, self.body.local_decl(local)?.ty);
-        Some((local, operand, held))
+        let place = operand.place()?;
+        Some((operand.local()?, operand, self.found_at(place)?))
+    }
+
+    /// The type of the value that a `Map` had for a key, where `place` holds that value
+    /// or nothing.
+    pub(super) fn found_at(&self, place: &Place) -> Option<TypeId> {
+        let Place::Local(local) = place else {
+            return None;
+        };
+        let holder = self.looked_up.get(local)?;
+        let (held, ..) = peel_optional(&self.source.mir.types, self.body.local_decl(*holder)?.ty);
+        Some(held)
     }
 
     /// The same, as a read of the whole variable: what it holds is that value.

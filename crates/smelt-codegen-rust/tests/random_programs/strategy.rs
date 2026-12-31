@@ -9,8 +9,8 @@ use proptest::{
 };
 
 use crate::program::{
-    Cond, FEATURES, Feature, Field, Fields, Head, Held, Helper, Index, Item, List, Many, Maybe,
-    Num, One, Pick, Program, Shape, Stmt, Text, Value, Walked, Writers,
+    Cond, FEATURES, Feature, Field, Fields, Head, Held, Helper, Index, Item, List, Looked, Many,
+    Maybe, Num, One, Pick, Program, Shape, Stmt, Text, Value, Walked, Writers,
 };
 
 /// How deep an expression nests.
@@ -644,6 +644,21 @@ fn compound_statements(
         let last = (walked.prop_map(Box::new), block())
             .prop_map(|(walked, body)| Stmt::Last(walked, body));
         arms.push((3, last.boxed()));
+        let written = option::weighted(0.5_f64, (pick(), 0..3_u8, level.cond.clone()));
+        let values = vec(level.one(), 0..4);
+        let looked = (pick(), values, pick(), pick(), written, pick()).prop_map(
+            |(kind, values, key, test, written, how)| Looked {
+                kind,
+                values,
+                key,
+                test,
+                written,
+                how,
+            },
+        );
+        let look = (looked.prop_map(Box::new), block())
+            .prop_map(|(looked, body)| Stmt::Look(looked, body));
+        arms.push((6, look.boxed()));
     }
     if profile.has(Feature::Unions) {
         let narrow = (pick(), pick(), pick(), block(), block()).prop_map(

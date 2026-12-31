@@ -92,9 +92,11 @@ fn cut_statements(program: &Program, out: &mut Vec<Program>) {
             }
             let mut had = false;
             let variant = with_block(program, target, |block| {
-                if let Some(Stmt::Hold(held, _)) = block.get_mut(at) {
-                    had = held.written.take().is_some();
-                }
+                had = match block.get_mut(at) {
+                    Some(Stmt::Hold(held, _)) => held.written.take().is_some(),
+                    Some(Stmt::Look(looked, _)) => looked.written.take().is_some(),
+                    _ => false,
+                };
             });
             if had {
                 out.push(variant);
@@ -152,7 +154,8 @@ fn inner_blocks(statement: &mut Stmt, visit: &mut dyn FnMut(&mut Vec<Stmt>)) {
         | Stmt::Loop(_, _, body)
         | Stmt::Closure(_, body, _)
         | Stmt::Hold(_, body)
-        | Stmt::Last(_, body) => {
+        | Stmt::Last(_, body)
+        | Stmt::Look(_, body) => {
             visit(body);
         }
         _ => {}
@@ -349,6 +352,14 @@ fn in_statement(statement: &mut Stmt, visit: Visit<'_>) {
         Stmt::Throw(text) => in_text(text, visit),
         Stmt::Hold(held, _) => {
             if let Some((_, test)) = &mut held.written {
+                in_cond(test, visit);
+            }
+        }
+        Stmt::Look(looked, _) => {
+            for value in &mut looked.values {
+                in_one(value, visit);
+            }
+            if let Some((_, _, test)) = &mut looked.written {
                 in_cond(test, visit);
             }
         }

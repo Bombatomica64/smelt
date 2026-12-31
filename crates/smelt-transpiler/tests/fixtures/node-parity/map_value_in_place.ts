@@ -194,6 +194,44 @@ async function waited(items: Stock, key: string): Promise<string> {
   return show(found) + items.size;
 }
 
+function removes(seen: Item, from: Stock): string {
+  from.delete(seen.name);
+  return show(seen) + from.size;
+}
+
+function givenWithItsMap(items: Stock, key: string): string {
+  const found = items.get(key);
+  if (!found) return 'none';
+  return removes(found, items) + show(found);
+}
+
+function givenBeside(items: Stock, others: Stock, key: string): string {
+  const found = items.get(key);
+  if (found === undefined) return 'none';
+  return removes(found, others) + show(found) + items.size;
+}
+
+function stores(seen: Item, into: Item[]): number {
+  return into.push(seen);
+}
+
+function givenToKeep(items: Stock, key: string): string {
+  const all: Item[] = [];
+  const found = items.get(key);
+  if (found === undefined) return 'none';
+  const length = stores(found, all);
+  items.clear();
+  return length + show(all[0]!);
+}
+
+const doubled = (text: string, suffix = '?'): string => text + text + suffix;
+
+function textGiven(texts: Map<string, string>, key: string): string {
+  const text = texts.get(key);
+  if (text === undefined) return 'none';
+  return doubled(text) + doubled(text, text);
+}
+
 class Shelf {
   private readonly items = stock();
   take(key: string): string {
@@ -219,6 +257,9 @@ for (const key of ['b', 'x']) {
   const inner = stock();
   console.log(nested(new Map([['g', inner]]), 'g', key), nested(new Map([['g', inner]]), 'h', key));
   console.log(new Shelf().take(key));
+  const both = stock();
+  console.log(givenWithItsMap(stock(), key), givenBeside(stock(), stock(), key), givenBeside(both, both, key));
+  console.log(givenToKeep(stock(), key), textGiven(new Map([['b', 'q']]), key));
 }
 console.log(whileWalked(stock()), collected(stock()).map(show).join());
 const groups = new Map([[1, ['a', 'b', 'c']]]);

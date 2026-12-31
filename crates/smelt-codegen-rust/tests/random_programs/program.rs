@@ -316,6 +316,10 @@ pub(crate) enum Stmt {
     /// [`Many`] that may be empty. The block uses `x`, and after its last use the
     /// list is written.
     Last(Box<Walked>, Vec<Self>),
+    /// `const x = map.get(key); if (x !== undefined) { .. }`: what a new `Map` has for
+    /// the key is held while the block runs, and after its last use the `Map` is
+    /// written.
+    Look(Box<Looked>, Vec<Self>),
     /// A test of a union value's literal field: the value, how the test is
     /// spelled, the arms it lets through, and the two ways on.
     Narrow(Pick, Pick, Pick, Vec<Self>, Vec<Self>),
@@ -363,6 +367,25 @@ pub(crate) struct Walked {
     /// The value of that when there is none.
     pub(crate) new: One,
     /// How the list is made shorter or turned around at the end.
+    pub(crate) how: Pick,
+}
+
+/// A `Map` whose value for a key a variable holds.
+#[derive(Debug, Clone)]
+pub(crate) struct Looked {
+    /// The element type of the values, as [`Many::Literal`] takes it.
+    pub(crate) kind: Pick,
+    /// The values of the first keys.
+    pub(crate) values: Vec<One>,
+    /// The key that is looked up, one more than there are at most.
+    pub(crate) key: Pick,
+    /// How the test whether there is a value is spelled.
+    pub(crate) test: Pick,
+    /// The `Map` gets a second name when the condition holds, and is written through
+    /// that while the value is held, after this many statements of the block; the
+    /// first pick says how.
+    pub(crate) written: Option<(Pick, Pick, Cond)>,
+    /// How the `Map` is written at the end.
     pub(crate) how: Pick,
 }
 

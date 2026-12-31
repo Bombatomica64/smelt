@@ -621,6 +621,9 @@ impl FunctionEmitter<'_> {
             // render scope is the seam's intersection rather than the
             // caller's own lexical scope (H42).
             StaticArgumentKind::Coerced { target_ty } => {
+                if let Some(value) = self.looked_up_argument(arg, *target_ty)? {
+                    return Ok(Some(value));
+                }
                 // A call that binds none of the callee's own parameters hands
                 // it the erased value at each of them.
                 let mut kept = self.callee_emitted_type_params(function);

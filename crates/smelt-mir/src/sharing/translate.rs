@@ -1112,7 +1112,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 .and_then(|read| Some((read, read.place()?)))
                 .filter(|(_, place)| {
                     let ty = place_ty(self.source.mir, self.body, place);
-                    ty.is_some_and(|it| {
+                    ty.into_iter().chain(self.found_at(place)).any(|it| {
                         !is_plain(self.source.mir, it) && self.takes_type(callee, index, it)
                     })
                 });

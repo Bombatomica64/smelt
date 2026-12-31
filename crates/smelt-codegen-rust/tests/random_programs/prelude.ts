@@ -18,6 +18,7 @@ function showTexts(texts: string[]): string { return texts.map((text) => showTex
 function showItems(items: Item[]): string { return items.map((item) => showItem(item)).join("|"); }
 function cutTexts(texts: string[]): void { texts.shift(); }
 function cutItems(items: Item[]): void { items.pop(); }
+function cutKey<T>(map: Map<string, T>, key: string): void { map.delete(key); }
 function showPart(part: Part): string { return showNumber(part.n) + showList(part.xs); }
 function showInner(inner: Inner): string {
   return inner.tag === "x" ? "x" + showNumber(inner.n) : "y" + showList(inner.xs);

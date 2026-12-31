@@ -36,12 +36,19 @@ variable a guard was reached through stays as it is while the guard is used: ano
 not given away. That holds along the whole way, for an element of an element too, and a guard is not replaced by one that was
 reached through itself (`node = node.children[0]` in a loop copies the handle).
 
+The **value a `Map` has for a key** is taken in the same way: `order = orders.get(id)`. There may be none, so the name it
+fills holds a value or nothing, and the generated variable is an `Option<Ref<V>>`. The value itself, `order` after
+`if (order === undefined) return`, is a part of that name: a site hands it on, to a reference or to the parameter of a
+function that only looks at it. One that a program keeps, or needs after the `Map` may be written, is copied at the lookup.
+
 ## What each MIR operation becomes
 
 | MIR | Steps |
 | --- | --- |
 | `y = x`, `y = x.f` and `y = t[0]` of a tuple, same type; the first value of `y` or a later one | a site from the variable, or that part of it, to `y` |
 | `y = xs[i]`, an element of the type of `y` | an element from `xs` to `y`, at a site |
+| `y = m.get(k)` of a `Map` in TypeScript, `y` of the type of its values or `undefined` | an element from `m` to `y`, at a site |
+| `z = y` for such a `y`, `z` of the type of the values | a site from `y` to `z` |
 | `y = x` narrowed to some records of its union, only to read one field that each of them stores (`arm_fields.rs`) | a look at `x`, then a new value for `y`: the field |
 | any other `y = op(..)` | what the operands say, then a new value for `y` |
 | an operand the operation holds on to, or makes its result of | a site into a name of its own that owns |
@@ -109,8 +116,13 @@ longer is, and one for each way to name the list and each operation that runs pr
 `lists_written_while_viewed` and `lists_written_by_any_name` run them all against Node. With one of those ways left out of
 `ListWrites`, some of them stop with "already borrowed", or rustc refuses them.
 
-The random programs check the same promise on shapes nobody wrote down (`tests/random_programs`, `Stmt::Hold` and
-`Stmt::Last`). Seeds of the first 256 that fail when one part is left out:
+A `Map` ends the same way. `ListWrites::and_maps` runs the same analysis once more, counting the writes to `Map`s (`set`,
+`delete`, `clear`) in place of those to lists (`Written::Collections`), so a call, a callback, another name and a wait
+answer as they do there. The parity test `map_value_in_place` writes a `Map` in each of those ways, before and after the
+last use of a value.
+
+The random programs check the same promise on shapes nobody wrote down (`tests/random_programs`, `Stmt::Hold`,
+`Stmt::Last` and, for a `Map`, `Stmt::Look`). Seeds of the first 256 that fail when one part is left out:
 
 | Left out | Failing seeds | First |
 | --- | --- | --- |
@@ -139,7 +151,7 @@ a jump to stand there, and every way there to hold the guard:
 - a `return`, a `break` or a `continue` leaves by its own way, and the guard is given back on each;
 - a throw that the same function catches has no such place. The guard counts as used in the handler too. If that handler, or what
   follows it, writes the list, the local owns a copy: that choice is settled and the answer is looked for again;
-- a view of an element of a view borrows both lists. The inner one is given back first;
+- a view of an element of a view borrows both lists (or the `Map` and the list). The inner one is given back first;
 - after a loop that fills a view, the view may not be there: the loop may not have run. A name that may refer to it can still
   be used (`let row = first; for (const one of items) row = one;`), and the view counts as used for as long. If the list is
   written then, the local owns a copy.

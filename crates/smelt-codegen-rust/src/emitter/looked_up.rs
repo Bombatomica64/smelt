@@ -9,10 +9,11 @@
 //! reference to it ([`FunctionEmitter::part_references`]).
 //!
 //! The program has a `V | undefined` where the generated code has no `Option<V>`. So
-//! the local is a view only if each use of it is one of these two:
+//! the local is a view only if each use of it is one of these three:
 //!
 //! - a test whether the value is there: `order === undefined`, `!order`;
-//! - the value, given to a local that is bound as a reference to it.
+//! - the value, given to a local that is bound as a reference to it;
+//! - the value, given to a function that takes it by reference: `total(order)`.
 //!
 //! Any other local keeps its copy, and nothing borrows the `Map` for longer than the
 //! lookup.
@@ -64,6 +65,8 @@ impl FunctionEmitter<'_> {
             || self.holds_function(*held)
             // An absent value has a form of its own there.
             || matches!(self.mir.types.get(*held), Some(Type::TypeParam { .. }))
+            // A Python dict seen at a wider type holds its values as another type.
+            || crate::stdlib::has_python(self.mir)
             || self.renders_erased(*held)?
         {
             return Ok(false);
@@ -86,7 +89,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether every use of `local` tests whether it holds a value, of type `held`, or
-    /// gives the value to a reference.
+    /// gives the value to a reference or to a function that takes one.
     fn only_asks_for_the_value(&self, local: LocalId, held: TypeId) -> Result<bool, EmitError> {
         let absent = absent_only_locals(&self.function.locals, &self.function.blocks);
         // Every object is true.
@@ -124,12 +127,74 @@ impl FunctionEmitter<'_> {
             let mut is_read = false;
             if let Some(terminator) = &block.terminator {
                 terminator.read_locals(&mut |read| is_read |= read == local);
+                if is_read && !self.only_gives_the_value(terminator, local, held)? {
+                    return Ok(false);
+                }
             }
-            if is_read {
+        }
+        Ok(true)
+    }
+
+    /// Whether `terminator`, which reads `local`, calls a function that takes the value,
+    /// of type `held`, by reference wherever it is given `local`.
+    fn only_gives_the_value(
+        &self,
+        terminator: &Terminator,
+        local: LocalId,
+        held: TypeId,
+    ) -> Result<bool, EmitError> {
+        let Terminator::Call {
+            callee: Callee::Static(callee, _),
+            args,
+            ..
+        } = terminator
+        else {
+            return Ok(false);
+        };
+        let Some(function) = self.function_by_id(*callee) else {
+            return Ok(false);
+        };
+        let required = function.required_params.unwrap_or(function.params.len());
+        for (index, arg) in args.iter().enumerate() {
+            let mut is_read = false;
+            arg.read_locals(&mut |read| is_read |= read == local);
+            if !is_read {
+                continue;
+            }
+            let Some(param) = function.params.get(index) else {
+                return Ok(false);
+            };
+            if arg.local() != Some(local)
+                || index >= required
+                || function.rest == Some(index)
+                || self.function_local_decl(function, *param)?.ty != held
+                || !self.lends_parameter(function, *param)
+            {
                 return Ok(false);
             }
         }
         Ok(true)
+    }
+
+    /// The value that the view `arg` has, for a parameter of type `target` that takes
+    /// it by reference. `None` for any other argument.
+    pub(super) fn looked_up_argument(
+        &self,
+        arg: &Operand,
+        target: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(local) = arg.local().filter(|it| self.is_looked_up(*it)) else {
+            return Ok(None);
+        };
+        let Some(Type::Optional(held, _)) = self.mir.types.get(self.local_decl(local)?.ty) else {
+            return Ok(None);
+        };
+        if *held != target {
+            return Ok(None);
+        }
+        let holder = self.local_value(local)?;
+        let value = holder.postfix(format!(".as_deref(){PRESENT_AFTER_NARROWING}"));
+        Ok(Some(RustExpr::reference(value.into_string())))
     }
 
     /// Whether `dest` is bound as a reference to the value, of type `held`, that
@@ -199,6 +264,9 @@ impl FunctionEmitter<'_> {
         );
         let holder = self.local_value(present.local)?;
         let reference = holder.postfix(format!("{borrowed}{ending}"));
-        Ok(Some((present.local, reference)))
+        Ok(Some((
+            present.local,
+            RustExpr::reference(reference.into_string()),
+        )))
     }
 }
