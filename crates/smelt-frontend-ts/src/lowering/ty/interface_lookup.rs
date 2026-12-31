@@ -133,9 +133,7 @@ impl ModuleBuilder<'_> {
                 .map(|symbol_key| (symbol_key, true)),
             // A bare identifier reference folds to its const value when known;
             // a `Symbol.for(...)`-aliased const yields a synthetic symbol key.
-            PropertyKey::Identifier(identifier) => {
-                self.identifier_computed_key_name(identifier.name.as_str())
-            }
+            PropertyKey::Identifier(identifier) => self.identifier_computed_key_name(identifier),
             // Erased type-level wrappers around any of the above still name the
             // inner static key (`[K as const]`, `[(K)]`, `[K!]`).
             PropertyKey::ParenthesizedExpression(inner) => {
@@ -172,9 +170,7 @@ impl ModuleBuilder<'_> {
             Expression::CallExpression(call) => self
                 .symbol_for_call_key(call)
                 .map(|symbol_key| (symbol_key, true)),
-            Expression::Identifier(identifier) => {
-                self.identifier_computed_key_name(identifier.name.as_str())
-            }
+            Expression::Identifier(identifier) => self.identifier_computed_key_name(identifier),
             Expression::StringLiteral(literal) => {
                 Some((js_str_text(literal.value).into_owned(), false))
             }
@@ -262,8 +258,8 @@ impl ModuleBuilder<'_> {
             || self.resolve_static_computed_key_name(key).is_some()
     }
 
-    /// The member key a computed key spelled as the bare identifier `name`
-    /// names, when it is static.
+    /// The member key that the bare identifier `key`, a computed key, names, when
+    /// it is static.
     ///
     /// A const with a known folded value answers from it. Failing that, a
     /// module-level unique symbol the crate-wide pre-pass recorded answers
@@ -271,10 +267,14 @@ impl ModuleBuilder<'_> {
     /// module before the symbol's declaring module (see
     /// `crate::lowering::symbol_consts`).
     ///
-    /// Both name a binding of the module. A local of the same spelling is
-    /// another binding, whose value is known only where the program runs.
-    fn identifier_computed_key_name(&self, name: &str) -> Option<(String, bool)> {
-        if self.scope.is_bound(name) {
+    /// Both are bindings of the module. A local of the same spelling is another
+    /// binding, whose value is known only where the program runs.
+    fn identifier_computed_key_name(
+        &self,
+        key: &oxc::ast::ast::IdentifierReference<'_>,
+    ) -> Option<(String, bool)> {
+        let name = key.name.as_str();
+        if !(self.source_facts).names_module_binding(name, key.span) {
             return None;
         }
         if let Some(literal) = self.resolve_const_literal_by_name(name) {

@@ -24,6 +24,8 @@ function sizeAt(of: Sizes, key: string): number { return of[key]; }
 const sizes = new Sizes(); console.log(total(sizes), sizeAt(sizes, "depth"), sizes[key]);
 const label = "kept"; class Keyed { [label] = "module"; }
 function labelled(label: "own"): number { return { own: 1, kept: 2 }[label]; }
+const held = new Keyed(); for (const label of ["kept", "none"] as const) console.log(label, (held as any)[label]);
+const step = "go"; class Walker { go(by: number) { return by + 1; } } const walker = new Walker(); console.log(walker[step](2), held[label]);
 console.log(new Keyed()[label], new Keyed().kept, labelled("own"), { [label]: 5 }.kept);
 // The text "#hidden" names no private field.
 class Secret { #hidden = 42; open(): number { return this.#hidden; } }
