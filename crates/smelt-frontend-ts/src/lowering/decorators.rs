@@ -795,8 +795,8 @@ impl<'a> DecoratedClasses<'_, 'a> {
             _ => format!("return {holder}.#{UNDECORATED}{plain}({passed})"),
         };
         // In the function its own name would hide that of the class.
-        let called = key.called.as_ref().map(|called| format!("{word}{called}"));
-        let own_name = written.function_name(called.filter(|called| called != name));
+        let shown = key.called.as_ref().map(|text| format!("{word}{text}"));
+        let own_name = written.function_name(shown.filter(|text| text != name));
         let owner = member.owner(subject);
         let mut value =
             format!("function {own_name}(this: {owner}, $p{hole}){returned} {{ {own}; }}");

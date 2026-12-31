@@ -819,7 +819,14 @@ fn predeclaring_builder<'a, 'ctx>(
     ts_facts: Option<&'ctx smelt_ts_model::TsTypeFacts>,
 ) -> ModuleBuilder<'ctx> {
     // Lowering the module reports a class that cannot be written.
-    let _ = link_module(program, shapes, allocator, (source, path), ctx, ts_facts);
+    drop(link_module(
+        program,
+        shapes,
+        allocator,
+        (source, path),
+        ctx,
+        ts_facts,
+    ));
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(program, allocator, path);
     // A module's generic function constants are the functions they name.
@@ -1047,14 +1054,14 @@ pub fn declare_early_bindings(
     let (mut program, shapes) =
         parse_module(&allocator, source, file_id, path, ctx.rewrites(path))?;
     // Lowering the module reports a class that cannot be written.
-    let _ = link_module(
+    drop(link_module(
         &mut program,
         shapes,
         &allocator,
         (source, path),
         ctx,
         options.ts_facts,
-    );
+    ));
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     let mut builder = module_builder(source, file_id, path, ctx, options);
     builder.read_program_facts(&program);
