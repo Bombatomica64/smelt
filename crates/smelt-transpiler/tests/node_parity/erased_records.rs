@@ -1,7 +1,7 @@
 //! Records given to code that sees what they hold as an untyped value.
 
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{generated_program, verified_program};
 
 /// Rule: a record given to a function whose type parameters are erased is seen in place,
 /// with the untyped value where the function has its parameter.
@@ -36,5 +36,19 @@ fn an_element_given_alone_costs_no_parameter() -> TestResult {
     ensure(
         program.contains("fn index_of<T: "),
         format!("`indexOf` is not generic in:\n{program}"),
+    )
+}
+
+/// Rule: a record that holds others in a list is not wrapped for an erased function: the
+/// function would write to copies of them.
+///
+/// Such a call does not compile yet, so there is no output to compare. A program that
+/// printed the old values would be worse.
+#[test]
+fn records_in_a_list_are_not_copied_without_a_word() -> TestResult {
+    let program = generated_program("records_in_a_list_of_a_given_record")?;
+    ensure(
+        !program.contains("Page::<SmeltUnknown>::smelt_retarget"),
+        format!("the page is wrapped in:\n{program}"),
     )
 }
