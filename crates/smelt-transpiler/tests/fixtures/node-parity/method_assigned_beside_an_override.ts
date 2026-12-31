@@ -32,3 +32,41 @@ const third = new Loud<number>(7);
 const thirdWide: Holder<unknown> = third;
 thirdWide.set = (value: unknown) => `wide ${typeof value}`;
 console.log(thirdWide.set("x"), third.set(8), third.value);
+
+// The method of another class, and of a class above or below, is no method of this object's.
+class Quiet<V> extends Holder<V> {
+  name = "quiet";
+}
+class Logger {
+  set(value: unknown): string { return `logger ${value === undefined}`; }
+}
+
+const a = new Holder<number>(1);
+const aWide: Holder<unknown> = a;
+console.log(aWide.set("free"), show(aWide));
+a.set = new Logger().set;
+console.log(aWide.set("text"), show(aWide), a.set(4));
+
+const b = new Holder<number>(1);
+const bWide: Holder<unknown> = b;
+b.set = Logger.prototype.set;
+console.log(bWide.set("text"), show(bWide), b.set(4));
+
+// The method of the base class in an instance of one that overrides it.
+const sub = new Loud<number>(1);
+const subWide: Holder<unknown> = sub;
+console.log(subWide.set("free"), show(subWide));
+sub.set = new Holder<number>(0).set;
+console.log(subWide.set(5), show(subWide));
+
+// The method of another instance of the class, and of one that inherits it.
+const c = new Loud<number>(1);
+const d = new Loud<number>(2);
+const cWide: Holder<unknown> = c;
+c.set = d.set;
+console.log(cWide.set("text"), show(cWide), show(d));
+const q = new Quiet<number>(1);
+const qWide: Holder<unknown> = q;
+console.log(qWide.set("free"), show(qWide));
+q.set = new Holder<number>(0).set;
+console.log(qWide.set("text"), show(qWide));

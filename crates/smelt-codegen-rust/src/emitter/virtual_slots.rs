@@ -403,26 +403,26 @@ impl FunctionEmitter<'_> {
         slot: Symbol,
     ) -> Result<Option<ViewedMethod>, EmitError> {
         let is_replaced = self.context.strays().replaces_method(slot);
-        let runs = self
-            .find_class_method_function(class.name, slot)
-            .is_some_and(|method| {
-                self.runs_on_views(class.name, method) && !(is_replaced && method.rest.is_some())
-            });
-        let Some(own) = crate::classes::class_self_type(self.mir, class.name).filter(|_| runs)
-        else {
+        let (Some(function), Some(own)) = (
+            self.find_class_method_function(class.name, slot)
+                .filter(|method| {
+                    self.runs_on_views(class.name, method)
+                        && !(is_replaced && method.rest.is_some())
+                }),
+            crate::classes::class_self_type(self.mir, class.name),
+        ) else {
             return Ok(None);
         };
         let Some(method) = self.own_virtual_slot(own, slot, &SlotReceiver::View)? else {
             return Ok(None);
         };
-        Ok(Some(if is_replaced {
-            ViewedMethod::Asked {
-                method,
-                name: self.symbol_source_name(slot)?.to_owned(),
-            }
-        } else {
-            ViewedMethod::Held(method)
-        }))
+        if !is_replaced {
+            return Ok(Some(ViewedMethod::Held(method)));
+        }
+        Ok(
+            crate::class_proto::method_identity_expr(self.mir, function)?
+                .map(|identity| ViewedMethod::Asked { method, identity }),
+        )
     }
 
     /// How the parameters of a slot closure are spelled in `scope`. The
@@ -1136,12 +1136,13 @@ pub(crate) enum ViewedMethod {
     /// Of a slot that holds it in every object.
     Held(RustExpr),
     /// Of one that the program assigns too: it is the answer while the slot of the object
-    /// holds the method called `name`.
+    /// holds the method the object was built with.
     Asked {
         /// The method, on the view.
         method: RustExpr,
-        /// Its name in the program.
-        name: String,
+        /// The identity of the class's method, which an instance of a subclass may
+        /// override.
+        identity: RustExpr,
     },
 }
 

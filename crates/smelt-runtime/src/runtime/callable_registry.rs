@@ -541,12 +541,9 @@ fn smelt_method_identity(key: &'static str) -> SmeltFunctionIdentity {
 }
 
 // @smelt:if method_slots
-/// Whether `function`, what a slot of an object holds, is the method `name` of a class:
-/// nothing else was assigned to it.
-fn smelt_is_method<F: ?Sized>(function: &::std::rc::Rc<F>, name: &str) -> bool {
-    let own = smelt_function_identity_of(smelt_callable_object_key(function));
-    SMELT_METHOD_IDENTITIES.with(|identities| identities.borrow().iter().any(|(key, identity)| identity.key() == own && key.rsplit_once("::").is_some_and(|(_, method)| method == name)))
-}
+/// Whether `function`, what a slot of an object holds, is `method`, the one its class
+/// has: nothing else was assigned to it.
+fn smelt_is_method<F: ?Sized>(function: &::std::rc::Rc<F>, method: &SmeltFunctionIdentity) -> bool { smelt_function_identity_of(smelt_callable_object_key(function)) == method.key() }
 
 // @smelt:end
 

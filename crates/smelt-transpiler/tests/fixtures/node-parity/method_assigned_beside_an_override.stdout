@@ -5,3 +5,11 @@ own 6 5,6
 loud plain text string
 plain text string
 wide string wide number 7
+plain free string
+logger false free string logger false
+logger false 1 number logger false
+loud plain free string
+plain 5 number
+loud plain text string 2 number
+plain free string
+plain text string

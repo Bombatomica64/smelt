@@ -1343,10 +1343,18 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
         } else {
             false
         };
-        if let Some(ViewedMethod::Asked { name: called, .. }) = method {
+        if let Some(ViewedMethod::Asked { identity, .. }) = method {
+            let own = if *own_trait {
+                format!(
+                    "self.source.0.{}()",
+                    crate::class_polymorphism::slot_method_name(rust)
+                )
+            } else {
+                identity.delimited().to_owned()
+            };
             declared.push(format!("fn {read}_is_method(&self) -> bool;"));
             implemented.push(format!(
-                "fn {read}_is_method(&self) -> bool {{ smelt_is_method(&*self.source.{read}(), {called:?}) }}"
+                "fn {read}_is_method(&self) -> bool {{ if let Some(smelt_view) = self.source.smelt_view() {{ return smelt_view.{read}_is_method(); }} smelt_is_method(&*self.source.{read}(), &{own}) }}"
             ));
         }
         let (on_read, on_write) = if forwarded {
