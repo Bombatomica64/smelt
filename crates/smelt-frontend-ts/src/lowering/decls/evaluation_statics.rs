@@ -60,6 +60,16 @@ use smelt_hir::{
 /// Name of the hidden instance field an owner's instances carry their frame in.
 pub(in crate::lowering) const STATICS_FRAME_FIELD: &str = "__smelt_statics";
 
+/// The members of a frame class: the statics of its class.
+pub(in crate::lowering) struct FrameMembers {
+    /// Its static fields, and the hidden ones.
+    pub(in crate::lowering) fields: Vec<Field>,
+    /// Its static methods, getters and setters.
+    pub(in crate::lowering) methods: Vec<smelt_hir::ItemId>,
+    /// The properties its static getters and setters are.
+    pub(in crate::lowering) descriptors: Vec<smelt_hir::Descriptor>,
+}
+
 /// The scope name a per-evaluation class's constructor binds its frame
 /// parameter under; not a JavaScript identifier, so no source name shadows it.
 const CONSTRUCTOR_FRAME_BINDING: &str = "#smelt constructor frame";
@@ -214,7 +224,8 @@ impl ModuleBuilder<'_> {
     /// evaluation, as does one whose members capture bindings of that body
     /// and one the program uses as a value (`SourceFacts::uses_class_value`):
     /// it holds one class per evaluation, and an instance of one is no
-    /// instance of another. In a test's own callback, which the runner calls
+    /// instance of another. A class that another extends as a value
+    /// (`extends Base`, `Base` a parameter) is reached through its frame. In a test's own callback, which the runner calls
     /// once (`SourceFacts::runs_once`), such a use sees a single class.
     /// One program-wide storage is right only for a class evaluated once (at
     /// module level) or one that is neither of these. Requirement: `make(3); make(2)` with a
@@ -259,9 +270,12 @@ impl ModuleBuilder<'_> {
                 || (self.source_facts.uses_class_value(class, const_binding)
                     && !self
                         .source_facts
-                        .runs_once(class.span, |name| self.imports.is_test_builtin(name))))
+                        .runs_once(class.span, |name| self.imports.is_test_builtin(name)))
+                || (self.ctx.class_copies)
+                    .is_extended_as_a_value(&self.module_key, (class.span.start, class.span.end)))
                 && !specialised_per_base);
-        if base.is_none() && (!reevaluated || !per_evaluation) {
+        let has_heirs = !reevaluated && self.gives_statics_often(class, const_binding);
+        if base.is_none() && !has_heirs && (!reevaluated || !per_evaluation) {
             return None;
         }
         // Named after the owner's own (scope-qualified) symbol, not its source
@@ -351,6 +365,28 @@ impl ModuleBuilder<'_> {
         Some(evaluation)
     }
 
+    /// Whether `class`, evaluated once, has a static member that a class evaluated
+    /// more than once inherits (`class extends Point` in a function, with
+    /// `Point.origin`): each of those reads it through its frame's link to the
+    /// frame of this one.
+    fn gives_statics_often(
+        &self,
+        class: &oxc::ast::ast::Class<'_>,
+        const_binding: Option<&str>,
+    ) -> bool {
+        let name = (class.id.as_ref().filter(|_| class.is_declaration()))
+            .map(|id| id.name.as_str())
+            .or(const_binding);
+        let is_static = class.body.body.iter().any(ClassElement::r#static);
+        is_static
+            && name.is_some_and(|name| {
+                (self.ctx.class_copies).is_extended_often(&crate::context::QualifiedExport {
+                    module: self.module_key.clone(),
+                    name: name.to_owned(),
+                })
+            })
+    }
+
     /// The type of the binding `name` of `enclosing`, wherever it lives.
     fn bound_type(&self, name: &str, enclosing: Option<&Body>) -> Option<smelt_hir::TypeId> {
         if let Some(alias) = self.scope.alias(name) {
@@ -375,16 +411,26 @@ impl ModuleBuilder<'_> {
     /// TypeScript types such a clause `typeof Box`, an object type whose
     /// symbol is `Box`'s declaration, which names the class; its frame is
     /// the clause's VALUE, evaluated where the subclass is declared
-    /// (`Self::evaluate_class_statics`).
+    /// (`Self::evaluate_class_statics`). Where the names of the program say which
+    /// class it is, they are asked first (`crate::class_copies`): the checker knows
+    /// the declaration, not which copy of it.
     pub(in crate::lowering) fn heritage_statics_owner(
         &self,
         class: &oxc::ast::ast::Class<'_>,
     ) -> Option<smelt_hir::Symbol> {
         let heritage = class.heritage.as_ref()?;
-        if let Expression::Identifier(identifier) = heritage.expression.without_parentheses()
-            && self.classes.contains(identifier.name.as_str())
-        {
-            return None;
+        if let Expression::Identifier(identifier) = heritage.expression.without_parentheses() {
+            if self.classes.contains(identifier.name.as_str()) {
+                return None;
+            }
+        }
+        let place = (class.span.start, class.span.end);
+        if let Some(made) = (self.ctx.class_copies).made_base(&self.module_key, place) {
+            let mut evaluations = self.ctx.evaluation_statics.values();
+            let base = evaluations.find(|evaluation| {
+                evaluation.declared_in == made.module && evaluation.declared_at == made.place
+            });
+            return base.map(|base| base.owner);
         }
         self.checker_statics_owner(heritage.expression.span())
     }
@@ -912,8 +958,8 @@ impl ModuleBuilder<'_> {
 
     /// The hidden frame fields a per-evaluation subclass adds for its base:
     /// the link to the base frame, and for each static field it inherits
-    /// (one its base frame declares or itself inherits, and that this class
-    /// does not redeclare) the own-flag and shadow pair of
+    /// (one its base frame declares or itself inherits, and that is not among the
+    /// fields and accessors `own` of this class) the own-flag and shadow pair of
     /// [`InheritedStatic`]. Records the inherited fields on `evaluation`.
     ///
     /// A private static (`static #x`) is not inherited: JavaScript's private
@@ -921,7 +967,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn evaluation_inherited_fields(
         &mut self,
         evaluation: &mut EvaluationStatics,
-        own: &[Field],
+        own: &[smelt_hir::Symbol],
         span: Span,
     ) -> Vec<Field> {
         let (Some(base), Some(base_link)) = (evaluation.base.as_deref(), evaluation.base_link)
@@ -958,7 +1004,7 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let mut inherited = Vec::new();
         for (name, ty) in visible {
-            if own.iter().any(|field| field.name == name)
+            if own.contains(&name)
                 || inherited
                     .iter()
                     .any(|known: &InheritedStatic| known.name == name)
@@ -1094,32 +1140,29 @@ impl ModuleBuilder<'_> {
             let base_frame = field(&mut getter, base_receiver, base_link, base.frame_ty);
             let delegated = field(&mut getter, base_frame, inherited.name, inherited.ty);
             getter.push_stmt(Stmt::Return(Some(delegated)));
-            let getter_body = self.ctx.krate.push_body(getter);
-            let getter_item = self
-                .ctx
-                .krate
-                .push_item(Item::Function(smelt_hir::Function {
-                    name: getter_name,
+            let getter_body = (!self.declaring_class()).then(|| self.ctx.krate.push_body(getter));
+            let getter_item = self.declare_class_member(Item::Function(smelt_hir::Function {
+                name: getter_name,
+                span,
+                type_params: Vec::new(),
+                params: vec![Param {
+                    name: this_symbol,
+                    local: this_local,
+                    ty: evaluation.frame_ty,
                     span,
-                    type_params: Vec::new(),
-                    params: vec![Param {
-                        name: this_symbol,
-                        local: this_local,
-                        ty: evaluation.frame_ty,
-                        span,
-                    }],
-                    rest: None,
-                    required_params: None,
-                    length: None,
-                    return_ty: inherited.ty,
-                    is_async: false,
-                    is_test: false,
-                    body: Some(getter_body),
-                    owner: smelt_hir::FunctionOwner::ClassMethod {
-                        class: evaluation.frame,
-                        method: getter_name,
-                    },
-                }));
+                }],
+                rest: None,
+                required_params: None,
+                length: None,
+                return_ty: inherited.ty,
+                is_async: false,
+                is_test: false,
+                body: getter_body,
+                owner: smelt_hir::FunctionOwner::ClassMethod {
+                    class: evaluation.frame,
+                    method: getter_name,
+                },
+            }));
             // set x(value: T)
             let setter_name =
                 self.ctx
@@ -1209,40 +1252,37 @@ impl ModuleBuilder<'_> {
                 span,
             });
             setter.push_stmt(Stmt::Assign { target, value });
-            let setter_body = self.ctx.krate.push_body(setter);
-            let setter_item = self
-                .ctx
-                .krate
-                .push_item(Item::Function(smelt_hir::Function {
-                    name: setter_name,
-                    span,
-                    type_params: Vec::new(),
-                    params: vec![
-                        Param {
-                            name: this_symbol,
-                            local: setter_this,
-                            ty: evaluation.frame_ty,
-                            span,
-                        },
-                        Param {
-                            name: value_symbol,
-                            local: value_local,
-                            ty: inherited.ty,
-                            span,
-                        },
-                    ],
-                    rest: None,
-                    required_params: None,
-                    length: None,
-                    return_ty: none_ty,
-                    is_async: false,
-                    is_test: false,
-                    body: Some(setter_body),
-                    owner: smelt_hir::FunctionOwner::ClassMethod {
-                        class: evaluation.frame,
-                        method: setter_name,
+            let setter_body = (!self.declaring_class()).then(|| self.ctx.krate.push_body(setter));
+            let setter_item = self.declare_class_member(Item::Function(smelt_hir::Function {
+                name: setter_name,
+                span,
+                type_params: Vec::new(),
+                params: vec![
+                    Param {
+                        name: this_symbol,
+                        local: setter_this,
+                        ty: evaluation.frame_ty,
+                        span,
                     },
-                }));
+                    Param {
+                        name: value_symbol,
+                        local: value_local,
+                        ty: inherited.ty,
+                        span,
+                    },
+                ],
+                rest: None,
+                required_params: None,
+                length: None,
+                return_ty: none_ty,
+                is_async: false,
+                is_test: false,
+                body: setter_body,
+                owner: smelt_hir::FunctionOwner::ClassMethod {
+                    class: evaluation.frame,
+                    method: setter_name,
+                },
+            }));
             methods.push(getter_item);
             methods.push(setter_item);
             descriptors.push(smelt_hir::Descriptor {
@@ -1332,32 +1372,30 @@ impl ModuleBuilder<'_> {
                 _ => receiver,
             };
             body.push_stmt(Stmt::Return(Some(value)));
-            let body_id = self.ctx.krate.push_body(body);
+            let body_id = (!self.declaring_class()).then(|| self.ctx.krate.push_body(body));
             methods.push(
-                self.ctx
-                    .krate
-                    .push_item(Item::Function(smelt_hir::Function {
-                        name,
+                self.declare_class_member(Item::Function(smelt_hir::Function {
+                    name,
+                    span,
+                    type_params: Vec::new(),
+                    params: vec![Param {
+                        name: this_symbol,
+                        local: this_local,
+                        ty: evaluation.frame_ty,
                         span,
-                        type_params: Vec::new(),
-                        params: vec![Param {
-                            name: this_symbol,
-                            local: this_local,
-                            ty: evaluation.frame_ty,
-                            span,
-                        }],
-                        rest: None,
-                        required_params: None,
-                        length: None,
-                        return_ty: frame_ty,
-                        is_async: false,
-                        is_test: false,
-                        body: Some(body_id),
-                        owner: smelt_hir::FunctionOwner::ClassMethod {
-                            class: evaluation.frame,
-                            method: name,
-                        },
-                    })),
+                    }],
+                    rest: None,
+                    required_params: None,
+                    length: None,
+                    return_ty: frame_ty,
+                    is_async: false,
+                    is_test: false,
+                    body: body_id,
+                    owner: smelt_hir::FunctionOwner::ClassMethod {
+                        class: evaluation.frame,
+                        method: name,
+                    },
+                })),
             );
         }
         methods
@@ -1527,27 +1565,25 @@ impl ModuleBuilder<'_> {
                 });
                 body.push_stmt(Stmt::Return(Some(built)));
             }
-            let body_id = self.ctx.krate.push_body(body);
+            let body_id = (!self.declaring_class()).then(|| self.ctx.krate.push_body(body));
             methods.push(
-                self.ctx
-                    .krate
-                    .push_item(Item::Function(smelt_hir::Function {
-                        name,
-                        span,
-                        type_params: Vec::new(),
-                        required_params: Some(params.len()),
-                        length: None,
-                        params,
-                        rest: None,
-                        return_ty: level_ty,
-                        is_async: false,
-                        is_test: false,
-                        body: Some(body_id),
-                        owner: smelt_hir::FunctionOwner::ClassMethod {
-                            class: evaluation.frame,
-                            method: name,
-                        },
-                    })),
+                self.declare_class_member(Item::Function(smelt_hir::Function {
+                    name,
+                    span,
+                    type_params: Vec::new(),
+                    required_params: Some(params.len()),
+                    length: None,
+                    params,
+                    rest: None,
+                    return_ty: level_ty,
+                    is_async: false,
+                    is_test: false,
+                    body: body_id,
+                    owner: smelt_hir::FunctionOwner::ClassMethod {
+                        class: evaluation.frame,
+                        method: name,
+                    },
+                })),
             );
         }
         methods
@@ -1589,12 +1625,17 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn finish_evaluation_statics(
         &mut self,
         evaluation: &EvaluationStatics,
-        fields: Vec<Field>,
-        mut methods: Vec<smelt_hir::ItemId>,
+        members: FrameMembers,
         span: Span,
     ) -> Result<smelt_hir::ItemId, SmeltError> {
-        let (accessors, descriptors) = self.inherited_static_accessors(evaluation, span);
+        let FrameMembers {
+            fields,
+            mut methods,
+            mut descriptors,
+        } = members;
+        let (accessors, inherited) = self.inherited_static_accessors(evaluation, span);
         methods.extend(accessors);
+        descriptors.extend(inherited);
         methods.extend(self.frame_level_accessors(evaluation, span));
         methods.extend(self.frame_constructor_hooks(evaluation, span));
         let constructor = self.synthesize_default_class_constructor(
@@ -1605,10 +1646,9 @@ impl ModuleBuilder<'_> {
             &[],
             span,
         )?;
-        let item = self
-            .ctx
-            .krate
-            .push_item(Item::Class(Box::new(smelt_hir::Class {
+        let item = self.declare_item(
+            &evaluation.frame_text,
+            Item::Class(Box::new(smelt_hir::Class {
                 name: evaluation.frame,
                 span,
                 kind: smelt_hir::ClassKind::Plain,
@@ -1627,7 +1667,8 @@ impl ModuleBuilder<'_> {
                 extra_bases: Vec::new(),
                 statics_of: Some(evaluation.owner),
                 own_methods: Vec::new(),
-            })));
+            })),
+        );
         self.classes.register(evaluation.frame_text.clone(), item);
         Ok(item)
     }
@@ -1898,19 +1939,20 @@ impl ModuleBuilder<'_> {
         };
         let span = self.span(class.span.start, class.span.end);
         let name = self.intern_synthesized_name(&format!("{class_text}__smelt_statics_value"));
-        let global = self
-            .ctx
-            .krate
-            .push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
-                name,
-                ty: evaluation.frame_ty,
-                init: smelt_hir::MutableGlobalInit::Pending,
-                visibility: Visibility::Private,
-                span,
-            }));
+        let global = self.declare_class_member(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
+            name,
+            ty: evaluation.frame_ty,
+            init: smelt_hir::MutableGlobalInit::Pending,
+            visibility: Visibility::Private,
+            span,
+        }));
         self.ctx
             .module_class_frames
             .insert(owner, (global, evaluation.frame_ty));
+        // A shell has no initializers.
+        if self.declaring_class() {
+            return Ok(());
+        }
         let ctx = self.nested_fn_ctx(
             crate::lowering::state::fn_ctx::BodyKind::Method,
             false,
@@ -2233,8 +2275,15 @@ impl ModuleBuilder<'_> {
         self.ctx
             .evaluation_statics
             .get(&owner)
-            .and_then(|evaluation| self.class_by_symbol(evaluation.frame))
-            .is_none_or(|class| class.fields.iter().any(|own| own.name == field))
+            .and_then(|evaluation| {
+                // The class may still be being lowered, or be of another module.
+                let own = self
+                    .classes
+                    .fields(&evaluation.frame_text)
+                    .map(Vec::as_slice);
+                own.or_else(|| Some(self.class_by_symbol(evaluation.frame)?.fields.as_slice()))
+            })
+            .is_none_or(|fields| fields.iter().any(|own| own.name == field))
     }
 
     /// Whether the class `owner` is declared `abstract`.

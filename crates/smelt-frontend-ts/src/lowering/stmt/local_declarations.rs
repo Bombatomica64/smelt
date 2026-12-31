@@ -59,8 +59,8 @@ impl ModuleBuilder<'_> {
     /// binding visible lets the existing capture walk identify this case
     /// without assigning premature types to unrelated factory results.
     ///
-    /// A function held by a `const` names that same function for good, which its
-    /// own declaration path binds. One held by a `let` names the binding, which
+    /// A function or class held by a `const` names that same value for good, which
+    /// its own declaration path binds. One held by a `let` names the binding, which
     /// may hold another function by the time it is called.
     pub(in crate::lowering) fn initializer_needs_deferred_self_binding(
         &mut self,
@@ -71,7 +71,9 @@ impl ModuleBuilder<'_> {
         let names_its_value = is_const
             && matches!(
                 initializer,
-                Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+                Expression::ArrowFunctionExpression(_)
+                    | Expression::FunctionExpression(_)
+                    | Expression::ClassExpression(_)
             );
         !names_its_value && self.initializer_captures_own_binding(initializer, name)
     }

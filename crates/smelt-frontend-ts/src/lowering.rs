@@ -93,6 +93,7 @@ pub(crate) use self::absent_reads::AssignmentProofs;
     reason = "the module graph reads them; `pub` here would be an unreachable_pub"
 )]
 pub(crate) use self::{
+    function_consts::function_of_const,
     js_text::{js_str_text, number_text, static_name_text},
     stdlib::present_callee::member_text,
     support::module_export_name,
@@ -1010,6 +1011,9 @@ fn parse_module<'a>(
         let mut shapes = module_shapes::normalize(&mut parsed.program, allocator);
         shapes.is_value = is_value;
         crate::merged_interfaces::merge(&mut parsed.program, allocator);
+        if let Some(copies) = rewrites.copies {
+            crate::class_copies::rewrite(&mut parsed.program, copies, allocator);
+        }
         return Ok((parsed.program, shapes));
     }
     Err(parsed
@@ -1324,6 +1328,54 @@ pub fn record_loaded_modules(
         for (specifier, module) in ctx.loaded_modules.specifiers() {
             ctx.module_graph
                 .resolve_also(key.clone(), specifier, module.clone());
+        }
+        record_module_declarations(source, file_id, path, ctx);
+    }
+}
+
+/// Record the functions of `sources` (path, source, file) that make a class from a
+/// class they are given, and the classes each call gives them
+/// (`crate::class_copies`).
+///
+/// Every module must be recorded already ([`record_module_declarations`]); one
+/// that has such a function, call or class is recorded again, with what it writes.
+pub fn record_class_copies(sources: &[(&str, &str, FileId)], ctx: &mut HirCtx) {
+    let allocator = Allocator::default();
+    let has_one = sources.iter().any(|(path, source, _)| {
+        source.contains("extends")
+            && source.contains("class")
+            && !is_typescript_declaration_path(path)
+            && crate::class_copies::may_have_copies(
+                &parse_as_written(&allocator, source, path).program,
+            )
+    });
+    if !has_one {
+        return;
+    }
+    let mut programs = Vec::new();
+    for &(path, source, file_id) in sources {
+        if is_typescript_declaration_path(path) || is_generated_declaration_file(path, source) {
+            continue;
+        }
+        let key = ctx.module_key(path);
+        if let Ok((program, _)) =
+            parse_module(&allocator, source, file_id, path, ctx.rewrites(path))
+        {
+            programs.push((key, program));
+        }
+    }
+    ctx.class_copies = crate::class_copies::ClassCopies::find(&programs, &ctx.module_graph);
+    let specifiers: Vec<_> = (ctx.class_copies.specifiers())
+        .map(|(specifier, module)| (specifier, module.clone()))
+        .collect();
+    for &(path, source, file_id) in sources {
+        let key = ctx.module_key(path);
+        if ctx.class_copies.of(&key).is_none() {
+            continue;
+        }
+        for (specifier, module) in &specifiers {
+            ctx.module_graph
+                .resolve_also(key.clone(), specifier.clone(), module.clone());
         }
         record_module_declarations(source, file_id, path, ctx);
     }

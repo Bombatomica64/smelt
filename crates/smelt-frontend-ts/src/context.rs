@@ -475,6 +475,9 @@ pub struct HirCtx {
     /// The members the program gives to the prototypes of built-ins; see
     /// `crate::prototype_members`.
     pub(crate) prototype_members: crate::prototype_members::PrototypeMembers,
+    /// The functions written once for each class they are given; see
+    /// `crate::class_copies`.
+    pub(crate) class_copies: crate::class_copies::ClassCopies,
     /// The modules each run of the program evaluates.
     evaluated_together: Vec<HashSet<ModuleKey>>,
     /// The file of each TypeScript module of the crate.
@@ -1036,6 +1039,7 @@ impl HirCtx {
             module_graph: crate::ModuleGraph::default(),
             loaded_modules: crate::loaded_modules::LoadedModules::default(),
             prototype_members: crate::prototype_members::PrototypeMembers::default(),
+            class_copies: crate::class_copies::ClassCopies::default(),
             evaluated_together: Vec::new(),
             module_files: HashMap::new(),
             module_bindings: HashMap::new(),
@@ -1141,6 +1145,8 @@ pub(crate) struct Rewrites<'c> {
     pub(crate) loaded: Option<&'c crate::loaded_modules::NamespaceUses>,
     /// The members the program gives to prototypes.
     pub(crate) members: Option<&'c crate::prototype_members::MemberUses>,
+    /// The copies of its functions that make a class from a class.
+    pub(crate) copies: Option<&'c crate::class_copies::WrittenCopies>,
 }
 
 impl HirCtx {
@@ -1158,6 +1164,7 @@ impl HirCtx {
         Rewrites {
             loaded: self.loaded_modules.uses(key),
             members: self.prototype_members.uses(key),
+            copies: self.class_copies.of(key),
         }
     }
 

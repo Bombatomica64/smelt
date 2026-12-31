@@ -98,6 +98,65 @@ impl ModuleBuilder<'_> {
         Ok(accessors)
     }
 
+    /// Adds the getter or setter `method`, lowered as `item`, to `descriptors`: a
+    /// read of the property calls the one, a write the other, and a property with
+    /// both is one descriptor, whichever the class body has first. Nothing for any
+    /// other method.
+    pub(in crate::lowering) fn describe_accessor(
+        &mut self,
+        descriptors: &mut Vec<smelt_hir::Descriptor>,
+        method: &oxc::ast::ast::MethodDefinition<'_>,
+        item: smelt_hir::ItemId,
+    ) -> Result<(), SmeltError> {
+        let is_getter = match method.kind {
+            MethodDefinitionKind::Get => true,
+            MethodDefinitionKind::Set => false,
+            MethodDefinitionKind::Constructor | MethodDefinitionKind::Method => return Ok(()),
+        };
+        let name = self.property_key_symbol(&method.key)?;
+        let ty = if !is_getter {
+            self.setter_value_type(method)?
+        } else if let Some(annotation) = &method.value.return_type {
+            self.property_type_in_class(name, |this| {
+                this.ts_type_to_hir(&annotation.type_annotation)
+            })?
+        } else {
+            // Erased only where the getter has no type: `Unknown` in the type table
+            // changes what the whole crate emits.
+            self.property_type_in_class(name, |this| {
+                Ok::<_, SmeltError>(
+                    this.checker_method_return_type(method)
+                        .unwrap_or_else(|| this.erase(ErasureReason::MissingAnnotation)),
+                )
+            })?
+        };
+        let known = descriptors.iter().position(|own| own.name == name);
+        let index = known.unwrap_or_else(|| {
+            descriptors.push(smelt_hir::Descriptor {
+                name,
+                // Nothing reads a property that has only a setter through this.
+                read_ty: ty,
+                write_ty: None,
+                getter: None,
+                setter: None,
+                data_descriptor: false,
+                is_static: false,
+                value_fields: Vec::new(),
+            });
+            descriptors.len().saturating_sub(1)
+        });
+        if let Some(descriptor) = descriptors.get_mut(index) {
+            if is_getter {
+                descriptor.read_ty = ty;
+                descriptor.getter = Some(item);
+            } else {
+                descriptor.write_ty = Some(ty);
+                descriptor.setter = Some(item);
+            }
+        }
+        Ok(())
+    }
+
     /// The name of the method that the accessor half `prefix` of `key` is.
     fn accessor_method_name(&mut self, prefix: &str, key: smelt_hir::Symbol) -> smelt_hir::Symbol {
         let key = self.ctx.krate.symbols.get(key).unwrap_or("accessor");

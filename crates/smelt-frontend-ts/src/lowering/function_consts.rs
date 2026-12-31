@@ -64,20 +64,12 @@ fn declared_function<'a>(
     builder: &AstBuilder<'a>,
     allocator: &'a Allocator,
 ) -> Option<Function<'a>> {
-    if declaration.declare
-        || declaration.kind != VariableDeclarationKind::Const
-        || declaration.declarations.len() != 1
-    {
+    let [declarator] = declaration.declarations.as_slice() else {
         return None;
-    }
-    let declarator = declaration.declarations.first_mut()?;
-    if declarator.type_annotation.is_some() {
-        return None;
-    }
+    };
     let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
         return None;
     };
-    let id = BindingIdentifier::new(binding.span, binding.name, builder);
     let qualifies = match &declarator.init {
         Some(Expression::ArrowFunctionExpression(arrow)) => {
             arrow.type_parameters.is_some() && !reads_arguments(arrow)
@@ -91,9 +83,28 @@ fn declared_function<'a>(
         }
         _ => false,
     };
-    if !qualifies {
+    (qualifies && declarator.type_annotation.is_none())
+        .then(|| function_of_const(declaration, builder, allocator))?
+}
+
+/// The function that `declaration`, a `const` of one name, holds, as a declaration
+/// of that name; the initializer is taken out of it.
+pub(crate) fn function_of_const<'a>(
+    declaration: &mut VariableDeclaration<'a>,
+    builder: &AstBuilder<'a>,
+    allocator: &'a Allocator,
+) -> Option<Function<'a>> {
+    if declaration.declare
+        || declaration.kind != VariableDeclarationKind::Const
+        || declaration.declarations.len() != 1
+    {
         return None;
     }
+    let declarator = declaration.declarations.first_mut()?;
+    let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
+        return None;
+    };
+    let id = BindingIdentifier::new(binding.span, binding.name, builder);
     match declarator.init.take()? {
         Expression::ArrowFunctionExpression(arrow) => {
             Some(function_of_arrow(arrow.unbox(), id, builder, allocator))

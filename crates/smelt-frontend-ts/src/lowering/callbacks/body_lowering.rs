@@ -1854,6 +1854,9 @@ impl ModuleBuilder<'_> {
                     captures,
                 );
             }
+            Expression::ClassExpression(class) => {
+                self.collect_class_capture_names(class, param_names, captures);
+            }
             Expression::PrivateInExpression(private_in) => {
                 self.collect_expression_capture_names(&private_in.right, param_names, captures);
                 self.collect_tested_frame(private_in.left.name.as_str(), captures);
@@ -1865,6 +1868,22 @@ impl ModuleBuilder<'_> {
             }
             _ => {}
         }
+    }
+
+    /// Collect the outer names a class reads: it is evaluated in the function it is
+    /// written in.
+    fn collect_class_capture_names(
+        &self,
+        class: &oxc::ast::ast::Class<'_>,
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) {
+        let read = Self::class_free_names(class);
+        let mut read = (read.into_iter())
+            .filter(|name| !param_names.contains(name) && self.scope.is_bound(name))
+            .collect::<Vec<_>>();
+        read.sort_unstable();
+        captures.extend(read);
     }
 
     /// Collect captures of a use of a private member (`object.#name`).
@@ -2214,6 +2233,9 @@ impl ModuleBuilder<'_> {
             }
             Statement::LabeledStatement(labeled) => {
                 self.collect_statement_capture_names(&labeled.body, param_names, captures);
+            }
+            Statement::ClassDeclaration(class) => {
+                self.collect_class_capture_names(class, param_names, captures);
             }
             Statement::FunctionDeclaration(function) => {
                 // A nested `function` declaration is lowered into a closure of

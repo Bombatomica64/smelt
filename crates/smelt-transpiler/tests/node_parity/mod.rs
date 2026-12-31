@@ -34,6 +34,7 @@ mod captured_variables;
 mod changed_lists;
 mod claimed_results;
 mod class_values;
+mod classes_from_classes;
 mod closure_bodies;
 mod coalesced_fallbacks;
 mod collection_walks;

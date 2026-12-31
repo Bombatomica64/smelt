@@ -468,6 +468,7 @@ mod asserted_callback_name_tests;
 mod bigint_tests;
 mod callee_type_param_tests;
 mod category_tests;
+mod class_copies_tests;
 mod class_module_tests;
 mod closed_prototype_tests;
 mod closure_argument_hint_tests;

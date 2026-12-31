@@ -1,0 +1,1530 @@
+//! Functions that make a class from a class they are given.
+//!
+//! ```ts
+//! function Tagged<T extends Constructor>(Base: T) { return class extends Base { tag = "t"; }; }
+//! const TaggedPoint = Tagged(Point);
+//! ```
+//!
+//! Rust has no class whose parent is a value, so the function is written once for
+//! each class it is given, as a port writes it:
+//!
+//! ```ts
+//! function Tagged_Point() { return class extends Point { tag = "t"; }; }
+//! const TaggedPoint = Tagged_Point();
+//! ```
+//!
+//! [`ClassCopies::find`] follows the argument of each call to the class it is: a
+//! class by name, a `const` that holds one, or what another such function makes.
+//! Each parse of a module then writes the copies beside the function and calls
+//! them ([`rewrite`]), so everything after it sees classes with a known parent. The
+//! function itself is left with nothing to do, unless something else reads it.
+//!
+//! A class that the program evaluates once is named in the copy. One made at each
+//! evaluation (`Tagged(Tagged(Point))`) stays the parameter, which then stands for
+//! the class of that place ([`ClassCopies::made_base`]).
+
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "parsing and lowering a module call it; `pub` here would be an unreachable_pub"
+)]
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use oxc::allocator::{Allocator, Box as ArenaBox, CloneIn as _, Vec as ArenaVec};
+use oxc::ast::AstKind;
+use oxc::ast::ast::{
+    BindingIdentifier, BindingPattern, CallExpression, Class, Declaration, ExportDeclaration,
+    ExportDefaultDeclarationKind, ExportSpecifier, Expression, FormalParameters, Function,
+    IdentifierReference, ImportOrExportKind, ModuleExportName, Program, Statement, TSType,
+    TSTypeAnnotation, TSTypeName, TSTypeQueryExprName, VariableDeclaration,
+};
+use oxc::ast::builder::AstBuilder;
+use oxc::ast_visit::{Visit, VisitMut, walk, walk_mut};
+use oxc::semantic::{NodeId, Semantic, SymbolId};
+use oxc::span::{GetSpan as _, Span};
+use oxc::syntax::scope::{ScopeFlags, ScopeId};
+
+use crate::context::{ModuleKey, QualifiedExport};
+use crate::module_graph::ModuleGraph;
+use crate::prototype_members::Placed;
+
+/// What the name of every import and export added starts with. No source name holds
+/// a `#`.
+const PREFIX: &str = "given#";
+
+/// A place in a module's source.
+type Place = (u32, u32);
+
+/// A function, by the module that declares it and where it starts.
+type Maker = (usize, u32);
+
+/// The class a parameter stands for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Given {
+    /// One the program evaluates once, by its name.
+    Named(QualifiedExport),
+    /// One the runtime has.
+    Host(String),
+    /// One made at each evaluation of the declaration at `place` of `module`, in
+    /// the copy `copy` where that stands in one.
+    Made {
+        /// The module that declares it.
+        module: ModuleKey,
+        /// Where.
+        place: Place,
+        /// The copy it is declared in.
+        copy: Option<usize>,
+    },
+}
+
+/// A class made at each evaluation of its declaration, which another one extends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MadeBase {
+    /// The module that declares it.
+    pub(crate) module: ModuleKey,
+    /// Its declaration, as the copy it stands in writes it.
+    pub(crate) place: Place,
+}
+
+/// The copies of a program.
+#[derive(Debug, Default)]
+pub(crate) struct ClassCopies {
+    /// What each module writes.
+    modules: HashMap<ModuleKey, WrittenCopies>,
+    /// The class made at each evaluation that a class extends, by the module and the
+    /// place of the class that does.
+    bases: HashMap<(ModuleKey, Place), MadeBase>,
+    /// Those of these classes that are extended by another name than their own.
+    held: HashSet<(ModuleKey, Place)>,
+    /// The classes the program evaluates once that one evaluated more often extends.
+    extended: HashSet<QualifiedExport>,
+}
+
+/// What one module writes.
+#[derive(Debug, Default)]
+pub(crate) struct WrittenCopies {
+    /// The copies, each after those it needs.
+    copies: Vec<WrittenCopy>,
+    /// The name of each function that makes a class and that nothing else reads.
+    emptied: HashMap<u32, String>,
+    /// The copy each call outside a copy calls.
+    calls: HashMap<Place, WrittenCall>,
+    /// What is imported, by the module it is from.
+    imports: BTreeMap<String, String>,
+    /// The name each class of this module that another one names is exported by.
+    exports: BTreeMap<String, String>,
+    /// Why a class cannot be written, by where what it extends starts.
+    endless: HashMap<u32, String>,
+}
+
+/// One copy of a function.
+#[derive(Debug)]
+struct WrittenCopy {
+    /// Where the function starts.
+    of: u32,
+    /// Its name.
+    name: String,
+    /// The parameters that stand for a class, and what would hide those classes. A
+    /// parameter that hides one is after what says so.
+    renamed: Vec<Renamed>,
+    /// The copies its calls call.
+    calls: HashMap<Place, WrittenCall>,
+    /// Tells its classes from those of the other copies.
+    ordinal: u32,
+    /// The class it stands after, where that is made at each evaluation of the
+    /// statements around it. The others stand first beside their function.
+    after: Option<After>,
+}
+
+/// The class a copy stands after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct After {
+    /// Where the class starts.
+    class: u32,
+    /// The copy the class stands in ([`WrittenCopy::ordinal`]), or 0.
+    within: u32,
+}
+
+/// The call of a copy.
+#[derive(Debug)]
+struct WrittenCall {
+    /// The name of the copy.
+    name: String,
+    /// The arguments it does not take, the last first.
+    named: Vec<usize>,
+}
+
+/// A binding of a copy that has another name there: a parameter that stands for a
+/// class, or what has the name of that class.
+#[derive(Debug)]
+struct Renamed {
+    /// Its place among the parameters that stand for a class.
+    index: Option<usize>,
+    /// Every mention of it, its declaration too.
+    mentions: HashSet<Place>,
+    /// What each mention becomes.
+    name: String,
+    /// Whether that is the class, which the calls then do not give.
+    is_named: bool,
+}
+
+impl ClassCopies {
+    /// What the module `module` writes.
+    pub(crate) fn of(&self, module: &ModuleKey) -> Option<&WrittenCopies> {
+        self.modules.get(module)
+    }
+
+    /// The specifier by which modules import from each module that has a copy or a
+    /// class for one.
+    pub(crate) fn specifiers(&self) -> impl Iterator<Item = (String, &ModuleKey)> {
+        self.modules.keys().map(|key| (specifier(key), key))
+    }
+
+    /// The class made at each evaluation that the class at `place` of `module`
+    /// extends, where what it extends says which.
+    pub(crate) fn made_base(&self, module: &ModuleKey, place: Place) -> Option<&MadeBase> {
+        self.bases.get(&(module.clone(), place))
+    }
+
+    /// Whether a class extends the one made at each evaluation at `place` of `module`
+    /// by another name than its own: what it extends is then the class as a value.
+    pub(crate) fn is_extended_as_a_value(&self, module: &ModuleKey, place: Place) -> bool {
+        self.held.contains(&(module.clone(), place))
+    }
+
+    /// Whether a class evaluated more than once extends `class`, which is evaluated
+    /// once.
+    pub(crate) fn is_extended_often(&self, class: &QualifiedExport) -> bool {
+        self.extended.contains(class)
+    }
+
+    /// Why the class that extends what starts at `start` of `module` has no copies.
+    pub(crate) fn endless(&self, module: &ModuleKey, start: u32) -> Option<&str> {
+        self.modules
+            .get(module)?
+            .endless
+            .get(&start)
+            .map(String::as_str)
+    }
+
+    /// The copies that the calls of `programs` ask for.
+    pub(crate) fn find(programs: &[(ModuleKey, Program<'_>)], graph: &ModuleGraph) -> Self {
+        let units = programs
+            .iter()
+            .map(|(key, program)| Unit::of(key.clone(), program))
+            .collect::<Vec<_>>();
+        let mut search = Search {
+            graph,
+            by_key: (units.iter().enumerate())
+                .map(|(index, unit)| (unit.key.clone(), index))
+                .collect(),
+            units: &units,
+            makers: HashMap::new(),
+            copies: Vec::new(),
+            open: Vec::new(),
+            order: Vec::new(),
+            endless: Vec::new(),
+        };
+        search.find_makers();
+        let calls = search.follow_calls();
+        search.find_reads();
+        let bases = search.bases();
+        Self {
+            modules: search.written(calls),
+            ..bases
+        }
+    }
+}
+
+/// Whether a class of `program` that may be evaluated more than once extends
+/// another.
+pub(crate) fn may_have_copies(program: &Program<'_>) -> bool {
+    let mut classes = RepeatedClasses::default();
+    classes.visit_program(program);
+    classes.found
+}
+
+/// The visitor of [`may_have_copies`].
+#[derive(Default)]
+struct RepeatedClasses {
+    /// How many functions and loops are around.
+    around: usize,
+    /// Whether there is one.
+    found: bool,
+}
+
+impl<'a> Visit<'a> for RepeatedClasses {
+    fn enter_node(&mut self, kind: AstKind<'a>) {
+        self.around += usize::from(repeats(&kind));
+        self.found |=
+            self.around > 0 && matches!(kind, AstKind::Class(class) if class.heritage.is_some());
+    }
+
+    fn leave_node(&mut self, kind: AstKind<'a>) {
+        self.around -= usize::from(repeats(&kind));
+    }
+}
+
+/// Whether what stands in `kind` may be evaluated more than once.
+fn repeats(kind: &AstKind<'_>) -> bool {
+    kind.is_function_like()
+        || matches!(
+            kind,
+            AstKind::ForStatement(_)
+                | AstKind::ForInStatement(_)
+                | AstKind::ForOfStatement(_)
+                | AstKind::WhileStatement(_)
+                | AstKind::DoWhileStatement(_)
+        )
+}
+
+/// What an import from `module` is from.
+fn specifier(module: &ModuleKey) -> String {
+    format!("{PREFIX}{}", module.as_str())
+}
+
+/// Where `node` is.
+fn place(node: &impl oxc::span::GetSpan) -> Place {
+    let span = node.span();
+    (span.start, span.end)
+}
+
+/// One module, with what its names mean.
+struct Unit<'p> {
+    /// The module.
+    key: ModuleKey,
+    /// Its names.
+    semantic: Semantic<'p>,
+    /// Its functions that have a name a call can use, by where they start.
+    functions: HashMap<u32, NamedFunction<'p>>,
+    /// Its calls.
+    calls: Vec<&'p CallExpression<'p>>,
+    /// Its classes, by where they start.
+    classes: HashMap<u32, NodeId>,
+}
+
+/// A function that a declaration or a `const` names.
+struct NamedFunction<'p> {
+    /// The name.
+    name: &'p str,
+    /// Its parameters.
+    parameters: &'p FormalParameters<'p>,
+    /// What it answers, each `return` of it.
+    answers: Vec<&'p Expression<'p>>,
+    /// Where it is.
+    span: Span,
+}
+
+/// What an expression is, as far as its names say.
+enum Value<'p> {
+    /// A class, and the module that declares it.
+    Class(usize, &'p Class<'p>),
+    /// A function.
+    Function(Maker),
+    /// A parameter of a function, by its place.
+    Parameter(Maker, usize),
+    /// What a call answers.
+    Call(usize, &'p CallExpression<'p>),
+    /// A global.
+    Global(&'p str),
+}
+
+impl<'p> Unit<'p> {
+    /// The names, functions and calls of the module `key`.
+    fn of(key: ModuleKey, program: &'p Program<'_>) -> Self {
+        let semantic = oxc::semantic::SemanticBuilder::new()
+            .with_build_nodes(true)
+            .build(program)
+            .semantic;
+        let mut unit = Self {
+            key,
+            semantic,
+            functions: HashMap::new(),
+            calls: Vec::new(),
+            classes: HashMap::new(),
+        };
+        let mut answers: HashMap<NodeId, Vec<&'p Expression<'p>>> = HashMap::new();
+        let mut functions = Vec::new();
+        for node in unit.semantic.nodes().iter() {
+            match node.kind() {
+                AstKind::CallExpression(call) => unit.calls.push(call),
+                AstKind::Class(class) => {
+                    unit.classes.insert(class.span.start, node.id());
+                }
+                AstKind::ReturnStatement(returned) => {
+                    if let (Some(value), Some(function)) =
+                        (&returned.argument, unit.enclosing_function(node.id()))
+                    {
+                        answers.entry(function).or_default().push(value);
+                    }
+                }
+                AstKind::Function(function) => {
+                    functions.push((node.id(), &*function.params, function.span));
+                }
+                AstKind::ArrowFunctionExpression(arrow) => {
+                    if let Some(value) = arrow.body.as_expression() {
+                        answers.entry(node.id()).or_default().push(value);
+                    }
+                    functions.push((node.id(), &*arrow.params, arrow.span));
+                }
+                _ => {}
+            }
+        }
+        for (node, parameters, span) in functions {
+            if let Some((name, _)) = unit.name_of(node) {
+                unit.functions.insert(
+                    span.start,
+                    NamedFunction {
+                        name,
+                        parameters,
+                        answers: answers.remove(&node).unwrap_or_default(),
+                        span,
+                    },
+                );
+            }
+        }
+        unit
+    }
+
+    /// The function around `node`.
+    fn enclosing_function(&self, node: NodeId) -> Option<NodeId> {
+        self.semantic
+            .nodes()
+            .ancestors(node)
+            .find(|around| around.kind().is_function_like())
+            .map(oxc::semantic::AstNode::id)
+    }
+
+    /// The name of the function or class `node`, that of its declaration or of the
+    /// `const` it initializes alone, and whether that stands at the top of the
+    /// module.
+    fn name_of(&self, node: NodeId) -> Option<(&'p str, bool)> {
+        let nodes = self.semantic.nodes();
+        let mut statement = node;
+        let name = match (nodes.kind(node), nodes.parent_kind(node)) {
+            (_, AstKind::VariableDeclarator(declarator)) => {
+                let declaration = nodes.parent_id(nodes.parent_id(node));
+                let AstKind::VariableDeclaration(variable) = nodes.kind(declaration) else {
+                    return None;
+                };
+                let BindingPattern::BindingIdentifier(name) = &declarator.id else {
+                    return None;
+                };
+                if !variable.kind.is_const() || variable.declarations.len() != 1 {
+                    return None;
+                }
+                statement = declaration;
+                name.name.as_str()
+            }
+            (AstKind::Function(function), _) if function.is_declaration() => {
+                function.id.as_ref()?.name.as_str()
+            }
+            (AstKind::Class(class), _) if class.is_declaration() => {
+                class.id.as_ref()?.name.as_str()
+            }
+            _ => return None,
+        };
+        let around = match nodes.parent_kind(statement) {
+            AstKind::ExportDeclaration(_) | AstKind::ExportDefaultDeclaration(_) => {
+                nodes.parent_id(statement)
+            }
+            _ => statement,
+        };
+        Some((
+            name,
+            matches!(nodes.parent_kind(around), AstKind::Program(_)),
+        ))
+    }
+
+    /// The binding `name` reads.
+    fn symbol(&self, name: &IdentifierReference<'_>) -> Option<SymbolId> {
+        let reference = name.reference_id.get()?;
+        self.semantic.scoping().get_reference(reference).symbol_id()
+    }
+
+    /// Whether each name that `function` reads from around it means the same in
+    /// `scope`.
+    fn means_the_same(&self, function: Span, scope: ScopeId) -> bool {
+        let (nodes, scoping) = (self.semantic.nodes(), self.semantic.scoping());
+        let mut names = nodes.iter().filter_map(|node| match node.kind() {
+            AstKind::IdentifierReference(name) if function.contains_inclusive(name.span) => {
+                Some(name)
+            }
+            _ => None,
+        });
+        names.all(|name| {
+            let symbol = self.symbol(name);
+            symbol.is_some_and(|symbol| function.contains_inclusive(scoping.symbol_span(symbol)))
+                || scoping.find_binding(scope, name.name) == symbol
+        })
+    }
+
+    /// Every mention of the binding `symbol`, its declaration too.
+    fn mentions(&self, symbol: SymbolId) -> HashSet<Place> {
+        let nodes = self.semantic.nodes();
+        (self.semantic.symbol_references(symbol))
+            .map(|reference| place(&nodes.kind(reference.node_id())))
+            .chain([place(&self.semantic.scoping().symbol_span(symbol))])
+            .collect()
+    }
+}
+
+/// A function that makes a class from its parameters.
+#[derive(Default)]
+struct Making {
+    /// The parameters that stand for the class.
+    parameters: Vec<usize>,
+    /// Whether something reads the function that is no call with a known class.
+    is_read: bool,
+}
+
+/// A copy, as the search knows it.
+struct Copy {
+    /// The function.
+    maker: Maker,
+    /// What its parameters stand for.
+    given: Vec<(usize, Given)>,
+    /// Its name.
+    name: String,
+    /// The copies its calls call.
+    calls: HashMap<Place, usize>,
+    /// Where it stands.
+    standing: Standing,
+}
+
+/// Where a copy stands.
+#[derive(Default)]
+struct Standing {
+    /// The class it stands after.
+    after: Option<After>,
+    /// The name of each parameter's class that it finds there, by the parameter.
+    names: HashMap<usize, String>,
+}
+
+impl Copy {
+    /// Whether it names the class of the parameter `index`, `given`, so that the calls
+    /// do not give it.
+    fn names(&self, index: usize, given: &Given) -> bool {
+        !matches!(given, Given::Made { .. }) || self.standing.names.contains_key(&index)
+    }
+}
+
+/// The search for the copies of a program.
+struct Search<'s, 'p> {
+    /// What imports name.
+    graph: &'s ModuleGraph,
+    /// The modules.
+    units: &'s [Unit<'p>],
+    /// Their places among `units`.
+    by_key: HashMap<ModuleKey, usize>,
+    /// The functions that make a class from a class.
+    makers: HashMap<Maker, Making>,
+    /// The copies found.
+    copies: Vec<Copy>,
+    /// Those whose calls are being followed.
+    open: Vec<usize>,
+    /// The copies, each after those it needs.
+    order: Vec<usize>,
+    /// The functions that need a copy of themselves for a class such a copy makes.
+    endless: Vec<Maker>,
+}
+
+impl<'p> Search<'_, 'p> {
+    /// The module at `index`.
+    fn unit(&self, index: usize) -> Option<&Unit<'p>> {
+        self.units.get(index)
+    }
+
+    /// The function `maker`.
+    fn function(&self, (unit, start): Maker) -> Option<&NamedFunction<'p>> {
+        self.unit(unit)?.functions.get(&start)
+    }
+
+    /// What `expression` of the module `unit` is.
+    fn value(&self, unit: usize, expression: &'p Expression<'p>) -> Option<Value<'p>> {
+        match expression.get_inner_expression() {
+            Expression::Identifier(name) => self.named(unit, name),
+            Expression::ClassExpression(class) => Some(Value::Class(unit, class)),
+            Expression::FunctionExpression(function) => {
+                Some(Value::Function((unit, function.span.start)))
+            }
+            Expression::ArrowFunctionExpression(arrow) => {
+                Some(Value::Function((unit, arrow.span.start)))
+            }
+            Expression::CallExpression(call) => Some(Value::Call(unit, call)),
+            Expression::StaticMemberExpression(member) => {
+                let Expression::Identifier(namespace) = &member.object else {
+                    return None;
+                };
+                let path = format!("{}.{}", namespace.name, member.property.name);
+                self.exported(&self.graph.binding_named(&self.unit(unit)?.key, &path)?)
+            }
+            _ => None,
+        }
+    }
+
+    /// What the name `name` of the module `unit` is.
+    fn named(&self, unit: usize, name: &'p IdentifierReference<'p>) -> Option<Value<'p>> {
+        let Some(symbol) = self.unit(unit)?.symbol(name) else {
+            return Some(Value::Global(name.name.as_str()));
+        };
+        self.bound(unit, symbol)
+    }
+
+    /// What the binding `symbol` of the module `unit` holds, always.
+    fn bound(&self, unit: usize, symbol: SymbolId) -> Option<Value<'p>> {
+        let module = self.unit(unit)?;
+        let scoping = module.semantic.scoping();
+        if scoping.symbol_flags(symbol).is_import() {
+            let local = scoping.symbol_name(symbol);
+            return self.exported(&self.graph.imported_declaration(&module.key, local)?);
+        }
+        if scoping.symbol_is_mutated(symbol) {
+            return None;
+        }
+        let nodes = module.semantic.nodes();
+        let declared = scoping.symbol_declaration(symbol);
+        match nodes.kind(declared) {
+            AstKind::Class(class) => Some(Value::Class(unit, class)),
+            AstKind::Function(function) => Some(Value::Function((unit, function.span.start))),
+            AstKind::VariableDeclarator(declarator)
+                if matches!(&declarator.id, BindingPattern::BindingIdentifier(_)) =>
+            {
+                self.value(unit, declarator.init.as_ref()?)
+            }
+            AstKind::FormalParameter(parameter) => {
+                let AstKind::FormalParameters(list) = nodes.parent_kind(declared) else {
+                    return None;
+                };
+                let is_plain = matches!(&parameter.pattern, BindingPattern::BindingIdentifier(_))
+                    && parameter.initializer.is_none();
+                let index = (list.items.iter()).position(|item| item.span == parameter.span)?;
+                let function = nodes.kind(nodes.parent_id(nodes.parent_id(declared)));
+                (is_plain && function.is_function_like())
+                    .then(|| Value::Parameter((unit, function.span().start), index))
+            }
+            _ => None,
+        }
+    }
+
+    /// What the top of a module declares as `declared`.
+    fn exported(&self, declared: &QualifiedExport) -> Option<Value<'p>> {
+        let unit = *self.by_key.get(&declared.module)?;
+        let scoping = self.unit(unit)?.semantic.scoping();
+        let symbol = scoping.find_binding(scoping.root_scope_id(), declared.name.as_str().into());
+        self.bound(unit, symbol?)
+    }
+
+    /// Finds the functions that make a class from a parameter: a class of theirs
+    /// extends it, or they give it to such a function.
+    fn find_makers(&mut self) {
+        let mut found = Vec::new();
+        for (index, unit) in self.units.iter().enumerate() {
+            for node in unit.semantic.nodes().iter() {
+                if let AstKind::Class(class) = node.kind()
+                    && let Some(heritage) = &class.heritage
+                    && let Some(Value::Parameter(maker, parameter)) =
+                        self.value(index, &heritage.expression)
+                {
+                    found.push((maker, parameter));
+                }
+            }
+        }
+        while !found.is_empty() {
+            for (maker, parameter) in std::mem::take(&mut found) {
+                if self.function(maker).is_none() {
+                    continue;
+                }
+                let making = self.makers.entry(maker).or_default();
+                if !making.parameters.contains(&parameter) {
+                    making.parameters.push(parameter);
+                    making.parameters.sort_unstable();
+                }
+            }
+            for (index, unit) in self.units.iter().enumerate() {
+                for call in &unit.calls {
+                    let Some((_, making)) = self.called(index, call) else {
+                        continue;
+                    };
+                    for &parameter in &making.parameters {
+                        if let Some(Value::Parameter(maker, own)) = (call.arguments)
+                            .get(parameter)
+                            .and_then(|argument| self.value(index, argument.as_expression()?))
+                            && !(self.makers.get(&maker))
+                                .is_some_and(|making| making.parameters.contains(&own))
+                            && self.function(maker).is_some()
+                        {
+                            found.push((maker, own));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The function that makes a class which `call` of the module `unit` calls.
+    fn called(&self, unit: usize, call: &'p CallExpression<'p>) -> Option<(Maker, &Making)> {
+        let Value::Function(maker) = self.value(unit, &call.callee)? else {
+            return None;
+        };
+        Some((maker, self.makers.get(&maker)?))
+    }
+
+    /// The class `expression` of the module `unit` is, read in the copy `copy`.
+    fn given(
+        &mut self,
+        unit: usize,
+        expression: &'p Expression<'p>,
+        copy: Option<usize>,
+    ) -> Option<Given> {
+        match self.value(unit, expression)? {
+            Value::Class(declared, class) => self.given_class(declared, class, copy),
+            Value::Global(name) => Some(Given::Host(name.to_owned())),
+            Value::Parameter(maker, index) => {
+                let copy = self.copies.get(copy?)?;
+                let mut given = copy.given.iter().filter(|_| copy.maker == maker);
+                Some(given.find(|(own, _)| *own == index)?.1.clone())
+            }
+            Value::Call(at, call) => {
+                let Value::Function(maker) = self.value(at, &call.callee)? else {
+                    return None;
+                };
+                let made = if self.makers.contains_key(&maker) {
+                    Some(self.copy_of(at, call, copy)?)
+                } else {
+                    None
+                };
+                self.answer(maker, made)
+            }
+            Value::Function(_) => None,
+        }
+    }
+
+    /// The class that `class`, declared in the module `unit`, is in `copy`.
+    fn given_class(&self, unit: usize, class: &'p Class<'p>, copy: Option<usize>) -> Option<Given> {
+        let module = self.unit(unit)?;
+        let node = class.node_id.get();
+        if module.enclosing_function(node).is_some() {
+            let inside = copy.filter(|copy| {
+                let own = self.copies.get(*copy).map(|copy| copy.maker);
+                own.is_some_and(|(at, start)| {
+                    at == unit
+                        && self
+                            .function((at, start))
+                            .is_some_and(|function| function.span.contains_inclusive(class.span))
+                })
+            });
+            return Some(Given::Made {
+                module: module.key.clone(),
+                place: place(class),
+                copy: inside,
+            });
+        }
+        let (name, is_top_level) = module.name_of(node)?;
+        is_top_level.then(|| {
+            Given::Named(QualifiedExport {
+                module: module.key.clone(),
+                name: name.to_owned(),
+            })
+        })
+    }
+
+    /// The one class that `function` answers, called as `copy` where it has copies.
+    fn answer(&mut self, function: Maker, copy: Option<usize>) -> Option<Given> {
+        let answers = self.function(function)?.answers.clone();
+        let mut one = None;
+        for answer in answers {
+            let given = self.given(function.0, answer, copy)?;
+            if one.get_or_insert_with(|| given.clone()) != &given {
+                return None;
+            }
+        }
+        one
+    }
+
+    /// The copy that `call` of the module `unit`, read in `copy`, calls.
+    fn copy_of(
+        &mut self,
+        unit: usize,
+        call: &'p CallExpression<'p>,
+        copy: Option<usize>,
+    ) -> Option<usize> {
+        let (maker, making) = self.called(unit, call)?;
+        let parameters = making.parameters.clone();
+        let mut given = Vec::new();
+        for parameter in parameters {
+            let argument = call.arguments.get(parameter)?.as_expression()?;
+            given.push((parameter, self.given(unit, argument, copy)?));
+        }
+        if let Some(known) =
+            (self.copies.iter()).position(|copy| copy.maker == maker && copy.given == given)
+        {
+            return Some(known);
+        }
+        // A class that a copy of this function makes, while that copy is still being
+        // followed: each copy asks for the next.
+        let from_open = |given: &Given| matches!(given, Given::Made { copy: Some(copy), .. } if self.open.contains(copy));
+        if self.open.iter().any(|open| {
+            self.copies
+                .get(*open)
+                .is_some_and(|copy| copy.maker == maker)
+        }) && given.iter().any(|(_, given)| from_open(given))
+        {
+            self.endless.push(maker);
+            return None;
+        }
+        let standing = self.standing(maker, &given)?;
+        let name = self.name(maker, &given)?;
+        let id = self.copies.len();
+        self.copies.push(Copy {
+            maker,
+            given,
+            name,
+            calls: HashMap::new(),
+            standing,
+        });
+        self.open.push(id);
+        let calls = self.calls_in(maker);
+        for call in calls {
+            if let Some(called) = self.copy_of(maker.0, call, Some(id))
+                && let Some(copy) = self.copies.get_mut(id)
+            {
+                copy.calls.insert(place(call), called);
+            } else if let Some(making) = self.called(maker.0, call).map(|(called, _)| called) {
+                self.is_read(making);
+            }
+        }
+        self.open.pop();
+        self.order.push(id);
+        Some(id)
+    }
+
+    /// Where a copy of `maker` for `given` stands: after the last of those classes that
+    /// a function which is not finished yet declares, or where the copies that make
+    /// the others stand. `None` where the names of either mean something else there.
+    fn standing(&self, maker: Maker, given: &[(usize, Given)]) -> Option<Standing> {
+        let mut standing = Standing::default();
+        let mut beside = Vec::new();
+        for (index, given) in given {
+            let Given::Made {
+                module,
+                place: (class, _),
+                copy,
+            } = given
+            else {
+                continue;
+            };
+            let after = match copy.filter(|copy| !self.open.contains(copy)) {
+                Some(finished) => self.copies.get(finished)?.standing.after,
+                None => {
+                    let unit = self.unit(maker.0).filter(|unit| unit.key == *module)?;
+                    let (name, _) = unit.name_of(*unit.classes.get(class)?)?;
+                    standing.names.insert(*index, name.to_owned());
+                    beside.push((name, *class));
+                    Some(After {
+                        class: *class,
+                        within: copy.map_or(0, ordinal),
+                    })
+                }
+            };
+            if let Some(after) = after
+                && (standing.after).is_none_or(|last| last.class < after.class)
+            {
+                standing.after = Some(after);
+            }
+        }
+        if let Some(last) = standing.after {
+            let unit = self.unit(maker.0)?;
+            let class = *unit.classes.get(&last.class)?;
+            let scope = unit.semantic.nodes().get_node(class).scope_id();
+            let is_seen = beside.into_iter().all(|(name, start)| {
+                (unit.semantic.scoping().find_binding(scope, name.into()))
+                    .and_then(|symbol| self.bound(maker.0, symbol))
+                    .is_some_and(|value| {
+                        matches!(value, Value::Class(_, class) if class.span.start == start)
+                    })
+            });
+            if !is_seen || !unit.means_the_same(self.function(maker)?.span, scope) {
+                return None;
+            }
+        }
+        Some(standing)
+    }
+
+    /// Marks `maker` as read by something that is no call with a known class.
+    fn is_read(&mut self, maker: Maker) {
+        if let Some(making) = self.makers.get_mut(&maker) {
+            making.is_read = true;
+        }
+    }
+
+    /// The calls in `maker` of functions that make a class.
+    fn calls_in(&self, maker: Maker) -> Vec<&'p CallExpression<'p>> {
+        let (Some(unit), Some(function)) = (self.unit(maker.0), self.function(maker)) else {
+            return Vec::new();
+        };
+        (unit.calls.iter().copied())
+            .filter(|call| function.span.contains_inclusive(call.span))
+            .filter(|call| self.called(maker.0, call).is_some())
+            .collect()
+    }
+
+    /// A name for the copy of `maker` for `given`.
+    fn name(&self, maker: Maker, given: &[(usize, Given)]) -> Option<String> {
+        let mut name = self.function(maker)?.name.to_owned();
+        for (_, given) in given {
+            name.push('#');
+            match given {
+                Given::Named(class) => name.push_str(&class.name),
+                Given::Host(class) => name.push_str(class),
+                Given::Made { copy, .. } => {
+                    let copy = copy.and_then(|copy| self.copies.get(copy));
+                    name.push_str(copy.map_or("local", |copy| &copy.name));
+                }
+            }
+        }
+        let same = self.copies.iter().filter(|copy| copy.name == name).count();
+        if same > 0 {
+            name = format!("{name}#{same}");
+        }
+        Some(name)
+    }
+
+    /// Follows every call that stands in no function that makes a class: the copy of
+    /// each, by its module and place.
+    fn follow_calls(&mut self) -> Vec<(usize, Place, usize)> {
+        let mut followed = Vec::new();
+        for (index, unit) in self.units.iter().enumerate() {
+            for call in &unit.calls {
+                let Some((maker, _)) = self.called(index, call) else {
+                    continue;
+                };
+                let is_inside = unit.functions.iter().any(|(start, function)| {
+                    self.makers.contains_key(&(index, *start))
+                        && function.span.contains_inclusive(call.span)
+                });
+                if is_inside {
+                    continue;
+                }
+                match self.copy_of(index, call, None) {
+                    Some(copy) => followed.push((index, place(*call), copy)),
+                    None => self.is_read(maker),
+                }
+            }
+        }
+        followed
+    }
+
+    /// Finds the reads of the functions that make a class that are no call: each
+    /// can give the function any class.
+    fn find_reads(&mut self) {
+        for (index, unit) in self.units.iter().enumerate() {
+            let nodes = unit.semantic.nodes();
+            for node in nodes.iter() {
+                let AstKind::IdentifierReference(name) = node.kind() else {
+                    continue;
+                };
+                let is_known = match nodes.parent_kind(node.id()) {
+                    AstKind::CallExpression(call) => call.callee.span() == name.span,
+                    AstKind::VariableDeclarator(_)
+                    | AstKind::ExportSpecifier(_)
+                    | AstKind::ExportDefaultDeclaration(_)
+                    | AstKind::TSTypeQuery(_) => true,
+                    _ => false,
+                };
+                if !is_known && let Some(Value::Function(maker)) = self.named(index, name) {
+                    self.is_read(maker);
+                }
+            }
+        }
+    }
+
+    /// What each class extends that the names say: the one made at each evaluation,
+    /// by the class that does, and the classes evaluated once that one evaluated
+    /// more often extends.
+    fn bases(&mut self) -> ClassCopies {
+        let units = self.units;
+        let mut found = ClassCopies::default();
+        for (index, unit) in units.iter().enumerate() {
+            let nodes = unit.semantic.nodes();
+            for node in nodes.iter() {
+                let AstKind::Class(class) = node.kind() else {
+                    continue;
+                };
+                let Some(heritage) = &class.heritage else {
+                    continue;
+                };
+                let in_copies = (self.copies.iter().enumerate())
+                    .filter(|(_, copy)| {
+                        copy.maker.0 == index
+                            && (self.function(copy.maker))
+                                .is_some_and(|maker| maker.span.contains_inclusive(class.span))
+                    })
+                    .map(|(copy, _)| Some(copy));
+                let is_named = matches!(
+                    self.value(index, &heritage.expression),
+                    Some(Value::Class(..))
+                );
+                let is_repeated =
+                    (nodes.ancestors(node.id())).any(|around| repeats(&around.kind()));
+                for copy in in_copies.chain([None]).collect::<Vec<_>>() {
+                    match self.given(index, &heritage.expression, copy) {
+                        Some(Given::Made {
+                            module,
+                            place: declared,
+                            copy: made_in,
+                        }) => {
+                            let base = MadeBase {
+                                module,
+                                place: place_in(declared, made_in),
+                            };
+                            let at = place_in(place(class), copy);
+                            if !is_named {
+                                found.held.insert((base.module.clone(), base.place));
+                            }
+                            found.bases.insert((unit.key.clone(), at), base);
+                        }
+                        Some(Given::Named(base)) if is_repeated => {
+                            self.extend(base, &mut found.extended);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// Adds `class` and every class it extends to `extended`.
+    fn extend(&mut self, class: QualifiedExport, extended: &mut HashSet<QualifiedExport>) {
+        let mut next = Some(class);
+        while let Some(class) = next.take() {
+            let declared = self.exported(&class);
+            if extended.insert(class)
+                && let Some(Value::Class(unit, class)) = declared
+                && let Some(heritage) = &class.heritage
+                && let Some(Given::Named(base)) = self.given(unit, &heritage.expression, None)
+            {
+                next = Some(base);
+            }
+        }
+    }
+
+    /// What each module writes, with the calls `followed`.
+    fn written(self, followed: Vec<(usize, Place, usize)>) -> HashMap<ModuleKey, WrittenCopies> {
+        let mut written = HashMap::new();
+        for (unit, at, copy) in followed {
+            if let Some(call) = self.write_call(&mut written, unit, copy) {
+                self.module(&mut written, unit).calls.insert(at, call);
+            }
+        }
+        for &id in &self.order {
+            let Some(copy) = self.copies.get(id) else {
+                continue;
+            };
+            let unit = copy.maker.0;
+            let calls = (copy.calls.iter())
+                .filter_map(|(at, called)| {
+                    Some((*at, self.write_call(&mut written, unit, *called)?))
+                })
+                .collect();
+            let (mut renamed, mut parameters) = (Vec::new(), Vec::new());
+            for (index, given) in &copy.given {
+                let name = self.write_given(&mut written, copy, *index, given);
+                let is_named = copy.names(*index, given);
+                if is_named {
+                    renamed.extend(self.hiding(copy.maker, &name));
+                }
+                parameters.extend(self.parameter(copy.maker, *index, (name, is_named)));
+            }
+            renamed.append(&mut parameters);
+            self.module(&mut written, unit).copies.push(WrittenCopy {
+                of: copy.maker.1,
+                name: copy.name.clone(),
+                renamed,
+                calls,
+                ordinal: ordinal(id),
+                after: copy.standing.after,
+            });
+        }
+        for (maker, making) in &self.makers {
+            if !making.is_read
+                && let Some(function) = self.function(*maker)
+            {
+                let name = function.name.to_owned();
+                (self.module(&mut written, maker.0).emptied).insert(maker.1, name);
+            }
+        }
+        for &maker in &self.endless {
+            self.write_endless(&mut written, maker);
+        }
+        written
+    }
+
+    /// What the module at `unit` writes.
+    fn module<'w>(
+        &self,
+        written: &'w mut HashMap<ModuleKey, WrittenCopies>,
+        unit: usize,
+    ) -> &'w mut WrittenCopies {
+        let key = self.unit(unit).map(|unit| unit.key.clone());
+        written
+            .entry(key.unwrap_or_else(|| ModuleKey::of_path("")))
+            .or_default()
+    }
+
+    /// The call of the copy `copy` in the module `unit`, which imports it from
+    /// another one.
+    fn write_call(
+        &self,
+        written: &mut HashMap<ModuleKey, WrittenCopies>,
+        unit: usize,
+        copy: usize,
+    ) -> Option<WrittenCall> {
+        let copy = self.copies.get(copy)?;
+        if copy.maker.0 != unit
+            && let Some(from) = self.unit(copy.maker.0)
+        {
+            let from = specifier(&from.key);
+            (self.module(written, unit).imports).insert(copy.name.clone(), from);
+        }
+        let named = (copy.given.iter().rev())
+            .filter(|(index, given)| copy.names(*index, given))
+            .map(|(index, _)| *index)
+            .collect();
+        Some(WrittenCall {
+            name: copy.name.clone(),
+            named,
+        })
+    }
+
+    /// What the parameter `index` of `copy`, which stands for `given`, becomes.
+    fn write_given(
+        &self,
+        written: &mut HashMap<ModuleKey, WrittenCopies>,
+        copy: &Copy,
+        index: usize,
+        given: &Given,
+    ) -> String {
+        let unit = copy.maker.0;
+        match given {
+            Given::Host(name) => name.clone(),
+            Given::Named(class) => {
+                if self.unit(unit).is_some_and(|unit| unit.key == class.module) {
+                    return class.name.clone();
+                }
+                let name = format!("{PREFIX}{}", class.name);
+                (self.module(written, unit).imports).insert(name.clone(), specifier(&class.module));
+                (written.entry(class.module.clone()).or_default().exports)
+                    .insert(name.clone(), class.name.clone());
+                name
+            }
+            Given::Made { .. } => (copy.standing.names.get(&index).cloned())
+                .unwrap_or_else(|| format!("{}#{index}", copy.name)),
+        }
+    }
+
+    /// The parameter `index` of `maker`, which becomes `name`.
+    fn parameter(
+        &self,
+        maker: Maker,
+        index: usize,
+        (name, is_named): (String, bool),
+    ) -> Option<Renamed> {
+        let unit = self.unit(maker.0)?;
+        let parameter = self.function(maker)?.parameters.items.get(index)?;
+        let BindingPattern::BindingIdentifier(binding) = &parameter.pattern else {
+            return None;
+        };
+        Some(Renamed {
+            index: Some(index),
+            mentions: unit.mentions(binding.symbol_id.get()?),
+            name,
+            is_named,
+        })
+    }
+
+    /// What `maker` declares as `name`, which a class of that name must not become.
+    fn hiding(&self, maker: Maker, name: &str) -> Vec<Renamed> {
+        let (Some(unit), Some(function)) = (self.unit(maker.0), self.function(maker)) else {
+            return Vec::new();
+        };
+        let scoping = unit.semantic.scoping();
+        (scoping.symbol_ids())
+            .filter(|symbol| {
+                scoping.symbol_name(*symbol) == name
+                    && (function.span).contains_inclusive(scoping.symbol_span(*symbol))
+            })
+            .map(|symbol| Renamed {
+                index: None,
+                mentions: unit.mentions(symbol),
+                name: format!("{name}#own"),
+                is_named: false,
+            })
+            .collect()
+    }
+
+    /// Says why the classes of `maker` cannot be written.
+    fn write_endless(&self, written: &mut HashMap<ModuleKey, WrittenCopies>, maker: Maker) {
+        let (Some(unit), Some(function)) = (self.unit(maker.0), self.function(maker)) else {
+            return;
+        };
+        let reason = format!(
+            "`{name}` gives itself the class it makes (`{name}` -> its class -> `{name}`), so \
+             the number of its classes is known only when it runs; Rust needs each of them \
+             written",
+            name = function.name,
+        );
+        let heritages = unit
+            .semantic
+            .nodes()
+            .iter()
+            .filter_map(|node| match node.kind() {
+                AstKind::Class(class) if function.span.contains_inclusive(class.span) => {
+                    Some(class.heritage.as_ref()?.expression.span().start)
+                }
+                _ => None,
+            });
+        (self.module(written, maker.0).endless).extend(heritages.map(|at| (at, reason.clone())));
+    }
+}
+
+/// What tells the classes of the copy `copy` from those of the others: their
+/// declarations end this many places later.
+fn ordinal(copy: usize) -> u32 {
+    u32::try_from(copy).map_or(u32::MAX, |copy| copy.saturating_add(1))
+}
+
+/// Where the class at `(start, end)` stands in the copy `copy`.
+fn place_in((start, end): Place, copy: Option<usize>) -> Place {
+    (start, end.saturating_add(copy.map_or(0, ordinal)))
+}
+
+/// Write what `copies` says of `program`; see the module docs.
+pub(crate) fn rewrite<'a>(
+    program: &mut Program<'a>,
+    copies: &WrittenCopies,
+    allocator: &'a Allocator,
+) {
+    let mut writer = CopyWriter {
+        copies,
+        allocator,
+        builder: AstBuilder::new(allocator),
+        copy: None,
+        depth: 0,
+        functions: HashMap::new(),
+        placed: HashSet::new(),
+    };
+    writer.functions = {
+        let mut originals = Originals {
+            writer: &writer,
+            functions: HashMap::new(),
+        };
+        originals.visit_program(program);
+        originals.functions
+    };
+    let mut links = crate::prototype_members::imports(&copies.imports, allocator);
+    links.extend(writer.exports());
+    writer.visit_program(program);
+    let own = std::mem::replace(&mut program.body, ArenaVec::new_in(&allocator));
+    program.body.extend(links);
+    program.body.extend(own);
+}
+
+/// The visitor of [`rewrite`].
+struct CopyWriter<'c, 'a> {
+    /// What to write.
+    copies: &'c WrittenCopies,
+    /// Holds what is written.
+    allocator: &'a Allocator,
+    /// Builds it.
+    builder: AstBuilder<'a>,
+    /// The copy being written, with the class each type parameter it lost names.
+    copy: Option<(&'c WrittenCopy, Vec<(String, String)>)>,
+    /// How many lists of statements are around.
+    depth: usize,
+    /// The functions that have copies, as the source writes them, by where they
+    /// start.
+    functions: HashMap<u32, Function<'a>>,
+    /// The copies that stand after a class and are written.
+    placed: HashSet<u32>,
+}
+
+impl<'c, 'a> CopyWriter<'c, 'a> {
+    /// The exports of the classes that other modules name.
+    fn exports(&self) -> Vec<Statement<'a>> {
+        let span = Span::new(0, 0);
+        let builder = &self.builder;
+        let specifiers = (self.copies.exports.iter())
+            .map(|(exported, local)| {
+                let local =
+                    IdentifierReference::new(span, self.allocator.alloc_str(local), builder);
+                ExportSpecifier::new(
+                    span,
+                    ModuleExportName::IdentifierReference(local),
+                    ModuleExportName::new_identifier_name(
+                        span,
+                        self.allocator.alloc_str(exported),
+                        builder,
+                    ),
+                    ImportOrExportKind::Value,
+                    builder,
+                )
+            })
+            .collect::<Vec<_>>();
+        if specifiers.is_empty() {
+            return Vec::new();
+        }
+        Vec::from([Statement::new_export_named_declaration(
+            span,
+            ArenaVec::from_iter_in(specifiers, &self.allocator),
+            ImportOrExportKind::Value,
+            builder,
+        )])
+    }
+
+    /// The function that `statement` declares or names, as a declaration.
+    fn declared(&self, statement: &Statement<'a>) -> Option<Function<'a>> {
+        let allocator = self.allocator;
+        let variable = |variable: &VariableDeclaration<'a>| {
+            let mut variable = variable.clone_in(allocator);
+            crate::lowering::function_of_const(&mut variable, &self.builder, allocator)
+        };
+        Some(match statement {
+            Statement::FunctionDeclaration(function) => function.clone_in(allocator).unbox(),
+            Statement::VariableDeclaration(declaration) => variable(declaration)?,
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::FunctionDeclaration(function) => function.clone_in(allocator).unbox(),
+                Declaration::VariableDeclaration(declaration) => variable(declaration)?,
+                _ => return None,
+            },
+            Statement::ExportDefaultDeclaration(export) => match &export.declaration {
+                ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
+                    function.clone_in(allocator).unbox()
+                }
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    /// The copy `copy` of its function.
+    fn write_copy(&mut self, copy: &'c WrittenCopy) -> Option<Statement<'a>> {
+        let mut function = self.functions.get(&copy.of)?.clone_in(self.allocator);
+        let name = self.allocator.alloc_str(&copy.name);
+        function.id = Some(BindingIdentifier::new(function.span, name, &self.builder));
+        let mut named = Vec::new();
+        for written in copy.renamed.iter().rev() {
+            let Some(index) = written.index else {
+                continue;
+            };
+            let Some(parameter) = function.params.items.get_mut(index) else {
+                continue;
+            };
+            let unknown = TSType::new_ts_unknown_keyword(parameter.span, &self.builder);
+            let annotation = TSTypeAnnotation::boxed(parameter.span, unknown, &self.builder);
+            if let Some(annotation) = parameter.type_annotation.replace(annotation)
+                && let TSType::TSTypeReference(reference) = &annotation.type_annotation
+                && let TSTypeName::IdentifierReference(name) = &reference.type_name
+            {
+                named.push((name.name.to_string(), written.name.clone()));
+            }
+            if written.is_named {
+                function.params.items.remove(index);
+            }
+        }
+        if let Some(parameters) = &mut function.type_parameters {
+            (parameters.params)
+                .retain(|own| !named.iter().any(|(name, _)| own.name.name == name.as_str()));
+        }
+        function.type_parameters =
+            (function.type_parameters.take()).filter(|parameters| !parameters.params.is_empty());
+        function.return_type = None;
+        let around = self.copy.replace((copy, named));
+        walk_mut::walk_function(self, &mut function, ScopeFlags::Function);
+        self.copy = around;
+        let span = function.span;
+        let function = ArenaBox::new_in(function, &self.allocator);
+        if self.depth > 1 {
+            return Some(Statement::FunctionDeclaration(function));
+        }
+        let declared = Declaration::FunctionDeclaration(function);
+        let export = ExportDeclaration::boxed(span, declared, &self.builder);
+        Some(Statement::ExportDeclaration(export))
+    }
+
+    /// Leaves the function of `statement` with nothing to do: every call of it calls
+    /// a copy.
+    fn empty(&self, statement: &mut Statement<'a>) {
+        let text = "function f(): never { throw new TypeError(\"no class was given\"); }";
+        let mut parsed = crate::prototype_members::parse(text, self.allocator);
+        Placed(statement.span()).visit_program(&mut parsed);
+        let Some(Statement::FunctionDeclaration(mut empty)) = parsed.body.pop() else {
+            return;
+        };
+        let start = Self::function_start(statement);
+        let name = start.and_then(|start| self.copies.emptied.get(&start));
+        let Some(name) = name else {
+            return;
+        };
+        let name = self.allocator.alloc_str(name);
+        empty.id = Some(BindingIdentifier::new(empty.span, name, &self.builder));
+        match statement {
+            Statement::ExportDeclaration(export) => {
+                export.declaration = Declaration::FunctionDeclaration(empty);
+            }
+            Statement::ExportDefaultDeclaration(export) => {
+                export.declaration = ExportDefaultDeclarationKind::FunctionDeclaration(empty);
+            }
+            _ => *statement = Statement::FunctionDeclaration(empty),
+        }
+    }
+
+    /// Where the function starts that `statement` declares, or that the `const` it
+    /// declares alone names.
+    fn function_start(statement: &Statement<'a>) -> Option<u32> {
+        let variable = |variable: &VariableDeclaration<'a>| {
+            let init = variable.declarations.first()?.init.as_ref()?;
+            Some(init.get_inner_expression().span().start)
+        };
+        match statement {
+            Statement::FunctionDeclaration(function) => Some(function.span.start),
+            Statement::VariableDeclaration(declaration) => variable(declaration),
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::FunctionDeclaration(function) => Some(function.span.start),
+                Declaration::VariableDeclaration(declaration) => variable(declaration),
+                _ => None,
+            },
+            Statement::ExportDefaultDeclaration(export) => match &export.declaration {
+                ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
+                    Some(function.span.start)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// What `name` at `span` becomes.
+    fn mention(&self, span: Span) -> Option<&'a str> {
+        let (copy, _) = self.copy.as_ref()?;
+        let name = (copy.renamed.iter().rev())
+            .find(|parameter| parameter.mentions.contains(&(span.start, span.end)))?;
+        Some(self.allocator.alloc_str(&name.name))
+    }
+}
+
+/// Finds the functions that have copies; see [`CopyWriter::functions`].
+struct Originals<'w, 'c, 'a> {
+    /// Reads them.
+    writer: &'w CopyWriter<'c, 'a>,
+    /// Those found.
+    functions: HashMap<u32, Function<'a>>,
+}
+
+impl<'a> Visit<'a> for Originals<'_, '_, 'a> {
+    fn visit_statement(&mut self, statement: &Statement<'a>) {
+        if let Some(start) = CopyWriter::function_start(statement)
+            && (self.writer.copies.copies.iter()).any(|copy| copy.of == start)
+            && let Some(function) = self.writer.declared(statement)
+        {
+            self.functions.insert(start, function);
+        }
+        walk::walk_statement(self, statement);
+    }
+}
+
+impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
+    fn visit_statements(&mut self, statements: &mut ArenaVec<'a, Statement<'a>>) {
+        self.depth += 1;
+        let copies = self.copies;
+        let within = self.copy.as_ref().map_or(0, |(copy, _)| copy.ordinal);
+        // A function is there before any statement runs, so the copies may stand
+        // first: each before what extends a class it makes.
+        let mut written = ArenaVec::new_in(&self.allocator);
+        if within == 0 {
+            let starts = (statements.iter())
+                .filter_map(Self::function_start)
+                .collect::<HashSet<_>>();
+            for copy in &copies.copies {
+                if copy.after.is_none() && starts.contains(&copy.of) {
+                    written.extend(self.write_copy(copy));
+                }
+            }
+        }
+        let own = std::mem::replace(statements, ArenaVec::new_in(&self.allocator));
+        for mut statement in own {
+            let span = statement.span();
+            if Self::function_start(&statement)
+                .is_some_and(|start| copies.emptied.contains_key(&start))
+            {
+                self.empty(&mut statement);
+            } else {
+                self.visit_statement(&mut statement);
+            }
+            written.push(statement);
+            for copy in &copies.copies {
+                if let Some(after) = copy.after
+                    && after.within == within
+                    && span.start <= after.class
+                    && after.class < span.end
+                    && self.placed.insert(copy.ordinal)
+                {
+                    written.extend(self.write_copy(copy));
+                }
+            }
+        }
+        *statements = written;
+        self.depth -= 1;
+    }
+
+    fn visit_call_expression(&mut self, call: &mut CallExpression<'a>) {
+        walk_mut::walk_call_expression(self, call);
+        let calls = (self.copy.as_ref()).map_or(&self.copies.calls, |(copy, _)| &copy.calls);
+        if let Some(written) = calls.get(&place(call)) {
+            let at = call.callee.span();
+            let name = self.allocator.alloc_str(&written.name);
+            call.callee = Expression::new_identifier(at, name, &self.builder);
+            call.type_arguments = None;
+            for index in &written.named {
+                call.arguments.remove(*index);
+            }
+        }
+    }
+
+    fn visit_identifier_reference(&mut self, name: &mut IdentifierReference<'a>) {
+        if let Some(written) = self.mention(name.span) {
+            name.name = written.into();
+        }
+    }
+
+    fn visit_binding_identifier(&mut self, name: &mut BindingIdentifier<'a>) {
+        if let Some(written) = self.mention(name.span) {
+            name.name = written.into();
+        }
+    }
+
+    fn visit_ts_type(&mut self, ty: &mut TSType<'a>) {
+        if let Some((_, named)) = &self.copy
+            && let TSType::TSTypeReference(reference) = ty
+            && let TSTypeName::IdentifierReference(name) = &reference.type_name
+            && let Some((_, class)) = named.iter().find(|(own, _)| own == name.name.as_str())
+        {
+            let class = TSTypeQueryExprName::new_identifier_reference(
+                name.span,
+                &*self.allocator.alloc_str(class),
+                &self.builder,
+            );
+            *ty = TSType::new_ts_type_query(reference.span, class, None, &self.builder);
+            return;
+        }
+        walk_mut::walk_ts_type(self, ty);
+    }
+
+    fn visit_class(&mut self, class: &mut Class<'a>) {
+        walk_mut::walk_class(self, class);
+        if let Some((copy, _)) = &self.copy {
+            class.span.end = class.span.end.saturating_add(copy.ordinal);
+        }
+    }
+}

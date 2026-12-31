@@ -1,0 +1,66 @@
+//! Classes that extend a class their function is given, or one evaluated less often
+//! than they are.
+
+use crate::common::{TestResult, ensure};
+use crate::{verified_program, verify_node_parity_with};
+
+/// Behaviour: a function that extends the class it is given makes, for each class,
+/// one with the members, the statics and the constructor of that class, another one
+/// at each call.
+///
+/// Type preservation: each class the function is given has a type of its own.
+#[test]
+fn a_function_extends_the_class_it_is_given() -> TestResult {
+    let program = verified_program("classes_made_from_known_classes", &[])?;
+    ensure(
+        program.contains("struct Tagged(") && program.contains("struct TaggedSmelt"),
+        format!("the two classes of `Tagged` are not two types in:\n{program}"),
+    )
+}
+
+/// Behaviour: the function may be given a class that another function declares, or
+/// one of the runtime.
+///
+/// Type preservation: the class it makes is a type, whose field is a number.
+#[test]
+fn a_function_extends_a_local_class() -> TestResult {
+    let program = verified_program("classes_made_from_local_classes", &[])?;
+    ensure(
+        program.contains("code: f64,"),
+        format!("the class of `Coded` has no number `code` in:\n{program}"),
+    )
+}
+
+/// Behaviour: what the function declares may have the name of the class it is given.
+#[test]
+fn a_function_declares_the_name_of_its_class() -> TestResult {
+    verify_node_parity_with("classes_made_from_classes_of_shared_names", &[])
+}
+
+/// Behaviour: the function, the class it is given and the class that extends the
+/// result may be in different modules.
+#[test]
+fn a_function_of_another_module_extends_a_class() -> TestResult {
+    verify_node_parity_with("classes_made_in_another_module", &["lib.ts"])
+}
+
+/// Behaviour: a class made at each evaluation reads the statics of the class it
+/// extends, changes only its own, and is another class than that of the evaluation
+/// before.
+///
+/// Type preservation: the statics of the base are fields of a type.
+#[test]
+fn each_evaluation_inherits_statics() -> TestResult {
+    let program = verified_program("statics_inherited_by_each_evaluation", &[])?;
+    ensure(
+        program.contains("struct Log__smelt_staticsInner"),
+        format!("the statics of `Log` have no type in:\n{program}"),
+    )
+}
+
+/// Behaviour: that holds for a base of another module, with static getters and
+/// setters, and for the class held as `any`.
+#[test]
+fn each_evaluation_inherits_statics_of_another_module() -> TestResult {
+    verify_node_parity_with("statics_inherited_across_modules", &["base.ts"])
+}

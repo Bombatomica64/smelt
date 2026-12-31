@@ -219,7 +219,24 @@ impl ModuleBuilder<'_> {
             })
             .chain(shell.constructor)
             .chain(shell.methods.iter().copied())
-            .chain(shell.static_methods.iter().copied())
+            .chain(shell.static_methods.iter().copied());
+        // The frame of the class, where it has one (`decls::evaluation_statics`).
+        let frame = (self.ctx.evaluation_statics.get(&shell.name))
+            .and_then(|statics| self.classes.item(&statics.frame_text));
+        let frame_members = frame
+            .into_iter()
+            .flat_map(|frame| match self.item_ref(frame) {
+                Item::Class(frame) => frame
+                    .constructor
+                    .into_iter()
+                    .chain(frame.methods.iter().copied()),
+                _ => None.into_iter().chain([].iter().copied()),
+            });
+        let global = (self.ctx.module_class_frames.get(&shell.name)).map(|(global, _)| *global);
+        let members = members
+            .chain(frame_members)
+            .chain(global)
+            .chain(frame)
             .collect::<Vec<_>>();
         for member in members {
             if let Some(member_name) = self.member_item_name(member) {
@@ -246,6 +263,7 @@ impl ModuleBuilder<'_> {
         match self.item_ref(item) {
             Item::Function(function) => Some(self.symbol_text(function.name)),
             Item::MutableGlobal(global) => Some(self.symbol_text(global.name)),
+            Item::Class(class) => Some(self.symbol_text(class.name)),
             _ => None,
         }
     }
