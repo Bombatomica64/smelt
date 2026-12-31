@@ -6866,6 +6866,13 @@ fn cast_read_later() -> TestResult {
     verified_program("cast_read_later", &[]).map(drop)
 }
 
+/// A method that changes a list, called on a cast of an untyped name of it, changes the
+/// list every name has, and a value without the method throws.
+#[test]
+fn cast_list_changed() -> TestResult {
+    verified_program("cast_list_changed", &[]).map(drop)
+}
+
 /// Every kind of value cast to a list (`value as T`), in each kind of use.
 #[test]
 fn cast_to_list() -> TestResult {
@@ -6876,6 +6883,8 @@ fn cast_to_list() -> TestResult {
 #[test]
 fn cast_to_object() -> TestResult {
     verify_decided_difference("cast_to_object")
+}
+
 /// The value a `Map` has for a key, with the `Map` written in each way and by each
 /// name before and after its last use.
 #[test]
