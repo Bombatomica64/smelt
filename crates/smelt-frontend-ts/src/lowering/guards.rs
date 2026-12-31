@@ -1258,7 +1258,7 @@ impl ModuleBuilder<'_> {
 
     /// The absent value an assertion's operand is, under any further assertions:
     /// the literal `null` or `undefined`.
-    fn asserted_absence(expression: &Expression<'_>) -> Option<Absence> {
+    pub(super) fn asserted_absence(expression: &Expression<'_>) -> Option<Absence> {
         match expression.without_parentheses() {
             Expression::TSAsExpression(inner) => Self::asserted_absence(&inner.expression),
             Expression::TSTypeAssertion(inner) => Self::asserted_absence(&inner.expression),
