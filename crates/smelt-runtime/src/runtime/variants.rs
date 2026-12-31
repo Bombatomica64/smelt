@@ -69,6 +69,9 @@ macro_rules! smelt_variants {
         // @smelt:if js_keyed
         impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
         // @smelt:end
+        // @smelt:if symbol
+        impl SmeltToPropKey for $name { fn smelt_to_prop_key(&self) -> SmeltPropKey { self.text().smelt_to_prop_key() } }
+        // @smelt:end
         // @smelt:if deep_eq
         impl SmeltDeepEq for $name { fn smelt_deep_eq(&self, other: &Self, _seen: &mut SmeltDeepSeen) -> bool { self == other } }
         // @smelt:end

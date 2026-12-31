@@ -77,6 +77,13 @@ fn literal_union_casts() -> TestResult {
     verify_node_parity("literal_union_casts")
 }
 
+/// Behaviour, against Node: a value of a union as the key a generic function takes, one
+/// by one and from a tuple that is spread into the call.
+#[test]
+fn literal_union_keys() -> TestResult {
+    verify_node_parity("literal_union_keys")
+}
+
 /// Which text tells a record of a union apart is checked where it is parsed, also when
 /// the property is an enum with the texts of all of them.
 #[test]

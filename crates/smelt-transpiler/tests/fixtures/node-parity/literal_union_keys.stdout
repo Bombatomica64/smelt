@@ -1,0 +1,5 @@
+1 two [ 1, 'two' ] 1
+{ fast: [ 1, 3 ], slow: [ 2 ] } Map(2) { 'a' => 1, 'b' => 1 } b a
+{ fast: 2, slow: 3 } {"fast":2,"slow":3} ["slow","fast"] { slow: 1, fast: 1 }
+[ 'fast', 'slow' ] true [ 'a-', '-b' ] 0
+{ a: 'slow', b: 'slow' } [ true, true ] 2
