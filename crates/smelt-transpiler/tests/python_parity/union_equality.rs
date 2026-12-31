@@ -97,3 +97,10 @@ fn typed_dicts_are_found_in_a_list() -> TestResult {
 fn members_of_two_unions_are_compared_as_their_objects_say() -> TestResult {
     verified_program("members_of_two_unions_compared").map(drop)
 }
+
+/// An object of a wider type is found in a list of the classes below it by identity, in a
+/// program where nothing else compares objects.
+#[test]
+fn object_looked_for_among_classes_below() -> TestResult {
+    verified_program("object_looked_for_among_classes_below").map(drop)
+}

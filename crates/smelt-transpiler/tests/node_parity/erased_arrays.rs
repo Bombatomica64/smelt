@@ -64,6 +64,13 @@ fn arrays_changed_through_untyped_values() -> TestResult {
     verify_node_parity("arrays_changed_through_untyped_values")
 }
 
+/// Behaviour: a walk of an array through an `unknown` reads the array itself, also in a
+/// program that links no list.
+#[test]
+fn array_grown_while_walked_untyped() -> TestResult {
+    verify_node_parity("array_grown_while_walked_untyped")
+}
+
 /// Behaviour, against Node: the list a library function hands its callback for
 /// every element is one array on both sides. What the function, a callback or
 /// an earlier turn wrote is read by the next callback, also where two lists take

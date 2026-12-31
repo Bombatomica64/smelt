@@ -68,3 +68,9 @@ function cut<T>(value: T): number {
 }
 const few = [1, 2, 3];
 console.log(cut(few), few, cut("none"));
+
+// The same of an array that nothing else has seen untyped.
+function behead<T>(value: T): void { if (Array.isArray(value)) value.splice(0, 1); }
+const whole: string[] = ["a", "b", "c"];
+behead(whole);
+console.log(whole);
