@@ -929,6 +929,7 @@ impl ModuleBuilder<'_> {
             "set" => Some(PyInstanceTarget::Set),
             "frozenset" => Some(PyInstanceTarget::FrozenSet),
             "tuple" => Some(PyInstanceTarget::Tuple),
+            "range" => Some(PyInstanceTarget::Range),
             _ => None,
         };
         if let Some(builtin) = builtin_target
@@ -984,6 +985,7 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Dict) if self.typed_dict_at(member).is_some() => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Tuple) if self.any_length_item(member).is_some() => InstanceAnswer::Always,
+                (Some(Type::Class { .. }), PyInstanceTarget::Range) if self.is_range(member) => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::FrozenSet) if self.frozen_members(member).is_some() => InstanceAnswer::Always,
                 // `OrderedDict`, `defaultdict` and `Counter` are subclasses of `dict`.
                 (Some(&Type::Class { name, .. }), PyInstanceTarget::Dict)
@@ -1484,6 +1486,7 @@ impl ModuleBuilder<'_> {
             PyInstanceTarget::Float => Type::Float,
             PyInstanceTarget::Str => Type::PyStr,
             PyInstanceTarget::Bool => Type::Bool,
+            PyInstanceTarget::Range => return Some(self.range_type()),
             PyInstanceTarget::Class(class) if self.ctx.krate.symbols.get(class).is_some_and(|name| self.is_builtin_exception(name)) => return Some(self.py_exception_type()),
             PyInstanceTarget::Class(class) => {
                 let generic = self.ctx.krate.items.iter().any(

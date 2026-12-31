@@ -12,6 +12,7 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use serde::{Deserialize, Serialize};
@@ -329,6 +330,10 @@ fn names(json: &Value, directory: &str) -> bool {
     }
 }
 
+/// Files written by this process. Each gets a temporary name of its own from it: two
+/// threads may write one file at once.
+static WRITES: AtomicU64 = AtomicU64::new(0);
+
 /// Creates parent directories and preserves mtime for identical bytes. Builds
 /// that share a cache find the whole file or none.
 fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, ArtifactError> {
@@ -338,7 +343,8 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, ArtifactError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let written = path.with_extension(format!("{}.tmp", std::process::id()));
+    let nth = WRITES.fetch_add(1, Ordering::Relaxed);
+    let written = path.with_extension(format!("{}.{nth}.tmp", std::process::id()));
     fs::write(&written, bytes)?;
     fs::rename(&written, path)?;
     Ok(true)

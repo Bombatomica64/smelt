@@ -581,9 +581,17 @@ for value in range(3):
     let code = module_code(&ctx, module)?;
     ensure(
         code.exprs()
-            .filter(|expr| matches!(expr.kind, ExprKind::ListRange { .. }))
+            .filter(|expr| {
+                matches!(
+                    expr.kind,
+                    ExprKind::PyCollectionNew {
+                        ctor: smelt_hir::PyCollectionCtor::Range,
+                        ..
+                    }
+                )
+            })
             .count()
-            >= 4,
+            == 4,
         "expected range lowering",
     )?;
     ensure(

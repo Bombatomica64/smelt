@@ -806,7 +806,8 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .zip(params.iter())
                 .enumerate()
-                .map(|(index, (arg, param))| {
+                .map(|(index, (arg, written))| {
+                    let param = &self.erased_instance(self.operand_ty(arg)?, *written)?;
                     let zero_defaulted = self.zero_defaulted_operand(
                         arg,
                         (

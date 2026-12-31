@@ -611,6 +611,12 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::Elements
             | PyCollectionMethod::RangeHasNext
             | PyCollectionMethod::RangeNext
+            | PyCollectionMethod::RangeWalk
+            | PyCollectionMethod::RangeLen
+            | PyCollectionMethod::RangeStart
+            | PyCollectionMethod::RangeStop
+            | PyCollectionMethod::RangeStep
+            | PyCollectionMethod::Slice
             | PyCollectionMethod::Reversed
             | PyCollectionMethod::Total => Self::new(Answer::Moves),
             PyCollectionMethod::Set | PyCollectionMethod::SetDefault => keyed().stores(args.get(1)),

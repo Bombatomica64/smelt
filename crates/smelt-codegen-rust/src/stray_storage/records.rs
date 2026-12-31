@@ -30,6 +30,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
+use smelt_mir::stray_properties::mentions_param;
 use smelt_mir::{Mir, MirField};
 
 use super::{Crossing, ERASED, Side, StrayPlan, absent_text, hierarchy, key_text};
@@ -292,6 +293,17 @@ pub(crate) fn typed_read(
     )))
 }
 
+/// The type arguments of the instances of `owner`, and of the classes whose objects may be
+/// one.
+fn instance_args(mir: &Mir, owner: Symbol) -> impl Iterator<Item = TypeId> {
+    let kin: HashSet<_> = hierarchy(mir, owner).into_iter().chain([owner]).collect();
+    let args = mir.types.all().iter().filter_map(move |ty| match ty {
+        Type::Class { name, args } if kin.contains(name) => Some(args),
+        _ => None,
+    });
+    args.flatten().copied()
+}
+
 impl StrayPlan {
     /// Find the records one of these properties holds, and every type an object of
     /// theirs is seen as.
@@ -315,6 +327,10 @@ impl StrayPlan {
             // One it does not declare has the types of the views that do.
             if let Some(own) = declared(Symbol(*owner)) {
                 types.push(own);
+                // `value: T` holds what `T` is in an instance.
+                if mentions_param(&mir.types, own) {
+                    types.extend(instance_args(mir, Symbol(*owner)));
+                }
             } else {
                 let seen = views.targets(Symbol(*owner)).iter();
                 types.extend(seen.filter_map(|target| declared(*target)));

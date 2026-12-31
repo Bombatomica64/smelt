@@ -1182,6 +1182,8 @@ include!("lowering/callable_references.rs");
 include!("lowering/operator_functions.rs");
 // Tuples of any length (`*args`, `tuple[T, ...]`).
 include!("lowering/any_length_tuples.rs");
+// A `range` a program holds.
+include!("lowering/range_objects.rs");
 include!("lowering/frozen_sets.rs");
 // `*xs` and `**d` at a call, and values only their slot types.
 include!("lowering/packed_arguments.rs");

@@ -127,6 +127,11 @@ pub struct Crate {
     /// a crate-unique `f__module_<id>` item reports `"f"`).
     #[serde(default)]
     pub function_js_names: Vec<(ItemId, Symbol)>,
+    /// The type parameters that a function value's signature lists as its own, by the
+    /// symbols its body or a call's answer has for them ([`crate::own_params`]), each
+    /// with its symbol in the signature.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_params: Vec<(Symbol, Symbol)>,
     /// The JavaScript name of each class declared by another one: the class
     /// `class Inner {}` bound by `const Outer = class Inner {}` reports
     /// `"Inner"`. Keyed by the class's symbol.

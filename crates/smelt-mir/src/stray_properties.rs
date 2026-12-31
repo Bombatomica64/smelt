@@ -39,6 +39,9 @@
 //! static type (`(o as any).v = "s"`), by its name or by a computed key, unless what
 //! it writes is known to be of the property's type.
 //!
+//! So is one of a generic class (`Holder<number>`) that the program writes through a
+//! wider instantiation (`Holder<unknown>`): [`instance_writes`].
+//!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
 //! these, which a debug assertion there checks. A read this module names and
@@ -64,6 +67,11 @@ use crate::{
     BasicBlock, BodyOwner, Callee, Constant, GlobalProjection, HirOrigin, LocalId, Mir, MirBody,
     Operand, Place, Rvalue, Statement, Terminator,
 };
+
+/// Writes in the instances of generic classes.
+mod instance_writes;
+
+pub use instance_writes::{InstanceWrite, instance_writes};
 
 /// The one value of a type that is only an absence: `undefined`, `null`, or an
 /// optional one of them. `None` for every type that has another value.
@@ -257,6 +265,24 @@ impl<'mir> OpenKeys<'mir> {
     #[must_use]
     pub fn has_untyped_writes(&self) -> bool {
         !self.untyped.is_empty()
+    }
+
+    /// Whether the program may assign the property `name` of an object at all, `writes`
+    /// being its [`property_writes`]. A computed key of a dictionary names one of its
+    /// entries.
+    #[must_use]
+    pub fn assign(&self, name: Symbol, writes: &HashSet<(TypeId, PropertyKey<'_>)>) -> bool {
+        let is_entry = |receiver: TypeId, key| {
+            key == PropertyKey::Computed
+                && matches!(
+                    self.mir.types.get(receiver),
+                    Some(Type::Dict(..) | Type::List(_))
+                )
+        };
+        self.untyped.iter().any(|write| self.names(write.key, name))
+            || writes
+                .iter()
+                .any(|(receiver, key)| !is_entry(*receiver, *key) && self.names(*key, name))
     }
 
     /// Whether every value of type `value` is known to be one of type `ty`.
@@ -818,6 +844,13 @@ impl StrayProperties {
                 found.see_write(&view, key, &records, &mut written);
             }
         }
+        // An instance of a generic class is seen as another one of the class alone.
+        for write in instance_writes(mir, &mut found.types) {
+            written
+                .entry((write.held, write.property))
+                .or_default()
+                .insert(write.wide);
+        }
         found.keep_untyped(&mut written);
         let keys = OpenKeys::of(mir);
         found.keep_open(mir, &keys, &mut written);
@@ -979,7 +1012,7 @@ impl StrayProperties {
         records: &HashMap<Symbol, Record>,
     ) -> Vec<Seen> {
         match self.seen.get(&through) {
-            // A slot of a class type holds only its own instances.
+            // What a write through a class type reaches is found apart.
             Some(Seen::Record(name, _))
                 if records
                     .get(name)
@@ -1019,7 +1052,7 @@ impl StrayProperties {
             let Seen::Record(name, stored) = seen else {
                 continue;
             };
-            // An instance of a generic class is never seen as another type.
+            // What is written in one through another instantiation is found apart.
             if records
                 .get(name)
                 .is_some_and(|own| !own.ancestry.is_empty() && !own.params.is_empty())

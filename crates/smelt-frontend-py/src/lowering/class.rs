@@ -1685,6 +1685,7 @@ impl ModuleBuilder<'_> {
             .and_then(|annotation| self.annotation_to_hir(annotation))?;
         Ok(MethodSig {
             name: self.intern_name(func.name.as_str()),
+            type_params: Vec::new(),
             params,
             rest: None,
             required_params: None,
