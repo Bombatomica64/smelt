@@ -12,9 +12,7 @@ pub(super) struct Collection {
 impl Collection {
     /// The one that `spelling` is, if it is one.
     pub(super) fn of(spelling: &str) -> Option<Self> {
-        let (name, rest) = spelling
-            .split_once('[')
-            .map_or((spelling, ""), |parts| parts);
+        let (name, rest) = spelling.split_once('[').unwrap_or((spelling, ""));
         let container = match name.rsplit_once('.').map_or(name, |(_, last)| last) {
             "Iterable" | "Collection" | "Container" | "Reversible" | "Sequence"
             | "MutableSequence" => "list",
@@ -33,7 +31,7 @@ impl Collection {
     /// `list[str]` that a `Bag[T]` was made of is its `list[T]`. A tuple of a written
     /// length is one of any length.
     pub(super) fn holding(&self, given: &str, items: Option<&str>) -> String {
-        let (name, rest) = given.split_once('[').map_or((given, ""), |parts| parts);
+        let (name, rest) = given.split_once('[').unwrap_or((given, ""));
         let own = top_level_parts(rest.strip_suffix(']').unwrap_or(rest), ',');
         if name == "tuple" && (items.is_some() || own.last() != Some(&"...")) {
             return format!("tuple[{}, ...]", items.unwrap_or(&self.arguments));
@@ -92,7 +90,7 @@ pub(super) fn top_level_parts(spelling: &str, separator: char) -> Vec<&str> {
 }
 
 /// Where the first type of `spelling`, a part of an intersection, ends.
-pub(crate) fn end_of_part(spelling: &str) -> usize {
+pub fn end_of_part(spelling: &str) -> usize {
     let mut depth = 0_usize;
     let mut quote = None;
     for (at, letter) in spelling.char_indices() {
@@ -134,8 +132,11 @@ pub(super) fn is_abstract(spelling: &str) -> bool {
     Collection::of(spelling).is_some()
 }
 
+/// The name of a container and its type arguments.
+type Container<'a> = (&'a str, Vec<&'a str>);
+
 /// The name and the type arguments of `spelling`, a container whose items are places.
-pub(super) fn container_arguments(spelling: &str) -> Option<(&str, Vec<&str>)> {
+pub(super) fn container_arguments(spelling: &str) -> Option<Container<'_>> {
     let (name, rest) = spelling.split_once('[')?;
     let arguments = top_level_parts(rest.strip_suffix(']')?, ',');
     let is_followed = match name.rsplit_once('.').map_or(name, |(_, last)| last) {
@@ -159,10 +160,9 @@ pub(super) fn item_types(spelling: &str, steps: &[u8]) -> Vec<Option<String>> {
             .collect();
     };
     let of_member = |member: &str| match container_arguments(member) {
-        Some((_, arguments)) => match arguments.get(usize::from(*step)) {
-            Some(argument) => item_types(argument, inner),
-            None => vec![None],
-        },
+        Some((_, arguments)) => arguments
+            .get(usize::from(*step))
+            .map_or_else(|| vec![None], |argument| item_types(argument, inner)),
         // `None` has no items, and neither has a container that is new and empty.
         None if matches!(
             member,

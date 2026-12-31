@@ -20,8 +20,11 @@ fn reaching(source: &str, annotated: &str) -> Result<Vec<String>> {
         .to_vec())
 }
 
+/// An annotation as it is written, and what reaches it.
+type Expected<'a> = (&'a str, &'a [&'a str]);
+
 /// Checks what reaches several annotations of `source`.
-fn check(source: &str, expected: &[(&str, &[&str])]) -> Result<()> {
+fn check(source: &str, expected: &[Expected<'_>]) -> Result<()> {
     for (annotated, types) in expected {
         let found = reaching(source, annotated)?;
         ensure!(found == *types, "{annotated}: {found:?} for {types:?}");

@@ -1200,10 +1200,7 @@ impl ModuleBuilder<'_> {
     fn mappings_compared(&mut self, op: CmpOp, (left, right): AskedPair, body: &mut Body) -> AskedPair {
         let types = [left, right].map(|side| Self::expr_ty(body, side));
         let classes = types.map(|ty| self.py_collection_of(ty).map(|container| container.class));
-        let is_mapping = |this: &Self, at: usize| match classes[at] {
-            Some(class) => class != PyCollectionClass::Deque,
-            None => matches!(this.ctx.krate.types.get(types[at]), Some(Type::Dict(..))),
-        };
+        let is_mapping = |this: &Self, at: usize| classes[at].map_or_else(|| matches!(this.ctx.krate.types.get(types[at]), Some(Type::Dict(..))), |class| class != PyCollectionClass::Deque);
         if !matches!(op, CmpOp::Eq | CmpOp::NotEq) || classes[0] == classes[1] || !is_mapping(self, 0) || !is_mapping(self, 1) {
             return (left, right);
         }

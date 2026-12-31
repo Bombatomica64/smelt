@@ -226,7 +226,7 @@ impl ModuleBuilder<'_> {
             Some(written) => {
                 // A tuple beside lists, `d.get(key, ())`, is the tuple it is.
                 let is_other = written.is_tuple_expr() && matches!(self.ctx.krate.types.get(value_ty), Some(Type::List(_) | Type::Set(_) | Type::Dict(..)));
-                let value = self.expression_with_hint(written, body, Some(value_ty).filter(|_| !is_other))?;
+                let value = self.expression_with_hint(written, body, (!is_other).then_some(value_ty))?;
                 if is_other || !self.is_value_of(Self::expr_ty(body, value), value_ty) {
                     // The answer is one of two types.
                     let given = [("__smelt_dict", dict), ("__smelt_key", key), ("__smelt_default", value)];

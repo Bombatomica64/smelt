@@ -11,7 +11,7 @@ use ty_python_semantic::types::ide_support::call_signature_details;
 
 use super::reader::{Reader, called_name};
 use super::spelling::{Collection, container_arguments, is_abstract, value_step};
-use super::{Class, Flow, Method, Node, Position, Slot, Source};
+use super::{Class, Flow, Method, Node, Position, Slot, Source, item_of};
 
 /// What is read of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,26 +116,22 @@ impl<'ast> Visitor<'ast> for OwnBody<'ast> {
 impl FlowCollector<'_, '_> {
     /// Record that the place at `position` is given `expr`.
     pub(super) fn give(&mut self, position: Position, expr: &Expr) {
-        self.give_to((position, Vec::new()), expr);
+        self.give_to(&(position, Vec::new()), expr);
     }
 
     /// Record that the place `node` is given `expr`.
-    pub(super) fn give_to(&mut self, node: Node, expr: &Expr) {
+    pub(super) fn give_to(&mut self, node: &Node, expr: &Expr) {
         let given = self.reader.sources(self.flow, expr);
         self.flow.node(node.clone()).given.extend(given);
         if self.flow.has_items {
-            self.give_items(&node, expr);
+            self.give_items(node, expr);
         }
     }
 
     /// Record what the items of the place `node` are given where it is given `expr`,
     /// when that is a new container.
     pub(super) fn give_items(&mut self, node: &Node, expr: &Expr) {
-        let item = |step: u8| {
-            let mut steps = node.1.clone();
-            steps.push(step);
-            (node.0, steps)
-        };
+        let item = |step: u8| item_of(node, step);
         match expr {
             Expr::If(either) => {
                 self.give_items(node, &either.body);
@@ -143,93 +139,87 @@ impl FlowCollector<'_, '_> {
                 return;
             }
             Expr::BoolOp(either) => {
-                either
-                    .values
-                    .iter()
-                    .for_each(|value| self.give_items(node, value));
+                for value in &either.values {
+                    self.give_items(node, value);
+                }
                 return;
             }
             Expr::Named(named) => return self.give_items(node, &named.value),
-            Expr::List(ruff_python_ast::ExprList { elts, .. })
-            | Expr::Set(ruff_python_ast::ExprSet { elts, .. }) => {
-                for value in elts {
-                    match value {
-                        Expr::Starred(rest) => self.give_each(&item(0), &rest.value),
-                        one => self.give_to(item(0), one),
-                    }
-                }
-            }
+            Expr::List(_)
+            | Expr::Set(_)
+            | Expr::ListComp(_)
+            | Expr::SetComp(_)
+            | Expr::Generator(_) => self.give_each(&item(0), expr),
             Expr::Tuple(tuple) => {
                 for (step, value) in (0_u8..).zip(&tuple.elts) {
-                    self.give_to(item(step), value);
+                    self.give_to(&item(step), value);
                 }
             }
             Expr::Dict(dict) => {
                 for entry in &dict.items {
                     if let Some(key) = &entry.key {
-                        self.give_to(item(0), key);
-                        self.give_to(item(1), &entry.value);
+                        self.give_to(&item(0), key);
+                        self.give_to(&item(1), &entry.value);
                     } else {
                         self.give_entries(node, &entry.value);
                     }
                 }
             }
-            Expr::ListComp(ruff_python_ast::ExprListComp { elt, .. })
-            | Expr::SetComp(ruff_python_ast::ExprSetComp { elt, .. })
-            | Expr::Generator(ruff_python_ast::ExprGenerator { elt, .. }) => {
-                self.give_to(item(0), elt);
-            }
             Expr::DictComp(made) => {
-                self.give_to(item(1), &made.value);
+                self.give_to(&item(1), &made.value);
                 if let Some(key) = &made.key {
-                    self.give_to(item(0), key);
+                    self.give_to(&item(0), key);
                 }
             }
-            Expr::Call(call) => {
-                let Expr::Name(class) = called_name(&call.func) else {
-                    return;
-                };
-                // `field(default_factory=list)` of a dataclass.
-                if let ("field", Some(keyword)) = (
-                    class.id.as_str(),
-                    call.arguments.find_keyword("default_factory"),
-                ) {
-                    match &keyword.value {
-                        Expr::Name(made)
-                            if matches!(made.id.as_str(), "list" | "dict" | "set" | "deque") => {}
-                        Expr::Lambda(made) => self.give_items(node, &made.body),
-                        _ => return,
-                    }
-                    let written = self.reader.here(expr);
-                    self.flow.node(node.clone()).made.insert(written);
-                    return;
-                }
-                match (class.id.as_str(), call.arguments.args.as_ref()) {
-                    ("list" | "set" | "frozenset" | "deque" | "dict" | "OrderedDict", []) => {}
-                    ("list" | "set" | "frozenset" | "deque" | "sorted", [of, ..]) => {
-                        self.give_each(&item(0), of);
-                    }
-                    ("dict" | "OrderedDict", [of]) => self.give_entries(node, of),
-                    ("defaultdict", [factory, given @ ..]) => {
-                        let source = match factory {
-                            Expr::Name(name)
-                                if matches!(name.id.as_str(), "list" | "set" | "dict") =>
-                            {
-                                Source::Type(name.id.to_string())
-                            }
-                            _ => Source::Unknown,
-                        };
-                        let written = self.reader.here(factory);
-                        self.flow.node(item(1)).given.insert((written, source));
-                        given.iter().for_each(|of| self.give_entries(node, of));
-                    }
-                    _ => return,
-                }
-            }
+            Expr::Call(call) if self.give_made(node, call) => {}
             _ => return,
         }
         let written = self.reader.here(expr);
         self.flow.node(node.clone()).made.insert(written);
+    }
+
+    /// Record what the items of the place `node` are given by `call`, and whether that
+    /// makes a new container.
+    fn give_made(&mut self, node: &Node, call: &ExprCall) -> bool {
+        let Expr::Name(class) = called_name(&call.func) else {
+            return false;
+        };
+        match (class.id.as_str(), call.arguments.args.as_ref()) {
+            // `field(default_factory=list)` of a dataclass.
+            ("field", _) => {
+                let factory = call.arguments.find_keyword("default_factory");
+                match factory.map(|keyword| &keyword.value) {
+                    Some(Expr::Name(made)) => {
+                        return matches!(made.id.as_str(), "list" | "dict" | "set" | "deque");
+                    }
+                    Some(Expr::Lambda(made)) => self.give_items(node, &made.body),
+                    _ => return false,
+                }
+            }
+            ("list" | "set" | "frozenset" | "deque" | "dict" | "OrderedDict", []) => {}
+            ("list" | "set" | "frozenset" | "deque" | "sorted", [of, ..]) => {
+                self.give_each(&item_of(node, 0), of);
+            }
+            ("dict" | "OrderedDict", [of]) => self.give_entries(node, of),
+            ("defaultdict", [factory, given @ ..]) => {
+                let source = match factory {
+                    Expr::Name(name) if matches!(name.id.as_str(), "list" | "set" | "dict") => {
+                        Source::Type(name.id.to_string())
+                    }
+                    _ => Source::Unknown,
+                };
+                let written = self.reader.here(factory);
+                self.flow
+                    .node(item_of(node, 1))
+                    .given
+                    .insert((written, source));
+                for of in given {
+                    self.give_entries(node, of);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Record that the place `node` is given each item of `iterable`.
@@ -238,15 +228,19 @@ impl FlowCollector<'_, '_> {
         | Expr::Tuple(ruff_python_ast::ExprTuple { elts, .. })
         | Expr::Set(ruff_python_ast::ExprSet { elts, .. }) = iterable
         {
-            elts.iter()
-                .for_each(|value| self.give_to(node.clone(), value));
+            for value in elts {
+                match value {
+                    Expr::Starred(rest) => self.give_each(node, &rest.value),
+                    one => self.give_to(node, one),
+                }
+            }
             return;
         }
         if let Expr::ListComp(ruff_python_ast::ExprListComp { elt, .. })
         | Expr::SetComp(ruff_python_ast::ExprSetComp { elt, .. })
         | Expr::Generator(ruff_python_ast::ExprGenerator { elt, .. }) = iterable
         {
-            return self.give_to(node.clone(), elt);
+            return self.give_to(node, elt);
         }
         let stepped = self.reader.stepped(self.flow, iterable);
         let source = match stepped.as_slice() {
@@ -268,9 +262,7 @@ impl FlowCollector<'_, '_> {
                 .reader
                 .items_of(self.flow, mapping, step)
                 .map_or(Source::Unknown, |from| Source::Place(from, String::new()));
-            let mut steps = node.1.clone();
-            steps.push(step);
-            let items = self.flow.node((node.0, steps));
+            let items = self.flow.node(item_of(node, step));
             items.given.insert((written, source));
         }
     }
@@ -279,9 +271,7 @@ impl FlowCollector<'_, '_> {
     pub(super) fn put_all(&mut self, target: &Expr, node: &Node, given: &Expr) {
         match self.reader.container(target).as_deref().map(value_step) {
             Some(0) => {
-                let mut steps = node.1.clone();
-                steps.push(0);
-                self.give_each(&(node.0, steps), given);
+                self.give_each(&item_of(node, 0), given);
             }
             Some(_) => self.give_entries(node, given),
             None => {}
@@ -299,18 +289,15 @@ impl FlowCollector<'_, '_> {
         let Some(node) = self.reader.origin(self.flow, &method.value) else {
             return;
         };
-        let step = value_step(&container);
-        let mut steps = node.1.clone();
-        steps.push(step);
-        let items = (node.0, steps);
+        let items = item_of(&node, value_step(&container));
         match (method.attr.as_str(), call.arguments.args.as_ref()) {
             ("append" | "appendleft" | "add", [value]) | ("insert" | "setdefault", [_, value]) => {
-                self.give_to(items, value)
+                self.give_to(&items, value);
             }
             ("extend" | "extendleft" | "update", given) => {
-                given
-                    .iter()
-                    .for_each(|each| self.put_all(&method.value, &node, each));
+                for each in given {
+                    self.put_all(&method.value, &node, each);
+                }
             }
             _ => {}
         }
@@ -381,9 +368,7 @@ impl FlowCollector<'_, '_> {
                     one => std::slice::from_ref(one),
                 };
                 for (step, argument) in (0_u8..).zip(every) {
-                    let mut steps = node.1.clone();
-                    steps.push(step);
-                    self.annotate_node((node.0, steps), argument);
+                    self.annotate_node(item_of(&node, step), argument);
                 }
             }
             return;
@@ -423,7 +408,7 @@ impl FlowCollector<'_, '_> {
             }
             Expr::Subscript(_) if self.flow.has_items => {
                 if let (Some(node), Some(given)) = (self.reader.origin(self.flow, target), value) {
-                    self.give_to(node, given);
+                    self.give_to(&node, given);
                 }
             }
             _ => {}
@@ -595,10 +580,10 @@ impl FlowCollector<'_, '_> {
                 });
                 match (place, argument) {
                     (Some(at), ArgOrKeyword::Arg(value)) if !value.is_starred_expr() => {
-                        self.give(at, value)
+                        self.give(at, value);
                     }
                     (Some(at), ArgOrKeyword::Keyword(keyword)) if keyword.arg.is_some() => {
-                        self.give(at, &keyword.value)
+                        self.give(at, &keyword.value);
                     }
                     (Some(at), _) => self.give_unknown(at),
                     // `replace(holder, items=xs)` stores an attribute of that name.
@@ -613,6 +598,66 @@ impl FlowCollector<'_, '_> {
                         .extend(self.reader.named_place(self.flow, called_name(&call.func))),
                 }
             }
+        }
+    }
+}
+
+impl FlowCollector<'_, '_> {
+    /// Record what `stmt` declares.
+    fn declare(&mut self, stmt: &Stmt) {
+        match stmt {
+            Stmt::AnnAssign(assign) => {
+                let at = self.reader.here(assign.target.as_ref());
+                self.annotate(at, &assign.annotation);
+                if let (Some(class), Expr::Name(name)) = (self.class, assign.target.as_ref()) {
+                    self.flow
+                        .classes
+                        .entry(class)
+                        .or_default()
+                        .attributes
+                        .insert(name.id.to_string(), at);
+                }
+            }
+            Stmt::Assign(assign) => {
+                if let (Expr::Call(call), [Expr::Name(name)]) =
+                    (assign.value.as_ref(), assign.targets.as_slice())
+                    && matches!(called_name(&call.func), Expr::Name(made) if made.id.as_str() == "TypeVar")
+                {
+                    self.flow.type_params.insert(name.id.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Record what the variables of `stmt` are given.
+    fn record(&mut self, stmt: &Stmt) {
+        match stmt {
+            Stmt::Assign(assign) => assign
+                .targets
+                .iter()
+                .for_each(|target| self.store(target, Some(&assign.value))),
+            Stmt::AnnAssign(assign) => {
+                if let Some(value) = &assign.value {
+                    self.store(&assign.target, Some(value));
+                }
+            }
+            Stmt::For(each) if self.flow.has_items => {
+                let items = self.reader.stepped(self.flow, &each.iter);
+                self.store_item(&each.target, &items);
+            }
+            Stmt::For(each) => self.store(&each.target, None),
+            Stmt::AugAssign(update) if self.flow.has_items => {
+                if let Some(node) = self.reader.origin(self.flow, &update.target) {
+                    self.put_all(&update.target, &node, &update.value);
+                }
+            }
+            Stmt::With(with) => with
+                .items
+                .iter()
+                .filter_map(|item| item.optional_vars.as_deref())
+                .for_each(|target| self.store(target, None)),
+            _ => {}
         }
     }
 }
@@ -647,52 +692,8 @@ impl<'ast> Visitor<'ast> for FlowCollector<'_, '_> {
                 self.class = class;
                 return;
             }
-            Stmt::AnnAssign(assign) if is_declared => {
-                let at = self.reader.here(assign.target.as_ref());
-                self.annotate(at, &assign.annotation);
-                if let (Some(class), Expr::Name(name)) = (self.class, assign.target.as_ref()) {
-                    self.flow
-                        .classes
-                        .entry(class)
-                        .or_default()
-                        .attributes
-                        .insert(name.id.to_string(), at);
-                }
-            }
-            Stmt::Assign(assign) if is_declared => {
-                if let (Expr::Call(call), [Expr::Name(name)]) =
-                    (assign.value.as_ref(), assign.targets.as_slice())
-                    && matches!(called_name(&call.func), Expr::Name(made) if made.id.as_str() == "TypeVar")
-                {
-                    self.flow.type_params.insert(name.id.to_string());
-                }
-            }
-            _ if is_declared => {}
-            Stmt::Assign(assign) => assign
-                .targets
-                .iter()
-                .for_each(|target| self.store(target, Some(&assign.value))),
-            Stmt::AnnAssign(assign) => {
-                if let Some(value) = &assign.value {
-                    self.store(&assign.target, Some(value));
-                }
-            }
-            Stmt::For(each) if self.flow.has_items => {
-                let items = self.reader.stepped(self.flow, &each.iter);
-                self.store_item(&each.target, &items);
-            }
-            Stmt::For(each) => self.store(&each.target, None),
-            Stmt::AugAssign(update) if self.flow.has_items => {
-                if let Some(node) = self.reader.origin(self.flow, &update.target) {
-                    self.put_all(&update.target, &node, &update.value);
-                }
-            }
-            Stmt::With(with) => with
-                .items
-                .iter()
-                .filter_map(|item| item.optional_vars.as_deref())
-                .for_each(|target| self.store(target, None)),
-            _ => {}
+            _ if is_declared => self.declare(stmt),
+            _ => self.record(stmt),
         }
         walk_stmt(self, stmt);
     }

@@ -235,9 +235,9 @@ impl ModuleBuilder<'_> {
             ruff_python_ast::visitor::transformer::Transformer::visit_expr(&packing, &mut spelled);
         }
         // No annotation of the program stands where the spelling has its parts.
-        let enclosing = std::mem::replace(&mut self.reads_spelling, true);
+        let enclosing = std::mem::replace(&mut self.annotation_writer, AnnotationWriter::Checker);
         let lowered = self.annotation_to_hir(&spelled).ok();
-        self.reads_spelling = enclosing;
+        self.annotation_writer = enclosing;
         lowered
     }
 

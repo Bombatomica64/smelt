@@ -667,7 +667,7 @@ impl ModuleBuilder<'_> {
         self.note_operand(&aug.value);
         let rhs = self.updating_value(&aug.value, ty, body)?;
         let in_place = !self.is_reflected_by(aug.op, rhs, body);
-        if in_place && self.in_place_update(aug.op, (current, rhs), span, body, block)? {
+        if in_place && self.in_place_update(aug.op, (current, rhs), body, (span, block))? {
             return Ok(None);
         }
         if let Some(frozen) = self.frozen_set_update(aug.op, current, rhs, span, body)? {

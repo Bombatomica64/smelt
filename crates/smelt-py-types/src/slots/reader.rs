@@ -18,17 +18,17 @@ use crate::db::SmeltTyDb;
 
 /// Says what the expressions of a file are.
 #[derive(Clone, Copy)]
-pub(crate) struct Reader<'a, 'db> {
+pub struct Reader<'a, 'db> {
     /// The database of `ty`.
-    pub(crate) db: &'db SmeltTyDb,
+    pub db: &'db SmeltTyDb,
     /// What a type is shown in.
-    pub(crate) environment: &'a ProgramEnvironment<'db>,
+    pub environment: &'a ProgramEnvironment<'db>,
     /// The types of the file.
-    pub(crate) model: &'a SemanticModel<'db>,
+    pub model: &'a SemanticModel<'db>,
     /// The files of the program.
-    pub(crate) files: &'a [File],
+    pub files: &'a [File],
     /// Which of them this one is.
-    pub(crate) file: usize,
+    pub file: usize,
 }
 
 /// What `func`, called, names: `Box` in `Box[int](1)`.
@@ -102,7 +102,7 @@ impl Reader<'_, '_> {
     }
 
     /// The type of `expr` as `ty` shows it.
-    pub(crate) fn spelling(&self, expr: &Expr) -> Option<String> {
+    pub fn spelling(&self, expr: &Expr) -> Option<String> {
         crate::displayable_type(self.db, self.environment, expr.inferred_type(self.model)?)
     }
 
@@ -117,9 +117,7 @@ impl Reader<'_, '_> {
             Expr::Subscript(subscript) => {
                 let step = match self.container(&subscript.value)?.as_str() {
                     "tuple" => match subscript.slice.as_ref() {
-                        Expr::NumberLiteral(index) => {
-                            u8::try_from(index.value.as_int()?.as_u8()?).ok()?
-                        }
+                        Expr::NumberLiteral(index) => index.value.as_int()?.as_u8()?,
                         _ => return None,
                     },
                     name => value_step(name),
@@ -244,22 +242,23 @@ impl Reader<'_, '_> {
             return vec![(written, source)];
         };
         let source = |member: &str| {
-            let source = if let Some(read) = Collection::of(member) {
-                self.origin(flow, expr)
-                    .map_or(Source::Unknown, |at| Source::Place(at, read.arguments))
-            } else if let Some(steps) = member.strip_prefix("GeneratorType[") {
-                // What a generator expression makes is used as an iterator.
-                let item = steps.split(", None, None]").next().unwrap_or(steps);
-                Source::Type(format!("Iterator[{item}]"))
-            } else if holds_abstract(member) {
-                self.origin(flow, expr)
-                    .map_or(Source::Unknown, |at| Source::Place(at, String::new()))
-            } else {
-                Source::Type(member.to_owned())
-            };
-            (written, source)
+            let read = Collection::of(member).map(|read| read.arguments);
+            if let Some(arguments) = read.or_else(|| holds_abstract(member).then(String::new)) {
+                let origin = self.origin(flow, expr);
+                return origin.map_or(Source::Unknown, |at| Source::Place(at, arguments));
+            }
+            // What a generator expression makes is used as an iterator.
+            let made = member.strip_prefix("GeneratorType[");
+            Source::Type(made.map_or_else(
+                || member.to_owned(),
+                |steps| {
+                    let item = steps.split(", None, None]").next().unwrap_or(steps);
+                    format!("Iterator[{item}]")
+                },
+            ))
         };
-        union_members(&spelling).into_iter().map(source).collect()
+        let members = union_members(&spelling).into_iter();
+        members.map(|member| (written, source(member))).collect()
     }
 
     /// What a set operator with items of type `items`, written at `written`, gives where
@@ -285,7 +284,7 @@ impl Reader<'_, '_> {
     /// The type of `expr` as `ty` shows it, or, for an abstract collection, the types
     /// of what reaches it where those are known. A parameter that has the type of each
     /// call is what it is declared.
-    pub(crate) fn known_spelling(&self, flow: &Flow, expr: &Expr) -> Option<String> {
+    pub fn known_spelling(&self, flow: &Flow, expr: &Expr) -> Option<String> {
         let shown = self.spelling(expr)?;
         let Some(collection) = union_members(&shown).into_iter().find_map(Collection::of) else {
             let origin = self.origin(flow, expr);

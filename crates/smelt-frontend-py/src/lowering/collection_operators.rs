@@ -37,7 +37,7 @@ impl ModuleBuilder<'_> {
 
     /// Run `current op= other` in `block` where `current` is a container that the
     /// operator changes in place. Whether it is one.
-    fn in_place_update(&mut self, op: Operator, (current, other): AskedPair, span: Span, body: &mut Body, block: smelt_hir::BlockId) -> Result<bool, SmeltError> {
+    fn in_place_update(&mut self, op: Operator, (current, other): AskedPair, body: &mut Body, (span, block): (Span, smelt_hir::BlockId)) -> Result<bool, SmeltError> {
         let update = match self.set_in_place_update(op, current, other, span, body)? {
             Some(update) => Some(update),
             None => self.dict_in_place_update(op, (current, other), span, body)?,
@@ -46,7 +46,7 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(true);
         }
-        Ok(self.list_in_place_update(op, current, other, span, body, block)? || self.collection_in_place_update(op, (current, other), span, body, block)?)
+        Ok(self.list_in_place_update(op, current, other, span, body, block)? || self.collection_in_place_update(op, (current, other), body, (span, block))?)
     }
 
     /// The statements that `one op= other` runs for a container of `collections`.
@@ -70,12 +70,12 @@ impl ModuleBuilder<'_> {
 
     /// Run `one op= other` of a container of `collections` in `block`. Whether it is
     /// one that has the operator.
-    fn collection_in_place_update(&mut self, op: Operator, operands: AskedPair, span: Span, body: &mut Body, block: smelt_hir::BlockId) -> Result<bool, SmeltError> {
+    fn collection_in_place_update(&mut self, op: Operator, operands: AskedPair, body: &mut Body, (span, block): (Span, smelt_hir::BlockId)) -> Result<bool, SmeltError> {
         let types = (Self::expr_ty(body, operands.0), Self::expr_ty(body, operands.1));
         let Some(source) = Self::python_arithmetic_op(op).and_then(|arithmetic| self.collection_operator(arithmetic, types)) else {
             return Ok(false);
         };
-        self.with_block_scope(|this| this.run_on_operands(&source, operands, span, body, block).map(|_| true))
+        self.with_block_scope(|this| this.run_on_operands(&source, operands, body, (span, block)).map(|_| true))
     }
 
     /// `one op other` where one of the two is a container of `collections`: a new
@@ -95,15 +95,17 @@ impl ModuleBuilder<'_> {
         };
         let block = body.push_block(span);
         self.with_block_scope(|this| {
-            let held = [one, other].map(|side| {
+            let mut held = |side| {
                 let ty = Self::expr_ty(body, side);
                 let local = this.bind_temporary(side, span, body, block);
                 body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span })
-            });
-            let (changed, given) = if is_reflected { (held[1], held[0]) } else { (held[0], held[1]) };
+            };
+            // Python evaluates the operands as they are written.
+            let (left, right) = (held(one), held(other));
+            let (changed, given) = if is_reflected { (right, left) } else { (left, right) };
             let ty = Self::expr_ty(body, changed);
             let copy = Self::py_collection_op(smelt_hir::PyCollectionMethod::Copy, changed, Vec::new(), ty, span, body);
-            let made = this.run_on_operands(&source, (copy, given), span, body, block)?;
+            let made = this.run_on_operands(&source, (copy, given), body, (span, block))?;
             let answer = body.push_expr(HirExpr { kind: ExprKind::Local(made), ty, span });
             Self::block_result(Some(block), answer, body).map(Some)
         })
@@ -111,7 +113,7 @@ impl ModuleBuilder<'_> {
 
     /// Lower the statements `source` in `block`, over names for the two operands. Gives
     /// the local of the first.
-    fn run_on_operands(&mut self, source: &str, (one, other): AskedPair, span: Span, body: &mut Body, block: smelt_hir::BlockId) -> Result<smelt_hir::LocalId, SmeltError> {
+    fn run_on_operands(&mut self, source: &str, (one, other): AskedPair, body: &mut Body, (span, block): (Span, smelt_hir::BlockId)) -> Result<smelt_hir::LocalId, SmeltError> {
         let range = TextRange::new(span.start.into(), span.end.into());
         let changed = self.bind_temporary(one, span, body, block);
         let given = self.bind_temporary(other, span, body, block);

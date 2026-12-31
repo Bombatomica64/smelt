@@ -38,8 +38,8 @@ use ruff_python_ast::visitor::Visitor;
 use ty_python_semantic::{ProgramEnvironment, SemanticModel};
 
 use self::collector::{FlowCollector, Step};
-pub(crate) use self::reader::Reader;
-pub(crate) use self::spelling::end_of_part;
+pub use self::reader::Reader;
+pub use self::spelling::end_of_part;
 use self::spelling::{Collection, container_arguments, holds_abstract, item_types, union_members};
 use crate::db::SmeltTyDb;
 
@@ -51,13 +51,23 @@ type Position = (usize, u32);
 /// for the values of a dictionary, `[1, 0]` for the items of those).
 type Node = (Position, Vec<u8>);
 
+/// The place of the items of the container at `node`: those of its type argument `step`.
+fn item_of(node: &Node, step: u8) -> Node {
+    let mut steps = node.1.clone();
+    steps.push(step);
+    (node.0, steps)
+}
+
+/// The types that reach a place, each with where the program writes it.
+type Reached = BTreeSet<(Position, String)>;
+
 /// How deep in a container the items of a place are followed. What goes deeper is a type
 /// with itself in it (`xs.append(xs)`), which no annotation spells.
 const DEEPEST: usize = 8;
 
 /// The types that reach each place annotated as an abstract collection, by the
 /// offset of that annotation, in the order the program writes them.
-pub(crate) type SlotTypes = HashMap<u32, Vec<String>>;
+pub type SlotTypes = HashMap<u32, Vec<String>>;
 
 /// What a place is given.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -124,7 +134,7 @@ struct Class {
 
 /// The graph of a program.
 #[derive(Debug, Default)]
-pub(crate) struct Flow {
+pub struct Flow {
     /// Its places by where they are defined.
     places: BTreeMap<Node, Place>,
     /// The places that are given what each one holds.
@@ -146,7 +156,7 @@ pub(crate) struct Flow {
 }
 
 /// What reaches the abstract collections of the program made of `files`.
-pub(crate) fn flow_of(db: &SmeltTyDb, files: &[File]) -> Flow {
+pub fn flow_of(db: &SmeltTyDb, files: &[File]) -> Flow {
     let environment = ProgramEnvironment::from_program(db.program());
     let mut flow = Flow::default();
     // Every annotation first: what a definition of a variable is given goes to the
@@ -306,22 +316,18 @@ impl Flow {
     /// Whether the items of `place` are of a type parameter: its annotation says so, or,
     /// without one, what it is given.
     fn is_of_type_param(&self, place: &Place) -> bool {
-        match &place.slot {
-            Some(own) => self.is_generic(&own.collection.arguments),
-            None => place.given.iter().any(|(_, source)| match source {
-                Source::Type(of) | Source::Place(_, of) => of.contains('@'),
-                Source::Unknown => false,
-            }),
+        if let Some(own) = &place.slot {
+            return self.is_generic(&own.collection.arguments);
         }
+        place.given.iter().any(|(_, source)| match source {
+            Source::Type(of) | Source::Place(_, of) => of.contains('@'),
+            Source::Unknown => false,
+        })
     }
 
     /// The types that reach `start`, read as `collection`, in the order they are
     /// written. `None` where a value of no known type does.
-    fn reaching(
-        &self,
-        start: &Node,
-        collection: &Collection,
-    ) -> Option<BTreeSet<(Position, String)>> {
+    fn reaching(&self, start: &Node, collection: &Collection) -> Option<Reached> {
         let mut found = BTreeSet::new();
         // What is read of a place whose items are of a type parameter has the items
         // that the reading says.
