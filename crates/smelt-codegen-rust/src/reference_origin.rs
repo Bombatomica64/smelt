@@ -173,7 +173,9 @@ impl OpenRecord<'_> {
     /// object was answered, the fields in the cell `built`.
     fn fill_text(&self, lent: &str, built: &str) -> String {
         if lends_opaque_cell(self.context, self.class) {
-            format!("smelt_fill_lent_cell({lent}.0.clone().smelt_any(), &{built});")
+            format!(
+                "smelt_fill_lent_cell({lent}.0.clone().smelt_any(), &{built}, |smelt_lent, smelt_built| smelt_lent.swap(smelt_built));"
+            )
         } else {
             format!("{lent}.0.swap(&{built});")
         }
@@ -388,7 +390,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 mir,
                 context,
                 class,
-                "smelt_result.0.borrow_mut()",
+                ("smelt_result.0", "smelt_result.0.borrow_mut()"),
                 field.name,
                 true,
             ),
@@ -460,8 +462,14 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         } else {
             "SmeltFromUnknown::smelt_from_unknown(smelt_field)".to_owned()
         };
+        let store = if view_accessors.is_none() && context.cell_fields().holds(class, field.name) {
+            let stored = (field.name, &*converted);
+            crate::record_cell::store(mir, context, class, "smelt_result.0", stored)
+        } else {
+            format!("{place} = {converted};")
+        };
         assigns.push(format!(
-            "if let Some(smelt_field) = {read} {{ {frame}{place} = {converted}; }}{absent}"
+            "if let Some(smelt_field) = {read} {{ {frame}{store} }}{absent}"
         ));
         assigns.extend(close);
     }

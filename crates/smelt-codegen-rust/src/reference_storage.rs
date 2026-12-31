@@ -297,6 +297,27 @@ pub(crate) fn emit_reference_record_storage(
         ));
     }
 
+    crate::record_cell::emit_items(
+        writer,
+        mir,
+        context,
+        &crate::record_cell::Shape {
+            record: *declared_name,
+            name,
+            generics: (type_params, type_args, impl_generics),
+            scope: &scoped_type_params,
+            prints: !has_function_field && type_param_names.is_empty(),
+        },
+        fields,
+    )?;
+    // What of the record is in the `RefCell` (`crate::record_cell`).
+    let level_fields: Vec<smelt_mir::MirField> = level_fields
+        .iter()
+        .filter(|field| !context.cell_fields().holds(*declared_name, field.name))
+        .cloned()
+        .collect();
+    let level_fields = level_fields.as_slice();
+
     // The inner record. `Debug`/`Default` are derived only when the record is
     // NON-GENERIC and no callback field blocks the derives.
     //
@@ -317,7 +338,9 @@ pub(crate) fn emit_reference_record_storage(
     // the concrete-union emitter keeps its `pub enum` declaration bare and
     // hand-writes each impl with the bound set it needs. Same choice here, and
     // both hand-written impls already exist for the callback case.
-    if has_function_field || !type_params.is_empty() || identity.is_some() {
+    if !context.cell_fields().has_rest(*declared_name) {
+        // Every field has a `Cell` of its own.
+    } else if has_function_field || !type_params.is_empty() || identity.is_some() {
         writer.line("#[allow(dead_code)]");
         writer.block(
             format!("struct {inner_name}{type_params}"),
@@ -570,8 +593,20 @@ pub(crate) fn emit_reference_record_storage(
     // (`crate::dataclass_equality`). This also avoids requiring
     // `Inner: PartialEq`, which a callback-storing inner record could not satisfy.
     let compare = |field: &smelt_mir::MirField| {
-        let slot = context.names().field_text(mir, field.name);
-        crate::dataclass_equality::field_equality(mir, context, field, &slot)
+        let place = |handle: &str, guard: &str| {
+            crate::record_cell::held_place(
+                mir,
+                context,
+                *declared_name,
+                (&format!("{handle}.0"), guard),
+                field.name,
+            )
+        };
+        let sides = (
+            &*place("self", "smelt_left"),
+            &*place("other", "smelt_right"),
+        );
+        crate::dataclass_equality::field_equality(mir, context, field, sides)
     };
     let asked = crate::dataclass_equality::method_equality(mir, context, *declared_name)?;
     let runs_method = asked.is_some();
@@ -693,9 +728,9 @@ pub(crate) fn emit_reference_record_storage(
     }
 
     // `Default` wraps a defaulted inner record in a fresh cell.
-    let default_cell = own_cell(&crate::record_cell::new_shared_cell(&format!(
-        "{inner_name}::default()"
-    )))?;
+    let default_cell = own_cell(&crate::record_cell::new_shared_cell(
+        &crate::record_cell::default_literal(name),
+    ))?;
     writer.block(
         format!("impl{impl_generics} Default for {name}{type_args}"),
         |impl_writer| {
@@ -719,7 +754,11 @@ pub(crate) fn emit_reference_record_storage(
                         // The record the object was built as prints itself.
                         fn_writer.line("self.0.smelt_debug(formatter)");
                     } else if type_param_names.is_empty() {
-                        fn_writer.line("::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)");
+                        fn_writer.line(if context.cell_fields().splits(*declared_name) {
+                            "::std::fmt::Debug::fmt(&*self.0, formatter)"
+                        } else {
+                            "::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)"
+                        });
                     } else {
                         fn_writer.line(format!(
                             "formatter.debug_struct({name:?}).finish_non_exhaustive()"
@@ -1232,7 +1271,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 } else {
                     None
                 };
-                let hold_cell = cell_borrow.map(|borrow| format!("let __smelt_inner = {borrow};"));
+                let cell = if view_accessors.is_some() { "__smelt_own" } else { "self.0" };
+                let hold_cell = cell_borrow
+                    .filter(|_| context.cell_fields().has_rest(class))
+                    .map(|borrow| format!("let __smelt_inner = {borrow};"));
                 if let Some(hold) = &hold_cell {
                     fn_writer.line(hold);
                 }
@@ -1267,7 +1309,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             mir,
                             context,
                             class,
-                            "__smelt_inner",
+                            (cell, "__smelt_inner"),
                             field.name,
                             false,
                         ),
@@ -1322,16 +1364,24 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 fn_writer.line("]);");
                 for slot in inherited_statics {
                     let key = mir.names.get(slot.name).or_else(|| mir.symbols.get(slot.name)).unwrap_or("field");
-                    let own = context.names().field(mir, slot.own).into_string();
-                    let shadow = context.names().field(mir, slot.shadow).into_string();
+                    let held = |field| {
+                        crate::record_cell::held_place(
+                            mir,
+                            context,
+                            class,
+                            ("self.0", "__smelt_inner"),
+                            field,
+                        )
+                    };
+                    let own = held(slot.own);
                     let value = record_field_unknown_expr(
                         mir,
-                        &RustExpr::path(format!("__smelt_inner.{shadow}")).cloned_value(),
+                        &RustExpr::path(held(slot.shadow)).cloned_value(),
                         slot.shadow_ty,
                     )
                     .unwrap_or_else(|_| RustExpr::atom("SmeltUnknown::Undefined"));
                     fn_writer.line(format!(
-                        "if __smelt_inner.{own} {{ __smelt_entries.push(({key:?}.to_owned(), {value})); }}",
+                        "if {own} {{ __smelt_entries.push(({key:?}.to_owned(), {value})); }}",
                         value = value.delimited()
                     ));
                 }

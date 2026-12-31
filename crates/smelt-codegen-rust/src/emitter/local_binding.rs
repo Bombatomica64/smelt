@@ -185,20 +185,45 @@ pub(super) enum PlaceTarget {
         /// The place expression.
         text: RustExpr,
     },
+    /// A field of a shared object that has a `Cell` of its own
+    /// (`crate::record_cell`).
+    OwnCell {
+        /// The `Cell`.
+        cell: RustExpr,
+        /// Whether naming it does something the value must not see.
+        acts: bool,
+    },
 }
 
 impl PlaceTarget {
-    /// The place expression.
+    /// The place expression, or the `Cell` in the place of one.
     pub(super) fn text(&self) -> &RustExpr {
         match self {
-            Self::Direct(text) | Self::SharedCell { text, .. } => text,
+            Self::Direct(text)
+            | Self::SharedCell { text, .. }
+            | Self::OwnCell { cell: text, .. } => text,
+        }
+    }
+
+    /// The expression that stores `value` there, which is evaluated first.
+    pub(super) fn assign(&self, value: &RustExpr) -> String {
+        let value = value.delimited();
+        match self {
+            Self::Direct(text) | Self::SharedCell { text, .. } => {
+                format!("{} = {value}", text.delimited())
+            }
+            Self::OwnCell { cell, acts: false } => format!("{}.set({value})", cell.tight()),
+            Self::OwnCell { cell, acts: true } => format!(
+                "{{ let smelt_next_value = {value}; {}.set(smelt_next_value) }}",
+                cell.tight()
+            ),
         }
     }
 
     /// The cell whose mutable guard this assignment takes, if any.
     pub(super) fn guarded_cell(&self) -> Option<&SharedCell> {
         match self {
-            Self::Direct(_) => None,
+            Self::Direct(_) | Self::OwnCell { .. } => None,
             Self::SharedCell { cell, .. } => Some(cell),
         }
     }

@@ -1056,13 +1056,20 @@ fn generic_equality_text(
     }
     let fields = crate::classes::effective_class_fields(mir, class);
     let compare = |field: &smelt_mir::MirField| {
-        let name = context.names().field_text(mir, field.name);
+        let place = |handle: &str, guard: &str| {
+            crate::record_cell::held_place(
+                mir,
+                context,
+                class.name,
+                (&format!("{handle}.0"), guard),
+                field.name,
+            )
+        };
+        let (left, right) = (place("self", "smelt_left"), place("other", "smelt_right"));
         if emitter.holds_type_param(field.ty) {
-            Ok(format!(
-                "SmeltPyTyped::smelt_eq(&smelt_left.{name}, &smelt_right.{name})"
-            ))
+            Ok(format!("SmeltPyTyped::smelt_eq(&{left}, &{right})"))
         } else {
-            crate::dataclass_equality::field_equality(mir, context, field, &name)
+            crate::dataclass_equality::field_equality(mir, context, field, (&left, &right))
         }
     };
     let body = if context.is_reference_class(class.name) {
@@ -1087,16 +1094,22 @@ fn generic_equality_text(
 /// Python values.
 fn compared_fields_text(mir: &Mir, context: &EmitContext, class: &smelt_mir::MirClass) -> String {
     let cell = if context.is_reference_class(class.name) {
-        "let smelt_value = smelt_value.0.borrow(); "
+        crate::record_cell::hold(context, class.name, "smelt_value.0", "smelt_held")
     } else {
-        ""
+        "let smelt_held = smelt_value; ".to_owned()
     };
     let values = crate::dataclass_equality::compared_fields(mir, class.name)
         .unwrap_or_else(|| crate::classes::effective_class_fields(mir, class))
         .iter()
         .map(|field| {
-            let name = context.names().field_text(mir, field.name);
-            format!("smelt_value.{name}.clone().into_py_value()")
+            let place = crate::record_cell::held_place(
+                mir,
+                context,
+                class.name,
+                ("smelt_value.0", "smelt_held"),
+                field.name,
+            );
+            format!("{place}.clone().into_py_value()")
         })
         .collect::<Vec<_>>()
         .join(", ");

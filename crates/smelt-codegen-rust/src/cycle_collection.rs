@@ -686,8 +686,13 @@ pub(crate) fn record_trace_impls(
         let field_name = context.names().field(mir, field.name).into_string();
         let _ = write!(edges, " self.{field_name}.smelt_cc_edges(smelt_cc);");
     }
+    let split = if context.cell_fields().splits(declared) {
+        crate::record_cell::trace_impl(name, impl_generics, type_args)
+    } else {
+        String::new()
+    };
     format!(
-        "impl{impl_generics} SmeltCcTrace for {name}{type_args} {{ fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) {{ smelt_cc.cell(&self.0); }} }}\n\
+        "{split}impl{impl_generics} SmeltCcTrace for {name}{type_args} {{ fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) {{ smelt_cc.cell(&self.0); }} }}\n\
          impl{impl_generics} SmeltCcTrace for {inner}{type_args} {{ fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) {{{edges} }} fn smelt_cc_clear(&mut self, smelt_sink: &mut SmeltCcSink) {{ smelt_sink.keep(::std::mem::take(self)); }} }}"
     )
 }

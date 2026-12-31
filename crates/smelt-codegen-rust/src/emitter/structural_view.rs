@@ -4,6 +4,7 @@
 //! a view target is read and written through its trait's accessors.
 
 use super::function_name::signature_length;
+use super::local_binding::PlaceTarget;
 use super::*;
 use crate::generic_bindings::TypeParamBinding;
 use crate::rust::{RustExpr, RustType};
@@ -481,11 +482,8 @@ impl FunctionEmitter<'_> {
             let cell = self.field_cell(base, base_ty, field, false)?;
             return Ok(format!("(*{get}(&*{cell}.borrow()))"));
         }
-        let place = format!(
-            "{}.borrow().{}",
-            self.field_cell(base, base_ty, field, false)?,
-            self.context.names().field_text(self.mir, field)
-        );
+        let cell = self.field_cell(base, base_ty, field, false)?;
+        let place = self.stored_field_read(base_ty, &cell, field);
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             return Ok(crate::presence_storage::read_place(&RustExpr::chain(place))
                 .delimited()
@@ -510,14 +508,56 @@ impl FunctionEmitter<'_> {
                 field,
             )?));
         }
-        let place = base.postfix(format!(
-            ".0.borrow().{}",
-            self.context.names().field_text(self.mir, field)
-        ));
+        let place = base.postfix(self.stored_field_read(base_ty, ".0", field));
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             return Ok(crate::presence_storage::read_place(&place));
         }
         Ok(place)
+    }
+
+    /// The property `field` of a record of type `base_ty` whose cell is `cell`, read
+    /// from where the record stores it (`crate::record_cell`).
+    pub(super) fn stored_field_read(&self, base_ty: TypeId, cell: &str, field: Symbol) -> String {
+        let name = self.context.names().field_text(self.mir, field);
+        if self.has_own_cell(base_ty, field) {
+            format!("{cell}.{name}.get()")
+        } else {
+            format!("{cell}.borrow().{name}")
+        }
+    }
+
+    /// Whether the property `field` of a record of type `base_ty` has a `Cell` of its
+    /// own (`crate::record_cell`).
+    fn has_own_cell(&self, base_ty: TypeId, field: Symbol) -> bool {
+        matches!(
+            self.mir.types.get(base_ty),
+            Some(Type::Class { name, .. }) if self.context.cell_fields().holds(*name, field)
+        ) && !self.is_view_target_type(base_ty)
+    }
+
+    /// Where the property `field` of the reference record `base_text`, which reads the
+    /// local `local` when it is one, is written.
+    pub(super) fn reference_field_write_target(
+        &self,
+        base_text: &str,
+        local: Option<LocalId>,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> Result<PlaceTarget, EmitError> {
+        if self.has_own_cell(base_ty, field) {
+            let name = self.context.names().field_text(self.mir, field);
+            return Ok(PlaceTarget::OwnCell {
+                cell: RustExpr::chain(format!(
+                    "{}.{name}",
+                    self.field_cell(base_text, base_ty, field, true)?
+                )),
+                acts: self.stray_field(base_ty, field).is_some(),
+            });
+        }
+        Ok(PlaceTarget::Direct(RustExpr::from(match local {
+            Some(held) => self.reference_field_write_place_at(base_text, held, base_ty, field)?,
+            None => self.reference_field_write_place(base_text, base_ty, field)?,
+        })))
     }
 
     /// [`Self::reference_field_read_place`] for writing:

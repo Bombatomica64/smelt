@@ -149,10 +149,14 @@ impl FunctionEmitter<'_> {
                     address("self"),
                     address("other")
                 ));
-                body.push(
-                    "let (smelt_left, smelt_right) = (self.0.borrow(), other.0.borrow());"
-                        .to_owned(),
-                );
+                for (cell, guard) in [("self.0", "smelt_left"), ("other.0", "smelt_right")] {
+                    body.push(crate::record_cell::hold(
+                        self.context,
+                        interface.name,
+                        cell,
+                        guard,
+                    ));
+                }
             } else {
                 body.push("let (smelt_left, smelt_right) = (self, other);".to_owned());
             }
@@ -161,7 +165,6 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .filter(|field| field.visibility.is_own_property())
             {
-                let field_name = self.context.names().field_text(self.mir, field.name);
                 // A field stored with its presence compares its value, as a
                 // structural comparison reads each property.
                 let presence = crate::presence_storage::is_presence_field(
@@ -170,7 +173,14 @@ impl FunctionEmitter<'_> {
                     field.name,
                 );
                 let place = |side: &str| {
-                    let storage = RustExpr::chain(format!("smelt_{side}.{field_name}"));
+                    let handle = if side == "left" { "self" } else { "other" };
+                    let storage = RustExpr::chain(crate::record_cell::held_place(
+                        self.mir,
+                        self.context,
+                        interface.name,
+                        (&format!("{handle}.0"), &format!("smelt_{side}")),
+                        field.name,
+                    ));
                     if presence {
                         crate::presence_storage::read_place(&storage)
                     } else {

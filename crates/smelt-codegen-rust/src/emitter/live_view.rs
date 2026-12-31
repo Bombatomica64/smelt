@@ -1035,7 +1035,7 @@ impl FunctionEmitter<'_> {
                 stored
             };
             let key = self.symbol_source_name(field.name)?;
-            let place = self.reference_field_write_place("self", target, field.name)?;
+            let place = self.reference_field_write_target("self", None, target, field.name)?;
             // A field that can be empty loses the property itself: the typed code that
             // reads it asks nothing else.
             let is_stray = stray.iter().any(|own| own == key);
@@ -1106,7 +1106,7 @@ impl FunctionEmitter<'_> {
                     target,
                     field.name,
                 )?;
-                arms.push(key, &held.cloned_value(), &place);
+                arms.push(key, &held.cloned_value(), place.text().delimited());
             }
             // The slot of an overridable method is the typed callers' side of
             // the write; the object gets an own property that hides the method.
@@ -1119,8 +1119,9 @@ impl FunctionEmitter<'_> {
                 )
             };
             set_arms.push_str(&format!(
-                "        if key == {key:?} {{ {guard}{written}let smelt_field_value = {converted}; {pin}{place} = smelt_field_value; {taken} }}\n",
-                converted = converted.delimited()
+                "        if key == {key:?} {{ {guard}{written}let smelt_field_value = {converted}; {pin}{store}; {taken} }}\n",
+                converted = converted.delimited(),
+                store = place.assign(&RustExpr::path("smelt_field_value"))
             ));
         }
         for entry in &entries {

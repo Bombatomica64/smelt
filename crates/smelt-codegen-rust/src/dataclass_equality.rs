@@ -89,7 +89,9 @@ pub(crate) fn contents_equality(
     if !context.is_polymorphic_class(class) {
         return Ok(compared(class)?.map(|fields| {
             format!(
-                "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let (smelt_left, smelt_right) = (self.0.borrow(), other.0.borrow()); {fields} }}"
+                "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ {}{}{fields} }}",
+                crate::record_cell::hold(context, class, "self.0", "smelt_left"),
+                crate::record_cell::hold(context, class, "other.0", "smelt_right")
             )
         }));
     }
@@ -173,17 +175,16 @@ pub(crate) fn field_equality(
     mir: &Mir,
     context: &EmitContext,
     field: &MirField,
-    slot: &str,
+    (left, right): (&str, &str),
 ) -> Result<String, EmitError> {
-    let (left, right) = (format!("smelt_left.{slot}"), format!("smelt_right.{slot}"));
     match mir.types.get(field.ty) {
         Some(smelt_hir::Type::PyValue) => return Ok(format!("{left}.py_eq(&{right})")),
         Some(smelt_hir::Type::Class { name, .. }) if !holds_objects(mir, context, field) => {
             if let Some(method) = equality_method(mir, *name)
                 && let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin
             {
-                let one = held_as(mir, context, (*name, owner), &left)?;
-                let other = held_as(mir, context, (*name, owner), &right)?;
+                let one = held_as(mir, context, (*name, owner), left)?;
+                let other = held_as(mir, context, (*name, owner), right)?;
                 let call = protocol_method_call(mir, context, method, ("smelt_field", &other))?;
                 return Ok(format!("({{ let smelt_field = {one}; {call} }})"));
             }

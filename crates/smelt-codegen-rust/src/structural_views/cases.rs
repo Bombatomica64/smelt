@@ -196,6 +196,8 @@ pub(crate) fn shared_method_bodies(counts: bool) -> Vec<Method> {
 pub(crate) struct ViewedCell {
     /// A reference to the cell.
     pub(crate) place: &'static str,
+    /// The cell as the receiver of a field access.
+    pub(crate) object: &'static str,
     /// The cell borrowed, and borrowed to be written.
     pub(crate) borrows: (&'static str, &'static str),
     /// The attempt to borrow it.
@@ -228,6 +230,7 @@ impl ViewedCell {
         };
         Self {
             place,
+            object: "self",
             borrows,
             try_borrow: "::std::cell::RefCell::try_borrow(self)",
             path: format!("{view}::"),
@@ -239,6 +242,7 @@ impl ViewedCell {
     fn of_case(name: &str) -> Self {
         Self {
             place: "&**smelt_viewed",
+            object: "smelt_viewed",
             borrows: ("smelt_viewed.borrow()", "smelt_viewed.borrow_mut()"),
             try_borrow: "smelt_viewed.try_borrow()",
             path: format!("Self::{name}(smelt_viewed.clone())."),

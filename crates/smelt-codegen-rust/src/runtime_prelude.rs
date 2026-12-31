@@ -255,6 +255,11 @@ impl ProgramFacts {
         let converted_views = context.structural_views().has_converted_fields()
             || context.structural_views().has_retargets()
             || stand_ins;
+        // A `Cell` lends no reference to what it holds (`crate::record_cell`).
+        let lends_values = context
+            .structural_views()
+            .participants()
+            .any(|record| context.cell_fields().splits(record));
         Self {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),
@@ -262,7 +267,9 @@ impl ProgramFacts {
             callback_containers: context.untyped_reads().callback_containers,
             live_records: context.has_live_records(),
             keyed_records: context.has_open_records(),
-            widened_classes: !context.widened_classes().is_empty() || converted_views,
+            widened_classes: !context.widened_classes().is_empty()
+                || converted_views
+                || lends_values,
             converted_views,
             function_tokens: context.has_function_tokens(),
             cycle_collection: context.cycle_plan().is_enabled(),

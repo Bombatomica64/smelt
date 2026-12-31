@@ -87,6 +87,7 @@ pub(crate) fn cell_trait_name(type_name: &str) -> String {
 /// The companion name suffixes a reference class claims beside its own name.
 pub(crate) const REFERENCE_COMPANIONS: &[&str] = &[
     "Inner",
+    "Shared",
     "SmeltCell",
     "SmeltFields",
     "SmeltStaticSide",
@@ -377,12 +378,13 @@ fn field_view_members(
 /// (`guard` is `self.0.borrow()` or a binding of one): `guard.field`, or,
 /// when `class` lends a field view, the owning trait's accessor
 /// (`(*OwnerSmeltFields::field(&*guard))`); with `mutable` the writer over a
-/// `borrow_mut()` guard.
+/// `borrow_mut()` guard. One read from a `Cell` of its own is read off the `cell` that
+/// `guard` borrows.
 pub(crate) fn guard_field_place(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     class: Symbol,
-    guard: &str,
+    (cell, guard): (&str, &str),
     field: Symbol,
     mutable: bool,
 ) -> String {
@@ -400,7 +402,7 @@ pub(crate) fn guard_field_place(
             format!("(*{owner_trait}::{get}(&*{guard}))")
         };
     }
-    format!("{guard}.{field_text}")
+    crate::record_cell::held_place(mir, context, class, (cell, guard), field)
 }
 
 /// The field-view trait declaration of `class` (see [`fields_trait_name`]).
@@ -1204,10 +1206,12 @@ pub(crate) fn inner_literal(
         if context.is_widened_class(class) {
             flat_parts.push(slot_part);
         }
-        return Ok(format!(
-            "{}Inner {{ {} }}",
-            type_name(class)?,
-            flat_parts.join(", ")
+        return Ok(crate::record_cell::literal(
+            mir,
+            context,
+            class,
+            &type_name(class)?,
+            &flat_parts,
         ));
     }
     // Levels from the class itself up to the topmost nested base.
@@ -1262,7 +1266,7 @@ pub(crate) fn inner_literal(
         fields.extend(level_parts.get(index).into_iter().flatten().cloned());
         literal = format!("{}Inner {{ {} }}", type_name(*level)?, fields.join(", "));
     }
-    Ok(literal)
+    Ok(format!("::std::cell::RefCell::new({literal})"))
 }
 
 /// The inherent method holding a polymorphic class's generated field

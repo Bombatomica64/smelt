@@ -206,6 +206,7 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
             let accessor =
                 crate::accessor_prelude::is_accessor_field(mir, implementor.name, member.name);
             let own_body = member_body(
+                (mir, context, implementor.name),
                 member,
                 how,
                 &member_arguments(mir, context, member, how)?,
@@ -459,6 +460,7 @@ fn stored_function_arguments(
 /// (`(*self.0.x())`). A stored function is cloned out of the cell
 /// before it is called, so the call may borrow the instance again.
 fn member_body(
+    (mir, context, implementor): (&Mir, &EmitContext, Symbol),
     member: &BoundMember,
     how: &MemberImpl,
     args: &str,
@@ -471,7 +473,7 @@ fn member_body(
             return format!("(*{getter}).clone()");
         }
         let slot = if reference {
-            format!("self.0.borrow().{name}")
+            crate::record_cell::read_place(mir, context, implementor, "self.0", member.name)
         } else {
             format!("self.{name}")
         };
@@ -492,7 +494,13 @@ fn member_body(
     };
     Ok(match how {
         MemberImpl::Field => field_access(&member.field_name),
-        MemberImpl::Store => format!("self.0.borrow_mut().{} = smelt_value;", member.field_name),
+        MemberImpl::Store => crate::record_cell::store(
+            mir,
+            context,
+            implementor,
+            "self.0",
+            (member.name, "smelt_value"),
+        ),
         MemberImpl::Upcast => "self.clone()".to_owned(),
         MemberImpl::FunctionField { throws, .. } => format!(
             "let smelt_callable = {}; {}",
