@@ -135,6 +135,7 @@ def samples() -> dict[str, object]:
     failure = FileNotFoundError(2, "No such file", "one", None, "two")
     return {
         "http.client.HTTPResponse": response,
+        "urllib.error.URLError": urllib.error.URLError("offline"),
         "urllib.error.HTTPError": urllib.error.HTTPError(
             "http://example.org/", 404, "Not Found", response.headers, response
         ),

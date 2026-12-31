@@ -6,6 +6,7 @@ use super::PyLibraryRow;
 pub(super) const ROWS: &[PyLibraryRow] = &[
     PyLibraryRow::new(Property, "http.client.HTTPResponse.headers", "(self) -> HTTPMessage", "SmeltPyHTTPResponse::headers").never_raises().only_answers(),
     PyLibraryRow::new(Method, "http.client.HTTPMessage.get", "(self, name: str, failobj: str | None = None) -> str | None", "SmeltPyHTTPMessage::get").never_raises().only_answers(),
+    PyLibraryRow::new(Property, "urllib.error.URLError.reason", "(self) -> str", "SmeltPyUrlError::reason").only_answers(),
     PyLibraryRow::new(Property, "urllib.error.HTTPError.code", "(self) -> int", "SmeltPyHTTPResponse::error_code").only_answers(),
     PyLibraryRow::new(Property, "urllib.error.HTTPError.headers", "(self) -> HTTPMessage", "SmeltPyHTTPResponse::error_headers").only_answers(),
     PyLibraryRow::new(Method, "urllib.error.HTTPError.read", "(self, amt: int | None = None) -> bytes", "SmeltPyHTTPResponse::error_read").calls_nothing(),

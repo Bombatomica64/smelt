@@ -2036,6 +2036,49 @@ impl ModuleBuilder<'_> {
         local
     }
 
+    /// A literal-name getattr uses ordinary field or property lookup. Both
+    /// arguments run before lookup, so only the read may use the fallback.
+    fn getattr_expression(&mut self, attr: &ruff_python_ast::ExprAttribute, default_arg: Option<&Expr>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(attr.range);
+        let owner = self.expression(&attr.value, body)?;
+        let Some(default) = default_arg else {
+            return self.attribute_expression(owner, attr, body);
+        };
+        let block = body.push_block(span);
+        let owner_ty = Self::expr_ty(body, owner);
+        let held = self.bind_temporary(owner, span, body, block);
+        let receiver = body.push_expr(HirExpr { kind: ExprKind::Local(held), ty: owner_ty, span });
+        let fallback = self.expression(default, body)?;
+        let value = self.attribute_expression(receiver, attr, body)?;
+        let ty = self.common_type(&[Self::expr_ty(body, value), Self::expr_ty(body, fallback)])
+            .ok_or_else(|| SmeltError::type_constraint(span, "getattr has no result type"))?;
+        let result = body.push_local(self.synthetic_local("__smelt_attribute", ty, true, span));
+        let pat = body.push_pattern(HirPattern::Binding(result));
+        body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(fallback) });
+        let lookup = body.push_block(span);
+        let target = body.push_expr(HirExpr { kind: ExprKind::Local(result), ty, span });
+        body.push_stmt_to_block(lookup, HirStmt::Assign { target, value });
+
+        let exception_ty = self.py_exception_type();
+        let caught = body.push_local(self.synthetic_local("__smelt_exception", exception_ty, false, span));
+        let handler = body.push_block(span);
+        let missing = body.push_block(span);
+        let propagate = body.push_block(span);
+        let error = body.push_expr(HirExpr { kind: ExprKind::Local(caught), ty: exception_ty, span });
+        let matches = ExprKind::PyExceptionCaughtBy {
+            exception: error, classes: vec![self.intern_name("AttributeError")], catches_unclassified: false,
+        };
+        let bool_ty = self.intern_type(Type::Bool);
+        let cond = body.push_expr(HirExpr { kind: matches, ty: bool_ty, span });
+        body.push_stmt_to_block(propagate, HirStmt::Throw(error));
+        body.push_stmt_to_block(handler, HirStmt::If { cond, then_block: missing, else_block: Some(propagate) });
+        body.push_stmt_to_block(block, HirStmt::TryCatch {
+            body: lookup, catch_binding: Some(caught), catch_body: Some(handler), finally_body: None,
+        });
+        let answer = body.push_expr(HirExpr { kind: ExprKind::Local(result), ty, span });
+        Self::block_result(Some(block), answer, body)
+    }
+
     /// Read the attribute `attr` of the evaluated `receiver`. One held in a
     /// union reads it from the member it is, so a property of one member runs
     /// where another member stores the attribute.

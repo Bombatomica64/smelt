@@ -76,12 +76,34 @@ impl SmeltPyRequest {
             &["HTTPError", "URLError", "OSError", "Exception", "BaseException"],
             vec![SmeltPyException::arg(&message)],
         );
-        error.http = Some(reply);
+        error.http = Some(SmeltPyUrlError { reason: status.canonical_reason().unwrap_or_default().to_owned(), response: Some(reply) });
         Err(error.into_error())
     }
 
     fn failure(error: ::reqwest::Error) -> Box<dyn ::std::error::Error> {
-        smelt_py_error(&["URLError", "OSError", "Exception", "BaseException"], &format!("<urlopen error {}>", error.without_url()))
+        let reason = error.without_url().to_string();
+        let mut failure = SmeltPyException::new(
+            &["URLError", "OSError", "Exception", "BaseException"],
+            vec![SmeltPyException::arg(&format!("<urlopen error {reason}>"))],
+        );
+        failure.http = Some(SmeltPyUrlError { reason, response: None });
+        failure.into_error()
+    }
+}
+
+/// A transport failure has a reason but no HTTP reply.
+#[derive(Clone, Debug)]
+struct SmeltPyUrlError {
+    reason: String,
+    response: Option<SmeltPyHTTPResponse>,
+}
+
+#[allow(dead_code)]
+impl SmeltPyUrlError {
+    fn reason(error: &SmeltPyException) -> Result<String, Box<dyn ::std::error::Error>> {
+        error.http.as_ref().map(|url| url.reason.clone()).ok_or_else(|| smelt_py_error(
+            &["AttributeError", "Exception", "BaseException"], "exception has no URL reason",
+        ))
     }
 }
 
@@ -115,7 +137,7 @@ impl SmeltPyHTTPResponse {
     fn headers(&self) -> SmeltPyHTTPMessage { self.headers.clone() }
 
     fn from_error(error: &SmeltPyException) -> Result<&Self, Box<dyn ::std::error::Error>> {
-        error.http.as_ref().ok_or_else(|| smelt_py_error(
+        error.http.as_ref().and_then(|url| url.response.as_ref()).ok_or_else(|| smelt_py_error(
             &["AttributeError", "Exception", "BaseException"], "exception has no HTTP response",
         ))
     }

@@ -45,6 +45,10 @@ import urllib.error
 import urllib.request
 
 
+def describe(error):
+    return getattr(error, "reason", None) or type(error).__name__
+
+
 def consume(reply):
     print((reply.headers.get("X-Reason") or "").lower(), reply.read(1), reply.read(), reply.read())
 
@@ -60,11 +64,15 @@ print(response.read())
 try:
     urllib.request.urlopen(urllib.request.Request(url, method="GET"))
 except urllib.error.HTTPError as error:
-    print(error.code, error.headers.get("X-REASON"))
+    print(error.code, error.headers.get("X-REASON"), describe(error))
     consume(error)
+try:
+    raise ValueError("unrelated")
+except ValueError as other:
+    print(describe(other))
 "#
     .replace("ADDRESS", &address.to_string());
-    let expected = "POST yes\n201 201 42, 43\n42 default\n b'b' b'in' b''\nb''\n404 missing\nmissing b'g' b'one' b''\n";
+    let expected = "POST yes\n201 201 42, 43\n42 default\n b'b' b'in' b''\nb''\n404 missing Not Found\nmissing b'g' b'one' b''\nValueError\n";
     let project = TempProject::new()?;
     build_python_source(&source, project.path())?;
     listener.set_nonblocking(true)?;

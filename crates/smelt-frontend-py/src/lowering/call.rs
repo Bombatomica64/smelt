@@ -693,6 +693,15 @@ impl ModuleBuilder<'_> {
             if self.program_binds_name(name.id.as_str()) {
                 return Ok(None);
             }
+            if name.id.as_str() == "getattr"
+                && call.arguments.keywords.is_empty()
+                && let [owner, key, rest @ ..] = call.arguments.args.as_ref()
+                && rest.len() <= 1
+                && let Some(field) = literal_key(key)
+                && let Expr::Attribute(attr) = attribute_expr(owner, field, call.range())
+            {
+                return self.getattr_expression(&attr, rest.first(), body).map(Some);
+            }
             if name.id.as_str() == "next"
                 && let Some(expr) = self.next_call_expression(call, body, span)?
             {

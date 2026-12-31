@@ -41,7 +41,7 @@ struct SmeltPyException {
 // @smelt:end
 // @smelt:if py_http
     //~ The response that an HTTP error still makes available to its handler.
-    http: Option<SmeltPyHTTPResponse>,
+    http: Option<SmeltPyUrlError>,
 // @smelt:end
 }
 

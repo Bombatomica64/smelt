@@ -158,3 +158,10 @@ fn names_of_nested_classes() -> TestResult {
 fn reflected_methods_of_subclasses() -> TestResult {
     verified_program("reflected_methods_of_subclasses").map(drop)
 }
+
+/// The default runs even when a field is present. Only an `AttributeError`
+/// from the lookup selects it.
+#[test]
+fn getattr_with_properties() -> TestResult {
+    verified_program("getattr_properties").map(drop)
+}
