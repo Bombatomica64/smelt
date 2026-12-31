@@ -37,6 +37,7 @@ pub mod Point
 pub mod Promised
 pub mod Receiver
 pub mod Requests
+pub mod Rows
 pub mod Seen
 pub mod Settled
 pub mod Sharing

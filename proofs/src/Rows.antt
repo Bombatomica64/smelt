@@ -1,0 +1,171 @@
+-- Records that live in the list that keeps them. JavaScript's list holds references to objects; the
+-- generated one holds the records themselves, and a variable that names an element holds where it is.
+--
+-- A cell is a place a record can be in: an element of a list, an entry of a map, or a variable that owns
+-- one. `lives c` is the object whose record is in cell c, and 0 where there is none. The objects are
+-- JavaScript's, and `heap` is what each holds there; `row` is what the generated cells hold. A number
+-- stands for all the fields of a record.
+--
+-- Every operation is made of four steps: a new object in a cell, a record that moves to another cell, one
+-- that is dropped, and a store through a cell. A push moves a record from a variable into the list, and
+-- `shift`, `sort` and `splice` are moves, some of them through a variable of their own. No step copies a
+-- record. That a name still finds its record is a question of which cells were written since, which is
+-- `Loan` with `lives` as its state.
+from Prim.Native.Nat use ℕ
+from native.Int use ℤ, 𝟘
+from smelt.Closure use State
+from smelt.Forget use same_or_not, set, set_other, set_same
+from smelt.Loan use Act, During, May, Point, Since, before, live, place, place_sound, read, wrote
+from smelt.Calls use At
+from std.Bool use Bool, true
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Heap : Type 0
+Heap = ℤ → ℤ
+
+-- a store of v into the object o, which changes no other
+pub data Stored (h : Heap) (o v : ℤ) (h' : Heap) : Type 0 where
+  stored : h' o ≡ v → ((p : ℤ) → p ≢ o → h' p ≡ h p) → Stored h o v h'
+
+-- what the program has done so far: which object is in each cell, what JavaScript holds, what the cells hold
+pub data Run : State → Heap → State → Type 0 where
+  start : {lives row : State} {heap : Heap} → ((c : ℕ) → lives c ≡ 𝟘) → Run lives heap row
+  made : {lives row : State} {heap heap' : Heap} (c : ℕ) (o v : ℤ) → Run lives heap row
+      → o ≢ 𝟘 → ((d : ℕ) → lives d ≢ o) → Stored heap o v heap'
+      → Run (set lives c o) heap' (set row c v)
+  moved : {lives row : State} {heap : Heap} (a b : ℕ) → Run lives heap row → a ≢ b
+      → Run (set (set lives b (lives a)) a 𝟘) heap (set row b (row a))
+  dropped : {lives row : State} {heap : Heap} (c : ℕ) → Run lives heap row → Run (set lives c 𝟘) heap row
+  store : {lives row : State} {heap heap' : Heap} (c : ℕ) (v : ℤ) → Run lives heap row
+      → lives c ≢ 𝟘 → Stored heap (lives c) v heap' → Run lives heap' (set row c v)
+
+-- no object is in two cells
+abbrev pub Once : State → Type 0
+Once lives = (c d : ℕ) → lives c ≢ 𝟘 → lives c ≡ lives d → c ≡ d
+
+-- each record is what JavaScript's object is
+abbrev pub Same : State → Heap → State → Type 0
+Same lives heap row = (c : ℕ) → lives c ≢ 𝟘 → row c ≡ heap (lives c)
+
+no : {A : Type 0} → ⊥ → A
+no = elim [ ]
+
+-- cell c gets an object that is in no cell, or nothing
+once_set : (lives : State) (c : ℕ) (o : ℤ) → Once lives → ((d : ℕ) → o ≢ 𝟘 → lives d ≢ o) → Once (set lives c o)
+once_set lives c o once new x y held same = go (same_or_not x c) (same_or_not y c)
+  where
+    go : (x ≡ c) ⊎ (x ≢ c) → (y ≡ c) ⊎ (y ≢ c) → x ≡ y
+    go (inl p) (inl q) = p ∙ sym q
+    go (inl p) (inr q) =
+        let at = set_same lives c o x p in
+        no (new y (λ e. held (at ∙ e)) (sym (set_other lives c o y q) ∙ sym same ∙ at))
+    go (inr p) (inl q) =
+        let at = set_same lives c o y q in
+        no (new x (λ e. held (same ∙ at ∙ e)) (sym (set_other lives c o x p) ∙ same ∙ at))
+    go (inr p) (inr q) =
+        let at = set_other lives c o x p in
+        once x y (λ e. held (at ∙ e)) (sym at ∙ same ∙ set_other lives c o y q)
+
+-- what is in cell c after the record of a moved to b: nothing in a, the object of a in b
+data After (lives : State) (a b : ℕ) (c : ℕ) (now : ℤ) : Type 0 where
+  left_empty : now ≡ 𝟘 → After lives a b c now
+  arrived : c ≡ b → now ≡ lives a → After lives a b c now
+  stayed : c ≢ a → c ≢ b → now ≡ lives c → After lives a b c now
+
+after : (lives : State) (a b c : ℕ) → After lives a b c (set (set lives b (lives a)) a 𝟘 c)
+after lives a b c = go (same_or_not c a) (same_or_not c b)
+  where
+    go : (c ≡ a) ⊎ (c ≢ a) → (c ≡ b) ⊎ (c ≢ b) → After lives a b c (set (set lives b (lives a)) a 𝟘 c)
+    go (inl p) q = left_empty (set_same (set lives b (lives a)) a 𝟘 c p)
+    go (inr p) (inl q) =
+        arrived q (set_other (set lives b (lives a)) a 𝟘 c p ∙ set_same lives b (lives a) c q)
+    go (inr p) (inr q) =
+        stayed p q (set_other (set lives b (lives a)) a 𝟘 c p ∙ set_other lives b (lives a) c q)
+
+once_moved : (lives : State) (a b : ℕ) → Once lives → Once (set (set lives b (lives a)) a 𝟘)
+once_moved lives a b once x y held same =
+    go (set (set lives b (lives a)) a 𝟘 x) (set (set lives b (lives a)) a 𝟘 y) held same
+      (after lives a b x) (after lives a b y)
+  where
+    go : (m n : ℤ) → m ≢ 𝟘 → m ≡ n → After lives a b x m → After lives a b y n → x ≡ y
+    go m n h s (left_empty e) t = no (h e)
+    go m n h s (arrived p e) (left_empty f) = no (h (s ∙ f))
+    go m n h s (arrived p e) (arrived q f) = p ∙ sym q
+    go m n h s (arrived p e) (stayed q r f) =
+        no (q (sym (once a y (λ z. h (e ∙ z)) (sym e ∙ s ∙ f))))
+    go m n h s (stayed p r e) (left_empty f) = no (h (s ∙ f))
+    go m n h s (stayed p r e) (arrived q f) = no (p (once x a (λ z. h (e ∙ z)) (sym e ∙ s ∙ f)))
+    go m n h s (stayed p r e) (stayed q u f) = once x y (λ z. h (e ∙ z)) (sym e ∙ s ∙ f)
+
+-- in every state a run reaches, no object is in two cells
+pub run_once : {lives row : State} {heap : Heap} → Run lives heap row → Once lives
+run_once (start empty) = λ c d held same. no (held (empty c))
+run_once (made {lives = lives} c o v r z new s) =
+    once_set lives c o (run_once r) (λ d q. new d)
+run_once (moved {lives = lives} a b r n) = once_moved lives a b (run_once r)
+run_once (dropped {lives = lives} c r) = once_set lives c 𝟘 (run_once r) (λ d q. no (q refl))
+run_once (store c v r held s) = run_once r
+
+-- a store through the cell c, or a new object there: the other cells hold what they held
+same_stored : (lives row : State) (heap heap' : Heap) (c : ℕ) (o v : ℤ) → Same lives heap row
+    → Stored heap o v heap' → ((d : ℕ) → d ≢ c → lives d ≢ 𝟘 → lives d ≢ o)
+    → (now : State) → now c ≡ o → ((d : ℕ) → d ≢ c → now d ≡ lives d) → Same now heap' (set row c v)
+same_stored lives row heap heap' c o v same (stored at others) apart now here there d held = go (same_or_not d c)
+  where
+    go : (d ≡ c) ⊎ (d ≢ c) → set row c v d ≡ heap' (now d)
+    go (inl p) = set_same row c v d p ∙ sym at ∙ ap heap' (sym here ∙ ap now (sym p))
+    go (inr p) =
+        let e = there d p in
+        let h : lives d ≢ 𝟘 = λ z. held (e ∙ z) in
+        set_other row c v d p ∙ same d h ∙ sym (others (lives d) (apart d p h)) ∙ ap heap' (sym e)
+
+same_moved : (lives row : State) (heap : Heap) (a b : ℕ) → Same lives heap row
+    → Same (set (set lives b (lives a)) a 𝟘) heap (set row b (row a))
+same_moved lives row heap a b same c held =
+    go (set (set lives b (lives a)) a 𝟘 c) held (after lives a b c)
+  where
+    go : (n : ℤ) → n ≢ 𝟘 → After lives a b c n → set row b (row a) c ≡ heap n
+    go n h (left_empty e) = no (h e)
+    go n h (arrived p e) = set_same row b (row a) c p ∙ same a (λ z. h (e ∙ z)) ∙ ap heap (sym e)
+    go n h (stayed p q e) = set_other row b (row a) c q ∙ same c (λ z. h (e ∙ z)) ∙ ap heap (sym e)
+
+same_dropped : (lives row : State) (heap : Heap) (c : ℕ) → Same lives heap row → Same (set lives c 𝟘) heap row
+same_dropped lives row heap c same d held = go (same_or_not d c)
+  where
+    go : (d ≡ c) ⊎ (d ≢ c) → row d ≡ heap (set lives c 𝟘 d)
+    go (inl p) = no (held (set_same lives c 𝟘 d p))
+    go (inr p) =
+        let e = set_other lives c 𝟘 d p in
+        same d (λ z. held (e ∙ z)) ∙ ap heap (sym e)
+
+-- in every state a run reaches, each cell holds what JavaScript's object holds
+pub run_same : {lives row : State} {heap : Heap} → Run lives heap row → Same lives heap row
+run_same (start empty) = λ c held. no (held (empty c))
+run_same (made {lives = lives} {row = row} {heap = heap} {heap' = heap'} c o v r z new s) =
+    same_stored lives row heap heap' c o v (run_same r) s (λ d p h. new d) (set lives c o)
+      (set_same lives c o c refl) (λ d p. set_other lives c o d p)
+run_same (moved {lives = lives} {row = row} {heap = heap} a b r n) = same_moved lives row heap a b (run_same r)
+run_same (dropped {lives = lives} {row = row} {heap = heap} c r) = same_dropped lives row heap c (run_same r)
+run_same (store {lives = lives} {row = row} {heap = heap} {heap' = heap'} c v r held s) =
+    same_stored lives row heap heap' c (lives c) v (run_same r) s
+      (λ d p h e. p (run_once r d c h e)) lives refl (λ d p. refl)
+
+-- the cells of `lives` that a step writes are what `Loan` calls a write: here of a move
+pub moved_writes : (kind : ℕ → ℕ) (o : Act) (lives : State) (a b : ℕ) → May kind o a → May kind o b
+    → During kind o lives (set (set lives b (lives a)) a 𝟘)
+moved_writes kind o lives a b ma mb = wrote a 𝟘 (wrote b (lives a) before mb) ma
+
+-- a name that was given the element in cell c, in the state `first`, and finds it there later. Where
+-- `Loan` lets the read stay in place, a use reads what JavaScript's object holds by then, and a store
+-- through it is one through the cell of that object: `store` above, whose object is `lives c`
+pub name_reads : (n : ℕ) (kind : ℕ → ℕ) (ends : ℕ → Bool) (p : List Point) → read n ends p ≡ place
+    → (c : ℕ) → ends (kind c) ≡ true
+    → (first lives row : State) (heap : Heap) (a : ℕ) (o : Act) (next : List ℕ)
+    → Since kind p first a lives → At 0 a p (o, next) → live n p a ≡ true
+    → Run lives heap row → first c ≢ 𝟘
+    → (lives c ≡ first c) × (row c ≡ heap (first c))
+name_reads n kind ends p e c k first lives row heap a o next m t l r held =
+    let kept = (place_sound n kind ends p e c k first lives a o next m t l).1 lives before in
+    (kept, run_same r c (λ z. held (sym kept ∙ z)) ∙ ap heap kept)
