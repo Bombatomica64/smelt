@@ -19,7 +19,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
+use smelt_hir::{Rewrite, Symbol, Type, TypeId, TypeInterner, rewritten};
 use smelt_mir::{
     BodyOwner, Callee, LocalId, Mir, MirBody, MirFunction, Operand, Place, Rvalue, Terminator,
 };
@@ -66,12 +66,11 @@ pub(crate) fn retyped(mir: &Mir, erases: &impl Fn(&MirFunction, Symbol) -> bool)
 
 /// `ty` with the erased value for each type parameter of the program.
 fn erased(types: &mut TypeInterner, ty: TypeId) -> TypeId {
-    let mapped = match types.get(ty).cloned() {
-        Some(Type::TypeParam { name }) if !name.is_own_param() => Some(Type::Unknown),
-        Some(kind) => kind.try_map_children(|part| Some(erased(types, part))),
-        None => None,
-    };
-    mapped.map_or(ty, |kind| types.intern(kind))
+    let made = rewritten(types, ty, |types, _, kind| {
+        let param = kind.param().filter(|name| !name.is_own_param());
+        Rewrite::to_or_parts(param.map(|_| types.intern(Type::Unknown)))
+    });
+    made.unwrap_or(ty)
 }
 
 /// Those `body` gives to a function.

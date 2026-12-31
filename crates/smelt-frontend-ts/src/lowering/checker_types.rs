@@ -1279,13 +1279,10 @@ impl ModuleBuilder<'_> {
     /// where `n` is the element of an empty array) describes a branch no value
     /// reaches; as a closure's return it would ask the body to build a `never`.
     pub(in crate::lowering) fn type_mentions_never(&self, ty: TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Never) => true,
-            Some(other) => other
-                .children()
-                .any(|child| self.type_mentions_never(child)),
-            None => false,
-        }
+        self.ctx
+            .krate
+            .types
+            .holds(ty, |kind| matches!(kind, Type::Never))
     }
 
     /// The type TypeScript inferred for an unannotated variable whose

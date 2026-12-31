@@ -750,73 +750,10 @@ impl ModuleBuilder<'_> {
         &self,
         constraint: TypeId,
     ) -> bool {
-        match self.ctx.krate.types.get(constraint) {
-            Some(Type::TypeParam { .. }) => true,
-            Some(
-                Type::List(item)
-                | Type::Set(item)
-                | Type::Optional(item, _)
-                | Type::Future(item)
-                | Type::Mapped(item),
-            ) => self.overload_constraint_contains_unresolved_type_param(*item),
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                self.overload_constraint_contains_unresolved_type_param(*key)
-                    || self.overload_constraint_contains_unresolved_type_param(*value)
-            }
-            Some(Type::Tuple(items) | Type::Union(items)) => items
-                .iter()
-                .copied()
-                .any(|item| self.overload_constraint_contains_unresolved_type_param(item)),
-            Some(Type::Class { args, .. }) => args
-                .iter()
-                .copied()
-                .any(|arg| self.overload_constraint_contains_unresolved_type_param(arg)),
-            Some(Type::Function(function)) => {
-                function
-                    .params
-                    .iter()
-                    .copied()
-                    .any(|param| self.overload_constraint_contains_unresolved_type_param(param))
-                    || self.overload_constraint_contains_unresolved_type_param(function.return_ty)
-            }
-            Some(Type::Generator {
-                yield_ty,
-                return_ty,
-                next_ty,
-                ..
-            }) => {
-                self.overload_constraint_contains_unresolved_type_param(*yield_ty)
-                    || self.overload_constraint_contains_unresolved_type_param(*return_ty)
-                    || self.overload_constraint_contains_unresolved_type_param(*next_ty)
-            }
-            Some(Type::GeneratorResult {
-                yield_ty,
-                return_ty,
-            }) => {
-                self.overload_constraint_contains_unresolved_type_param(*yield_ty)
-                    || self.overload_constraint_contains_unresolved_type_param(*return_ty)
-            }
-            // An indexed access that is still unevaluated depends on the call
-            // by construction: evaluating it is what the call's bindings do.
-            Some(Type::IndexedAccess { .. }) => true,
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::PyInt
-                | Type::FixedInt(_)
-                | Type::BigInt
-                | Type::Float
-                | Type::String
-                | Type::Variants(_)
-                | Type::PyStr
-                | Type::Symbol
-                | Type::PropKey
-                | Type::Unknown
-                | Type::PyValue
-                | Type::Never
-                | Type::None(_),
-            )
-            | None => false,
-        }
+        // An indexed access that is still unevaluated depends on the call
+        // by construction: evaluating it is what the call's bindings do.
+        self.ctx.krate.types.holds(constraint, |kind| {
+            matches!(kind, Type::TypeParam { .. } | Type::IndexedAccess { .. })
+        })
     }
 }

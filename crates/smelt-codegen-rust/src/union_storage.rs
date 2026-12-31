@@ -13,7 +13,7 @@
     reason = "crate-internal module: `pub(crate)` states the visibility the items really have"
 )]
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Step, Symbol, Type, TypeId};
 use smelt_mir::Mir;
 
 /// Whether `ty` is a union stored as its own generated enum rather than as
@@ -24,52 +24,44 @@ pub(crate) fn union_is_concrete(
     ty: TypeId,
     is_generic_arm: &dyn Fn(Symbol) -> bool,
 ) -> bool {
-    matches!(mir.types.get(ty), Some(Type::Union(arms)) if arms.len() >= 2
-        && arms
-            .iter()
-            .all(|arm| union_member_is_concrete(mir, *arm, is_generic_arm)))
+    matches!(mir.types.get(ty), Some(Type::Union(_)))
+        && !mir
+            .types
+            .search(ty, |_, kind| arm_step(mir, kind, is_generic_arm))
 }
 
-/// Whether `ty` keeps a union that has it as an arm from being erased, where no
-/// type parameter does.
-pub(crate) fn arm_is_concrete(mir: &Mir, ty: TypeId) -> bool {
-    union_member_is_concrete(mir, ty, &|_| false)
-}
-
-/// Determine whether a union member can be stored without runtime erasure.
-fn union_member_is_concrete(
-    mir: &Mir,
-    ty: TypeId,
-    is_generic_arm: &dyn Fn(Symbol) -> bool,
-) -> bool {
-    match mir.types.get(ty) {
+/// The parts of an arm that have to be concrete for the arm to be, `Found` when it is not
+/// one that is.
+fn arm_step(mir: &Mir, kind: &Type, is_generic_arm: &dyn Fn(Symbol) -> bool) -> Step {
+    match kind {
         // A mapped type is stored and rendered as its base.
-        Some(Type::Mapped(base)) => union_member_is_concrete(mir, *base, is_generic_arm),
-        Some(Type::Unknown | Type::IndexedAccess { .. } | Type::Never) | None => false,
-        Some(Type::PyValue) => true,
+        Type::Mapped(base) => concrete_parts(mir, [*base], false),
+        Type::Unknown | Type::IndexedAccess { .. } | Type::Never => Step::Found,
+        Type::PyValue => Step::Past,
         // A type parameter of a function that lifts it to a Rust generic
         // is an arm like any other: the union is a generic enum over it
         // (`SmeltUnionN<T>`), which the function spells with its own `T`
         // and a call site at its bindings (`call_result_at`). A parameter
         // that stays erased keeps the union erased, as before
         // (`docs/design/record-identity.md`, generic unions).
-        Some(Type::TypeParam { name }) => is_generic_arm(*name),
+        Type::TypeParam { name } => Step::found(!is_generic_arm(*name)),
         // A union nested under a container arm (`number | (number |
         // number[])[]`, the element type of `[1, [2, [3]]]`) is stored as
         // its own generated enum when that union is concrete too. A bare
         // union directly in a union is flattened away by normalization.
-        Some(Type::Union(_)) => union_is_concrete(mir, ty, is_generic_arm),
-        Some(Type::Class { name, .. }) => !crate::classes::class_name_renders_erased(mir, *name),
-        Some(
-            container @ (Type::List(_)
-            | Type::Set(_)
-            | Type::Future(_)
-            | Type::Dict(_, _)
-            | Type::JsMap(_, _)
-            | Type::Tuple(_)
-            | Type::Function(_)
-            | Type::GeneratorResult { .. }),
-        ) => {
+        Type::Union(arms) if arms.len() < 2 => Step::Found,
+        Type::Union(arms) => concrete_parts(mir, arms.iter().copied(), false),
+        Type::Class { name, .. } => {
+            Step::found(crate::classes::class_name_renders_erased(mir, *name))
+        }
+        container @ (Type::List(_)
+        | Type::Set(_)
+        | Type::Future(_)
+        | Type::Dict(_, _)
+        | Type::JsMap(_, _)
+        | Type::Tuple(_)
+        | Type::Function(_)
+        | Type::GeneratorResult { .. }) => {
             // A key type of only `None` is what a `{}` that nothing fills has, and
             // no Rust type says which dictionary that is.
             let is_never_filled = matches!(container, Type::Dict(key, _) if matches!(mir.types.get(*key), Some(Type::None(_))));
@@ -78,60 +70,64 @@ fn union_member_is_concrete(
                     container,
                     Type::List(_) | Type::Set(_) | Type::Dict(_, _) | Type::JsMap(_, _)
                 );
-            !is_never_filled
-                && container
-                    .children()
-                    .all(|child| part_is_concrete(mir, child, may_be_absent, is_generic_arm))
+            if is_never_filled {
+                return Step::Found;
+            }
+            concrete_parts(mir, container.children(), may_be_absent)
         }
-        Some(Type::Generator {
+        Type::Generator {
             yield_ty,
             return_ty,
             ..
-        }) => {
-            union_member_is_concrete(mir, *yield_ty, is_generic_arm)
-                // One that returns nothing (`Iterator<T>`) completes with `()`.
-                && (matches!(mir.types.get(*return_ty), Some(Type::None(_)))
-                    || union_member_is_concrete(mir, *return_ty, is_generic_arm))
+        } => {
+            // One that returns nothing (`Iterator<T>`) completes with `()`.
+            let returned = Some(*return_ty)
+                .filter(|returned| !matches!(mir.types.get(*returned), Some(Type::None(_))));
             // The caller-provided `.next(value)` type is not stored in the
             // generated wrapper, so a dynamic next-input boundary does not
             // make the generator value itself an erased runtime object.
+            concrete_parts(mir, std::iter::once(*yield_ty).chain(returned), false)
         }
-        Some(
-            Type::Bool
-            | Type::Int
-            | Type::PyInt
-            | Type::FixedInt(_)
-            | Type::BigInt
-            | Type::Float
-            | Type::String
-            | Type::Variants(_)
-            | Type::PyStr
-            | Type::Symbol
-            | Type::PropKey,
-        ) => true,
+        Type::Bool
+        | Type::Int
+        | Type::PyInt
+        | Type::FixedInt(_)
+        | Type::BigInt
+        | Type::Float
+        | Type::String
+        | Type::Variants(_)
+        | Type::PyStr
+        | Type::Symbol
+        | Type::PropKey => Step::Past,
         // Nullish unions remain `Option`/erased-boundary work. Keeping them
         // out of tagged unions preserves missing-property/default semantics;
         // the concrete-union feature targets distinct value-bearing arms.
-        Some(Type::None(_) | Type::Optional(..)) => false,
+        Type::None(_) | Type::Optional(..) => Step::Found,
     }
 }
 
-/// Whether `ty`, a part of a container that is a union's arm, is stored without
-/// runtime erasure. An item of a list, set, map or record may be absent like any
-/// other value (`Set<number | null> | number`), and so may any part in Python
-/// (`tuple[None, str] | tuple[int, str]`): only an arm that may be absent itself
-/// is the union's `Option`.
-fn part_is_concrete(
-    mir: &Mir,
-    ty: TypeId,
-    may_be_absent: bool,
-    is_generic_arm: &dyn Fn(Symbol) -> bool,
-) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::None(_)) if may_be_absent => true,
-        Some(Type::Optional(inner, _)) if may_be_absent => {
-            part_is_concrete(mir, *inner, may_be_absent, is_generic_arm)
+/// `parts` as what a walk goes on with: `Found` when one can be absent, unless it
+/// `may_be`, and then what it is when present.
+fn concrete_parts(mir: &Mir, parts: impl IntoIterator<Item = TypeId>, may_be_absent: bool) -> Step {
+    let mut held = Vec::new();
+    for part in parts {
+        let present = if may_be_absent {
+            smelt_hir::type_normalize::peel_optional(&mir.types, part).0
+        } else {
+            part
+        };
+        match mir.types.get(present) {
+            Some(Type::None(_)) if may_be_absent => {}
+            Some(Type::None(_) | Type::Optional(..)) | None => return Step::Found,
+            Some(_) => held.push(present),
         }
-        _ => union_member_is_concrete(mir, ty, is_generic_arm),
     }
+    Step::Each(held)
+}
+
+/// Whether `ty` keeps a union that has it as an arm from being erased, where no
+/// type parameter does.
+pub(crate) fn arm_is_concrete(mir: &Mir, ty: TypeId) -> bool {
+    !mir.types
+        .search(ty, |_, kind| arm_step(mir, kind, &|_| false))
 }

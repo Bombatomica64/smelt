@@ -15,8 +15,8 @@ use oxc::span::GetSpan;
 use oxc::syntax::operator::{BinaryOperator, LogicalOperator};
 use smelt_hir::{
     AsyncOp, Body, ConstItem, ErasureReason, Expr, ExprKind, FileId, Function, FunctionOwner,
-    FunctionType, Item, Literal, LocalDecl, NumericPredicateOp, Param, PrimitiveCastOp, Span, Stmt,
-    Type,
+    FunctionType, Item, Literal, LocalDecl, NumericPredicateOp, Param, PrimitiveCastOp, Span, Step,
+    Stmt, Type,
 };
 
 impl ModuleBuilder<'_> {
@@ -859,28 +859,25 @@ impl ModuleBuilder<'_> {
     /// nullish arm. An item of a list, set, map or record may be absent
     /// (`Set<number | null> | number`).
     fn union_payload_is_concrete(&self, ty: smelt_hir::TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(
-                Type::Unknown
-                | Type::Mapped(_)
-                | Type::IndexedAccess { .. }
-                | Type::Never
-                | Type::None(_)
-                | Type::Optional(..),
-            )
-            | None => false,
-            Some(container @ (Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::JsMap(..))) => {
-                container.children().all(|part| {
-                    let (present, _, _) =
-                        smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, part);
-                    matches!(self.ctx.krate.types.get(present), Some(Type::None(_)))
-                        || self.union_payload_is_concrete(present)
-                })
+        let types = &self.ctx.krate.types;
+        !types.search(ty, |_, kind| match kind {
+            Type::Unknown
+            | Type::Mapped(_)
+            | Type::IndexedAccess { .. }
+            | Type::Never
+            | Type::None(_)
+            | Type::Optional(..) => Step::Found,
+            Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::JsMap(..) => {
+                let present =
+                    |part| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, part).0;
+                let held = kind.children().map(present);
+                Step::Each(
+                    held.filter(|held| !matches!(types.get(*held), Some(Type::None(_))))
+                        .collect(),
+                )
             }
-            Some(other) => other
-                .children()
-                .all(|part| self.union_payload_is_concrete(part)),
-        }
+            _ => Step::Into,
+        })
     }
 
     /// The list an `Array.prototype` method reads: the [`Self::narrowed_receiver`],

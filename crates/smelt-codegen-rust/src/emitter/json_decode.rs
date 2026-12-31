@@ -247,6 +247,9 @@ impl FunctionEmitter<'_> {
                     && self.dict_uses_smelt_record(*key)
                     && self.json_decodable(*value, position, judged)
             }
+            Some(Type::Union(_)) if self.mir.types.is_part_of_itself(ty) && !judged.insert(ty) => {
+                true
+            }
             Some(Type::Union(items)) => {
                 items.len() >= 2
                     && items

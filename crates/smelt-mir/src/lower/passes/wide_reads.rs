@@ -53,7 +53,8 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    Absence, AsyncOp, BinOp, PrimitiveCastOp, Symbol, Type, TypeArgumentValue, TypeId,
+    Absence, AsyncOp, BinOp, Known, PrimitiveCastOp, Rewrite, Step, Symbol, Type,
+    TypeArgumentValue, TypeId, rewritten,
     type_normalize::{is_checked_at_once, peel_optional},
 };
 use smelt_stdlib::is_typed_array_class_name;
@@ -1448,7 +1449,7 @@ impl Uses<'_> {
         };
         answer.ty = answer
             .ty
-            .filter(|ty| !crate::stray_properties::mentions_param(&self.mir.types, *ty));
+            .filter(|ty| !self.mir.types.mentions_type_param(*ty));
         let tested = Arms {
             ty: answer.ty.and_then(|_| {
                 self.tested_absences(dest, replaced)
@@ -1564,15 +1565,11 @@ impl Uses<'_> {
     /// at: that of a primitive, or the joined texts of an array of them. A value of a
     /// type parameter is asked for its text as one without a type is.
     fn has_own_text(&self, ty: TypeId) -> bool {
-        let present = self.present(ty);
-        match self.mir.types.get(present) {
-            Some(Type::Symbol | Type::TypeParam { .. }) => true,
-            Some(Type::List(item)) => self.has_own_text(*item),
-            Some(Type::Tuple(items) | Type::Union(items)) => {
-                items.iter().all(|item| self.has_own_text(*item))
-            }
-            _ => self.is_plain_text(present),
-        }
+        !self.mir.types.search(ty, |part, kind| match kind {
+            Type::Symbol | Type::TypeParam { .. } => Step::Past,
+            Type::Optional(..) | Type::List(_) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+            _ => Step::found(!self.is_plain_text(part)),
+        })
     }
 
     /// The object `operand` reads a kept property of, with the type the property
@@ -1767,14 +1764,15 @@ impl Uses<'_> {
         let Some(bound) = binding else {
             return Some(ty);
         };
-        match self.mir.types.get(ty)? {
-            Type::TypeParam { name } => bound.get(name).map(|own| self.mir.types.settled(*own)),
-            kind if kind.children().next().is_none() => Some(ty),
-            kind => {
-                let replaced = kind.try_map_children(|child| self.instance(child, binding))?;
-                self.mir.types.lookup(&replaced)
-            }
-        }
+        let types = &self.mir.types;
+        rewritten(&mut Known(types), ty, |_, _, kind| {
+            let Some(name) = kind.param() else {
+                return Rewrite::Parts;
+            };
+            bound
+                .get(&name)
+                .map_or(Rewrite::Fail, |own| Rewrite::To(types.settled(*own)))
+        })
     }
 
     /// Whether `arms` admits every value that `wide` has and `narrow` has not: an

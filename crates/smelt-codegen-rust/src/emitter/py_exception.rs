@@ -7,7 +7,7 @@
 //! a checked downcast (`docs/design/python-exceptions.md`).
 
 use crate::rust::RustExpr;
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Step, Symbol, Type, TypeId};
 use smelt_mir::Operand;
 
 use super::{EmitError, FunctionEmitter, Need};
@@ -142,40 +142,34 @@ impl FunctionEmitter<'_> {
     /// Whether `ty` is a union whose enum gets a `SmeltPyJson` impl: a program
     /// that writes JSON and members that all have one.
     pub(in crate::emitter) fn union_has_py_json(&self, ty: TypeId) -> bool {
-        self.context.demand().has(Need::PyJsonDumps)
-            && self
-                .concrete_union_members(ty)
-                .is_some_and(|members| members.iter().all(|member| self.type_has_py_json(*member)))
+        matches!(self.mir.types.get(ty), Some(Type::Union(_))) && self.type_has_py_json(ty)
     }
 
     /// Whether a value of type `ty` has a `SmeltPyJson` impl: Python's
     /// scalars, `None`, and lists, tuples and hash-map dicts of such values,
     /// with `str`, `int`, `float` or `bool` keys.
     fn type_has_py_json(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(
-                Type::Int
-                | Type::PyInt
-                | Type::Float
-                | Type::Bool
-                | Type::PyStr
-                | Type::String
-                | Type::Variants(_)
-                | Type::PyValue
-                | Type::None(_),
-            ) => true,
-            Some(Type::Optional(inner, _) | Type::List(inner)) => self.type_has_py_json(*inner),
-            Some(Type::Tuple(items)) => {
-                items.len() <= 6 && items.iter().all(|item| self.type_has_py_json(*item))
-            }
-            Some(Type::Union(_)) => self.union_has_py_json(ty),
-            Some(Type::Class { .. }) => {
-                self.is_data_enum_type(ty)
-                    || self
-                        .py_tuple_item(ty)
-                        .is_some_and(|item| self.type_has_py_json(item))
-            }
-            Some(Type::Dict(key, value)) => {
+        !self.mir.types.search(ty, |part, kind| match kind {
+            Type::Int
+            | Type::PyInt
+            | Type::Float
+            | Type::Bool
+            | Type::PyStr
+            | Type::String
+            | Type::Variants(_)
+            | Type::PyValue
+            | Type::None(_) => Step::Past,
+            Type::Optional(..) | Type::List(_) => Step::Into,
+            Type::Tuple(items) => Step::found_or_into(items.len() > 6),
+            Type::Union(_) => self
+                .concrete_union_members(part)
+                .filter(|_| self.context.demand().has(Need::PyJsonDumps))
+                .map_or(Step::Found, Step::each),
+            Type::Class { .. } if self.is_data_enum_type(part) => Step::Past,
+            Type::Class { .. } => self
+                .py_tuple_item(part)
+                .map_or(Step::Found, |item| Step::Each(vec![item])),
+            Type::Dict(key, value) => {
                 let writes_key = if self.dict_uses_js_key_map(*key) {
                     self.is_data_enum_type(*key)
                 } else {
@@ -191,10 +185,14 @@ impl FunctionEmitter<'_> {
                         )
                     )
                 };
-                writes_key && self.type_has_py_json(*value)
+                if writes_key {
+                    Step::Each(vec![*value])
+                } else {
+                    Step::Found
+                }
             }
-            _ => false,
-        }
+            _ => Step::Found,
+        })
     }
 
     /// Whether `ty` is an `IntEnum` or a `StrEnum`, whose members are written as

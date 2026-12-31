@@ -92,7 +92,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Step, Symbol, Type, TypeId};
 use smelt_mir::{LocalDecl, Mir, MirFunction};
 
 use crate::EmitError;
@@ -711,17 +711,14 @@ pub(crate) fn function_types(mir: &Mir, ty: TypeId) -> HashSet<TypeId> {
 /// tuple's items, a nested list's elements, a union's arms. A class converts by
 /// its own impl, and a function's parameters by its adapter.
 fn collect_function_types(mir: &Mir, ty: TypeId, functions: &mut HashSet<TypeId>) {
-    match mir.types.get(ty) {
-        Some(Type::Function(_)) => {
-            functions.insert(ty);
+    mir.types.search(ty, |part, kind| match kind {
+        Type::Function(_) => {
+            functions.insert(part);
+            Step::Past
         }
-        Some(Type::Class { .. }) | None => {}
-        Some(other) => {
-            for child in other.children() {
-                collect_function_types(mir, child, functions);
-            }
-        }
-    }
+        Type::Class { .. } => Step::Past,
+        _ => Step::Into,
+    });
 }
 
 /// Whether converting a value of type `ty` converts every list inside it now, so

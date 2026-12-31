@@ -120,7 +120,7 @@ impl ModuleBuilder<'_> {
     /// `ty`, a type written in the instantiated declaration, with each bound
     /// parameter replaced by its binding.
     fn instantiate(&mut self, ty: TypeId, instantiation: &Instantiation) -> TypeId {
-        if instantiation.bound.is_empty() {
+        if instantiation.bound.is_empty() || self.ctx.krate.types.is_closed_recursion(ty) {
             return ty;
         }
         let Some(kind) = self.ctx.krate.types.get(ty).cloned() else {
@@ -221,13 +221,9 @@ impl ModuleBuilder<'_> {
     /// Whether `ty`, written in the instantiated declaration, still mentions a
     /// parameter `instantiation` has not bound.
     fn mentions_unbound(&self, ty: TypeId, instantiation: &Instantiation) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { name }) => {
-                instantiation.params.contains(name) && instantiation.binding(*name).is_none()
-            }
-            Some(kind) => kind.children().any(|child| self.mentions_unbound(child, instantiation)),
-            None => false,
-        }
+        self.ctx.krate.types.holds(ty, |kind| {
+            kind.param().is_some_and(|name| instantiation.params.contains(&name) && instantiation.binding(name).is_none())
+        })
     }
 
     /// Record what matching `declared` (written in the instantiated

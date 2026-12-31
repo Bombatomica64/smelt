@@ -94,6 +94,8 @@ pub mod own_params;
 mod type_args;
 /// Shared type normalization helpers.
 pub mod type_normalize;
+/// The walk over the parts of a type.
+mod type_walk;
 /// HIR validation passes.
 mod validate;
 /// Every statement a block or an expression can run.
@@ -161,5 +163,6 @@ pub use smelt_stdlib::{PyLibraryFunction, TypedArrayElement};
 pub use symbol::{OriginalNameTable, SymbolInterner, SymbolOrigin, SynthesizedName};
 pub use ty::{Absence, AbsentMessage, FunctionType, IntWidth, ParameterList, Type, TypeInterner};
 pub use type_args::{TypeArgument, TypeArgumentValue, TypeArguments, UnresolvedTypeArgument};
+pub use type_walk::{Known, Late, Rewrite, Step, Table, rewritten, rewritten_once, substituted};
 pub use validate::{ValidationError, validate};
 pub use walk::StmtParts;

@@ -1294,20 +1294,17 @@ fn closed_locals(source: Source<'_>, row: usize, body: MirBody<'_>) -> Vec<Optio
 
 /// Whether Rust copies a value of this type for nothing.
 fn is_plain(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(
-            Type::Bool
-            | Type::Int
-            | Type::Float
-            | Type::FixedInt(_)
-            | Type::Variants(_)
-            | Type::None(_)
-            | Type::Never,
-        ) => true,
-        Some(Type::Optional(item, _)) => is_plain(mir, *item),
-        Some(Type::Tuple(items) | Type::Union(items)) => {
-            items.iter().all(|item| is_plain(mir, *item))
-        }
-        _ => false,
-    }
+    use smelt_hir::Step;
+
+    !mir.types.search(ty, |_, kind| match kind {
+        Type::Bool
+        | Type::Int
+        | Type::Float
+        | Type::FixedInt(_)
+        | Type::Variants(_)
+        | Type::None(_)
+        | Type::Never => Step::Past,
+        Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+        _ => Step::Found,
+    })
 }

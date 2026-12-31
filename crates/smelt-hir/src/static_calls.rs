@@ -94,8 +94,9 @@ use crate::type_tests;
 use crate::{
     AsyncOp, BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate,
     DictProjectionOp, Expr, ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId,
-    Language, Literal, LocalDecl, LocalId, MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol,
-    Type, TypeArgument, TypeArgumentValue, TypeArguments, TypeId, UnresolvedTypeArgument,
+    Language, Late, Literal, LocalDecl, LocalId, MutableGlobalInit, Param, Pattern, Span, Step,
+    Stmt, Symbol, Type, TypeArgument, TypeArgumentValue, TypeArguments, TypeId,
+    UnresolvedTypeArgument, substituted,
 };
 
 /// How many nested helper calls one rewritten call may evaluate through.
@@ -771,33 +772,25 @@ fn mentions_unknown(krate: &Crate, ty: TypeId) -> bool {
 #[must_use]
 pub fn is_part_of(krate: &Crate, ty: TypeId, admitted: TypeId) -> bool {
     !matches!(krate.types.get(ty), Some(Type::Unknown))
-        && (ty == admitted
-            || krate
-                .types
-                .get(admitted)
-                .is_some_and(|whole| whole.children().any(|part| is_part_of(krate, ty, part))))
+        && krate
+            .types
+            .search(admitted, |part, _| Step::found_or_into(part == ty))
 }
 
 /// Whether `ty` mentions `unknown` anywhere but in the type `admitted`.
 #[must_use]
 fn mentions_unknown_beside(krate: &Crate, ty: TypeId, admitted: Option<TypeId>) -> bool {
-    if admitted.is_some_and(|admitted| is_part_of(krate, ty, admitted)) {
-        return false;
-    }
-    match krate.types.get(ty) {
-        Some(Type::Unknown) | None => true,
+    krate.types.search(ty, |part, kind| match kind {
+        _ if admitted.is_some_and(|admitted| is_part_of(krate, part, admitted)) => Step::Past,
+        Type::Unknown => Step::Found,
         // What `next(..)` is given, the caller has typed.
-        Some(Type::Generator {
+        Type::Generator {
             yield_ty,
             return_ty,
             ..
-        }) => [*yield_ty, *return_ty]
-            .into_iter()
-            .any(|part| mentions_unknown_beside(krate, part, admitted)),
-        Some(other) => other
-            .children()
-            .any(|child| mentions_unknown_beside(krate, child, admitted)),
-    }
+        } => Step::Each(vec![*yield_ty, *return_ty]),
+        _ => Step::Into,
+    })
 }
 
 /// Rewrite the settling calls of one caller body, returning how many, and
@@ -1612,11 +1605,11 @@ impl Evaluator<'_> {
         let return_ty = function.return_ty;
         let unbound = type_params.iter().any(|name| {
             !binding.contains_key(name)
-                && (self.mentions_type_param(return_ty, *name)
+                && (self.krate.types.mentions_param(return_ty, *name)
                     || function
                         .params
                         .iter()
-                        .any(|param| self.mentions_type_param(param.ty, *name)))
+                        .any(|param| self.krate.types.mentions_param(param.ty, *name)))
         });
         if unbound {
             return self.call_at_demand(item, args, binding);
@@ -1696,9 +1689,8 @@ impl Evaluator<'_> {
 
     /// Whether `ty` holds no type parameter and no erased part.
     fn closed(&self, ty: TypeId) -> bool {
-        self.krate.types.get(ty).is_some_and(|shape| {
-            !matches!(shape, Type::TypeParam { .. } | Type::Unknown | Type::Never)
-                && shape.children().all(|child| self.closed(child))
+        !self.krate.types.holds(ty, |part| {
+            matches!(part, Type::TypeParam { .. } | Type::Unknown | Type::Never)
         })
     }
 
@@ -1726,29 +1718,9 @@ impl Evaluator<'_> {
         }
     }
 
-    /// Whether `ty` mentions the type parameter `name`.
-    fn mentions_type_param(&self, ty: TypeId, name: Symbol) -> bool {
-        self.krate.types.get(ty).is_some_and(|shape| {
-            matches!(shape, Type::TypeParam { name: found } if *found == name)
-                || shape
-                    .children()
-                    .any(|child| self.mentions_type_param(child, name))
-        })
-    }
-
     /// `ty` with the type parameters of `binding` replaced by their types.
     fn instantiate(&self, ty: TypeId, binding: &HashMap<Symbol, TypeId>) -> Option<TypeId> {
-        if binding.is_empty() {
-            return Some(ty);
-        }
-        let shape = self.krate.types.get(ty)?;
-        if let Type::TypeParam { name } = shape
-            && let Some(bound) = binding.get(name)
-        {
-            return Some(*bound);
-        }
-        let rewritten = shape.try_map_children(|child| self.instantiate(child, binding))?;
-        Some(self.krate.types.intern_late(rewritten))
+        substituted(&mut Late(&self.krate.types), ty, binding)
     }
 }
 

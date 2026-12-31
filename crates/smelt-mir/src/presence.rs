@@ -44,7 +44,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use smelt_hir::{Absence, DictProjectionOp, Symbol, Type, TypeId};
+use smelt_hir::{Absence, DictProjectionOp, Step, Symbol, Type, TypeId};
 
 use crate::{
     BasicBlock, Callee, LocalDecl, LocalId, Mir, MirInterface, Operand, Place, Rvalue, Statement,
@@ -503,26 +503,13 @@ impl<'a> Program<'a> {
         if let Some(found) = self.erased.borrow().get(&ty) {
             return *found;
         }
-        let found = self.holds_erased_slot_at(ty, 0);
+        let found = self.mir.types.search(ty, |_, kind| match kind {
+            _ if is_erased_type(Some(kind)) => Step::Found,
+            Type::Class { .. } | Type::Function(_) => Step::Past,
+            _ => Step::Into,
+        });
         self.erased.borrow_mut().insert(ty, found);
         found
-    }
-
-    /// [`Self::holds_erased_slot`] at recursion depth `depth`.
-    fn holds_erased_slot_at(&self, ty: TypeId, depth: usize) -> bool {
-        if depth > MAX_DEPTH {
-            return false;
-        }
-        let found = self.mir.types.get(ty);
-        if is_erased_type(found) {
-            return true;
-        }
-        match found {
-            Some(Type::Class { .. } | Type::Function(_)) | None => false,
-            Some(other) => other
-                .children()
-                .any(|child| self.holds_erased_slot_at(child, depth.saturating_add(1))),
-        }
     }
 
     /// Every record a value of type `ty` holds at any depth: its own, those

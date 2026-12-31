@@ -1424,11 +1424,20 @@ impl ModuleBuilder<'_> {
 
     /// Whether a value of type `ty` is, or holds, one held at a protocol.
     fn holds_protocol_value(&self, ty: TypeId) -> bool {
-        self.is_protocol_value(ty)
-            || (self.py_collection_item_type(ty).is_some() || self.is_read_as_items(ty) || matches!(
-                self.ctx.krate.types.get(ty),
-                Some(Type::Optional(..) | Type::Union(_) | Type::List(_) | Type::Set(_) | Type::Tuple(_) | Type::Dict(..))
-            )) && self.ctx.krate.types.get(ty).is_some_and(|held| held.children().any(|child| self.holds_protocol_value(child)))
+        self.ctx.krate.types.search(ty, |part, kind| {
+            if self.is_protocol_value(part) {
+                return Step::Found;
+            }
+            let is_container = matches!(
+                kind,
+                Type::Optional(..) | Type::Union(_) | Type::List(_) | Type::Set(_) | Type::Tuple(_) | Type::Dict(..)
+            );
+            if is_container || self.py_collection_item_type(part).is_some() || self.is_read_as_items(part) {
+                Step::Into
+            } else {
+                Step::Past
+            }
+        })
     }
 
     /// Whether what a value of type `ty` equals depends on one held at a protocol:
@@ -1804,20 +1813,17 @@ impl ModuleBuilder<'_> {
     /// Whether Python may ask a value of type `ty`, or one it holds, by one of
     /// `methods` that the program writes.
     fn may_answer_by(&self, ty: TypeId, methods: &[&str]) -> bool {
-        let Some(kind) = self.ctx.krate.types.get(ty) else {
-            return false;
-        };
-        match kind {
-            Type::PyValue | Type::TypeParam { .. } => self.is_written(methods),
-            Type::Function(_) => false,
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::PyValue | Type::TypeParam { .. } => Step::found(self.is_written(methods)),
+            Type::Function(_) => Step::Past,
             Type::Class { name, .. } => {
                 let class = self.ctx.krate.symbols.get(*name).unwrap_or_default();
                 let below = self.program_classes.hierarchy().below(class);
                 let gives = |held: &str| methods.iter().any(|method| self.program_classes.function_giver(held, method).is_some());
-                gives(class) || below.iter().any(|held| gives(held)) || kind.children().any(|child| self.may_answer_by(child, methods))
+                Step::found_or_into(gives(class) || below.iter().any(|held| gives(held)))
             }
-            _ => kind.children().any(|child| self.may_answer_by(child, methods)),
-        }
+            _ => Step::Into,
+        })
     }
 
     /// Notes that Python asked `values` by `methods`, which the program may

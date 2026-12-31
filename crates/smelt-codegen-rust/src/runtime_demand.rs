@@ -1468,12 +1468,7 @@ fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
 
 /// Whether `ty` is, or holds, a type `wanted` accepts.
 pub(crate) fn type_holds(mir: &Mir, ty: &Type, wanted: impl Fn(&Type) -> bool + Copy) -> bool {
-    wanted(ty)
-        || ty.children().any(|child| {
-            mir.types
-                .get(child)
-                .is_some_and(|found| type_holds(mir, found, wanted))
-        })
+    wanted(ty) || ty.children().any(|child| mir.types.holds(child, wanted))
 }
 
 /// Proof that the closed demand holds a need: only [`RuntimeDemand::require`]

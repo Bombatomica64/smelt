@@ -3,7 +3,7 @@
 //! Frontends can preserve source-language spelling while these helpers build
 //! the canonical operational shapes that later MIR and Rust codegen expect.
 
-use crate::{Absence, FunctionType, Type, TypeId, TypeInterner};
+use crate::{Absence, Type, TypeId, TypeInterner};
 
 /// Options controlling how source-language type shapes are normalized.
 #[derive(Debug, Clone, Copy)]
@@ -195,114 +195,19 @@ pub fn non_nullish_type(types: &mut TypeInterner, ty: TypeId) -> Option<TypeId> 
 
 /// Normalize a type into the canonical operational shape used downstream.
 pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOptions) -> TypeId {
+    // The arms of a union that is part of itself are in this form already.
+    if types.is_part_of_itself(ty) {
+        return ty;
+    }
     let Some(original) = types.get(ty).cloned() else {
         return ty;
     };
     match original {
-        Type::List(item) => {
-            let item = normalize_type(types, item, options);
-            types.intern(Type::List(item))
-        }
-        Type::Set(item) => {
-            let item = normalize_type(types, item, options);
-            types.intern(Type::Set(item))
-        }
-        Type::Dict(key, value) => {
-            let key = normalize_type(types, key, options);
-            let value = normalize_type(types, value, options);
-            types.intern(Type::Dict(key, value))
-        }
-        Type::JsMap(key, value) => {
-            let key = normalize_type(types, key, options);
-            let value = normalize_type(types, value, options);
-            types.intern(Type::JsMap(key, value))
-        }
-        Type::Tuple(items) => {
-            let items = items
-                .into_iter()
-                .map(|item| normalize_type(types, item, options))
-                .collect();
-            types.intern(Type::Tuple(items))
-        }
         Type::Optional(inner, absence) => normalize_optional_type(types, inner, absence, options),
         Type::Union(items) => normalize_union_type(types, items, options),
-        Type::Class { name, args } => {
-            let args = args
-                .into_iter()
-                .map(|arg| normalize_type(types, arg, options))
-                .collect();
-            types.intern(Type::Class { name, args })
-        }
-        Type::Function(function) => {
-            let params = function
-                .params
-                .into_iter()
-                .map(|param| normalize_type(types, param, options))
-                .collect();
-            let return_ty = normalize_type(types, function.return_ty, options);
-            types.intern(Type::Function(FunctionType {
-                params,
-                return_ty,
-                ..function
-            }))
-        }
-        Type::Mapped(base) => {
-            let base = normalize_type(types, base, options);
-            types.intern(Type::Mapped(base))
-        }
-        Type::Future(item) => {
-            let item = normalize_type(types, item, options);
-            types.intern(Type::Future(item))
-        }
-        Type::Generator {
-            is_async,
-            yield_ty,
-            return_ty,
-            next_ty,
-        } => {
-            let yield_ty = normalize_type(types, yield_ty, options);
-            let return_ty = normalize_type(types, return_ty, options);
-            let next_ty = normalize_type(types, next_ty, options);
-            types.intern(Type::Generator {
-                is_async,
-                yield_ty,
-                return_ty,
-                next_ty,
-            })
-        }
-        Type::GeneratorResult {
-            yield_ty,
-            return_ty,
-        } => {
-            let yield_ty = normalize_type(types, yield_ty, options);
-            let return_ty = normalize_type(types, return_ty, options);
-            types.intern(Type::GeneratorResult {
-                yield_ty,
-                return_ty,
-            })
-        }
-        // Not evaluated here: only a call that binds the object can do that.
-        Type::IndexedAccess { object, index } => {
-            let object = normalize_type(types, object, options);
-            let index = normalize_type(types, index, options);
-            types.intern(Type::IndexedAccess { object, index })
-        }
-        Type::Bool
-        | Type::Int
-        | Type::PyInt
-        | Type::FixedInt(_)
-        | Type::BigInt
-        | Type::Float
-        | Type::String
-        | Type::Variants(_)
-        | Type::PyStr
-        | Type::Symbol
-        | Type::PropKey
-        | Type::Unknown
-        | Type::PyValue
-        | Type::Never
-        | Type::TypeParam { .. }
-        | Type::None(_) => ty,
+        _ => original
+            .try_map_children(|part| Some(normalize_type(types, part, options)))
+            .map_or(ty, |mapped| types.intern(mapped)),
     }
 }
 
@@ -506,6 +411,7 @@ fn normalize_union_type(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FunctionType;
 
     #[test]
     fn flattens_nested_optional_types() {

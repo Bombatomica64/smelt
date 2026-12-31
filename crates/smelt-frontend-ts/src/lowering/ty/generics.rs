@@ -1357,37 +1357,11 @@ impl ModuleBuilder<'_> {
         let Some(value) = self.ctx.krate.types.get(ty).cloned() else {
             return ty;
         };
+        if self.ctx.krate.types.is_closed_recursion(ty) {
+            return ty;
+        }
         match value {
             Type::TypeParam { name } => substitutions.get(&name).copied().unwrap_or(ty),
-            Type::List(item) => {
-                let item = self.substitute_type_params(item, substitutions);
-                self.ctx.krate.types.intern(Type::List(item))
-            }
-            Type::Set(item) => {
-                let item = self.substitute_type_params(item, substitutions);
-                self.ctx.krate.types.intern(Type::Set(item))
-            }
-            Type::Dict(key, value) => {
-                let key = self.substitute_type_params(key, substitutions);
-                let value = self.substitute_type_params(value, substitutions);
-                self.ctx.krate.types.intern(Type::Dict(key, value))
-            }
-            Type::JsMap(key, value) => {
-                let key = self.substitute_type_params(key, substitutions);
-                let value = self.substitute_type_params(value, substitutions);
-                self.ctx.krate.types.intern(Type::JsMap(key, value))
-            }
-            Type::Mapped(base) => {
-                let base = self.substitute_type_params(base, substitutions);
-                self.ctx.krate.types.intern(Type::Mapped(base))
-            }
-            Type::Tuple(items) => {
-                let items = items
-                    .into_iter()
-                    .map(|item| self.substitute_type_params(item, substitutions))
-                    .collect();
-                self.ctx.krate.types.intern(Type::Tuple(items))
-            }
             Type::Optional(item, absence) => {
                 let item = self.substitute_type_params(item, substitutions);
                 smelt_hir::type_normalize::wrap_optional(&mut self.ctx.krate.types, item, absence)
@@ -1403,13 +1377,6 @@ impl ModuleBuilder<'_> {
                     arms.push(arm);
                 }
                 self.joined_union(if possible.is_empty() { arms } else { possible })
-            }
-            Type::Class { name, args } => {
-                let args = args
-                    .into_iter()
-                    .map(|arg| self.substitute_type_params(arg, substitutions))
-                    .collect();
-                self.ctx.krate.types.intern(Type::Class { name, args })
             }
             Type::Function(function) => {
                 let argument_list_rest = function
@@ -1471,63 +1438,12 @@ impl ModuleBuilder<'_> {
                     ..function
                 }))
             }
-            Type::Future(item) => {
-                let item = self.substitute_type_params(item, substitutions);
-                self.ctx.krate.types.intern(Type::Future(item))
-            }
-            Type::Generator {
-                is_async,
-                yield_ty,
-                return_ty,
-                next_ty,
-            } => {
-                let yield_ty = self.substitute_type_params(yield_ty, substitutions);
-                let return_ty = self.substitute_type_params(return_ty, substitutions);
-                let next_ty = self.substitute_type_params(next_ty, substitutions);
-                self.ctx.krate.types.intern(Type::Generator {
-                    is_async,
-                    yield_ty,
-                    return_ty,
-                    next_ty,
-                })
-            }
-            Type::GeneratorResult {
-                yield_ty,
-                return_ty,
-            } => {
-                let yield_ty = self.substitute_type_params(yield_ty, substitutions);
-                let return_ty = self.substitute_type_params(return_ty, substitutions);
-                self.ctx.krate.types.intern(Type::GeneratorResult {
-                    yield_ty,
-                    return_ty,
-                })
-            }
-            // Substituted position by position and left unevaluated: only
+            // Position by position; an indexed access is left unevaluated: only
             // `ty/deferred_index.rs` evaluates, after it has read the keys a
             // call spells.
-            Type::IndexedAccess { object, index } => {
-                let object = self.substitute_type_params(object, substitutions);
-                let index = self.substitute_type_params(index, substitutions);
-                self.ctx
-                    .krate
-                    .types
-                    .intern(Type::IndexedAccess { object, index })
-            }
-            Type::Bool
-            | Type::Int
-            | Type::PyInt
-            | Type::FixedInt(_)
-            | Type::BigInt
-            | Type::Float
-            | Type::String
-            | Type::Variants(_)
-            | Type::PyStr
-            | Type::Symbol
-            | Type::PropKey
-            | Type::Unknown
-            | Type::PyValue
-            | Type::Never
-            | Type::None(_) => ty,
+            _ => value
+                .try_map_children(|part| Some(self.substitute_type_params(part, substitutions)))
+                .map_or(ty, |mapped| self.ctx.krate.types.intern(mapped)),
         }
     }
 

@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use smelt_hir::moves::Moved;
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{
-    AsyncOp, BinOp, Language, PrimitiveCastOp, Span, Symbol, Type, TypeArgumentValue,
+    AsyncOp, BinOp, Language, PrimitiveCastOp, Span, Step, Symbol, Type, TypeArgumentValue,
     TypeArguments, TypeId, TypeInterner,
 };
 
@@ -243,24 +243,20 @@ fn is_text(types: &TypeInterner, ty: TypeId) -> bool {
 
 /// Whether two types are one but for which texts are enums.
 fn is_same_but_for_enums(types: &TypeInterner, one: TypeId, other: TypeId) -> bool {
-    if one == other {
-        return true;
-    }
-    let (Some(own), Some(wanted)) = (types.get(one), types.get(other)) else {
-        return false;
-    };
-    let is_text = |ty: &Type| ty.is_text() || matches!(ty, Type::Variants(_));
-    if is_text(own) || is_text(wanted) {
-        return is_text(own) && is_text(wanted);
-    }
-    // The rest of each is the same when it has the parts of the other.
-    let mut parts = wanted.children();
-    own.try_map_children(|_| parts.next()).as_ref() == Some(wanted)
-        && parts.next().is_none()
-        && own
-            .children()
-            .zip(wanted.children())
-            .all(|(part, of_other)| is_same_but_for_enums(types, part, of_other))
+    !types.search_pairs((one, other), |(one, other), own, wanted| {
+        if one == other {
+            return Step::Past;
+        }
+        let is_text = |ty: &Type| ty.is_text() || matches!(ty, Type::Variants(_));
+        if is_text(own) || is_text(wanted) {
+            return Step::found(!(is_text(own) && is_text(wanted)));
+        }
+        // The rest of each is the same when it has the parts of the other.
+        let mut parts = wanted.children();
+        let is_alike = own.try_map_children(|_| parts.next()).as_ref() == Some(wanted)
+            && parts.next().is_none();
+        Step::found_or_into(!is_alike)
+    })
 }
 
 /// Makes `constant` the arm of `union` it is the text of. Answers whether it now fits

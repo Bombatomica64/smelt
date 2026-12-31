@@ -50,7 +50,6 @@ use super::{AccessorNames, ViewInstance, answers_by_code, record_type_params, sc
 use crate::EmitError;
 use crate::accessor_prelude::is_accessor_field;
 use crate::class_getter_slots::instance_getter;
-use crate::deep_equality::mentions_type_param;
 use crate::emitter::{EmitContext, FunctionEmitter};
 
 /// The code by which an instance answers a property.
@@ -101,7 +100,8 @@ pub(super) fn answering(
     }
     let class = crate::classes::find_class(mir, source)?;
     // The view is the same for every instantiation of a generic class.
-    let names_param = |ty: TypeId| !class.type_params.is_empty() && mentions_type_param(mir, ty, 0);
+    let names_param =
+        |ty: TypeId| !class.type_params.is_empty() && mir.types.mentions_type_param(ty);
     if let Some(getter) = instance_getter(mir, source, wanted.name) {
         let is_erased = matches!(mir.types.get(wanted.ty), Some(Type::Unknown));
         let fits = (is_erased || !names_param(getter.read_ty))

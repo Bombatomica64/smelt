@@ -6,7 +6,7 @@
 //! the others: their items are compared one by one, each pair by the rule of its
 //! two types, so no item is erased and no number is rounded.
 
-use smelt_hir::{BinOp, Language, PyEnumData, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Language, PyEnumData, Step, Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClassProtocol, Operand};
 
 use super::object_equality::{
@@ -190,15 +190,14 @@ impl FunctionEmitter<'_> {
 
     /// Whether every part of `ty` that `==` reads has a type of its own.
     fn is_compared_typed(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            None | Some(Type::Unknown | Type::TypeParam { .. }) => false,
-            Some(Type::Union(_)) => self
-                .concrete_union_members(ty)
-                .is_some_and(|members| members.iter().all(|item| self.is_compared_typed(*item))),
-            // A callable and a class carry their own storage.
-            Some(Type::Function(_) | Type::Class { .. }) => true,
-            Some(kind) => kind.children().all(|child| self.is_compared_typed(child)),
-        }
+        !self.mir.types.search(ty, |part, kind| match kind {
+            Type::Unknown | Type::TypeParam { .. } => Step::Found,
+            Type::Union(_) => self
+                .concrete_union_members(part)
+                .map_or(Step::Found, Step::each),
+            Type::Function(_) | Type::Class { .. } => Step::Past,
+            _ => Step::Into,
+        })
     }
 
     /// The body of `eq` of the enum of a Python union of `members`: the two held

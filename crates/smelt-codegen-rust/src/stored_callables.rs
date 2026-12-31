@@ -28,7 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeArgument, TypeArgumentValue, TypeArguments, TypeId};
+use smelt_hir::{Step, Symbol, Type, TypeArgument, TypeArgumentValue, TypeArguments, TypeId};
 use smelt_mir::{Callee, FuncId, LocalId, Mir, Terminator};
 
 use crate::generic_bindings::substitute_existing_type;
@@ -180,21 +180,22 @@ impl StoredCallables {
         let Some(declared) = mir.types.get(ty) else {
             return;
         };
-        // The receiver of a method is its class at its own parameters.
-        if let Type::Class { args, .. } = declared
-            && args.iter().all(|arg| is_type_param(mir, *arg))
-        {
+        if !held && matches!(declared, Type::Function(_) | Type::Optional(..)) {
+            for child in declared.children() {
+                self.visit(mir, child, arguments, held);
+            }
             return;
         }
-        if let Type::Function(function) = declared
-            && held
-        {
-            self.function(mir, &function.params, arguments);
-        }
-        let inner_held = held || !matches!(declared, Type::Function(_) | Type::Optional(..));
-        for child in declared.children() {
-            self.visit(mir, child, arguments, inner_held);
-        }
+        mir.types.search(ty, |_, part| match part {
+            Type::Class { args, .. } if args.iter().all(|arg| is_type_param(mir, *arg)) => {
+                Step::Past
+            }
+            Type::Function(function) => {
+                self.function(mir, &function.params, arguments);
+                Step::Into
+            }
+            _ => Step::Into,
+        });
     }
 
     /// Add the bare type parameters among `params`.

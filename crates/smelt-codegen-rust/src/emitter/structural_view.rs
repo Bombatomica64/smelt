@@ -1351,10 +1351,10 @@ impl FunctionEmitter<'_> {
 
 /// Whether `null` is part of the type `ty`.
 fn mentions_null(mir: &Mir, ty: TypeId) -> bool {
-    mir.types.get(ty).is_some_and(|kind| {
+    mir.types.holds(ty, |kind| {
         matches!(
             kind,
             Type::Optional(_, Absence::Null) | Type::None(Absence::Null)
-        ) || kind.children().any(|child| mentions_null(mir, child))
+        )
     })
 }

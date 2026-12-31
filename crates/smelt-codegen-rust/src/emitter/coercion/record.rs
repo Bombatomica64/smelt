@@ -5,7 +5,7 @@ use crate::emitter::SMELT_CALL;
 use crate::rust::RustExpr;
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Step, Type, TypeId};
 use smelt_mir::Mir;
 
 use crate::emitter::{EmitContext, FunctionEmitter, taken_arguments};
@@ -1071,20 +1071,14 @@ pub(crate) fn emit_function_field(
 /// Whether converting a value of `ty` may convert a record this program
 /// generates, and so whether its conversion is worth a step on the error path.
 pub(crate) fn type_holds_generated_record(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::Class { name, .. }) => mir.has_class(*name) || mir.has_interface(*name),
-        Some(
-            Type::List(item)
-            | Type::Optional(item, _)
-            | Type::Set(item)
-            | Type::Dict(_, item)
-            | Type::JsMap(_, item),
-        ) => type_holds_generated_record(mir, *item),
-        Some(Type::Tuple(items) | Type::Union(items)) => items
-            .iter()
-            .any(|item| type_holds_generated_record(mir, *item)),
-        _ => false,
-    }
+    mir.types.search(ty, |_, kind| match kind {
+        Type::Class { name, .. } => Step::found(mir.has_class(*name) || mir.has_interface(*name)),
+        Type::Dict(_, item) | Type::JsMap(_, item) => Step::Each(vec![*item]),
+        Type::List(_) | Type::Optional(..) | Type::Set(_) | Type::Tuple(_) | Type::Union(_) => {
+            Step::Into
+        }
+        _ => Step::Past,
+    })
 }
 
 /// Whether a property of type `ty` holds an `int32`, absent or not: the error

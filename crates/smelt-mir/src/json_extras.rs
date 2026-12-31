@@ -29,7 +29,7 @@
 
 use std::collections::BTreeSet;
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Step, Symbol, Type, TypeId};
 
 use crate::type_arguments::substitute_late;
 use crate::{BasicBlock, Callee, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator};
@@ -114,7 +114,7 @@ pub fn records_built_as(mir: &Mir, targets: &[TypeId]) -> Vec<Symbol> {
     }
     let mut found = BTreeSet::new();
     for target in targets {
-        collect_built(mir, *target, &mut found, 0);
+        collect_built(mir, *target, &mut found);
     }
     // Close the set under record-to-record copies; each round only adds.
     loop {
@@ -162,31 +162,18 @@ fn bodies(mir: &Mir) -> impl Iterator<Item = Body<'_>> {
 }
 
 /// Record the plain interface records a decode into `ty` builds.
-fn collect_built(mir: &Mir, ty: TypeId, found: &mut BTreeSet<u32>, depth: usize) {
-    if depth > MAX_DEPTH {
-        return;
-    }
-    match mir.types.get(ty) {
-        Some(Type::List(item) | Type::Optional(item, _) | Type::Dict(_, item)) => {
-            collect_built(mir, *item, found, depth.saturating_add(1));
-        }
-        Some(Type::Tuple(items) | Type::Union(items)) => {
-            for item in items {
-                collect_built(mir, *item, found, depth.saturating_add(1));
+fn collect_built(mir: &Mir, ty: TypeId, found: &mut BTreeSet<u32>) {
+    mir.types.search(ty, |part, kind| match kind {
+        Type::Dict(_, item) => Step::Each(vec![*item]),
+        Type::List(_) | Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+        Type::Class { name, .. } => match plain_record_fields(mir, part) {
+            Some(fields) if found.insert(name.0) => {
+                Step::Each(fields.iter().map(|(_, field_ty)| *field_ty).collect())
             }
-        }
-        Some(Type::Class { name, .. }) => {
-            let Some(fields) = plain_record_fields(mir, ty) else {
-                return;
-            };
-            if found.insert(name.0) {
-                for field_ty in fields.iter().map(|(_, field_ty)| *field_ty) {
-                    collect_built(mir, field_ty, found, depth.saturating_add(1));
-                }
-            }
-        }
-        _ => {}
-    }
+            _ => Step::Past,
+        },
+        _ => Step::Past,
+    });
 }
 
 /// The declared fields `(name, type)` of `ty` when it names a plain record a
@@ -270,8 +257,7 @@ fn flow(mir: &Mir, source: TypeId, dest: TypeId, found: &mut BTreeSet<u32>, dept
     if source == dest || depth > MAX_DEPTH {
         return;
     }
-    let mut sources = Vec::new();
-    shallow_records(mir, source, &mut sources, 0);
+    let sources = shallow_records(mir, source);
     let carried = sources
         .iter()
         .filter(|ty| matches!(mir.types.get(**ty), Some(Type::Class { name, .. }) if found.contains(&name.0)))
@@ -280,8 +266,7 @@ fn flow(mir: &Mir, source: TypeId, dest: TypeId, found: &mut BTreeSet<u32>, dept
     if carried.is_empty() {
         return;
     }
-    let mut dests = Vec::new();
-    shallow_records(mir, dest, &mut dests, 0);
+    let dests = shallow_records(mir, dest);
     for dest_record in dests {
         let Some(Type::Class { name, .. }) = mir.types.get(dest_record) else {
             continue;
@@ -308,22 +293,20 @@ fn flow(mir: &Mir, source: TypeId, dest: TypeId, found: &mut BTreeSet<u32>, dept
 
 /// The record types `ty` holds directly: itself, or behind optionals,
 /// lists, union arms, tuple items and dictionary values.
-fn shallow_records(mir: &Mir, ty: TypeId, out: &mut Vec<TypeId>, depth: usize) {
-    if depth > MAX_DEPTH {
-        return;
-    }
-    match mir.types.get(ty) {
-        Some(Type::List(item) | Type::Optional(item, _) | Type::Dict(_, item)) => {
-            shallow_records(mir, *item, out, depth.saturating_add(1));
-        }
-        Some(Type::Tuple(items) | Type::Union(items)) => {
-            for item in items {
-                shallow_records(mir, *item, out, depth.saturating_add(1));
+fn shallow_records(mir: &Mir, ty: TypeId) -> Vec<TypeId> {
+    let mut out = Vec::new();
+    mir.types.search(ty, |part, kind| match kind {
+        Type::Dict(_, item) => Step::Each(vec![*item]),
+        Type::List(_) | Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+        Type::Class { .. } => {
+            if !out.contains(&part) {
+                out.push(part);
             }
+            Step::Past
         }
-        Some(Type::Class { .. }) if !out.contains(&ty) => out.push(ty),
-        _ => {}
-    }
+        _ => Step::Past,
+    });
+    out
 }
 
 /// The type of `operand` in a body with `locals`.

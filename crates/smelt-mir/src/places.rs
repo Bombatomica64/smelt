@@ -355,8 +355,7 @@ impl<'mir> Places<'mir> {
     /// Whether a value of type `ty` can have a text in it, not counting the properties
     /// of objects.
     fn holds_text(&self, ty: TypeId) -> bool {
-        let found = self.mir.types.get(ty);
-        found.is_some_and(|own| own.is_text() || own.children().any(|part| self.holds_text(part)))
+        self.mir.types.holds(ty, Type::is_text)
     }
 
     /// A new place.
@@ -476,18 +475,10 @@ impl<'mir> Places<'mir> {
             seen = given.clone();
         }
         // A type that names no parameter is the same in every use.
-        if seen.bound.is_some() && !self.is_generic(self.node(seen.place).ty) {
+        if seen.bound.is_some() && !self.mir.types.mentions_type_param(self.node(seen.place).ty) {
             seen.bound = None;
         }
         seen
-    }
-
-    /// Whether `ty` names a type parameter.
-    fn is_generic(&self, ty: TypeId) -> bool {
-        self.mir.types.get(ty).is_some_and(|own| {
-            matches!(own, Type::TypeParam { .. })
-                || own.children().any(|part| self.is_generic(part))
-        })
     }
 
     /// The part of `seen` at `position`.

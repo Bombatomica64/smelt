@@ -375,13 +375,10 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
         params: &[TypeParamDef],
     ) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            None => false,
-            Some(Type::TypeParam { name }) => params.iter().any(|param| param.name == *name),
-            Some(other) => other
-                .children()
-                .any(|child| self.mentions_type_params(child, params)),
-        }
+        self.ctx.krate.types.holds(ty, |kind| {
+            kind.param()
+                .is_some_and(|name| params.iter().any(|param| param.name == name))
+        })
     }
 
     /// Whether type parameter `name` occurs in `ty` at a position no union encloses.

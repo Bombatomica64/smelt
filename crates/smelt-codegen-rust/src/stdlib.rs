@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use smelt_hir::Type;
+use smelt_hir::{Step, Type};
 use smelt_mir::{Constant, Mir, Operand, Read, Rvalue, Statement};
 
 /// Iterates over all rvalues that can require generated backend dependencies.
@@ -177,25 +177,17 @@ pub(crate) fn host_override_slot_suffix(name: &str) -> String {
 /// A tuple of such members qualifies in a Python program, where a tuple hashes
 /// and compares by value. A JavaScript tuple is an array, compared by identity.
 pub(crate) fn module_hash_set_key_safe(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
-        Some(Type::Optional(inner, _)) => module_hash_set_key_safe(mir, *inner),
-        // A Python union compares its numbers across arms (`1 == True`), which
-        // its enum's own member test does, not a derived hash.
-        Some(Type::Union(items)) => {
+    !mir.types.search(ty, |_, kind| match kind {
+        Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr => Step::Past,
+        Type::Optional(..) => Step::Into,
+        Type::Union(_) => Step::found_or_into(has_python(mir)),
+        Type::Tuple(items) if has_python(mir) => Step::each(
             items
                 .iter()
-                .all(|item| module_hash_set_key_safe(mir, *item))
-                && !has_python(mir)
-        }
-        Some(Type::Tuple(items)) => {
-            items.iter().all(|item| {
-                matches!(mir.types.get(*item), Some(Type::None(_)))
-                    || module_hash_set_key_safe(mir, *item)
-            }) && has_python(mir)
-        }
-        _ => false,
-    }
+                .filter(|item| !matches!(mir.types.get(**item), Some(Type::None(_)))),
+        ),
+        _ => Step::Found,
+    })
 }
 
 /// Whether the program has Python source: its tuples are values, as its dicts

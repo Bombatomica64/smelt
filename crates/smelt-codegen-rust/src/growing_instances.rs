@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use smelt_hir::strong_components::{edges_on_cycles, strong_components};
-use smelt_hir::{Language, Symbol, Type, TypeArgumentValue, TypeId};
+use smelt_hir::{Language, Step, Symbol, Type, TypeArgumentValue, TypeId};
 use smelt_mir::{BasicBlock, Callee, FuncId, LocalDecl, Mir, MirFunction, Operand, Terminator};
 
 use crate::generic_bindings::{collect_type_param_occurrences, operand_type_in};
@@ -120,16 +120,15 @@ fn arguments_given(
 /// Match `given` against `declared`, part by part, and note what each type
 /// parameter of `declared` is.
 fn match_params(mir: &Mir, declared: TypeId, given: TypeId, found: &mut Vec<(Symbol, TypeId)>) {
-    let (Some(slot), Some(value)) = (mir.types.get(declared), mir.types.get(given)) else {
-        return;
-    };
-    if let Type::TypeParam { name } = slot {
-        found.push((*name, given));
-        return;
-    }
-    if std::mem::discriminant(slot) == std::mem::discriminant(value) {
-        for (part, given_part) in slot.children().zip(value.children()) {
-            match_params(mir, part, given_part, found);
-        }
-    }
+    mir.types
+        .search_pairs((declared, given), |(_, given), slot, value| {
+            if let Type::TypeParam { name } = slot {
+                found.push((*name, given));
+                Step::Past
+            } else if std::mem::discriminant(slot) == std::mem::discriminant(value) {
+                Step::Into
+            } else {
+                Step::Past
+            }
+        });
 }

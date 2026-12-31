@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
 
 use crate::Mir;
 
@@ -165,127 +165,24 @@ pub(super) fn substitute_type_id(
     ty: TypeId,
     substitutions: &HashMap<Symbol, TypeId>,
 ) -> TypeId {
-    match mir.types.get(ty).cloned() {
-        Some(Type::TypeParam { name }) => substitutions.get(&name).copied().unwrap_or(ty),
-        Some(Type::List(item)) => {
-            let substituted_item = substitute_type_id(mir, item, substitutions);
-            mir.types.intern(Type::List(substituted_item))
-        }
-        Some(Type::Set(item)) => {
-            let substituted_item = substitute_type_id(mir, item, substitutions);
-            mir.types.intern(Type::Set(substituted_item))
-        }
-        Some(Type::Dict(key, value)) => {
-            let substituted_key = substitute_type_id(mir, key, substitutions);
-            let substituted_value = substitute_type_id(mir, value, substitutions);
-            mir.types
-                .intern(Type::Dict(substituted_key, substituted_value))
-        }
-        Some(Type::JsMap(key, value)) => {
-            let substituted_key = substitute_type_id(mir, key, substitutions);
-            let substituted_value = substitute_type_id(mir, value, substitutions);
-            mir.types
-                .intern(Type::JsMap(substituted_key, substituted_value))
-        }
-        Some(Type::Tuple(items)) => {
-            let substituted_items = items
-                .into_iter()
-                .map(|item| substitute_type_id(mir, item, substitutions))
-                .collect();
-            mir.types.intern(Type::Tuple(substituted_items))
-        }
-        Some(Type::Optional(item, absence)) => {
-            let substituted_item = substitute_type_id(mir, item, substitutions);
-            smelt_hir::type_normalize::wrap_optional(&mut mir.types, substituted_item, absence)
-        }
-        Some(Type::Union(items)) => {
-            let substituted_items = items
-                .into_iter()
-                .map(|item| substitute_type_id(mir, item, substitutions))
-                .collect();
-            mir.types.intern(Type::Union(substituted_items))
-        }
-        Some(Type::Class { name, args }) => {
-            let substituted_args = args
-                .into_iter()
-                .map(|arg| substitute_type_id(mir, arg, substitutions))
-                .collect();
-            mir.types.intern(Type::Class {
-                name,
-                args: substituted_args,
-            })
-        }
-        Some(Type::Function(mut function)) => {
-            function.params = function
-                .params
-                .into_iter()
-                .map(|param| substitute_type_id(mir, param, substitutions))
-                .collect();
-            function.return_ty = substitute_type_id(mir, function.return_ty, substitutions);
-            mir.types.intern(Type::Function(function))
-        }
-        Some(Type::Future(item)) => {
-            let substituted_item = substitute_type_id(mir, item, substitutions);
-            mir.types.intern(Type::Future(substituted_item))
-        }
-        Some(Type::Mapped(base)) => {
-            let substituted_base = substitute_type_id(mir, base, substitutions);
-            mir.types.intern(Type::Mapped(substituted_base))
-        }
-        Some(Type::Generator {
-            is_async,
-            yield_ty,
-            return_ty,
-            next_ty,
-        }) => {
-            let substituted_yield = substitute_type_id(mir, yield_ty, substitutions);
-            let substituted_return = substitute_type_id(mir, return_ty, substitutions);
-            let substituted_next = substitute_type_id(mir, next_ty, substitutions);
-            mir.types.intern(Type::Generator {
-                is_async,
-                yield_ty: substituted_yield,
-                return_ty: substituted_return,
-                next_ty: substituted_next,
-            })
-        }
-        Some(Type::GeneratorResult {
-            yield_ty,
-            return_ty,
-        }) => {
-            let substituted_yield = substitute_type_id(mir, yield_ty, substitutions);
-            let substituted_return = substitute_type_id(mir, return_ty, substitutions);
-            mir.types.intern(Type::GeneratorResult {
-                yield_ty: substituted_yield,
-                return_ty: substituted_return,
-            })
-        }
-        // Never a MIR type (see `Type::IndexedAccess`); substituted position
-        // by position like every other constructor, and never evaluated here.
-        Some(Type::IndexedAccess { object, index }) => {
-            let substituted_object = substitute_type_id(mir, object, substitutions);
-            let substituted_index = substitute_type_id(mir, index, substitutions);
-            mir.types.intern(Type::IndexedAccess {
-                object: substituted_object,
-                index: substituted_index,
-            })
-        }
-        Some(
-            Type::Bool
-            | Type::Int
-            | Type::PyInt
-            | Type::FixedInt(_)
-            | Type::BigInt
-            | Type::Float
-            | Type::String
-            | Type::Variants(_)
-            | Type::PyStr
-            | Type::Symbol
-            | Type::PropKey
-            | Type::Unknown
-            | Type::PyValue
-            | Type::Never
-            | Type::None(_),
-        )
-        | None => ty,
+    smelt_hir::substituted(&mut Wrapping(&mut mir.types), ty, substitutions).unwrap_or(ty)
+}
+
+/// The table, with each absence around a substituted type where the emitter expects it
+/// ([`smelt_hir::type_normalize::wrap_optional`]).
+struct Wrapping<'a>(&'a mut TypeInterner);
+
+impl smelt_hir::Table for Wrapping<'_> {
+    fn types(&self) -> &TypeInterner {
+        self.0
+    }
+
+    fn put(&mut self, ty: Type) -> Option<TypeId> {
+        Some(match ty {
+            Type::Optional(item, absence) => {
+                smelt_hir::type_normalize::wrap_optional(self.0, item, absence)
+            }
+            other => self.0.intern(other),
+        })
     }
 }

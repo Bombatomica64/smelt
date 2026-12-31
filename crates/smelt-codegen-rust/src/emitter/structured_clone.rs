@@ -617,6 +617,7 @@ impl FunctionEmitter<'_> {
             // ([`Self::held_bounds`]): the frontend leaves a value typed by one of a
             // function to the erased helper.
             Type::TypeParam { .. } => true,
+            Type::Union(_) if self.mir.types.is_part_of_itself(ty) && !visiting.insert(ty) => true,
             Type::Union(members) if self.concrete_union_members(ty).is_some() => {
                 self.all_cloneable(members, records, visiting)?
             }

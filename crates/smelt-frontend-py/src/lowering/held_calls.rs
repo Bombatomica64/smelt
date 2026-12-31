@@ -156,10 +156,10 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` holds a future, which only its own type reads.
     fn answers_future(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| match kind {
-            Type::Future(_) => true,
-            Type::Function(_) => false,
-            _ => kind.children().any(|child| self.answers_future(child)),
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::Future(_) => Step::Found,
+            Type::Function(_) => Step::Past,
+            _ => Step::Into,
         })
     }
 

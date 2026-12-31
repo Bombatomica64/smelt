@@ -11,7 +11,7 @@ use crate::emitter::counted_calls::can_hold;
 use crate::enum_writer::{ArmValue, EnumArm, EnumDecl};
 use crate::rust::RustExpr;
 use crate::rust::RustType;
-use smelt_hir::{Absence, type_normalize::peel_optional};
+use smelt_hir::{Absence, Step, type_normalize::peel_optional};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -124,7 +124,7 @@ impl FunctionEmitter<'_> {
         substitution: &TypeSubstitution<'_>,
     ) -> Result<RustType, EmitError> {
         let mut params = Vec::new();
-        self.collect_union_type_params(argument, &mut params)?;
+        self.collect_union_type_params(argument, &mut params);
         if params
             .iter()
             .any(|param| substitution.resolve(*param).is_err())
@@ -153,31 +153,22 @@ impl FunctionEmitter<'_> {
         };
         let mut params = Vec::new();
         for member in members {
-            self.collect_union_type_params(*member, &mut params)?;
+            self.collect_union_type_params(*member, &mut params);
         }
         Ok(params)
     }
 
     /// Walk one union member type and retain each free parameter once. One of a
     /// function value's own signature is an erased value, not a parameter of the enum.
-    fn collect_union_type_params(
-        &self,
-        ty: TypeId,
-        params: &mut Vec<Symbol>,
-    ) -> Result<(), EmitError> {
-        let Some(kind) = self.mir.types.get(ty) else {
-            return Err(EmitError::new("union member references an unknown type"));
-        };
-        if let Type::TypeParam { name } = kind {
-            if !name.is_own_param() && !params.contains(name) {
+    fn collect_union_type_params(&self, ty: TypeId, params: &mut Vec<Symbol>) {
+        self.mir.types.for_each_part(ty, |_, kind| {
+            if let Type::TypeParam { name } = kind
+                && !name.is_own_param()
+                && !params.contains(name)
+            {
                 params.push(*name);
             }
-        } else {
-            for child in kind.children() {
-                self.collect_union_type_params(child, params)?;
-            }
-        }
-        Ok(())
+        });
     }
 
     /// The overrides a union with an arm that can be absent has of
@@ -1339,7 +1330,7 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             let mut member_params = Vec::new();
-            self.collect_union_type_params(member, &mut member_params)?;
+            self.collect_union_type_params(member, &mut member_params);
             // A callable member has no `SmeltFromUnknown` impl (an
             // `Rc<dyn Fn>` is rebuilt as an adapter closure around the erased
             // function), so it takes the value-extraction path rendered in the
@@ -3321,20 +3312,11 @@ impl FunctionEmitter<'_> {
 /// Whether `ty` holds a type parameter inside a generated nominal type (a
 /// class or interface argument, or a nested union), where `inside_nominal`
 /// says the walk is already under one. See `emit_union_definitions`.
-fn member_nests_type_param_in_nominal(mir: &Mir, ty: TypeId, inside_nominal: bool) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::TypeParam { .. }) => inside_nominal,
-        Some(Type::Class { args, .. }) => args
-            .iter()
-            .any(|arg| member_nests_type_param_in_nominal(mir, *arg, true)),
-        Some(Type::Union(items)) => items
-            .iter()
-            .any(|item| member_nests_type_param_in_nominal(mir, *item, true)),
-        Some(other) => other
-            .children()
-            .any(|child| member_nests_type_param_in_nominal(mir, child, inside_nominal)),
-        None => false,
-    }
+fn member_nests_type_param_in_nominal(mir: &Mir, ty: TypeId) -> bool {
+    mir.types.search(ty, |part, kind| match kind {
+        Type::Class { .. } | Type::Union(_) => Step::found(mir.types.mentions_type_param(part)),
+        _ => Step::Into,
+    })
 }
 
 /// The `SmeltToPropKey` impl of the union enum `target`, whose arms all name a
@@ -3464,7 +3446,7 @@ pub(crate) fn emit_union_definitions(
         let bounded_clone = !params.is_empty()
             && members
                 .iter()
-                .any(|member| member_nests_type_param_in_nominal(mir, *member, false));
+                .any(|member| member_nests_type_param_in_nominal(mir, *member));
         let mut arms = Vec::with_capacity(members.len());
         for (member_index, member) in members.iter().enumerate() {
             let ty = emitter

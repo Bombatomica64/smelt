@@ -1,25 +1,19 @@
 impl ModuleBuilder<'_> {
     /// Return whether a type can be represented by Python JSON serialization helpers.
     fn is_json_serializable_type(&self, ty: smelt_hir::TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            // What a value of no static type holds is asked when it is written.
-            Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr | Type::PyValue) => true,
-            Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
-                self.is_json_serializable_type(*item)
+        let types = &self.ctx.krate.types;
+        !types.search(ty, |part, kind| match kind {
+            Type::Bool | Type::PyInt | Type::Float | Type::PyStr | Type::PyValue | Type::None(_) => Step::Past,
+            Type::List(_) | Type::Set(_) | Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+            Type::Class { .. } if self.data_enum_of(part).is_some() => Step::Past,
+            Type::Class { .. } => self.any_length_item(part).map_or(Step::Found, |item| Step::Each(vec![item])),
+            Type::Dict(key, value)
+                if matches!(types.get(*key), Some(Type::PyStr | Type::PyInt | Type::Bool)) || self.data_enum_of(*key).is_some() =>
+            {
+                Step::Each(vec![*value])
             }
-            Some(Type::Tuple(items) | Type::Union(items)) => items
-                .iter()
-                .all(|item| self.is_json_serializable_type(*item)),
-            Some(Type::None(_)) => true,
-            Some(Type::Class { .. }) => {
-                self.data_enum_of(ty).is_some() || self.any_length_item(ty).is_some_and(|item| self.is_json_serializable_type(item))
-            }
-            Some(Type::Dict(key, value)) => {
-                (matches!(self.ctx.krate.types.get(*key), Some(Type::PyStr | Type::PyInt | Type::Bool)) || self.data_enum_of(*key).is_some())
-                    && self.is_json_serializable_type(*value)
-            }
-            _ => false,
-        }
+            _ => Step::Found,
+        })
     }
 
     /// Whether a tuple appears anywhere in the JSON-compatible type `ty`.
@@ -48,13 +42,12 @@ impl ModuleBuilder<'_> {
 
     /// Whether a set appears anywhere in the JSON-compatible type `ty`.
     fn contains_set_type(&self, ty: smelt_hir::TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Set(_)) => true,
-            Some(Type::List(item) | Type::Optional(item, _)) => self.contains_set_type(*item),
-            Some(Type::Tuple(items) | Type::Union(items)) => items.iter().any(|item| self.contains_set_type(*item)),
-            Some(Type::Dict(_, value)) => self.contains_set_type(*value),
-            _ => false,
-        }
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::Set(_) => Step::Found,
+            Type::List(_) | Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+            Type::Dict(_, value) => Step::Each(vec![*value]),
+            _ => Step::Past,
+        })
     }
 
     /// Lower primitive Python conversion builtins for bool, int, float, and string values.

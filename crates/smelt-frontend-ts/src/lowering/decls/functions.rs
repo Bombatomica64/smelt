@@ -13,7 +13,7 @@ use crate::lowering::{AssertionNarrowing, ModuleBuilder, RestParam};
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasureReason, Function, FunctionOwner, FunctionType, Item, LocalDecl, Param, Type,
+    Body, ErasureReason, Function, FunctionOwner, FunctionType, Item, LocalDecl, Param, Step, Type,
 };
 use smelt_ts_model::TsTypeKind;
 
@@ -921,30 +921,26 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
         is_record: &dyn Fn(smelt_hir::TypeId) -> bool,
     ) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            None
-            | Some(
-                Type::Unknown
-                | Type::TypeParam { .. }
-                | Type::IndexedAccess { .. }
-                | Type::Never
-                | Type::None(_)
-                | Type::Optional(..),
-            ) => false,
-            Some(Type::Class { name, .. }) => {
-                is_record(ty)
+        !self.ctx.krate.types.search(ty, |part, kind| match kind {
+            Type::Unknown
+            | Type::TypeParam { .. }
+            | Type::IndexedAccess { .. }
+            | Type::Never
+            | Type::None(_)
+            | Type::Optional(..) => Step::Found,
+            Type::Class { name, .. } => {
+                let is_typed = is_record(part)
                     || self
                         .ctx
                         .krate
                         .symbols
                         .get(*name)
                         .and_then(smelt_stdlib::typescript_stdlib_class)
-                        .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type)
+                        .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type);
+                Step::found(!is_typed)
             }
-            Some(kind) => kind
-                .children()
-                .all(|part| self.is_typed_arm(part, is_record)),
-        }
+            _ => Step::Into,
+        })
     }
 
     /// Whether the class or interface `name` of the program is lowered already.
