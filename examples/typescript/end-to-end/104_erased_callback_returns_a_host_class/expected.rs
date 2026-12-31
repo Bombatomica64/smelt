@@ -3559,7 +3559,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -5965,7 +5965,7 @@ impl IntoSmeltUnknown for SmeltUnion4 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
             Self::M0(value) => SmeltUnknown::Bool(value),
-            Self::M1(value) => { let smelt_function_value = value; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>((smelt_function_value)(smelt_read_number(smelt_seen_not_null(&smelt_given0.unwrap_or(SmeltUnknown::Undefined), "number"))).into_smelt_unknown()) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } },
+            Self::M1(value) => { let smelt_function_value = value; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>((smelt_function_value)(smelt_untyped_number(smelt_seen_not_null(&smelt_given0.unwrap_or(SmeltUnknown::Undefined), "number"))).into_smelt_unknown()) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } },
         }
     }
 }

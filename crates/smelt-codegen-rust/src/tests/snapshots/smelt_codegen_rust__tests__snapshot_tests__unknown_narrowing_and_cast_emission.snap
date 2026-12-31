@@ -16,10 +16,10 @@ fn read_string(value: SmeltUnknown) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::String(_));
     if _smelt_tmp_1 {
-    _smelt_tmp_2 = smelt_read_text(smelt_not_null(value, "string"));
+    _smelt_tmp_2 = smelt_untyped_text(smelt_not_null(value, "string"));
     return _smelt_tmp_2;
     } else {
-    _smelt_tmp_3 = smelt_read_text(smelt_not_null(value, "string"));
+    _smelt_tmp_3 = smelt_untyped_text(smelt_not_null(value, "string"));
     return _smelt_tmp_3;
     }
 }

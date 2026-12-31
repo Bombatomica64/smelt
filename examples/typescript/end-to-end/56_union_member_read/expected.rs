@@ -3633,7 +3633,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -5969,7 +5969,7 @@ impl SmeltUnion6 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "number | InitLike | Response");
         if let SmeltUnknown::Object(smelt_host) = &value { if let Some(smelt_origin) = smelt_host.smelt_origin::<SmeltResponse>() { return Self::M2(smelt_origin); } }
-        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_read_number(&value)); }
+        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_untyped_number(&value)); }
         if matches!(value, SmeltUnknown::Object(_)) { return Self::M1(__smelt_from_unknown_record_0((value).into_smelt_unknown())); }
         Self::M2(<SmeltResponse as SmeltFromUnknown>::smelt_from_unknown(value))
     }
@@ -6095,7 +6095,7 @@ fn main() {
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> InitLike {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; InitLike { headers: smelt_erased_record_member(&smelt_record_map, "headers").cloned().and_then(|smelt_value| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some(<SmeltHeaders as SmeltFromUnknown>::smelt_from_unknown(smelt_value)) }), status: smelt_erased_record_member(&smelt_record_map, "status").cloned().and_then(|smelt_value| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some(smelt_read_number(smelt_seen_not_null(&smelt_value, "number"))) }) } } }, smelt_other => smelt_throw_not_a_record("InitLike", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; InitLike { headers: smelt_erased_record_member(&smelt_record_map, "headers").cloned().and_then(|smelt_value| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some(<SmeltHeaders as SmeltFromUnknown>::smelt_from_unknown(smelt_value)) }), status: smelt_erased_record_member(&smelt_record_map, "status").cloned().and_then(|smelt_value| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some(smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number"))) }) } } }, smelt_other => smelt_throw_not_a_record("InitLike", &smelt_other) }
 }
 
 impl SmeltUnion6 {

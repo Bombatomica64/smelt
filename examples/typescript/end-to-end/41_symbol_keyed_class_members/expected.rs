@@ -3478,7 +3478,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -3490,12 +3490,12 @@ fn smelt_read_number(value: &SmeltUnknown) -> f64 {
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -5706,12 +5706,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     holder = _smelt_tmp_10;
     _smelt_tmp_11 = holder.__smelt_get___smelt_symbol_unique__at_813();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_11))); };
-    _smelt_tmp_13 = smelt_read_number(smelt_seen_not_null(&smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number(smelt_receiver.__smelt_symbol_unique_described_at_841(smelt_read_number(smelt_seen_not_null(&smelt_given0.unwrap_or(SmeltUnknown::Undefined), "number"))) as f64)) }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_described_at_841")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![SmeltUnknown::Number(1.0 as f64)]), "value"), "number"));
+    _smelt_tmp_13 = smelt_untyped_number(smelt_seen_not_null(&smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number(smelt_receiver.__smelt_symbol_unique_described_at_841(smelt_untyped_number(smelt_seen_not_null(&smelt_given0.unwrap_or(SmeltUnknown::Undefined), "number"))) as f64)) }); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_described_at_841")); smelt_register_function_length_once(&smelt_method, 1.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![SmeltUnknown::Number(1.0 as f64)]), "value"), "number"));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_13))); };
-    _smelt_tmp_15 = smelt_read_text(smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_for_shared()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_for_shared")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string"));
+    _smelt_tmp_15 = smelt_untyped_text(smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_for_shared()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_for_shared")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
-    _smelt_tmp_17 = smelt_read_text(smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_unique_same_at_914()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_same_at_914")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string"));
-    _smelt_tmp_18 = smelt_read_text(smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_unique_same_at_945()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_same_at_945")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string"));
+    _smelt_tmp_17 = smelt_untyped_text(smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_unique_same_at_914()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_same_at_914")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string"));
+    _smelt_tmp_18 = smelt_untyped_text(smelt_not_null(smelt_call_erased(({ let smelt_receiver = holder.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::String((smelt_receiver.__smelt_symbol_unique_same_at_945()).into()))); smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Holder::__smelt_symbol_unique_same_at_945")); smelt_register_function_length_once(&smelt_method, 0.0); SmeltUnknown::Function(smelt_method) }).clone(), Into::into(vec![]), "value").clone(), "string"));
     _smelt_tmp_19 = _smelt_tmp_17 + &_smelt_tmp_18;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19)); };
     let _smelt_tmp_21: JsString = holder.plain();

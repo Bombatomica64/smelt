@@ -3846,12 +3846,12 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -3866,7 +3866,7 @@ fn smelt_text_entries(text: &JsString) -> impl Iterator<Item = (JsString, SmeltU
 
 /// The dictionary of `item`s an erased value holds: an object as `object`
 /// answers it, else what is under the indices of an array or a text, in a new one.
-fn smelt_read_dictionary<V: Clone, Item: Fn(SmeltUnknown) -> V>(value: SmeltUnknown, item: Item, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+fn smelt_untyped_dictionary<V: Clone, Item: Fn(SmeltUnknown) -> V>(value: SmeltUnknown, item: Item, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
     match value {
         SmeltUnknown::Object(values) => object(values, &item),
         SmeltUnknown::Array(values) => values.into_iter().enumerate().map(|(index, value)| (JsString::from(index.to_string()), item(value))).collect(),
@@ -3880,11 +3880,11 @@ fn smelt_converted_entries<V: Clone>(object: SmeltObject, item: &impl Fn(SmeltUn
     SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (key, item(value))))
 }
 
-/// [`smelt_read_dictionary`] where an object that shows a typed value or a
+/// [`smelt_untyped_dictionary`] where an object that shows a typed value or a
 /// class is read and written through the dictionary, `erase` taking an item
 /// back. `admitting` tells a view of a typed value which values are items.
-fn smelt_read_viewed_dictionary<V: Clone + 'static, Item: Fn(SmeltUnknown) -> V + Clone + 'static>(value: SmeltUnknown, item: Item, erase: impl Fn(&V) -> SmeltUnknown + Clone + 'static, admitting: impl FnOnce(SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V>, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
-    smelt_read_dictionary(value, item, |values, item| {
+fn smelt_untyped_viewed_dictionary<V: Clone + 'static, Item: Fn(SmeltUnknown) -> V + Clone + 'static>(value: SmeltUnknown, item: Item, erase: impl Fn(&V) -> SmeltUnknown + Clone + 'static, admitting: impl FnOnce(SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V>, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+    smelt_untyped_dictionary(value, item, |values, item| {
         values.smelt_typed_view(item.clone(), erase).map_or_else(|| object(values, item), admitting)
     })
 }
@@ -6299,8 +6299,8 @@ impl SmeltLiveObject for Names {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "first" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_read_text(smelt_not_null(value, "string")); self.0.borrow_mut().first = smelt_field_value; return Ok(()); }
-        if key == "last" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_read_text(smelt_not_null(value, "string")); self.0.borrow_mut().last = smelt_field_value; return Ok(()); }
+        if key == "first" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().first = smelt_field_value; return Ok(()); }
+        if key == "last" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().last = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -6337,9 +6337,9 @@ impl SmeltFromUnknown for Names {
 }
 fn main() {
     let names: Names = Names(::std::rc::Rc::new(::std::cell::RefCell::new(NamesInner { first: smelt_text!("Ada").clone(), last: smelt_text!("Lovelace").clone() })));
-    let _smelt_tmp_2: JsString = join_values(smelt_read_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(names.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_read_text(smelt_not_null(smelt_value, "string")), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into()), |smelt_view| smelt_view, smelt_converted_entries));
+    let _smelt_tmp_2: JsString = join_values(smelt_untyped_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(names.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_text(smelt_not_null(smelt_value, "string")), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into()), |smelt_view| smelt_view, smelt_converted_entries));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_2)); };
-    let _smelt_tmp_4: f64 = longest(&smelt_read_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(names.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_read_text(smelt_not_null(smelt_value, "string")), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into()), |smelt_view| smelt_view, smelt_converted_entries));
+    let _smelt_tmp_4: f64 = longest(&smelt_untyped_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(names.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_text(smelt_not_null(smelt_value, "string")), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into()), |smelt_view| smelt_view, smelt_converted_entries));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_4), names.0.borrow().first.clone())); };
     return;
 }

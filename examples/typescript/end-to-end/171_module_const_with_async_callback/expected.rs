@@ -3573,12 +3573,12 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -6033,7 +6033,7 @@ impl SmeltFromUnknown for Job {
         if let SmeltUnknown::Object(object) = &value {
             if let Some(smelt_field) = object.get("run") {
                 if !smelt_unknown_is_nullish(&smelt_field) {
-                    result.run = { let smelt_source_value = smelt_not_null(smelt_field, "function"); let smelt_function = smelt_erased_callable(&smelt_source_value); if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_original)(smelt_arg0)) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> SmeltFuture<JsString> { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args.push(SmeltUnknown::String(smelt_arg0.into())); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); SmeltFuture::from_erased((smelt_result).into_smelt_unknown(), move |smelt_flattened| Ok::<_, Box<dyn std::error::Error>>(smelt_read_text(smelt_not_null(smelt_flattened, "string")))) }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_not_callable: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> SmeltFuture<JsString> { smelt_value_not_callable() }); smelt_not_callable } } };
+                    result.run = { let smelt_source_value = smelt_not_null(smelt_field, "function"); let smelt_function = smelt_erased_callable(&smelt_source_value); if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_original)(smelt_arg0)) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> SmeltFuture<JsString> { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args.push(SmeltUnknown::String(smelt_arg0.into())); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); SmeltFuture::from_erased((smelt_result).into_smelt_unknown(), move |smelt_flattened| Ok::<_, Box<dyn std::error::Error>>(smelt_untyped_text(smelt_not_null(smelt_flattened, "string")))) }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_not_callable: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> SmeltFuture<JsString> { smelt_value_not_callable() }); smelt_not_callable } } };
                 }
             }
             if smelt_erased_member(&object, "run").is_none() {

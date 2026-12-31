@@ -3678,7 +3678,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -3690,12 +3690,12 @@ fn smelt_read_number(value: &SmeltUnknown) -> f64 {
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -3706,7 +3706,7 @@ fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
 /// The list an erased value holds: an array as `array` answers it, and the
 /// items of anything else that iterates, `limit` of an iterator's at most, in a
 /// new list. An absent value holds none.
-fn smelt_read_list_with<T>(value: SmeltUnknown, limit: usize, array: impl FnOnce(SmeltArray) -> SmeltList<T>, item: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
+fn smelt_untyped_list_with<T>(value: SmeltUnknown, limit: usize, array: impl FnOnce(SmeltArray) -> SmeltList<T>, item: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
     match value {
         SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()),
         SmeltUnknown::Array(values) => array(values),
@@ -3716,9 +3716,9 @@ fn smelt_read_list_with<T>(value: SmeltUnknown, limit: usize, array: impl FnOnce
     }
 }
 
-/// [`smelt_read_list_with`] of items `convert` reads, an array copied.
-fn smelt_read_list<T: 'static>(value: SmeltUnknown, convert: impl Fn(usize, SmeltUnknown) -> T) -> SmeltList<T> {
-    smelt_read_list_with(value, usize::MAX, |values| values.live_list().unwrap_or_else(|| smelt_copied_items(values, &convert)), |item| convert(usize::MAX, item))
+/// [`smelt_untyped_list_with`] of items `convert` reads, an array copied.
+fn smelt_untyped_list<T: 'static>(value: SmeltUnknown, convert: impl Fn(usize, SmeltUnknown) -> T) -> SmeltList<T> {
+    smelt_untyped_list_with(value, usize::MAX, |values| values.live_list().unwrap_or_else(|| smelt_copied_items(values, &convert)), |item| convert(usize::MAX, item))
 }
 
 /// The items of `values`, converted, in a list that is the same object.
@@ -6362,8 +6362,8 @@ impl IntoSmeltUnknown for SmeltUnion8 {
 impl SmeltUnion8 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "number | string | boolean");
-        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_read_number(&value)); }
-        if matches!(value, SmeltUnknown::String(_)) { return Self::M1(smelt_read_text(value)); }
+        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_untyped_number(&value)); }
+        if matches!(value, SmeltUnknown::String(_)) { return Self::M1(smelt_untyped_text(value)); }
         Self::M2(smelt_erased_truthy(&value))
     }
 }
@@ -6407,8 +6407,8 @@ impl IntoSmeltUnknown for SmeltUnion10 {
 impl SmeltUnion10 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "number | string");
-        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_read_number(&value)); }
-        Self::M1(smelt_read_text(value))
+        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_untyped_number(&value)); }
+        Self::M1(smelt_untyped_text(value))
     }
 }
 impl PartialEq for SmeltUnion10 {
@@ -6451,8 +6451,8 @@ impl IntoSmeltUnknown for SmeltUnion13 {
 impl SmeltUnion13 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "number | array");
-        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_read_number(&value)); }
-        Self::M1(smelt_read_list(value.into_smelt_unknown(), |_, smelt_value| { smelt_read_number(smelt_seen_not_null(&smelt_value, "number")) }))
+        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_untyped_number(&value)); }
+        Self::M1(smelt_untyped_list(value.into_smelt_unknown(), |_, smelt_value| { smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")) }))
     }
 }
 impl PartialEq for SmeltUnion13 {
@@ -6495,8 +6495,8 @@ impl IntoSmeltUnknown for SmeltUnion15 {
 impl SmeltUnion15 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "number | array");
-        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_read_number(&value)); }
-        Self::M1(smelt_read_list(value.into_smelt_unknown(), |_, smelt_value| { SmeltUnion13::from_smelt_unknown((smelt_value).into_smelt_unknown()) }))
+        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_untyped_number(&value)); }
+        Self::M1(smelt_untyped_list(value.into_smelt_unknown(), |_, smelt_value| { SmeltUnion13::from_smelt_unknown((smelt_value).into_smelt_unknown()) }))
     }
 }
 impl PartialEq for SmeltUnion15 {
@@ -6539,8 +6539,8 @@ impl IntoSmeltUnknown for SmeltUnion17 {
 impl SmeltUnion17 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "number | array");
-        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_read_number(&value)); }
-        Self::M1(smelt_read_list(value.into_smelt_unknown(), |_, smelt_value| { SmeltUnion15::from_smelt_unknown((smelt_value).into_smelt_unknown()) }))
+        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_untyped_number(&value)); }
+        Self::M1(smelt_untyped_list(value.into_smelt_unknown(), |_, smelt_value| { SmeltUnion15::from_smelt_unknown((smelt_value).into_smelt_unknown()) }))
     }
 }
 impl PartialEq for SmeltUnion17 {
@@ -6587,10 +6587,10 @@ impl IntoSmeltUnknown for SmeltUnion39 {
 impl SmeltUnion39 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "number | array | array | array");
-        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_read_number(&value)); }
-        if matches!(value, SmeltUnknown::Array(_)) { return Self::M1(smelt_read_list(value.into_smelt_unknown(), |_, smelt_value| { smelt_read_number(smelt_seen_not_null(&smelt_value, "number")) })); }
-        if matches!(value, SmeltUnknown::Array(_)) { return Self::M2(smelt_read_list(value.into_smelt_unknown(), |_, smelt_value| { SmeltUnion13::from_smelt_unknown((smelt_value).into_smelt_unknown()) })); }
-        Self::M3(smelt_read_list(value.into_smelt_unknown(), |_, smelt_value| { SmeltUnion15::from_smelt_unknown((smelt_value).into_smelt_unknown()) }))
+        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_untyped_number(&value)); }
+        if matches!(value, SmeltUnknown::Array(_)) { return Self::M1(smelt_untyped_list(value.into_smelt_unknown(), |_, smelt_value| { smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")) })); }
+        if matches!(value, SmeltUnknown::Array(_)) { return Self::M2(smelt_untyped_list(value.into_smelt_unknown(), |_, smelt_value| { SmeltUnion13::from_smelt_unknown((smelt_value).into_smelt_unknown()) })); }
+        Self::M3(smelt_untyped_list(value.into_smelt_unknown(), |_, smelt_value| { SmeltUnion15::from_smelt_unknown((smelt_value).into_smelt_unknown()) }))
     }
 }
 impl PartialEq for SmeltUnion39 {

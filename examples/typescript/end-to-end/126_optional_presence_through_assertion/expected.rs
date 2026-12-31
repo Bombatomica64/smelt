@@ -3879,7 +3879,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -3891,12 +3891,12 @@ fn smelt_read_number(value: &SmeltUnknown) -> f64 {
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -3907,7 +3907,7 @@ fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
 /// The list an erased value holds: an array as `array` answers it, and the
 /// items of anything else that iterates, `limit` of an iterator's at most, in a
 /// new list. An absent value holds none.
-fn smelt_read_list_with<T>(value: SmeltUnknown, limit: usize, array: impl FnOnce(SmeltArray) -> SmeltList<T>, item: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
+fn smelt_untyped_list_with<T>(value: SmeltUnknown, limit: usize, array: impl FnOnce(SmeltArray) -> SmeltList<T>, item: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
     match value {
         SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()),
         SmeltUnknown::Array(values) => array(values),
@@ -3917,9 +3917,9 @@ fn smelt_read_list_with<T>(value: SmeltUnknown, limit: usize, array: impl FnOnce
     }
 }
 
-/// [`smelt_read_list_with`] of items `convert` reads, an array copied.
-fn smelt_read_list<T: 'static>(value: SmeltUnknown, convert: impl Fn(usize, SmeltUnknown) -> T) -> SmeltList<T> {
-    smelt_read_list_with(value, usize::MAX, |values| values.live_list().unwrap_or_else(|| smelt_copied_items(values, &convert)), |item| convert(usize::MAX, item))
+/// [`smelt_untyped_list_with`] of items `convert` reads, an array copied.
+fn smelt_untyped_list<T: 'static>(value: SmeltUnknown, convert: impl Fn(usize, SmeltUnknown) -> T) -> SmeltList<T> {
+    smelt_untyped_list_with(value, usize::MAX, |values| values.live_list().unwrap_or_else(|| smelt_copied_items(values, &convert)), |item| convert(usize::MAX, item))
 }
 
 /// The items of `values`, converted, in a list that is the same object.
@@ -3937,7 +3937,7 @@ fn smelt_text_entries(text: &JsString) -> impl Iterator<Item = (JsString, SmeltU
 
 /// The dictionary of `item`s an erased value holds: an object as `object`
 /// answers it, else what is under the indices of an array or a text, in a new one.
-fn smelt_read_dictionary<V: Clone, Item: Fn(SmeltUnknown) -> V>(value: SmeltUnknown, item: Item, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+fn smelt_untyped_dictionary<V: Clone, Item: Fn(SmeltUnknown) -> V>(value: SmeltUnknown, item: Item, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
     match value {
         SmeltUnknown::Object(values) => object(values, &item),
         SmeltUnknown::Array(values) => values.into_iter().enumerate().map(|(index, value)| (JsString::from(index.to_string()), item(value))).collect(),
@@ -3951,11 +3951,11 @@ fn smelt_converted_entries<V: Clone>(object: SmeltObject, item: &impl Fn(SmeltUn
     SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (key, item(value))))
 }
 
-/// [`smelt_read_dictionary`] where an object that shows a typed value or a
+/// [`smelt_untyped_dictionary`] where an object that shows a typed value or a
 /// class is read and written through the dictionary, `erase` taking an item
 /// back. `admitting` tells a view of a typed value which values are items.
-fn smelt_read_viewed_dictionary<V: Clone + 'static, Item: Fn(SmeltUnknown) -> V + Clone + 'static>(value: SmeltUnknown, item: Item, erase: impl Fn(&V) -> SmeltUnknown + Clone + 'static, admitting: impl FnOnce(SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V>, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
-    smelt_read_dictionary(value, item, |values, item| {
+fn smelt_untyped_viewed_dictionary<V: Clone + 'static, Item: Fn(SmeltUnknown) -> V + Clone + 'static>(value: SmeltUnknown, item: Item, erase: impl Fn(&V) -> SmeltUnknown + Clone + 'static, admitting: impl FnOnce(SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V>, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+    smelt_untyped_dictionary(value, item, |values, item| {
         values.smelt_typed_view(item.clone(), erase).map_or_else(|| object(values, item), admitting)
     })
 }
@@ -6587,8 +6587,8 @@ impl SmeltLiveObject for HandlerSet {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "handler" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_read_text(smelt_not_null(value, "string")); self.0.borrow_mut().handler = smelt_field_value; return Ok(()); }
-        if key == "score" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().score = smelt_field_value; return Ok(()); }
+        if key == "handler" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().handler = smelt_field_value; return Ok(()); }
+        if key == "score" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().score = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -6666,9 +6666,9 @@ impl SmeltLiveObject for HandlerParamsSet {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "handler" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_read_text(smelt_not_null(value, "string")); self.0.borrow_mut().handler = smelt_field_value; return Ok(()); }
-        if key == "score" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().score = smelt_field_value; return Ok(()); }
-        if key == "params" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = smelt_read_viewed_dictionary(smelt_not_null(value, "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_read_text(smelt_not_null(smelt_value, "string")), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into()), |smelt_view| smelt_view, smelt_converted_entries); self.0.borrow_mut().params = smelt_field_value; return Ok(()); }
+        if key == "handler" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().handler = smelt_field_value; return Ok(()); }
+        if key == "score" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().score = smelt_field_value; return Ok(()); }
+        if key == "params" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = smelt_untyped_viewed_dictionary(smelt_not_null(value, "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_text(smelt_not_null(smelt_value, "string")), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into()), |smelt_view| smelt_view, smelt_converted_entries); self.0.borrow_mut().params = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -6745,7 +6745,7 @@ impl SmeltLiveObject for Table {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "methods" { if !matches!(value, SmeltUnknown::Array(_)) { return Err(value); } let smelt_field_value = { let _smelt_conv_list = smelt_conv_enter_list(); smelt_read_list(smelt_not_null(value, "array").into_smelt_unknown(), |_, smelt_value| { { smelt_conv_next_item(); smelt_read_viewed_dictionary(smelt_not_null(smelt_value, "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| __smelt_from_unknown_record_0((smelt_value).into_smelt_unknown()), |smelt_typed| IntoSmeltUnknown::into_smelt_unknown(smelt_typed.clone()), |smelt_view| smelt_view, smelt_converted_entries) } }) }; self.0.borrow_mut().methods = smelt_field_value; return Ok(()); }
+        if key == "methods" { if !matches!(value, SmeltUnknown::Array(_)) { return Err(value); } let smelt_field_value = { let _smelt_conv_list = smelt_conv_enter_list(); smelt_untyped_list(smelt_not_null(value, "array").into_smelt_unknown(), |_, smelt_value| { { smelt_conv_next_item(); smelt_untyped_viewed_dictionary(smelt_not_null(smelt_value, "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| __smelt_from_unknown_record_0((smelt_value).into_smelt_unknown()), |smelt_typed| IntoSmeltUnknown::into_smelt_unknown(smelt_typed.clone()), |smelt_view| smelt_view, smelt_converted_entries) } }) }; self.0.borrow_mut().methods = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -6925,5 +6925,5 @@ impl Table {
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> HandlerSet {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => { let smelt_rebuilt = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: smelt_erased_record_member(&smelt_record_map, "handler").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "HandlerSet", "handler"), |smelt_value| smelt_read_text(smelt_not_null(smelt_value, "string"))), score: smelt_erased_record_member(&smelt_record_map, "score").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "HandlerSet", "score"), |smelt_value| smelt_read_number(smelt_seen_not_null(&smelt_value, "number"))) }))); smelt_record_map.smelt_adopt(&smelt_rebuilt); smelt_rebuilt } } } }, smelt_other => smelt_throw_not_a_record("HandlerSet", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => { let smelt_rebuilt = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: smelt_erased_record_member(&smelt_record_map, "handler").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "HandlerSet", "handler"), |smelt_value| smelt_untyped_text(smelt_not_null(smelt_value, "string"))), score: smelt_erased_record_member(&smelt_record_map, "score").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "HandlerSet", "score"), |smelt_value| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number"))) }))); smelt_record_map.smelt_adopt(&smelt_rebuilt); smelt_rebuilt } } } }, smelt_other => smelt_throw_not_a_record("HandlerSet", &smelt_other) }
 }

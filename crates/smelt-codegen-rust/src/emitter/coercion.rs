@@ -901,11 +901,11 @@ impl FunctionEmitter<'_> {
             // comparison.
             Some(Type::String) => self.untyped_read(
                 Need::UntypedText,
-                format_args!("smelt_read_text({})", smelt_owned_text.delimited()),
+                format_args!("smelt_untyped_text({})", smelt_owned_text.delimited()),
             ),
             Some(Type::PyStr) => self.untyped_read(
                 Need::UntypedText,
-                format_args!("smelt_read_utf8_text({})", smelt_owned_text.looked_at().delimited()),
+                format_args!("smelt_untyped_utf8_text({})", smelt_owned_text.looked_at().delimited()),
             ),
             Some(Type::List(item))
                 if self.list_items_render_as_unknown(target, scope)
@@ -921,7 +921,7 @@ impl FunctionEmitter<'_> {
                 self.untyped_read(
                     Need::UntypedEntries,
                     format_args!(
-                        "smelt_read_entries({}.into_smelt_unknown())",
+                        "smelt_untyped_entries({}.into_smelt_unknown())",
                         text.tight()
                     ),
                 )

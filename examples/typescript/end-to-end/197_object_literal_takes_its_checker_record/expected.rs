@@ -3923,7 +3923,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -3935,12 +3935,12 @@ fn smelt_read_number(value: &SmeltUnknown) -> f64 {
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -7594,7 +7594,7 @@ impl SmeltLiveObject for SmeltRecord355fff2c5e8888da {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "id" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().id = smelt_field_value; return Ok(()); }
+        if key == "id" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().id = smelt_field_value; return Ok(()); }
         if key == "enabled" { if !matches!(value, SmeltUnknown::Bool(_)) { return Err(value); } let smelt_field_value = smelt_erased_truthy(&value); self.0.borrow_mut().enabled = smelt_field_value; return Ok(()); }
         Err(value)
     }
@@ -7684,8 +7684,8 @@ impl SmeltLiveObject for SmeltRecorda086cf5c99222122 {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "depth" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().depth = smelt_field_value; return Ok(()); }
-        if key == "name" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_read_text(smelt_not_null(value, "string")); self.0.borrow_mut().name = smelt_field_value; return Ok(()); }
+        if key == "depth" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().depth = smelt_field_value; return Ok(()); }
+        if key == "name" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().name = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7775,8 +7775,8 @@ impl SmeltLiveObject for SmeltRecord23d53f1d924da528 {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "b" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().b = smelt_field_value; return Ok(()); }
-        if key == "a" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_read_text(smelt_not_null(value, "string")); self.0.borrow_mut().a = smelt_field_value; return Ok(()); }
+        if key == "b" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().b = smelt_field_value; return Ok(()); }
+        if key == "a" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().a = smelt_field_value; return Ok(()); }
         if key == "inner" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = <SmeltRecorda086cf5c99222122 as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown()); self.0.borrow_mut().inner = smelt_field_value; return Ok(()); }
         Err(value)
     }

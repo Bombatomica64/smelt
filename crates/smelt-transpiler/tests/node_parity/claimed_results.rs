@@ -25,7 +25,7 @@ use crate::{generated_fn, verified_program, verify_decided_difference};
 fn claimed_missing_values() -> TestResult {
     let program = verified_program("claimed_missing_values", &[])?;
     ensure(
-        program.contains("SmeltUnknown::Number(smelt_value) => *smelt_value"),
+        program.contains("smelt_untyped_number("),
         "a use that needs the number does not read one",
     )
 }

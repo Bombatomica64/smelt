@@ -3533,12 +3533,12 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -5904,7 +5904,7 @@ pub(crate) async fn entry() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
     });
-    _smelt_tmp_19 = { let _smelt_adapted_callback = _smelt_tmp_18; let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: JsString| (_smelt_adapted_callback)(smelt_arg0, None::<JsString>)); smelt_register_narrowed_callable(&smelt_adapted, { let smelt_function_value = smelt_identity_source; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); let smelt_given1 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_function_value)(smelt_read_text(smelt_not_null(smelt_given0.unwrap_or(SmeltUnknown::Undefined), "string")), smelt_given1.map_or(None::<JsString>, |smelt_value| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some(smelt_read_text(smelt_value)) }))).into())) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } }); smelt_adapted };
+    _smelt_tmp_19 = { let _smelt_adapted_callback = _smelt_tmp_18; let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: JsString| (_smelt_adapted_callback)(smelt_arg0, None::<JsString>)); smelt_register_narrowed_callable(&smelt_adapted, { let smelt_function_value = smelt_identity_source; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); let smelt_given1 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_function_value)(smelt_untyped_text(smelt_not_null(smelt_given0.unwrap_or(SmeltUnknown::Undefined), "string")), smelt_given1.map_or(None::<JsString>, |smelt_value| if smelt_unknown_is_nullish(&smelt_value) { None } else { Some(smelt_untyped_text(smelt_value)) }))).into())) }); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } }); smelt_adapted };
     greet = _smelt_tmp_19;
     _smelt_tmp_20 = (greet)(smelt_text!("smelt").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };

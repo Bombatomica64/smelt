@@ -3836,7 +3836,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -3853,7 +3853,7 @@ fn smelt_text_entries(text: &JsString) -> impl Iterator<Item = (JsString, SmeltU
 
 /// The dictionary of `item`s an erased value holds: an object as `object`
 /// answers it, else what is under the indices of an array or a text, in a new one.
-fn smelt_read_dictionary<V: Clone, Item: Fn(SmeltUnknown) -> V>(value: SmeltUnknown, item: Item, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+fn smelt_untyped_dictionary<V: Clone, Item: Fn(SmeltUnknown) -> V>(value: SmeltUnknown, item: Item, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
     match value {
         SmeltUnknown::Object(values) => object(values, &item),
         SmeltUnknown::Array(values) => values.into_iter().enumerate().map(|(index, value)| (JsString::from(index.to_string()), item(value))).collect(),
@@ -3867,11 +3867,11 @@ fn smelt_converted_entries<V: Clone>(object: SmeltObject, item: &impl Fn(SmeltUn
     SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (key, item(value))))
 }
 
-/// [`smelt_read_dictionary`] where an object that shows a typed value or a
+/// [`smelt_untyped_dictionary`] where an object that shows a typed value or a
 /// class is read and written through the dictionary, `erase` taking an item
 /// back. `admitting` tells a view of a typed value which values are items.
-fn smelt_read_viewed_dictionary<V: Clone + 'static, Item: Fn(SmeltUnknown) -> V + Clone + 'static>(value: SmeltUnknown, item: Item, erase: impl Fn(&V) -> SmeltUnknown + Clone + 'static, admitting: impl FnOnce(SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V>, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
-    smelt_read_dictionary(value, item, |values, item| {
+fn smelt_untyped_viewed_dictionary<V: Clone + 'static, Item: Fn(SmeltUnknown) -> V + Clone + 'static>(value: SmeltUnknown, item: Item, erase: impl Fn(&V) -> SmeltUnknown + Clone + 'static, admitting: impl FnOnce(SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V>, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+    smelt_untyped_dictionary(value, item, |values, item| {
         values.smelt_typed_view(item.clone(), erase).map_or_else(|| object(values, item), admitting)
     })
 }
@@ -7220,8 +7220,8 @@ impl SmeltLiveObject for Size {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "width" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().width = smelt_field_value; return Ok(()); }
-        if key == "height" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().height = smelt_field_value; return Ok(()); }
+        if key == "width" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().width = smelt_field_value; return Ok(()); }
+        if key == "height" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().height = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7310,8 +7310,8 @@ impl SmeltLiveObject for Margin {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "top" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().top = smelt_field_value; return Ok(()); }
-        if key == "left" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().left = smelt_field_value; return Ok(()); }
+        if key == "top" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().top = smelt_field_value; return Ok(()); }
+        if key == "left" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().left = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7440,11 +7440,11 @@ pub(crate) fn main__4() -> () {
     let _smelt_tmp_21: SmeltRecord<JsString, f64>;
     let _smelt_tmp_22: JsString;
     let mut size: Size = Size(::std::rc::Rc::new(::std::cell::RefCell::new(SizeInner { width: 2.0, height: 3.0 })));
-    let _ = double(&mut smelt_read_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(size.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_read_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
+    let _ = double(&mut smelt_untyped_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(size.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(size.0.borrow().width), smelt_console_number(size.0.borrow().height))); };
-    let _smelt_tmp_6: f64 = widen(&mut smelt_read_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(size.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_read_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
+    let _smelt_tmp_6: f64 = widen(&mut smelt_untyped_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(size.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_6), smelt_console_number(size.0.borrow().width))); };
-    let _ = keep(smelt_read_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(size.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_read_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
+    let _ = keep(smelt_untyped_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(size.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
     size.0.borrow_mut().height = 40.0;
     _smelt_tmp_9 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_10 = _smelt_tmp_9.get(smelt_text!("height"));
@@ -7457,17 +7457,17 @@ pub(crate) fn main__4() -> () {
     _smelt_tmp_17 = _smelt_tmp_16 + 2.0;
     SMELT_GLOBAL_KEPT_0.with(|smelt_global_cell| {              let smelt_global_key = smelt_text!("height").clone();              let smelt_global_value = _smelt_tmp_17;              smelt_global_cell.borrow_mut().insert(smelt_global_key, smelt_global_value); });
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(size.0.borrow().height))); };
-    let _ = reshape(&mut smelt_read_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(size.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_read_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
+    let _ = reshape(&mut smelt_untyped_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(size.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
     _smelt_tmp_20 = JsString::from(smelt_json_text(&size).expect("JSON serialization failed"));
     _smelt_tmp_21 = SMELT_GLOBAL_KEPT_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_22 = JsString::from(smelt_json_stringify(&_smelt_tmp_21.into_smelt_unknown()).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(size.0.borrow().width), _smelt_tmp_20, _smelt_tmp_22)); };
     let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&size))); };
     margin = Margin(::std::rc::Rc::new(::std::cell::RefCell::new(MarginInner { top: 1.0, left: 2.0 })));
-    let _ = double(&mut smelt_read_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(margin.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_read_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
+    let _ = double(&mut smelt_untyped_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(margin.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(margin.0.borrow().top), smelt_console_number(margin.0.borrow().left))); };
     other = Size(::std::rc::Rc::new(::std::cell::RefCell::new(SizeInner { width: 1.0, height: 1.0 })));
-    let _ = double(&mut smelt_read_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(other.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_read_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
+    let _ = double(&mut smelt_untyped_viewed_dictionary(smelt_not_null(IntoSmeltUnknown::into_smelt_unknown(other.clone()), "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")), |smelt_typed| SmeltUnknown::Number(smelt_typed.clone() as f64), |smelt_view| smelt_view, smelt_converted_entries));
     let _ = { smelt_console_log(format_args!("{} {}", SmeltInspect::smelt_console_text(&other), smelt_console_number(size.0.borrow().width))); };
     return;
 }

@@ -3548,12 +3548,12 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -5958,7 +5958,7 @@ fn main() {
     _smelt_tmp_3 = smelt_text!("bytes:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     return _smelt_tmp_3;
     } else {
-    return smelt_read_text(smelt_not_null(closure_arg_0.into_smelt_unknown(), "string"));
+    return smelt_untyped_text(smelt_not_null(closure_arg_0.into_smelt_unknown(), "string"));
     }
     });
     let describe = _smelt_tmp_1;
@@ -5987,6 +5987,6 @@ pub(crate) fn describe_block(buffer: SmeltArrayBuffer) -> JsString {
     _smelt_tmp_3 = smelt_text!("block:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     return _smelt_tmp_3;
     } else {
-    return smelt_read_text(smelt_not_null(buffer.into_smelt_unknown(), "string"));
+    return smelt_untyped_text(smelt_not_null(buffer.into_smelt_unknown(), "string"));
     }
 }

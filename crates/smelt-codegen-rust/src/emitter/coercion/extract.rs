@@ -780,7 +780,7 @@ impl FunctionEmitter<'_> {
         self.untyped_read(
             Need::UntypedNumber,
             format_args!(
-                "smelt_read_number({})",
+                "smelt_untyped_number({})",
                 text.cloned_value().looked_at().delimited()
             ),
         )
@@ -818,14 +818,14 @@ impl FunctionEmitter<'_> {
         self.untyped_read(
             Need::UntypedItems,
             format_args!(
-                "smelt_read_items({}.into_smelt_unknown(), {limit})",
+                "smelt_untyped_items({}.into_smelt_unknown(), {limit})",
                 text.cloned_value().tight()
             ),
         )
     }
 
     /// The erased `text` as the list `target` of `item`s, from everything
-    /// JavaScript iterates (`smelt_read_list_with`).
+    /// JavaScript iterates (`smelt_untyped_list_with`).
     ///
     /// The items have to be converted, so the list has a buffer of its own. It is
     /// linked to the array's where the program links lists
@@ -863,15 +863,15 @@ impl FunctionEmitter<'_> {
             self.untyped_read(
                 Need::UntypedList,
                 format_args!(
-                    "smelt_read_linked_list({value}, move {convert}, |smelt_value| {})",
+                    "smelt_untyped_linked_list({value}, move {convert}, |smelt_value| {})",
                     link.erase.delimited()
                 ),
             )?
         } else {
             let function = match self.container_adoption(item) {
-                ContainerAdoption::None => "smelt_read_list",
-                ContainerAdoption::View => "smelt_read_adopted_list",
-                ContainerAdoption::Refused => "smelt_read_unviewed_list",
+                ContainerAdoption::None => "smelt_untyped_list",
+                ContainerAdoption::View => "smelt_untyped_adopted_list",
+                ContainerAdoption::Refused => "smelt_untyped_unviewed_list",
             };
             self.untyped_read(
                 Need::UntypedList,
@@ -923,7 +923,7 @@ impl FunctionEmitter<'_> {
         let Some(Ok(erased_item)) = erased else {
             return self.untyped_read(
                 Need::UntypedDictionary,
-                format_args!("smelt_read_dictionary({value}, {convert}, {object})"),
+                format_args!("smelt_untyped_dictionary({value}, {convert}, {object})"),
             );
         };
         let erase = format!("|smelt_typed| {}", erased_item.delimited());
@@ -938,7 +938,7 @@ impl FunctionEmitter<'_> {
         self.untyped_read(
             Need::UntypedDictionary,
             format_args!(
-                "smelt_read_viewed_dictionary({value}, move {convert}, {erase}, |smelt_view| smelt_view{admitting}, {object})"
+                "smelt_untyped_viewed_dictionary({value}, move {convert}, {erase}, |smelt_view| smelt_view{admitting}, {object})"
             ),
         )
     }

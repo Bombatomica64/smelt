@@ -3852,7 +3852,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -3864,12 +3864,12 @@ fn smelt_read_number(value: &SmeltUnknown) -> f64 {
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -7136,8 +7136,8 @@ impl SmeltLiveObject for Accept {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "type" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_read_text(smelt_not_null(value, "string")); self.0.borrow_mut().type_ = smelt_field_value; return Ok(()); }
-        if key == "q" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().q = smelt_field_value; return Ok(()); }
+        if key == "type" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().type_ = smelt_field_value; return Ok(()); }
+        if key == "q" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().q = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7213,7 +7213,7 @@ impl SmeltLiveObject for Failure {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "message" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_read_text(smelt_not_null(value, "string")); self.0.borrow_mut().message = smelt_field_value; return Ok(()); }
+        if key == "message" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().message = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7314,7 +7314,7 @@ pub(crate) fn with_defaults(opt: &Option<SmeltRecord<JsString, JsString>>) -> Js
     let _smelt_tmp_2: SmeltRecord<JsString, JsString> = SmeltRecord::from([]);
     let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("path").clone(), smelt_text!("/").clone())]);
     let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("domain").clone(), smelt_text!("example.com").clone())]);
-    let merged: SmeltRecord<JsString, JsString> = { _smelt_tmp_2.extend(_smelt_tmp_3.iter()); _smelt_tmp_2.extend(smelt_copied_properties(&IntoSmeltUnknown::into_smelt_unknown(opt.clone())).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_read_text(smelt_not_null(smelt_value, "string"))))); _smelt_tmp_2.extend(_smelt_tmp_4.iter()); _smelt_tmp_2 };
+    let merged: SmeltRecord<JsString, JsString> = { _smelt_tmp_2.extend(_smelt_tmp_3.iter()); _smelt_tmp_2.extend(smelt_copied_properties(&IntoSmeltUnknown::into_smelt_unknown(opt.clone())).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_untyped_text(smelt_not_null(smelt_value, "string"))))); _smelt_tmp_2.extend(_smelt_tmp_4.iter()); _smelt_tmp_2 };
     let _smelt_tmp_6: JsString = merged.get(smelt_text!("path")).expect("missing field").clone() + smelt_text!(" ");
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &merged.get(smelt_text!("domain")).expect("missing field");
     return _smelt_tmp_7;

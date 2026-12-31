@@ -3667,7 +3667,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -6352,7 +6352,7 @@ impl SmeltUnion16 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "bigint | number");
         if matches!(value, SmeltUnknown::BigInt(_)) { return Self::M0(match &value { SmeltUnknown::BigInt(smelt_value) => smelt_value.clone(), SmeltUnknown::Number(smelt_value) => smelt_bigint_from_number(*smelt_value).unwrap_or_default(), SmeltUnknown::String(smelt_value) => smelt_bigint_from_string(smelt_value).unwrap_or_default(), SmeltUnknown::Bool(smelt_value) => ::num_bigint::BigInt::from(i64::from(*smelt_value)), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => ::num_bigint::BigInt::default() }); }
-        Self::M1(smelt_read_number(&value))
+        Self::M1(smelt_untyped_number(&value))
     }
 }
 impl PartialEq for SmeltUnion16 {

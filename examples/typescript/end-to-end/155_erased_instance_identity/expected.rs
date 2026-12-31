@@ -4332,7 +4332,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -4344,12 +4344,12 @@ fn smelt_read_number(value: &SmeltUnknown) -> f64 {
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -4360,7 +4360,7 @@ fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
 /// The list an erased value holds: an array as `array` answers it, and the
 /// items of anything else that iterates, `limit` of an iterator's at most, in a
 /// new list. An absent value holds none.
-fn smelt_read_list_with<T>(value: SmeltUnknown, limit: usize, array: impl FnOnce(SmeltArray) -> SmeltList<T>, item: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
+fn smelt_untyped_list_with<T>(value: SmeltUnknown, limit: usize, array: impl FnOnce(SmeltArray) -> SmeltList<T>, item: impl Fn(SmeltUnknown) -> T) -> SmeltList<T> {
     match value {
         SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()),
         SmeltUnknown::Array(values) => array(values),
@@ -4370,9 +4370,9 @@ fn smelt_read_list_with<T>(value: SmeltUnknown, limit: usize, array: impl FnOnce
     }
 }
 
-/// [`smelt_read_list_with`] of items `convert` reads, an array copied.
-fn smelt_read_list<T: 'static>(value: SmeltUnknown, convert: impl Fn(usize, SmeltUnknown) -> T) -> SmeltList<T> {
-    smelt_read_list_with(value, usize::MAX, |values| values.live_list().unwrap_or_else(|| smelt_copied_items(values, &convert)), |item| convert(usize::MAX, item))
+/// [`smelt_untyped_list_with`] of items `convert` reads, an array copied.
+fn smelt_untyped_list<T: 'static>(value: SmeltUnknown, convert: impl Fn(usize, SmeltUnknown) -> T) -> SmeltList<T> {
+    smelt_untyped_list_with(value, usize::MAX, |values| values.live_list().unwrap_or_else(|| smelt_copied_items(values, &convert)), |item| convert(usize::MAX, item))
 }
 
 /// The items of `values`, converted, in a list that is the same object.
@@ -4383,11 +4383,11 @@ fn smelt_copied_items<T: 'static>(values: SmeltArray, convert: impl Fn(usize, Sm
     list
 }
 
-/// [`smelt_read_list`] where an array and the list see each other's writes,
+/// [`smelt_untyped_list`] where an array and the list see each other's writes,
 /// which `erase` takes back.
-fn smelt_read_linked_list<T: Clone + 'static>(value: SmeltUnknown, convert: impl Fn(usize, SmeltUnknown) -> T + Clone + 'static, erase: impl Fn(T) -> SmeltUnknown + Clone + 'static) -> SmeltList<T> {
+fn smelt_untyped_linked_list<T: Clone + 'static>(value: SmeltUnknown, convert: impl Fn(usize, SmeltUnknown) -> T + Clone + 'static, erase: impl Fn(T) -> SmeltUnknown + Clone + 'static) -> SmeltList<T> {
     let item = convert.clone();
-    smelt_read_list_with(value, usize::MAX, |values| smelt_typed_array_list(values, convert, erase), |value| item(usize::MAX, value))
+    smelt_untyped_list_with(value, usize::MAX, |values| smelt_typed_array_list(values, convert, erase), |value| item(usize::MAX, value))
 }
 
 /// Resolve the AbortSignal record behind an abort controller or signal object.
@@ -7172,9 +7172,9 @@ impl SmeltLiveObject for Context {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "res" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_read_text(smelt_not_null(value, "string")); self.0.borrow_mut().res = smelt_field_value; return Ok(()); }
-        if key == "headers" { if !matches!(value, SmeltUnknown::Array(_)) { return Err(value); } let smelt_field_value = smelt_read_linked_list(smelt_not_null(value, "array").into_smelt_unknown(), move |_, smelt_value| { <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value) }, |smelt_value| SmeltUnknown::String(smelt_value.into())); self.0.borrow_mut().headers = smelt_field_value; return Ok(()); }
-        if key == "count" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().count = smelt_field_value; return Ok(()); }
+        if key == "res" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().res = smelt_field_value; return Ok(()); }
+        if key == "headers" { if !matches!(value, SmeltUnknown::Array(_)) { return Err(value); } let smelt_field_value = smelt_untyped_linked_list(smelt_not_null(value, "array").into_smelt_unknown(), move |_, smelt_value| { <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value) }, |smelt_value| SmeltUnknown::String(smelt_value.into())); self.0.borrow_mut().headers = smelt_field_value; return Ok(()); }
+        if key == "count" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().count = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7251,8 +7251,8 @@ impl SmeltLiveObject for Point {
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().x = smelt_field_value; return Ok(()); }
-        if key == "y" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_read_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().y = smelt_field_value; return Ok(()); }
+        if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().x = smelt_field_value; return Ok(()); }
+        if key == "y" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().y = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7335,7 +7335,7 @@ impl Point {
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Context {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => Context(::std::rc::Rc::new(::std::cell::RefCell::new(ContextInner { res: smelt_erased_record_member(&smelt_record_map, "res").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Context", "res"), |smelt_value| smelt_read_text(smelt_not_null(smelt_value, "string"))), headers: smelt_erased_record_member(&smelt_record_map, "headers").cloned().map_or_else(|| smelt_throw_missing_record_field("string[]", "Context", "headers"), |smelt_value| smelt_read_linked_list(smelt_not_null(smelt_value, "array").into_smelt_unknown(), move |_, smelt_value| { <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value) }, |smelt_value| SmeltUnknown::String(smelt_value.into()))), count: smelt_erased_record_member(&smelt_record_map, "count").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Context", "count"), |smelt_value| smelt_read_number(smelt_seen_not_null(&smelt_value, "number"))) }))) } } }, smelt_other => smelt_throw_not_a_record("Context", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => Context(::std::rc::Rc::new(::std::cell::RefCell::new(ContextInner { res: smelt_erased_record_member(&smelt_record_map, "res").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Context", "res"), |smelt_value| smelt_untyped_text(smelt_not_null(smelt_value, "string"))), headers: smelt_erased_record_member(&smelt_record_map, "headers").cloned().map_or_else(|| smelt_throw_missing_record_field("string[]", "Context", "headers"), |smelt_value| smelt_untyped_linked_list(smelt_not_null(smelt_value, "array").into_smelt_unknown(), move |_, smelt_value| { <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value) }, |smelt_value| SmeltUnknown::String(smelt_value.into()))), count: smelt_erased_record_member(&smelt_record_map, "count").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Context", "count"), |smelt_value| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number"))) }))) } } }, smelt_other => smelt_throw_not_a_record("Context", &smelt_other) }
 }
 
 // ==== source_main.rs

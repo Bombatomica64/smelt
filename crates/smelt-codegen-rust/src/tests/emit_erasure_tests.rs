@@ -16,7 +16,7 @@ const entries = value as Entry<string>[];
     );
 
     assert!(
-        source.contains("entries = Into::<SmeltList<_>>::into(smelt_read_items(")
+        source.contains("entries = Into::<SmeltList<_>>::into(smelt_untyped_items(")
             && source.contains("let entries: SmeltList<SmeltUnknown>;"),
         "a list of erased helper items is the erased array itself: {source}"
     );
@@ -103,7 +103,7 @@ function isArray(value: unknown): boolean {
 
     assert!(source.contains("SmeltUnknown::String"));
     assert!(source.contains("matches!(value, SmeltUnknown::String(_))"));
-    assert!(source.contains("smelt_read_text("));
+    assert!(source.contains("smelt_untyped_text("));
     assert!(source.contains("matches!(value, SmeltUnknown::Array(_))"));
 }
 
@@ -300,7 +300,7 @@ function read(output: Record<string, unknown[]>, key: unknown | undefined): unkn
 
     assert!(
         source.contains(
-            "smelt_read_text(smelt_not_null(key.unwrap_or(SmeltUnknown::Undefined).clone(), \"string\"))"
+            "smelt_untyped_text(smelt_not_null(key.unwrap_or(SmeltUnknown::Undefined).clone(), \"string\"))"
         ),
         "{source}"
     );

@@ -61,7 +61,7 @@ export function replaceAll(str: string, table: unknown): string {
         r#"fn replace_all(str: JsString, table: SmeltUnknown) -> JsString {
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("[&<>\"']", "g");
 let _smelt_tmp_3 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
-let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = smelt_read_entries(smelt_not_null(table.clone(), "object").into_smelt_unknown());
+let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = smelt_untyped_entries(smelt_not_null(table.clone(), "object").into_smelt_unknown());
 smelt_record_property(&_smelt_tmp_2, &closure_arg_0)
 });
 let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str, |smelt_match: &SmeltMatch| smelt_erased_to_js_string(&((_smelt_tmp_3)(smelt_match.group_owned(0).unwrap_or_default()))));

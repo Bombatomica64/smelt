@@ -534,7 +534,7 @@ const result = count({
     );
 
     assert!(source.contains("\"__smelt_symbol_iterator\""), "{source}");
-    assert!(source.contains("smelt_read_items("), "{source}");
+    assert!(source.contains("smelt_untyped_items("), "{source}");
     assert!(
         !source.contains("else { panic!(\"unknown is not array\") })"),
         "{source}"
@@ -569,13 +569,13 @@ function wrap<T>(
     // `data: readonly T[]` is extracted out of the packed rest vector, and `T`
     // is not a Rust generic in this emission scope, so its elements are already
     // `SmeltUnknown`: the extraction re-wraps the SAME array rather than
-    // rebuilding its element vector (see `smelt_read_items`). That is what
+    // rebuilding its element vector (see `smelt_untyped_items`). That is what
     // keeps a `purry`-style runtime dispatcher from paying an O(n) copy on every
     // crossing, and it is what makes the array a callback receives BE the array
     // being iterated.
     assert!(
         source.contains("__smelt_spread.borrow().get(")
-            && source.contains("smelt_read_items(smelt_not_null("),
+            && source.contains("smelt_untyped_items(smelt_not_null("),
         "fixed callback spread calls should read the first fixed parameter from the rest vector: {source}"
     );
     assert!(
@@ -1018,7 +1018,7 @@ export function run(inputs: number[][]): unknown {
         rust_items(&source, &["fn run"]),
         r#"fn run(inputs: SmeltList<SmeltList<f64>>) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltList<SmeltList<SmeltUnknown>> = Into::<SmeltList<_>>::into({ let smelt_l: SmeltList<_> = inputs.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_l: SmeltList<_> = smelt_value.into(); smelt_l.into_linked_unknown_list("number", |smelt_value| SmeltUnknown::Number(smelt_value as f64)) }).collect::<Vec<_>>()) });
-let _smelt_tmp_2: SmeltList<SmeltList<f64>> = { let smelt_l: SmeltList<_> = cartesian_product(_smelt_tmp_1).into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| smelt_typed_array_list(smelt_value, move |_, smelt_value| { smelt_read_number(smelt_seen_not_null(&smelt_value, "number")) }, |smelt_value| SmeltUnknown::Number(smelt_value as f64))).collect::<Vec<_>>()) };
+let _smelt_tmp_2: SmeltList<SmeltList<f64>> = { let smelt_l: SmeltList<_> = cartesian_product(_smelt_tmp_1).into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| smelt_typed_array_list(smelt_value, move |_, smelt_value| { smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")) }, |smelt_value| SmeltUnknown::Number(smelt_value as f64))).collect::<Vec<_>>()) };
 return SmeltList::clone(&_smelt_tmp_2).into_live_smelt_unknown();
 }"#
     );
@@ -1215,7 +1215,7 @@ function record(holder: Holder, value: string): void {
     );
 
     let record = emitted_function_body(&source, "fn record(");
-    assert!(record.contains("smelt_read_linked_list("), "{record}");
+    assert!(record.contains("smelt_untyped_linked_list("), "{record}");
     assert!(
         !record.contains("SmeltUnknown::Array(items"),
         "the push rebuilds the field: {record}"

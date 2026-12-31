@@ -247,7 +247,7 @@ _smelt_tmp_5 = index + 1.0;
 output.set_index(index, _smelt_tmp_5);
 index = index + 1.0;
 }
-return smelt_read_list(smelt_not_null(((output).into_smelt_unknown()).clone(), "array").into_smelt_unknown(), |_, smelt_value| { smelt_read_number(smelt_seen_not_null(&smelt_value, "number")) });
+return smelt_untyped_list(smelt_not_null(((output).into_smelt_unknown()).clone(), "array").into_smelt_unknown(), |_, smelt_value| { smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")) });
 }"#
     );
 }
@@ -449,7 +449,7 @@ export function read(body: Body, key: 'json' | 'text'): string {
         rust_items(&source, &["fn read"]),
         r#"fn read(body: Body, key: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_2: SmeltUnknown = smelt_call_erased(smelt_get_unknown_field(&{ let smelt_object_value = body.clone(); let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new();  smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("Body".into()))); smelt_object_entries.extend(smelt_struct_value.__smelt_proto_entries()); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }, &key).clone(), Into::into(vec![SmeltUnknown::String(smelt_text!("p").clone())]), "body[key]");
-return Ok(smelt_read_text(smelt_not_null(_smelt_tmp_2, "string")));
+return Ok(smelt_untyped_text(smelt_not_null(_smelt_tmp_2, "string")));
 }"#
     );
 }

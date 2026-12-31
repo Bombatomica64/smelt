@@ -3794,7 +3794,7 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
-fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -3806,12 +3806,12 @@ fn smelt_read_number(value: &SmeltUnknown) -> f64 {
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
-fn smelt_read_text(value: SmeltUnknown) -> JsString {
-    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
-/// [`smelt_read_text`] as UTF-8.
-fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
         SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
@@ -7704,11 +7704,11 @@ smelt_local.block_on(&smelt_runtime, async move {
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Circle {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; Circle { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Circle", "kind"), |smelt_value| smelt_read_text(smelt_not_null(smelt_value, "string"))), radius: smelt_erased_record_member(&smelt_record_map, "radius").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Circle", "radius"), |smelt_value| smelt_read_number(smelt_seen_not_null(&smelt_value, "number"))), _smelt_json_extras: SmeltJsonExtras::from_entries(smelt_record_map.iter(), &["kind", "radius"]) } } }, smelt_other => smelt_throw_not_a_record("Circle", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; Circle { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Circle", "kind"), |smelt_value| smelt_untyped_text(smelt_not_null(smelt_value, "string"))), radius: smelt_erased_record_member(&smelt_record_map, "radius").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Circle", "radius"), |smelt_value| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number"))), _smelt_json_extras: SmeltJsonExtras::from_entries(smelt_record_map.iter(), &["kind", "radius"]) } } }, smelt_other => smelt_throw_not_a_record("Circle", &smelt_other) }
 }
 
 fn __smelt_from_unknown_record_1(smelt_value: SmeltUnknown) -> Square {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; Square { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Square", "kind"), |smelt_value| smelt_read_text(smelt_not_null(smelt_value, "string"))), side: smelt_erased_record_member(&smelt_record_map, "side").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Square", "side"), |smelt_value| smelt_read_number(smelt_seen_not_null(&smelt_value, "number"))), _smelt_json_extras: SmeltJsonExtras::from_entries(smelt_record_map.iter(), &["kind", "side"]) } } }, smelt_other => smelt_throw_not_a_record("Square", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; Square { kind: smelt_erased_record_member(&smelt_record_map, "kind").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "Square", "kind"), |smelt_value| smelt_untyped_text(smelt_not_null(smelt_value, "string"))), side: smelt_erased_record_member(&smelt_record_map, "side").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "Square", "side"), |smelt_value| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number"))), _smelt_json_extras: SmeltJsonExtras::from_entries(smelt_record_map.iter(), &["kind", "side"]) } } }, smelt_other => smelt_throw_not_a_record("Square", &smelt_other) }
 }
 
 // ==== source_main.rs

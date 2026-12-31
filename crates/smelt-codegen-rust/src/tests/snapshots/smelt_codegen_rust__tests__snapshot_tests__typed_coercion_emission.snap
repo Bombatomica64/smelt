@@ -8,7 +8,7 @@ expression: emitted
 // ... shared generated runtime prelude omitted from selective snapshot ...
 
 fn as_number(value: SmeltUnknown) -> f64 {
-    let _smelt_tmp_1: f64 = smelt_read_number(smelt_seen_not_null(&value, "number"));
+    let _smelt_tmp_1: f64 = smelt_untyped_number(smelt_seen_not_null(&value, "number"));
     return _smelt_tmp_1;
 }
 

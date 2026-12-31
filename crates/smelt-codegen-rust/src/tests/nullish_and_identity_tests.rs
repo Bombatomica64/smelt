@@ -57,7 +57,7 @@ export function readString(value: unknown): string {
     assert_eq!(
         rust_fn(&source, "read_string"),
         r#"fn read_string(value: SmeltUnknown) -> JsString {
-let _smelt_tmp_1: JsString = smelt_read_text(smelt_not_null(value, "string"));
+let _smelt_tmp_1: JsString = smelt_untyped_text(smelt_not_null(value, "string"));
 return _smelt_tmp_1;
 }"#
     );

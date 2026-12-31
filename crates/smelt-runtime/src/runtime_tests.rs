@@ -604,13 +604,13 @@ mod unknown_family {
             (text(" 7 "), 7.0, " 7 "),
             (SmeltUnknown::Bool(true), 1.0, "true"),
         ] {
-            assert_eq!(smelt_read_number(&value).to_bits(), f64::to_bits(number), "{value:?} as a number");
-            assert_eq!(smelt_read_text(value.clone()).to_string(), read, "{value:?} as a text");
+            assert_eq!(smelt_untyped_number(&value).to_bits(), f64::to_bits(number), "{value:?} as a number");
+            assert_eq!(smelt_untyped_text(value.clone()).to_string(), read, "{value:?} as a text");
         }
-        assert!(smelt_read_number(&SmeltUnknown::Null).is_nan(), "null has no number");
-        assert_eq!(smelt_read_utf8_text(&SmeltUnknown::Undefined), "", "undefined has no text");
+        assert!(smelt_untyped_number(&SmeltUnknown::Null).is_nan(), "null has no number");
+        assert_eq!(smelt_untyped_utf8_text(&SmeltUnknown::Undefined), "", "undefined has no text");
         let big = SmeltUnknown::BigInt(::num_bigint::BigInt::from(1));
-        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| smelt_read_number(&big))).is_err(), "1n is no number");
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| smelt_untyped_number(&big))).is_err(), "1n is no number");
     }
 
     /// `typeof` spells the eight answers, including the `null` wart.

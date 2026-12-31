@@ -136,18 +136,18 @@ declare_needs! {
     /// A `String`, `Number` or `Boolean` object, which converts to the
     /// primitive it holds: the program constructs one, or boxes a value.
     BoxedPrimitives,
-    /// An untyped value read as a number (`smelt_read_number`). Recorded by the
+    /// An untyped value read as a number (`smelt_untyped_number`). Recorded by the
     /// emitter when it writes one, like the five below ([`EMITTED_NEEDS`]).
     UntypedNumber,
-    /// One read as a text (`smelt_read_text`).
+    /// One read as a text (`smelt_untyped_text`).
     UntypedText,
-    /// One read as a typed list (`smelt_read_list`).
+    /// One read as a typed list (`smelt_untyped_list`).
     UntypedList,
-    /// One read as a list of erased items (`smelt_read_items`).
+    /// One read as a list of erased items (`smelt_untyped_items`).
     UntypedItems,
-    /// One read as a typed dictionary (`smelt_read_dictionary`).
+    /// One read as a typed dictionary (`smelt_untyped_dictionary`).
     UntypedDictionary,
-    /// One read as a dictionary of erased values (`smelt_read_entries`).
+    /// One read as a dictionary of erased values (`smelt_untyped_entries`).
     UntypedEntries,
     /// A member the program gives to the prototype object of a built-in.
     PrototypeMembers,
