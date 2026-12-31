@@ -63,7 +63,7 @@ impl FunctionEmitter<'_> {
     /// assigned is a place in a variable that lasts as long, and no call takes the
     /// local by `&mut`.
     fn binds_reference(&self, local: LocalId) -> Result<bool, EmitError> {
-        if !self.can_be_a_reference(local)? {
+        if !self.can_be_a_reference(local)? || !self.is_plain_binding(local)? {
             return Ok(false);
         }
         let views = self.views_through(local);
@@ -89,21 +89,27 @@ impl FunctionEmitter<'_> {
         Ok(self.copy_costs(ty)
             && !self.is_copy_type(ty)
             && !self.holds_function(ty)
-            && self.is_plain_binding(local)?
+            && self.is_stored_whole(local)?
             && !self.local_may_be_used_before_assignment(local)?
             && !self.lends_mutably(local))
     }
 
     /// Whether the variable of `local` is a binding that holds a value of its type.
     fn is_plain_binding(&self, local: LocalId) -> Result<bool, EmitError> {
+        Ok(self.is_stored_whole(local)?
+            && self.union_projection(local).is_none()
+            && !self.is_named_field(local))
+    }
+
+    /// The same, of a local that is given no field and no arm of another: which of
+    /// those have a variable depends on which locals are views.
+    fn is_stored_whole(&self, local: LocalId) -> Result<bool, EmitError> {
         Ok(!self.local_uses_shared_capture_storage(local)
             && !self.local_is_maybe_unbound(local)?
             && !self.local_is_vec_list(local)
             && !self.local_is_static_typeof_str(local)
             && !self.code_unit_locals.contains_key(&local)
             && self.keyed_local(local).is_none()
-            && self.union_projection(local).is_none()
-            && !self.is_named_field(local)
             && !self.is_folded_throw_payload(local))
     }
 
