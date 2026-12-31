@@ -684,19 +684,20 @@ fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F
     );
 }
 
-/// A type parameter COMPARED inside a closure body does not lift even when the enclosing
-/// function body only moves it, because the comparison runs against the erased carrier.
+/// A type parameter whose TEXT is asked inside a closure body, of an element that may be
+/// missing, does not lift even when the enclosing function body only moves it: only the
+/// erased carrier has the text of a missing one.
 ///
 /// The closure used to ask `typeof item === 'string'`. That question is now a scalar
 /// inspection answered on an erased copy (`crate::generic_inspection`, covered by
-/// `scalar_inspection_of_a_type_param_keeps_it_generic`), so the closure here compares two
-/// `T` values instead, which no erased copy of one value answers.
+/// `scalar_inspection_of_a_type_param_keeps_it_generic`), and so is a comparison with an
+/// element (`an_element_compared_inside_a_closure_keeps_the_type_param`).
 ///
 /// Old requirement: the whole function erased, `K extends PropertyKey` included
 /// (`fn scan(arr: SmeltList<SmeltUnknown>, key: &dyn Fn(&SmeltUnknown) -> SmeltUnknown)`).
 /// New requirement: `K`, a key space, lifts with `SmeltToPropKey`, and a lift with such a
 /// parameter is judged per parameter (`crate::type_param_uses`), so the
-/// compared `T` still erases alone, which is what this test pins.
+/// `T` asked for its text still erases alone, which is what this test pins.
 #[test]
 fn type_param_inspected_inside_a_closure_does_not_lift() {
     // The generic parameter list must be absent and the inspected `T` must not reach the
@@ -705,7 +706,7 @@ fn type_param_inspected_inside_a_closure_does_not_lift() {
         r"
 function scan<T, K extends PropertyKey>(arr: T[], key: (item: T) => K): T[] {
   const out: T[] = [];
-  arr.forEach((item) => { if (item === arr[0]) { out.push(item); } });
+  arr.forEach((item) => { const last = arr[9]; if (String(last) === 'a') { out.push(item); } });
   return out;
 }
 const r = scan(['a', 'b'], (s) => 'k');
@@ -715,6 +716,30 @@ const r = scan(['a', 'b'], (s) => 'k');
     assert_eq!(
         rust_items(&source, &["sig scan"]),
         r"fn scan<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&SmeltUnknown) -> K + ?Sized>(arr: &SmeltList<SmeltUnknown>, key: &F0) -> SmeltList<SmeltUnknown>"
+    );
+}
+
+/// An element compared inside a closure body is held as an option, which says whether it is
+/// there, so the function keeps its type parameter.
+///
+/// Old requirement: the comparison erased `T`, since a missing element was a default in a
+/// typed list.
+#[test]
+fn an_element_compared_inside_a_closure_keeps_the_type_param() {
+    let source = source_for(
+        r"
+function scan<T>(arr: T[]): T[] {
+  const out: T[] = [];
+  arr.forEach((item) => { if (item === arr[0]) { out.push(item); } });
+  return out;
+}
+const r = scan(['a', 'b']);
+",
+    );
+
+    assert_eq!(
+        rust_items(&source, &["sig scan"]),
+        r"fn scan<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(arr: &SmeltList<T>) -> SmeltList<T>"
     );
 }
 
@@ -850,7 +875,9 @@ console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), 
             && source.contains("(items: &SmeltList<SmeltUnknown>, key: K) -> JsString"),
         "`beside` is not generic over its key alone:\n{source}"
     );
-    for name in ["looped", "own", "honest", "handed", "present"] {
+    // `handed` gives a missing element to `same`. It is generic where the checker says at
+    // which type (`a_tested_element_of_a_type_parameter_is_an_option`), which nothing does here.
+    for name in ["looped", "own", "honest", "present"] {
         assert!(
             source.contains(&format!("fn {name}<T: ")),
             "`{name}` is erased:\n{source}"

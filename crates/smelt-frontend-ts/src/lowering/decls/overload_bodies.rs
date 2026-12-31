@@ -53,7 +53,8 @@
 //!   (`Object.keys(obj) as K[]` at `K = number`): the assertion is erased at
 //!   run time, and the instance would convert the strings it holds. And so is one
 //!   that asks whether the answer of a function is there where that may be an
-//!   element past the end of a list ([`smelt_hir::missing_answers`]).
+//!   element past the end of a list, or hands such an element to a function
+//!   that puts it in a list ([`smelt_hir::missing_answers`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -63,7 +64,7 @@ use oxc::ast::ast::{BindingPattern, Declaration as Declared, Program, Statement}
 use smelt_hir::instances::{
     Binder, CallSignature, Declaration, InstanceId, InstanceKey, Outcome, Unresolved,
 };
-use smelt_hir::missing_answers::missing_answers;
+use smelt_hir::missing_answers::{asks_a_missing_answer, puts_missing_element};
 use smelt_hir::{
     BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Span, Symbol, Type, TypeId,
     TypeParamDef, static_calls,
@@ -1296,6 +1297,7 @@ impl ModuleBuilder<'_> {
             && self.stores_only_accepted(id)
             && self.asserts_only_related(id)
             && !self.tests_a_missing_answer(id)
+            && !puts_missing_element(&self.ctx.krate, id)
             && self.type_params_inferable_from_arguments(instance);
         if !kept {
             self.take_back_body(Some(id));
@@ -1305,16 +1307,14 @@ impl ModuleBuilder<'_> {
 
     /// Whether the source of `body` asks whether a call's answer is there where
     /// the answer may be a missing element and its type here cannot say so
-    /// ([`missing_answers`]).
+    /// ([`asks_a_missing_answer`]).
     fn tests_a_missing_answer(&self, body: BodyId) -> bool {
-        missing_answers(&self.ctx.krate, body)
-            .into_iter()
-            .any(|(span, ty)| {
-                self.presence_tests
-                    .answers
-                    .get(&(span.start, span.end))
-                    .is_some_and(|test| self.test_needs_absence(ty, *test))
-            })
+        asks_a_missing_answer(&self.ctx.krate, body, |span, ty| {
+            self.presence_tests
+                .answers
+                .get(&(span.start, span.end))
+                .is_some_and(|test| self.test_needs_absence(ty, *test))
+        })
     }
 
     /// Make `function` what the item `item` is, in place of the function it was.

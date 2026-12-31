@@ -3,12 +3,15 @@ function true T function true T function true T function true T first T,first T
 undefined function true T
 function true T2 function true T3 function true T function true T
 function true T
+undefined undefined
+function true T1 function true T2
 again function true T
 again undefined false undefined undefined false undefined again undefined false undefined
 again function false S function false S function false S function false S
 again function false S function false S function false S again function false S function false S
 sub function false S again function true T
 2 5 5
+true a true b true a true b
 aundefined8
 a!8
 asked N

@@ -526,18 +526,10 @@ impl ModuleBuilder<'_> {
                 block,
             );
         }
-        let value = ann
-            .value
-            .as_deref()
-            .map(|v| self.open_variable_value((&ann.annotation, ty), v, body))
-            .transpose()?;
-
         let name_str = target_name.id.as_str();
+        let written = ann.value.as_deref().map(|value| self.open_variable_value(name_str, (&ann.annotation, ty), value, body)).transpose()?;
+        let (value, ty) = written.map_or((None, ty), |(value, slot)| (Some(value), slot));
         let name_sym = self.intern_name(name_str);
-        let ty = match value.map(|given| Self::expr_ty(body, given)) {
-            Some(given) if self.scope.single_binding.contains(name_str) => self.open_variable_type(&ann.annotation, ty, given),
-            _ => ty,
-        };
         let local = body.push_local(LocalDecl {
             name: Some(name_sym),
             ty,

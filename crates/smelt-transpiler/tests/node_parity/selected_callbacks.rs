@@ -55,3 +55,19 @@ fn pairs_from_callbacks() -> TestResult {
 fn a_rest_list_gives_each_parameter_an_item() -> TestResult {
     verified_program("fixed_parameters_for_a_rest_list", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a function that gives its callback, itself or in a
+/// closure, to a function value (`context.add(() => callback())`) hands over one
+/// that lives as long as what the other keeps. It was lent for the call alone,
+/// and the program did not compile.
+///
+/// Type preservation, on the same source: the callback keeps its own signature.
+#[test]
+fn callbacks_kept_by_function_values() -> TestResult {
+    let program = verified_program("callbacks_kept_by_function_values", &[])?;
+    let text = generated_fn(&program, "nested")?;
+    ensure(
+        text.contains("value: ::std::rc::Rc<dyn Fn() -> JsString>"),
+        format!("`nested` does not own its callback:\n{text}"),
+    )
+}

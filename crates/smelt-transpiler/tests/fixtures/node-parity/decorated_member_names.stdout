@@ -1,0 +1,16 @@
+method default: default
+accessor for
+method delete: delete
+method new: new
+method eval: eval
+method arguments: arguments
+getter class: get class
+setter class: set class
+method #run: #run
+method x y: x y
+accessor if
+field delete
+field in
+delete /a new eval 1 arguments default x y
+7 run 7 2 3 6 8
+1 2 true 5

@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14628,
+      "concrete": 14660,
       "generic": 352,
-      "erased": 3328
+      "erased": 3296
     },
     "reads": {
       "concrete": 2209,
@@ -591,9 +591,9 @@
     },
     "src/router/common.case.test.ts": {
       "values": {
-        "concrete": 4,
+        "concrete": 5,
         "generic": 0,
-        "erased": 7
+        "erased": 6
       },
       "reads": {
         "concrete": 1,
@@ -625,9 +625,9 @@
     },
     "src/router/pattern-router/router.test.ts": {
       "values": {
-        "concrete": 13,
+        "concrete": 14,
         "generic": 0,
-        "erased": 4
+        "erased": 3
       },
       "reads": {
         "concrete": 0,
@@ -727,9 +727,9 @@
     },
     "src/router/reg-exp-router/router.test.ts": {
       "values": {
-        "concrete": 572,
+        "concrete": 602,
         "generic": 0,
-        "erased": 120
+        "erased": 90
       },
       "reads": {
         "concrete": 96,

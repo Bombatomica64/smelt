@@ -136,3 +136,28 @@ fn a_closure_names_the_receiver_of_a_method_value() -> TestResult {
 fn an_async_method_is_called_in_a_list_callback() -> TestResult {
     verify_node_parity("async_methods_in_list_callbacks")
 }
+
+/// Behaviour, against Node: a call that names an object with a getter for a
+/// field of the class does not run the getter to ask whether it is an instance.
+#[test]
+fn a_method_value_runs_no_getter_it_does_not_read() -> TestResult {
+    verify_node_parity("method_values_beside_accessors")
+}
+
+/// Behaviour, against Node: a method a subclass overrides, read off an instance
+/// of the class itself, runs its own body on the subclass instance a `call`,
+/// an `apply` or a `bind` names; read off a subclass, the override. So does
+/// `super.m` read as a value. The override ran in each case.
+#[test]
+fn a_method_value_is_the_one_its_instance_had() -> TestResult {
+    verify_node_parity("method_values_of_overridden_methods")
+}
+
+/// Behaviour, against Node: `super.m` read as a value runs the ancestor's own
+/// body on the instance a call names, an instance of the ancestor itself
+/// included, also for a generic ancestor and a method that throws. It ran on
+/// the instance it was read in.
+#[test]
+fn a_super_method_value_runs_on_the_instance_named() -> TestResult {
+    verify_node_parity("super_methods_as_values")
+}

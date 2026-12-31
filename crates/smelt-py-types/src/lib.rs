@@ -93,7 +93,7 @@ pub struct ResolvedModuleTypes {
     return_types: HashMap<u32, String>,
     /// Parameter start offset → resolved parameter type spelling.
     param_types: HashMap<u32, String>,
-    /// Module-level `NAME = value` statement start offset → resolved type
+    /// Module-level `NAME = value` or `NAME: T = value` statement start offset → resolved type
     /// spelling of `value`.
     module_bindings: HashMap<u32, String>,
     /// Attribute target start offset (`self.name = value`) → resolved type
@@ -275,14 +275,22 @@ impl TypeCollector<'_, '_> {
                 }
                 continue;
             }
-            let Stmt::Assign(assign) = stmt else {
-                self.collect_module_bindings(child_stmts(stmt));
-                continue;
+            let value = match stmt {
+                Stmt::Assign(assign) if assign.targets.iter().any(Expr::is_name_expr) => {
+                    &assign.value
+                }
+                Stmt::AnnAssign(ruff_python_ast::StmtAnnAssign {
+                    target,
+                    value: Some(value),
+                    ..
+                }) if target.is_name_expr() => value,
+                Stmt::Assign(_) => continue,
+                _ => {
+                    self.collect_module_bindings(child_stmts(stmt));
+                    continue;
+                }
             };
-            if !assign.targets.iter().any(Expr::is_name_expr) {
-                continue;
-            }
-            if let Some(ty) = assign.value.inferred_type(self.model)
+            if let Some(ty) = value.inferred_type(self.model)
                 && let Some(spelling) = displayable_type(self.db, self.environment, ty)
             {
                 self.resolved

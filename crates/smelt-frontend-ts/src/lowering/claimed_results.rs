@@ -285,6 +285,7 @@ impl ModuleBuilder<'_> {
         value: smelt_hir::ExprId,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        self.open_answer(value, body);
         let claim = self.claimed_result(at, value, body);
         if claim != value && self.names_its_answer(call) {
             let at = self.span(at.start, at.end);

@@ -178,7 +178,8 @@ impl FunctionEmitter<'_> {
         value: &Operand,
         test: NullishTest,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let ty = self.operand_ty(value)?;
+        let of = self.operand_ty(value)?;
+        let ty = crate::generic_inspection::absence_answering_param(self.mir, of).unwrap_or(of);
         let Some(Type::TypeParam { name }) = self.mir.types.get(ty) else {
             return Ok(None);
         };
@@ -194,6 +195,9 @@ impl FunctionEmitter<'_> {
             self.erasure_policy(*name)?
         };
         if let Some(policy) = carried {
+            if ty != of {
+                return Ok(None);
+            }
             let is_null = format!("{policy}::is_null({})", held.borrowed_value().delimited());
             return Ok(Some(if test == NullishTest::Null {
                 RustExpr::chain(is_null)
