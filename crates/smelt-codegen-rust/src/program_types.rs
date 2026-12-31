@@ -578,6 +578,9 @@ fn emit_class_type(
             "#[derive(Clone, Debug{default_derive}{partial_eq_derive})]"
         ));
     }
+    if context.stores_columns_of(class.name) {
+        writer.line("#[derive(::soa_rs::Soars, ::soa_rs::SoaClone)]");
+    }
     // The field types are kept as text as well: a hand-written `Clone` or
     // `PartialEq` bounds them in a `where` clause, which is the exact
     // requirement its body has (see the derive-gating comment above).

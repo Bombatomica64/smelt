@@ -59,6 +59,8 @@ pub mod instances;
 mod item;
 /// Crate/module metadata and imports.
 mod krate;
+/// How the program asks for its lists of records to be stored.
+pub mod list_layout;
 /// The texts a declared union of string literals admits.
 pub mod literal_texts;
 /// Which calls may answer an element that is not there.

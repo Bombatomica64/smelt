@@ -19,8 +19,8 @@ use smelt_hir::{ListCallbackOp, Span, Symbol, Type, TypeId};
 
 use crate::int_bools::operand_ty;
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, ClosureId, FuncId, LocalId, Mir, MirBody, Operand,
-    Place, Read, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, ClosureId, Constant, FuncId, LocalId, Mir, MirBody,
+    MirClass, MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 /// How many loops have to read few fields before columns are worth their cost.
@@ -71,6 +71,11 @@ impl Columns {
             loops: HashMap::new(),
             callbacks: HashSet::new(),
             mappers: HashSet::new(),
+            constructors: mir
+                .classes
+                .iter()
+                .filter_map(|own| Some((own.constructor?, own.name)))
+                .collect(),
         };
         if reading.candidates.is_empty() {
             return Self::default();
@@ -100,15 +105,32 @@ impl Columns {
     }
 }
 
-/// The record `ty` is: a plain object type of the program, without methods or type
-/// parameters.
+/// The record `ty` is: an object type of the program without type parameters, or a class
+/// that takes no part in inheritance.
 fn record_of(mir: &Mir, ty: TypeId) -> Option<Symbol> {
     let Some(Type::Class { name, args }) = mir.types.get(ty) else {
         return None;
     };
-    let own = mir.interface_named(*name)?;
-    let is_plain = args.is_empty() && own.methods.is_empty() && !own.fields.is_empty();
-    (is_plain && !mir.has_class(*name)).then_some(*name)
+    let is_plain = match mir.class_named(*name) {
+        Some(own) => {
+            let is_base = |of: &MirClass| of.base == Some(*name) || of.extra_bases.contains(name);
+            own.base.is_none()
+                && own.implements.is_empty()
+                && own.descriptors.is_empty()
+                && !own.is_abstract
+                && !mir.classes.iter().any(is_base)
+        }
+        None => mir.interface_named(*name)?.methods.is_empty(),
+    };
+    (is_plain && args.is_empty() && !fields_of(mir, *name).is_empty()).then_some(*name)
+}
+
+/// The fields of the record type `name`.
+#[must_use]
+pub fn fields_of(mir: &Mir, name: Symbol) -> &[MirField] {
+    let class = mir.class_named(name).map(|own| &own.fields);
+    let own = class.or_else(|| mir.interface_named(name).map(|own| &own.fields));
+    own.map_or(&[], Vec::as_slice)
 }
 
 /// One pass over the program.
@@ -125,6 +147,8 @@ struct Reading<'mir> {
     callbacks: HashSet<ClosureId>,
     /// Those of them whose answers are put into a list and are not named.
     mappers: HashSet<ClosureId>,
+    /// The class that each constructor makes an object of.
+    constructors: HashMap<FuncId, Symbol>,
 }
 
 /// What a body does with one local that is an element.
@@ -148,6 +172,10 @@ struct Reader<'body, 'mir> {
     elements: HashMap<LocalId, Element>,
     /// The locals that a literal or a constructor gives a new record, and nothing else.
     made: HashSet<LocalId>,
+    /// The locals that are given what another local holds, with it.
+    renamed: Vec<(LocalId, LocalId, Span)>,
+    /// The record whose class the body is a member of.
+    member_of: Option<Symbol>,
 }
 
 impl<'mir> Reading<'mir> {
@@ -170,7 +198,7 @@ impl<'mir> Reading<'mir> {
     }
 
     /// The candidates that a value of `ty` holds other than in a list of them, or whose
-    /// lists are an arm of a union in it. A function holds none: the functions of its type
+    /// lists are an arm of a union, a member of a set or a key in it. A function holds none: the functions of its type
     /// are read, and the calls of them.
     fn held(&self, ty: TypeId) -> BTreeSet<Symbol> {
         let mut found = BTreeSet::new();
@@ -178,7 +206,12 @@ impl<'mir> Reading<'mir> {
             if !matches!(holder, Some(Type::List(_))) {
                 found.extend(self.record(Some(part)));
             }
-            if matches!(holder, Some(Type::Union(_))) {
+            let is_told_apart = match holder {
+                Some(Type::Union(_) | Type::Set(_)) => true,
+                Some(Type::Dict(key, _) | Type::JsMap(key, _)) => *key == part,
+                _ => false,
+            };
+            if is_told_apart {
                 found.extend(self.listed(Some(part)));
             }
             !matches!(self.mir.types.get(part), Some(Type::Function(_)))
@@ -199,9 +232,7 @@ impl<'mir> Reading<'mir> {
             self.look_in(next, &mut seen, &mut |part, _| {
                 found.extend(self.listed(Some(part)));
                 if let (true, Some(Type::Class { name, .. })) = (fields, self.mir.types.get(part)) {
-                    let record = self.mir.interface_named(*name).map(|own| &own.fields);
-                    let class = self.mir.class_named(*name).map(|own| &own.fields);
-                    pending.extend(record.into_iter().chain(class).flatten().map(|own| own.ty));
+                    pending.extend(fields_of(self.mir, *name).iter().map(|own| own.ty));
                 }
                 !matches!(self.mir.types.get(part), Some(Type::Function(_)))
             });
@@ -237,7 +268,9 @@ impl<'mir> Reading<'mir> {
             .chain(classes)
             .map(|own| (own.ty, Some(own.span)));
         let statics = self.mir.classes.iter().flat_map(|own| &own.static_fields);
-        let functions = self.mir.functions.iter().map(|own| {
+        let functions = self.mir.functions.iter();
+        let functions = functions.filter(|own| !self.constructors.contains_key(&own.id));
+        let functions = functions.map(|own| {
             let start = own.blocks.first().map(|block| block.span);
             (own.return_ty, start)
         });
@@ -308,12 +341,22 @@ impl<'mir> Reading<'mir> {
         let Some(first) = body.blocks.first() else {
             return;
         };
+        let member_of = match body.owner {
+            BodyOwner::Function(id) => self.constructors.get(&id).copied().or_else(|| {
+                let mut classes = self.mir.classes.iter();
+                let own = classes.find(|own| own.methods.contains(&id));
+                own.map(|own| own.name)
+            }),
+            BodyOwner::Closure(_) => None,
+        };
         let mut reader = Reader {
             program: self,
             body,
             block: first,
             elements: HashMap::new(),
             made: HashSet::new(),
+            renamed: Vec::new(),
+            member_of,
         };
         reader.read_params();
         reader.read_locals();
@@ -327,6 +370,7 @@ impl<'mir> Reading<'mir> {
                 reader.read_end(end);
             }
         }
+        reader.follow_names();
         reader.count_loops();
     }
 }
@@ -346,15 +390,22 @@ impl Reader<'_, '_> {
         self.body.local_decl(local).map(|decl| decl.ty)
     }
 
+    /// Whether the body makes the object of a class.
+    fn is_constructor(&self) -> bool {
+        matches!(self.body.owner, BodyOwner::Function(id) if self.program.constructors.contains_key(&id))
+    }
+
     /// Keep `record` as rows for what the statement being read does.
     fn keep(&mut self, record: Symbol, why: Kept) {
         self.program.keep(record, why, Some(self.block.span));
     }
 
-    /// A parameter is an element only in a callback.
+    /// A parameter is an element only in a callback. The object that a method is called
+    /// on is none: the call names it whole.
     fn read_params(&mut self) {
         let is_callback = matches!(self.body.owner, BodyOwner::Closure(id) if self.program.callbacks.contains(&id));
-        for param in self.body.params {
+        let is_method = self.member_of.is_some() && !self.is_constructor();
+        for param in self.body.params.iter().skip(usize::from(is_method)) {
             let Some(decl) = self.body.local_decl(*param) else {
                 continue;
             };
@@ -383,13 +434,23 @@ impl Reader<'_, '_> {
 
     /// Finds the records that the body makes, each used in one place.
     fn find_made(&mut self) {
-        let made: Vec<LocalId> = self
+        let written = self.body.blocks.iter().flat_map(assigned);
+        let literals = written.filter(|(_, value)| is_new_record(value));
+        let constructed = self
             .body
             .blocks
             .iter()
-            .flat_map(assigned)
-            .filter(|(_, value)| is_new_record(value))
+            .filter_map(|block| match block.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Static(id, _),
+                    dest,
+                    ..
+                }) => self.program.constructors.contains_key(&id).then_some(dest),
+                _ => None,
+            });
+        let made: Vec<LocalId> = literals
             .map(|(dest, _)| dest)
+            .chain(constructed)
             .filter(|dest| self.program.record(self.ty(*dest)).is_some())
             .collect();
         if made.is_empty() {
@@ -412,8 +473,7 @@ impl Reader<'_, '_> {
             let Some(record) = self.program.record(self.ty(local)) else {
                 continue;
             };
-            let own = self.program.mir.interface_named(record);
-            let fields = own.map_or(0, |own| own.fields.len());
+            let fields = fields_of(self.program.mir, record).len();
             let read = element.fields.len();
             if element.is_looped && read > 0 && read * 2 <= fields {
                 *self.program.loops.entry(record).or_default() += 1;
@@ -435,12 +495,31 @@ impl Reader<'_, '_> {
         seen.contains(&self.block.id)
     }
 
+    /// Whether `value` is a variable that holds a record.
+    fn names_record(&self, value: &Rvalue) -> bool {
+        matches!(value, Rvalue::Use(read)
+            if read.local().is_some_and(|local| self.program.record(self.ty(local)).is_some()))
+    }
+
+    /// A second name of an element reads it as the first does. Of anything else, it is a
+    /// use of the whole record.
+    fn follow_names(&mut self) {
+        for (name, source, at) in std::mem::take(&mut self.renamed).into_iter().rev() {
+            let read = self.elements.remove(&name).unwrap_or_default();
+            if let Some(element) = self.elements.get_mut(&source) {
+                element.fields.extend(read.fields);
+            } else if let Some(record) = self.program.record(self.ty(name)) {
+                self.program.keep(record, Kept::UsedWhole, Some(at));
+            }
+        }
+    }
+
     /// Reads an operation that gives `dest` its value.
     fn read_assigned(&mut self, dest: LocalId, value: &Rvalue) {
         if let Rvalue::ClosureCall { callee, args } = value {
             value.reads(|operand| self.read_operand(operand));
             self.read_call(&self.called_value(callee), args, dest);
-        } else {
+        } else if !self.names_record(value) {
             self.read_value(value);
         }
         let Some(record) = self.program.record(self.ty(dest)) else {
@@ -449,6 +528,10 @@ impl Reader<'_, '_> {
         if matches!(value, Rvalue::Use(read) if matches!(read.place(), Some(Place::Index { .. }))) {
             let is_looped = self.is_in_loop();
             self.elements.entry(dest).or_default().is_looped |= is_looped;
+        } else if let Rvalue::Use(read) = value
+            && let Some(Place::Local(source)) = read.place()
+        {
+            self.renamed.push((dest, *source, self.block.span));
         } else if !is_new_record(value) {
             self.keep(record, Kept::UsedWhole);
         }
@@ -465,7 +548,10 @@ impl Reader<'_, '_> {
                     | Place::Index { base: local, .. } => self.ty(*local),
                     Place::Global { .. } => None,
                 };
-                if let Some(record) = self.program.record(base) {
+                // Its own methods and constructor write an object that is in no list.
+                if let Some(record) = self.program.record(base)
+                    && self.member_of != Some(record)
+                {
                     self.keep(record, Kept::Written);
                 }
                 if let (Some(record), Place::Index { .. }) = (self.program.listed(base), place) {
@@ -505,6 +591,8 @@ impl Reader<'_, '_> {
                 end.reads(|operand| self.read_operand(operand));
                 self.read_call(&self.called(*id), args, *dest);
             }
+            // A constructor answers the object it made.
+            Terminator::Return(_) if self.is_constructor() => {}
             Terminator::Return(_) => end.reads(|operand| self.read_operand(operand)),
             Terminator::Call {
                 callee: Callee::Builtin(_),
@@ -603,6 +691,7 @@ impl Reader<'_, '_> {
                 value.reads(|operand| self.read_shown(operand));
             }
             _ if callback(value).is_some() => value.reads(|operand| self.read_list(operand)),
+            _ if hands_on(value) => value.reads(|operand| self.read_operand(operand)),
             _ => value.reads(|operand| self.read_whole(operand)),
         }
     }
@@ -628,10 +717,8 @@ impl Reader<'_, '_> {
 
     /// Only what is a list is used as one: what may be a list is another Rust type.
     fn check_list(&mut self, ty: Option<TypeId>) {
-        if !matches!(
-            ty.and_then(|ty| self.program.mir.types.get(ty)),
-            Some(Type::List(_))
-        ) {
+        let kind = ty.and_then(|ty| self.program.mir.types.get(ty));
+        if matches!(kind, Some(Type::Optional(..) | Type::Union(_))) {
             self.keep_lists(ty);
         }
     }
@@ -708,6 +795,36 @@ fn operations(block: &BasicBlock) -> impl Iterator<Item = &Rvalue> {
         .iter()
         .filter_map(Statement::value)
         .chain(end)
+}
+
+/// Whether `value` at most hands its operands on whole: to a container, out of one, or
+/// where one of them may be missing. None of these asks which list one is.
+fn hands_on(value: &Rvalue) -> bool {
+    let is_absent = |operand: &Operand| {
+        matches!(
+            operand,
+            Operand::Const(Constant::None | Constant::Undefined)
+        )
+    };
+    match value {
+        Rvalue::Binary { lhs, rhs, .. } => is_absent(lhs) || is_absent(rhs),
+        Rvalue::Tuple(_)
+        | Rvalue::TupleIndex { .. }
+        | Rvalue::PresentValue { .. }
+        | Rvalue::OptionalCoalesce { .. }
+        | Rvalue::OptionalDefault { .. }
+        | Rvalue::OptionalIndex { .. }
+        | Rvalue::DictGet { .. }
+        | Rvalue::DictSet { .. }
+        | Rvalue::DictSetDefault { .. }
+        | Rvalue::DictContainsKey { .. }
+        | Rvalue::DictRemoveKey { .. }
+        | Rvalue::DictProjection { .. }
+        | Rvalue::CollectionNext { .. }
+        | Rvalue::CheckedCollectionNext { .. }
+        | Rvalue::CollectionAt { .. } => true,
+        _ => false,
+    }
 }
 
 /// The callback of a method that walks a list and keeps none of its elements.

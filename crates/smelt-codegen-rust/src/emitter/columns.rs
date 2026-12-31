@@ -105,6 +105,16 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// A copy of the `record` that `row` shows.
+    pub(super) fn row_record(&self, row: &RustExpr, record: TypeId) -> Result<RustExpr, EmitError> {
+        let record = self.rendered_type(record)?;
+        Ok(RustExpr::chain(format!(
+            "<{record} as ::soa_rs::SoaClone>::soa_clone({})",
+            row.delimited()
+        ))
+        .owned())
+    }
+
     /// A copy of the element `at` of `list`, whose elements are `item`.
     pub(super) fn row_copy(
         &self,

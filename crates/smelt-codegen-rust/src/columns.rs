@@ -18,7 +18,7 @@ use std::collections::HashSet;
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::Mir;
-use smelt_mir::columns::Columns;
+use smelt_mir::columns::{self, Columns};
 
 use crate::CrateKind;
 use crate::emitter::EmitContext;
@@ -68,14 +68,8 @@ fn reached(mir: &Mir, from: HashSet<Symbol>) -> HashSet<Symbol> {
     let mut pending: Vec<Symbol> = from.iter().copied().collect();
     let mut found = from;
     while let Some(record) = pending.pop() {
-        let own = mir.interface_named(record).map(|own| &own.fields);
-        let class = mir.class_named(record).map(|own| &own.fields);
-        let mut types: Vec<TypeId> = own
-            .into_iter()
-            .chain(class)
-            .flatten()
-            .map(|field| field.ty)
-            .collect();
+        let own = columns::fields_of(mir, record).iter();
+        let mut types: Vec<TypeId> = own.map(|field| field.ty).collect();
         let mut seen = HashSet::new();
         while let Some(ty) = types.pop() {
             let Some(kind) = mir.types.get(ty).filter(|_| seen.insert(ty)) else {
@@ -108,11 +102,10 @@ fn is_traced(mir: &Mir, context: &EmitContext, record: Symbol) -> bool {
 /// Whether what `soa-rs` declares for `record` has names of its own among `types`, and
 /// for each of its fields.
 fn has_free_names(mir: &Mir, record: Symbol, types: &HashSet<&str>) -> bool {
-    let (Some(name), Some(own)) = (mir.symbols.get(record), mir.interface_named(record)) else {
+    let Some(name) = mir.symbols.get(record) else {
         return false;
     };
-    let fields: HashSet<&str> = own
-        .fields
+    let fields: HashSet<&str> = columns::fields_of(mir, record)
         .iter()
         .filter_map(|field| mir.symbols.get(field.name))
         .collect();
