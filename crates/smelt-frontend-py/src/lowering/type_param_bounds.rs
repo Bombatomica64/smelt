@@ -67,6 +67,23 @@ struct ParamBound {
     carried: Option<CarriedBound>,
 }
 
+/// The names of the type parameters in scope.
+#[derive(Debug, Clone, Default)]
+struct ScopedParams {
+    /// Each of them.
+    names: Vec<String>,
+    /// Those of a class that holds itself at a larger argument each time, which are any
+    /// value ([`smelt_hir::endless_params`]).
+    erased: Vec<String>,
+}
+
+impl ScopedParams {
+    /// The parameters `names`, each with a type of its own.
+    const fn of(names: Vec<String>) -> Self {
+        Self { names, erased: Vec::new() }
+    }
+}
+
 /// The bounds of the type parameters in scope, by the parameter's name.
 type ParamBounds = std::collections::BTreeMap<String, ParamBound>;
 

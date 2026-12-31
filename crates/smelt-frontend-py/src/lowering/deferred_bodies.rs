@@ -65,7 +65,7 @@ struct DeferredBody {
     /// The function scope its signature built: parameters, kind, generator.
     scope: FnScope,
     /// The function type parameters in scope for its annotations.
-    type_params: Vec<String>,
+    type_params: ScopedParams,
     /// Their bounds.
     bounds: ParamBounds,
     /// What `Self` stands for in it.

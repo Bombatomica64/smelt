@@ -18,10 +18,10 @@ class M { 1(): string { return "one"; } get 2(): string { return "two"; } }
 const m = new M(); console.log(m[1](), m[2]);
 // A local named as a constant of the module is the key it holds itself.
 const key: string = "size";
-class Sizes { size = 1; [name: string]: number; constructor() { this.width = 2; this.depth = 3; }
-  total(): number { let sum = 0; for (const key of ["size", "width", "depth"]) sum += this[key]; return sum; }
-  at(key: string): number { return this[key]; } }
-const sizes = new Sizes(); console.log(sizes.total(), sizes.at("depth"), sizes[key]);
+class Sizes { size = 1; [name: string]: number; constructor() { this.width = 2; this.depth = 3; } }
+function total(of: Sizes): number { let sum = 0; for (const key of ["size", "width", "depth"]) sum += of[key]; return sum; }
+function sizeAt(of: Sizes, key: string): number { return of[key]; }
+const sizes = new Sizes(); console.log(total(sizes), sizeAt(sizes, "depth"), sizes[key]);
 const label = "kept"; class Keyed { [label] = "module"; }
 function labelled(label: "own"): number { return { own: 1, kept: 2 }[label]; }
 console.log(new Keyed()[label], new Keyed().kept, labelled("own"), { [label]: 5 }.kept);

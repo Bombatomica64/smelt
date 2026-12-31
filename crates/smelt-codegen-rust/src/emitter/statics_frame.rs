@@ -438,11 +438,7 @@ impl FunctionEmitter<'_> {
                 .into_string(),
             );
         }
-        let mut rust_class = self.context.names().type_name(owner)?.as_str().to_owned();
-        if erased_args.is_some() {
-            let carriers = vec!["SmeltUnknown"; class.type_params.len()].join(", ");
-            rust_class = format!("{rust_class}::<{carriers}>");
-        }
+        let rust_class = crate::class_proto::static_receiver_path(self.mir, self.context, owner)?;
         let try_operator = if function.can_throw { "?" } else { "" };
         let built = self.erase_rendered(&RustExpr::path("smelt_built"), self_ty)?;
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(

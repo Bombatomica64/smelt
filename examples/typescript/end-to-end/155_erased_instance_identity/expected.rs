@@ -968,6 +968,9 @@ fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
 #[allow(dead_code)]
 fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// What `call` answers, or the panic a `catch` around it receives.
+#[allow(dead_code)]
+fn smelt_catch_panic<T>(call: impl FnOnce() -> T) -> ::std::thread::Result<T> { smelt_panic_catch_enter(); let caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)); smelt_panic_catch_leave(); caught }
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
@@ -984,10 +987,7 @@ fn smelt_panic_raise(error: SmeltPanic) -> ! { smelt_install_panic_hook(); SMELT
 /// What `convert` makes of an untyped value, or the error it throws: a value the type
 /// excludes (`undefined` at a record).
 fn smelt_converted<T>(convert: impl FnOnce() -> T) -> Result<T, SmeltPanic> {
-    smelt_panic_catch_enter();
-    let converted = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(convert));
-    smelt_panic_catch_leave();
-    converted.map_err(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => *error, Err(other) => ::std::panic::resume_unwind(other) } })
+    smelt_catch_panic(convert).map_err(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => *error, Err(other) => ::std::panic::resume_unwind(other) } })
 }
 thread_local! {
     static SMELT_VIRTUAL_TIME: ::std::cell::Cell<::std::time::Duration> = const { ::std::cell::Cell::new(::std::time::Duration::ZERO) };
@@ -6500,15 +6500,37 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// What a string literal says.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltLiteral { Text(&'static str), Units(&'static [u16]) }
+
+/// The text of the literal `slot` belongs to, built when it is first read.
+#[allow(dead_code)]
+#[inline]
+fn smelt_literal_text(slot: &'static ::std::thread::LocalKey<::std::cell::Cell<Option<&'static JsString>>>, literal: SmeltLiteral) -> &'static JsString {
+    if let Some(text) = slot.get() { return text; }
+    let text = smelt_new_literal_text(literal);
+    slot.set(Some(text));
+    text
+}
+
+#[allow(dead_code)]
+#[cold]
+#[inline(never)]
+fn smelt_new_literal_text(literal: SmeltLiteral) -> &'static JsString {
+    Box::leak(Box::new(match literal { SmeltLiteral::Text(text) => JsString::from(text), SmeltLiteral::Units(units) => JsString::from_units(units) }))
+}
+
 /// The text of a string literal: built once, and lent to each evaluation.
 #[allow(unused_macros)]
 macro_rules! smelt_text {
     (@shared $text:expr) => {{
-        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
-        TEXT.with(|text| *text)
+        thread_local! { static TEXT: ::std::cell::Cell<Option<&'static JsString>> = const { ::std::cell::Cell::new(None) }; }
+        smelt_literal_text(&TEXT, $text)
     }};
-    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
-    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+    ([$($unit:literal),*]) => { smelt_text!(@shared SmeltLiteral::Units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared SmeltLiteral::Text($text)) };
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
@@ -7369,7 +7391,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_27: bool;
     let _smelt_tmp_8: Context = Context::new();
     c = _smelt_tmp_8;
-    let smelt_outcome = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| fail(c.clone()))); smelt_panic_catch_leave(); smelt_caught } {
+    let smelt_outcome = match smelt_catch_panic(|| fail(c.clone())) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
         Err(__smelt_panic) => Err(smelt_panic_error_value(&*__smelt_panic)),
@@ -7390,7 +7412,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let err_1;
     'smelt_catch_10: {
     'smelt_try_10: {
-    let _smelt_tmp_15 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(fail_later(c.clone()))))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_15 = match smelt_catch_panic(|| SmeltFuture::from_future_primed(Box::pin(fail_later(c.clone())))) {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             err_1 = smelt_panic_error_value(&*__smelt_panic);

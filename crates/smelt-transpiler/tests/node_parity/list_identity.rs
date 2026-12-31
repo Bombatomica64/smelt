@@ -68,8 +68,8 @@ fn list_read_in_try() -> TestResult {
         )?;
     }
     ensure(
-        !program.contains("AssertUnwindSafe(|| smelt_list_check"),
-        format!("a list check runs under `catch_unwind`:\n{program}"),
+        !program.contains("smelt_catch_panic(|| smelt_list_check"),
+        format!("a list check runs under `smelt_catch_panic`:\n{program}"),
     )
 }
 

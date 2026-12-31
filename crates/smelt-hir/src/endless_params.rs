@@ -21,15 +21,23 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::strong_components::{edges_on_cycles, strong_components};
-use crate::{Crate, Item, Span, Symbol, Type, TypeId, TypeInterner, TypeParamDef};
+use crate::{Crate, Item, Language, Span, Symbol, Type, TypeId, TypeInterner, TypeParamDef};
 
 #[cfg(test)]
 mod tests;
 
-/// Those parameters, by the name of what declares them and their position there, each with
-/// where it is declared.
+/// Those parameters, by the name of what declares them.
 #[derive(Debug, Clone, Default)]
-pub struct EndlessParams(BTreeMap<String, Positions>);
+pub struct EndlessParams(BTreeMap<String, Declared>);
+
+/// Those of one declaration.
+#[derive(Debug, Clone)]
+struct Declared {
+    /// Each of them.
+    params: Positions,
+    /// The type they are erased to: that of any value, in the language that declares them.
+    erased: Type,
+}
 
 /// Positions in a declaration, each with where the type parameter there is declared.
 type Positions = BTreeMap<usize, Span>;
@@ -49,15 +57,16 @@ impl EndlessParams {
     pub fn is_declared_at(&self, span: Span) -> bool {
         self.0
             .values()
-            .any(|params| params.values().any(|own| *own == span))
+            .any(|own| own.params.values().any(|param| *param == span))
     }
 
     /// Have every type `krate` is given from now on without them.
     pub fn erase_in(&self, krate: &mut Crate) {
-        for (name, params) in &self.0 {
+        for (name, own) in &self.0 {
             let name = krate.symbols.intern(name);
-            let positions: Vec<usize> = params.keys().copied().collect();
-            krate.types.erase_params(name, &positions);
+            let positions: Vec<usize> = own.params.keys().copied().collect();
+            let types = &mut krate.types;
+            types.erase_params(name, &positions, own.erased.clone());
         }
     }
 
@@ -66,11 +75,27 @@ impl EndlessParams {
         let mut is_new = false;
         for ((owner, position), span) in find(krate) {
             if let Some(name) = krate.symbols.get(owner) {
-                let known = self.0.entry(name.to_owned()).or_default();
-                is_new |= known.insert(position, span).is_none();
+                let known = self.0.entry(name.to_owned());
+                let own = known.or_insert_with(|| Declared {
+                    params: Positions::new(),
+                    erased: any_value_at(krate, span),
+                });
+                is_new |= own.params.insert(position, span).is_none();
             }
         }
         is_new
+    }
+}
+
+/// The type of any value in the language of the code at `span`.
+fn any_value_at(krate: &Crate, span: Span) -> Type {
+    let mut sources = krate.modules.iter().map(|module| &module.source);
+    let is_python =
+        sources.any(|source| source.file == span.file && source.language == Language::Python);
+    if is_python {
+        Type::PyValue
+    } else {
+        Type::Unknown
     }
 }
 

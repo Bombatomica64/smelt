@@ -968,6 +968,9 @@ fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
 #[allow(dead_code)]
 fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// What `call` answers, or the panic a `catch` around it receives.
+#[allow(dead_code)]
+fn smelt_catch_panic<T>(call: impl FnOnce() -> T) -> ::std::thread::Result<T> { smelt_panic_catch_enter(); let caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)); smelt_panic_catch_leave(); caught }
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
@@ -1816,6 +1819,36 @@ fn smelt_register_function_name_once<T: ?Sized + 'static>(function: &::std::rc::
 #[allow(dead_code)]
 fn smelt_callable_name_or<F: ?Sized>(function: &::std::rc::Rc<F>, fallback: &str) -> String { smelt_read_callable(function, |meta| meta.identity.as_ref().and_then(|identity| identity.0.name.borrow().clone())).unwrap_or_else(|| fallback.to_owned()) }
 
+/// The erased `value` as a typed function: the function it was erased from when
+/// that has this type, else `adapter` over it. `forwarder` wraps a function again,
+/// for a callable object that is not the function it holds.
+#[allow(dead_code)]
+fn smelt_typed_callable<F: ?Sized + 'static>(value: SmeltUnknown, adapter: fn(SmeltDynCallable) -> ::std::rc::Rc<F>, forwarder: fn(::std::rc::Rc<F>) -> ::std::rc::Rc<F>) -> ::std::rc::Rc<F> {
+    let Some(function) = smelt_erased_callable(&value) else { return adapter(::std::rc::Rc::new(|_| smelt_value_not_callable())); };
+    let identity = smelt_canonical_function_identity(&function);
+    let is_object = matches!(value, SmeltUnknown::Object(_));
+    let callback = match smelt_restore_function_origin::<::std::rc::Rc<F>>(&function) {
+        Some(original) if is_object => forwarder(original),
+        Some(original) => original,
+        None => { let typed = adapter(function); if !is_object { smelt_register_narrowed_callable(&typed, value.clone()); } typed }
+    };
+    smelt_register_callable_object(&callback, value);
+    smelt_link_function_identity_key(&callback, identity);
+    callback
+}
+/// The typed `function` as an erased value: the value it was narrowed from, else
+/// `adapter` over it, one JavaScript function with it.
+#[allow(dead_code)]
+fn smelt_erase_callable<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, length: f64, adapter: fn(::std::rc::Rc<F>) -> SmeltDynCallable) -> SmeltUnknown {
+    if let Some(object) = smelt_lookup_callable_object(&function) { return object; }
+    let identity = smelt_canonical_function_identity(&function);
+    let origin = function.clone();
+    let erased = adapter(function);
+    smelt_register_function_origin(&erased, origin);
+    smelt_link_function_identity_key(&erased, identity);
+    smelt_register_function_length_once(&erased, length);
+    SmeltUnknown::Function(erased)
+}
 impl<K, V> Clone for SmeltRecord<K, V> {
     fn clone(&self) -> Self { Self { id: self.id, store: self.store.clone() } }
 }
@@ -5369,15 +5402,37 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// What a string literal says.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltLiteral { Text(&'static str), Units(&'static [u16]) }
+
+/// The text of the literal `slot` belongs to, built when it is first read.
+#[allow(dead_code)]
+#[inline]
+fn smelt_literal_text(slot: &'static ::std::thread::LocalKey<::std::cell::Cell<Option<&'static JsString>>>, literal: SmeltLiteral) -> &'static JsString {
+    if let Some(text) = slot.get() { return text; }
+    let text = smelt_new_literal_text(literal);
+    slot.set(Some(text));
+    text
+}
+
+#[allow(dead_code)]
+#[cold]
+#[inline(never)]
+fn smelt_new_literal_text(literal: SmeltLiteral) -> &'static JsString {
+    Box::leak(Box::new(match literal { SmeltLiteral::Text(text) => JsString::from(text), SmeltLiteral::Units(units) => JsString::from_units(units) }))
+}
+
 /// The text of a string literal: built once, and lent to each evaluation.
 #[allow(unused_macros)]
 macro_rules! smelt_text {
     (@shared $text:expr) => {{
-        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
-        TEXT.with(|text| *text)
+        thread_local! { static TEXT: ::std::cell::Cell<Option<&'static JsString>> = const { ::std::cell::Cell::new(None) }; }
+        smelt_literal_text(&TEXT, $text)
     }};
-    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
-    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+    ([$($unit:literal),*]) => { smelt_text!(@shared SmeltLiteral::Units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared SmeltLiteral::Text($text)) };
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
@@ -6021,7 +6076,7 @@ impl ::std::fmt::Debug for Job {
 impl IntoSmeltUnknown for Job {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
-        ("run".to_owned(), { let smelt_function_value: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = self.run.clone(); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(((smelt_function_value)(SmeltFromUnknown::smelt_from_unknown(smelt_given0.unwrap_or(SmeltUnknown::Undefined)))).into_smelt_unknown()) }); smelt_link_function_identity(&smelt_erased_function, &smelt_function_origin); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }),
+        ("run".to_owned(), smelt_erase_callable(self.run.clone(), 1.0, |smelt_function_value: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>>| ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<SmeltUnknown, Box<dyn std::error::Error>>(((smelt_function_value)(SmeltFromUnknown::smelt_from_unknown(smelt_given0.unwrap_or(SmeltUnknown::Undefined)))).into_smelt_unknown()) }))),
         ("label".to_owned(), SmeltUnknown::String(self.label.into())),
         ])))
     }
@@ -6033,7 +6088,7 @@ impl SmeltFromUnknown for Job {
         if let SmeltUnknown::Object(object) = &value {
             if let Some(smelt_field) = object.get("run") {
                 if !smelt_unknown_is_nullish(&smelt_field) {
-                    result.run = { let smelt_source_value = smelt_not_null(smelt_field, "function"); let smelt_function = smelt_erased_callable(&smelt_source_value); if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_original)(smelt_arg0)) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> SmeltFuture<JsString> { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args.push(SmeltUnknown::String(smelt_arg0.into())); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); SmeltFuture::from_erased((smelt_result).into_smelt_unknown(), move |smelt_flattened| Ok::<_, Box<dyn std::error::Error>>(smelt_untyped_text(smelt_not_null(smelt_flattened, "string")))) }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_not_callable: ::std::rc::Rc<dyn Fn(JsString) -> SmeltFuture<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> SmeltFuture<JsString> { smelt_value_not_callable() }); smelt_not_callable } } };
+                    result.run = smelt_typed_callable::<dyn Fn(JsString) -> SmeltFuture<JsString>>(smelt_not_null(smelt_field, "function"), |smelt_function| ::std::rc::Rc::new(move |smelt_arg0: JsString| -> SmeltFuture<JsString> { let smelt_result = smelt_erased_invoke(&smelt_function, vec![SmeltUnknown::String(smelt_arg0.into())]); SmeltFuture::from_erased((smelt_result).into_smelt_unknown(), move |smelt_flattened| Ok::<_, Box<dyn std::error::Error>>(smelt_untyped_text(smelt_not_null(smelt_flattened, "string")))) }), |smelt_original| ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_original)(smelt_arg0)));
                 }
             }
             if smelt_erased_member(&object, "run").is_none() {

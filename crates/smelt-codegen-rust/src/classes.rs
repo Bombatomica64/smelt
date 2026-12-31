@@ -1579,18 +1579,21 @@ pub(crate) fn static_methods_impl_args(
     if class.static_methods.is_empty() {
         return None;
     }
-    let carried = context
-        .type_param_elision()
-        .retain_carried(class.name, class.type_params.iter().collect::<Vec<_>>());
-    if carried.is_empty() {
-        return None;
-    }
     let placeholder = if needs_unknown { "SmeltUnknown" } else { "()" };
-    let args: Vec<String> = carried
-        .into_iter()
+    let args = every_param_at(context, class, placeholder);
+    (!args.is_empty()).then_some(args)
+}
+
+/// The type arguments that instantiate `class` at `placeholder` for every
+/// parameter its Rust struct declares: empty when it declares none, which a
+/// class whose parameters [`crate::generic_elision`] drops does not.
+pub(crate) fn every_param_at(context: &EmitContext, class: &MirClass, placeholder: &str) -> String {
+    let args = class
+        .type_params
+        .iter()
         .map(|param| listed_placeholder(context, class.name, param.name, placeholder))
         .collect();
-    Some(format!("<{}>", args.join(", ")))
+    carried_generics_text(context, class.name, args)
 }
 
 /// Whether the static methods of `class` are emitted outside its generic

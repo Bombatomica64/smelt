@@ -404,7 +404,7 @@ fn rejoined_branch_emission_grows_linearly() {
 /// and a full set also holds the exit node, so the old "can it reach the
 /// exit" test passed and the per-branch table named a block inside the loop
 /// (`edge from block 9 back to block 6 closes a cycle no loop was opened
-/// for`). The arms keep their own emission.
+/// for`). The two labels are one arm.
 #[test]
 fn switch_whose_cases_all_return_keeps_its_loops() {
     let source = source_for(
@@ -428,8 +428,8 @@ export function some(source: number[], predicate: string | number): boolean {
     let emitted = program_body(&source);
     assert_eq!(
         emitted.matches("loop {").count(),
-        2,
-        "each arm sharing the case body keeps its loop:\n{emitted}"
+        1,
+        "the labels share one arm, which keeps its loop:\n{emitted}"
     );
 }
 

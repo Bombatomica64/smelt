@@ -968,6 +968,9 @@ fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
 #[allow(dead_code)]
 fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// What `call` answers, or the panic a `catch` around it receives.
+#[allow(dead_code)]
+fn smelt_catch_panic<T>(call: impl FnOnce() -> T) -> ::std::thread::Result<T> { smelt_panic_catch_enter(); let caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)); smelt_panic_catch_leave(); caught }
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
@@ -5365,15 +5368,37 @@ impl<'de> serde::Deserialize<'de> for JsString {
     }
 }
 
+/// What a string literal says.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltLiteral { Text(&'static str), Units(&'static [u16]) }
+
+/// The text of the literal `slot` belongs to, built when it is first read.
+#[allow(dead_code)]
+#[inline]
+fn smelt_literal_text(slot: &'static ::std::thread::LocalKey<::std::cell::Cell<Option<&'static JsString>>>, literal: SmeltLiteral) -> &'static JsString {
+    if let Some(text) = slot.get() { return text; }
+    let text = smelt_new_literal_text(literal);
+    slot.set(Some(text));
+    text
+}
+
+#[allow(dead_code)]
+#[cold]
+#[inline(never)]
+fn smelt_new_literal_text(literal: SmeltLiteral) -> &'static JsString {
+    Box::leak(Box::new(match literal { SmeltLiteral::Text(text) => JsString::from(text), SmeltLiteral::Units(units) => JsString::from_units(units) }))
+}
+
 /// The text of a string literal: built once, and lent to each evaluation.
 #[allow(unused_macros)]
 macro_rules! smelt_text {
     (@shared $text:expr) => {{
-        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
-        TEXT.with(|text| *text)
+        thread_local! { static TEXT: ::std::cell::Cell<Option<&'static JsString>> = const { ::std::cell::Cell::new(None) }; }
+        smelt_literal_text(&TEXT, $text)
     }};
-    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
-    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+    ([$($unit:literal),*]) => { smelt_text!(@shared SmeltLiteral::Units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared SmeltLiteral::Text($text)) };
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
@@ -7277,7 +7302,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let error;
     'smelt_catch_24: {
     'smelt_try_24: {
-    let _smelt_tmp_63: SmeltUrl = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_new_throwing(smelt_text!("not a url"), None))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_63: SmeltUrl = match smelt_catch_panic(|| smelt_url_new_throwing(smelt_text!("not a url"), None)) {
         Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
             error = smelt_thrown_value(&*__smelt_error);
@@ -7288,7 +7313,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             break 'smelt_try_24;
         }
     };
-    let _smelt_tmp_64: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{}", smelt_text!("parsed"))); })); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_64: () = match smelt_catch_panic(|| { smelt_console_log(format_args!("{}", smelt_text!("parsed"))); }) {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             error = smelt_panic_error_value(&*__smelt_panic);
@@ -7305,7 +7330,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let error_1;
     'smelt_catch_32: {
     'smelt_try_32: {
-    let _smelt_tmp_67: JsString = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_url_set_href_throwing(&url, smelt_text!("::").clone()).map(JsString::from))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_67: JsString = match smelt_catch_panic(|| smelt_url_set_href_throwing(&url, smelt_text!("::").clone()).map(JsString::from)) {
         Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
             error_1 = smelt_thrown_value(&*__smelt_error);
@@ -7316,7 +7341,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             break 'smelt_try_32;
         }
     };
-    let _smelt_tmp_68: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{}", smelt_text!("assigned"))); })); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_68: () = match smelt_catch_panic(|| { smelt_console_log(format_args!("{}", smelt_text!("assigned"))); }) {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             error_1 = smelt_panic_error_value(&*__smelt_panic);

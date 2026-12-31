@@ -20,7 +20,7 @@ async fn smelt_test_body_test_rejects() -> Result<(), Box<dyn std::error::Error>
     let error: JsString;
     'smelt_catch_3: {
     'smelt_try_3: {
-    let _smelt_tmp_2 = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| SmeltFuture::from_future_primed(Box::pin(fail())))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_2 = match smelt_catch_panic(|| SmeltFuture::from_future_primed(Box::pin(fail()))) {
         Ok(__smelt_value) => __smelt_value,
         Err(__smelt_panic) => {
             let __smelt_error = smelt_panic_message(&*__smelt_panic);
