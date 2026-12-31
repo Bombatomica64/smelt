@@ -50,7 +50,14 @@ fn answer(case: &serde_json::Value) -> Option<&'static str> {
     let mut ctx = smelt_frontend_py::HirCtx::new();
     let lowered = smelt_frontend_py::to_hir(&program, FileId(0), &mut ctx);
     assert!(lowered.is_ok(), "{lowered:?}\n{program}");
-    let mir = smelt_mir::lower_hir(&ctx.krate).ok()?;
+    let mut mir = smelt_mir::lower_hir(&ctx.krate).ok()?;
+    // The program need not name a class of the library.
+    let library = [
+        ("range", smelt_stdlib::PY_RANGE_OBJECT_CLASS_NAME),
+        ("tuple[int, ...]", smelt_stdlib::PY_TUPLE_CLASS_NAME),
+        ("Counter", smelt_stdlib::PY_COUNTER_CLASS_NAME),
+    ]
+    .map(|(name, class)| (name, mir.symbols.intern(class)));
     let number = smelt_hir::TypeId(0);
     let type_of = |place: &serde_json::Value| {
         let name = place.as_str()?;
@@ -59,6 +66,12 @@ fn answer(case: &serde_json::Value) -> Option<&'static str> {
             "dict" => return Some(smelt_hir::Type::Dict(number, number)),
             "tuple" => return Some(smelt_hir::Type::Tuple(vec![number])),
             _ => {}
+        }
+        if let Some((_, class)) = library.iter().find(|(known, _)| *known == name) {
+            return Some(smelt_hir::Type::Class {
+                name: *class,
+                args: vec![number],
+            });
         }
         let mut classes = mir.classes.iter();
         let class = classes.find(|class| mir.symbols.get(class.name) == Some(name))?;

@@ -382,11 +382,12 @@ class Render(unittest.TestCase):
                 rendered(receiver=[{**RECEIVER, **change}])
 
     def test_an_objects_case_gives_the_orders_of_python(self):
-        table = ("(λ c. get_or [ [ 0 ], [ 1 ], [ 2 ], [ 3 ], [ 4, 3 ] ] c []) (λ c. get_or [ some (Objects.value 0), "
-                 "some (Objects.value 1), some (Objects.value 2), some Objects.relatives, none ] c none) "
-                 "(λ c. get_or [ false, false, false, true, false ] c false) [ 0, 1, 2, 3, 4 ]")
-        self.assertEqual(check_proofs.render_objects(COMPARED), f"Objects.decide {table} 3 4 ≡ Objects.asks")
-        self.assertEqual(check_proofs.render_objects({**ITSELF, "answer": "differs"}), f"Objects.may_differ {table} 3 ≡ true")
+        table = ("(λ c. get_or [ [ 0 ], [ 1 ], [ 2 ], [ 3 ], [ 4 ], [ 5 ], [ 6 ], [ 7, 6 ] ] c []) (λ c. get_or [ "
+                 "some (Objects.value 0), some (Objects.value 1), some (Objects.value 2), some (Objects.value 3), "
+                 "some (Objects.value 2), some (Objects.value 1), some Objects.relatives, none ] c none) "
+                 "(λ c. get_or [ false, false, false, false, false, false, true, false ] c false) [ 0, 1, 2, 3, 4, 5, 6, 7 ]")
+        self.assertEqual(check_proofs.render_objects(COMPARED), f"Objects.decide {table} 6 7 ≡ Objects.asks")
+        self.assertEqual(check_proofs.render_objects({**ITSELF, "answer": "differs"}), f"Objects.may_differ {table} 6 ≡ true")
         for change in ({"answer": "itself"}, {"says": {"A": "other"}}, {"by_value": ["C"]}, {"pair": ["A", "C"]}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
                 check_proofs.render_objects({**COMPARED, **change})

@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 124813,
+      "concrete": 124949,
       "generic": 3075,
-      "erased": 7901
+      "erased": 7907
     },
     "reads": {
       "concrete": 10854,
@@ -12,9 +12,9 @@
       "erased": 560
     },
     "calls": {
-      "concrete": 28487,
+      "concrete": 28527,
       "generic": 453,
-      "erased": 1802
+      "erased": 1804
     }
   },
   "test_files": [],
@@ -6103,6 +6103,23 @@
         "concrete": 81,
         "generic": 0,
         "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/library_values_in_a_union.py": {
+      "values": {
+        "concrete": 136,
+        "generic": 0,
+        "erased": 6
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 40,
+        "generic": 0,
+        "erased": 2
       }
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/library_values_without_a_type.py": {

@@ -75,8 +75,8 @@ SEEN_ANSWERS = ("viewed", "copied")
 VARIANT_ANSWERS = {"variants": "variants", "text": "stays_text"}
 # What an `__eq__` says of another object, in objects.json, and what the model makes of a pair of classes.
 OWN_EQUALITIES = ("fields", "relatives", "written")
-# The kinds of builtin values: only two of one kind can be equal. `int` and `dict` are also names of a case.
-VALUE_KINDS = {"int": 0, "dict": 1, "tuple": 2}
+# The kinds of builtin values: only two of one kind can be equal. Each is also a name of a case.
+VALUE_KINDS = {"int": 0, "dict": 1, "tuple": 2, "range": 3, "tuple[int, ...]": 2, "Counter": 1}
 CROSSED_ANSWERS = ("linked", "copied")
 OBJECT_ANSWERS = ("never", "object", "asks")
 # Whether an object may differ from itself.

@@ -27,7 +27,24 @@ fn ranges_as_keys() -> TestResult {
 /// in tuples of a written and of any length and in unions, also past 64 bits.
 #[test]
 fn ranges_as_parts_of_keys() -> TestResult {
-    verified_program("range_keys_in_parts").map(drop)
+    let source = verified_program("range_keys_in_parts")?;
+    assert!(
+        !source.contains("SmeltUnknown"),
+        "it needs no untyped runtime"
+    );
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: `==` of two arms of a union that hold values of the
+/// library: of different kinds they are never equal, and no erased copy is compared.
+#[test]
+fn library_values_in_a_union() -> TestResult {
+    let source = verified_program("library_values_in_a_union")?;
+    assert!(
+        !source.contains("SmeltUnknown"),
+        "it needs no untyped runtime"
+    );
+    Ok(())
 }
 
 /// Behaviour, against `CPython`: ranges as members and keys, and as values of no

@@ -285,6 +285,8 @@ The proofs do not show that the Rust is correct. Trusted are:
   name every place a container goes to. A place it misses is a copy, where a write is lost. A library call is not one of
   them: it is given a container to read;
 - for `Objects`: the class table (`class_mro`, `class_derives_from`), and what `OwnEquality::declared` says of each class.
+  Which classes of Python's library are of which builtin kind (`ValueKind::of_library`), and that two of different
+  kinds are never equal.
   The front end says of a written `__eq__` that it takes nothing for equal but related classes
   (`asks_only_relatives`), and marks a `TypedDict` and a named tuple. That a slot of a class type holds no object
   of a class that is not below it, a named tuple or an `IntEnum` included. A mistake there is a **wrong value**;

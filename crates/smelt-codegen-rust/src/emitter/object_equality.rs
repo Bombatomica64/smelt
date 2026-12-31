@@ -12,6 +12,10 @@ use std::collections::HashSet;
 
 use smelt_hir::{ClassKind, PyEnumData, Symbol, Type, TypeId};
 use smelt_mir::{HirOrigin, Mir, MirClass, MirClassProtocol, MirField};
+use smelt_stdlib::StdlibClass;
+
+use crate::runtime_demand::type_holds;
+use crate::stdlib::stdlib_class_of_class_symbol;
 
 /// How two values of different types compare, where one is an instance of a class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,10 +52,18 @@ enum ValueKind {
     List,
     /// `tuple`, and a named one.
     Tuple,
-    /// `set`.
+    /// `set`, `frozenset`, and a view of a dictionary.
     Set,
-    /// `dict`, and a `TypedDict`.
+    /// `dict`, a `TypedDict`, and the dictionaries of `collections`.
     Dict,
+    /// `range`.
+    Range,
+    /// `collections.deque`.
+    Deque,
+    /// `bytes`.
+    Bytes,
+    /// `pathlib.Path`.
+    Path,
 }
 
 impl ValueKind {
@@ -71,6 +83,26 @@ impl ValueKind {
             Type::Dict(..) => Self::Dict,
             _ => return None,
         })
+    }
+
+    /// That of the values of `class`, one of Python's library that the runtime writes;
+    /// `None` for one that compares by which object it is.
+    fn of_library(class: StdlibClass) -> Option<Self> {
+        use smelt_stdlib::PyLibraryClass as Library;
+        [
+            (StdlibClass::PyTuple, Self::Tuple),
+            (StdlibClass::PyFrozenSet, Self::Set),
+            (StdlibClass::PyDictView, Self::Set),
+            (StdlibClass::PyCounter, Self::Dict),
+            (StdlibClass::PyDefaultDict, Self::Dict),
+            (StdlibClass::PyOrderedDict, Self::Dict),
+            (StdlibClass::PyRangeObject, Self::Range),
+            (StdlibClass::PyDeque, Self::Deque),
+            (StdlibClass::PyLibrary(Library::Bytes), Self::Bytes),
+            (StdlibClass::PyLibrary(Library::Path), Self::Path),
+        ]
+        .into_iter()
+        .find_map(|(known, kind)| (known == class).then_some(kind))
     }
 }
 
@@ -148,18 +180,28 @@ pub(super) struct Held {
     kinds: Vec<(Option<Symbol>, OwnEquality)>,
     /// Whether the slot holds the object by handle.
     is_handle: bool,
+    /// Whether it is a value of Python's library that the runtime writes. No rule
+    /// compares one with a value of its kind and another type.
+    is_of_library: bool,
 }
 
 impl Held {
     /// What a slot of type `kind` holds; `None` for one that is no class of the
-    /// program, no function and no builtin value of its own type.
+    /// program, no function and no value of a builtin kind.
     fn at(mir: &Mir, is_handle: impl Fn(Symbol) -> bool, kind: &Type) -> Option<Self> {
         let of_no_class = |own| Self {
             kinds: vec![(None, own)],
             is_handle: false,
+            is_of_library: false,
         };
         if let Type::Class { name, .. } = kind {
-            mir.class_named(*name)?;
+            if mir.class_named(*name).is_none() {
+                let own = OwnEquality::Value(library_kind(mir, *name)?);
+                return Some(Self {
+                    is_of_library: true,
+                    ..of_no_class(own)
+                });
+            }
             let classes = mir.classes.iter();
             return Some(Self {
                 kinds: classes
@@ -167,6 +209,7 @@ impl Held {
                     .map(|class| (Some(class.name), OwnEquality::of(mir, class)))
                     .collect(),
                 is_handle: is_handle(*name),
+                is_of_library: false,
             });
         }
         if matches!(kind, Type::Function(_)) {
@@ -179,7 +222,7 @@ impl Held {
     /// text or its items do. The entries of a `TypedDict` are not read here.
     fn is_plain_value(&self) -> bool {
         let is_plain = |own| matches!(own, OwnEquality::Value(kind) if kind != ValueKind::Dict);
-        self.kinds.iter().all(|(_, own)| is_plain(*own))
+        !self.is_of_library && self.kinds.iter().all(|(_, own)| is_plain(*own))
     }
 
     /// Whether each value is held by handle and an `__eq__` the program writes may
@@ -203,6 +246,35 @@ impl Held {
         }
         equality
     }
+}
+
+/// The kind of the values of the library class `name` ([`ValueKind::of_library`]).
+fn library_kind(mir: &Mir, name: Symbol) -> Option<ValueKind> {
+    ValueKind::of_library(stdlib_class_of_class_symbol(mir, name)?)
+}
+
+/// What a value of the library class `kind` holds that its `==` compares; `None` where
+/// a function or an instance of the program is among it, which Rust may not compare.
+fn library_parts(mir: &Mir, kind: &Type) -> Option<Vec<TypeId>> {
+    let is_of_program = |part: &Type| match part {
+        Type::Class { name, .. } => mir.class_named(*name).is_some(),
+        other => matches!(other, Type::Function(_)),
+    };
+    if type_holds(mir, kind, is_of_program) {
+        return None;
+    }
+    let parts = kind.children().map(|part| match mir.types.get(part) {
+        // The set that a frozen set is stored as is no value of the program.
+        Some(Type::Set(member)) if is_frozen_set(mir, kind) => *member,
+        _ => part,
+    });
+    Some(parts.collect())
+}
+
+/// Whether `kind` is Python's `frozenset`.
+fn is_frozen_set(mir: &Mir, kind: &Type) -> bool {
+    matches!(kind, Type::Class { name, .. }
+        if stdlib_class_of_class_symbol(mir, *name) == Some(StdlibClass::PyFrozenSet))
 }
 
 /// How two objects compare, by the class and the `__eq__` of each.
@@ -290,6 +362,12 @@ pub(crate) fn members_compare_typed(
         if is_builtin_value(kind) {
             parts.extend(kind.children());
             values.push(held);
+        } else if held.is_of_library {
+            let Some(held_parts) = library_parts(mir, kind) else {
+                return false;
+            };
+            parts.extend(held_parts);
+            objects.push(held);
         } else {
             let fields = named_tuple_fields(mir, kind).into_iter().flatten();
             parts.extend(fields.map(|field| field.ty));
