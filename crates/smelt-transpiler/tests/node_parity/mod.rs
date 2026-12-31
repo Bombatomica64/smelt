@@ -178,4 +178,5 @@ mod untyped_builds;
 mod untyped_objects;
 mod untyped_writes;
 mod widened_views;
+mod wider_instances;
 mod written_parameters;

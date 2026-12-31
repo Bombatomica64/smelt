@@ -643,6 +643,7 @@ impl FunctionEmitter<'_> {
                 mut types,
             } in self.forwarded_classes(owner_class, &owner_param_idents, concrete)?
             {
+                self.add_inherited_type_params(concrete, implementation, &mut types);
                 self.add_own_type_params(implementation, &mut types);
                 let Some(forward) = self.override_forward(implementation, &types, given_count)?
                 else {
@@ -744,6 +745,36 @@ impl FunctionEmitter<'_> {
                 fixed,
             },
         }])
+    }
+
+    /// Adds to `types` what the type parameters of the class that declares
+    /// `implementation` stand for, where `concrete` inherits it.
+    fn add_inherited_type_params(
+        &self,
+        concrete: Symbol,
+        implementation: FuncId,
+        types: &mut OverrideTypes,
+    ) {
+        let Some(HirOrigin::ClassMethod { class, .. }) = self
+            .function_by_id(implementation)
+            .map(|target| &target.origin)
+        else {
+            return;
+        };
+        if *class == concrete {
+            return;
+        }
+        let bindings = CalleeTypeParamBindings::stated(
+            types.substitution.iter().map(|(param, ty)| (*param, *ty)),
+        );
+        let inherited = crate::classes::inherited_type_substitution(self.mir, concrete, *class);
+        types
+            .substitution
+            .extend(inherited.into_iter().map(|(param, ty)| {
+                let here =
+                    crate::generic_bindings::substituted_type_id_interning(self.mir, ty, &bindings);
+                (param, here.unwrap_or(ty))
+            }));
     }
 
     /// Adds to `types` what the type parameters of the method `implementation`
