@@ -1,0 +1,107 @@
+// Lists of records that some operation uses whole: each keeps its records together.
+
+// A generic function takes the list.
+interface Row2 { at: number; price: number; kind: string; note: string }
+function case2(): void {
+  function make(count: number): Row2[] {
+    const out: Row2[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row2[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  function top(all: Row2[]): number { let best = 0; for (const one of all) best = Math.max(best, one.at); return best; }
+  const rows = make(5);
+  console.log(price(rows), top(rows));
+  function first<T>(all: T[]): T { return all[0]; }
+  console.log(first(rows).note, first([1, 2]));
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case2();
+
+// A sort moves the records.
+interface Row3 { at: number; price: number; kind: string; note: string }
+function case3(): void {
+  function make(count: number): Row3[] {
+    const out: Row3[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row3[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  function top(all: Row3[]): number { let best = 0; for (const one of all) best = Math.max(best, one.at); return best; }
+  const rows = make(5);
+  console.log(price(rows), top(rows));
+  rows.sort((a, b) => a.price - b.price || b.at - a.at);
+  console.log(rows.map((one) => one.note).join());
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case3();
+
+// A record has a name while the list loses it.
+interface Row4 { at: number; price: number; kind: string; note: string }
+function case4(): void {
+  function make(count: number): Row4[] {
+    const out: Row4[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row4[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  function top(all: Row4[]): number { let best = 0; for (const one of all) best = Math.max(best, one.at); return best; }
+  const rows = make(5);
+  console.log(price(rows), top(rows));
+  const held = rows[0]; rows.shift(); console.log(held.note, rows[0].note);
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case4();
+
+// Records are compared, and are the keys of a `Map`.
+interface Row5 { at: number; price: number; kind: string; note: string }
+function case5(): void {
+  function make(count: number): Row5[] {
+    const out: Row5[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row5[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  function top(all: Row5[]): number { let best = 0; for (const one of all) best = Math.max(best, one.at); return best; }
+  const rows = make(5);
+  console.log(price(rows), top(rows));
+  console.log(rows[0] === rows[0], rows[0] === rows[1]);
+  const seen = new Map<Row5, number>(); seen.set(rows[1], 3); console.log(seen.get(rows[1]), seen.get(rows[2]));
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case5();
+
+// Copies of the list hold the same records.
+interface Row6 { at: number; price: number; kind: string; note: string }
+function case6(): void {
+  function make(count: number): Row6[] {
+    const out: Row6[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row6[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  function top(all: Row6[]): number { let best = 0; for (const one of all) best = Math.max(best, one.at); return best; }
+  const rows = make(5);
+  console.log(price(rows), top(rows));
+  const more = [...rows, ...rows.filter((one) => one.at > 2), ...rows.slice(1, 3)]; more[0].price = 100;
+  console.log(more.length, more[5] === rows[3]); rows.reverse(); console.log(rows.pop()?.note, rows.splice(0, 1).length);
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case6();
+
+// A record outlives its place in the list.
+interface Row7 { at: number; price: number; kind: string; note: string }
+function case7(): void {
+  function make(count: number): Row7[] {
+    const out: Row7[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row7[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  function top(all: Row7[]): number { let best = 0; for (const one of all) best = Math.max(best, one.at); return best; }
+  const rows = make(5);
+  console.log(price(rows), top(rows));
+  const held = rows[4]; rows.length = 2; console.log(held.note, rows.length);
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case7();

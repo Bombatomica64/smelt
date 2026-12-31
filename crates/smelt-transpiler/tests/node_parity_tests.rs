@@ -6846,6 +6846,7 @@ fn record_columns() -> TestResult {
         ("record_columns_classes", "Hit"),
         ("record_columns_marks", "Step"),
         ("record_columns_strings", "Reading"),
+        ("record_columns_ends", "Row"),
     ] {
         let source = verified_program(name, &[])?;
         ensure(
@@ -6854,6 +6855,17 @@ fn record_columns() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// Lists whose records are sorted, removed, copied, compared or given to a generic
+/// function keep whole records.
+#[test]
+fn record_columns_kept_whole() -> TestResult {
+    let source = verified_program("record_columns_kept_whole", &[])?;
+    ensure(
+        !source.contains("SmeltColumns"),
+        "a list whose records are used whole is stored by field",
+    )
 }
 
 /// A call that answers its own receiver does the same with its answer unused.
