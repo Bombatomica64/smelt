@@ -53,3 +53,10 @@ prevents it and keeps rows: the program is still accepted.
 - The answer: a field of `RepresentationPlan`, since it changes how a list type is spelled.
 - The runtime: `SmeltColumns<T>` over `soa-rs`, with the operations the rule allows and no others.
 - The emitter: the spelling of the list type, and a field read of an element, which gives a reference.
+
+## Tried and left
+
+Rewriting the program instead, so that a list of records becomes a record of ordinary lists, needs no new runtime type.
+Written by hand in TypeScript and compiled today, it is slower than rows in every loop that reads two or more fields
+(a million records: 1.5 to 3.3 ns, and 4.8 to 9.0 ns): each list is borrowed and checked on its own, and nothing says
+they have the same length. One list with one borrow and one length does not have that cost.
