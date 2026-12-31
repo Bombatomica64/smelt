@@ -5669,7 +5669,7 @@ impl SmeltFromUnknown for Checker {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RawOrReq {
     Raw,
     Req,

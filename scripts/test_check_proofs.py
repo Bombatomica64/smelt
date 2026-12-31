@@ -345,9 +345,9 @@ class Render(unittest.TestCase):
     def test_a_variants_case_numbers_its_variables_and_texts(self):
         self.assertEqual(
             check_proofs.render_variants(MODE),
-            "Variants.decide 4 (λ a. λ b. eqb (Variants.spelled [ 0, 0 ] a) (Variants.spelled [ 0, 0 ] b)) "
+            "Variants.grouped 4 (Variants.spelled [ 0, 0 ]) (λ a. false) (λ a. false) "
             "[ (0, (Variants.text 0)), (1, (Variants.tested [ 1, 2 ])), (0, (Variants.read 1)), (0, Variants.other) ] "
-            "[ (0, 1), (1, 0) ] 1 [ 1 ] ≡ Variants.stays_text",
+            "[ (0, 1) ] 1 [ 1 ] ≡ Variants.stays_text",
         )
         with self.assertRaises(check_proofs.CaseError):
             check_proofs.render_variants({**MODE, "definitions": [["a.mode", {"texts": "fast"}]]})

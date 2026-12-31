@@ -49,6 +49,22 @@ impl LiteralTexts {
     }
 }
 
+/// On one line: the alias and its texts, then what is inside by position,
+/// `Mode(fast|slow)` or `1: 0: (x)`.
+impl std::fmt::Display for LiteralTexts {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(union) = &self.own {
+            let name = union.name.as_deref().unwrap_or_default();
+            write!(formatter, "{name}({})", union.texts.join("|"))?;
+        }
+        for (count, (position, part)) in self.inside.iter().enumerate() {
+            let separator = if count == 0 { "" } else { ", " };
+            write!(formatter, "{separator}{position}: {part}")?;
+        }
+        Ok(())
+    }
+}
+
 /// A union of string literals.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TextUnion {

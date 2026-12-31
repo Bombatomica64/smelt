@@ -1,7 +1,7 @@
 //! Unions of string literals.
 
 use crate::common::{TestResult, ensure};
-use crate::{verified_program, verify_decided_difference};
+use crate::{verified_program, verify_decided_difference, verify_node_parity};
 
 /// Behaviour, against Node: variables of a union of string literals, with texts from
 /// inside and outside the union, beside an absent value, and given to other unions.
@@ -12,8 +12,12 @@ use crate::{verified_program, verify_decided_difference};
 fn literal_unions() -> TestResult {
     let modules = [
         "absences.ts",
+        "arms.ts",
         "classes.ts",
         "conversions.ts",
+        "inside.ts",
+        "operations.ts",
+        "promises.ts",
         "records.ts",
         "shapes.ts",
         "texts.ts",
@@ -22,7 +26,7 @@ fn literal_unions() -> TestResult {
     ];
     let program = verified_program("literal_unions", &modules)?;
     for line in [
-        "fn next(mode: Gear) -> Gear {",
+        "(mode: Gear) -> Gear {",
         "fn parse(text: JsString) -> Option<Gear> {",
         "return Some(Gear::of_text(&text));",
         // A union given to one that includes it, and the other way after a test.
@@ -43,6 +47,20 @@ fn literal_unions() -> TestResult {
         "JsString, gear: Mode) -> Self {",
         // What tells the records of a union apart.
         "kind: CircleOrRectOrSquare,",
+        // What only one of them has.
+        "pace: Pace,",
+        "pace: Option<Pace>,",
+        "tint: RoseOrTeal,",
+        "level: HiOrLo,",
+        // Inside other types.
+        "modes: SmeltList<Mode>,",
+        "by: SmeltJsMap<Mode, f64>,",
+        "pick: Option<::std::rc::Rc<dyn Fn(Mode, f64) -> Mode>>,",
+        "set: SmeltJsSet<Key>,",
+        "pair: (Mode, Key),",
+        // An abstract method and the one that answers it.
+        "fn kind(&self, k: Key) -> Mode {",
+        "fn turns() -> SmeltGenerator<Mode, (), SmeltUnknown> {",
     ] {
         ensure(
             program.contains(line),
@@ -50,6 +68,13 @@ fn literal_unions() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// Behaviour, against Node: each way a text from outside the union gets into a variable,
+/// a property, a list, a map, a parameter or a type argument of a union.
+#[test]
+fn literal_union_casts() -> TestResult {
+    verify_node_parity("literal_union_casts")
 }
 
 /// Which text tells a record of a union apart is checked where it is parsed, also when

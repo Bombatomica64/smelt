@@ -540,20 +540,34 @@ def render_variants(case):
             return f"(Variants.tested [ {', '.join(str(text(one)) for one in inner)} ])"
         raise CaseError(f"unknown text `{kind}`")
 
-    # Slots are one variable where an object goes between their records, one step or several.
+    # What is seen at several slots is one group, named by one of them. A record without the property has a hidden slot.
+    views = [[one if one.endswith("[]") else f"{one}.mode" for one in pair] for pair in case.get("views", ())]
+    declared = len(slots)
+    slots += sorted({name for pair in views for name in pair} - set(slots))
+    casts = [(slots.index(source), slots.index(target)) for source, target in views]
     group = list(range(len(slots)))
-    casts = []
-    for records in case.get("views", ()):
-        pair = [slots.index(f"{record}.mode") for record in records]
-        casts += [f"({pair[0]}, {pair[1]})", f"({pair[1]}, {pair[0]})"]
-        kept, gone = group[pair[0]], group[pair[1]]
-        group = [kept if one == gone else one for one in group]
-    reach = f"(λ a. λ b. eqb (Variants.spelled [ {', '.join(map(str, group))} ] a) (Variants.spelled [ {', '.join(map(str, group))} ] b))"
-    definitions = ", ".join(f"({slots.index(name)}, {made(value)})" for name, value in case["definitions"])
+    for source, target in casts:
+        if source < declared and target < declared:
+            kept, gone = group[source], group[target]
+            group = [kept if one == gone else one for one in group]
+    # Where an object of a record without the property is seen at one that has it, any text may be there: at that slot,
+    # and at every slot the object may have come from.
+    asked_at, shown = set(), {target for source, target in casts if source >= declared > target}
+    found = {source for source, target in casts if source >= declared > target}
+    while found - asked_at:
+        asked_at |= found
+        found = {source for source, target in casts if target in asked_at}
+    definitions = [f"({slots.index(name)}, {made(value)})" for name, value in case["definitions"]]
+    definitions += [f"({slot}, Variants.other)" for slot in sorted(asked_at | shown) if slot < declared]
     asked = slots.index(case["asked"])
     union = ", ".join(str(text(one)) for one in case["unions"][case["asked"]])
-    seen_at = f"[ {', '.join(casts)} ]" if casts else "[]"
-    return (f"Variants.decide {len(case['definitions'])} {reach} [ {definitions} ] {seen_at} {asked} [ {union} ]"
+    seen_at = f"[ {', '.join(map(str, casts))} ]" if casts else "[]"
+    def among(chosen):
+        return f"(λ a. Variants.mem a [ {', '.join(map(str, chosen))} ])" if chosen else "(λ a. false)"
+
+    hidden, is_asked = among(range(declared, len(slots))), among(sorted(asked_at))
+    return (f"Variants.grouped {len(definitions)} (Variants.spelled [ {', '.join(map(str, group))} ]) {hidden} {is_asked}"
+            f" [ {', '.join(definitions)} ] {seen_at} {asked} [ {union} ]"
             f" ≡ Variants.{VARIANT_ANSWERS[case['answer']]}")
 
 

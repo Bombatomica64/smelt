@@ -1051,6 +1051,21 @@ impl TypeInterner {
         }
     }
 
+    /// Take out of the table each type after the first `known` that the program does not
+    /// name (`is_named`): a pass that adds types also asked about those. Like one that
+    /// [`Self::retire`] takes out, each names [`Type::Never`] from then on.
+    pub fn forget_added(&mut self, known: usize, is_named: impl Fn(TypeId) -> bool) {
+        self.absorb_late();
+        for (index, ty) in self.types.iter_mut().enumerate().skip(known) {
+            if !is_named(TypeId(id_index(index))) {
+                *ty = Type::Never;
+            }
+        }
+        // The first use rebuilds it from the table.
+        self.index.clear();
+        self.indexed = 0;
+    }
+
     /// Move the late tail into `types`, keeping every late id's meaning.
     fn absorb_late(&mut self) {
         if self.late.0.is_empty() {
@@ -1240,6 +1255,20 @@ mod tests {
             types.all(),
             [Type::String, Type::Never, Type::Float, Type::Bool]
         );
+    }
+
+    #[test]
+    fn a_type_a_pass_only_asked_about_is_taken_out() {
+        let mut types = TypeInterner::default();
+        types.intern(Type::String);
+        let known = types.all().len();
+        let asked = types.intern(Type::Float);
+        let named = types.intern(Type::Bool);
+        types.forget_added(known, |ty| ty == named);
+        assert_eq!(types.get(asked), Some(&Type::Never));
+        assert_eq!(types.lookup(&Type::Float), None);
+        assert_eq!(types.lookup(&Type::Bool), Some(named));
+        assert_eq!(types.all(), [Type::String, Type::Never, Type::Bool]);
     }
 
     /// Interning after a late type keeps the late id's meaning and gives the

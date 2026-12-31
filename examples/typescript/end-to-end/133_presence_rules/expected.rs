@@ -7390,12 +7390,12 @@ fn main() {
     let _smelt_tmp_26: JsString = pick(&_smelt_tmp_24, &Some(_smelt_tmp_25), smelt_text!("action"));
     _smelt_tmp_27 = SmeltRecord::from([(smelt_text!("id").clone(), smelt_text!("1").clone())]);
     let _smelt_tmp_28: JsString = pick(&_smelt_tmp_27, &(None::<SmeltRecord<JsString, JsString>>), smelt_text!("id"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_26), SmeltFormatArg::Text(&_smelt_tmp_28)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_26, _smelt_tmp_28)); };
     _smelt_tmp_30 = SmeltRecord::from([]);
     let _smelt_tmp_31: JsString = pick_or(&_smelt_tmp_30, smelt_text!("x"));
     _smelt_tmp_32 = SmeltRecord::from([(smelt_text!("x").clone(), smelt_text!("y").clone())]);
     let _smelt_tmp_33: JsString = pick_or(&_smelt_tmp_32, smelt_text!("x"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_31), SmeltFormatArg::Text(&_smelt_tmp_33)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_31, _smelt_tmp_33)); };
     let _smelt_tmp_35: JsString = buckets();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
     _smelt_tmp_37 = smelt_regex!("^[0-9]+$", "");

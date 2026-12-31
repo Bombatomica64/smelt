@@ -63,6 +63,7 @@ mod krate;
 pub mod literal_texts;
 /// Which calls may answer an element that is not there.
 pub mod missing_answers;
+pub mod moves;
 /// Type positions inside carried op-table fields.
 pub mod op_field_types;
 /// The one table of operations HIR and MIR share.

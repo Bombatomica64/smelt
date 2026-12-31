@@ -334,6 +334,142 @@ unfolding decide
 decide_sound n reach ds cs k us =
     variants_sound ds ds cs (λ j. known (rounds n reach ds j)) (λ j. listed (rounds n reach ds j)) reach k us
 
+-- Literal unions inside other types: the elements of a list, the parameters of a function, a property of a record.
+--
+-- An operation on containers has a line in the op table: what stands at one letter is one set of values, and it makes
+-- none itself (`push : (List T, T)`). `places` are the slots at its letters, `values` what it is given or reads at
+-- them. It may store any value of a letter at any place of that letter, which is what these definitions say.
+unfoldable pub stored_at : ℕ × ℕ → List (ℕ × Made) → List Def
+stored_at p [] = []
+stored_at p (v ∷ vs) = cond (eqb p.0 v.0) ((p.1, v.1) ∷ stored_at p vs) (stored_at p vs)
+
+unfoldable pub joined : List Def → List Def → List Def
+joined [] es = es
+joined (d ∷ ds) es = d ∷ joined ds es
+
+unfoldable pub line : List (ℕ × ℕ) → List (ℕ × Made) → List Def
+line [] values = []
+line (p ∷ places) values = joined (stored_at p values) (line places values)
+
+in_left : (ds es : List Def) (d : Def) → In d ds → In d (joined ds es)
+unfolding joined
+in_left [] es d i = absurd i
+in_left (x ∷ ds) es d (inl q) = inl q
+in_left (x ∷ ds) es d (inr i) = inr (in_left ds es d i)
+
+in_right : (ds es : List Def) (d : Def) → In d es → In d (joined ds es)
+unfolding joined
+in_right [] es d i = i
+in_right (x ∷ ds) es d i = inr (in_right ds es d i)
+
+in_stored : (l k : ℕ) (m : Made) (values : List (ℕ × Made)) → In (l, m) values → In (k, m) (stored_at (l, k) values)
+unfolding stored_at
+in_stored l k m [] i = absurd i
+in_stored l k m (v ∷ vs) i = go (eqb l v.0) refl i (in_stored l k m vs)
+  where
+    go : (b : Bool) → eqb l v.0 ≡ b → In (l, m) (v ∷ vs) → (In (l, m) vs → In (k, m) (stored_at (l, k) vs))
+        → In (k, m) (cond b ((k, v.1) ∷ stored_at (l, k) vs) (stored_at (l, k) vs))
+    go true e (inl q) rest = inl (subst (λ z. ◌≡◌ {A = Def} (k, v.1) (k, z.1)) q refl)
+    go true e (inr j) rest = inr (rest j)
+    go false e (inl q) rest = absurd (grind_qf (e, (eqb-eq-true_iff l v.0).1 (subst (λ z. z.0 ≡ v.0) q refl)))
+    go false e (inr j) rest = rest j
+
+-- so whatever an operation of that line stores is one of the program's definitions, and `decide_sound` holds of it
+pub line_covers : (places : List (ℕ × ℕ)) (values : List (ℕ × Made)) (l k : ℕ) (m : Made)
+    → In (l, k) places → In (l, m) values → In (k, m) (line places values)
+unfolding line
+line_covers [] values l k m i j = absurd i
+line_covers (p ∷ ps) values l k m (inl q) j =
+    in_left (stored_at p values) (line ps values) (k, m)
+      (subst (λ z. In (k, m) (stored_at z values)) (sym q) (in_stored l k m values j))
+line_covers (p ∷ ps) values l k m (inr i) j =
+    in_right (stored_at p values) (line ps values) (k, m) (line_covers ps values l k m i j)
+
+-- A union told apart: `values` are what the property may hold, each with the arm of the union whose object it is in.
+-- Taking the object at another type goes on only in an arm that `enters` it, and throws in the others
+-- (`Mir::never_enters` in arm_entry.rs, which the generated Rust is written by too). So only what is in such an arm is
+-- a definition of the property at that type
+unfoldable pub taken : (ℕ → Bool) → List (ℕ × Made) → ℕ → List Def
+taken enters [] k = []
+taken enters (v ∷ vs) k = cond (enters v.0) ((k, v.1) ∷ taken enters vs k) (taken enters vs k)
+
+-- and nothing that can get there is missed
+pub taken_covers : (enters : ℕ → Bool) (values : List (ℕ × Made)) (a k : ℕ) (m : Made)
+    → enters a ≡ true → In (a, m) values → In (k, m) (taken enters values k)
+unfolding taken
+taken_covers enters [] a k m e i = absurd i
+taken_covers enters (v ∷ vs) a k m e i = go (enters v.0) refl i (taken_covers enters vs a k m e)
+  where
+    go : (b : Bool) → enters v.0 ≡ b → In (a, m) (v ∷ vs) → (In (a, m) vs → In (k, m) (taken enters vs k))
+        → In (k, m) (cond b ((k, v.1) ∷ taken enters vs k) (taken enters vs k))
+    go true p (inl q) rest = inl (subst (λ z. ◌≡◌ {A = Def} (k, v.1) (k, z.1)) q refl)
+    go true p (inr j) rest = inr (rest j)
+    go false p (inl q) rest = absurd (grind_qf (e, p, subst (λ z. enters z.0 ≡ enters v.0) q refl))
+    go false p (inr j) rest = rest j
+
+-- Slots that hold the same storage are one group, `g`. An object may also go through a record that does not declare
+-- the property: its cell is there all the same, at a slot `hid`. Where such an object is then seen at a record that
+-- does declare it, the slot it comes from is `asked`, and so is every one before it. `s` are the groups whose texts are
+-- known. This says where a cell may be seen: one of a known group only at the slots of that group, and hidden where
+-- nobody asks.
+unfoldable pub sees : (ℕ → ℕ) → (ℕ → Bool) → (ℕ → Bool) → (ℕ → Bool) → ℕ → ℕ → Bool
+sees g hid asked s h k =
+    cond (hid k) (not (s (g h)) || not (asked k)) (cond (s (g h)) (eqb (g h) (g k)) (not (s (g k))))
+
+-- what the compiler does for an object that goes from the record of `e.0` to that of `e.1` (`Places::view` and
+-- `Places::settle` in places.rs)
+unfoldable pub viewed : (ℕ → ℕ) → (ℕ → Bool) → (ℕ → Bool) → (ℕ → Bool) → ℕ × ℕ → Bool
+viewed g hid asked s e =
+    cond (hid e.0)
+      (cond (hid e.1) (not (asked e.1) || asked e.0) (asked e.0 && not (s (g e.1))))
+      (cond (hid e.1) (not (asked e.1) || not (s (g e.0))) (eqb (g e.0) (g e.1)))
+
+either : (b : Bool) → (not (not b) || not b) ≡ true
+either true = refl
+either false = refl
+
+-- then no cell is seen where `sees` does not say so
+pub viewed_follows : (g : ℕ → ℕ) (hid asked s : ℕ → Bool) (e : ℕ × ℕ) → viewed g hid asked s e ≡ true
+    → (h : Def) → follows (sees g hid asked s) h e ≡ true
+unfolding viewed sees follows
+viewed_follows g hid asked s e v h =
+    go (hid e.0) (hid e.1) (s (g h.0)) (eqb (g h.0) (g e.0)) refl refl v
+  where
+    go : (ha hb k i : Bool) → s (g h.0) ≡ k → eqb (g h.0) (g e.0) ≡ i
+        → cond ha (cond hb (not (asked e.1) || asked e.0) (asked e.0 && not (s (g e.1))))
+            (cond hb (not (asked e.1) || not (s (g e.0))) (eqb (g e.0) (g e.1))) ≡ true
+        → (not (cond ha (not k || not (asked e.0)) (cond k i (not (s (g e.0)))))
+            || cond hb (not k || not (asked e.1)) (cond k (eqb (g h.0) (g e.1)) (not (s (g e.1))))) ≡ true
+    go true true k i p q w = grind_qf w
+    go true false true i p q w = grind_qf w
+    go true false false i p q w = grind_qf w
+    go false true false i p q w = grind_qf w
+    go false true true false p q w = refl
+    go false true true true p q w =
+        grind_qf (w, subst (λ z. s z ≡ true) (same (g h.0) (g e.0) q) p)
+    go false false true false p q w = refl
+    go false false true true p q w = subst (λ z. eqb (g h.0) z ≡ true) (same (g e.0) (g e.1) w) q
+    go false false false i p q w =
+        grind_qf (subst (λ z. (not (not (s (g e.0))) || not (s z)) ≡ true) (same (g e.0) (g e.1) w) (either (s (g e.0))))
+
+-- May the slot k be an enum of the texts `us`, when the compiler found those groups? A group is named by one of its
+-- slots. A slot that is asked has a definition of any text.
+unfoldable pub grouped : ℕ → (ℕ → ℕ) → (ℕ → Bool) → (ℕ → Bool) → List Def → List (ℕ × ℕ) → ℕ → List ℕ → Answer
+grouped n g hid asked ds cs k us =
+    plan ds ds cs (λ j. known (rounds n (λ a. λ b. eqb (g a) (g b)) ds (g j)))
+      (λ j. listed (rounds n (λ a. λ b. eqb (g a) (g b)) ds (g j)))
+      (sees g hid asked (λ x. known (rounds n (λ a. λ b. eqb (g a) (g b)) ds x))) k us
+
+pub grouped_sound : (n : ℕ) (g : ℕ → ℕ) (hid asked : ℕ → Bool) (ds : List Def) (cs : List (ℕ × ℕ)) (k : ℕ)
+    (us : List ℕ) → grouped n g hid asked ds cs k us ≡ variants
+    → (σ : ℕ → ℕ) (at : ℕ → ℕ → Bool) (born : ℕ → Def) → Run ds ds cs σ at born
+    → (c : ℕ) → at c k ≡ true → mem (σ c) us ≡ true
+unfolding grouped
+grouped_sound n g hid asked ds cs k us =
+    variants_sound ds ds cs (λ j. known (rounds n (λ a. λ b. eqb (g a) (g b)) ds (g j)))
+      (λ j. listed (rounds n (λ a. λ b. eqb (g a) (g b)) ds (g j)))
+      (sees g hid asked (λ x. known (rounds n (λ a. λ b. eqb (g a) (g b)) ds x))) k us
+
 -- the enum value of a text is its place in the union
 unfoldable pub variant : List ℕ → ℕ → ℕ
 variant [] t = 0
@@ -363,5 +499,5 @@ same_variant us t u m n e =
 
 -- to unfold this is to unfold the functions that a case runs
 unfoldable pub runs : Unit {0}
-unfolding mem within fits gives all starts keeps follows closed plan add both brings grow rounds known listed decide spelled
+unfolding mem within fits gives all starts keeps follows closed plan add both brings grow rounds known listed decide spelled sees grouped
 runs = tt
