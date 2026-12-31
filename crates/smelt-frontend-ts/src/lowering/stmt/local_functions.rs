@@ -326,6 +326,7 @@ impl ModuleBuilder<'_> {
             let mut closure_params = Vec::new();
             let mut param_names = HashSet::new();
             let mut saved_locals = Vec::new();
+            let saved_aliases = this.scope.alias_snapshot();
             let mut bound_params = Vec::new();
 
             // A nested `function` that reads its own `arguments` is variadic: the
@@ -537,10 +538,12 @@ impl ModuleBuilder<'_> {
             for statement in &function_body.statements {
                 this.collect_statement_capture_names(statement, &param_names, &mut capture_names);
             }
+            this.collect_parameter_capture_names(&bound_params, &param_names, &mut capture_names);
             capture_names.sort();
             capture_names.dedup();
 
-            let mut captures = Vec::new();
+            let frames = this.scope.aliases_of(&capture_names);
+            let mut captures = this.capture_frames(frames, outer_body, &mut closure_body);
             for name in capture_names {
                 let Some(source_local) = saved_locals
                     .iter()
@@ -613,6 +616,7 @@ impl ModuleBuilder<'_> {
                     this.scope.unbind(name.as_str());
                 }
             }
+            this.scope.restore_aliases(saved_aliases);
             lowering_result?;
 
             let mut return_ty = if function.generator && declared_return_ty.is_none() {
