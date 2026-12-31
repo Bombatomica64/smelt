@@ -40,3 +40,10 @@ fn containers_of_literal_texts() -> TestResult {
         "the texts of `Side` are the variants of an enum",
     )
 }
+
+/// Behaviour, against `CPython`: an `OrderedDict` held as `Any`, whose loop raises
+/// once a key was moved, and its `move_to_end` and `popitem(last)`.
+#[test]
+fn ordered_dicts_without_a_type() -> TestResult {
+    verified_program("ordered_dict_without_type").map(drop)
+}
