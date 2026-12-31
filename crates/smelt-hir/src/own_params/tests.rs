@@ -23,11 +23,11 @@ fn same(types: &mut TypeInterner, name: u32) -> TypeId {
 fn a_signature_is_one_type_however_its_parameters_are_named() {
     let mut types = TypeInterner::default();
     assert_eq!(same(&mut types, 1), same(&mut types, 2));
-    let (a, b) = (param(&mut types, 1), param(&mut types, 2));
-    let first = types.intern(signature(&[1, 2], &[a, b], a));
+    let (one, two) = (param(&mut types, 1), param(&mut types, 2));
+    let first = types.intern(signature(&[1, 2], &[one, two], one));
     // The order of the list says nothing, and neither does one nobody mentions.
-    assert_eq!(first, types.intern(signature(&[2, 1, 3], &[b, a], b)));
-    assert_ne!(first, types.intern(signature(&[1, 2], &[a, b], b)));
+    assert_eq!(first, types.intern(signature(&[2, 1, 3], &[two, one], two)));
+    assert_ne!(first, types.intern(signature(&[1, 2], &[one, two], two)));
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn a_look_up_finds_what_was_interned() {
     assert_eq!(types.lookup(&signature(&[2], &[other], other)), Some(id));
     let absent = signature(&[2], &[other, other], other);
     assert_eq!(types.lookup(&absent), None);
-    let late = types.intern_late(absent.clone());
+    let late = types.intern_late(absent);
     let named = param(&mut types, 1);
     assert_eq!(types.intern(signature(&[1], &[named, named], named)), late);
 }
@@ -141,6 +141,6 @@ fn a_stored_signature_and_its_body_name_a_parameter_alike() {
         panic!("a function type");
     };
     // The parameter of the signature inside is another one.
-    assert!(inner.type_params.is_empty());
+    assert_eq!(inner.type_params, []);
     assert_ne!(inner.return_ty, own);
 }

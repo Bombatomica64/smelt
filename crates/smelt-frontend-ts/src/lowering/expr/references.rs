@@ -528,6 +528,10 @@ impl ModuleBuilder<'_> {
             if let Some(read) = body.expr_at_mut(local_expr) {
                 read.ty = base_ty;
             }
+            if self.is_cast_view(local, body) {
+                let span = self.span(start, end);
+                return Ok(body.push_written_cast(local_expr, ty, span));
+            }
             if self
                 .assertion_view(local, body)
                 .is_some_and(|claimed| self.is_claim(base_ty, claimed))

@@ -465,10 +465,36 @@ impl FunctionEmitter<'_> {
                 callee,
             } => {
                 let receiver_text = self.operand_borrow_expr(receiver)?;
-                Ok(RustExpr::atom(format!(
+                // The kinds of value that are known to have it, which most calls meet.
+                let kinds = [
+                    (
+                        "String",
+                        smelt_stdlib::erased_string_prototype_method(method),
+                    ),
+                    ("Array", smelt_stdlib::erased_array_prototype_method(method)),
+                    (
+                        "Number",
+                        smelt_stdlib::erased_number_prototype_method(method),
+                    ),
+                ];
+                let having: Vec<_> = kinds
+                    .iter()
+                    .filter(|(_, found)| found.is_some())
+                    .map(|(kind, _)| format!("SmeltUnknown::{kind}(_)"))
+                    .collect();
+                let check = format!(
                     "smelt_check_method(&{receiver_text}, {method:?}, {callee:?})",
                     receiver_text = receiver_text.tight()
-                )))
+                );
+                Ok(RustExpr::atom(if having.is_empty() {
+                    check
+                } else {
+                    format!(
+                        "if !matches!({receiver_text}, {having}) {{ {check} }}",
+                        receiver_text = receiver_text.delimited(),
+                        having = having.join(" | ")
+                    )
+                }))
             }
             // Lowering gives each of these a call terminator (`fallible_op`).
             Rvalue::Base64Transcode { .. }

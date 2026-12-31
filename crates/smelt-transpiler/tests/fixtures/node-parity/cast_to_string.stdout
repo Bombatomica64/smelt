@@ -1,0 +1,180 @@
+handed on:
+  number -> number 5
+  text -> string "text"
+  digits -> string "12"
+  truth -> boolean true
+  null -> object null
+  list -> object [1,2]
+  texts -> object ["a","b"]
+  object -> object {"q":1}
+  absent -> undefined undefined
+in a list:
+  number -> object [5]
+  text -> object ["text"]
+  digits -> object ["12"]
+  truth -> object [true]
+  null -> object [null]
+  list -> object [[1,2]]
+  texts -> object [["a","b"]]
+  object -> object [{"q":1}]
+  absent -> object [null]
+in an object:
+  number -> object {"name":"5"}
+  text -> object {"name":"text"}
+  digits -> object {"name":"12"}
+  truth -> object {"name":"true"}
+  null -> TypeError
+  list -> object {"name":"[object Object]"}
+  texts -> object {"name":"[object Object]"}
+  object -> object {"name":"[object Object]"}
+  absent -> object {"name":""}
+typeof:
+  number -> string "number"
+  text -> string "string"
+  digits -> string "string"
+  truth -> string "boolean"
+  null -> string "object"
+  list -> string "object"
+  texts -> string "object"
+  object -> string "object"
+  absent -> string "undefined"
+equal:
+  number -> boolean false
+  text -> boolean true
+  digits -> boolean false
+  truth -> boolean false
+  null -> boolean false
+  list -> boolean false
+  texts -> boolean false
+  object -> boolean false
+  absent -> boolean false
+tested:
+  number -> string "yes"
+  text -> string "yes"
+  digits -> string "yes"
+  truth -> string "yes"
+  null -> string "no"
+  list -> string "yes"
+  texts -> string "yes"
+  object -> string "yes"
+  absent -> string "no"
+template:
+  number -> string "<5>"
+  text -> string "<text>"
+  digits -> string "<12>"
+  truth -> string "<true>"
+  null -> string "<null>"
+  list -> string "<1,2>"
+  texts -> string "<a,b>"
+  object -> string "<[object Object]>"
+  absent -> string "<undefined>"
+joined:
+  number -> string "5!"
+  text -> string "text!"
+  digits -> string "12!"
+  truth -> string "true!"
+  null -> string "null!"
+  list -> string "1,2!"
+  texts -> string "a,b!"
+  object -> string "[object Object]!"
+  absent -> string "undefined!"
+two joined:
+  number -> number 10
+  text -> string "texttext"
+  digits -> string "1212"
+  truth -> number 2
+  null -> number 0
+  list -> string "1,21,2"
+  texts -> string "a,ba,b"
+  object -> string "[object Object][object Object]"
+  absent -> number null
+length:
+  number -> undefined undefined
+  text -> number 4
+  digits -> number 2
+  truth -> undefined undefined
+  null -> TypeError
+  list -> number 2
+  texts -> number 2
+  object -> undefined undefined
+  absent -> TypeError
+method:
+  number -> TypeError
+  text -> string "TEXT"
+  digits -> string "12"
+  truth -> TypeError
+  null -> TypeError
+  list -> TypeError
+  texts -> TypeError
+  object -> TypeError
+  absent -> TypeError
+optional method:
+  number -> TypeError
+  text -> string "TEXT"
+  digits -> string "12"
+  truth -> TypeError
+  null -> undefined undefined
+  list -> TypeError
+  texts -> TypeError
+  object -> TypeError
+  absent -> undefined undefined
+parameter:
+  number -> number 1
+  text -> number 4
+  digits -> number 2
+  truth -> number 4
+  null -> TypeError
+  list -> number 15
+  texts -> number 15
+  object -> number 15
+  absent -> number 0
+parameter with a method:
+  number -> string "5"
+  text -> string "t"
+  digits -> string "1"
+  truth -> string "t"
+  null -> TypeError
+  list -> string "["
+  texts -> string "["
+  object -> string "["
+  absent -> string ""
+held and tested:
+  number -> number 5
+  text -> string "text"
+  digits -> string "12"
+  truth -> boolean true
+  null -> string "nothing"
+  list -> object [1,2]
+  texts -> object ["a","b"]
+  object -> object {"q":1}
+  absent -> undefined undefined
+held and used twice:
+  number -> TypeError
+  text -> string "ext"
+  digits -> string "12"
+  truth -> TypeError
+  null -> TypeError
+  list -> TypeError
+  texts -> TypeError
+  object -> TypeError
+  absent -> TypeError
+held for a closure:
+  number -> string "string"
+  text -> string "string"
+  digits -> string "string"
+  truth -> string "string"
+  null -> TypeError
+  list -> string "string"
+  texts -> string "string"
+  object -> string "string"
+  absent -> string "string"
+in a loop:
+  number -> TypeError
+  text -> number 3
+  digits -> number 0
+  truth -> TypeError
+  null -> TypeError
+  list -> TypeError
+  texts -> TypeError
+  object -> TypeError
+  absent -> TypeError

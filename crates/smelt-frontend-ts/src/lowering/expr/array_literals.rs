@@ -73,7 +73,7 @@ impl ModuleBuilder<'_> {
                 body,
             ),
             ArrayExpressionElement::BinaryExpression(binary) => {
-                self.binary_expression(binary, body)
+                self.binary_expression(binary, body, None)
             }
             ArrayExpressionElement::LogicalExpression(logical) => {
                 self.logical_expression(logical, body)

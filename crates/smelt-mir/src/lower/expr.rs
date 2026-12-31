@@ -1032,6 +1032,12 @@ impl LoweringCtx<'_> {
             }
             transcribed_op_pattern!() => self.lower_transcribed_op(&expr)?,
         };
+        if let Some(erased) = self.body.written_cast(expr_id)
+            && let Some(temp) = operand.local()
+        {
+            let source_ty = self.hir_expr(erased)?.ty;
+            self.reads.narrowed.push((temp, source_ty));
+        }
 
         // A place operand is read by whatever consumes it, after every sibling
         // and as often as the consumer spells it. One that may run a getter is

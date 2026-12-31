@@ -6818,3 +6818,33 @@ fn number_remainder() -> TestResult {
 fn unused_receivers() -> TestResult {
     verified_program("unused_receivers", &[]).map(drop)
 }
+
+/// Every kind of value cast to a text (`value as T`), in each kind of use.
+#[test]
+fn cast_to_string() -> TestResult {
+    verify_decided_difference("cast_to_string")
+}
+
+/// Every kind of value cast to a number (`value as T`), in each kind of use.
+#[test]
+fn cast_to_number() -> TestResult {
+    verify_decided_difference("cast_to_number")
+}
+
+/// Every kind of value cast to a truth value (`value as T`), in each kind of use.
+#[test]
+fn cast_to_boolean() -> TestResult {
+    verified_program("cast_to_boolean", &[]).map(drop)
+}
+
+/// Every kind of value cast to a list (`value as T`), in each kind of use.
+#[test]
+fn cast_to_list() -> TestResult {
+    verify_decided_difference("cast_to_list")
+}
+
+/// Every kind of value cast to a object (`value as T`), in each kind of use.
+#[test]
+fn cast_to_object() -> TestResult {
+    verify_decided_difference("cast_to_object")
+}

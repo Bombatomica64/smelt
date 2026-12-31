@@ -110,7 +110,7 @@ pub use method_walk::{MethodWalk, method_walks_that_write};
 pub(crate) use operation_code::Runs;
 use operation_code::{rvalue_compared_operands, rvalue_property_key};
 use record_stores::{RecordStores, StoredReads, members};
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Language, PrimitiveCastOp, Symbol, Type, TypeId};
 
 use crate::getter_names::ReadKey;
 use crate::getters::{Getters, makes_erased_getters, stores_getters};
@@ -1600,9 +1600,10 @@ impl<'mir> Analysis<'mir> {
             // The target may be the erased form of any record.
             effect.top.insert(HazardRoute::SharedState);
         }
-        let converts_in_source = rvalue_converted_operands(value)
-            .into_iter()
-            .any(|operand| self.converts_in_source(frame.body, operand));
+        let converts_in_source = !self.converts_by_rule(frame.body, value)
+            && rvalue_converted_operands(value)
+                .into_iter()
+                .any(|operand| self.converts_in_source(frame.body, operand));
         let compares_in_source = !self.comparing_classes.is_empty()
             && rvalue_compared_operands(value)
                 .into_iter()
@@ -1694,6 +1695,21 @@ impl<'mir> Analysis<'mir> {
             self.place_ty(body, place)
                 .is_none_or(|known| self.type_runs(known, &self.comparing_classes, 0))
         })
+    }
+
+    /// Whether the conversion `value` makes runs no program code, whatever is converted: a
+    /// truth value in JavaScript, and a number where no object of the program converts itself.
+    /// Python's `bool(x)` may call `x.__bool__`.
+    fn converts_by_rule(&self, body: &BodyFacts<'_>, value: &Rvalue) -> bool {
+        let language = match body.key {
+            BodyKey::Function(id) => self.mir.functions.get(id.index()).map(|own| own.language),
+            BodyKey::Closure(id) => self.mir.closures.get(id.index()).map(|own| own.language),
+        };
+        let Rvalue::PrimitiveCast { op, .. } = value else {
+            return false;
+        };
+        (*op == PrimitiveCastOp::ToBool && language == Some(Language::TypeScript))
+            || (*op == PrimitiveCastOp::ToJsNumber && !self.mir.objects_convert_themselves)
     }
 
     /// Whether converting `operand` to a primitive may run a conversion the

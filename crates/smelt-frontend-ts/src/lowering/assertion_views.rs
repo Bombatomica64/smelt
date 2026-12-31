@@ -63,6 +63,13 @@
 //! module slot, which holds the erased value too; its reads are the same
 //! ([`ModuleBuilder::slot_assertion_view`]).
 //!
+//! # Casts to a primitive
+//!
+//! `const name = value as string` holds the erased value as well, and each read of `name`
+//! is that cast ([`Body::push_written_cast`]): one that takes any value reads what `value`
+//! was. Where every read needs the `string`, the declaration converts it once
+//! (`smelt_mir`'s `held_casts`).
+//!
 //! The view is a copy of the operand, so a later write to the operand does not
 //! reach it, as with any `const`.
 

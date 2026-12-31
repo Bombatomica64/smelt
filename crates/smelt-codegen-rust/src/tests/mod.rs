@@ -305,6 +305,7 @@ mod bigint_tests;
 mod blocker_site_tests;
 mod call_attribution_tests;
 mod carrier_use_tests;
+mod cast_tests;
 mod class_equality_tests;
 mod class_observation_tests;
 mod class_prototype_methods_tests;
