@@ -1358,9 +1358,11 @@ fn intern_erased(types: &mut TypeInterner, written: impl Iterator<Item = TypeId>
     let params: Vec<Symbol> = types
         .all()
         .iter()
-        .filter_map(|ty| match ty {
-            Type::TypeParam { name } => Some(*name),
-            _ => None,
+        .filter_map(|ty| {
+            let Type::TypeParam { name } = ty else {
+                return None;
+            };
+            Some(*name)
         })
         .collect();
     if params.is_empty() {

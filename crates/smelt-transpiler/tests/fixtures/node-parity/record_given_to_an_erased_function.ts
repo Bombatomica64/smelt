@@ -26,3 +26,8 @@ const again = make(); again.value = "z"; console.log(again.value, again.value.le
 console.log(make().value === undefined, make().value == null, make().value ?? "none", make().value ? "yes" : "no");
 function fill<T, U>(named: Named<T>, items: T[], into: U[]): boolean { named.value = items[0]; crosses(items[9]!, into); return named.read ? named.read(items[0]!) === items[0] : false; }
 const named: Named<number> = { name: "n", read: (v) => v }; console.log(fill(named, [4], ["x"]), named.value, named.value! + 1);
+interface Row<V> { boxes: Box<V>[]; grid?: V[][] }
+function reset<T, U>(row: Row<T>, items: T[], into: U[]): number { for (const box of row.boxes) box.value = items[items.length]!; row.boxes.push({ value: items[0]! }); row.grid?.[0]?.push(items[0]!); crosses(items[9]!, into); return row.boxes.length; }
+const held: Box<string> = { value: "a" };
+const row: Row<string> = { boxes: [held], grid: [["g"]] };
+console.log(reset(row, ["n"], [1]), held.value === undefined, row.boxes[0] === held, row.boxes.length, row.boxes[1]!.value, row.grid);

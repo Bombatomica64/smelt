@@ -62,30 +62,50 @@ enum Access {
     Callable,
 }
 
-/// The [`Access`] of a property declared at `ty`, `None` when a wrapper has
-/// none: a set, a map or a record over the parameter would be a converted copy, where a
-/// list at another element type is linked to the one it is made from
-/// (`crate::list_links`).
-fn access(mir: &Mir, ty: TypeId) -> Option<Access> {
+/// The [`Access`] of a property declared at `ty` in the record that is the last of
+/// `within`, `None` when a wrapper has none: a set, a map or a record over the parameter
+/// would be a converted copy, where a list at another element type is linked to the one
+/// it is made from (`crate::list_links`), if its items cross as they are.
+fn access(mir: &Mir, ty: TypeId, within: &mut Vec<Symbol>) -> Option<Access> {
     if !visit_type_params(mir, ty, &mut |_| true) {
         return Some(Access::Kept);
     }
-    let is_param = |id: TypeId| matches!(mir.types.get(id), Some(Type::TypeParam { .. }));
-    match mir.types.get(ty) {
-        Some(Type::TypeParam { .. }) => Some(Access::Param),
-        Some(Type::Optional(inner, absence)) if is_param(*inner) => {
-            Some(Access::OptionalParam(*absence))
-        }
-        Some(Type::Function(_) | Type::List(_)) => Some(Access::Callable),
-        Some(Type::Optional(inner, _))
-            if matches!(
-                mir.types.get(*inner),
-                Some(Type::Function(_) | Type::List(_))
-            ) =>
-        {
-            Some(Access::Callable)
+    let (present, absence) = match mir.types.get(ty) {
+        Some(Type::Optional(inner, absence)) => (*inner, Some(*absence)),
+        _ => (ty, None),
+    };
+    match (mir.types.get(present), absence) {
+        (Some(Type::TypeParam { .. }), None) => Some(Access::Param),
+        (Some(Type::TypeParam { .. }), Some(absence)) => Some(Access::OptionalParam(absence)),
+        (Some(Type::Function(_)), _) => Some(Access::Callable),
+        (Some(Type::List(item)), _) => {
+            crosses_as_it_is(mir, *item, within).then_some(Access::Callable)
         }
         _ => None,
+    }
+}
+
+/// Whether an item of type `ty` of a list in the records `within` is the same value at
+/// other type arguments. A record in a list of its own is not: its conversion would have
+/// to be written inside itself.
+fn crosses_as_it_is(mir: &Mir, ty: TypeId, within: &mut Vec<Symbol>) -> bool {
+    if !visit_type_params(mir, ty, &mut |_| true) {
+        return true;
+    }
+    match mir.types.get(ty) {
+        Some(Type::TypeParam { .. } | Type::Function(_)) => true,
+        Some(Type::Optional(held, _) | Type::List(held)) => crosses_as_it_is(mir, *held, within),
+        Some(Type::Union(arms)) => arms.iter().all(|arm| crosses_as_it_is(mir, *arm, within)),
+        Some(Type::Class { name, .. }) => {
+            if within.contains(name) {
+                return false;
+            }
+            within.push(*name);
+            let is_seen = has_accesses(mir, *name, within);
+            within.pop();
+            is_seen
+        }
+        _ => false,
     }
 }
 
@@ -93,12 +113,27 @@ fn access(mir: &Mir, ty: TypeId) -> Option<Access> {
 /// properties has an [`Access`]. One whose properties name none of the type
 /// parameters it declares is one Rust type, whatever it is given for them.
 pub(crate) fn wrappable(mir: &Mir, target: Symbol) -> bool {
-    structural_views::is_viewable_shape(mir, target).is_some_and(|shape| {
-        let properties = structural_views::viewed_properties(mir, shape);
-        let mut accesses = properties.iter().map(|field| access(mir, field.ty));
-        accesses.clone().all(|access| access.is_some())
-            && accesses.any(|access| access != Some(Access::Kept))
-    })
+    has_accesses(mir, target, &mut Vec::from([target]))
+}
+
+/// [`wrappable`], for the last of the records `within`, each in a list of the one before.
+fn has_accesses(mir: &Mir, target: Symbol, within: &mut Vec<Symbol>) -> bool {
+    let Some(shape) = structural_views::is_viewable_shape(mir, target) else {
+        return false;
+    };
+    let mut converts = false;
+    for field in structural_views::viewed_properties(mir, shape) {
+        match access(mir, field.ty, within) {
+            None => return false,
+            Some(found) => converts |= found != Access::Kept,
+        }
+    }
+    converts
+}
+
+/// The [`Access`] of a property of the record `target` declared at `ty`.
+fn access_in(mir: &Mir, target: Symbol, ty: TypeId) -> Option<Access> {
+    access(mir, ty, &mut Vec::from([target]))
 }
 
 /// The properties of `target` a wrapper converts.
@@ -107,7 +142,7 @@ pub(crate) fn converted_properties(mir: &Mir, target: Symbol) -> Vec<Symbol> {
         .map(|shape| structural_views::viewed_properties(mir, shape))
         .into_iter()
         .flatten()
-        .filter(|field| access(mir, field.ty) != Some(Access::Kept))
+        .filter(|field| access_in(mir, target, field.ty) != Some(Access::Kept))
         .map(|field| field.name)
         .collect()
 }
@@ -121,7 +156,7 @@ pub(crate) fn callable_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, Typ
         .map(|shape| structural_views::viewed_properties(mir, shape))
         .into_iter()
         .flatten()
-        .filter(|field| access(mir, field.ty) == Some(Access::Callable))
+        .filter(|field| access_in(mir, target, field.ty) == Some(Access::Callable))
         .map(|field| (field.name, field.ty))
         .collect()
 }
@@ -267,13 +302,12 @@ fn moved_value(value: &str, access: Access, (from, into): (&str, &str)) -> Strin
 fn accessor_methods(
     mir: &Mir,
     (field, field_type): (&MirField, &str),
-    names: &AccessorNames,
+    (names, kind): (&AccessorNames, Access),
     spelling: &Spelling,
     (read, write): (&str, &str),
     leaves: bool,
     callable: Option<usize>,
 ) -> Option<Vec<String>> {
-    let kind = access(mir, field.ty)?;
     let (get, get_mut) = (&names.get, &names.get_mut);
     let (read_body, write_body) = if kind == Access::Kept {
         (
@@ -541,7 +575,7 @@ pub(crate) fn items_text(
             accessor_methods(
                 mir,
                 (field, field_type),
-                accessors,
+                (accessors, access_in(mir, target, field.ty)?),
                 &spelling,
                 guards(field.name),
                 context.strays().leaves(target, field.name),

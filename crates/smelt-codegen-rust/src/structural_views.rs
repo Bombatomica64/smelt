@@ -1837,10 +1837,10 @@ impl StructuralViews {
         self.param_slots.crossed()
     }
 
-    /// Whether a record is handed to a slot over a type parameter that the plan has no
-    /// crossing for: none is needed where the parameter is a Rust generic.
-    pub(crate) fn has_waiting(&self) -> bool {
-        self.param_slots.has_waiting()
+    /// Whether a record is handed to a slot over a type parameter that would need a
+    /// crossing this plan does not have if the parameter were no Rust generic.
+    pub(crate) fn has_waiting(&self, mir: &Mir) -> bool {
+        self.param_slots.has_waiting(mir)
     }
 
     /// Whether a record is handed to a slot that has other type arguments with the type

@@ -57,9 +57,17 @@ impl ParamSlots {
         self.crossed.iter().copied()
     }
 
-    /// Whether a slot is kept.
-    pub(super) fn has_waiting(&self) -> bool {
-        !self.waiting.is_empty()
+    /// Whether a kept slot would be one of other type arguments if each type parameter
+    /// were erased: if not, no decision matters.
+    pub(super) fn has_waiting(&self, mir: &Mir) -> bool {
+        let mut params = HashSet::new();
+        for (_, slot) in &self.waiting {
+            visit_type_params(mir, *slot, &mut |name| {
+                params.insert(name);
+                false
+            });
+        }
+        self.wait_for(mir, &params)
     }
 
     /// Whether a kept slot is one of other type arguments with the parameters `erased`,
@@ -106,10 +114,9 @@ fn is_same(mir: &Mir, (left, right): (TypeId, TypeId), erased: &HashSet<Symbol>)
     let (Some(one), Some(other)) = (mir.types.get(left), mir.types.get(right)) else {
         return false;
     };
-    let is_erased = |ty: &Type| match ty {
-        Type::Unknown => true,
-        Type::TypeParam { name } => name.is_own_param() || erased.contains(name),
-        _ => false,
+    let is_erased = |ty: &Type| {
+        *ty == Type::Unknown
+            || matches!(ty, Type::TypeParam { name } if name.is_own_param() || erased.contains(name))
     };
     if is_erased(one) || is_erased(other) {
         return is_erased(one) && is_erased(other);

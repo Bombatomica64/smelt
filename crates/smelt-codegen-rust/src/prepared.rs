@@ -440,27 +440,45 @@ impl Kept {
     /// record handed to a slot over one that is not is seen at other type arguments, which
     /// is a view (`structural_views::param_slots`). So the views are planned with none
     /// known to be erased, and again with those the decision erases while a record waits
-    /// at a slot over one. That ends: each time there are more of them.
+    /// at a slot over one. The read of a property that may hold a value of another type can
+    /// erase one more, so the last decision is made with those reads in place. That ends:
+    /// each time there are more of them.
     fn of(mir: &Mir) -> Self {
         let mut erased = HashSet::new();
-        let mut planned = PlannedViews::of(mir);
-        while planned.views.has_waiting() {
+        loop {
+            let planned = PlannedViews::with(mir, StructuralViews::plan_at(mir, &erased));
+            let is_waiting = planned.views.has_waiting(mir);
             // A program without a decision has no plan either, which says why.
-            let Ok(decision) = ProvisionalPlan::decide_with(mir, &planned) else {
-                break;
-            };
-            erased.extend(decision.erased_params());
-            if !planned.views.waits_for(mir, &erased) {
-                break;
+            if is_waiting && erases_more(mir, &planned, &mut erased).is_ok_and(|more| more) {
+                continue;
             }
-            planned = PlannedViews::with(mir, StructuralViews::plan_at(mir, &erased));
-        }
-        let strays = planned.strays;
-        Self {
-            strays: (!strays.is_empty() || strays.has_undeclared()).then_some(strays),
-            erased,
+            let strays = planned.strays;
+            let strays = (!strays.is_empty() || strays.has_undeclared()).then_some(strays);
+            if is_waiting
+                && strays.is_some()
+                && let Ok(read) =
+                    SettledProgram::with_kept_reads(Cow::Borrowed(mir), strays.clone())
+            {
+                let views = StructuralViews::plan_at(&read, &erased);
+                let again = PlannedViews::with(&read, views);
+                if erases_more(&read, &again, &mut erased).is_ok_and(|more| more) {
+                    continue;
+                }
+            }
+            return Self { strays, erased };
         }
     }
+}
+
+/// Decides the generics of `mir`, seen as `planned`, and adds those that are none to
+/// `erased`: whether a record waits at a slot over one.
+fn erases_more(
+    mir: &Mir,
+    planned: &PlannedViews,
+    erased: &mut HashSet<Symbol>,
+) -> Result<bool, EmitError> {
+    erased.extend(ProvisionalPlan::decide_with(mir, planned)?.erased_params());
+    Ok(planned.views.waits_for(mir, erased))
 }
 
 /// The records and classes an object of type `object` is one of.
