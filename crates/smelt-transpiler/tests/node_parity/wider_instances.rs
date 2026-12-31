@@ -53,3 +53,9 @@ fn a_property_holds_what_a_union_wrote() -> TestResult {
 fn a_foreign_value_throws_where_a_number_is_needed() -> TestResult {
     verify_decided_difference("foreign_value_where_a_number_is_needed")
 }
+
+/// Rule: a method read as a value is one that may be called on the object it is read from.
+#[test]
+fn a_bound_method_writes_through_a_wider_type() -> TestResult {
+    verify_node_parity("method_read_through_a_wider_instance")
+}

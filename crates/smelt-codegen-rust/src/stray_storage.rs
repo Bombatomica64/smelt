@@ -698,6 +698,15 @@ impl StrayPlan {
         !self.through_instances.is_empty()
     }
 
+    /// Whether it writes one through a view of an instance of `class`, of a class above
+    /// it or of one below: types of one object.
+    pub(crate) fn writes_through(&self, mir: &Mir, class: Symbol) -> bool {
+        self.writes_through_instances()
+            && hierarchy(mir, class)
+                .iter()
+                .any(|member| self.through_instances.contains(member))
+    }
+
     /// The classes it does so with an instance of.
     pub(crate) const fn written_instances(&self) -> &HashSet<Symbol> {
         &self.through_instances

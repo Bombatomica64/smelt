@@ -352,8 +352,8 @@ impl FunctionEmitter<'_> {
             Some(_) if self.redeclared_field_storage(instance_ty, slot).is_some() => {
                 substituted_closure
             }
-            Some(field) => self
-                .record_slot_abi_adapter(&substituted_closure, instance_ty, &field)?
+            Some(stored) => self
+                .record_slot_abi_adapter(&substituted_closure, instance_ty, &stored)?
                 .unwrap_or(substituted_closure),
             None => substituted_closure,
         }))

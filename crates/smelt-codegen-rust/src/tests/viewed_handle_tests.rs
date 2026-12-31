@@ -38,8 +38,8 @@ fn case_program(case: &serde_json::Value) -> String {
             format!("  {place} = {value};\n")
         });
     }
-    for place in writes.as_array().into_iter().flatten() {
-        let place = place.as_str().unwrap_or_default();
+    for written in writes.as_array().into_iter().flatten() {
+        let place = written.as_str().unwrap_or_default();
         body.push_str(&format!(
             "  {place}.value = made as {};\n",
             places[place].as_str().unwrap_or_default()
@@ -56,7 +56,7 @@ fn case_program(case: &serde_json::Value) -> String {
 }
 
 /// The program `source`, lowered.
-fn lowered(source: &str) -> Option<smelt_mir::Mir> {
+fn lowered(source: &str) -> Option<Mir> {
     let mut ctx = HirCtx::new();
     assert!(to_hir(source, FileId(0), &mut ctx).is_ok(), "{source}");
     let mir = smelt_mir::lower_hir(&ctx.krate);
@@ -65,9 +65,9 @@ fn lowered(source: &str) -> Option<smelt_mir::Mir> {
 }
 
 /// Where `mir` keeps a value of another kind that is written to `Cell.value`.
-fn written_of(mir: &smelt_mir::Mir) -> Option<&'static str> {
+fn written_of(mir: &Mir) -> Option<&'static str> {
     let cell = mir.classes.first()?;
-    let strays = crate::stray_storage::PlannedViews::of(mir).strays;
+    let strays = stray_storage::PlannedViews::of(mir).strays;
     Some(if strays.stores(cell.name, cell.fields.first()?.name) {
         "beside"
     } else {
@@ -76,7 +76,7 @@ fn written_of(mir: &smelt_mir::Mir) -> Option<&'static str> {
 }
 
 /// How the variable `place` of `mir` is read.
-fn read_of(mir: &smelt_mir::Mir, place: &str) -> Option<&'static str> {
+fn read_of(mir: &Mir, place: &str) -> Option<&'static str> {
     let widened = mir.classes.iter().map(|class| class.name).collect();
     let viewed = viewed_handles(mir, &widened);
     let built = built_handles(mir, &viewed);

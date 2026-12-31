@@ -178,22 +178,30 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("internal: an upcast between no two classes"))?;
         let target_type = self.type_rust_name(to)?;
         let method = crate::class_polymorphism::upcast_method_name(&target_type);
+        let may_be_view = crate::class_widening::handle_may_be_view(self.mir, self.context, source);
+        if may_be_view && !value.is_trivial_place() {
+            // The handle is asked for its view first, so it is made once.
+            let bound = RustExpr::path("smelt_upcast");
+            return Ok(format!(
+                "{{ let smelt_upcast = {}; {} }}",
+                value.delimited(),
+                self.upcast_cell_text(&bound, source, target)?
+            ));
+        }
         let held = crate::structural_views::cases::held_by(self.mir, self.context, from, value);
         let direct = if self.context.is_polymorphic_class(from) {
             format!("{}.{method}()", held.tight())
         } else {
             held.into_string()
         };
-        Ok(
-            if crate::class_widening::handle_may_be_view(self.mir, self.context, source) {
-                format!(
-                    "match {}.smelt_view() {{ Some(smelt_view) => smelt_view.{method}(), None => {direct} }}",
-                    value.tight()
-                )
-            } else {
-                direct
-            },
-        )
+        Ok(if may_be_view {
+            format!(
+                "match {}.smelt_view() {{ Some(smelt_view) => smelt_view.{method}(), None => {direct} }}",
+                value.tight()
+            )
+        } else {
+            direct
+        })
     }
 
     /// Whether `target` is a widened class type (`crate::class_widening`) and

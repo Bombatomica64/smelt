@@ -746,7 +746,7 @@ impl KeptValue {
             is_fresh: fresh.is_some(),
             has_setter: context.is_live_class(class)
                 && (context.erased_view_write_through()
-                    || context.strays().writes_through_instances()),
+                    || context.strays().writes_through(mir, class)),
             seen: seen_text(
                 mir,
                 own.name,
