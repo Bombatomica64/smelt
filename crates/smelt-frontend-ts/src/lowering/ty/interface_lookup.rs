@@ -270,7 +270,13 @@ impl ModuleBuilder<'_> {
     /// with its symbol key: that is the case of an import cycle lowering this
     /// module before the symbol's declaring module (see
     /// `crate::lowering::symbol_consts`).
+    ///
+    /// Both name a binding of the module. A local of the same spelling is
+    /// another binding, whose value is known only where the program runs.
     fn identifier_computed_key_name(&self, name: &str) -> Option<(String, bool)> {
+        if self.scope.is_bound(name) {
+            return None;
+        }
         if let Some(literal) = self.resolve_const_literal_by_name(name) {
             return Self::const_computed_key_name(&literal);
         }

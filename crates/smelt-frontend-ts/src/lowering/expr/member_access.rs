@@ -2354,6 +2354,11 @@ impl ModuleBuilder<'_> {
             };
             (field, field_ty)
         } else {
+            // `value["#hidden"]` reads the property of that text, never the
+            // private field `#hidden`.
+            if name.starts_with('#') {
+                return Ok(None);
+            }
             let field = self.intern_source_name(&name);
             let Some(field_ty) = self.declared_data_member_type(access_receiver_ty, field)? else {
                 return Ok(None);

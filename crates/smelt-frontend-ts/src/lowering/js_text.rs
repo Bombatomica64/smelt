@@ -120,7 +120,7 @@ mod tests {
     /// A number names a property by the text JavaScript gives it.
     #[test]
     fn numbers_are_spelled_as_javascript_does() {
-        let spelled = [7.0_f64, 16.0, 1.5, -0.0, 1e21, 1e-7].map(number_text);
+        let spelled = [7.0_f64, 16.0_f64, 1.5_f64, -0.0_f64, 1e21_f64, 1e-7_f64].map(number_text);
         assert_eq!(spelled, ["7", "16", "1.5", "0", "1e+21", "1e-7"]);
     }
 

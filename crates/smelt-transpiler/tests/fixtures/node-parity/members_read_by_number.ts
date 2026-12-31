@@ -16,4 +16,16 @@ const k = 7; console.log(a[k]);
 function pick(of: A): number { return of[7]; } console.log(pick(a));
 class M { 1(): string { return "one"; } get 2(): string { return "two"; } }
 const m = new M(); console.log(m[1](), m[2]);
+// A local named as a constant of the module is the key it holds itself.
+const key: string = "size";
+class Sizes { size = 1; [name: string]: number; constructor() { this.width = 2; this.depth = 3; }
+  total(): number { let sum = 0; for (const key of ["size", "width", "depth"]) sum += this[key]; return sum; }
+  at(key: string): number { return this[key]; } }
+const sizes = new Sizes(); console.log(sizes.total(), sizes.at("depth"), sizes[key]);
+const label = "kept"; class Keyed { [label] = "module"; }
+function labelled(label: "own"): number { return { own: 1, kept: 2 }[label]; }
+console.log(new Keyed()[label], new Keyed().kept, labelled("own"), { [label]: 5 }.kept);
+// The text "#hidden" names no private field.
+class Secret { #hidden = 42; open(): number { return this.#hidden; } }
+const secret = new Secret(); console.log(secret.open(), (secret as any)["#hidden"]);
 export {};
