@@ -573,6 +573,7 @@ mod unknown_family {
             SmeltUnknown::Number(0.0),
             SmeltUnknown::Number(-0.0),
             SmeltUnknown::Number(f64::NAN),
+            SmeltUnknown::BigInt(::num_bigint::BigInt::ZERO),
             text(""),
         ] {
             assert!(!smelt_erased_truthy(&falsy), "{falsy:?} is falsy");
@@ -586,6 +587,30 @@ mod unknown_family {
         ] {
             assert!(smelt_erased_truthy(&truthy), "{truthy:?} is truthy");
         }
+    }
+
+    /// A read at a declared type: a number object and a date are their number, an
+    /// absent value is no text, and a `bigint` is no number.
+    #[test]
+    fn untyped_values_read_at_a_type() {
+        let boxed = smelt_box_value(SmeltUnknown::Number(4.0));
+        let date = SmeltUnknown::Object(SmeltObject::new(Vec::from([(
+            JsString::from("__smelt_date"),
+            SmeltUnknown::Number(5.0),
+        )])));
+        for (value, number, read) in [
+            (boxed, 4.0, "4"),
+            (date, 5.0, "[object Object]"),
+            (text(" 7 "), 7.0, " 7 "),
+            (SmeltUnknown::Bool(true), 1.0, "true"),
+        ] {
+            assert_eq!(smelt_untyped_number(&value).to_bits(), f64::to_bits(number), "{value:?} as a number");
+            assert_eq!(smelt_untyped_text(value.clone()).to_string(), read, "{value:?} as a text");
+        }
+        assert!(smelt_untyped_number(&SmeltUnknown::Null).is_nan(), "null has no number");
+        assert_eq!(smelt_untyped_utf8_text(&SmeltUnknown::Undefined), "", "undefined has no text");
+        let big = SmeltUnknown::BigInt(::num_bigint::BigInt::from(1));
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| smelt_untyped_number(&big))).is_err(), "1n is no number");
     }
 
     /// `typeof` spells the eight answers, including the `null` wart.
