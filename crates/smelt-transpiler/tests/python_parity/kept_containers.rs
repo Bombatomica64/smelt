@@ -29,3 +29,14 @@ fn loops_over_values_of_a_type_parameter() -> TestResult {
 fn slots_of_abstract_collections() -> TestResult {
     verified_program("iterable_slots").map(drop)
 }
+
+/// Behaviour, against `CPython`: the same views, loops and slots over literal texts
+/// (`Literal["left", "right"]`), which the program holds as the variants of an enum.
+#[test]
+fn containers_of_literal_texts() -> TestResult {
+    let program = verified_program("literal_texts_kept")?;
+    ensure(
+        program.contains("smelt_variants!(Side"),
+        "the texts of `Side` are the variants of an enum",
+    )
+}

@@ -1,0 +1,9 @@
+dict_keys(['left', 'right']) ['left', 'right'] dict_items([('left', 1), ('right', 2)]) True True
+['LEFT', 'RIGHT'] ['LEFT', 'RIGHT'] ['LEFT'] right
+left
+OrderedDict mutated during iteration
+{'right': 2, 'left': 1} odict_keys(['right', 'left']) dict_keys(['left', 'right']) 2 odict_items([('right', 2), ('left', 1)]) 2
+left right left 1;right 1;
+dict_values(['left', 'right']) ['left', 'right'] ['left', 'right', 'left'] ('left', 'right', 'right')
+left range(0, 3) 3
+right range(0, 1) 1
