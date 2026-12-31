@@ -277,10 +277,7 @@ impl ModuleBuilder<'_> {
                     let statements = arrow
                         .get_function_body()
                         .map_or_else(|| [].as_slice(), |block| block.statements.as_slice());
-                    if let Err(error) = this.predeclare_local_function_declarations(statements, &mut body) {
-                        errors.push(error);
-                    }
-                    if let Err(error) = this.predeclare_forward_referenced_locals(statements, &mut body) {
+                    if let Err(error) = this.predeclare_body(statements, &mut body) {
                         errors.push(error);
                     }
                     for statement in crate::lowering::hoisting::hoisted_statements(statements) {

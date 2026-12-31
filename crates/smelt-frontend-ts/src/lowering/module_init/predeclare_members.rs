@@ -178,49 +178,43 @@ impl ModuleBuilder<'_> {
         fields
     }
 
-    /// Record the members and the base of each class that `statements` of a body
-    /// declare below a statement that names it, or that such a class names.
+    /// Declare each class, interface and type alias that `statements` of a body
+    /// declare below a statement that names it, or that such a declaration names.
     ///
-    /// JavaScript binds a class for its whole block, so a method or closure above
-    /// the declaration may take an instance and read its fields.
-    pub(in crate::lowering) fn declare_body_classes_ahead<'s, 'src: 's>(
+    /// JavaScript binds a class and TypeScript a type for its whole block, so a
+    /// method or closure above the declaration may take an instance and read its
+    /// fields, and an interface may extend one declared further down. A type is
+    /// lowered here and again at its own statement, which replaces the item; of a
+    /// class the members and the base are recorded.
+    pub(in crate::lowering) fn declare_body_types_ahead<'s, 'src: 's>(
         &mut self,
         statements: impl IntoIterator<Item = &'s Statement<'src>>,
     ) {
-        let mut above = NamesRead::default();
-        let mut classes = Vec::new();
-        let mut waiting = Vec::new();
-        for statement in statements {
-            if let Statement::ClassDeclaration(class) = statement
-                && let Some(id) = &class.id
-            {
-                if above.names.contains(id.name.as_str()) {
-                    classes.push(&**class);
-                } else {
-                    waiting.push((id.name.as_str(), &**class));
-                }
+        let ahead = named_ahead(statements);
+        // A declaration may name another of them, so every name is bound first.
+        for declared in &ahead {
+            match declared.statement {
+                Statement::ClassDeclaration(class) => self.shadow_outer_class(class),
+                other => self.shadow_outer_type(declared.name, other.span().start),
             }
-            above.visit_statement(statement);
         }
-        // A class needed above its declaration needs its base and the classes its
-        // members name.
-        let mut visited = 0;
-        while let Some(class) = classes.get(visited).copied() {
-            let mut needed = NamesRead::default();
-            needed.visit_class(class);
-            waiting.retain(|&(name, declared)| {
-                let named = needed.names.contains(name);
-                if named {
-                    classes.push(declared);
+        // The lowering of each at its own statement logs the erasure of its types,
+        // and reports what cannot be lowered.
+        let erasures = self.ctx.krate.erasures.len();
+        let mut classes = Vec::new();
+        for declared in dependencies_first(ahead) {
+            match declared.statement {
+                Statement::ClassDeclaration(class) => classes.push(&**class),
+                Statement::TSInterfaceDeclaration(interface) => {
+                    drop(self.interface_declaration(interface));
                 }
-                !named
-            });
-            visited += 1;
+                Statement::TSTypeAliasDeclaration(alias) => {
+                    drop(self.type_alias_declaration(alias));
+                }
+                _ => {}
+            }
         }
-        // A member may name another of the classes, so every name is bound first.
-        for class in &classes {
-            self.shadow_outer_class(class);
-        }
+        self.ctx.krate.erasures.truncate(erasures);
         for class in classes {
             let Some(name) = self.class_symbol_ahead(class) else {
                 continue;
@@ -683,6 +677,77 @@ pub(in crate::lowering) fn declares_inferred_members(program: &Program<'_>) -> b
         .iter()
         .filter_map(declared_class)
         .any(has_inferred_members)
+}
+
+/// A class, interface or type alias that a statement above it names.
+struct DeclaredAhead<'s, 'src> {
+    /// Its bound name.
+    name: &'s str,
+    /// Its declaration.
+    statement: &'s Statement<'src>,
+    /// The names its declaration reads.
+    reads: NamesRead<'src>,
+}
+
+/// The classes, interfaces and type aliases among `statements` that a statement
+/// above them names, and those that such a declaration names in turn.
+fn named_ahead<'s, 'src: 's>(
+    statements: impl IntoIterator<Item = &'s Statement<'src>>,
+) -> Vec<DeclaredAhead<'s, 'src>> {
+    let mut above = NamesRead::default();
+    let mut ahead = Vec::new();
+    let mut waiting = Vec::new();
+    for statement in statements {
+        let name = match statement {
+            Statement::ClassDeclaration(class) => class.id.as_ref().map(|id| id.name.as_str()),
+            Statement::TSInterfaceDeclaration(interface) => Some(interface.id.name.as_str()),
+            Statement::TSTypeAliasDeclaration(alias) => Some(alias.id.name.as_str()),
+            _ => None,
+        };
+        let mut reads = NamesRead::default();
+        reads.visit_statement(statement);
+        let named = name.is_some_and(|name| above.names.contains(name));
+        above.names.extend(&reads.names);
+        if let Some(name) = name {
+            let declared = DeclaredAhead {
+                name,
+                statement,
+                reads,
+            };
+            if named {
+                ahead.push(declared);
+            } else {
+                waiting.push(declared);
+            }
+        }
+    }
+    let mut visited = 0;
+    while let Some(needing) = ahead.get(visited) {
+        let (needed, others) = waiting
+            .into_iter()
+            .partition::<Vec<_>, _>(|declared| needing.reads.names.contains(declared.name));
+        ahead.extend(needed);
+        waiting = others;
+        visited += 1;
+    }
+    ahead
+}
+
+/// `pending` with each declaration after those it names; declarations that name
+/// each other keep their order.
+fn dependencies_first<'s, 'src>(
+    mut pending: Vec<DeclaredAhead<'s, 'src>>,
+) -> Vec<DeclaredAhead<'s, 'src>> {
+    let mut ordered = Vec::with_capacity(pending.len());
+    while !pending.is_empty() {
+        let ready = pending.iter().position(|declared| {
+            !pending.iter().any(|other| {
+                other.name != declared.name && declared.reads.names.contains(other.name)
+            })
+        });
+        ordered.push(pending.remove(ready.unwrap_or(0)));
+    }
+    ordered
 }
 
 /// The names the visited statements read, as values and as types.

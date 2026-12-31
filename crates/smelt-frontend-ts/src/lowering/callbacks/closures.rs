@@ -896,6 +896,9 @@ impl ModuleBuilder<'_> {
             if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                 errors.push(error);
             }
+            if let Err(error) = this.predeclare_body(&function_body.statements, &mut body) {
+                errors.push(error);
+            }
             for statement in crate::lowering::hoisting::hoisted_statements(&function_body.statements) {
                 if let Err(error) = this.statement(statement, &mut body) {
                     errors.push(error);

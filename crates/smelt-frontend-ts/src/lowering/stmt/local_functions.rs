@@ -561,7 +561,11 @@ impl ModuleBuilder<'_> {
                 // Defaults run first, in callee scope, before any body
                 // statement; each rebinds its parameter name to the applied
                 // local.
-                let mut lowering_result = this.bind_parameters(bound_params, &mut closure_body);
+                let mut lowering_result = this
+                    .bind_parameters(bound_params, &mut closure_body)
+                    .and_then(|()| {
+                        this.predeclare_body(&function_body.statements, &mut closure_body)
+                    });
                 for statement in
                     crate::lowering::hoisting::hoisted_statements(&function_body.statements)
                 {

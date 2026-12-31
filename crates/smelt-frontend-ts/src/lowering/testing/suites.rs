@@ -1009,14 +1009,7 @@ impl ModuleBuilder<'_> {
             for hook in before_each {
                 this.test_arrow_body(hook, &mut body, &mut errors);
             }
-            if let Err(error) = this
-                .predeclare_local_function_declarations(arrow_block_statements(arrow), &mut body)
-            {
-                errors.push(error);
-            }
-            if let Err(error) =
-                this.predeclare_forward_referenced_locals(arrow_block_statements(arrow), &mut body)
-            {
+            if let Err(error) = this.predeclare_body(arrow_block_statements(arrow), &mut body) {
                 errors.push(error);
             }
             this.fn_ctx.verifies_assertion_plan = this.test_counts_assertions;
@@ -1118,14 +1111,7 @@ impl ModuleBuilder<'_> {
             for hook in before_each {
                 this.test_arrow_body(hook, &mut body, &mut errors);
             }
-            if let Err(error) =
-                this.predeclare_local_function_declarations(&function_body.statements, &mut body)
-            {
-                errors.push(error);
-            }
-            if let Err(error) =
-                this.predeclare_forward_referenced_locals(&function_body.statements, &mut body)
-            {
+            if let Err(error) = this.predeclare_body(&function_body.statements, &mut body) {
                 errors.push(error);
             }
             for statement in &function_body.statements {

@@ -565,43 +565,37 @@ impl ModuleBuilder<'_> {
                 let scrutinee = body.unnarrowed(scrutinee);
                 let scrutinee = self.asserted_read_or_absent(scrutinee, body);
                 // The cases share one scope, which ends with the switch.
-                let saved = self.scope.snapshot_bindings();
                 let statements = switch_stmt.cases.iter().flat_map(|case| &case.consequent);
-                self.predeclare_block_forward_reads(statements.clone(), body, block)?;
-                // The `Match` arms compare by literal label against a text,
-                // number or boolean scrutinee. A switch the labels cannot
-                // express that way (an erased or union discriminant, a label
-                // that is no literal: `case undefined`, `case Kind.A`) is a
-                // chain of `===` tests, exactly JavaScript's definition of
-                // `switch`, through the same chain lowering.
-                if Self::switch_has_fallthrough(switch_stmt)
-                    || !self.switch_matches_by_label(switch_stmt, Self::expr_ty(body, scrutinee))
-                {
-                    // Every `break` of it, top-level or nested, leaves the
-                    // chain's labelled region.
-                    let break_label = Self::switch_breaks(switch_stmt, true)
-                        .then(|| self.switch_break_symbol(switch_stmt));
+                self.with_block_scope(statements, body, block, |this, body| {
+                    // The `Match` arms compare by literal label against a text,
+                    // number or boolean scrutinee. A switch the labels cannot
+                    // express that way (an erased or union discriminant, a label
+                    // that is no literal: `case undefined`, `case Kind.A`) is a
+                    // chain of `===` tests, exactly JavaScript's definition of
+                    // `switch`, through the same chain lowering.
+                    let chained = Self::switch_has_fallthrough(switch_stmt)
+                        || !this
+                            .switch_matches_by_label(switch_stmt, Self::expr_ty(body, scrutinee));
+                    // Every `break` of a chain, top-level or nested, leaves its
+                    // labelled region. In a `Match` a top-level `break` ends its
+                    // case by ending the arm; one below that (`case 1: if (c)
+                    // break; ..`) targets the region the `Match` is lowered in.
+                    let labelled = if chained {
+                        Self::switch_breaks(switch_stmt, true)
+                    } else {
+                        Self::switch_has_nested_break(switch_stmt)
+                    };
+                    let break_label = labelled.then(|| this.switch_break_symbol(switch_stmt));
                     let enclosing_switch =
-                        std::mem::replace(&mut self.switch_break_label, break_label);
-                    let lowered =
-                        self.switch_fallthrough_statement(switch_stmt, scrutinee, body, block);
-                    self.switch_break_label = enclosing_switch;
-                    self.scope
-                        .close_lexical_block(&saved, &Self::lexically_declared_names(statements));
-                    return lowered;
-                }
-                // A `break` below a case's top level (`case 1: if (c) break;
-                // ..`) leaves the switch: the `Match` is lowered inside a
-                // labelled region that `break` targets. A top-level `break`
-                // ends its case by ending the arm (below).
-                let break_label = Self::switch_has_nested_break(switch_stmt)
-                    .then(|| self.switch_break_symbol(switch_stmt));
-                let enclosing_switch = std::mem::replace(&mut self.switch_break_label, break_label);
-                let lowered = self.match_switch_statement(switch_stmt, scrutinee, body, block);
-                self.switch_break_label = enclosing_switch;
-                self.scope
-                    .close_lexical_block(&saved, &Self::lexically_declared_names(statements));
-                lowered
+                        std::mem::replace(&mut this.switch_break_label, break_label);
+                    let lowered = if chained {
+                        this.switch_fallthrough_statement(switch_stmt, scrutinee, body, block)
+                    } else {
+                        this.match_switch_statement(switch_stmt, scrutinee, body, block)
+                    };
+                    this.switch_break_label = enclosing_switch;
+                    lowered
+                })
             }
             Statement::BreakStatement(break_stmt) => {
                 let stmt = match &break_stmt.label {
@@ -708,21 +702,7 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Statement::BlockStatement(block_stmt) => {
-                // A nested `function` declaration is bound for its whole BLOCK,
-                // not just from its textual position, so it lowers before the
-                // first sibling that mentions it (`lowering::hoisting`).
-                let saved = self.scope.snapshot_bindings();
-                let lowered = self
-                    .predeclare_block_forward_reads(&block_stmt.body, body, block)
-                    .and_then(|()| {
-                        crate::lowering::hoisting::hoisted_statements(&block_stmt.body)
-                            .into_iter()
-                            .try_for_each(|child| self.statement_in_block(child, body, block))
-                    });
-                // Its `let`/`const` bindings end with it, like any block's.
-                self.scope
-                    .close_lexical_block(&saved, &Self::lexically_declared_names(&block_stmt.body));
-                lowered
+                self.block_statements(&block_stmt.body, body, block)
             }
             // A value namespace of the module is resolved already
             // (`module_shapes`): what is left names a declaration of another
