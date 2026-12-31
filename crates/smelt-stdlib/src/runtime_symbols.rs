@@ -826,6 +826,13 @@ pub mod boundary {
     pub const ERASED_TRUTH_CALL: &str = "smelt_erased_truthy";
     /// An erased value read as a function.
     pub const ERASED_CALLABLE_CALL: &str = "smelt_erased_callable(";
+    /// An erased value read as a typed function.
+    pub const TYPED_CALLABLE_CALL: &str = "smelt_typed_callable::<";
+    /// A typed function erased.
+    pub const ERASE_CALLABLE_CALL: &str = "smelt_erase_callable(";
+    /// An erased function made of an erased value or of a typed function: the calls
+    /// that build an [`ERASED_FUNCTION_LITERAL`].
+    pub const CALLABLE_HANDLE_CALL: &str = "smelt_callable_handle_";
     /// The last arm of a read at a claimed type, which throws for a value of another one.
     pub const REFUSE_CLAIM_CALL: &str = "smelt_refuse_claim(";
     /// A runtime tag narrowing.
