@@ -9,8 +9,8 @@ use crate::list_links::elements_crossing_from;
 fn case_program(case: &serde_json::Value) -> String {
     let mut program = String::new();
     let names = |parts: &serde_json::Value| -> Vec<String> {
-        let parts = parts.as_array().into_iter().flatten();
-        parts
+        let items = parts.as_array().into_iter().flatten();
+        items
             .filter_map(|part| part.as_str().map(str::to_owned))
             .collect()
     };
@@ -23,7 +23,7 @@ fn case_program(case: &serde_json::Value) -> String {
         } else if shape["union"].is_array() {
             format!("type {name} = {};\n", names(&shape["union"]).join(" | "))
         } else {
-            let fields: String = names(&shape["record"])
+            let fields = names(&shape["record"])
                 .iter()
                 .enumerate()
                 .map(|(at, part)| {
@@ -31,7 +31,8 @@ fn case_program(case: &serde_json::Value) -> String {
                     let end = if part == name { " | undefined" } else { "" };
                     format!(" p{at}: {part}{end};")
                 })
-                .collect();
+                .collect::<Vec<_>>()
+                .concat();
             format!("interface {name} {{{fields} }}\n")
         });
     }
@@ -48,24 +49,25 @@ fn case_program(case: &serde_json::Value) -> String {
 }
 
 /// Make the second parameter of each `cast` function of `mir` the first one, cast.
-fn cast_the_first_parameters(mir: &mut smelt_mir::Mir) {
+fn cast_the_first_parameters(mir: &mut Mir) {
     for function in &mut mir.functions {
         let &[value, read] = function.params.as_slice() else {
             continue;
         };
-        let target = usize::try_from(read.0)
+        let slot = usize::try_from(read.0)
             .ok()
             .and_then(|at| function.locals.get(at));
-        let (Some(target), Some(block)) =
-            (target.map(|local| local.ty), function.blocks.first_mut())
+        let (Some(target), Some(block)) = (slot.map(|local| local.ty), function.blocks.first_mut())
         else {
             continue;
         };
-        let value = smelt_mir::Rvalue::UnknownCast {
-            value: smelt_mir::Operand::Copy(smelt_mir::Place::Local(value)),
-            target,
+        let cast = smelt_mir::Statement::Assign {
+            dest: read,
+            value: smelt_mir::Rvalue::UnknownCast {
+                value: smelt_mir::Operand::Copy(smelt_mir::Place::Local(value)),
+                target,
+            },
         };
-        let cast = smelt_mir::Statement::Assign { dest: read, value };
         block.statements.insert(0, cast);
     }
 }
@@ -99,7 +101,12 @@ fn a_cast_takes_lists_as_the_proof_says() {
             .unwrap_or_default();
     let mut answers = HashSet::new();
     let mut wrong = Vec::new();
-    for case in cases["cases"].as_array().into_iter().flatten() {
+    for case in cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let found = answer(case);
         if case["answer"].as_str() != found {
             wrong.push(format!(
@@ -112,4 +119,56 @@ fn a_cast_takes_lists_as_the_proof_says() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(answers, HashSet::from(["linked", "copied"]));
+}
+
+/// Whether the runtime of the program `source` links its lists.
+fn is_linked(source: &str) -> bool {
+    source_for(source).contains("fn smelt_list_sync")
+}
+
+/// Requirement: a typed list that is written as a list of erased items is one array, so
+/// a program that reads an erased value as such a list, and has a typed list, links
+/// them. Each program here has one such read and nothing else that asks for the link.
+#[test]
+fn a_typed_list_read_as_erased_items_is_linked() {
+    let cut = "function cut(value: unknown): void { if (Array.isArray(value)) value.splice(0, 1); }\nconst nums: number[] = [3, 1];\n";
+    let programs = [
+        ("a test", "cut(nums);"),
+        (
+            "a field",
+            "const held = { nums }; cut((held as { nums: unknown }).nums);",
+        ),
+        (
+            "a type parameter",
+            "function pass<T>(value: T): void { cut(value); }\npass(nums);",
+        ),
+        (
+            "a function value",
+            "const typed: (value: number[]) => void = cut; typed(nums);",
+        ),
+        (
+            "a type parameter of a list",
+            "function pass<T>(values: T[]): void { for (const value of values) cut(value); }\npass([nums]);",
+        ),
+    ];
+    for (name, use_of_it) in programs {
+        assert!(
+            is_linked(&format!("{cut}{use_of_it}\nconsole.log(nums);\n")),
+            "{name}"
+        );
+    }
+    let in_a_try = "function cut(value: unknown): void { try { (value as unknown[]).splice(0, 1); } finally { console.log(1); } }\nconst nums: number[] = [3, 1];\ncut(nums);\nconsole.log(nums);\n";
+    assert!(is_linked(in_a_try), "in a `try`");
+    let read_in_a_try = "export function grow(value: any): void { try { const nums: number[] = value.nums; nums.push(1); } finally { console.log(1); } }\n";
+    assert!(is_linked(read_in_a_try), "read in a `try`");
+}
+
+/// Cost requirement: a program with only typed lists, or with only erased ones, links
+/// none.
+#[test]
+fn lists_of_one_kind_are_not_linked() {
+    let typed = "export function count(value: unknown, nums: number[]): number { nums.push(1); return value === null ? 0 : nums.length; }\n";
+    let erased = "export function cut(value: unknown): void { if (Array.isArray(value)) value.splice(0, 1); }\n";
+    assert!(!is_linked(typed));
+    assert!(!is_linked(erased));
 }

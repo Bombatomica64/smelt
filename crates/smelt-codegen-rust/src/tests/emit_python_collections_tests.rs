@@ -90,8 +90,8 @@ fn a_union_of_python_passes_on_no_integer_of_its_arms() {
         "from enum import Enum\n\n\nclass Color(Enum):\n    RED = 0\n\n\ndef held(xs: list[Color | int]) -> int:\n    return len(set(xs))\n\n\nprint(held([Color.RED, 0]))\n",
     );
     let start = source.find("SmeltKey for SmeltUnion");
-    let key = start.and_then(|at| source.get(at..)).unwrap_or_default();
-    let key = key.split("\n}").next().unwrap_or_default();
+    let rest = start.and_then(|at| source.get(at..)).unwrap_or_default();
+    let key = rest.split("\n}").next().unwrap_or_default();
     assert!(key.contains("fn same_key"), "{key}");
     assert!(!key.contains("integer_key"), "{key}");
 }

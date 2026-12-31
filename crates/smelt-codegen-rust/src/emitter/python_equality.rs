@@ -425,8 +425,8 @@ impl FunctionEmitter<'_> {
     /// The items of a tuple, or of a named tuple: how each is read and its type.
     fn tuple_items(&self, kind: &Type) -> Option<Vec<(String, TypeId)>> {
         if let Type::Tuple(items) = kind {
-            let items = items.iter().enumerate();
-            return Some(items.map(|(at, ty)| (at.to_string(), *ty)).collect());
+            let places = items.iter().enumerate();
+            return Some(places.map(|(at, ty)| (at.to_string(), *ty)).collect());
         }
         let Type::Class { name, .. } = kind else {
             return None;
@@ -437,7 +437,7 @@ impl FunctionEmitter<'_> {
             ""
         };
         let fields = named_tuple_fields(self.mir, kind)?.into_iter();
-        let read = |name| self.context.names().field_text(self.mir, name);
+        let read = |field| self.context.names().field_text(self.mir, field);
         Some(
             fields
                 .map(|field| (format!("{held}{}", read(field.name)), field.ty))

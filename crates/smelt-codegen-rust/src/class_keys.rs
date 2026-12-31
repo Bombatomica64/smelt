@@ -254,10 +254,10 @@ pub(crate) fn class_key_impl(
     {
         // The object is the one its view or its fields erase to.
         return Ok(Some(key_by_erasure(impl_generics, target, "")));
-    } else if let Some(address) = address {
+    } else if let Some(place) = address {
         // `==` of two handles says whether they are of one object.
         format!(
-            "    fn same_key(&self, other: &Self) -> bool {{ self == other }}\n    fn key_hash(&self) -> Option<u64> {{ Some(smelt_js_hash_one(&({address}))) }}\n"
+            "    fn same_key(&self, other: &Self) -> bool {{ self == other }}\n    fn key_hash(&self) -> Option<u64> {{ Some(smelt_js_hash_one(&({place}))) }}\n"
         )
     } else {
         let own = crate::function_identity::reference_object_id(context, class, "self");
@@ -274,15 +274,15 @@ pub(crate) fn class_key_impl(
 /// The line that makes the type written `target` a key by its erasure, with the
 /// other methods `more`.
 pub(crate) fn key_by_erasure(impl_generics: &str, target: &str, more: &str) -> String {
-    let params = impl_generics
+    let bounds = impl_generics
         .strip_prefix('<')
         .and_then(|text| text.strip_suffix('>'));
-    match (params, more) {
+    match (bounds, more) {
         (None, "") => format!("smelt_key_by_erasure!({target});\n"),
         (Some(params), "") => format!("smelt_key_by_erasure!({{ {params} }} {target});\n"),
-        (params, more) => format!(
+        _ => format!(
             "smelt_key_by_erasure!({{ {} }} {target} {{\n{more}}});\n",
-            params.unwrap_or_default()
+            bounds.unwrap_or_default()
         ),
     }
 }

@@ -10,7 +10,7 @@ use super::carrier_use_tests::{Source, carries_the_runtime, lowered};
 use crate::emit_source;
 
 /// What each program declares before the place.
-const DECLARED: &str = r#"
+const DECLARED: &str = r"
 from collections.abc import Callable, Iterator, Sequence
 
 
@@ -27,7 +27,7 @@ class Cat(Animal):
     pass
 
 
-"#;
+";
 
 /// A narrow type, a wider one, a value of the narrow type, and whether the
 /// conversion is typed.
@@ -167,7 +167,8 @@ fn filled(place: &str, (narrow, wide, value): (&str, &str, &str)) -> String {
             };
             format!("{meant}{after}")
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .concat()
 }
 
 #[test]

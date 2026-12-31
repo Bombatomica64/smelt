@@ -56,6 +56,10 @@ enum ValueKind {
 
 impl ValueKind {
     /// That of the values of a builtin type; `None` for any other.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other type has no value of a builtin kind"
+    )]
     const fn of(kind: &Type) -> Option<Self> {
         Some(match kind {
             Type::None(_) => Self::None,
@@ -111,24 +115,24 @@ impl OwnEquality {
         })
         // It resolves the `__eq__` of a class with this protocol.
         .or_else(|| {
-            said(|protocol| match protocol {
-                MirClassProtocol::Eq { written, .. } => {
-                    Some(written.map_or(Self::Relatives, |_| Self::Written))
-                }
-                _ => None,
+            said(|protocol| {
+                let MirClassProtocol::Eq { written, .. } = protocol else {
+                    return None;
+                };
+                Some(written.map_or(Self::Relatives, |_| Self::Written))
             })
         })
         .or_else(|| is_written().then_some(Self::Written))
         .or_else(|| {
             said(|protocol| {
-                Some(Self::Value(match protocol {
-                    MirClassProtocol::PyNamedTuple => ValueKind::Tuple,
-                    MirClassProtocol::PyEnum { also } => match also.as_ref()? {
+                if let MirClassProtocol::PyEnum { also } = protocol {
+                    return Some(Self::Value(match also.as_ref()? {
                         PyEnumData::Int => ValueKind::Number,
                         PyEnumData::Str => ValueKind::Text,
-                    },
-                    _ => return None,
-                }))
+                    }));
+                }
+                matches!(protocol, MirClassProtocol::PyNamedTuple)
+                    .then_some(Self::Value(ValueKind::Tuple))
             })
         })
         .or_else(|| match &class.kind {
@@ -154,21 +158,21 @@ impl Held {
             kinds: vec![(None, own)],
             is_handle: false,
         };
-        match kind {
-            Type::Class { name, .. } => {
-                mir.class_named(*name)?;
-                let below = mir.classes.iter();
-                let below = below.filter(|class| mir.class_derives_from(class.name, *name));
-                Some(Self {
-                    kinds: below
-                        .map(|class| (Some(class.name), OwnEquality::of(mir, class)))
-                        .collect(),
-                    is_handle: is_handle(*name),
-                })
-            }
-            Type::Function(_) => Some(of_no_class(OwnEquality::Silent)),
-            kind => ValueKind::of(kind).map(|value| of_no_class(OwnEquality::Value(value))),
+        if let Type::Class { name, .. } = kind {
+            mir.class_named(*name)?;
+            let classes = mir.classes.iter();
+            return Some(Self {
+                kinds: classes
+                    .filter(|class| mir.class_derives_from(class.name, *name))
+                    .map(|class| (Some(class.name), OwnEquality::of(mir, class)))
+                    .collect(),
+                is_handle: is_handle(*name),
+            });
         }
+        if matches!(kind, Type::Function(_)) {
+            return Some(of_no_class(OwnEquality::Silent));
+        }
+        ValueKind::of(kind).map(|value| of_no_class(OwnEquality::Value(value)))
     }
 
     /// Whether each value is one of a builtin kind that compares as its number, its
@@ -230,7 +234,7 @@ pub(crate) fn object_equality(
         Held::at(mir, &is_handle, one),
         Held::at(mir, &is_handle, other),
     ) {
-        (Some(one), Some(other)) => one.compared_with(&other),
+        (Some(held), Some(beside)) => held.compared_with(&beside),
         _ => ObjectEquality::Asks,
     }
 }

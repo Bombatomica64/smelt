@@ -484,9 +484,10 @@ impl FunctionEmitter<'_> {
             Rvalue::ListContains { list, item } | Rvalue::ListIndex { list, item, .. }
                 if is_python =>
             {
-                let (held, item) = (self.element_of(ty(list)?), ty(item)?);
-                let is_enum = self.holds_enum(item) || held.is_some_and(|own| self.holds_enum(own));
-                (!is_enum || held == Some(item)).then(nothing)
+                let (held, sought) = (self.element_of(ty(list)?), ty(item)?);
+                let is_enum =
+                    self.holds_enum(sought) || held.is_some_and(|own| self.holds_enum(own));
+                (!is_enum || held == Some(sought)).then(nothing)
             }
             Rvalue::UnionArmTest { .. } if is_python => Some(nothing()),
             Rvalue::UnionMethod {

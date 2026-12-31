@@ -690,8 +690,7 @@ impl FunctionEmitter<'_> {
         right: &str,
     ) -> Result<String, EmitError> {
         if !self.is_lifted_type_param(ty) || self.has_key_equality(ty) {
-            let left = left.parenthesized_if_needed();
-            return self.is_same_item(ty, &left, right);
+            return self.is_same_item(ty, &left.parenthesized_if_needed(), right);
         }
         self.meet_erased(ty, left, right, "same_key")
     }
@@ -705,10 +704,10 @@ impl FunctionEmitter<'_> {
         left: &str,
         right: &str,
     ) -> Result<String, EmitError> {
-        let members = crate::stdlib::is_python(self.mir)
+        let Some(members) = crate::stdlib::is_python(self.mir)
             .then(|| self.concrete_union_members(ty))
-            .flatten();
-        let Some(members) = members else {
+            .flatten()
+        else {
             return self.keyed_text(ty, format_args!("{left}.same_key({right})"));
         };
         let is_handle = |name| self.context.is_reference_class(name);
@@ -717,8 +716,8 @@ impl FunctionEmitter<'_> {
             .iter()
             .enumerate()
             .filter(|(_, member)| {
-                let kind = self.mir.types.get(**member);
-                kind.is_some_and(|kind| may_differ_from_itself(self.mir, is_handle, kind))
+                let member_type = self.mir.types.get(**member);
+                member_type.is_some_and(|kind| may_differ_from_itself(self.mir, is_handle, kind))
             })
             .map(|(at, _)| {
                 let same = same_object_text(LEFT, RIGHT);
@@ -728,8 +727,10 @@ impl FunctionEmitter<'_> {
         Ok(if arms.is_empty() {
             format!("{left} == {right}")
         } else {
-            let arms = arms.concat();
-            format!("{left} == {right} || match ({left}, {right}) {{ {arms}_ => false }}")
+            format!(
+                "{left} == {right} || match ({left}, {right}) {{ {}_ => false }}",
+                arms.concat()
+            )
         })
     }
 

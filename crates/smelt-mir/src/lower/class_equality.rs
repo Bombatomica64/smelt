@@ -212,9 +212,11 @@ impl LoweringCtx<'_> {
         self.krate
             .items
             .iter()
-            .find_map(|item| match item {
-                Item::Class(found) if found.name == class => Some(found.fields.as_slice()),
-                _ => None,
+            .find_map(|item| {
+                let Item::Class(found) = item else {
+                    return None;
+                };
+                (found.name == class).then_some(found.fields.as_slice())
             })
             .unwrap_or_default()
     }

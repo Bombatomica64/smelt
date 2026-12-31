@@ -98,6 +98,7 @@ use smelt_mir::{LocalDecl, Mir, MirFunction};
 use crate::EmitError;
 use crate::classify::SlotOwner;
 use crate::emitter::{CallDecisions, EmitContext, FunctionEmitter};
+use crate::reachable_types::ReachableTypes;
 use crate::runtime_demand::Need;
 
 use crate::rust::RustExpr;
@@ -371,6 +372,35 @@ fn elements_read_from_erased(
         elements_of_type_parameters(mir, context, function, Crossing::In, &mut elements)?;
     }
     Ok(elements)
+}
+
+/// Whether an array of the program may be a typed list and a list of erased items
+/// at once: an erased value is read as a list of erased items, and some list of the
+/// program is a typed one.
+///
+/// ```ts
+/// function cut(b: unknown) { if (Array.isArray(b)) b.splice(0, 1); }
+/// const nums: number[] = [3, 1]; cut(nums);   // nums is [1]
+/// ```
+///
+/// `b` is an `any[]` past the test. The runtime makes a buffer of erased items for
+/// it (`SmeltArray::storage`), which only the link keeps in step with `nums`. How
+/// `nums` came to be erased is not asked: a generic, a callback, a container and a
+/// record each hand it over in their own way.
+fn reads_typed_lists_as_erased_items(mir: &Mir, context: &EmitContext) -> Result<bool, EmitError> {
+    let Some(host) = mir.functions.first() else {
+        return Ok(false);
+    };
+    let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
+    let erased = |ty: TypeId| emitter.renders_erased(present(mir, ty)).unwrap_or(false);
+    let is_typed_list = |ty: TypeId| {
+        matches!(mir.types.get(ty), Some(Type::List(item))
+            if !emitter.stores_erased_without_a_scope(*item))
+    };
+    Ok(elements_crossing_from(mir, &erased)
+        .into_iter()
+        .any(|item| emitter.stores_erased_without_a_scope(item))
+        && ReachableTypes::of(mir).ids().any(is_typed_list))
 }
 
 /// The element types of the lists read out of a value of a type `erased` holds
@@ -656,7 +686,7 @@ pub(crate) fn settle(
     let mut elements = elements_at_erased_slots(mir, context, calls)?;
     let read = elements_read_from_erased(mir, context)?;
     // Such a list converts its elements in place, whatever they are.
-    settled.links = !read.is_empty();
+    settled.links = !read.is_empty() || reads_typed_lists_as_erased_items(mir, context)?;
     elements.extend(read);
     for element in elements {
         let mut functions = HashSet::new();

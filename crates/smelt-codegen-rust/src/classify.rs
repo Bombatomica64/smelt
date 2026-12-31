@@ -1815,6 +1815,11 @@ pub(crate) fn for_each_operand_flow(
                 dest,
                 ..
             }) => {
+                if let Rvalue::Use(operand) = value.as_ref()
+                    && let Some(slot) = local_ty(locals, *dest)
+                {
+                    hand(operand, slot, SlotOwner::Local(*dest));
+                }
                 for_each_closure_argument(mir, locals, value, |operand, slot| {
                     hand(operand, slot, SlotOwner::Declaration);
                 });
@@ -1918,18 +1923,13 @@ pub(crate) fn for_each_erased_flow(
                 }
             },
         );
-        for statement in blocks.iter().flat_map(|block| &block.statements) {
-            if let Statement::Assign {
-                value: Rvalue::UnknownCast { value, target, .. },
-                ..
-            } = statement
-            {
-                let source = match value {
-                    Operand::Copy(place) | Operand::Move(place) if !member_of_erased(value) => {
-                        stored_type(mir, locals, place)
-                    }
-                    _ => None,
-                };
+        // In a `try` the assertion, which may throw, ends its block.
+        for operation in blocks.iter().flat_map(smelt_mir::BasicBlock::values) {
+            if let Rvalue::UnknownCast { value, target } = operation {
+                let source = value
+                    .place()
+                    .filter(|_| !member_of_erased(value))
+                    .and_then(|place| stored_type(mir, locals, place));
                 let is_clean =
                     |ty: &smelt_hir::TypeId| !is_made_of(mir, *ty, erased, &mut HashSet::new());
                 flow(source.filter(is_clean), *target);

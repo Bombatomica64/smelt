@@ -3269,7 +3269,7 @@ mod key_family {
     #[test]
     fn python_numbers_are_keys_by_value() {
         let past = SmeltPyInt::from(9_007_199_254_740_993_i64);
-        keep_the_law(&[&[SmeltPyInt::from(1_i64), SmeltPyInt::Bool(true)], &[SmeltPyInt::from(0_i64), SmeltPyInt::Bool(false)], &[past.clone()]]);
+        keep_the_law(&[&[SmeltPyInt::from(1_i64), SmeltPyInt::Bool(true)], &[SmeltPyInt::from(0_i64), SmeltPyInt::Bool(false)], ::std::slice::from_ref(&past)]);
         let kinds = [
             vec![SmeltPyValue::Int(SmeltPyInt::from(1_i64)), SmeltPyValue::Float(1.0), SmeltPyValue::Bool(true)],
             vec![SmeltPyValue::Int(SmeltPyInt::from(0_i64)), SmeltPyValue::Float(-0.0), SmeltPyValue::Float(0.0), SmeltPyValue::Bool(false)],
@@ -3314,7 +3314,7 @@ mod key_family {
         keep_the_law(&[
             &[(one.clone(), 0.0), (SmeltPyInt::Bool(true), -0.0)],
             &[(one.clone(), f64::NAN), (one.clone(), -f64::NAN)],
-            &[(one.clone(), 1.0)],
+            &[(one, 1.0)],
             &[(SmeltPyInt::from(2_i64), 1.0)],
         ]);
         let sized = |items: &[f64]| SmeltPyTuple::new(SmeltList::new(items.to_vec()));
@@ -3382,7 +3382,7 @@ mod key_family {
         one_object(SmeltRecord::<String, f64>::new, "dict");
         one_object(|| SmeltJsMap::<f64, f64>::from([(1.0, 1.0)]), "dict");
         one_object(|| SmeltJsSet::from_slice(&[1.0]), "set");
-        one_object(|| ["a"].into_iter().collect::<SmeltPrimSet<&str>>(), "set");
+        one_object(|| ::std::iter::once("a").collect::<SmeltPrimSet<&str>>(), "set");
     }
 
     /// A JavaScript object no value names is found by nothing, itself included.
