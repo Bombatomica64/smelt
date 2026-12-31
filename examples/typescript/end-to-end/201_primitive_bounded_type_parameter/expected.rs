@@ -5564,6 +5564,7 @@ macro_rules! smelt_variants {
         }
         impl SmeltJsStrictEq for $name { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
         impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+        impl SmeltToPropKey for $name { fn smelt_to_prop_key(&self) -> SmeltPropKey { self.text().smelt_to_prop_key() } }
         impl serde::Serialize for $name {
             fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer { serializer.serialize_str(self.as_str()) }
         }

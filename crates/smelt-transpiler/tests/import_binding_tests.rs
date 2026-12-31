@@ -367,7 +367,7 @@ fn members_added_by_other_modules() -> TestResult {
                 &[
                     "size: f64,",
                     "value: T,",
-                    "tag: JsString,",
+                    "tag: Tag,",
                     "show: ::std::rc::Rc<dyn Fn(&T) -> JsString>,",
                 ][..],
             ),
