@@ -101,6 +101,24 @@ fn switch_writes_scrutinee() -> TestResult {
     verified_program("switch_writes_scrutinee", &[]).map(drop)
 }
 
+/// Rule: a `switch` whose `default` is not last tests every label first, in source
+/// order, then runs the bodies from the first one on until one leaves it.
+///
+/// Behaviour, against Node: a `default` that runs into a later case, one that shares
+/// its body with later labels, labels at the end without a body, labels that are
+/// calls, `break` and a labelled `continue`, a variable of the switch, unions,
+/// `typeof` and untyped values. Such a `switch` that never falls through stays a
+/// `match`.
+#[test]
+fn default_not_last() -> TestResult {
+    let program = verified_program("default_not_last", &[])?;
+    let empty = generated_fn(&program, "empty")?;
+    ensure(
+        empty.contains("match n {") && !empty.contains("__switch_entry"),
+        format!("a `switch` without fall-through is a `match`:\n{empty}"),
+    )
+}
+
 /// Rule: `case` labels that share a body are one arm.
 ///
 /// Behaviour, against Node: shared bodies that return, `break`, `continue` a loop with
