@@ -693,6 +693,7 @@ fn plain_member_type(mir: &Mir, ty: TypeId) -> bool {
             | Type::Bool
             | Type::String
             | Type::PyStr
+            | Type::Variants(_)
             | Type::BigInt
             | Type::PyInt
             | Type::PyValue

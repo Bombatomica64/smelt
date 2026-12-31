@@ -465,7 +465,7 @@ impl TypeGraph {
     /// The strongly connected component of each node, numbered so that no edge
     /// leads to a higher number.
     fn components(&self) -> HashMap<Node, usize> {
-        smelt_mir::strong_components::strong_components(self.nodes.iter().copied(), |node| {
+        smelt_hir::strong_components::strong_components(self.nodes.iter().copied(), |node| {
             self.successors(node).iter().map(|edge| edge.to).collect()
         })
     }

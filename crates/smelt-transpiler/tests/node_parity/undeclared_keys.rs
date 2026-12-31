@@ -31,7 +31,9 @@ fn an_undeclared_key_of_a_record_that_may_be_absent() -> TestResult {
 
 /// Rule: code that has the object without its type can add a property to it, and then the
 /// record is open: directly, in a callback, in the only function that has the object, in
-/// an object that holds it, and through a second call.
+/// an object that holds it, and through a second call. So it is when the callback is
+/// itself read off an object, when it is a method, whoever has it, and where the object is
+/// caught.
 #[test]
 fn a_property_added_by_untyped_code_is_read() -> TestResult {
     for name in [
@@ -40,6 +42,12 @@ fn a_property_added_by_untyped_code_is_read() -> TestResult {
         "added_inside_the_caller",
         "added_to_a_held_object",
         "added_through_two_calls",
+        "added_by_a_callback_of_an_object",
+        "added_by_a_method_of_a_subclass",
+        "added_by_a_method_read_as_a_value",
+        "added_by_a_method_of_an_untyped_object",
+        "added_by_a_method_at_a_computed_key",
+        "added_where_it_is_caught",
     ] {
         verified_program(name, &[])?;
     }

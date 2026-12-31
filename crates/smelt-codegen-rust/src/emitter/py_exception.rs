@@ -160,6 +160,7 @@ impl FunctionEmitter<'_> {
                 | Type::Bool
                 | Type::PyStr
                 | Type::String
+                | Type::Variants(_)
                 | Type::PyValue
                 | Type::None(_),
             ) => true,

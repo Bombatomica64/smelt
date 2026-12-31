@@ -2068,8 +2068,8 @@ struct ModuleBuilder<'ctx> {
     /// untyped parameter (`...funcs: ((...args: any[]) => any)[]`), whatever its
     /// overload says of them.
     open_callback_arguments: HashSet<u32>,
-    /// Those of them in a call that takes an open record (`HirCtx::open_records`), by
-    /// span start, with the signature the function holds them at.
+    /// Those of them in a call that takes an open record (`HirCtx::closed_records`), and what
+    /// a promise calls, by span start, with the signature they are called at.
     open_record_callbacks: HashMap<u32, FunctionType>,
     /// Function span start to the `Function.prototype.name` that function
     /// reports; see `function_names`.
@@ -2078,6 +2078,9 @@ struct ModuleBuilder<'ctx> {
     required_members: assertion_views::RequiredMembers,
     /// Where the objects of the `?.` reads are; see `claimed_results`.
     optional_receivers: HashSet<(u32, u32)>,
+    /// Expressions whose value only the caller of a generic function says the type of
+    /// (`get<string>("name")` of a `get<T>(key: string): T`).
+    claimed_by_caller: HashSet<Span>,
     /// Names of the local `function` declarations whose OWN body is currently
     /// being lowered, innermost last.
     ///

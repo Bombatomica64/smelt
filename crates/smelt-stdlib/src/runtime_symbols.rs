@@ -399,6 +399,9 @@ pub mod math {
     /// representable. `floor` is exact at those magnitudes and the fraction is
     /// then `0`, so the value passes through unchanged.
     pub const ROUND: &str = "smelt_math_round";
+    /// JavaScript `%` of two numbers: an integer remainder where both are whole,
+    /// `fmod` otherwise.
+    pub const REMAINDER: &str = "smelt_number_remainder";
 }
 
 /// Marker keys the runtime reads and writes on erased records.

@@ -551,7 +551,7 @@ impl ModuleBuilder<'_> {
         call: &oxc::ast::ast::CallExpression<'_>,
         callee: &FunctionType,
     ) {
-        let takes_open_record = !self.ctx.open_records.is_empty()
+        let takes_open_record = self.ctx.closed_records.is_some()
             && call.arguments.iter().any(|argument| {
                 let span = argument.span();
                 self.checker_binding_type(span.start, span.end)

@@ -38,18 +38,35 @@ pub fn parted_classes(mir: &Mir, kept: &BTreeSet<String>) -> BTreeSet<String> {
     for (body, return_ty) in of_functions.chain(of_closures) {
         flows.read(mir, body, return_ty);
     }
-    let read = &flows.read_from_any;
-    let given = flows.given_to_any.iter();
-    let through_any = given.flat_map(|source| read.iter().map(|target| (*source, *target)));
-    let ends: HashSet<_> = through_any.chain(flows.direct.iter().copied()).collect();
+    // Whatever the class, only what is shared can be parted.
+    let is_shared = |ty: &TypeId| is_shared(mir, *ty);
+    let shared = |types: &HashSet<TypeId>| -> Vec<TypeId> {
+        types.iter().copied().filter(is_shared).collect()
+    };
+    let read = shared(&flows.read_from_any);
+    let given = shared(&flows.given_to_any).into_iter();
+    let through_any = given.flat_map(|source| read.iter().map(move |target| (source, *target)));
+    let direct = flows.direct.iter().copied();
+    let whole: HashSet<_> = through_any.chain(direct).collect();
+    let single = whole
+        .into_iter()
+        .flat_map(|(source, slot)| arm_pairs(mir, source, slot));
+    let ends: HashSet<_> = single
+        .filter(|(source, slot)| is_shared(source) && is_shared(slot))
+        .collect();
+    let answers = flows.results.iter().filter_map(|(operands, slot)| {
+        let wanted = strip_optionals(mir, *slot);
+        let held = parts_of(mir, operands);
+        let is_new = has_part(mir, wanted, &is_container) && !held.contains(&wanted);
+        is_new.then_some((held, wanted))
+    });
+    let results: Vec<_> = answers.collect();
     let parts = |class: &&String| {
         let kind = Kept { mir, class };
         let mut each = ends.iter();
+        let mut answered = results.iter();
         each.any(|(source, slot)| kind.is_parted(*source, *slot))
-            || flows
-                .results
-                .iter()
-                .any(|(from, to)| kind.is_parted_from(from, *to))
+            || answered.any(|(from, to)| from.iter().any(|part| kind.is_parted(*part, *to)))
     };
     kept.iter().filter(parts).cloned().collect()
 }
@@ -281,6 +298,14 @@ fn lineage(mir: &Mir, ty: TypeId) -> Vec<TypeId> {
         };
         let bases = mir.class_named(*name).into_iter().flat_map(|known| {
             let first = known.base.map(|base| (base, known.base_args.clone()));
+            // The MIR says no arguments for these: the frontend refuses a generic one.
+            debug_assert!(
+                known
+                    .extra_bases
+                    .iter()
+                    .all(|base| record_type_params(mir, *base).is_empty()),
+                "a base after the first has type parameters, whose arguments are not known here"
+            );
             let extra = known.extra_bases.iter().map(|base| (*base, Vec::new()));
             first.into_iter().chain(extra)
         });
@@ -408,10 +433,12 @@ impl Kept<'_> {
                 parts.any(|(part, place)| self.is_parted(part, place))
             }
             // One takes its items from the other: `iter(rows)`.
-            _ => given.children().any(|part| {
-                let part_goes_on = |place| self.is_parted(part, place);
-                self.has_container(part) && held.children().any(part_goes_on)
-            }),
+            _ => {
+                let shared = |ty: &TypeId| is_shared(self.mir, *ty);
+                let places: Vec<TypeId> = held.children().filter(shared).collect();
+                let mut parts = given.children().filter(shared);
+                parts.any(|part| places.iter().any(|place| self.is_parted(part, *place)))
+            }
         }
     }
 
@@ -427,31 +454,6 @@ impl Kept<'_> {
         }
     }
 
-    /// Whether `ty` is, or is made of, a container that can change.
-    fn has_container(self, ty: TypeId) -> bool {
-        self.has_part(ty, &|part| {
-            matches!(part, Type::List(_) | Type::Set(_) | Type::Dict(..))
-        })
-    }
-
-    /// Whether a container of the type `slot` that an operation answers is one that the
-    /// types `given` have in them, but only with other items.
-    fn is_parted_from(self, given: &[TypeId], slot: TypeId) -> bool {
-        let wanted = strip_optionals(self.mir, slot);
-        if !self.has_container(wanted) {
-            return false;
-        }
-        let mut parts = HashSet::new();
-        let mut pending = given.to_vec();
-        while let Some(part) = pending.pop() {
-            if parts.insert(part) {
-                let held = self.mir.types.get(part).into_iter();
-                pending.extend(held.flat_map(Type::children));
-            }
-        }
-        !parts.contains(&wanted) && parts.iter().any(|part| self.is_parted(*part, wanted))
-    }
-
     /// Whether at one place of two types of a container one has the class and the other
     /// only the type it is made of.
     fn differs(self, one: TypeId, other: TypeId) -> bool {
@@ -464,7 +466,7 @@ impl Kept<'_> {
             matches!(ty, Type::PyInt if of_int)
                 || matches!(ty, Type::Class { name, .. } if self.mir.symbols.get(*name) == Some(self.class))
         };
-        let (first, second) = (self.arms(one), self.arms(other));
+        let (first, second) = (arms_of(self.mir, one), arms_of(self.mir, other));
         let has = |arms: &[TypeId], is_wanted: &dyn Fn(&Type) -> bool| {
             let mut found = arms.iter().filter_map(|arm| self.mir.types.get(*arm));
             found.any(is_wanted)
@@ -486,23 +488,66 @@ impl Kept<'_> {
         let mut both = parts(one).zip(parts(other));
         both.any(|(from, to)| self.differs(from, to))
     }
+}
 
-    /// The types that a value of the type `ty` may have.
-    fn arms(self, ty: TypeId) -> Vec<TypeId> {
-        let held = strip_optionals(self.mir, ty);
-        if let Some(Type::Union(arms)) = self.mir.types.get(held) {
-            arms.iter().flat_map(|arm| self.arms(*arm)).collect()
-        } else {
-            vec![held]
+/// The types that a value may have as a `source`, each with those a `slot` may hold it
+/// at: none for one that the slot has as it is.
+fn arm_pairs(mir: &Mir, source: TypeId, slot: TypeId) -> Vec<(TypeId, TypeId)> {
+    let [from, to] = [source, slot].map(|ty| arms_of(mir, ty));
+    let moved = from.iter().filter(|arm| !to.contains(arm));
+    let pairs = moved.flat_map(|arm| to.iter().map(move |other| (*arm, *other)));
+    pairs.collect()
+}
+
+/// The types that a value of the type `ty` may have.
+fn arms_of(mir: &Mir, ty: TypeId) -> Vec<TypeId> {
+    let held = strip_optionals(mir, ty);
+    if let Some(Type::Union(arms)) = mir.types.get(held) {
+        arms.iter().flat_map(|arm| arms_of(mir, *arm)).collect()
+    } else {
+        vec![held]
+    }
+}
+
+/// Whether `ty` has a part that is one object at each place it goes to and that may keep
+/// a class: a container, or an instance of a class that has or inherits type arguments.
+fn is_shared(mir: &Mir, ty: TypeId) -> bool {
+    has_part(mir, ty, &|part| {
+        let may_inherit = |name: &Symbol| {
+            mir.class_named(*name)
+                .is_some_and(|class| class.base.is_some())
+                || mir
+                    .interface_named(*name)
+                    .is_some_and(|known| !known.extends.is_empty())
+        };
+        is_container(part)
+            || matches!(part, Type::Class { name, args } if !args.is_empty() || may_inherit(name))
+    })
+}
+
+/// Whether `ty` is a container that can change.
+const fn is_container(ty: &Type) -> bool {
+    matches!(ty, Type::List(_) | Type::Set(_) | Type::Dict(..))
+}
+
+/// Whether `ty` is, or is made of, a type that `is_wanted`. The types that `ty` is
+/// written with are a tree: a class says its arguments, not its fields.
+fn has_part(mir: &Mir, ty: TypeId, is_wanted: &dyn Fn(&Type) -> bool) -> bool {
+    let Some(found) = mir.types.get(ty) else {
+        return false;
+    };
+    is_wanted(found) || found.children().any(|part| has_part(mir, part, is_wanted))
+}
+
+/// The types `given` and all that they are made of.
+fn parts_of(mir: &Mir, given: &[TypeId]) -> HashSet<TypeId> {
+    let mut parts = HashSet::new();
+    let mut pending = given.to_vec();
+    while let Some(part) = pending.pop() {
+        if parts.insert(part) {
+            let held = mir.types.get(part).into_iter();
+            pending.extend(held.flat_map(Type::children));
         }
     }
-
-    /// Whether `ty` is, or is made of, a type that `is_wanted`. The types that `ty` is
-    /// written with are a tree: a class says its arguments, not its fields.
-    fn has_part(self, ty: TypeId, is_wanted: &dyn Fn(&Type) -> bool) -> bool {
-        let Some(found) = self.mir.types.get(ty) else {
-            return false;
-        };
-        is_wanted(found) || found.children().any(|part| self.has_part(part, is_wanted))
-    }
+    parts
 }

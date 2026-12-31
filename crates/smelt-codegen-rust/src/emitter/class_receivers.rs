@@ -62,7 +62,9 @@ pub fn settle_class_receivers(mir: &mut Mir) {
         .iter()
         .map(|call| (call.body, call.receiver))
         .collect();
-    let untyped = UntypedFields::unless_unread(mir, |body, local| made.contains(&(body, local)));
+    let records = crate::untyped_records::of(mir);
+    let untyped =
+        UntypedFields::unless_unread(mir, records, |body, local| made.contains(&(body, local)));
     let mut slots = SlotFunctions::where_untyped(mir, untyped);
     loop {
         let (needless, kept): (Vec<_>, Vec<_>) = calls.into_iter().partition(|call| {

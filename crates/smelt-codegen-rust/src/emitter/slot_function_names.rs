@@ -309,9 +309,12 @@ pub(crate) struct SlotFunctions {
 }
 
 impl SlotFunctions {
-    /// Scan every function and closure body of `mir`.
-    pub(crate) fn of(mir: &Mir) -> Self {
-        Self::where_untyped(mir, UntypedFields::of(mir))
+    /// Scan every function and closure body of `mir`; `views` are its views.
+    pub(crate) fn of(mir: &Mir, views: &crate::structural_views::StructuralViews) -> Self {
+        Self::where_untyped(
+            mir,
+            UntypedFields::of(mir, views.untyped_records(mir).clone()),
+        )
     }
 
     /// [`Self::of`], where code without types can store into `untyped`.

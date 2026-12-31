@@ -96,6 +96,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             function_names: HashMap::new(),
             required_members: crate::lowering::assertion_views::RequiredMembers::default(),
             optional_receivers: HashSet::new(),
+            claimed_by_caller: HashSet::new(),
             test_counts_assertions: false,
             test_plan: crate::lowering::testing::TestPlanBuilder::default(),
             defining_local_functions: Vec::new(),

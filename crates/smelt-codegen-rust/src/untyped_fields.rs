@@ -51,15 +51,19 @@ pub(crate) struct UntypedFields {
 }
 
 impl UntypedFields {
-    /// Those of `mir`.
-    pub(crate) fn of(mir: &Mir) -> Self {
-        Self::unless_unread(mir, |_, _| false)
+    /// Those of `mir`, where `open` are the records some object of which code without
+    /// types may have ([`crate::untyped_records`]).
+    pub(crate) fn of(mir: &Mir, open: HashSet<Symbol>) -> Self {
+        Self::unless_unread(mir, open, |_, _| false)
     }
 
-    /// Those of `mir` where no code sees the class values that `is_unread` names, by
+    /// [`Self::of`], where no code sees the class values that `is_unread` names, by
     /// the body and the local it puts them in.
-    pub(crate) fn unless_unread(mir: &Mir, is_unread: impl Fn(BodyOwner, LocalId) -> bool) -> Self {
-        let mut open = crate::untyped_records::of(mir);
+    pub(crate) fn unless_unread(
+        mir: &Mir,
+        mut open: HashSet<Symbol>,
+        is_unread: impl Fn(BodyOwner, LocalId) -> bool,
+    ) -> Self {
         let mut groups = Groups::default();
         for class in &mir.classes {
             if let Some(base) = class.base {
