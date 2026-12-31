@@ -128,3 +128,14 @@ fn array_from_callback_results() -> TestResult {
         format!("the callback's promises keep their settled type:\n{program}"),
     )
 }
+
+/// Rule: a handler of `then`, `catch` or `finally` that is no function is ignored:
+/// the value or the rejection passes through it.
+///
+/// Behaviour, against Node: `undefined`, `null` and other values in every place, as
+/// untyped values, typed optional handlers, fields and elements of a list; callable
+/// objects; a handler that throws or answers a promise; and an untyped promise.
+#[test]
+fn handlers_that_are_no_function() -> TestResult {
+    verified_program("handlers_that_are_no_function", &[]).map(drop)
+}

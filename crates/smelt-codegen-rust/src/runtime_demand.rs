@@ -111,6 +111,9 @@ declare_needs! {
     /// (`SmeltList::visit_slots`), recorded by the emitter when it writes one
     /// ([`EMITTED_NEEDS`]): only it knows which walks may keep the borrow.
     ListWalks,
+    /// The value of a key read where the `Map` has it (`SmeltJsMap::get_ref`), recorded
+    /// by the emitter when it writes one ([`EMITTED_NEEDS`]).
+    MapViews,
     /// `list.sort(key=..)` whose key may reach the list, which raises when the
     /// key changed it; recorded like the one above.
     PyListSort,
@@ -1494,6 +1497,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
+    Need::MapViews,
     Need::NumberRemainder,
     Need::SharedContainers,
     Need::PyListSort,
