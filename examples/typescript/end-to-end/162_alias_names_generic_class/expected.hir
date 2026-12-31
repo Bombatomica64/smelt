@@ -27,6 +27,5 @@ interned types
   t3 = GCtx<String>
   t4 = fn(GCtx<String>) -> String
   t5 = GCtx<P>
-  t6 = Unknown
-  t7 = None
-  t8 = fn(GCtx<String>) -> String
+  t6 = None
+  t7 = fn(GCtx<String>) -> String
