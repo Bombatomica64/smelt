@@ -432,6 +432,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_frozen_set.rs"),
     },
     RuntimeModule {
+        name: "py_dict_view",
+        source: include_str!("runtime/py_dict_view.rs"),
+    },
+    RuntimeModule {
         name: "py_value",
         source: include_str!("runtime/py_value.rs"),
     },

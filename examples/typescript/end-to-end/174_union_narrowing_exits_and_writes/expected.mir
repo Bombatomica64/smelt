@@ -198,7 +198,7 @@ fn main (FuncId(6)) -> None throws
   bb4:
     %4 = call fn0("hex") -> bb5
   bb5:
-    %5 = call @console_log_format(move %1, move %3, move %4) -> bb6
+    %5 = call @console_log(move %1, move %3, move %4) -> bb6
   bb6:
     %6 = call fn4(1.0) -> bb7
   bb7:

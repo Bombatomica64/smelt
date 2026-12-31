@@ -839,6 +839,7 @@ mod tests {
         });
         mir.closures.push(crate::MirClosure {
             id: crate::ClosureId(0),
+            span: Span::new(FileId(0), 0, 0),
             params: vec![PARAM],
             rest: None,
             required_params: None,

@@ -580,6 +580,48 @@ impl ModuleBuilder<'_> {
             .map(|facts| facts.literals.as_slice())
     }
 
+    /// Whether `ty` is a union whose arms are told apart by one literal field:
+    /// every arm has it, and no two admit the same literal.
+    ///
+    /// Which arm such a value is of shows in the value itself, so an arm the type
+    /// checker names can be asked for. Of another union it can be wrong: an
+    /// assertion, a type predicate or an array written as another type leaves a
+    /// value that its type does not describe, and JavaScript goes on with it.
+    pub(in crate::lowering) fn arms_told_apart(&self, ty: smelt_hir::TypeId) -> bool {
+        let arms = self.arms_of(ty);
+        let [first, _, ..] = arms.as_slice() else {
+            return false;
+        };
+        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(*first) else {
+            return false;
+        };
+        let Some(interface) = self.find_interface(*name) else {
+            return false;
+        };
+        let fields = interface.decode_facts.iter();
+        fields
+            .filter_map(|facts| self.ctx.krate.symbols.source(facts.name))
+            .any(|field| self.is_discriminant(&arms, field))
+    }
+
+    /// Whether each of `arms` admits literals of its own for `field`.
+    fn is_discriminant(&self, arms: &[smelt_hir::TypeId], field: &str) -> bool {
+        let mut seen: Vec<&Literal> = Vec::new();
+        arms.iter().all(|arm| {
+            let types = &self.ctx.krate.types;
+            let literals = types
+                .get(*arm)
+                .and_then(|arm| self.arm_field_literals(arm, field));
+            literals.is_some_and(|literals| {
+                let is_new = literals
+                    .iter()
+                    .all(|own| !seen.iter().any(|other| literal_values_equal(own, other)));
+                seen.extend(literals);
+                is_new
+            })
+        })
+    }
+
     /// Return the local, the property and the compared literal of a
     /// `value.field <op> literal` test.
     ///

@@ -40,6 +40,8 @@ struct WrittenNames {
     module_variables: HashMap<String, ModuleVariable>,
     /// The names it binds once.
     module_single_binding: HashSet<String>,
+    /// The values it gives to its names.
+    module_named_values: NamedValues,
     /// Its type aliases.
     type_aliases: HashMap<String, TypeAliasDef>,
     /// Its type variables.
@@ -130,6 +132,7 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.items, &mut names.items);
         std::mem::swap(&mut self.module_variables, &mut names.module_variables);
         std::mem::swap(&mut self.module_single_binding, &mut names.module_single_binding);
+        std::mem::swap(&mut self.module_named_values, &mut names.module_named_values);
         std::mem::swap(&mut self.type_aliases, &mut names.type_aliases);
         std::mem::swap(&mut self.type_param_names, &mut names.type_param_names);
         std::mem::swap(&mut self.module_namespaces, &mut names.module_namespaces);

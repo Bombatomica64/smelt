@@ -1,2 +1,2 @@
-['a', 'red', 'z'] ['a', 'red', 'z'] True
-{'names': ['a', 'red', 'z'], 'label': 'red'} True 1 ['a', 'red', 'z']
+['a', <Color.RED: 'red'>, 'z'] ['a', <Color.RED: 'red'>, 'z'] True
+{'names': ['a', <Color.RED: 'red'>, 'z'], 'label': <Color.RED: 'red'>} True 1 ['a', <Color.RED: 'red'>, 'z']

@@ -9,8 +9,8 @@ use proptest::{
 };
 
 use crate::program::{
-    Cond, FEATURES, Feature, Field, Head, Helper, Index, Item, List, Maybe, Num, Pick, Program,
-    Stmt, Text, Value, Writers,
+    Cond, FEATURES, Feature, Field, Fields, Head, Held, Helper, Index, Item, List, Many, Maybe,
+    Num, One, Pick, Program, Shape, Stmt, Text, Value, Walked, Writers,
 };
 
 /// How deep an expression nests.
@@ -22,20 +22,27 @@ const STATEMENT_DEPTH: usize = 3;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Profile {
     /// One bit per entry of [`FEATURES`].
-    features: u8,
+    features: u16,
 }
 
 impl Profile {
-    /// The profile of `seed`: of every 16 consecutive seeds, one is the numeric
-    /// core alone, eight add one feature each, and seven mix a random half of
-    /// them. A subset reaches combinations that a program using everything is
-    /// too busy to build (swarm testing).
+    /// The profile of `seed`: of every 20 consecutive seeds, one is the numeric
+    /// core alone, eight add one feature each, seven mix a random half of all
+    /// but unions, and two each add held elements and unions to such a half: what
+    /// those two are drawn for needs a closure, a loop or a throw beside them.
+    /// Unions stay out of the seven because their programs take the longest. A
+    /// subset reaches combinations that a program using everything is too busy to
+    /// build (swarm testing).
     pub(crate) const fn of_seed(seed: u64) -> Self {
-        let features = match seed % 16 {
+        // Any fixed mixing will do; this is the 64-bit golden ratio.
+        let bytes = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).to_be_bytes();
+        let mixed = u16::from_be_bytes([bytes[0], bytes[1]]) >> 7_u32;
+        let features = match seed % 20 {
             0 => 0,
-            slot @ 1..=8 => 1_u8 << slot.saturating_sub(1),
-            // Any fixed mixing will do; this is the 64-bit golden ratio.
-            _ => seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).to_be_bytes()[0],
+            slot @ 1..=8 => 1_u16 << slot.saturating_sub(1),
+            16 | 17 => mixed | 1 << 8_u32,
+            18 | 19 => mixed | 1 << 9_u32,
+            _ => mixed,
         };
         Self { features }
     }
@@ -216,6 +223,8 @@ impl Level {
             .prop_map(|(and, left, right)| Cond::Both(and, left, right));
         let mut arms: Vec<Arm<Cond>> = vec![
             (4, compare.boxed()),
+            // A flag, asked as it is.
+            (2, pick().prop_map(Cond::Var).boxed()),
             (1, boxed().prop_map(Cond::Not).boxed()),
             (1, both.boxed()),
         ];
@@ -313,6 +322,55 @@ impl Level {
         ])
     }
 
+    /// Expressions of the union over this level.
+    fn shape(&self) -> BoxedStrategy<Shape> {
+        let fields = (
+            self.num.clone(),
+            self.text.clone(),
+            self.list.clone(),
+            self.maybe.clone(),
+            pick(),
+        )
+            .prop_map(|(number, text, list, maybe, inner)| Fields {
+                number,
+                text,
+                list,
+                maybe,
+                inner,
+            });
+        let literal = (pick(), fields.prop_map(Box::new))
+            .prop_map(|(arm, fields)| Shape::Literal(arm, fields));
+        let one = one_of(vec![
+            (3, literal.boxed()),
+            (1, pick().prop_map(Shape::Var).boxed()),
+        ]);
+        // Nested on either side: `c ? a : d ? b : e`.
+        (0..2).fold(one.clone(), |level, _| {
+            let boxed = || level.clone().prop_map(Box::new);
+            let choose = (self.cond.clone().prop_map(Box::new), boxed(), boxed())
+                .prop_map(|(test, then, other)| Shape::Choose(test, then, other));
+            one_of(vec![(6, one.clone()), (1, choose.boxed())])
+        })
+    }
+
+    /// An element for a list of any element type.
+    fn one(&self) -> BoxedStrategy<One> {
+        (self.text.clone(), self.item(), self.shape())
+            .prop_map(|(text, item, shape)| One { text, item, shape })
+            .boxed()
+    }
+
+    /// Lists of strings, items and unions.
+    fn many(&self) -> BoxedStrategy<Many> {
+        let literal =
+            (pick(), vec(self.one(), 1..4)).prop_map(|(kind, items)| Many::Literal(kind, items));
+        one_of(vec![
+            (2, literal.boxed()),
+            (2, pick().prop_map(Many::Var).boxed()),
+            (1, pick().prop_map(Many::Copy).boxed()),
+        ])
+    }
+
     /// Expressions of every type `profile` has; `fresh` adds the values only a
     /// declaration makes.
     fn value(&self, profile: Profile, fresh: bool) -> BoxedStrategy<Value> {
@@ -331,6 +389,13 @@ impl Level {
         }
         if profile.has(Feature::Optionals) {
             arms.push((3, self.maybe.clone().prop_map(Value::Maybe).boxed()));
+        }
+        if profile.has(Feature::Elements) {
+            arms.push((3, self.many().prop_map(Value::Many).boxed()));
+        }
+        if profile.has(Feature::Unions) {
+            arms.push((3, self.shape().prop_map(Value::Shape).boxed()));
+            arms.push((3, pick().prop_map(Value::Field).boxed()));
         }
         if profile.has(Feature::Records) && fresh {
             arms.push((2, Just(Value::Counts).boxed()));
@@ -429,11 +494,27 @@ fn simple_statements(profile: Profile, level: &Level) -> Vec<Arm<Stmt>> {
         arms.push((3, count.boxed()));
         arms.push((3, group.boxed()));
     }
+    if profile.has(Feature::Elements) {
+        arms.extend(element_writes(level));
+    }
+    if profile.has(Feature::Unions) {
+        let give = (pick(), num()).prop_map(|(shape, by)| Stmt::Give(shape, by));
+        arms.push((1, give.boxed()));
+    }
     if profile.has(Feature::Closures) {
         let run = (pick(), num()).prop_map(|(closure, argument)| Stmt::Run(closure, argument));
         arms.push((8, run.boxed()));
     }
     arms
+}
+
+/// Statements that write a list of strings, items or unions.
+fn element_writes(level: &Level) -> Vec<Arm<Stmt>> {
+    let set =
+        (pick(), pick(), level.one()).prop_map(|(list, at, value)| Stmt::SetOne(list, at, value));
+    let add = (pick(), level.one()).prop_map(|(list, value)| Stmt::AddOne(list, value));
+    let cut = (pick(), pick()).prop_map(|(list, how)| Stmt::Cut(list, how));
+    vec![(2, set.boxed()), (2, add.boxed()), (2, cut.boxed())]
 }
 
 /// Statements that write a variable or what one holds. A closure starts with
@@ -460,6 +541,9 @@ fn writes(profile: Profile, level: &Level) -> BoxedStrategy<Stmt> {
         let set =
             (pick(), num()).prop_map(|(item, value)| Stmt::SetField(item, Field::Number(value)));
         arms.push((1, set.boxed()));
+    }
+    if profile.has(Feature::Elements) {
+        arms.extend(element_writes(level));
     }
     one_of(arms)
 }
@@ -511,6 +595,10 @@ fn compound_statements(
             heads.push((2, pick().prop_map(Head::OverLength).boxed()));
             heads.push((2, pick().prop_map(Head::Of).boxed()));
         }
+        if profile.has(Feature::Elements) {
+            heads.push((1, pick().prop_map(Head::OverLength).boxed()));
+            heads.push((2, pick().prop_map(Head::Each).boxed()));
+        }
         let looped = (any::<bool>(), one_of(heads), block())
             .prop_map(|(labelled, head, body)| Stmt::Loop(labelled, head, body));
         arms.push((5, looped.boxed()));
@@ -535,7 +623,65 @@ fn compound_statements(
             (pick(), block()).prop_map(|(optional, body)| Stmt::IfPresent(optional, body));
         arms.push((3, present.boxed()));
     }
+    if profile.has(Feature::Elements) {
+        let at = one_of(vec![
+            (2, pick().prop_map(Index::Small).boxed()),
+            (2, pick().prop_map(Index::Var).boxed()),
+            (1, Just(Index::Last).boxed()),
+        ]);
+        let written = option::weighted(0.4_f64, (pick(), level.cond.clone()));
+        let held = (pick(), at, written).prop_map(|(list, at, written)| Held { list, at, written });
+        let hold =
+            (held.prop_map(Box::new), block()).prop_map(|(held, body)| Stmt::Hold(held, body));
+        arms.push((8, hold.boxed()));
+        let walked =
+            (pick(), pick(), level.one(), pick()).prop_map(|(list, first, new, how)| Walked {
+                list,
+                first,
+                new,
+                how,
+            });
+        let last = (walked.prop_map(Box::new), block())
+            .prop_map(|(walked, body)| Stmt::Last(walked, body));
+        arms.push((3, last.boxed()));
+    }
+    if profile.has(Feature::Unions) {
+        let narrow = (pick(), pick(), pick(), block(), block()).prop_map(
+            |(value, form, let_through, then, other)| {
+                Stmt::Narrow(value, form, let_through, then, other)
+            },
+        );
+        arms.push((8, narrow.boxed()));
+    }
     arms
+}
+
+/// The declarations a program starts with: something for the statements of its
+/// features to work on.
+fn first_statements(profile: Profile, level: &Level) -> BoxedStrategy<Vec<Stmt>> {
+    let mut first = Vec::new();
+    if profile.has(Feature::Elements) {
+        let items = (pick(), vec(level.one(), 2..5));
+        let list = items.prop_map(|(kind, items)| Value::Many(Many::Literal(kind, items)));
+        first.push(list.boxed());
+    }
+    if profile.has(Feature::Unions) {
+        first.push(level.shape().prop_map(Value::Shape).boxed());
+    }
+    let declared: Vec<_> = first
+        .into_iter()
+        .map(|value| (writers(), value).prop_map(|(writers, value)| Stmt::Let(writers, value)))
+        .collect();
+    declared.boxed()
+}
+
+/// The arms of a union type.
+fn union(profile: Profile) -> BoxedStrategy<Vec<Vec<Pick>>> {
+    if profile.has(Feature::Unions) {
+        vec(vec(pick(), 1..5), 2..5).boxed()
+    } else {
+        Just(Vec::new()).boxed()
+    }
 }
 
 /// Programs of `profile`.
@@ -553,9 +699,15 @@ pub(crate) fn programs(profile: Profile) -> BoxedStrategy<Program> {
     }
     let mut top = simple;
     top.extend(compound_statements(profile, &level, &block));
+    let first = first_statements(profile, &level);
     let helper = (block, level.num).prop_map(|(body, result)| Helper { body, result });
-    (vec(helper, 0..2), vec(one_of(top), 4..18), any::<u32>())
-        .prop_map(|(helpers, body, tail)| Program {
+    let body = (first, vec(one_of(top), 4..18)).prop_map(|(mut first, rest)| {
+        first.extend(rest);
+        first
+    });
+    (union(profile), vec(helper, 0..2), body, any::<u32>())
+        .prop_map(|(union, helpers, body, tail)| Program {
+            union,
             helpers,
             body,
             tail,

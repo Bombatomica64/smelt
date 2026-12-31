@@ -51,6 +51,9 @@ macro_rules! smelt_variants {
             fn py_str(&self) -> String { self.as_str().to_owned() }
         }
         // @smelt:end
+        // @smelt:if py_json_dumps
+        impl SmeltPyJson for $name { fn py_json(&self, out: &mut SmeltPyJsonText) { smelt_py_json_string(self.as_str(), out); } }
+        // @smelt:end
         // @smelt:if py_value
         impl SmeltPyTyped for $name {
             fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
@@ -65,6 +68,9 @@ macro_rules! smelt_variants {
         // @smelt:end
         // @smelt:if js_keyed
         impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+        // @smelt:end
+        // @smelt:if symbol
+        impl SmeltToPropKey for $name { fn smelt_to_prop_key(&self) -> SmeltPropKey { self.text().smelt_to_prop_key() } }
         // @smelt:end
         // @smelt:if deep_eq
         impl SmeltDeepEq for $name { fn smelt_deep_eq(&self, other: &Self, _seen: &mut SmeltDeepSeen) -> bool { self == other } }

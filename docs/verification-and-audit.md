@@ -40,6 +40,11 @@ not fixed at once goes in `known.rs` with its smallest program and a rule in `re
 keeps its shape out; whoever fixes the fault removes both, which `known_faults_still_fail`
 asks for.
 
+A shape is worth its time when a defect needs it. Before adding one, plant the defect it is for and compare the
+generated Rust of a few hundred seeds with and without it: no difference says that the shape is not drawn, a
+difference without a failing seed that nothing depends on it. An element that is held shows the second: only a
+write through **another name** of the list reaches it, because a list that a closure captures lends no element.
+
 Corpus generation byte-identity is checked by CI on every pull request, labelled or not: the
 `corpus-gen` jobs of `.github/workflows/ci.yml` regenerate each library corpus (remeda,
 radash, ts-pattern, date-fns, hono, es-toolkit) with the change's `smelt`, transpile only,

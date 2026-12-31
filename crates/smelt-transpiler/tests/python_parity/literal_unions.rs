@@ -33,7 +33,7 @@ fn literal_unions() -> TestResult {
             "fn maybe(n: &SmeltPyInt) -> Option<Mode> {",
             "fn checked(word: String) -> Mode {",
             // It is called through a variable of type `Callable`.
-            "fn held(mode: String) -> String {",
+            "fn held(mode: Mode) -> Mode {",
         ],
     )
 }
@@ -52,6 +52,27 @@ fn literal_union_values() -> TestResult {
             "struct Pair {\n    mode: Mode,",
             // One of it is an `Any`.
             "struct ToldInner {\n    mode: String,",
+        ],
+    )
+}
+
+/// Behaviour, against `CPython`: literal unions inside lists, dictionaries, sets, tuples,
+/// callables, generic classes, generators and coroutines, and in overridden methods.
+///
+/// Layout, on the same source: each holds the enum, but for a list that an `Any` is
+/// added to and a pair that is ordered against one with another text.
+#[test]
+fn literal_unions_inside() -> TestResult {
+    verified_layout(
+        "literal_unions_inside",
+        &[
+            "    modes: SmeltList<Mode>,\n    by: SmeltRecord<String, Mode>,\n    pair: (Mode, String),",
+            // The method has a body only in the derived class.
+            "fn kind(&self, key: Key) -> Mode {",
+            "fn both(&self, key: Key) -> Result<SmeltList<Mode>, ",
+            "::std::rc::Rc<dyn Fn(Mode) -> Mode>",
+            // One of them is an `Any`.
+            "struct ToldInner {\n    modes: SmeltList<String>,",
         ],
     )
 }

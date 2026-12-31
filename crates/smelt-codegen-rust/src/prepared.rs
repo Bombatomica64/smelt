@@ -290,24 +290,10 @@ impl<'mir> SettledProgram<'mir> {
 /// the next type is interned they would count as the program's own, such as the
 /// `Box<() => void>` that `function_arguments` stores as a `Box<unknown>`.
 fn forget_planned_types(mir: &mut Mir) {
-    if mir.types.late_count() == 0 {
-        return;
+    if mir.types.late_count() > 0 {
+        let named = mir.named_types();
+        mir.types.forget_late(|ty| named.contains(&ty));
     }
-    let mut pending = Vec::new();
-    mir.visit_types(&mut |ty| pending.push(ty));
-    mir.map_type_arguments(|_, ty| {
-        pending.push(ty);
-        ty
-    });
-    let mut named = HashSet::new();
-    while let Some(ty) = pending.pop() {
-        if named.insert(ty)
-            && let Some(kind) = mir.types.get(ty)
-        {
-            pending.extend(kind.children());
-        }
-    }
-    mir.types.forget_late(|ty| named.contains(&ty));
 }
 
 /// `settled` with the literal unions that can be enums as that.
@@ -316,9 +302,8 @@ fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
         return settled;
     }
     let mut copy = settled.into_owned();
-    let names = crate::other_names::of(&copy);
     forget_planned_types(&mut copy);
-    smelt_mir::literal_variants::settle_literal_variants(&mut copy, &names);
+    smelt_mir::literal_variants::settle_literal_variants(&mut copy);
     Cow::Owned(copy)
 }
 

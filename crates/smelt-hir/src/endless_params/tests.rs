@@ -73,18 +73,18 @@ fn endless(krate: &Crate) -> Vec<String> {
 
 /// `AnTT` runs the same cases on the model that `proofs/src/Endless.antt` proves.
 #[test]
-fn the_endless_parameters_are_those_of_the_shared_cases() -> Result<(), serde_json::Error> {
+fn the_endless_parameters_are_those_of_the_shared_cases() -> Result<(), String> {
     let text = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../proofs/cases/endless.json"
     ));
-    let file: Value = serde_json::from_str(text)?;
+    let file: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let names = |list: &Value| -> Vec<String> {
         let list = list.as_array().into_iter().flatten();
         list.filter_map(Value::as_str).map(str::to_owned).collect()
     };
     let cases = file["cases"].as_array().map_or(&[][..], Vec::as_slice);
-    assert!(!cases.is_empty());
+    let mut wrong = Vec::new();
     for case in cases {
         let edges = case["edges"].as_array().into_iter().flatten().map(names);
         let edges: Vec<Vec<String>> = edges.collect();
@@ -109,7 +109,13 @@ fn the_endless_parameters_are_those_of_the_shared_cases() -> Result<(), serde_js
         let mut expected = names(&case["endless"]);
         expected.sort();
         let expected: Vec<String> = expected.iter().map(|own| format!("{own}.0")).collect();
-        assert_eq!(endless(&krate), expected, "{}", case["name"]);
+        let found = endless(&krate);
+        if found != expected {
+            wrong.push(format!("{}: {found:?}, not {expected:?}", case["name"]));
+        }
+    }
+    if cases.is_empty() || !wrong.is_empty() {
+        return Err(format!("{} cases, wrong: {wrong:?}", cases.len()));
     }
     Ok(())
 }
@@ -117,8 +123,9 @@ fn the_endless_parameters_are_those_of_the_shared_cases() -> Result<(), serde_js
 /// What an argument does with a parameter: only one that is larger than it grows.
 #[test]
 fn an_argument_grows_when_the_parameter_is_a_part_of_it() {
-    type Make = fn(&mut TypeInterner, TypeId) -> Type;
-    let cases: [(&str, Make, bool); 6] = [
+    /// An argument by its spelling, how it is made, and whether it grows.
+    type Argument = (&'static str, fn(&mut TypeInterner, TypeId) -> Type, bool);
+    let cases: [Argument; 6] = [
         ("string", |_, _| Type::String, false),
         (
             "T[keyof T]",

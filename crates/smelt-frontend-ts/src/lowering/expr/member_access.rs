@@ -874,7 +874,11 @@ impl ModuleBuilder<'_> {
                 // instance, which is the object itself.
                 self.checker_instance_read(object.span, held, body)
             }
-            object => self.expression(object, body)?,
+            object => {
+                let held = self.expression(object, body)?;
+                let property = member.property.name.as_str();
+                self.arms_with_member(object.span(), held, property, body)
+            }
         };
         // A read of a member takes its receiver as it stands; a write keeps the
         // local itself so the store lands on it, not on a projected copy.

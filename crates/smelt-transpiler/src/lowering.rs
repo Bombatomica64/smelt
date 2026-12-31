@@ -534,7 +534,12 @@ fn lower_agreeing(
         let open_records = mir.as_ref().map_or_default(open_records_of);
         let parted = match &mir {
             _ if kept.is_empty() => kept,
-            Some(settled) => smelt_codegen_rust::parted_classes(settled, &kept),
+            Some(settled) => {
+                let start = std::time::Instant::now();
+                let parted = smelt_codegen_rust::parted_classes(settled, &kept);
+                timing::report("mir.parted_classes", start.elapsed());
+                parted
+            }
             None => kept,
         };
         let opened = match &lowered {
@@ -559,7 +564,10 @@ fn record_names(krate: &smelt_hir::Crate) -> BTreeSet<String> {
         .filter_map(|item| match item {
             smelt_hir::Item::Class(class) => krate.symbols.get(class.name),
             smelt_hir::Item::Interface(interface) => krate.symbols.get(interface.name),
-            _ => None,
+            smelt_hir::Item::Function(_)
+            | smelt_hir::Item::TypeAlias(_)
+            | smelt_hir::Item::Const(_)
+            | smelt_hir::Item::MutableGlobal(_) => None,
         })
         .map(str::to_owned)
         .collect()
@@ -674,7 +682,11 @@ impl ReadyLowering {
         let inputs = self.module_inputs();
         let mut prepared = prepare_run(&self.run, inputs.ts_facts, &Learned::default())?;
         if !prepared.lowering.classes_in_containers().is_empty() {
-            let (learned, _) = lower_agreeing(&self.run, inputs);
+            let (learned, agreed) = lower_agreeing(&self.run, inputs);
+            // One that lowers whole has no blocker to recover from.
+            if let Ok(whole) = agreed {
+                return Ok(self.reported(&whole.krate, &whole.sources, erasure));
+            }
             prepared = prepare_run(&self.run, inputs.ts_facts, &learned)?;
         }
         let Prepared {
@@ -710,19 +722,29 @@ impl ReadyLowering {
             diagnostics.extend(whole.whole_program_diagnostics(&ordered, &self.run.file_ids));
         }
         // A poisoned crate has no erasure records worth reading.
-        if let (Some(settings), Some(krate)) = (erasure, lowering.krate()) {
+        if let Some(krate) = lowering.krate() {
             let sources = LoweredSources::of(&ordered, &self.run.file_ids);
-            diagnostics.extend(erasure_diagnostics(
-                krate,
-                &sources,
-                &self.run.project_dir,
-                settings,
-            ));
-        }
-        if erasure.is_some() {
+            diagnostics.extend(self.reported(krate, &sources, erasure));
+        } else if erasure.is_some() {
             diagnostics.extend(self.report.diagnostics());
         }
         Ok(diagnostics)
+    }
+
+    /// The erasures of `krate` that the settings `erasure` mark, and what the type
+    /// checkers reported; nothing without settings.
+    fn reported(
+        &self,
+        krate: &smelt_hir::Crate,
+        sources: &LoweredSources,
+        erasure: Option<&crate::erasure::ErasureSettings>,
+    ) -> Vec<ManifestDiagnostic> {
+        let Some(settings) = erasure else {
+            return Vec::new();
+        };
+        let mut found = erasure_diagnostics(krate, sources, &self.run.project_dir, settings);
+        found.extend(self.report.diagnostics());
+        found
     }
 }
 
@@ -912,8 +934,10 @@ fn lower(krate: &smelt_hir::Crate) -> Result<smelt_mir::Mir, io::Error> {
 
 /// Optimizes `lowered` and settles its types.
 fn optimize_and_settle(
-    lowered: smelt_mir::Mir,
+    mut lowered: smelt_mir::Mir,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
+    // First, so that the optimizer drops the class values that this leaves unread.
+    smelt_codegen_rust::settle_class_receivers(&mut lowered);
     let mut mir = smelt_mir::optimize_observed(lowered, timing::report)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
     let mut settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);

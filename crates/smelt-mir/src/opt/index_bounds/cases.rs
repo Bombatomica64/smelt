@@ -210,7 +210,9 @@ proptest! {
         let mut zone = Zone::anything(5);
         for (left, right, most) in facts {
             let added = fact(left, right, Some(most));
-            let expected = zone.with(added).closed();
+            let mut unclosed = zone.clone();
+            unclosed.insert(added);
+            let expected = unclosed.closed();
             let reached = zone.assume(added);
             prop_assert_eq!(expected.is_some(), reached.is_ok());
             let Some(closed) = expected else {

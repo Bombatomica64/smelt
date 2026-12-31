@@ -386,6 +386,8 @@ impl Mir {
 pub struct MirClosure {
     /// Unique closure identifier.
     pub id: ClosureId,
+    /// The expression that makes it, which [`Mir::literal_texts`] may say more of.
+    pub span: Span,
     /// Parameter local IDs.
     pub params: Vec<LocalId>,
     /// Index of the packed rest parameter, if this closure came from `...args`.

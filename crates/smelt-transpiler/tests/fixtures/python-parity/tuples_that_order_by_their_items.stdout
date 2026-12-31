@@ -1,0 +1,14 @@
+[(1, 'b'), (2, 'a')]
+[(Version(major=1, minor=5), 2), (Version(major=1, minor=5), 3), (Version(major=2, minor=0), 1)]
+(Version(major=2, minor=0), 1)
+[(1.5, 'b'), (2, 'A'), (2, 'a')]
+[(1, 'a'), (2, None), (3, None)]
+TypeError '<' not supported between instances of 'str' and 'NoneType'
+4
+[(2.0, 1), (nan, 2), (1.0, 3)]
+[['a'], ['a', 'z'], ['b']]
+[['b'], ['a', 'z'], ['a']]
+[(), ()]
+[None]
+[(1, None), (1, None)]
+TypeError '<' not supported between instances of 'str' and 'NoneType'

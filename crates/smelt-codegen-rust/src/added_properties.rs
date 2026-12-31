@@ -202,8 +202,8 @@ impl<'mir> Groups<'mir> {
             let Some(name) = crate::classes::class_method_name(function) else {
                 continue;
             };
-            let named = self.methods.get(&Some(name)).copied();
-            let named = named.unwrap_or_else(|| {
+            let known = self.methods.get(&Some(name)).copied();
+            let named = known.unwrap_or_else(|| {
                 let first = self.sets.value();
                 self.methods.insert(Some(name), first);
                 self.link(first, any);
