@@ -1,0 +1,17 @@
+5 {"value":1,"label":5} 5/1 5
+5 5 {"value":1,"label":"again"}
+text string {"value":"text","label":"again"} again/text
+9 {"value":8,"label":"again"}
+6 true {"value":8,"label":"again","note":6}
+undefined false {"value":8,"label":"again"}
+true true true true/8 two
+4 true {"value":8,"label":"wide"}
+free free {"value":"free","label":"wide"}
+none 3 {"first":"a","second":"none","items":3}
+2 b,c {"first":"a","second":[2,3],"items":["b"]}
+{"value":{"deep":1},"label":"wide"} object
+4 {"value":3,"label":"wide"}
+5 {"kind":5}
+{"kind":["a"]}
+kept kept kept
+12 6 {"value":6,"label":"wide"}

@@ -376,8 +376,6 @@ impl StrayPlan {
     /// Adds the optional properties of each of `targets` that a source does not
     /// declare, when an object of that source is seen at an untyped record.
     fn keep_undeclared(&mut self, mir: &Mir, views: &StructuralViews, targets: &BTreeSet<u32>) {
-        // Found when a view asks: most programs have none that does.
-        let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
         for target in targets.iter().copied().map(Symbol) {
             for source in views.implementors(target) {
                 let Some(instance) = structural_views::view_instance(mir, *source, target) else {
@@ -391,7 +389,7 @@ impl StrayPlan {
                 if undeclared.peek().is_none()
                     || !std::iter::once(source)
                         .chain(views.targets(*source))
-                        .any(|seen| untyped.contains(seen))
+                        .any(|seen| views.untyped_records(mir).contains(seen))
                 {
                     continue;
                 }
@@ -410,11 +408,11 @@ impl StrayPlan {
             return;
         }
         let written = written_properties(mir);
-        let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
+        let untyped = |shape: &Symbol| views.untyped_records(mir).contains(shape);
         let handed_on = classes_without_view(mir, views);
         for (class, shapes) in views.static_sides() {
             // Code that has the class without a type may assign anything.
-            let open = handed_on.contains(&class) || shapes.iter().any(|one| untyped.contains(one));
+            let open = handed_on.contains(&class) || shapes.iter().any(untyped);
             for shape in shapes {
                 let properties = structural_views::static_side_properties(mir, class, *shape);
                 for (field, held) in properties.into_iter().flatten() {
@@ -751,7 +749,7 @@ pub(crate) fn absent_fields_text(mir: &Mir, plan: &StrayPlan, class: Symbol) -> 
     if !plan.stores_any(class) {
         return None;
     }
-    let absent: Vec<String> = structural_views::view_source_fields(mir, class)?
+    let absent: Vec<String> = structural_views::stored_properties(mir, class)?
         .into_iter()
         .filter(|field| plan.stores(class, field.name))
         .filter_map(|field| {
@@ -1445,18 +1443,24 @@ fn fits_text(
     (held, held_text): (TypeId, &str),
 ) -> Result<String, EmitError> {
     Ok(records::instance_test(mir, context, (held, held_text))?
-        .or_else(|| crate::emitter::live_view::erased_value_is(mir, ERASED, held))
-        .or_else(|| holds_bare_function(mir, held).then(|| kind_text(mir, ERASED, held)))
-        .or_else(|| union_test(mir, ERASED, held))
+        .unwrap_or_else(|| kind_fits_text(mir, ERASED, (held, held_text))))
+}
+
+/// Whether the erased value `value`, a place, is of a kind the type `held` (`held_text`
+/// as Rust) has. Any object is of the kind of a record type.
+pub(crate) fn kind_fits_text(mir: &Mir, value: &str, (held, held_text): (TypeId, &str)) -> String {
+    crate::emitter::live_view::erased_value_is(mir, value, held)
+        .or_else(|| holds_bare_function(mir, held).then(|| kind_text(mir, value, held)))
+        .or_else(|| union_test(mir, value, held))
         .unwrap_or_else(
             || match (mir.types.get(held), held_text.strip_prefix("Option<")) {
                 (Some(Type::Optional(_, absence)), Some(payload)) => format!(
-                    "(matches!({ERASED}, {}) || smelt_stray_fits::<{payload}(&{ERASED}))",
+                    "(matches!({value}, {}) || smelt_stray_fits::<{payload}(&{value}))",
                     absent_text(*absence)
                 ),
-                _ => format!("smelt_stray_fits::<{held_text}>(&{ERASED})"),
+                _ => format!("smelt_stray_fits::<{held_text}>(&{value})"),
             },
-        ))
+        )
 }
 
 /// The erased value that is `absence`.

@@ -389,7 +389,12 @@ impl FunctionEmitter<'_> {
         } else {
             None
         };
-        let matched = self.match_scrutinee_expr(scrutinee, held.as_ref(), labels.by_units)?;
+        let matched = if self.mir.types.get(scrutinee_ty) == Some(&Type::Unknown) {
+            held.map_or_else(|| self.operand_borrow_expr(scrutinee), Ok)?
+                .looked_at()
+        } else {
+            self.match_scrutinee_expr(scrutinee, held.as_ref(), labels.by_units)?
+        };
         out.push_str(&format!("    match {} {{\n", matched.delimited()));
         Ok(labels)
     }
@@ -487,6 +492,9 @@ impl FunctionEmitter<'_> {
             ..
         }: MatchLabels,
     ) -> Result<String, EmitError> {
+        if self.mir.types.get(scrutinee_ty) == Some(&Type::Unknown) {
+            return self.untyped_label_text(constant);
+        }
         if by_units {
             let spelled = if let Constant::String(text) = constant {
                 Some(text.encode_utf16().collect::<Vec<_>>())
@@ -517,6 +525,40 @@ impl FunctionEmitter<'_> {
             self.label_in_optional(scrutinee_ty, label)
         } else {
             label
+        })
+    }
+
+    /// The pattern of the values without a type that are `===` to `constant`.
+    fn untyped_label_text(&self, constant: &Constant) -> Result<String, EmitError> {
+        if let Constant::Bool(value) = constant {
+            return Ok(format!("SmeltUnknown::Bool({value})"));
+        }
+        let spelled = self.match_label_expr(constant)?;
+        let label = spelled.delimited();
+        Ok(match constant {
+            Constant::String(_) | Constant::Variant(..) => {
+                let text = if let Constant::Variant(_, own) = constant {
+                    format!("{own:?}")
+                } else {
+                    label.to_owned()
+                };
+                format!("SmeltUnknown::String(smelt_label) if *smelt_label == {text}")
+            }
+            Constant::Int(value) => {
+                format!("SmeltUnknown::Number(smelt_label) if *smelt_label == {value}_f64")
+            }
+            Constant::Float(_) => {
+                format!("SmeltUnknown::Number(smelt_label) if *smelt_label == {label}")
+            }
+            Constant::Undefined => "SmeltUnknown::Undefined".to_owned(),
+            Constant::None => "SmeltUnknown::Null".to_owned(),
+            Constant::Bool(_)
+            | Constant::BigInt(_)
+            | Constant::PyInt(_)
+            | Constant::StringUnits(_)
+            | Constant::Symbol(_) => format!(
+                "smelt_label if *smelt_label == IntoSmeltUnknown::into_smelt_unknown({label})"
+            ),
         })
     }
 

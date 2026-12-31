@@ -505,6 +505,7 @@ impl FunctionEmitter<'_> {
                     | Type::Float
                     | Type::String
                     | Type::PyStr
+                    | Type::Variants(_)
                     | Type::Unknown
                     | Type::Never
                     | Type::None(_)
