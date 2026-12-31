@@ -164,7 +164,8 @@ impl Translation<'_, '_> {
         Some(held)
     }
 
-    /// The same, as a read of the whole variable: what it holds is that value.
+    /// What [`Self::present_of`] answers, as a read of the whole variable: what it holds
+    /// is that value.
     pub(super) fn present_read<'v>(&mut self, value: &'v Rvalue) -> Option<PartRead<'v>> {
         let (local, operand, ty) = self.present_of(value)?;
         Some(PartRead {

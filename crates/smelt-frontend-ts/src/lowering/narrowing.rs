@@ -300,27 +300,35 @@ impl ModuleBuilder<'_> {
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<(String, smelt_hir::TypeId)> {
+        self.present_after(
+            expression,
+            [BinaryOperator::StrictInequality, BinaryOperator::Inequality],
+            body,
+        )
+    }
+
+    /// The local that `expression` compares with `undefined` or `null` by one of
+    /// `operators`, the strict one first, on either side, and the type it has where
+    /// it is not that value.
+    fn present_after(
+        &mut self,
+        expression: &Expression<'_>,
+        operators: [BinaryOperator; 2],
+        body: &Body,
+    ) -> Option<(String, smelt_hir::TypeId)> {
         let Expression::BinaryExpression(binary) = expression else {
             return None;
         };
-        if !matches!(
-            binary.operator,
-            BinaryOperator::StrictInequality | BinaryOperator::Inequality
-        ) {
+        if !operators.contains(&binary.operator) {
             return None;
         }
-        let (name, literal) = match (&binary.left, &binary.right) {
-            (Expression::Identifier(identifier), Expression::Identifier(undefined))
-                if undefined.name == "undefined" =>
-            {
-                (identifier.name.as_str(), smelt_hir::Absence::Undefined)
-            }
-            (Expression::Identifier(identifier), Expression::NullLiteral(_)) => {
-                (identifier.name.as_str(), smelt_hir::Absence::Null)
-            }
-            _ => return None,
+        let (tested, absent) = Self::nullish_comparison_parts(&binary.left, &binary.right)?;
+        let literal = Self::asserted_absence(absent)?;
+        let Expression::Identifier(identifier) = tested else {
+            return None;
         };
-        let strict = binary.operator == BinaryOperator::StrictInequality;
+        let name = identifier.name.as_str();
+        let strict = operators.first() == Some(&binary.operator);
         let local = self.scope.lookup(name)?;
         let local_ty = self
             .narrowed_type(name)
@@ -405,40 +413,11 @@ impl ModuleBuilder<'_> {
         expression: &Expression<'_>,
         body: &Body,
     ) -> Option<(String, smelt_hir::TypeId)> {
-        let Expression::BinaryExpression(binary) = expression else {
-            return None;
-        };
-        if !matches!(
-            binary.operator,
-            BinaryOperator::StrictEquality | BinaryOperator::Equality
-        ) {
-            return None;
-        }
-        let (name, literal) = match (&binary.left, &binary.right) {
-            (Expression::Identifier(identifier), Expression::Identifier(undefined))
-                if undefined.name == "undefined" =>
-            {
-                (identifier.name.as_str(), smelt_hir::Absence::Undefined)
-            }
-            (Expression::Identifier(identifier), Expression::NullLiteral(_)) => {
-                (identifier.name.as_str(), smelt_hir::Absence::Null)
-            }
-            _ => return None,
-        };
-        let strict = binary.operator == BinaryOperator::StrictEquality;
-        let local = self.scope.lookup(name)?;
-        let local_ty = self
-            .narrowed_type(name)
-            .unwrap_or_else(|| Self::local_ty(body, local));
-        match self.ctx.krate.types.get(local_ty).cloned() {
-            Some(Type::Optional(..)) => self
-                .narrow_out_absence(local_ty, strict.then_some(literal))
-                .map(|narrowed| (name.to_owned(), narrowed)),
-            Some(Type::Union(items)) => self
-                .union_without_absent_arms(&items, strict.then_some(literal))
-                .map(|narrowed| (name.to_owned(), narrowed)),
-            _ => None,
-        }
+        self.present_after(
+            expression,
+            [BinaryOperator::StrictEquality, BinaryOperator::Equality],
+            body,
+        )
     }
 
     /// Return whether a source statement always exits the current flow path.

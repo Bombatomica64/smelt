@@ -6818,3 +6818,9 @@ fn unused_receivers() -> TestResult {
 fn map_value_in_place() -> TestResult {
     verified_program("map_value_in_place", &[]).map(drop)
 }
+
+/// A test for `undefined` or `null` with the absent value on the left.
+#[test]
+fn absence_on_the_left() -> TestResult {
+    verified_program("absence_on_the_left", &[]).map(drop)
+}
