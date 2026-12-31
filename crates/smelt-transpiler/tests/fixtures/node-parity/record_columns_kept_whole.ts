@@ -112,3 +112,73 @@ function case7(): void {
   console.log(price(rows), rows.length, rows[0].note);
 }
 case7();
+
+// `find` may answer no record.
+/** @columns */
+interface Row8 { at: number; price: number; kind: string; note: string }
+function case8(): void {
+  function make(count: number): Row8[] {
+    const out: Row8[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row8[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  const rows = make(5);
+  console.log(price(rows));
+  console.log(rows.find((one) => one.at === 3)?.note, rows.find((one) => one.at === 9)?.note);
+  const found = rows.find((one) => one.kind === "k1"); if (found) found.price = 50;
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case8();
+
+// `at` counts from the end, and may answer no record.
+/** @columns */
+interface Row9 { at: number; price: number; kind: string; note: string }
+function case9(): void {
+  function make(count: number): Row9[] {
+    const out: Row9[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row9[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  const rows = make(5);
+  console.log(price(rows));
+  console.log(rows.at(-1)?.note, rows.at(-9)?.note, rows.at(1)?.price);
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case9();
+
+// An index that may be past the end.
+/** @columns */
+interface Row10 { at: number; price: number; kind: string; note: string }
+function case10(): void {
+  function make(count: number): Row10[] {
+    const out: Row10[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row10[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  const rows = make(5);
+  console.log(price(rows));
+  for (const i of [0, 4, 5]) console.log(rows[i]?.note, rows[i]?.price ?? -1);
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case10();
+
+// `concat` answers a list with the same records.
+/** @columns */
+interface Row11 { at: number; price: number; kind: string; note: string }
+function case11(): void {
+  function make(count: number): Row11[] {
+    const out: Row11[] = [];
+    for (let i = 0; i < count; i++) out.push({ at: i, price: (i * 7) % 5, kind: "k" + (i % 2), note: "n" + i });
+    return out;
+  }
+  function price(all: Row11[]): number { let sum = 0; for (const one of all) sum += one.price; return sum; }
+  const rows = make(5);
+  console.log(price(rows));
+  const both = rows.concat(make(2)); both[0].price = 100;
+  console.log(both.length, both[6].note, both[0] === rows[0]);
+  console.log(price(rows), rows.length, rows[0].note);
+}
+case11();

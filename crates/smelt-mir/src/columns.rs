@@ -219,8 +219,8 @@ impl<'mir> Reading<'mir> {
     }
 
     /// The candidates that a value of `ty` holds other than in a list of them, or whose
-    /// lists are an arm of a union, a member of a set or a key in it. A function holds none: the functions of its type
-    /// are read, and the calls of them.
+    /// lists are an arm of a union, a member of a set or a key in it. A function holds none:
+    /// the functions of its type are read, and the calls of them.
     fn held(&self, ty: TypeId) -> BTreeSet<Symbol> {
         let mut found = BTreeSet::new();
         self.look_in(ty, &mut HashSet::new(), &mut |part, holder| {

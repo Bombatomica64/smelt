@@ -60,7 +60,6 @@ impl ListStorage {
     /// The storage in the crate that `context` describes.
     pub(crate) fn decide(mir: &Mir, context: &EmitContext, kind: CrateKind) -> Self {
         let answer = Columns::of(mir, context.reference_classes());
-        trace(mir, &answer);
         let untyped = if answer.stored.is_empty() {
             HashSet::new()
         } else {
@@ -202,31 +201,4 @@ fn has_free_names(mir: &Mir, record: Symbol) -> bool {
         && fields
             .iter()
             .all(|field| !fields.contains(format!("{field}_mut").as_str()))
-}
-
-/// With `SMELT_COLUMNS_TRACE`, writes what was decided for each record type.
-fn trace(mir: &Mir, answer: &Columns) {
-    if std::env::var_os("SMELT_COLUMNS_TRACE").is_none() {
-        return;
-    }
-    let stored = answer
-        .stored
-        .iter()
-        .map(|record| (record, "columns".to_owned()));
-    let kept = answer.kept.iter().map(|(record, (why, at))| {
-        let place = at.map_or_else(String::new, |span| {
-            format!(" at {}..{}", span.start, span.end)
-        });
-        (record, format!("rows, {why:?}{place}"))
-    });
-    for (record, line) in stored.chain(kept) {
-        let name = mir.symbols.get(*record).unwrap_or_default();
-        #[expect(
-            clippy::print_stderr,
-            reason = "SMELT_COLUMNS_TRACE is an opt-in developer trace"
-        )]
-        {
-            eprintln!("columns: {name}: {line}");
-        }
-    }
 }

@@ -10,11 +10,11 @@
 // new record, read a field of one, and walk them. It has no identity number: a
 // program that compares such lists keeps them as rows.
 
-// @smelt:item use_soars when columns
+// @smelt:item use_soars when columns & smelt_list
 use ::soa_rs::Soars;
 
 // @smelt:item-end
-// @smelt:item SmeltColumns when columns
+// @smelt:item SmeltColumns when columns & smelt_list
 /// A JavaScript array of records, stored as one array for each of their fields.
 pub struct SmeltColumns<T: ::soa_rs::Soars> { values: ::std::rc::Rc<::std::cell::RefCell<::soa_rs::Soa<T>>> }
 /// One record of a `SmeltColumns`: its fields can be read while the list is borrowed.
@@ -60,7 +60,7 @@ impl<T: ::soa_rs::SoaClone + PartialEq> PartialEq for SmeltColumns<T> { fn eq(&s
 // Every class and record of a crate gets these, for its own fields too, whether or not
 // the program converts that one: a type that it does convert keeps its lists as rows.
 // So each goes through the rows.
-// @smelt:item impl_values_of_SmeltColumns when columns
+// @smelt:item impl_values_of_SmeltColumns when columns & smelt_list
 // @smelt:if unknown
 impl<T: ::soa_rs::SoaClone + IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltColumns<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown { self.rows().into_smelt_unknown() }
@@ -86,13 +86,13 @@ impl<T: ::soa_rs::SoaClone + SmeltStructuredClone + Clone + 'static> SmeltStruct
 // @smelt:end
 
 // @smelt:item-end
-// @smelt:item impl_SmeltInspect_for_SmeltColumns when columns
+// @smelt:item impl_SmeltInspect_for_SmeltColumns when columns & smelt_list
 impl<T: ::soa_rs::SoaClone + SmeltInspect> SmeltInspect for SmeltColumns<T> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { self.rows().smelt_inspect(ctx, depth) }
 }
 // @smelt:item-end
 
-// @smelt:item smelt_py_columns_read when columns & python_list_read
+// @smelt:item smelt_py_columns_read when columns & smelt_list & python_list_read
 /// [`smelt_py_list_read`] of a list stored by field: a copy of the record.
 fn smelt_py_columns_read<T: ::soa_rs::SoaClone>(list: &SmeltColumns<T>, index: i64) -> Result<T, Box<dyn ::std::error::Error>> {
     let at = if index < 0 { index.saturating_add(i64::try_from(list.len()).unwrap_or(i64::MAX)) } else { index };
@@ -100,6 +100,6 @@ fn smelt_py_columns_read<T: ::soa_rs::SoaClone>(list: &SmeltColumns<T>, index: i
 }
 // @smelt:item-end
 
-// @smelt:item impl_SmeltKey_for_SmeltColumns when columns & js_keyed
+// @smelt:item impl_SmeltKey_for_SmeltColumns when columns & smelt_list & js_keyed
 impl<T: ::soa_rs::Soars> SmeltKey for SmeltColumns<T> { fn same_key(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.values, &other.values) } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.values).addr())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["list", "list"]) } /*@end*/}
 // @smelt:item-end

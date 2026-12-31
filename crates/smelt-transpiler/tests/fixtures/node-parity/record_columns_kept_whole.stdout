@@ -18,3 +18,17 @@ n0 1
 10 4
 n4 2
 2 2 n0
+10
+n3 undefined
+58 5 n0
+10
+n4 undefined 2
+10 5 n0
+10
+n0 0
+n4 3
+undefined -1
+10 5 n0
+10
+7 n1 true
+110 5 n0
