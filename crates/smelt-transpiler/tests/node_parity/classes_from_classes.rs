@@ -93,6 +93,23 @@ fn a_constant_has_the_name_of_its_class() -> TestResult {
     )
 }
 
+/// Behaviour: a static field of a class made at each evaluation is what its name
+/// reads and writes, typed and through `any`, and not the accessor it inherits.
+///
+/// The value of the class then has nothing of that accessor.
+#[test]
+fn a_static_field_stands_in_front_of_an_accessor() -> TestResult {
+    let program = verified_program("statics_over_inherited_accessors", &[])?;
+    let hides = (program.split("__smelt_static_get").skip(1)).all(|hook| {
+        let arms = hook.split("=> SmeltUnknown::Undefined").next();
+        arms.is_some_and(|own| own.matches("\"label\" =>").count() <= 1)
+    });
+    ensure(
+        hides && program.contains("__smelt_static_get"),
+        format!("a class has the field and the accessor it hides in:\n{program}"),
+    )
+}
+
 /// Behaviour: the class made of a generic class is as generic as that one.
 ///
 /// Type preservation: its fields have the types of the arguments, so that a function
