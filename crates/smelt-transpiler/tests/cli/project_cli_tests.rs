@@ -14,7 +14,7 @@ type RunOutcome = (bool, String, String);
 
 /// Runs `smelt` in `dir`.
 fn run(dir: &Path, args: &[&str]) -> TestResult<RunOutcome> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(dir)
         .args(args)
         .output()?;
