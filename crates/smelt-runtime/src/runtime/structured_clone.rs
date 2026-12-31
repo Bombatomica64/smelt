@@ -39,7 +39,7 @@ trait SmeltStructuredClone: Sized {
 /// `structuredClone(value)` for a typed value.
 fn smelt_structured_clone_value<T: SmeltStructuredClone>(value: &T) -> Result<T, SmeltDataCloneError> { value.smelt_clone_in(&mut SmeltCloneMemo::default()) }
 macro_rules! smelt_clone_by_value { ($($ty:ty),*) => { $(impl SmeltStructuredClone for $ty { fn smelt_clone_in(&self, _memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { Ok(self.clone()) } })* }; }
-smelt_clone_by_value!(f64, bool, i64, (), JsString, String);
+smelt_clone_by_value!(f64, bool, i64, (), /*@if js_string*/JsString, /*@end*/String);
 // @smelt:if int32_values
 smelt_clone_by_value!(i32);
 // @smelt:end

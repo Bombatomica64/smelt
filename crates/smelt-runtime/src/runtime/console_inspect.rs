@@ -794,7 +794,7 @@ impl SmeltInspect for SmeltDate {
 }
 // @smelt:item-end
 
-// @smelt:item impl_SmeltInspect_for_SmeltBlob when blob
+// @smelt:item impl_SmeltInspect_for_SmeltBlob when blob & js_string
 
 /// A blob prints as Node prints it, `Blob { size: 3, type: '' }`, and a file with
 /// its `name` and `lastModified`.
@@ -821,7 +821,7 @@ impl SmeltInspect for SmeltBlob {
 }
 // @smelt:item-end
 
-// @smelt:item impl_SmeltInspect_for_SmeltRecord when record
+// @smelt:item impl_SmeltInspect_for_SmeltRecord when record & js_string
 
 impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_record_with(self, ctx, depth, &V::smelt_inspect) }
