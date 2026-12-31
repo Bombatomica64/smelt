@@ -144,26 +144,26 @@ router.class = 7;
 console.log(router.class, router.run(), Router.delete, router.in, router.if, Router.for);
 // A class whose name begins what a function is written with, and a static method of its name.
 seen.length = 0;
-let f = (() => {
+let func = (() => {
     let _staticExtraInitializers = [];
     let _instanceExtraInitializers = [];
-    let _static_f_decorators;
+    let _static_func_decorators;
     let _run_decorators;
-    return class f {
+    return class func {
         static {
             const _metadata = typeof Symbol === "function" && Symbol.metadata ? Object.create(null) : void 0;
             _run_decorators = [noted, noted, traced];
-            _static_f_decorators = [noted, traced];
-            __esDecorate(this, null, _static_f_decorators, { kind: "method", name: "f", static: true, private: false, access: { has: obj => "f" in obj, get: obj => obj.f }, metadata: _metadata }, null, _staticExtraInitializers);
+            _static_func_decorators = [noted, traced];
+            __esDecorate(this, null, _static_func_decorators, { kind: "method", name: "func", static: true, private: false, access: { has: obj => "func" in obj, get: obj => obj.func }, metadata: _metadata }, null, _staticExtraInitializers);
             __esDecorate(this, null, _run_decorators, { kind: "method", name: "run", static: false, private: false, access: { has: obj => "run" in obj, get: obj => obj.run }, metadata: _metadata }, null, _instanceExtraInitializers);
             if (_metadata) Object.defineProperty(this, Symbol.metadata, { enumerable: true, configurable: true, writable: true, value: _metadata });
             __runInitializers(this, _staticExtraInitializers);
         }
         run() { return 1; }
-        static f() { return 2; }
+        static func() { return 2; }
         constructor() {
             __runInitializers(this, _instanceExtraInitializers);
         }
     };
 })();
-console.log(new f().run(), f.f(), seen[3] === seen[4], seen.length);
+console.log(new func().run(), func.func(), seen[3] === seen[4], seen.length);

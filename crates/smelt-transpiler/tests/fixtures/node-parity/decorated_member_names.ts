@@ -40,5 +40,5 @@ console.log(router.class, router.run(), Router.delete, router.in, router.if, Rou
 
 // A class whose name begins what a function is written with, and a static method of its name.
 seen.length = 0;
-class f { @noted @noted @traced run(): number { return 1; } @noted @traced static f(): number { return 2; } }
-console.log(new f().run(), f.f(), seen[3] === seen[4], seen.length);
+class func { @noted @noted @traced run(): number { return 1; } @noted @traced static func(): number { return 2; } }
+console.log(new func().run(), func.func(), seen[3] === seen[4], seen.length);
