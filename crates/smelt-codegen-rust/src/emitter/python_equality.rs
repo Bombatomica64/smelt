@@ -533,7 +533,7 @@ impl FunctionEmitter<'_> {
                 let other_key = self.function_reference_key(&RustExpr::path(right), *other_ty)?;
                 self.same_function_key(&one_key, &other_key)
                     .delimited()
-                    .to_string()
+                    .to_owned()
             }
             ContainerEquality::Contents(ty) => self
                 .structural_leaf_equality_in(

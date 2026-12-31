@@ -1,0 +1,5 @@
+2 True False False
+{'fast': 1, 0: 2}
+3 True False True
+{0: 1, 'slow': 1, 'fast': 1}
+2 True False False

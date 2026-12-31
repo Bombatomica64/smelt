@@ -131,7 +131,7 @@ impl OwnEquality {
                 }))
             })
         })
-        .or(match &class.kind {
+        .or_else(|| match &class.kind {
             ClassKind::DataclassLike { compared, .. } => compared.as_ref().map(|_| Self::Fields),
             ClassKind::Plain | ClassKind::Abstract => None,
         })

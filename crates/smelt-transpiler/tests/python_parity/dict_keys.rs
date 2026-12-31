@@ -86,3 +86,10 @@ fn keys_of_another_type() -> TestResult {
 fn containers_in_keys() -> TestResult {
     verified_program("containers_in_keys").map(|_| ())
 }
+
+/// A text literal, an enum member and a number that share an integer stay apart in a
+/// set and a dict.
+#[test]
+fn literals_and_numbers_as_keys() -> TestResult {
+    verified_program("literals_and_numbers_as_keys").map(|_| ())
+}

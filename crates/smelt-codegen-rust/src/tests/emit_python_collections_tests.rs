@@ -82,6 +82,20 @@ return;
     );
 }
 
+/// Two arms may give one integer (an enum its place, a number its value), so a key
+/// that is a union answers none.
+#[test]
+fn a_union_of_python_passes_on_no_integer_of_its_arms() {
+    let source = source_for_py(
+        "from enum import Enum\n\n\nclass Color(Enum):\n    RED = 0\n\n\ndef held(xs: list[Color | int]) -> int:\n    return len(set(xs))\n\n\nprint(held([Color.RED, 0]))\n",
+    );
+    let start = source.find("SmeltKey for SmeltUnion");
+    let key = start.and_then(|at| source.get(at..)).unwrap_or_default();
+    let key = key.split("\n}").next().unwrap_or_default();
+    assert!(key.contains("fn same_key"), "{key}");
+    assert!(!key.contains("integer_key"), "{key}");
+}
+
 /// `set(tuple)` builds the container its `set[...]` slot declares. A tuple of
 /// `float` is a `set[float]`, which is `SmeltJsSet<f64>` (an `f64` has no
 /// `Eq + Hash`, so it cannot key the hashed `SmeltPrimSet`). The `str` tuple

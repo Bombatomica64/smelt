@@ -691,7 +691,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<String, EmitError> {
         if !self.is_lifted_type_param(ty) || self.has_key_equality(ty) {
             let left = left.parenthesized_if_needed();
-            return self.is_same_item(ty, &left.to_string(), right);
+            return self.is_same_item(ty, &left, right);
         }
         self.meet_erased(ty, left, right, "same_key")
     }
@@ -713,7 +713,7 @@ impl FunctionEmitter<'_> {
         };
         let is_handle = |name| self.context.is_reference_class(name);
         let union = self.union_name(ty);
-        let arms: String = members
+        let arms: Vec<_> = members
             .iter()
             .enumerate()
             .filter(|(_, member)| {
@@ -728,6 +728,7 @@ impl FunctionEmitter<'_> {
         Ok(if arms.is_empty() {
             format!("{left} == {right}")
         } else {
+            let arms = arms.concat();
             format!("{left} == {right} || match ({left}, {right}) {{ {arms}_ => false }}")
         })
     }

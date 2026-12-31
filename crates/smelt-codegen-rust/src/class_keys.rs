@@ -195,15 +195,32 @@ fn python_key_is_typed(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> boo
     }
 }
 
-/// What `class` says of its hash: the method it writes, or that it has none.
-fn hash_protocol(class: &smelt_mir::MirClass) -> Option<Option<FuncId>> {
+/// What a class says of its own hash.
+#[derive(Clone, Copy)]
+enum SaidHash {
+    /// The answer of this method.
+    Method(FuncId),
+    /// That it has none.
+    Missing,
+}
+
+/// What `class` says of its hash, where it says anything.
+fn hash_protocol(class: &smelt_mir::MirClass) -> Option<SaidHash> {
     class.protocols.iter().find_map(|protocol| {
         if let MirClassProtocol::Hash { method } = protocol {
-            Some(*method)
+            Some(method.map_or(SaidHash::Missing, SaidHash::Method))
         } else {
             None
         }
     })
+}
+
+/// The method by which `said` answers a hash; `None` where there is none.
+fn said_method(mir: &Mir, said: SaidHash) -> Option<&smelt_mir::MirFunction> {
+    match said {
+        SaidHash::Method(id) => mir.function(id),
+        SaidHash::Missing => None,
+    }
 }
 
 /// The name of the builtin container that `ty` is, which has no hash.
@@ -334,7 +351,7 @@ fn own_hash(mir: &Mir, context: &EmitContext, class: Symbol) -> Result<String, E
         }
     };
     if let Some(protocol) = said {
-        let Some(method) = protocol.and_then(|id| mir.function(id)) else {
+        let Some(method) = said_method(mir, protocol) else {
             return Ok(format!("Err([{name:?}, {name:?}])"));
         };
         let call = protocol_method_call(mir, context, method, ("self", ""))?;
@@ -404,7 +421,7 @@ pub(crate) fn dynamic_hash(
 ) -> Result<String, EmitError> {
     let said = hash_protocol(class);
     if let Some(protocol) = said {
-        let Some(method) = protocol.and_then(|id| mir.function(id)) else {
+        let Some(method) = said_method(mir, protocol) else {
             return Ok("|_| SmeltPyHashed::Unhashable".to_owned());
         };
         let call = protocol_method_call(mir, context, method, ("smelt_value", ""))?;
