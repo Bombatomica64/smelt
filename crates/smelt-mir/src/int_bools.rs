@@ -193,17 +193,14 @@ fn flows(mir: &Mir, body: MirBody<'_>) -> Vec<(TypeId, TypeId)> {
             }) => Some((local(*dest), &**value)),
             _ => None,
         };
+        // Such a store reads the value at the type of its slot first. A cast beside
+        // other statements is the number an operator computes with, which is not kept.
+        if let Some((_, Rvalue::UnknownCast { value, target })) = fallible {
+            flow(value, *target);
+        }
         for (slot, value) in stored.chain(fallible) {
             if let (Some(ty), Rvalue::Use(operand)) = (slot, value) {
                 flow(operand, ty);
-            }
-            // A store that can fail reads the value at the type of its slot first.
-            if let Rvalue::UnknownCast {
-                value: read,
-                target,
-            } = value
-            {
-                flow(read, *target);
             }
             for (item, ty) in slot.into_iter().flat_map(|ty| displayed(mir, value, ty)) {
                 flow(item, ty);
