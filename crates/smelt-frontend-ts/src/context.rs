@@ -1276,6 +1276,17 @@ impl HirCtx {
             .declares_type_named(&self.krate.items, name)
     }
 
+    /// Whether the crate declares a class, interface or type alias named `name` at
+    /// another place than `at`.
+    pub(crate) fn declares_type_elsewhere(
+        &self,
+        name: smelt_hir::Symbol,
+        at: smelt_hir::Span,
+    ) -> bool {
+        self.type_declarations
+            .declares_type_elsewhere(&self.krate.items, name, at)
+    }
+
     /// Record that `krate.items` was truncated to `len` items.
     pub(crate) fn items_truncated_to(&self, len: usize) {
         self.type_declarations.forget_from(len);

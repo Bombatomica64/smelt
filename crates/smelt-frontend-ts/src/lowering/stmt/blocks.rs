@@ -29,20 +29,50 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
         if let Statement::BlockStatement(block_stmt) = statement {
-            let saved = self.scope.snapshot_bindings();
-            self.predeclare_block_forward_reads(&block_stmt.body, body, block)?;
+            self.block_statements(&block_stmt.body, body, block)
+        } else {
+            self.statement_in_block(statement, body, block)
+        }
+    }
+
+    /// Lower the statements of a JavaScript block into `block`, in a scope of
+    /// their own.
+    pub(in crate::lowering) fn block_statements(
+        &mut self,
+        statements: &[Statement<'_>],
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        self.with_block_scope(statements, body, block, |this, body| {
             // A nested `function` declaration is bound for its whole BLOCK, not
             // just from its textual position (`lowering::hoisting`).
-            for nested_statement in crate::lowering::hoisting::hoisted_statements(&block_stmt.body)
-            {
-                self.statement_in_block(nested_statement, body, block)?;
-            }
-            self.scope
-                .close_lexical_block(&saved, &Self::lexically_declared_names(&block_stmt.body));
-        } else {
-            self.statement_in_block(statement, body, block)?;
-        }
-        Ok(())
+            crate::lowering::hoisting::hoisted_statements(statements)
+                .into_iter()
+                .try_for_each(|statement| this.statement_in_block(statement, body, block))
+        })
+    }
+
+    /// Run `lower` in the scope of the block that `statements` are: what they
+    /// declare, variables and types, is bound for all of it and ends with it, on
+    /// every exit.
+    pub(in crate::lowering) fn with_block_scope<'s, 'src: 's, R>(
+        &mut self,
+        statements: impl IntoIterator<Item = &'s Statement<'src>> + Clone,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+        lower: impl FnOnce(&mut Self, &mut Body) -> Result<R, SmeltError>,
+    ) -> Result<R, SmeltError> {
+        let saved = self.scope.snapshot_bindings();
+        let shadows = self.classes.shadow_depth();
+        self.classes.note_body(true);
+        let lowered = self
+            .predeclare_block_forward_reads(statements.clone(), body, block)
+            .and_then(|()| lower(self, body));
+        self.classes.note_body(false);
+        self.classes.close_shadows(shadows);
+        self.scope
+            .close_lexical_block(&saved, &Self::lexically_declared_names(statements));
+        lowered
     }
 
     /// The names a statement list declares LEXICALLY at its own level:
@@ -78,13 +108,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::BlockId, SmeltError> {
         let block = body.push_block(self.span(block_stmt.span.start, block_stmt.span.end));
-        let saved = self.scope.snapshot_bindings();
-        self.predeclare_block_forward_reads(&block_stmt.body, body, block)?;
-        for statement in crate::lowering::hoisting::hoisted_statements(&block_stmt.body) {
-            self.statement_in_block(statement, body, block)?;
-        }
-        self.scope
-            .close_lexical_block(&saved, &Self::lexically_declared_names(&block_stmt.body));
+        self.block_statements(&block_stmt.body, body, block)?;
         Ok(block)
     }
 }

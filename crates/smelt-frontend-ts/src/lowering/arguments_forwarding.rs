@@ -301,12 +301,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// Bind `arguments` in a function that keeps its parameters: its rest list,
-    /// when that is its only one. Returns what the name was bound to before.
-    pub(in crate::lowering) fn bind_arguments_to_rest(
-        &mut self,
-        params: &FormalParameters<'_>,
-    ) -> Option<LocalId> {
-        let previous = self.scope.lookup(ARGUMENTS_NAME);
+    /// when that is its only one.
+    pub(in crate::lowering) fn bind_arguments_to_rest(&mut self, params: &FormalParameters<'_>) {
         if params.items.is_empty()
             && let Some(rest) = &params.rest
             && let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument
@@ -314,7 +310,6 @@ impl ModuleBuilder<'_> {
         {
             self.scope.bind(ARGUMENTS_NAME.to_owned(), local);
         }
-        previous
     }
 
     /// Bind `arguments` in a function its caller passes nothing.

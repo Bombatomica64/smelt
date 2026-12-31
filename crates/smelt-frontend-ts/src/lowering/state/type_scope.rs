@@ -156,6 +156,16 @@ impl TypeScope {
         format!("{}.{}", self.namespace_prefix.join("."), name)
     }
 
+    /// What `name` is called when the namespaces around declare it, from the innermost
+    /// one outwards. Empty outside a namespace.
+    pub(in crate::lowering) fn enclosing_names(&self, name: &str) -> Vec<String> {
+        (1..=self.namespace_prefix.len())
+            .rev()
+            .filter_map(|depth| self.namespace_prefix.get(..depth))
+            .map(|path| format!("{}.{name}", path.join(".")))
+            .collect()
+    }
+
     /// Push the name-to-type scope of a generic declaration.
     ///
     /// Pair it with [`Self::push_param_constraints`] and close both with
@@ -280,6 +290,7 @@ mod tests {
         scope.push_namespace("A".to_owned());
         scope.push_namespace("B".to_owned());
         assert_eq!(scope.qualify("Shape"), "A.B.Shape");
+        assert_eq!(scope.enclosing_names("Shape"), ["A.B.Shape", "A.Shape"]);
         scope.pop_namespace();
         assert_eq!(scope.qualify("Shape"), "A.Shape");
     }
