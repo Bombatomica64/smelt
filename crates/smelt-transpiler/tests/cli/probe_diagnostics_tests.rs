@@ -219,7 +219,7 @@ build = false
 "#,
     )?;
     fs::write(project_path.join("src/main.py"), source)?;
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = std::process::Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(project_path)
         .arg("build")
         .output()?;

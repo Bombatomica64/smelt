@@ -164,7 +164,7 @@ struct Run {
 /// Run `smelt --manifest-path <root>/Smelt.toml build <extra...>`.
 fn build(root: &Path, extra: &[&str]) -> TestResult<Run> {
     let manifest = utf8_path(&root.join("Smelt.toml"))?;
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .args(["--manifest-path", &manifest, "build"])
         .args(extra)
         .output()?;
@@ -195,7 +195,7 @@ struct UnknownCounts {
 
 /// Measure a generated crate's `SmeltUnknown` usage.
 fn unknown_counts(src: &Path) -> TestResult<UnknownCounts> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .args(["smelt-unknown-report", &utf8_path(src)?, "--format", "json"])
         .output()?;
     ensure(output.status.success(), "smelt-unknown-report failed")?;
