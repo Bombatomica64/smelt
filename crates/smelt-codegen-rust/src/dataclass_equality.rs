@@ -186,7 +186,8 @@ pub(crate) fn asks_a_field(mir: &Mir, class: Symbol) -> bool {
             })
 }
 
-/// The comparison of one field of two objects, which is at `left` and at `right`: `==` itself, where two items of a container are equal when they are
+/// The comparison of one field of two objects, which is at `left` and at `right`: `==`
+/// itself, where two items of a container are equal when they are
 /// one object.
 pub(crate) fn field_equality(
     mir: &Mir,
