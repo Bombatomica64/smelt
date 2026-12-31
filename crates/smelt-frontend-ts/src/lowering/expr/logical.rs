@@ -122,6 +122,8 @@ impl ModuleBuilder<'_> {
         if self.claimed_answer(left, body).is_none() {
             return Ok(None);
         }
+        let span = self.span(logical.span.start, logical.span.end);
+        self.claimed_as(Self::body_expr_span(body, left), span);
         self.selection_from_place(logical, left, body)
     }
 

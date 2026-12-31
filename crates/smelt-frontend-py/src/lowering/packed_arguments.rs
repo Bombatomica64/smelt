@@ -40,13 +40,17 @@ impl ModuleBuilder<'_> {
 
     /// `call`, a `print`, with its arguments held in the block that comes with
     /// it, when it computes its `sep` or `end`: one runs once, after the
-    /// arguments, however many places of the text it takes.
+    /// arguments, however many places of the text it takes. So it does when it has a
+    /// `*xs` and an argument that may change an earlier one.
     fn held_print(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<(ruff_python_ast::ExprCall, smelt_hir::BlockId)>, SmeltError> {
         let is_computed = |keyword: &ruff_python_ast::Keyword| {
             let is_text = keyword.arg.as_ref().is_some_and(|name| matches!(name.as_str(), "sep" | "end"));
             is_text && !keyword.value.is_literal_expr() && !keyword.value.is_name_expr()
         };
-        if !call.arguments.keywords.iter().any(is_computed) {
+        // The text of `print(*xs, q, q.pop())` is asked for one argument at a time.
+        let args = &call.arguments.args;
+        let is_spread = args.iter().any(Expr::is_starred_expr) && args.iter().skip(1).any(|arg| self.may_change_others(arg));
+        if !is_spread && !call.arguments.keywords.iter().any(is_computed) {
             return Ok(None);
         }
         let mut held = call.clone();
@@ -314,10 +318,21 @@ impl ModuleBuilder<'_> {
         self.expression_with_hint(&whole, body, type_hint)
     }
 
+    /// `{*a, b}`, the set of the items of `[*a, b]`.
+    fn starred_set(&mut self, set: &ruff_python_ast::ExprSet, type_hint: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Some(Expr::SetComp(mut whole)) = synthesized_expression("{__smelt_item for __smelt_item in ()}", set.range) else {
+            return Err(SmeltError::unsupported(self.span(set.range), "a set display"));
+        };
+        if let Some(generator) = whole.generators.first_mut() {
+            generator.iter = Self::list_display(set.elts.clone(), set.range);
+        }
+        self.expression_with_hint(&Expr::SetComp(whole), body, type_hint)
+    }
+
     /// Whether `value` is a list whose items a display at `type_hint` can hold
     /// as they are.
     fn is_list_at(&mut self, value: &Expr, type_hint: Option<TypeId>, body: &Body) -> bool {
-        self.static_receiver_type(value, body).is_some_and(|held| type_hint.is_none_or(|hint| hint == held) && matches!(self.ctx.krate.types.get(held), Some(Type::List(_))))
+        self.static_held_type(value, body).is_some_and(|held| type_hint.is_none_or(|hint| hint == held) && matches!(self.ctx.krate.types.get(held), Some(Type::List(_))))
     }
 
     /// `value[:]`, the copy of a list.

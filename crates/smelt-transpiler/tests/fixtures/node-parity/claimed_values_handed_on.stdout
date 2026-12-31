@@ -1,4 +1,4 @@
-TypeError get(user, "name") is undefined where a value is required
+1
 TypeError get(user, "age") is undefined where a value is required
 TypeError get(user, "name") is undefined where a value is required
 TypeError age is undefined where a value is required

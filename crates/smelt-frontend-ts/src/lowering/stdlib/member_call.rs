@@ -221,7 +221,7 @@ impl ModuleBuilder<'_> {
                         receiver,
                         method,
                         args,
-                        type_args: self.source_type_args(call.span),
+                        type_args: self.source_call_type_args(call),
                     },
                     ty: return_ty,
                     span,
@@ -233,7 +233,7 @@ impl ModuleBuilder<'_> {
                     receiver,
                     method,
                     args,
-                    type_args: self.source_type_args(call.span),
+                    type_args: self.source_call_type_args(call),
                 },
                 ty,
                 span: self.span(call.span.start, call.span.end),
@@ -244,7 +244,7 @@ impl ModuleBuilder<'_> {
                 receiver,
                 method,
                 args,
-                type_args: self.source_type_args(call.span),
+                type_args: self.source_call_type_args(call),
             },
             ty: return_ty,
             span: self.span(call.span.start, call.span.end),
@@ -1103,7 +1103,7 @@ impl ModuleBuilder<'_> {
                     class: bound,
                     member,
                     args,
-                    type_args: self.source_type_args(call.span),
+                    type_args: self.source_call_type_args(call),
                 },
                 ty: return_ty,
                 span,
@@ -1163,7 +1163,7 @@ impl ModuleBuilder<'_> {
                 class: class_symbol,
                 member: smelt_hir::StaticMember::Call(sig.name),
                 args,
-                type_args: self.source_type_args(call.span),
+                type_args: self.source_call_type_args(call),
             },
             ty: sig.return_ty,
             span: self.span(call.span.start, call.span.end),
@@ -1608,7 +1608,7 @@ impl ModuleBuilder<'_> {
             .filter(|erased| *erased == callee_ty || !tested);
         if let Some(erased_ty) = erased_callee {
             let span = self.span(call.span.start, call.span.end);
-            let callee = self.bind_member_call_receiver(callee, member, body, span);
+            let callee = self.bind_member_call_receiver(callee, member, body, span)?;
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
                 ty: erased_ty,
@@ -1652,7 +1652,7 @@ impl ModuleBuilder<'_> {
         // receiver. The bind keeps the read's own type, so the coercion below is
         // unaffected by it.
         let span = self.span(call.span.start, call.span.end);
-        let callee = self.bind_member_call_receiver(callee, member, body, span);
+        let callee = self.bind_member_call_receiver(callee, member, body, span)?;
         // An optional chain through a field that may hold no function
         // (`o.m?.()`, `o?.m()` with `m?: () => R`) calls the function only
         // when it is present and is `undefined` otherwise, so the callee stays
@@ -1976,14 +1976,14 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
         body: &mut Body,
         span: Span,
-    ) -> smelt_hir::ExprId {
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let Some(expr) = body.expr_at(callee) else {
-            return callee;
+            return Ok(callee);
         };
         let (ExprKind::Field { receiver, .. } | ExprKind::OptionalField { receiver, .. }) =
             expr.kind
         else {
-            return callee;
+            return self.called_on_class(callee, &member.object, body, span);
         };
         // Only a callee that is invoked through the ERASED call ABI takes a
         // receiver here. A callee that kept a concrete `Type::Function` is
@@ -2040,9 +2040,9 @@ impl ModuleBuilder<'_> {
                 member.property.name.as_str(),
                 body,
             ) {
-                return self.bind_this_receiver(callee, receiver, body, span);
+                return Ok(self.bind_this_receiver(callee, receiver, body, span));
             }
-            return callee;
+            return Ok(callee);
         }
         // A read whose DECLARED type is a function but whose receiver erases to
         // `SmeltUnknown` produces a runtime `SmeltUnknown` value, not the owned
@@ -2055,9 +2055,35 @@ impl ModuleBuilder<'_> {
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Union(_))
         ) && self.static_member_receiver_dispatches_dynamically(member, body)
         {
-            return callee;
+            return Ok(callee);
         }
-        self.bind_this_receiver(callee, receiver, body, span)
+        Ok(self.bind_this_receiver(callee, receiver, body, span))
+    }
+
+    /// `callee`, the function a static member of the class `object` names
+    /// answered, with that class as the receiver of its call: `Sub` in
+    /// `Sub.run()`, whichever class declares `run`. No other `callee` changes.
+    pub(in crate::lowering) fn called_on_class(
+        &mut self,
+        callee: smelt_hir::ExprId,
+        object: &Expression<'_>,
+        body: &mut Body,
+        span: Span,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let names_class = self.static_method_receiver(object).is_some()
+            || self.static_class_receiver(object).is_some_and(|class| {
+                self.classes.item(&class).is_some() || self.classes.is_in_flight(&class)
+            });
+        if !names_class {
+            return Ok(callee);
+        }
+        let receiver = if let Expression::Super(object) = object {
+            // `super.run()` runs on the class the static member was called on.
+            self.identifier_expression("this", object.span.start, object.span.end, body)?
+        } else {
+            self.expression(object, body)?
+        };
+        Ok(self.bind_this_receiver(callee, receiver, body, span))
     }
 
     /// `f.call(thisArg, ..)` / `f.apply(thisArg, args)` on an ERASED `f`

@@ -427,3 +427,95 @@ fn a_name_of_a_list_that_is_given_to_be_written_is_no_reference() {
     assert!(refers(&read.replace("WRITE", ""), "xs"));
     assert!(!refers(&read.replace("WRITE", "put(ws, v);"), "xs"));
 }
+
+/// A function `f` that looks `k` up in the `Map` `items`, with some parameters besides.
+fn lookup(others: &str, body: &str) -> String {
+    format!(
+        "type R = {{ name: string; n: number }};\n\
+         function size(r: R): number {{ return r.name.length + r.name.length; }}\n\
+         function drops(r: R, from: Map<string, R>): number {{ from.delete(r.name); return size(r); }}\n\
+         export function f(items: Map<string, R>, k: string, more: R{others}): number {{\n\
+         \x20 const found = items.get(k);\n\
+         \x20 if (found === undefined) return 0;\n\
+         \x20 {body}\n\
+         }}\n"
+    )
+}
+
+#[test]
+fn the_value_of_a_key_that_is_only_looked_at_is_read_in_place() {
+    for body in [
+        "return found.name.length + found.name.length;",
+        "return size(found) + size(found);",
+        "found.n += 1; return found.n + size(found);",
+    ] {
+        assert_eq!(
+            holds(&lookup("", body), "f", "found"),
+            Holds::Kept,
+            "{body}"
+        );
+    }
+}
+
+/// Each statement may write the `Map`, and the value is used after it.
+#[test]
+fn a_value_used_after_its_map_is_written_is_copied() {
+    for write in [
+        "items.delete(k);",
+        "items.clear();",
+        "items.set(k, more);",
+        "const other = items; other.delete(k);",
+        "others.delete(k);",
+        "(items as any).clear();",
+        "act();",
+        "[1].forEach(() => { items.delete(k); });",
+        "const drop = (): void => { items.delete(k); }; drop();",
+        "drops(found, items);",
+    ] {
+        let source = lookup(
+            ", others: Map<string, R>, act: () => void",
+            &format!("{write} return size(found);"),
+        );
+        let called = format!(
+            "{source}export function run(all: Map<string, R>, r: R): number {{ return f(all, r.name, r, all, () => {{ all.clear(); }}); }}\n"
+        );
+        assert_eq!(holds(&called, "f", "found"), Holds::Copy, "{write}");
+    }
+}
+
+#[test]
+fn a_view_gives_its_map_back_before_the_map_is_written() {
+    for write in ["items.delete(k);", "items.clear();", "items.set(k, more);"] {
+        let source = lookup("", &format!("const n = size(found); {write} return n;"));
+        assert_ne!(holds(&source, "f", "found"), Holds::Copy, "{write}");
+        assert_ne!(holds(&source, "f", "found"), Holds::Kept, "{write}");
+    }
+}
+
+/// Other code runs while the value is in use: it is taken out before that, and the
+/// `Map` given back.
+#[test]
+fn a_value_used_after_a_wait_is_not_kept_in_place() {
+    let source = "type R = { name: string };\n\
+         export async function f(items: Map<string, R>, k: string): Promise<number> {\n\
+         \x20 const found = items.get(k);\n\
+         \x20 if (found === undefined) return 0;\n\
+         \x20 await Promise.resolve();\n\
+         \x20 return found.name.length + found.name.length;\n\
+         }\n";
+    assert_eq!(holds(source, "f", "found"), Holds::GivenBack(1));
+}
+
+/// A write of a `Set`, of a list or of another `Map` that is made here is none of the
+/// `Map` that is read.
+#[test]
+fn a_write_of_another_container_ends_no_value_of_a_map() {
+    for write in [
+        "const seen = new Set<string>(); seen.add(k);",
+        "const all: string[] = []; all.push(k);",
+        "const own = new Map<string, R>(); own.set(k, more);",
+    ] {
+        let source = lookup("", &format!("{write} return size(found);"));
+        assert_eq!(holds(&source, "f", "found"), Holds::Kept, "{write}");
+    }
+}

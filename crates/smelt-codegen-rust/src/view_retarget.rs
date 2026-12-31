@@ -85,14 +85,15 @@ fn access(mir: &Mir, ty: TypeId) -> Option<Access> {
 }
 
 /// Whether a wrapper can answer for `target`: it is generic, and each of its
-/// properties has an [`Access`].
+/// properties has an [`Access`]. One whose properties name none of the type
+/// parameters it declares is one Rust type, whatever it is given for them.
 pub(crate) fn wrappable(mir: &Mir, target: Symbol) -> bool {
-    !structural_views::record_type_params(mir, target).is_empty()
-        && structural_views::is_viewable_shape(mir, target).is_some_and(|shape| {
-            structural_views::viewed_properties(mir, shape)
-                .iter()
-                .all(|field| access(mir, field.ty).is_some())
-        })
+    structural_views::is_viewable_shape(mir, target).is_some_and(|shape| {
+        let properties = structural_views::viewed_properties(mir, shape);
+        let mut accesses = properties.iter().map(|field| access(mir, field.ty));
+        accesses.clone().all(|access| access.is_some())
+            && accesses.any(|access| access != Some(Access::Kept))
+    })
 }
 
 /// The properties of `target` a wrapper converts.

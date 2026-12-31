@@ -303,7 +303,7 @@ fn attribute(
     packages: &[ResolvedPackage],
     kind: CrateKind,
 ) -> CliResult<Attributed> {
-    let emittable = lowering::lower_to_emittable_mir(&lowered.krate)?;
+    let emittable = lowering::lower_to_emittable_mir(&lowered.krate, None)?;
     let mut erasures = lowered.krate.erasures.clone();
     erasures.extend(emittable.settled);
     let settled = smelt_codegen_rust::SettledProgram::of_planned(&emittable.mir)?;

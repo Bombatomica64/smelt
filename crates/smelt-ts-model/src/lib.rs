@@ -220,6 +220,9 @@ pub struct Instantiation {
     /// Whether that signature is one overload of several, whose type parameters
     /// are not those of the implementation behind it.
     pub overload: bool,
+    /// Whether every value the function returns is a new empty array, which holds
+    /// nothing of any of these types.
+    pub answers_nothing: bool,
 }
 
 /// A call of an overload: the input path, the call's span, what it resolved to.

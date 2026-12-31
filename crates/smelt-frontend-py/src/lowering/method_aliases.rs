@@ -5,8 +5,9 @@
 // class below overrides alone. Rust says it with a second method.
 
 /// `module` with a method for each second name of one, and the orders that
-/// `@total_ordering` makes (`total_ordering.rs`). `None` when it has neither.
-fn with_methods_written(module: &ModModule) -> Option<ModModule> {
+/// `@total_ordering` and `@dataclass(order=True)` make (`total_ordering.rs`), the
+/// classes of other modules declaring `fields`. `None` when it has neither.
+fn with_methods_written(module: &ModModule, fields: &DataclassFields) -> Option<ModModule> {
     use ruff_python_ast::visitor::transformer::Transformer as _;
     let mut finder = MissingMethods(false);
     ruff_python_ast::visitor::Visitor::visit_body(&mut finder, &module.body);
@@ -14,7 +15,9 @@ fn with_methods_written(module: &ModModule) -> Option<ModModule> {
         return None;
     }
     let mut written = module.clone();
-    WrittenMethods.visit_body(&mut written.body);
+    let mut known = fields.clone();
+    ruff_python_ast::visitor::Visitor::visit_body(&mut known, &module.body);
+    WrittenMethods(known).visit_body(&mut written.body);
     Some(written)
 }
 
@@ -36,14 +39,14 @@ struct MissingMethods(bool);
 impl<'a> ruff_python_ast::visitor::Visitor<'a> for MissingMethods {
     fn visit_stmt(&mut self, stmt: &'a Stmt) {
         if let Stmt::ClassDef(class) = stmt {
-            self.0 |= class.body.iter().enumerate().any(|(index, member)| aliased_method(member, class.body.get(..index).unwrap_or_default()).is_some()) || is_decorated_with(&class.decorator_list, "total_ordering");
+            self.0 |= class.body.iter().enumerate().any(|(index, member)| aliased_method(member, class.body.get(..index).unwrap_or_default()).is_some()) || is_decorated_with(&class.decorator_list, "total_ordering") || generates_orders(class);
         }
         ruff_python_ast::visitor::walk_stmt(self, stmt);
     }
 }
 
 /// Writes each second name of a method as a method, and the orders to make.
-struct WrittenMethods;
+struct WrittenMethods(DataclassFields);
 
 impl ruff_python_ast::visitor::transformer::Transformer for WrittenMethods {
     fn visit_stmt(&self, stmt: &mut Stmt) {
@@ -59,6 +62,7 @@ impl ruff_python_ast::visitor::transformer::Transformer for WrittenMethods {
             }
             class.body = body.into();
             write_total_order(class);
+            write_dataclass_orders(class, &self.0);
         }
         ruff_python_ast::visitor::transformer::walk_stmt(self, stmt);
     }

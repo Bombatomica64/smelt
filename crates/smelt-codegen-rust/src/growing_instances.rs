@@ -15,12 +15,12 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use smelt_hir::strong_components::{edges_on_cycles, strong_components};
 use smelt_hir::{Language, Symbol, Type, TypeArgumentValue, TypeId};
 use smelt_mir::{BasicBlock, Callee, FuncId, LocalDecl, Mir, MirFunction, Operand, Terminator};
 
 use crate::generic_bindings::{collect_type_param_occurrences, operand_type_in};
 use crate::type_param_uses::for_each_body_of;
-use smelt_mir::strong_components::strong_components;
 
 /// A type parameter of a function.
 type Param = (FuncId, Symbol);
@@ -52,9 +52,7 @@ pub(crate) fn growing_params(
     let component_of = strong_components(edges.keys().copied(), |node| {
         edges.get(&node).cloned().unwrap_or_default()
     });
-    growing
-        .into_iter()
-        .filter(|(from, target)| component_of.get(from) == component_of.get(target))
+    edges_on_cycles(&component_of, growing)
         .map(|(_, target)| target)
         .collect()
 }

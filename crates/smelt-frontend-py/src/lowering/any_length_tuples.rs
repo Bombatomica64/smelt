@@ -30,33 +30,40 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type an expression of type `ty` is read at: a tuple of any length as
-    /// the list of its items, a frozen set as the set of them.
+    /// the list of its items, a frozen set as the set of them, a view of a
+    /// dictionary as the list of what it shows.
     fn viewed_type(&mut self, ty: TypeId) -> TypeId {
-        let list = self.any_length_item(ty).map(|item| self.intern_type(Type::List(item)));
+        let item = self.any_length_item(ty).or_else(|| self.view_of(ty).map(|(_, item)| item));
+        let list = item.map(|held| self.intern_type(Type::List(held)));
         list.or_else(|| self.frozen_members(ty)).unwrap_or(ty)
     }
 
-    /// `value` as an operand: a tuple of any length as the list of its items and a
-    /// frozen set as the set of them, unless `hint` asks for the container itself.
+    /// Whether an operand of type `ty` is read as its items ([`Self::viewed_type`]).
+    fn is_read_as_items(&self, ty: TypeId) -> bool {
+        self.is_immutable_container(ty) || self.view_of(ty).is_some()
+    }
+
+    /// `value` as an operand: at its [`Self::viewed_type`], unless `hint` asks for
+    /// the container itself.
     fn items_view(&mut self, value: smelt_hir::ExprId, hint: Option<TypeId>, body: &mut Body) -> smelt_hir::ExprId {
         let ty = Self::expr_ty(body, value);
-        if !self.is_immutable_container(ty) || hint == Some(ty) {
+        if !self.is_read_as_items(ty) || hint == Some(ty) {
             return value;
         }
         let viewed = self.viewed_type(ty);
         Self::py_collection_op(smelt_hir::PyCollectionMethod::Items, value, Vec::new(), viewed, Self::expr_span(body, value), body)
     }
 
-    /// The tuple or frozen set `value` is the items of ([`Self::items_view`]); any
-    /// other value is itself.
+    /// The tuple, frozen set or view `value` is the items of
+    /// ([`Self::items_view`]); any other value is itself.
     fn whole_tuple(&self, value: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
         match Self::expr_kind(body, value) {
             Some(&ExprKind::PyCollectionOp { method: smelt_hir::PyCollectionMethod::Items, receiver, .. })
-                if self.is_immutable_container(Self::expr_ty(body, receiver)) =>
+                if self.is_read_as_items(Self::expr_ty(body, receiver)) =>
             {
                 receiver
             }
-            _ => value,
+            _ => Self::written_view(value, body).unwrap_or(value),
         }
     }
 
@@ -82,11 +89,11 @@ impl ModuleBuilder<'_> {
         body.push_expr(HirExpr { kind, ty, span })
     }
 
-    /// Whether a slot of type `slot` may hold a tuple or a frozen set as itself:
+    /// Whether a slot of type `slot` may hold a tuple, a frozen set or a view as itself:
     /// one of its type, of no static type, or of a type the program's caller
     /// chooses.
     fn slot_holds_tuple(&self, slot: TypeId) -> bool {
-        self.is_immutable_container(slot)
+        self.is_read_as_items(slot)
             || match self.ctx.krate.types.get(slot) {
                 Some(Type::PyValue | Type::TypeParam { .. }) => true,
                 Some(Type::Optional(inner, _)) => self.slot_holds_tuple(*inner),
@@ -126,6 +133,13 @@ impl ModuleBuilder<'_> {
         let is_arm = matches!(self.ctx.krate.types.get(slot), Some(Type::Union(arms)) if arms.contains(&given_ty));
         if held == Some(item) || is_arm {
             return Ok(whole);
+        }
+        // Each of several tuples of a written length: `path` in `for path in [(1,), (1, 2)]`.
+        if let Some(Type::Union(members)) = self.ctx.krate.types.get(given_ty)
+            && !members.is_empty()
+            && members.iter().all(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::Tuple(_))))
+        {
+            return self.union_member_dispatch(whole, Self::expr_span(body, whole), body, |this, member, inner| this.tuple_at_slot(member, slot, inner));
         }
         let list = self.intern_type(Type::List(item));
         let own_items = if held.is_some() { Some(given) } else { self.items_of_tuple(whole, item, body)? };
@@ -183,14 +197,76 @@ impl ModuleBuilder<'_> {
         if items == (None, None) || matches!(op, CmpOp::Is | CmpOp::IsNot) || is_absent(self, one) || is_absent(self, other) {
             return Ok((left, right));
         }
+        let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
         let shared = Self::expr_ty(body, if items.0.is_some() { one } else { other });
+        // An `int` is no `float` here: Python compares the two exactly.
+        let shared_item = items.0.or(items.1);
+        let loses_digits = [(one, items.0), (other, items.1)].into_iter().any(|(tuple, item)| {
+            let parts = match (item, self.ctx.krate.types.get(Self::expr_ty(body, tuple)).cloned()) {
+                (Some(own), _) => vec![own],
+                (None, Some(Type::Tuple(parts))) => parts,
+                _ => Vec::new(),
+            };
+            parts.into_iter().any(|part| shared_item.is_some_and(|slot| self.has_int_at_float(part, slot)))
+        });
+        if orders
+            && (loses_digits || (items.0.is_some() && items.1.is_some()))
+            && let (Some(ones), Some(others)) = (self.own_items(one, body)?, self.own_items(other, body)?)
+        {
+            return Ok((ones, others));
+        }
+        if loses_digits {
+            let dynamic = self.intern_type(Type::PyValue);
+            return Ok((self.at_dynamic_slot(one, dynamic, body)?, self.at_dynamic_slot(other, dynamic, body)?));
+        }
         let pair = (self.tuple_at_slot(one, shared, body)?, self.tuple_at_slot(other, shared, body)?);
         if Self::expr_ty(body, pair.0) == shared && Self::expr_ty(body, pair.1) == shared {
-            let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
             return Ok(if orders { (self.items_view(pair.0, None, body), self.items_view(pair.1, None, body)) } else { pair });
         }
         let dynamic = self.intern_type(Type::PyValue);
         Ok((self.at_dynamic_slot(one, dynamic, body)?, self.at_dynamic_slot(other, dynamic, body)?))
+    }
+
+    /// The items of the tuple `value` as a list, at the types they have. `None`
+    /// when it is no tuple.
+    fn own_items(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let ty = Self::expr_ty(body, value);
+        if self.any_length_item(ty).is_some() {
+            return Ok(Some(self.items_view(value, None, body)));
+        }
+        let Some(Type::Tuple(parts)) = self.ctx.krate.types.get(ty).cloned() else {
+            return Ok(None);
+        };
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        let item = self.union_from_types(parts, Self::expr_span(body, value))?;
+        self.items_of_tuple(value, item, body)
+    }
+
+    /// The order `op` of two tuples or two lists of different types: that of the
+    /// first two items that are not equal, each compared at its own type, or of
+    /// the lengths. Rust orders two of one type. `None` for any other operands.
+    fn items_ordered(&mut self, op: CmpOp, (left, right): AskedPair, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let types = (Self::expr_ty(body, left), Self::expr_ty(body, right));
+        let text = op.as_str();
+        let source = match (self.ctx.krate.types.get(types.0), self.ctx.krate.types.get(types.1)) {
+            _ if types.0 == types.1 => return Ok(None),
+            (Some(Type::Tuple(ones)), Some(Type::Tuple(others))) => {
+                let lengths = (ones.len(), others.len());
+                (0..lengths.0.min(lengths.1)).rev().fold(format!("{} {text} {}", lengths.0, lengths.1), |rest, index| {
+                    let (one, other) = (format!("__smelt_left[{index}]"), format!("__smelt_right[{index}]"));
+                    format!("({one} {text} {other}) if {one} != {other} else ({rest})")
+                })
+            }
+            (Some(Type::List(_)), Some(Type::List(_))) => {
+                format!("next((__smelt_one {text} __smelt_other for __smelt_one, __smelt_other in zip(__smelt_left, __smelt_right) if __smelt_one != __smelt_other), len(__smelt_left) {text} len(__smelt_right))")
+            }
+            _ => return Ok(None),
+        };
+        let range = TextRange::new(span.start.into(), span.end.into());
+        let given = [("__smelt_left", left), ("__smelt_right", right)];
+        self.with_builtins(|this| this.template_value_of(&source, None, &given, range, body)).map(Some)
     }
 
     /// `left + right` and `tuple * n` where an operand is a tuple of any

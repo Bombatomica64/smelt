@@ -1,0 +1,10 @@
+text string
+5 number
+undefined undefined
+[ [ 'text' ], [ 5 ], [ undefined ] ] [ 5 ]
+text string
+5 number
+undefined undefined
+[ 'text', 5, undefined ] undefined number 4
+{ key: 'missing', value: undefined } undefined undefined
+text string

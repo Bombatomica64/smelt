@@ -233,9 +233,12 @@ impl ModuleBuilder<'_> {
             && !member.optional
             && let Some(callee) =
                 self.static_member_read(&member.object, &private_name, member.span, body)?
-            && let Some(expr) = self.callable_member_value_call(call, callee, body)?
         {
-            return Ok(expr);
+            let span = self.span(call.span.start, call.span.end);
+            let callee = self.called_on_class(callee, &member.object, body, span)?;
+            if let Some(expr) = self.callable_member_value_call(call, callee, body)? {
+                return Ok(expr);
+            }
         }
         if let Some(expr) = self.private_callable_field_call(call, member, body)? {
             return Ok(expr);

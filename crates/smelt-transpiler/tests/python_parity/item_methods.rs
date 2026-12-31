@@ -43,5 +43,6 @@ fn keys_of_unknown_type() -> TestResult {
 /// source has only when neither changes what the other gives.
 #[test]
 fn values_beside_a_call_that_binds_them_again() -> TestResult {
-    verified_program("evaluation_order").map(drop)
+    verified_program("evaluation_order")?;
+    verified_program("print_asks_for_text_last").map(drop)
 }

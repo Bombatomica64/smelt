@@ -1374,8 +1374,7 @@ macro_rules! push_op_role {
 /// has by hand, the rest from the op table's `fresh` facts and field roles.
 macro_rules! define_list_facts {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {

@@ -2925,6 +2925,17 @@ fn date_local_tz() -> TestResult {
     )
 }
 
+/// The parts of a `Date` outside their calendar range, across the hours a zone skips
+/// and repeats.
+#[test]
+fn date_parts_as_numbers() -> TestResult {
+    verify_node_parity_in_zones(
+        "date_parts_as_numbers",
+        &[],
+        &["Europe/Rome", "America/New_York"],
+    )
+}
+
 /// Zoned dates retain their instant and use the explicit zone for local
 /// fields, mutation and formatting in both erased and typed Date paths.
 #[test]
@@ -3902,8 +3913,8 @@ fn any_slot_identity() -> TestResult {
     for typed in [
         "replace_first(SmeltList::clone(&pts).into_live_smelt_unknown())",
         "erased = SmeltList::clone(&classes).into_live_smelt_unknown()",
-        "smelt_live_has(&k.0, \"label\", true)",
-        "smelt_live_has(&k.0, \"extra\", false)",
+        "smelt_live_has(::std::rc::Rc::as_ptr(&k.0) as *const () as usize, \"label\", true)",
+        "smelt_live_has(::std::rc::Rc::as_ptr(&k.0) as *const () as usize, \"extra\", false)",
     ] {
         ensure(
             program.contains(typed),
@@ -6797,4 +6808,44 @@ fn erased_list_written() -> TestResult {
 #[test]
 fn variable_cleared_by_closure() -> TestResult {
     verified_program("variable_cleared_by_closure", &[]).map(drop)
+}
+
+/// An untyped value read as a number, a text, a truth value, a function, a list
+/// and a dictionary, from each kind of value it may hold.
+#[test]
+fn untyped_reads() -> TestResult {
+    verified_program("untyped_reads", &[]).map(drop)
+}
+
+/// `%` of every pair of awkward numbers: `-0`, fractions, `NaN`, the infinities
+/// and whole numbers past 2^53 and 2^63.
+#[test]
+fn number_remainder() -> TestResult {
+    verified_program("number_remainder", &[]).map(drop)
+}
+
+/// A call that answers its own receiver does the same with its answer unused.
+#[test]
+fn unused_receivers() -> TestResult {
+    verified_program("unused_receivers", &[]).map(drop)
+}
+
+/// The value a `Map` has for a key, with the `Map` written in each way and by each
+/// name before and after its last use.
+#[test]
+fn map_value_in_place() -> TestResult {
+    verified_program("map_value_in_place", &[]).map(drop)
+}
+
+/// A test for `undefined` or `null` with the absent value on the left.
+#[test]
+fn absence_on_the_left() -> TestResult {
+    verified_program("absence_on_the_left", &[]).map(drop)
+}
+
+/// A list and a `Map` written right after a choice whose branches use a value in them
+/// last.
+#[test]
+fn last_use_in_a_branch() -> TestResult {
+    verified_program("last_use_in_a_branch", &[]).map(drop)
 }

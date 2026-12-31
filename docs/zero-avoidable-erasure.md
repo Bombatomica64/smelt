@@ -88,6 +88,27 @@ What a milestone needs at zero, avoidable records other than `explicit-any`, in 
 
 Current counts are in the README's tables; this section is a dated snapshot and is not updated.
 
+## Places to speed up: writes through `any`
+
+A property that code without types may write can hold a value its field cannot. Such a property is written
+through a setter that checks the value, a value that does not fit is kept beside the object, and the object is
+shared (`untyped_names.rs`, `stray_storage.rs`). A program without such a write pays nothing. Least CPU time,
+30 December 2026:
+
+| Program | Before | With the check |
+| --- | ---: | ---: |
+| writes `(o as any)[key] = v` in a loop | 73 ms | 165 ms |
+| builds many records of a type that is written through `any`, and reads them | 141 ms | 735 ms |
+
+Before, the second program printed a wrong sum.
+
+- **The computed write.** The setter compares the key, as text, with each property's name, then checks the value.
+- **The many records.** Each record is an allocation of its own, because the untyped code and the typed code must
+  see one object. A record that no untyped code can reach could stay a plain value: today the *type* is marked, and
+  with it every record of the type and of the types it meets.
+- **date-fns** is the same question in size: one computed write in `setDefaultOptions` marks 229 of its 236 groups
+  of types, about 8,000 generated lines.
+
 ## Order of work
 
 Take the largest non-`any` reason on the current milestone's files and fix it with a general rule. A type

@@ -2,14 +2,14 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14563,
+      "concrete": 14628,
       "generic": 352,
-      "erased": 3307
+      "erased": 3328
     },
     "reads": {
       "concrete": 2209,
       "generic": 114,
-      "erased": 661
+      "erased": 680
     },
     "calls": {
       "concrete": 2111,
@@ -47,14 +47,14 @@
   "programs": {
     "src/compose.test.ts": {
       "values": {
-        "concrete": 1016,
+        "concrete": 1017,
         "generic": 0,
-        "erased": 291
+        "erased": 293
       },
       "reads": {
         "concrete": 126,
         "generic": 0,
-        "erased": 18
+        "erased": 19
       },
       "calls": {
         "concrete": 181,
@@ -64,14 +64,14 @@
     },
     "src/compose.ts": {
       "values": {
-        "concrete": 56,
+        "concrete": 58,
         "generic": 4,
-        "erased": 28
+        "erased": 30
       },
       "reads": {
         "concrete": 7,
         "generic": 0,
-        "erased": 3
+        "erased": 5
       },
       "calls": {
         "concrete": 2,
@@ -81,14 +81,14 @@
     },
     "src/context.ts": {
       "values": {
-        "concrete": 274,
+        "concrete": 278,
         "generic": 48,
-        "erased": 33
+        "erased": 35
       },
       "reads": {
         "concrete": 56,
         "generic": 8,
-        "erased": 17
+        "erased": 19
       },
       "calls": {
         "concrete": 19,
@@ -183,14 +183,14 @@
     },
     "src/hono-base.ts": {
       "values": {
-        "concrete": 289,
+        "concrete": 302,
         "generic": 71,
-        "erased": 103
+        "erased": 112
       },
       "reads": {
         "concrete": 62,
         "generic": 7,
-        "erased": 59
+        "erased": 67
       },
       "calls": {
         "concrete": 36,
@@ -285,7 +285,7 @@
     },
     "src/middleware/cors/index.ts": {
       "values": {
-        "concrete": 111,
+        "concrete": 114,
         "generic": 0,
         "erased": 39
       },
@@ -438,14 +438,14 @@
     },
     "src/middleware/timeout/index.test.ts": {
       "values": {
-        "concrete": 252,
+        "concrete": 256,
         "generic": 0,
-        "erased": 32
+        "erased": 36
       },
       "reads": {
         "concrete": 60,
         "generic": 0,
-        "erased": 0
+        "erased": 4
       },
       "calls": {
         "concrete": 48,
@@ -489,14 +489,14 @@
     },
     "src/middleware/trailing-slash/index.ts": {
       "values": {
-        "concrete": 139,
+        "concrete": 141,
         "generic": 0,
-        "erased": 0
+        "erased": 2
       },
       "reads": {
         "concrete": 56,
         "generic": 0,
-        "erased": 0
+        "erased": 2
       },
       "calls": {
         "concrete": 12,
@@ -948,7 +948,7 @@
     },
     "src/utils/body.test.ts": {
       "values": {
-        "concrete": 495,
+        "concrete": 531,
         "generic": 0,
         "erased": 223
       },

@@ -60,8 +60,8 @@ pub(crate) struct CountedCalls {
 }
 
 impl CountedCalls {
-    /// Reads every call of `mir`.
-    pub(crate) fn of(mir: &Mir) -> Self {
+    /// Reads every call of `mir`; `views` are its views.
+    pub(crate) fn of(mir: &Mir, views: &crate::structural_views::StructuralViews) -> Self {
         let counting = counting_functions(mir);
         if counting.is_empty() {
             return Self::default();
@@ -71,7 +71,7 @@ impl CountedCalls {
         for body in mir.bodies() {
             let is_other = |callee: &Operand| {
                 let (slots, shared) =
-                    known.get_or_init(|| (SlotFunctions::of(mir), SharedLocals::of(mir)));
+                    known.get_or_init(|| (SlotFunctions::of(mir, views), SharedLocals::of(mir)));
                 let own = OwnBody::of(mir, body, shared);
                 HeldFunction::of(mir, &own, body.locals, callee).is_some_and(|held| {
                     slots.only_holds(mir, &held, |called| !counts_its_list(called))

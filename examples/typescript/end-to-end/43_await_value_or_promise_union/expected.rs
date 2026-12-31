@@ -904,6 +904,9 @@ fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
 #[allow(dead_code)]
 fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// What `call` answers, or the panic a `catch` around it receives.
+#[allow(dead_code)]
+fn smelt_catch_panic<T>(call: impl FnOnce() -> T) -> ::std::thread::Result<T> { smelt_panic_catch_enter(); let caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)); smelt_panic_catch_leave(); caught }
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
@@ -3161,20 +3164,28 @@ async fn smelt_await_flatten(value: SmeltUnknown) -> Result<SmeltUnknown, Box<dy
 /// Run one promise continuation handler over a settled value.
 #[allow(dead_code)]
 async fn smelt_promise_continue(handler: Option<SmeltUnknown>, value: SmeltUnknown) -> Result<SmeltUnknown, Box<dyn std::error::Error>> {
-    match handler {
-        Some(SmeltUnknown::Function(handler)) => smelt_await_flatten((handler)(::std::vec![value])?).await,
-        _ => Ok(value),
+    match handler.as_ref().and_then(smelt_erased_callable) {
+        Some(handler) => smelt_await_flatten((handler)(::std::vec![value])?).await,
+        None => Ok(value),
     }
 }
 
+/// The rejection `error` given to `handler`, or passed on where that is no function.
+#[allow(dead_code)]
+async fn smelt_promise_recover(handler: Option<SmeltUnknown>, error: Box<dyn std::error::Error>) -> Result<SmeltUnknown, Box<dyn std::error::Error>> {
+    match handler.as_ref().and_then(smelt_erased_callable) {
+        Some(handler) => smelt_await_flatten((handler)(::std::vec![smelt_thrown_value(&*error)])?).await,
+        None => Err(error),
+    }
+}
 
 /// Read a modeled member off an erased promise (`then`/`catch`/`finally`).
 #[allow(dead_code)]
 fn smelt_promise_member(promise: &SmeltPromise, field: &str) -> SmeltUnknown {
     let member: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = match field {
-        "then" => { let source = promise.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let reader = source.clone(); let on_fulfilled = smelt_args.first().cloned(); let on_rejected = smelt_args.get(1).cloned(); Ok(source.smelt_react(Box::pin(async move { match reader.smelt_reaction_read().await { Ok(value) => smelt_promise_continue(on_fulfilled, value).await, Err(error) => match on_rejected { Some(handler) => smelt_promise_continue(Some(handler), smelt_thrown_value(&*error)).await, None => Err(error) } } }))) }) }
-        "catch" => { let source = promise.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let reader = source.clone(); let on_rejected = smelt_args.first().cloned(); Ok(source.smelt_react(Box::pin(async move { match reader.smelt_reaction_read().await { Ok(value) => Ok(value), Err(error) => smelt_promise_continue(on_rejected, smelt_thrown_value(&*error)).await } }))) }) }
-        "finally" => { let source = promise.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let reader = source.clone(); let on_settled = smelt_args.first().cloned(); Ok(source.smelt_react(Box::pin(async move { let settled = reader.smelt_reaction_read().await; if let Some(SmeltUnknown::Function(handler)) = on_settled { (handler)(::std::vec![])?; } settled }))) }) }
+        "then" => { let source = promise.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let reader = source.clone(); let on_fulfilled = smelt_args.first().cloned(); let on_rejected = smelt_args.get(1).cloned(); Ok(source.smelt_react(Box::pin(async move { match reader.smelt_reaction_read().await { Ok(value) => smelt_promise_continue(on_fulfilled, value).await, Err(error) => smelt_promise_recover(on_rejected, error).await } }))) }) }
+        "catch" => { let source = promise.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let reader = source.clone(); let on_rejected = smelt_args.first().cloned(); Ok(source.smelt_react(Box::pin(async move { match reader.smelt_reaction_read().await { Ok(value) => Ok(value), Err(error) => smelt_promise_recover(on_rejected, error).await } }))) }) }
+        "finally" => { let source = promise.clone(); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let reader = source.clone(); let on_settled = smelt_args.first().cloned(); Ok(source.smelt_react(Box::pin(async move { let settled = reader.smelt_reaction_read().await; if let Some(handler) = on_settled.as_ref().and_then(smelt_erased_callable) { smelt_await_flatten((handler)(::std::vec![])?).await?; } settled }))) }) }
         _ => return SmeltUnknown::Undefined,
     };
     SmeltUnknown::Function(member)
@@ -3507,6 +3518,18 @@ fn smelt_value_of_method(receiver: SmeltUnknown) -> SmeltUnknown {
 }
 /// Box a primitive the way `Object(value)` does; objects pass through.
 fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = match value { SmeltUnknown::Number(_) => ("__smelt_number", value), SmeltUnknown::Bool(_) => ("__smelt_boolean", value), SmeltUnknown::Symbol(_) => ("__smelt_symbol", value), SmeltUnknown::String(_) => ("__smelt_string", value), SmeltUnknown::Null | SmeltUnknown::Undefined => return SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), other => return other }; let fields = Vec::from([(marker.to_owned(), SmeltUnknown::Bool(true)), ("value".to_owned(), boxed)]); SmeltUnknown::Object(SmeltObject::new(fields)) }
+
+/// The number an erased value holds: a date's time, a text's or a boolean's
+/// number, `NaN` for what has none.
+fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
+    match value {
+        SmeltUnknown::Number(value) => *value,
+        SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
+        SmeltUnknown::String(value) => smelt_js_string_to_number(value),
+        SmeltUnknown::Bool(value) => f64::from(u8::from(*value)),
+        SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
+    }
+}
 
 /// Resolve the AbortSignal record behind an abort controller or signal object.
 fn smelt_abort_signal_object(object: &SmeltObject) -> Option<SmeltObject> { if object.contains_key("__smelt_abortsignal") { return Some(object.clone()); } match object.get("signal") { Some(SmeltUnknown::Object(signal)) if signal.contains_key("__smelt_abortsignal") => Some(signal), _ => None } }
@@ -5291,15 +5314,37 @@ impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq
     }
 }
 
+/// What a string literal says.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltLiteral { Text(&'static str), Units(&'static [u16]) }
+
+/// The text of the literal `slot` belongs to, built when it is first read.
+#[allow(dead_code)]
+#[inline]
+fn smelt_literal_text(slot: &'static ::std::thread::LocalKey<::std::cell::Cell<Option<&'static JsString>>>, literal: SmeltLiteral) -> &'static JsString {
+    if let Some(text) = slot.get() { return text; }
+    let text = smelt_new_literal_text(literal);
+    slot.set(Some(text));
+    text
+}
+
+#[allow(dead_code)]
+#[cold]
+#[inline(never)]
+fn smelt_new_literal_text(literal: SmeltLiteral) -> &'static JsString {
+    Box::leak(Box::new(match literal { SmeltLiteral::Text(text) => JsString::from(text), SmeltLiteral::Units(units) => JsString::from_units(units) }))
+}
+
 /// The text of a string literal: built once, and lent to each evaluation.
 #[allow(unused_macros)]
 macro_rules! smelt_text {
     (@shared $text:expr) => {{
-        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
-        TEXT.with(|text| *text)
+        thread_local! { static TEXT: ::std::cell::Cell<Option<&'static JsString>> = const { ::std::cell::Cell::new(None) }; }
+        smelt_literal_text(&TEXT, $text)
     }};
-    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
-    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+    ([$($unit:literal),*]) => { smelt_text!(@shared SmeltLiteral::Units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared SmeltLiteral::Text($text)) };
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
@@ -5821,8 +5866,8 @@ impl IntoSmeltUnknown for SmeltUnion7 {
 impl SmeltUnion7 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "number | object");
-        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(match &value { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }); }
-        Self::M1({ let smelt_erased_future = (value).into_smelt_unknown(); SmeltFuture::from_erased(smelt_erased_future, move |smelt_awaited| Ok::<_, Box<dyn std::error::Error>>(match smelt_seen_not_null(&smelt_awaited, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN })) })
+        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_untyped_number(&value)); }
+        Self::M1({ let smelt_erased_future = (value).into_smelt_unknown(); SmeltFuture::from_erased(smelt_erased_future, move |smelt_awaited| Ok::<_, Box<dyn std::error::Error>>(smelt_untyped_number(smelt_seen_not_null(&smelt_awaited, "number")))) })
     }
 }
 impl PartialEq for SmeltUnion7 {

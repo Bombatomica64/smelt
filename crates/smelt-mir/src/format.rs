@@ -257,8 +257,7 @@ macro_rules! render_op_field {
 /// generated arm per op-table entry.
 macro_rules! define_rvalue_text {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
@@ -540,8 +539,7 @@ fn callee_text(callee: &Callee) -> String {
 /// Generates [`op_call_text`] from the op table's `call` facts.
 macro_rules! define_op_call_text {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {

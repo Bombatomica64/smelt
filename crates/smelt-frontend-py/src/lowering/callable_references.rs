@@ -27,11 +27,17 @@ impl ModuleBuilder<'_> {
             let takes = self.method_takes(instance, "__call__");
             return Self::held_reference(arg, "__call__", (&params, arity), takes);
         }
+        if let Some(lambda) = self.operator_lambda(arg) {
+            return Some(CallableReference { lambda, takes: None });
+        }
         match arg {
             Expr::Name(name) => {
                 let spelled = name.id.as_str();
                 if self.scope.locals.contains_key(spelled) {
                     return self.nested_reference(spelled, &params, body);
+                }
+                if let Some(template) = self.lambda_named(spelled).filter(|template| self.reads_as_written(template)) {
+                    return Some(CallableReference { lambda: template.lambda, takes: None });
                 }
                 if let Some(binding) = self.scope.partials.get(spelled) {
                     if self.takes_a_keyword(binding) {

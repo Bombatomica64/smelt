@@ -1,0 +1,15 @@
+dict_values([Item(1), Item(2)]) True False [1, 2]
+dict_values([Item(9), Item(2)]) 11 Item(9)
+3 1 ['q']
+[('a', 1), ('a', 2), ('b', 3)] dict_keys list dict
+True False False False True False
+True True {'k'} True True
+['a', 'z'] ['b'] set() {'a'} True
+True True True False 1
+[1, 1, 2, 2] {'a'} True True
+{'a': 1} {'a': 1, 'q': 1} {'k': 1} {'q'}
+dict_keys(['a']) and dict_values([1]) dict_items([('a', 1)])     dict_keys(['a'])
+no empty [] False
+yes dict_keys(['x'])
+found dict_keys(['x'])
+k dict_keys(['in', 'more'])

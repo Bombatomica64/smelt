@@ -419,6 +419,26 @@ mod map_and_set_family {
         assert_eq!(map.insert(f64::NAN, 10), Some(9), "SameValueZero after promotion");
     }
 
+    /// `get_ref` answers what `get` does, without a copy: the value where it is, under
+    /// the same rule for keys, and nothing for a key that is not there.
+    #[test]
+    fn map_value_is_found_where_it_is() {
+        let map = SmeltJsMap::from([(0.0, vec![1]), (f64::NAN, vec![2, 3])]);
+        let mut alias = map.clone();
+        for key in [0.0, -0.0, f64::NAN, 1.0] {
+            assert_eq!(map.get_ref(&key).as_deref(), map.get(&key).as_ref(), "key {key}");
+        }
+        let held = map.get_ref(&0.0);
+        assert!(alias.store.try_borrow_mut().is_err(), "the map is borrowed by either name");
+        assert_eq!(held.as_deref(), Some(&vec![1]), "the value");
+        drop(held);
+        let missing = map.get_ref(&1.0);
+        assert!(alias.store.try_borrow_mut().is_ok(), "nothing found borrows nothing");
+        assert!(missing.is_none(), "no value");
+        alias.clear();
+        assert!(map.get_ref(&0.0).is_none(), "written by the other name");
+    }
+
     /// `Map` compares keys with SameValueZero: `NaN` equals itself and `0` is `-0`.
     #[test]
     fn map_keys_use_same_value_zero() {
@@ -573,6 +593,7 @@ mod unknown_family {
             SmeltUnknown::Number(0.0),
             SmeltUnknown::Number(-0.0),
             SmeltUnknown::Number(f64::NAN),
+            SmeltUnknown::BigInt(::num_bigint::BigInt::ZERO),
             text(""),
         ] {
             assert!(!smelt_erased_truthy(&falsy), "{falsy:?} is falsy");
@@ -586,6 +607,30 @@ mod unknown_family {
         ] {
             assert!(smelt_erased_truthy(&truthy), "{truthy:?} is truthy");
         }
+    }
+
+    /// A read at a declared type: a number object and a date are their number, an
+    /// absent value is no text, and a `bigint` is no number.
+    #[test]
+    fn untyped_values_read_at_a_type() {
+        let boxed = smelt_box_value(SmeltUnknown::Number(4.0));
+        let date = SmeltUnknown::Object(SmeltObject::new(Vec::from([(
+            JsString::from("__smelt_date"),
+            SmeltUnknown::Number(5.0),
+        )])));
+        for (value, number, read) in [
+            (boxed, 4.0, "4"),
+            (date, 5.0, "[object Object]"),
+            (text(" 7 "), 7.0, " 7 "),
+            (SmeltUnknown::Bool(true), 1.0, "true"),
+        ] {
+            assert_eq!(smelt_untyped_number(&value).to_bits(), f64::to_bits(number), "{value:?} as a number");
+            assert_eq!(smelt_untyped_text(value.clone()).to_string(), read, "{value:?} as a text");
+        }
+        assert!(smelt_untyped_number(&SmeltUnknown::Null).is_nan(), "null has no number");
+        assert_eq!(smelt_untyped_utf8_text(&SmeltUnknown::Undefined), "", "undefined has no text");
+        let big = SmeltUnknown::BigInt(::num_bigint::BigInt::from(1));
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| smelt_untyped_number(&big))).is_err(), "1n is no number");
     }
 
     /// `typeof` spells the eight answers, including the `null` wart.
@@ -1178,6 +1223,23 @@ mod number_family {
         assert_eq!(smelt_math_round(-1.5), -1.0, "the tie goes up");
         assert_eq!(smelt_math_round(2.5), 3.0, "and up here too");
         assert!(smelt_math_round(-0.4).is_sign_negative(), "-0 keeps its sign");
+    }
+
+    /// The integer path of `%` answers what `fmod` does, sign of zero included.
+    #[test]
+    fn number_remainder_is_fmod() {
+        let whole = [0.0, 1.0, 2.0, 3.0, 7.0, 700.0, 2_147_483_647.0, 9_007_199_254_740_993.0];
+        let wide = [9_223_372_036_854_774_784.0, 9_223_372_036_854_775_808.0, 1e300, f64::MAX];
+        let other = [0.5, 1.5, 5e-324, 0.1, f64::INFINITY, f64::NAN];
+        let positive = whole.iter().chain(&wide).chain(&other).copied();
+        let values: Vec<f64> = positive.flat_map(|value| [value, -value]).collect();
+        for dividend in &values {
+            for divisor in &values {
+                let (ours, fmod) = (smelt_number_remainder(*dividend, *divisor), dividend % divisor);
+                let same = ours.to_bits() == fmod.to_bits() || (ours.is_nan() && fmod.is_nan());
+                assert!(same, "{dividend} % {divisor}: {ours}, not {fmod}");
+            }
+        }
     }
 
     /// `Math.max`/`Math.min` answer `NaN` when either operand is `NaN`, and

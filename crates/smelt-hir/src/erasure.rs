@@ -95,6 +95,10 @@ pub enum ErasureReason {
     /// Python dynamic metadata (`__dict__`, `getattr` on an untyped object):
     /// the source language itself makes the value dynamic.
     DynamicMetadata,
+    /// A type parameter of a record or class that holds itself at a larger type argument each
+    /// time (`interface Nest<T> { next?: Nest<T[]> }`): no finite set of Rust types has all its
+    /// instances.
+    EndlessInstances,
     /// Codegen: a type parameter resolved to erased (no Rust generic carries
     /// it at this site).
     ErasedGeneric,
@@ -315,6 +319,14 @@ pub static ERASURE_REASONS: [ErasureReasonInfo; ErasureReason::COUNT] = [
         "Python dynamic metadata the source language itself makes dynamic",
     ),
     info(
+        ErasureReason::EndlessInstances,
+        "endless-instances",
+        "erasure/endless-instances",
+        ErasureClass::Legitimate,
+        ErasureSeverity::Allow,
+        "a type that holds itself at a larger type argument each time, which has no finite set of Rust types",
+    ),
+    info(
         ErasureReason::ErasedGeneric,
         "erased-generic",
         "erasure/erased-generic",
@@ -393,7 +405,7 @@ const _: () = {
 
 impl ErasureReason {
     /// Number of reasons.
-    pub const COUNT: usize = 20;
+    pub const COUNT: usize = 21;
 
     /// The static description of this reason.
     #[must_use]
@@ -531,6 +543,7 @@ mod tests {
             ErasureReason::RuntimeNarrowing,
             ErasureReason::TestHarness,
             ErasureReason::DynamicMetadata,
+            ErasureReason::EndlessInstances,
         ];
         for reason in ErasureReason::all() {
             let expected = if legitimate.contains(&reason) {

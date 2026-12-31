@@ -57,6 +57,28 @@ fn a_property_of_a_generic_class_is_looked_at_after_any_wrote() -> TestResult {
     verify_node_parity("marked_generic_class")
 }
 
+/// Rule (#706): the same for a generic class that no class extends, and for a property
+/// whose type is a parameter: a text in a `V` that is `number` was read as `NaN`. A view
+/// of the object at other type arguments writes and reads what the object keeps.
+#[test]
+fn a_generic_class_without_subclasses_keeps_what_any_wrote() -> TestResult {
+    verify_node_parity("marked_class_without_subclass")
+}
+
+/// Rule (#706): a key no type of an instance declares is asked of the object, a literal
+/// one too, and one that only a subclass declares of its class.
+#[test]
+fn a_known_key_is_asked_of_the_instance() -> TestResult {
+    verify_node_parity("key_asked_of_an_instance")
+}
+
+/// Rule (#706): a `switch` compares strictly, so it takes any value a property holds,
+/// where it threw the `TypeError` of a use that needs the declared type.
+#[test]
+fn a_switch_takes_whatever_a_property_holds() -> TestResult {
+    verify_node_parity("switch_on_a_kept_value")
+}
+
 /// Rule (#706): an object that was stored as a dictionary, and is then read as a
 /// record, is one object for both, whatever either is given.
 ///

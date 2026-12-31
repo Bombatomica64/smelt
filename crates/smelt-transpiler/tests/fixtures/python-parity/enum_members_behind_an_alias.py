@@ -1,4 +1,4 @@
-"""A list declared through an alias keeps the text alone (`docs/python-differences.md`)."""
+"""A list declared through an alias keeps the members put in it by either name."""
 
 from enum import StrEnum
 

@@ -40,28 +40,25 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// `iter`, the value of `source`, as what a `for` clause steps through: a
+    /// `iter` as what a `for` clause steps through: a
     /// live walk over a `dict`, a `set` or a view of a `dict` (`d.items()`), and
     /// [`Self::for_iterable`] for everything else.
     ///
     /// The walk copies nothing, and raises `RuntimeError` when the loop changes
-    /// the collection's size, as `CPython`'s iterators do. A view is one only
-    /// where the source writes the call: `list(d.items())` lowers to the same
-    /// projection, and is the copy a program makes in order to change `d`.
-    fn walked_iterable(&mut self, source: &Expr, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+    /// the collection's size, as `CPython`'s iterators do. `list(d.items())` is
+    /// no view, but the copy a program makes in order to change `d`.
+    fn walked_iterable(&mut self, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
         let Some(lowered) = usize::try_from(iter.0).ok().and_then(|index| body.exprs.get(index)) else {
             return iter;
         };
         let span = lowered.span;
-        let is_view = matches!(source, Expr::Call(call) if matches!(
-            call.func.as_ref(),
-            Expr::Attribute(attr) if matches!(attr.attr.as_str(), "keys" | "values" | "items")
-        ));
+        let held = self.held_view(iter, body);
         let (op, collection) = match lowered.kind {
-            ExprKind::DictProjection { op, dict } if is_view => (op, dict),
-            _ => (DictProjectionOp::Keys, iter),
+            ExprKind::DictProjection { op, dict } if Self::written_view(iter, body).is_some() => (op, dict),
+            _ => (DictProjectionOp::Keys, held.map_or(iter, |(view, ..)| view)),
         };
         let (set, yield_ty) = match self.ctx.krate.types.get(Self::expr_ty(body, collection)) {
+            _ if let Some((_, _, item)) = held => (false, item),
             Some(Type::Set(item)) => (true, *item),
             Some(Type::Dict(key, value)) => {
                 let entry = (*key, *value);

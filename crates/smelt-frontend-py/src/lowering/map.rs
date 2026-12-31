@@ -8,10 +8,10 @@ impl ModuleBuilder<'_> {
         let Expr::Attribute(attr) = call.func.as_ref() else {
             return Ok(None);
         };
-        let op = match attr.attr.as_str() {
-            "keys" => DictProjectionOp::Keys,
-            "values" => DictProjectionOp::Values,
-            "items" => DictProjectionOp::Entries,
+        let (op, view) = match attr.attr.as_str() {
+            "keys" => (DictProjectionOp::Keys, View::Keys),
+            "values" => (DictProjectionOp::Values, View::Values),
+            "items" => (DictProjectionOp::Entries, View::Items),
             _ => return Ok(None),
         };
         let span = self.span(call.range());
@@ -59,6 +59,9 @@ impl ModuleBuilder<'_> {
                 self.intern_type(Type::List(entry_ty))
             }
         };
+        if let Some(&Type::List(item)) = self.ctx.krate.types.get(ty) {
+            self.push_view((view, item), dict, span, body);
+        }
         Ok(Some(body.push_expr(HirExpr {
             kind: ExprKind::DictProjection { op, dict },
             ty,

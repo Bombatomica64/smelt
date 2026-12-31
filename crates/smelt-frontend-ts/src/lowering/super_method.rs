@@ -96,7 +96,7 @@ impl ModuleBuilder<'_> {
         let return_ty = self.substitute_type_params(declared_return, &at_base);
         let callee_ty = self.item_expr_type(item, span)?;
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(item, self.source_type_args(call.span)),
+            kind: ExprKind::Item(item, self.source_call_type_args(call)),
             ty: callee_ty,
             span,
         });

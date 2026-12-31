@@ -132,12 +132,14 @@ mod claimed_answer;
 mod class_getter_slot;
 mod class_keyed_read;
 mod class_keyed_write;
+pub(crate) mod class_receivers;
 mod closure_call;
 mod closures;
 mod coercion;
 pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
+mod looked_up;
 mod part_ref;
 mod proto_argument;
 pub(crate) mod record_absence;
@@ -814,7 +816,7 @@ impl EmitContext {
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
             shared_locals: ::std::cell::OnceCell::new(),
-            counted_calls: counted_calls::CountedCalls::of(mir),
+            counted_calls: counted_calls::CountedCalls::of(mir, &structural_views),
             lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
             generics: RefCell::default(),
             generic_candidates: std::rc::Rc::default(),

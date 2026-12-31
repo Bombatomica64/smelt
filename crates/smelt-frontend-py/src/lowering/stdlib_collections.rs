@@ -351,7 +351,9 @@ impl ModuleBuilder<'_> {
         ) {
             return Ok(None);
         }
-        let set = self.expression(&attr.value, body)?;
+        let receiver = self.expression(&attr.value, body)?;
+        // The one method of a set that `d.keys()` and `d.items()` have.
+        let set = if method == "isdisjoint" { self.view_as_set(receiver, body) } else { receiver };
         let set_ty = Self::expr_ty(body, set);
         let Some(Type::Set(set_element_ty)) = self.ctx.krate.types.get(set_ty) else {
             return Ok(None);

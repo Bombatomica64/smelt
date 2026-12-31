@@ -217,7 +217,7 @@ impl ruff_python_ast::visitor::transformer::Transformer for InstanceNames<'_> {
 
 /// Writes each quoted annotation (`"Cage[A]"`) as the type it names, so what a
 /// copy replaces in annotations is seen in it.
-struct QuotedAnnotations;
+pub(crate) struct QuotedAnnotations;
 
 impl ruff_python_ast::visitor::transformer::Transformer for QuotedAnnotations {
     fn visit_annotation(&self, annotation: &mut Expr) {

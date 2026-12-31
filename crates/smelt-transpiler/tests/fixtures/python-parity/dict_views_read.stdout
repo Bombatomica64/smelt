@@ -1,0 +1,11 @@
+['a', 'b', 'c'] ['a', 'b', 'd'] 3 5
+a|b
+z
+a|b
+q
+{'a': 1, 'b': 2} [(0, 'a'), (1, 'b')] ['b', 'a']
+('a', 1);[('b', 2)];a;b
+a b a a True
+['a', 'b', 'm'] True True True dict_keys([]) False
+dict_values([1, 2]) 2 [2, 4] True
+['a', 'b']

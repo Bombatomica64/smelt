@@ -335,7 +335,7 @@ impl FunctionEmitter<'_> {
     fn slot_functions(&self) -> &SlotFunctions {
         self.context
             .slot_functions
-            .get_or_init(|| SlotFunctions::of(self.mir))
+            .get_or_init(|| SlotFunctions::of(self.mir, self.context.structural_views()))
     }
 
     /// The closure every store into `slot` creates, when they agree on one

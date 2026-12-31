@@ -53,6 +53,9 @@ impl ModuleBuilder<'_> {
         }) {
             return None;
         }
+        if crate::lowering::is_operator_function(&path) {
+            return Some(SmeltError::unsupported(span, format!("`{path}` gives a function typed only where it is called; annotate what holds it with `Callable[...]`")));
+        }
         Some(SmeltError::unsupported(
             span,
             format!("`{path}` is not supported: Smelt has no mapping for this imported API"),

@@ -1,0 +1,9 @@
+<Color.RED: 'red'> True
+'plain' False
+['a', <Color.RED: 'red'>, <Color.BLUE: 'blue'>]
+[<Color.RED: 'red'>]
+[<Color.BLUE: 'blue'>] <Color.RED: 'red'> none
+{'a': [<Color.BLUE: 'blue'>]}
+{'k': ['a', <Color.RED: 'red'>, <Color.BLUE: 'blue'>, 'end']} 4
+<Color.RED: 'red'> 'x'
+<Color.BLUE: 'blue'>

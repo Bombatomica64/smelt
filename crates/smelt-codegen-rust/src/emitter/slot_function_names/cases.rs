@@ -264,7 +264,8 @@ fn answer_of(text: &str, ask: &Value) -> Option<&'static str> {
     assert!(read.is_ok(), "{read:?}\n{text}");
     let mir = smelt_mir::lower_hir(&ctx.krate).ok()?;
     let held = asked(&mir, ask)?;
-    let typed = SlotFunctions::of(&mir).only_holds(&mir, &held, |body| body.rest.is_none());
+    let typed = SlotFunctions::of(&mir, &crate::structural_views::StructuralViews::default())
+        .only_holds(&mir, &held, |body| body.rest.is_none());
     Some(if typed { "typed" } else { "whole" })
 }
 

@@ -780,6 +780,15 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
+        let shown = match method {
+            Method::Keys => Some(View::Keys),
+            Method::Values => Some(View::Values),
+            Method::Items => Some(View::Items),
+            _ => None,
+        };
+        if let (Some(view), Some(&Type::List(item))) = (shown, self.ctx.krate.types.get(ty)) {
+            self.push_view((view, item), receiver, span, body);
+        }
         Ok(Self::py_collection_op(method, receiver, operands, ty, span, body))
     }
 
@@ -1007,11 +1016,14 @@ impl ModuleBuilder<'_> {
         Some(Self::py_collection_op(method, iter, Vec::new(), ty, span, body))
     }
 
-    /// `len(container)`, a machine integer.
+    /// `len(container)`, also of a view the program holds: a machine integer.
     fn py_collection_len(&mut self, operand: smelt_hir::ExprId, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
-        self.py_collection_of(Self::expr_ty(body, operand))?;
+        let measured = match self.held_view(operand, body) {
+            Some((view, ..)) => view,
+            None => self.py_collection_of(Self::expr_ty(body, operand)).map(|_| operand)?,
+        };
         let ty = self.intern_type(Type::Int);
-        Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Len, operand, Vec::new(), ty, span, body))
+        Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Len, measured, Vec::new(), ty, span, body))
     }
 
     /// `needle in container`: a deque's element test, the others' key test.

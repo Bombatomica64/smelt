@@ -285,15 +285,18 @@ fn smelt_stray_remove(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl FnO
 #[allow(dead_code)]
 fn smelt_stray_order(object: &dyn SmeltLiveObject) -> Vec<JsString> { smelt_live_present(object).into_iter().map(|(key, _)| key).collect() }
 /// Whether `value` is one of `T`'s, for a type with no single runtime tag: it
-/// comes back unchanged. A value a record type is asked to hold is converted,
-/// which checks it.
+/// comes back unchanged, or as a copy of its kind for an object. A value a record
+/// type is asked to hold is converted, which checks it.
 #[allow(dead_code)]
 fn smelt_stray_fits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown) -> bool {
     // @smelt:if int32_values
     if !T::smelt_admits(value) { return false; }
     // @smelt:end
     if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { return matches!(T::smelt_from_unknown(value.clone()).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined); }
-    T::HOLDS_RECORD || matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) || T::smelt_from_unknown(value.clone()).into_smelt_unknown().same_js_key(value)
+    if T::HOLDS_RECORD { return true; }
+    let held = T::smelt_from_unknown(value.clone()).into_smelt_unknown();
+    //~ An object of a type that is no record may be copied on the way: its kind stays.
+    match value { SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) => ::std::mem::discriminant(&held) == ::std::mem::discriminant(value), _ => held.same_js_key(value) }
 }
 /// `entries`, the fields of the object at `address`, as the object has them.
 #[allow(dead_code)]

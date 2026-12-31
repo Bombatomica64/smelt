@@ -134,6 +134,8 @@ impl ModuleBuilder<'_> {
                 || type_param_declaration_name(stmt).is_some()
                 || matches!(stmt, Stmt::Assign(assign) if self.is_class_constant(assign, &classes))
                 || Self::lambda_with_call_metadata(value)
+                // It is typed where it is called.
+                || annotation.is_none() && value.is_lambda_expr() && self.module_single_binding.contains(name)
             {
                 continue;
             }

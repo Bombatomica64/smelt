@@ -18,6 +18,7 @@ use std::{
 use serde::Serialize;
 use smelt_codegen_rust::PlannedMir;
 use smelt_frontend_ts::{DeclaredTypeName, ModuleKey, ScannedTypeNames};
+use smelt_hir::endless_params::EndlessParams;
 use smelt_hir::{FileId, ModuleId};
 use smelt_stdlib::DiagnosticCategory;
 
@@ -55,6 +56,8 @@ pub(crate) struct LoweredCrate {
     pub(crate) modules: Vec<(String, ModuleId)>,
     /// The text every source was lowered from.
     pub(crate) sources: LoweredSources,
+    /// The MIR of the crate, where [`lower_agreeing`] had to ask it something.
+    pub(crate) mir: Option<smelt_mir::Mir>,
 }
 
 impl LoweredCrate {
@@ -431,8 +434,27 @@ pub(crate) struct ReadyLowering {
 struct Learned {
     /// The Python classes whose members no container keeps as they are.
     left_out: BTreeSet<String>,
-    /// The records whose objects may own properties their type does not declare.
-    open_records: BTreeSet<String>,
+    /// The records whose objects own what their type declares and no more, once a record
+    /// that is read at a computed key is not one of them.
+    closed_records: Option<BTreeSet<String>>,
+    /// The type parameters without an end of instances.
+    endless_params: EndlessParams,
+}
+
+impl Learned {
+    /// Take `open`, records of `krate`, from those that are closed. Answers whether one of
+    /// them was.
+    fn open(&mut self, krate: &smelt_hir::Crate, open: &BTreeSet<String>) -> bool {
+        let Some(closed) = &mut self.closed_records else {
+            let mut closed = record_names(krate);
+            closed.retain(|record| !open.contains(record));
+            self.closed_records = Some(closed);
+            return true;
+        };
+        let before = closed.len();
+        closed.retain(|record| !open.contains(record));
+        closed.len() < before
+    }
 }
 
 /// Runs what every lowering does first, in the order it must happen: the
@@ -448,7 +470,8 @@ fn prepare_run<'run>(
     let lowering = SeededLowering::new(seed)
         .in_project(&run.project_dir)
         .leaving_out(&learned.left_out)
-        .with_open_records(&learned.open_records)
+        .with_closed_records(learned.closed_records.as_ref())
+        .with_endless_params(&learned.endless_params)
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
 }
@@ -461,7 +484,7 @@ fn lower_run(
     lower_agreeing(run, inputs).1
 }
 
-/// [`lower_run`], and what had to be learned for it. Two things are known of the lowered
+/// [`lower_run`], and what had to be learned for it. Three things are known of the lowered
 /// program alone, and the sources are lowered again with them.
 ///
 /// A container keeps the members of an `Enum` as they are where the program asks for
@@ -471,8 +494,21 @@ fn lower_run(
 /// their types say.
 ///
 /// A record that is read at a computed key may own properties it does not declare
-/// (`smelt_codegen_rust::open_records`). Which objects a program makes, and what it adds
-/// to them, does not depend on how it is lowered, so that is asked until it is known.
+/// (`smelt_codegen_rust::open_records`). What such a read answers has another type then, and
+/// so have the records it is put in, which the program did not have before. Nothing is known
+/// of those, so they are taken for open: asking for them in turn is one more lowering for
+/// each step a value makes from record to record.
+///
+/// The first lowering finds every open record of the program, and the second is the last one
+/// for them unless a function gets a body of its own for one: what that body builds of the
+/// record's keys (`Partial<T>`) is then a record it adds properties to.
+///
+/// A type parameter that grows each time its record is held again has no end of instances
+/// (`smelt_hir::endless_params`), and is erased. This is asked first, since a program with
+/// one cannot be made into MIR.
+///
+/// Each time adds a class or a type parameter, or takes a record from those that are closed,
+/// of which a program has so many.
 fn lower_agreeing(
     run: &ManifestLowering,
     inputs: ModuleInputs<'_>,
@@ -484,31 +520,65 @@ fn lower_agreeing(
             Err(error) => return (learned, Err(error)),
         };
         let kept = prepared.lowering.classes_in_containers();
-        let lowered = lower_prepared(run, inputs, prepared);
-        let asks_records = learned.open_records.is_empty()
-            && lowered
-                .as_ref()
-                .is_ok_and(|whole| !whole.krate.keyed_record_reads.is_empty());
+        let mut lowered = lower_prepared(run, inputs, prepared);
+        if let Ok(whole) = &lowered
+            && learned.endless_params.extend_from(&whole.krate)
+        {
+            continue;
+        }
         let mir = lowered
             .as_ref()
             .ok()
-            .filter(|_| asks_records || !kept.is_empty())
+            .filter(|whole| !whole.krate.keyed_record_reads.is_empty() || !kept.is_empty())
             .and_then(|whole| lower(&whole.krate).ok());
-        let open_records = mir
-            .as_ref()
-            .filter(|_| asks_records)
-            .map_or_default(smelt_codegen_rust::open_records);
+        let open_records = mir.as_ref().map_or_default(open_records_of);
         let parted = match &mir {
             _ if kept.is_empty() => kept,
-            Some(settled) => smelt_codegen_rust::parted_classes(settled, &kept),
+            Some(settled) => {
+                let start = std::time::Instant::now();
+                let parted = smelt_codegen_rust::parted_classes(settled, &kept);
+                timing::report("mir.parted_classes", start.elapsed());
+                parted
+            }
             None => kept,
         };
-        if parted.is_empty() && open_records.is_empty() {
+        let opened = match &lowered {
+            Ok(whole) if !open_records.is_empty() => learned.open(&whole.krate, &open_records),
+            _ => false,
+        };
+        if parted.is_empty() && !opened {
+            if let Ok(whole) = &mut lowered {
+                whole.mir = mir;
+            }
             return (learned, lowered);
         }
         learned.left_out.extend(parted);
-        learned.open_records.extend(open_records);
     }
+}
+
+/// The names of the records and classes of `krate`.
+fn record_names(krate: &smelt_hir::Crate) -> BTreeSet<String> {
+    krate
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            smelt_hir::Item::Class(class) => krate.symbols.get(class.name),
+            smelt_hir::Item::Interface(interface) => krate.symbols.get(interface.name),
+            smelt_hir::Item::Function(_)
+            | smelt_hir::Item::TypeAlias(_)
+            | smelt_hir::Item::Const(_)
+            | smelt_hir::Item::MutableGlobal(_) => None,
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// [`smelt_codegen_rust::open_records`], timed.
+fn open_records_of(mir: &smelt_mir::Mir) -> BTreeSet<String> {
+    let start = std::time::Instant::now();
+    let found = smelt_codegen_rust::open_records(mir);
+    timing::report("mir.open_records", start.elapsed());
+    found
 }
 
 /// Lowers every source of `run`, which `prepared` is ready for.
@@ -573,6 +643,7 @@ fn lower_prepared(
             krate: lowering.into_crate(),
             modules: focused,
             sources,
+            mir: None,
         })
     })
 }
@@ -611,7 +682,11 @@ impl ReadyLowering {
         let inputs = self.module_inputs();
         let mut prepared = prepare_run(&self.run, inputs.ts_facts, &Learned::default())?;
         if !prepared.lowering.classes_in_containers().is_empty() {
-            let (learned, _) = lower_agreeing(&self.run, inputs);
+            let (learned, agreed) = lower_agreeing(&self.run, inputs);
+            // One that lowers whole has no blocker to recover from.
+            if let Ok(whole) = agreed {
+                return Ok(self.reported(&whole.krate, &whole.sources, erasure));
+            }
             prepared = prepare_run(&self.run, inputs.ts_facts, &learned)?;
         }
         let Prepared {
@@ -647,19 +722,29 @@ impl ReadyLowering {
             diagnostics.extend(whole.whole_program_diagnostics(&ordered, &self.run.file_ids));
         }
         // A poisoned crate has no erasure records worth reading.
-        if let (Some(settings), Some(krate)) = (erasure, lowering.krate()) {
+        if let Some(krate) = lowering.krate() {
             let sources = LoweredSources::of(&ordered, &self.run.file_ids);
-            diagnostics.extend(erasure_diagnostics(
-                krate,
-                &sources,
-                &self.run.project_dir,
-                settings,
-            ));
-        }
-        if erasure.is_some() {
+            diagnostics.extend(self.reported(krate, &sources, erasure));
+        } else if erasure.is_some() {
             diagnostics.extend(self.report.diagnostics());
         }
         Ok(diagnostics)
+    }
+
+    /// The erasures of `krate` that the settings `erasure` mark, and what the type
+    /// checkers reported; nothing without settings.
+    fn reported(
+        &self,
+        krate: &smelt_hir::Crate,
+        sources: &LoweredSources,
+        erasure: Option<&crate::erasure::ErasureSettings>,
+    ) -> Vec<ManifestDiagnostic> {
+        let Some(settings) = erasure else {
+            return Vec::new();
+        };
+        let mut found = erasure_diagnostics(krate, sources, &self.run.project_dir, settings);
+        found.extend(self.report.diagnostics());
+        found
     }
 }
 
@@ -791,7 +876,7 @@ impl Drop for QuietPanics {
 pub(crate) fn lower_to_optimized_mir(
     krate: &smelt_hir::Crate,
 ) -> Result<smelt_mir::Mir, Box<dyn std::error::Error>> {
-    lower_to_emittable_mir(krate).map(|lowered| lowered.mir.into_mir())
+    lower_to_emittable_mir(krate, None).map(|lowered| lowered.mir.into_mir())
 }
 
 /// The optimized MIR as crate emission reads it.
@@ -816,15 +901,19 @@ pub(crate) struct EmittableMir {
 /// It is asked before it is optimized, so that only the lowering runs twice. Settling
 /// its types can leave a value without one that had a type parameter, so it is asked
 /// once more after that; what it told before is not new any more.
+///
+/// `lowered` is the MIR of `krate` where there is one ([`LoweredCrate::mir`]).
 pub(crate) fn lower_to_emittable_mir(
     krate: &smelt_hir::Crate,
+    lowered: Option<smelt_mir::Mir>,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
-    let mut lowered = PlannedMir::from(lower(krate)?);
-    let told = facts_of(krate, &lowered);
+    let first = lowered.map_or_else(|| lower(krate), Ok)?;
+    let mut planned = PlannedMir::from(first);
+    let told = facts_of(krate, &planned);
     if let Some(asking) = &told {
-        lowered = lower(asking)?.into();
+        planned = lower(asking)?.into();
     }
-    let settled = optimize_and_settle(lowered.into_mir())?;
+    let settled = optimize_and_settle(planned.into_mir())?;
     facts_of(told.as_ref().unwrap_or(krate), &settled.mir)
         .map_or(Ok(settled), |asking| optimize_and_settle(lower(&asking)?))
 }
@@ -845,8 +934,10 @@ fn lower(krate: &smelt_hir::Crate) -> Result<smelt_mir::Mir, io::Error> {
 
 /// Optimizes `lowered` and settles its types.
 fn optimize_and_settle(
-    lowered: smelt_mir::Mir,
+    mut lowered: smelt_mir::Mir,
 ) -> Result<EmittableMir, Box<dyn std::error::Error>> {
+    // First, so that the optimizer drops the class values that this leaves unread.
+    smelt_codegen_rust::settle_class_receivers(&mut lowered);
     let mut mir = smelt_mir::optimize_observed(lowered, timing::report)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
     let mut settled = smelt_codegen_rust::settle_implicit_generics(&mut mir);

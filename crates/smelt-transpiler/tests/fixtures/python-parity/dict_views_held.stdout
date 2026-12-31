@@ -1,0 +1,26 @@
+dict_keys(['a']) dict_values([1]) dict_items([('a', 1)])
+True False True 2 ['a', 'b']
+True True False 3 [2, 1]
+a 1
+b 2
+['b'] [2] [('b', 2)] True
+[] False True dict_keys([]) dict_values([]) dict_items([])
+(2, 2, 2)
+dict_keys(['a', 'b', 'c']) 3 c a-b-c ('a', 'b', 'c') True
+dict_keys(['x', 'y']) dict_values([1, 2]) 3
+True True True True True
+True True True False True
+True False False False
+['a'] ['a', 'b', 'z'] ['b'] ['b', 'z']
+[('a', 1)] True False
+True False dict_items([('a', [1])])
+dict_keys(['a', 'b', 'z']) dict_values([2, 1, 5]) True False
+dict_items([('n', [1])]) 1
+odict_keys(['k', 'l']) odict_values([1.5, 2.0]) odict_items([('k', 1.5), ('l', 2.0)]) odict_keys dict_keys
+RuntimeError dictionary changed size during iteration
+RuntimeError dictionary changed size during iteration
+dict_keys(['a', 'ax', '1'])
+[dict_keys(['x', 'z']), dict_keys(['y'])] [2, 1]
+{'a': dict_values([1, 3, 4]), 'b': dict_values([2])}
+dict_keys(['x', 'z', 'w', 'last']) dict_keys(['x', 'z', 'w', 'last']) 4 dict_keys(['x', 'z', 'w', 'last']) dict_keys(['x', 'z', 'w', 'last'])
+dict_keys([1]) dict_items([((1, 2), None)])

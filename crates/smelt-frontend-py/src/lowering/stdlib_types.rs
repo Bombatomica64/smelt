@@ -1056,16 +1056,10 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::UNDEFINED);
             return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PyListSort { list, key, reverse }, ty, span: self.span(call.range()) })));
         }
-        if key.is_none()
-            && !self.is_value_beside(element_ty)
-            && !matches!(
-                self.ctx.krate.types.get(element_ty),
-                Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)
-            )
-        {
+        if key.is_none() && !self.is_python_orderable(element_ty) {
             return Err(SmeltError::unsupported(
                 self.span(attr.value.range()),
-                "list.sort() supports bool, int, float, and str lists for now",
+                "list.sort() takes a list of items Python orders",
             ));
         }
         let ty = self.intern_type(Type::UNDEFINED);

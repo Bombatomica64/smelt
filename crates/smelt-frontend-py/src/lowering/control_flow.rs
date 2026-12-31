@@ -328,7 +328,9 @@ impl ModuleBuilder<'_> {
         let read = self.place_read(written, body)?;
         let current = self.subscript_update_read(read, body);
         self.note_operand(&aug.value);
-        let rhs = self.expression(&aug.value, body)?;
+        let given = self.expression(&aug.value, body)?;
+        let is_set = matches!(self.ctx.krate.types.get(Self::expr_ty(body, current)), Some(Type::Set(_)));
+        let rhs = if is_set { self.view_as_set(given, body) } else { given };
         let in_place = !self.is_reflected_by(aug.op, rhs, body);
         if in_place && let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
@@ -524,7 +526,7 @@ impl ModuleBuilder<'_> {
         if let Some(Type::Generator { is_async: false, .. }) = self.ctx.krate.types.get(Self::expr_ty(body, raw_iter)) {
             return self.generator_for_loop(for_stmt, raw_iter, body, block);
         }
-        let iter = self.walked_iterable(&for_stmt.iter, raw_iter, body);
+        let iter = self.walked_iterable(raw_iter, body);
         let iter_ty = Self::expr_ty(body, iter);
         let span_of_iter = self.span(for_stmt.iter.range());
         let item_ty = self

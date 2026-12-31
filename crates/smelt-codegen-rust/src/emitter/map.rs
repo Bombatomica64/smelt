@@ -578,19 +578,6 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// The result handle of a standalone Map.set call has no owner. This
-    /// applies only to compiler temporaries, never a named or chained result.
-    pub(super) fn discarded_map_result(&self, local: LocalId) -> Result<bool, EmitError> {
-        let decl = self.local_decl(local)?;
-        Ok(matches!(decl.kind, LocalKind::Temp)
-            && matches!(self.mir.types.get(decl.ty), Some(Type::JsMap(..)))
-            && self.local_assignment_count(local) == 1
-            && !self.local_has_uses(local)
-            && self.function.blocks.iter().flat_map(|block| &block.statements).any(|statement| {
-                matches!(statement, Statement::Assign { dest, value: Rvalue::DictSet { .. } } if *dest == local)
-            }))
-    }
-
     /// The mutation and its receiver. A statement needs just the mutation,
     /// while an expression like `m.set(k, v).set(j, w)` also returns the map.
     ///
@@ -1228,7 +1215,7 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(target_ty), Some(Type::Dict(_, _))) {
             return Err(EmitError::new("dict assign target must be a dict"));
         }
-        if dest_ty != target_ty {
+        if !self.answers_target_or_nothing(dest_ty, target_ty) {
             return Err(EmitError::new(
                 "dict assign destination must match the target dict type",
             ));
@@ -1256,7 +1243,7 @@ impl FunctionEmitter<'_> {
         let (accumulator, mut steps, final_value) = if let Some(local) = target_place {
             let target_text = self.local_mut_value(local)?;
             // The answer is the record itself, which a last use gives up.
-            let answer = self.changed_in_place(target, &target_text)?;
+            let answer = self.changed_in_place(target, &target_text, dest_ty)?;
             let final_value = answer.tight().into_owned();
             (target_text.into_string(), Vec::new(), final_value)
         } else {

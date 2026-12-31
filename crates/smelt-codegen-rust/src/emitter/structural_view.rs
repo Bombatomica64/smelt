@@ -160,7 +160,12 @@ impl FunctionEmitter<'_> {
     /// The address of the object `handle`, of the record `record` and of type `ty`, is a
     /// handle of. A view of a generic class (`crate::class_widening`) has a cell of its
     /// own, which is not where the object keeps its values.
-    fn object_address(&self, handle: &str, ty: TypeId, record: Symbol) -> String {
+    pub(in crate::emitter) fn object_address(
+        &self,
+        handle: &str,
+        ty: TypeId,
+        record: Symbol,
+    ) -> String {
         if crate::class_widening::handle_may_be_view(self.mir, self.context, ty) {
             format!("{handle}.smelt_identity() as usize")
         } else {

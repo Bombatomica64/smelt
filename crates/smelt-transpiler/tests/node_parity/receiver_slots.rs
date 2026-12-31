@@ -1,7 +1,7 @@
 //! Functions with a `this` parameter in the slots of objects and classes.
 
-use crate::common::TestResult;
-use crate::verify_node_parity;
+use crate::common::{TestResult, ensure};
+use crate::{verified_program, verify_node_parity};
 
 /// A literal's method with a `this` parameter, its own or its slot's, runs on
 /// what its call names; one without keeps the object it is written in.
@@ -42,4 +42,31 @@ fn a_function_in_an_unset_static_takes_its_receiver() -> TestResult {
 #[test]
 fn a_function_in_a_static_member_has_its_own_this() -> TestResult {
     verify_node_parity("functions_in_static_members")
+}
+
+/// Behaviour: `Sub.run()` runs the function a static member holds on `Sub`,
+/// whether `run` has an initializer, is assigned later, is private, inherited,
+/// optional or answered by a getter, and whether or not its type names `this`.
+/// The function apart from the class has no receiver.
+///
+/// Type preservation: the member holds a function of its declared type.
+#[test]
+fn a_function_in_a_static_member_runs_on_the_class_its_call_names() -> TestResult {
+    let program = verified_program("static_slot_receivers", &[])?;
+    for held in [
+        "RefCell<Option<::std::rc::Rc<dyn Fn() -> JsString>>>",
+        "RefCell<::std::rc::Rc<dyn Fn(f64) -> f64>>",
+    ] {
+        ensure(
+            program.contains(held),
+            format!("no static holds {held} in:\n{program}"),
+        )?;
+    }
+    // Nothing that `plain` calls asks for the class.
+    let (_, rest) = program.split_once("fn plain(").ok_or("no `plain`")?;
+    let plain = rest.split_once("\n}").map_or(rest, |(body, _)| body);
+    ensure(
+        !plain.contains("smelt_class_value") && !plain.contains("smelt_push_this"),
+        format!("a receiver no function reads in:\n{plain}"),
+    )
 }

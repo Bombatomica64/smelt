@@ -79,6 +79,10 @@ impl ModuleBuilder<'_> {
             if let Some(bound) = primitive.get(param.name.name.as_str()) {
                 ty = *bound;
             }
+            let span = self.span(param.span.start, param.span.end);
+            if self.ctx.endless_params.is_declared_at(span) {
+                ty = self.erase_at(ErasureReason::EndlessInstances, span, &param.name.name);
+            }
             scope.insert(param.name.name.to_string(), ty);
         }
         // The parts of each callable view are in scope under keys no source

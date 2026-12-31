@@ -624,6 +624,13 @@ fn reads_a_class(mir: &Mir) -> bool {
 /// fields. A target declaring one of those does not [`shares`] with the
 /// class, and its conversion keeps copying.
 pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField>> {
+    let lends = is_viewable_shape(mir, name).is_some() || is_viewable_class(mir, name).is_some();
+    lends.then(|| stored_properties(mir, name)).flatten()
+}
+
+/// The properties an object of the record type `name` stores as fields, whether or not
+/// it can lend them to a view ([`view_source_fields`]): a generic class has them too.
+pub(crate) fn stored_properties(mir: &Mir, name: Symbol) -> Option<Vec<MirField>> {
     if let Some(shape) = is_viewable_shape(mir, name) {
         // A getter an object literal gives is no value to lend.
         let stored =
@@ -632,7 +639,7 @@ pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField
         fields.retain(stored);
         return Some(fields);
     }
-    let class = is_viewable_class(mir, name)?;
+    let class = cell_class(mir, name)?;
     let slots = crate::classes::own_virtual_slot_names(mir, class);
     let accessors: HashSet<Symbol> = class
         .descriptors
@@ -675,13 +682,18 @@ pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField
 /// The statics frame of a class a function evaluates per call qualifies too:
 /// it is the class value, and its cell holds the statics a view shares.
 pub(crate) fn is_viewable_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::MirClass> {
+    cell_class(mir, name).filter(|class| class.type_params.is_empty())
+}
+
+/// The class named `name`, when its instances are records in a cell and not functions.
+fn cell_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::MirClass> {
     let class = crate::classes::find_class(mir, name)?;
     let callable = mir
         .interfaces
         .iter()
         .find(|interface| interface.name == name)
         .is_some_and(|interface| crate::classify::is_callable_shape(mir, interface));
-    (class.type_params.is_empty() && !callable).then_some(class)
+    (!callable).then_some(class)
 }
 
 /// The subclass relation of a program's classes, indexed once so the
@@ -1113,8 +1125,9 @@ fn untyped_side_views(
     edges: &BTreeSet<(usize, usize)>,
     order: &[Symbol],
     position: &HashMap<Symbol, usize>,
+    records: &UntypedRecords,
 ) -> Vec<(Symbol, Symbol)> {
-    let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
+    let untyped = |shape: &Symbol| records.of(mir).contains(shape);
     let mut classes: HashSet<Symbol> =
         crate::class_observation::ObservedClasses::constructed_with_statics(mir)
             .into_iter()
@@ -1122,9 +1135,7 @@ fn untyped_side_views(
             .collect();
     for_each_class_value(mir, |class, slot| {
         if !classes.contains(&class)
-            && slot.is_none_or(|shape| {
-                !static_side_shares(mir, class, shape) || untyped.contains(&shape)
-            })
+            && slot.is_none_or(|shape| !static_side_shares(mir, class, shape) || untyped(&shape))
         {
             classes.insert(class);
         }
@@ -1138,7 +1149,7 @@ fn untyped_side_views(
     }
     let shapes: Vec<Vec<Symbol>> = order
         .iter()
-        .filter(|shape| untyped.contains(shape))
+        .filter(|shape| untyped(shape))
         .filter_map(|shape| position.get(shape))
         .map(|shape| {
             reachable([*shape], &targets)
@@ -1260,6 +1271,20 @@ pub(crate) struct StructuralViews {
     names_class: HashSet<Symbol>,
     /// What the program does to its objects through names of another type.
     other_names: OtherNames,
+    /// The records some object of which may have properties they do not declare.
+    untyped_records: UntypedRecords,
+}
+
+/// The answer of [`crate::untyped_records`] for one program, found when it is asked for:
+/// most programs have no view that does.
+#[derive(Clone, Debug, Default)]
+struct UntypedRecords(std::cell::OnceCell<HashSet<Symbol>>);
+
+impl UntypedRecords {
+    /// Those of `mir`.
+    fn of(&self, mir: &Mir) -> &HashSet<Symbol> {
+        self.0.get_or_init(|| crate::untyped_records::of(mir))
+    }
 }
 
 /// Whether the record `name` declares type parameters.
@@ -1635,7 +1660,8 @@ impl StructuralViews {
         }
         // A class read as an object makes its slot's shape a target too.
         let mut static_sides: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
-        let recovered = untyped_side_views(mir, &edges, &order, &position);
+        let untyped_records = UntypedRecords::default();
+        let recovered = untyped_side_views(mir, &edges, &order, &position, &untyped_records);
         let untyped_sides = recovered.iter().map(|(class, _)| *class).collect();
         let read = static_side_views(mir, &edges, &order, &position);
         for (class, target) in read.into_iter().chain(recovered) {
@@ -1774,6 +1800,7 @@ impl StructuralViews {
                 .collect(),
             closed,
             other_names,
+            untyped_records,
         };
         crate::view_retarget::settle(mir, &views, &mut retargets);
         for target in &retargets {
@@ -1793,6 +1820,11 @@ impl StructuralViews {
     /// What the program does to its objects through names of another type.
     pub(crate) const fn other_names(&self) -> &OtherNames {
         &self.other_names
+    }
+
+    /// [`crate::untyped_records`] of `mir`, the program these are the views of.
+    pub(crate) fn untyped_records(&self, mir: &Mir) -> &HashSet<Symbol> {
+        self.untyped_records.of(mir)
     }
 
     /// Whether a handle of the view target `name` may wrap one at other type

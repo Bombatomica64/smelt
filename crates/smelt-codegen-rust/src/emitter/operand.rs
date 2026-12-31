@@ -2,6 +2,7 @@
 //! the rendered type text helpers those reads share.
 
 use super::*;
+use crate::emitter::early_argument::in_block;
 use crate::emitter::local_binding::LocalBinding;
 use crate::rust::{RustExpr, RustType};
 
@@ -243,13 +244,74 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// What an operation that changes `target` in place answers: `target` itself,
-    /// whose text is `target_text`, given up where the operation is its last use.
+    /// Whether `value` changes a container in place and answers that container,
+    /// only so that a call can follow it (`set.add(a).add(b)`).
+    pub(super) const fn answers_receiver(value: &Rvalue) -> bool {
+        matches!(
+            value,
+            Rvalue::DictSet { .. }
+                | Rvalue::DictAssign { .. }
+                | Rvalue::SetAdd { .. }
+                | Rvalue::ListReverse { .. }
+                | Rvalue::ListSort { .. }
+                | Rvalue::ListFill { .. }
+                | Rvalue::ListCopyWithin { .. }
+        )
+    }
+
+    /// Whether `local` is the answer of such an operation that nothing reads: the
+    /// operation is then written for its effect, and `local` is not declared.
+    ///
+    /// Only a temporary of the compiler can be one, never a name of the program.
+    pub(super) fn is_discarded_receiver(&self, local: LocalId) -> Result<bool, EmitError> {
+        Ok(matches!(self.local_decl(local)?.kind, LocalKind::Temp)
+            && self.local_assignment_count(local) == 1
+            && !self.local_has_uses(local)
+            && self
+                .function
+                .blocks
+                .iter()
+                .flat_map(|block| &block.statements)
+                .any(|statement| {
+                    matches!(statement, Statement::Assign { dest, value }
+                        if *dest == local && Self::answers_receiver(value))
+                }))
+    }
+
+    /// `value`, whose answer nothing reads, as a statement.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an insertion is a method call that needs no block; every other operation is a block of its own"
+    )]
+    pub(super) fn discarded_receiver_statement(
+        &self,
+        value: &Rvalue,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        match value {
+            Rvalue::DictSet { dict, key, value } => {
+                Ok(self.dict_insert(dict, key, value, dest_ty)?.0)
+            }
+            Rvalue::SetAdd { set, item } => {
+                let (binding, insert, _) = self.set_insert(set, item)?;
+                Ok(in_block(&binding, insert))
+            }
+            _ => self.rvalue_expr(value),
+        }
+    }
+
+    /// What an operation that changes `target` in place answers at `dest_ty`:
+    /// nothing, or `target` itself, whose text is `target_text`, given up where
+    /// the operation is its last use.
     pub(super) fn changed_in_place(
         &self,
         target: &Operand,
         target_text: &RustExpr,
+        dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
+            return Ok(RustExpr::unit());
+        }
         match target {
             Operand::Move(Place::Local(local)) if !self.local_is_vec_list(*local) => {
                 self.operand_expr(target)
@@ -258,6 +320,12 @@ impl FunctionEmitter<'_> {
                 Ok(target_text.cloned_value())
             }
         }
+    }
+
+    /// Whether an operation on a container of type `target_ty` can answer at
+    /// `dest_ty`: the container, or nothing.
+    pub(super) fn answers_target_or_nothing(&self, dest_ty: TypeId, target_ty: TypeId) -> bool {
+        dest_ty == target_ty || matches!(self.mir.types.get(dest_ty), Some(Type::None(_)))
     }
 
     /// The owned handle of a typed list read for the last time: `list` is a

@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 15192,
+      "concrete": 15209,
       "generic": 680,
-      "erased": 5904
+      "erased": 5869
     },
     "reads": {
       "concrete": 323,
@@ -12,9 +12,9 @@
       "erased": 758
     },
     "calls": {
-      "concrete": 2954,
+      "concrete": 2955,
       "generic": 77,
-      "erased": 1602
+      "erased": 1601
     }
   },
   "test_files": [
@@ -638,9 +638,9 @@
     },
     "packages/remeda/src/debounce.test.ts": {
       "values": {
-        "concrete": 275,
+        "concrete": 276,
         "generic": 0,
-        "erased": 172
+        "erased": 168
       },
       "reads": {
         "concrete": 12,
@@ -1590,9 +1590,9 @@
     },
     "packages/remeda/src/funnel.lodash-debounce-with-cached-value.test.ts": {
       "values": {
-        "concrete": 114,
+        "concrete": 120,
         "generic": 0,
-        "erased": 93
+        "erased": 83
       },
       "reads": {
         "concrete": 5,
@@ -1624,9 +1624,9 @@
     },
     "packages/remeda/src/funnel.lodash-throttle-with-cached-value.test.ts": {
       "values": {
-        "concrete": 89,
+        "concrete": 92,
         "generic": 0,
-        "erased": 90
+        "erased": 86
       },
       "reads": {
         "concrete": 4,
@@ -1675,9 +1675,9 @@
     },
     "packages/remeda/src/funnel.remeda-debounce.test.ts": {
       "values": {
-        "concrete": 311,
+        "concrete": 312,
         "generic": 1,
-        "erased": 197
+        "erased": 193
       },
       "reads": {
         "concrete": 18,
@@ -1896,9 +1896,9 @@
     },
     "packages/remeda/src/identity.test.ts": {
       "values": {
-        "concrete": 18,
+        "concrete": 19,
         "generic": 0,
-        "erased": 28
+        "erased": 23
       },
       "reads": {
         "concrete": 2,
@@ -4565,9 +4565,9 @@
     },
     "packages/remeda/src/partialBind.test.ts": {
       "values": {
-        "concrete": 39,
+        "concrete": 41,
         "generic": 0,
-        "erased": 8
+        "erased": 6
       },
       "reads": {
         "concrete": 0,
@@ -4599,9 +4599,9 @@
     },
     "packages/remeda/src/partialLastBind.test.ts": {
       "values": {
-        "concrete": 39,
+        "concrete": 41,
         "generic": 0,
-        "erased": 8
+        "erased": 6
       },
       "reads": {
         "concrete": 0,
@@ -4873,7 +4873,7 @@
       "values": {
         "concrete": 221,
         "generic": 0,
-        "erased": 20
+        "erased": 19
       },
       "reads": {
         "concrete": 0,
@@ -5927,7 +5927,7 @@
       "values": {
         "concrete": 65,
         "generic": 0,
-        "erased": 29
+        "erased": 28
       },
       "reads": {
         "concrete": 0,
@@ -6673,9 +6673,9 @@
     },
     "packages/remeda/src/when.test.ts": {
       "values": {
-        "concrete": 85,
+        "concrete": 86,
         "generic": 0,
-        "erased": 104
+        "erased": 102
       },
       "reads": {
         "concrete": 0,
@@ -6683,9 +6683,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 11,
+        "concrete": 12,
         "generic": 0,
-        "erased": 49
+        "erased": 48
       }
     },
     "packages/remeda/src/when.ts": {

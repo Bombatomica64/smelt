@@ -272,7 +272,7 @@ impl FunctionEmitter<'_> {
         Ok(Some(RustExpr::atom(link.list_expr(
             list.delimited(),
             item.as_str(),
-            placed.as_deref(),
+            placed,
         ))))
     }
 

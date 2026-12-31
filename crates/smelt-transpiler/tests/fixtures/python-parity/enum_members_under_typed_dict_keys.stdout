@@ -1,0 +1,11 @@
+['a', <Color.RED: 'red'>, 'z'] ['a', <Color.RED: 'red'>, 'z'] <Color.RED: 'red'> False
+{'names': ['a', <Color.RED: 'red'>, 'z'], 'label': <Color.RED: 'red'>}
+True True
+<Color.RED: 'red'> [<Color.BLUE: 'blue'>, 'e']
+{'names': ['a', <Color.RED: 'red'>, 'z'], 'label': <Color.BLUE: 'blue'>, 'note': <Color.RED: 'red'>, 'extra': [<Color.BLUE: 'blue'>, 'e']}
+{'names': [<Color.BLUE: 'blue'>], 'label': <Color.RED: 'red'>}
+{'names': ['a', <Color.RED: 'red'>, 'z', <Color.BLUE: 'blue'>], 'label': 'w', 'size': 1} 4
+{'name': <Color.RED: 'red'>, 'x-y': [<Color.BLUE: 'blue'>]} True
+{'names': [<Color.RED: 'red'>, 'p']}
+blue ["'a'", "<Color.RED: 'red'>", "'z'", "<Color.BLUE: 'blue'>"]
+red ["<Color.BLUE: 'blue'>"]

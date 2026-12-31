@@ -93,6 +93,8 @@ pub struct ProgramClasses {
     unset: std::cell::RefCell<HashMap<(String, String), bool>>,
     /// What each dataclass lowered so far declares itself, by its class.
     dataclass_members: std::cell::RefCell<HashMap<Symbol, Vec<DataclassMember>>>,
+    /// The fields each dataclass declares, for the orders they give it.
+    dataclass_fields: DataclassFields,
     /// The modules lowered so far, and what the names of each mean in it.
     modules: std::cell::RefCell<Vec<WrittenModule>>,
     /// The bodies that wait for a module lowered later.
@@ -126,9 +128,12 @@ impl ProgramClasses {
         program.types = modules.into_iter().zip(found).map(|((path, source), types)| (path, source, types)).collect();
         program.typed_dicts = std::rc::Rc::new(typed_dicts);
         for written in parsed.iter().flatten() {
+            ruff_python_ast::visitor::Visitor::visit_body(&mut program.dataclass_fields, &written.body);
+        }
+        for written in parsed.iter().flatten() {
             let structured = program.typed_dicts.written(written);
             let classes = structured.as_ref().unwrap_or(written);
-            let aliased = with_methods_written(classes);
+            let aliased = with_methods_written(classes, &program.dataclass_fields);
             let module = aliased.as_ref().unwrap_or(classes);
             program.add(ClassAttributeStores::of(module));
             program.held_calls.read(module);

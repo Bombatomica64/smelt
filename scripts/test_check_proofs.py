@@ -31,6 +31,8 @@ MODE = {"name": "a", "unions": {"a.mode": ["fast", "slow"], "b.mode": ["slow"]},
         "definitions": [["a.mode", {"text": "fast"}], ["b.mode", {"tested": ["slow", "off"]}], ["a.mode", "b.mode"], ["a.mode", None]],
         "views": [["a", "b"]], "asked": "b.mode", "answer": "text"}
 MODES = [MODE, {**MODE, "name": "b", "answer": "variants"}]
+NEST = {"name": "a", "params": ["Nest", "Held"], "edges": [["Nest", "grows", "Nest"], ["Nest", "gives", "Held"]],
+        "endless": ["Nest"]}
 RECEIVER = {"name": "a", "facts": [["exposed", "relay"], ["calls", "relay", "reader"], ["takes", "reader"]], "clears": ["relay"]}
 GENERIC = {"name": "a", "does": {"f": ["read", ["g"]], "g": ["keep"]}, "ask": "f", "answer": "erased"}
 GENERICS = [GENERIC, {**GENERIC, "name": "b", "answer": "generic"}]
@@ -118,7 +120,7 @@ def rendered(**changes):
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS,
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
-             "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "receiver": [RECEIVER]}
+             "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "endless": [NEST], "receiver": [RECEIVER]}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 

@@ -85,6 +85,10 @@ pub enum StdlibClass {
     /// `SmeltPyFrozenSet<S>` runtime type. The class's one type argument is the
     /// `set` that holds the members.
     PyFrozenSet,
+    /// A view of a Python dictionary (`d.keys()`, `d.values()`, `d.items()`),
+    /// backed by the generated concrete `SmeltPyView<T>` runtime type. The
+    /// class's one type argument is the type of what the view shows.
+    PyDictView,
     /// JavaScript `RegExp`, backed by the generated regex runtime shim.
     RegExp,
     /// JavaScript `Set`, represented by set HIR values.
@@ -413,6 +417,7 @@ impl StdlibClass {
                     | Self::PyLibrary(_)
                     | Self::PyTuple
                     | Self::PyFrozenSet
+                    | Self::PyDictView
             )
     }
 
@@ -461,6 +466,7 @@ impl StdlibClass {
             },
             Self::PyTuple => ClassRuntime::PyTuple,
             Self::PyFrozenSet => ClassRuntime::PyFrozenSet,
+            Self::PyDictView => ClassRuntime::PyDictView,
             Self::Response => ClassRuntime::Response,
             Self::Request => ClassRuntime::Request,
             Self::EventEmitter => ClassRuntime::EventEmitter,
@@ -580,6 +586,12 @@ pub const PY_TUPLE_CLASS_NAME: &str = "__SmeltPyTuple";
 /// Reserved synthetic class name of a Python `frozenset` (see
 /// [`StdlibClass::PyFrozenSet`]).
 pub const PY_FROZEN_SET_CLASS_NAME: &str = "__SmeltPyFrozenSet";
+/// Reserved synthetic class name of `d.keys()` (see [`StdlibClass::PyDictView`]).
+pub const PY_DICT_KEYS_CLASS_NAME: &str = "__SmeltPyDictKeys";
+/// Reserved synthetic class name of `d.values()` (see [`StdlibClass::PyDictView`]).
+pub const PY_DICT_VALUES_CLASS_NAME: &str = "__SmeltPyDictValues";
+/// Reserved synthetic class name of `d.items()` (see [`StdlibClass::PyDictView`]).
+pub const PY_DICT_ITEMS_CLASS_NAME: &str = "__SmeltPyDictItems";
 
 /// `Array.prototype` methods that READ an array without mutating it.
 ///
@@ -654,6 +666,9 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         PY_RANGE_CLASS_NAME => Some(StdlibClass::PyRange),
         PY_TUPLE_CLASS_NAME => Some(StdlibClass::PyTuple),
         PY_FROZEN_SET_CLASS_NAME => Some(StdlibClass::PyFrozenSet),
+        PY_DICT_KEYS_CLASS_NAME | PY_DICT_VALUES_CLASS_NAME | PY_DICT_ITEMS_CLASS_NAME => {
+            Some(StdlibClass::PyDictView)
+        }
         "MatchFnResult" => Some(StdlibClass::MatchFnResult),
         "RegExp" => Some(StdlibClass::RegExp),
         "Set" => Some(StdlibClass::Set),
@@ -861,6 +876,8 @@ pub enum ClassRuntime {
     PyTuple,
     /// Python's `frozenset`.
     PyFrozenSet,
+    /// A view of a Python dictionary.
+    PyDictView,
     /// WHATWG `Response`.
     Response,
     /// WHATWG `Request`.

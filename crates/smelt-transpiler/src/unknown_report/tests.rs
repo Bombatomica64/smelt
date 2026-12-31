@@ -423,6 +423,27 @@ fn erased_number_conversion_call_is_a_boundary() {
 }
 
 #[test]
+fn erased_read_calls_are_a_boundary() {
+    let read = "    let d: SmeltRecord<JsString, f64> = smelt_untyped_dictionary(v.into_smelt_unknown(), |smelt_value: SmeltUnknown| smelt_untyped_number(&smelt_value), smelt_converted_entries);";
+    assert_eq!(
+        line_category(read, false),
+        Category::LegitimateBoundary,
+        "the conversion of an item belongs to the read"
+    );
+    // A read covers its own statement only, and a field's getter is no read.
+    for beside in [
+        "    let n: f64 = smelt_untyped_number(&a); let kept: SmeltUnknown = b.clone();",
+        "    let items: SmeltList<SmeltUnknown> = this.smelt_read_items();",
+    ] {
+        assert_eq!(
+            classify_occurrences(beside, false),
+            vec![Category::AvoidableErasure],
+            "{beside}"
+        );
+    }
+}
+
+#[test]
 fn claimed_read_is_a_boundary() {
     let check = r#"match pipe(text, steps) { SmeltUnknown::String(v) => v, other => smelt_refuse_claim("string", &other) };"#;
     let line = format!("    word = {check}");

@@ -54,6 +54,7 @@
 //!   and a boolean are sure to have a hash that runs no source code.
 //! * A closure, whose captures fit in the same way. Making it runs none of its
 //!   body.
+//! * A class as a value.
 //! * A copy of a list and two lists joined, at the same type; in TypeScript also
 //!   a set of a list's items. Spreading any other value runs its iterator.
 //! * In TypeScript, a new symbol, a date and an operator on numbers, strings and
@@ -319,6 +320,8 @@ impl Effects<'_> {
                 are_constant(items) || self.items_fit(items, decl.ty, value)
             }
             Rvalue::Dict(entries) => self.entries_fit(entries, decl.ty),
+            // Its methods and its constructor are read off it, not run.
+            Rvalue::ClassValue { .. } => true,
             Rvalue::Closure { id, captures } => {
                 self.captures.get(id.index()).is_some_and(|slots| {
                     slots.len() == captures.len()

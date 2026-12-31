@@ -687,32 +687,29 @@ impl ModuleBuilder<'_> {
             _ => vec![inner_ty],
         };
         let callback_required = callback_params.len();
-        let callback_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
+        let taken = FunctionType {
             required_params: Some(callback_required),
             ..FunctionType::new(callback_params, callback_return_ty)
-        }));
+        };
+        if let Some(callback) = callback_arg.as_expression() {
+            // A promise of an untyped value hands that on.
+            let start = callback.get_inner_expression().span().start;
+            self.open_record_callbacks.insert(start, taken.clone());
+        }
+        let callback_ty = self.ctx.krate.types.intern(Type::Function(taken));
         let callback = self.argument_with_hint(callback_arg, body, Some(callback_ty))?;
-        let declared_callback_result = body
-            .expr_at(callback)
-            .and_then(|expr| match &expr.kind {
-                ExprKind::Closure(closure) => Some(closure.return_ty),
-                _ => None,
-            })
-            .or_else(
-                || match self.ctx.krate.types.get(Self::expr_ty(body, callback)) {
-                    Some(Type::Function(function)) => Some(function.return_ty),
-                    _ => None,
-                },
-            );
-        let callback_result_ty = match declared_callback_result {
-            Some(return_ty) => match self.ctx.krate.types.get(return_ty) {
-                // Promise callbacks flatten a returned promise rather than
-                // producing `Promise<Promise<T>>`.
-                Some(Type::Future(item)) => *item,
-                _ => return_ty,
-            },
-            // No closure or function type to read the callback's result from.
-            _ => self.erase_with(ErasureReason::MissingAnnotation, "promise callback result"),
+        let answered = self.handler_result(callback, body);
+        // A value that `then` was given no function for passes through it.
+        let callback_result_ty = match answered {
+            (Some(answer), false) => answer,
+            // An untyped answer holds that value too.
+            (Some(answer), true)
+                if method == "then" && self.ctx.krate.types.get(answer) != Some(&Type::Unknown) =>
+            {
+                self.continuation_join(answer, inner_ty)
+            }
+            (Some(answer), true) => answer,
+            (None, _) => inner_ty,
         };
         // `.then(onFulfilled, onRejected)`: the second handler answers only the
         // receiver's rejection, so it is a third operand of `Then` rather than a
@@ -731,28 +728,10 @@ impl ModuleBuilder<'_> {
                 )
             }));
             let rejected = self.argument_with_hint(rejected_arg, body, Some(rejected_ty))?;
-            let rejected_return = body
-                .expr_at(rejected)
-                .and_then(|expr| match &expr.kind {
-                    ExprKind::Closure(closure) => Some(closure.return_ty),
-                    _ => None,
-                })
-                .or_else(
-                    || match self.ctx.krate.types.get(Self::expr_ty(body, rejected)) {
-                        Some(Type::Function(function)) => Some(function.return_ty),
-                        _ => None,
-                    },
-                );
-            let rejected_result_ty = match rejected_return {
-                Some(ty) => match self.ctx.krate.types.get(ty) {
-                    Some(Type::Future(item)) => *item,
-                    _ => ty,
-                },
-                None => {
-                    self.erase_with(ErasureReason::MissingAnnotation, "promise callback result")
-                }
-            };
-            let joined = self.continuation_join(callback_result_ty, rejected_result_ty);
+            let recovered = self.handler_result(rejected, body).0;
+            let joined = recovered.map_or(callback_result_ty, |recovered| {
+                self.continuation_join(callback_result_ty, recovered)
+            });
             let output_ty = self.ctx.krate.types.intern(Type::Future(joined));
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::AsyncOp {
@@ -793,6 +772,41 @@ impl ModuleBuilder<'_> {
             ty: output_ty,
             span: self.span(call.span.start, call.span.end),
         })))
+    }
+
+    /// What a promise settles with where the handler `handler` of a `then` or a
+    /// `catch` ran, `None` for one that is never a function, and whether it may be
+    /// none.
+    fn handler_result(
+        &mut self,
+        handler: smelt_hir::ExprId,
+        body: &Body,
+    ) -> (Option<smelt_hir::TypeId>, bool) {
+        let types = &self.ctx.krate.types;
+        let (mut held, mut may_be_absent) = (Self::expr_ty(body, handler), false);
+        while let Some(Type::Optional(inner, _)) = types.get(held) {
+            (held, may_be_absent) = (*inner, true);
+        }
+        let answer = match (
+            body.expr_at(handler).map(|expr| &expr.kind),
+            types.get(held),
+        ) {
+            (Some(ExprKind::Closure(closure)), _) => closure.return_ty,
+            (_, Some(Type::Function(function))) => function.return_ty,
+            (_, Some(Type::None(_))) => return (None, true),
+            // No closure or function type to read the handler's result from.
+            _ => {
+                let answer =
+                    self.erase_with(ErasureReason::MissingAnnotation, "promise callback result");
+                return (Some(answer), true);
+            }
+        };
+        // A returned promise is flattened, so there is no `Promise<Promise<T>>`.
+        let answer = match types.get(answer) {
+            Some(Type::Future(item)) => *item,
+            _ => answer,
+        };
+        (Some(answer), may_be_absent)
     }
 
     /// What the promise type `promise`, or the promise among the arms of a

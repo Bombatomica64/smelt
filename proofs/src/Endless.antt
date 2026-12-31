@@ -1,0 +1,170 @@
+-- Which type parameters of records and classes have no end of instances, so that Rust cannot lay a struct out
+-- for each. `find` in endless_params.rs of smelt-hir is `endless`.
+--
+-- The parameters are numbers below `n`. A declaration that names a type and gives the parameter `to` of it an
+-- argument that mentions its own parameter `from` is an edge, which grows if the argument is larger than the
+-- parameter: `next?: Nest<T[]>` in `Nest<T>` is one from `T` to `T`. An argument given to an erased parameter is
+-- dropped, so what an instance needs in turn is a walk over the parameters that are not.
+--
+-- The Rust finds the strongly connected components and this walks as many steps as there are parameters.
+-- That it is far enough needs no proof: `settled` checks the result, and `decide` says if it is not.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from native.Bool use eqb, leb, leb-eq-true_iff
+from smelt.Default use In
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, ◌≡◌
+
+pub record Edge : Type 0 where
+  pub from : ℕ
+  pub to : ℕ
+  pub grows : Bool
+
+unfoldable pub some_edge : (Edge → Bool) → List Edge → Bool
+some_edge f [] = false
+some_edge f (e ∷ es) = f e || some_edge f es
+
+-- is there a walk of at most so many steps?
+unfoldable pub reaches : ℕ → List Edge → ℕ → ℕ → Bool
+reaches zero es p q = eqb p q
+reaches (suc n) es p q = eqb p q || some_edge (λ e. eqb e.from p && reaches n es e.to q) es
+
+-- is a growing edge on a cycle with the parameter?
+unfoldable pub endless : ℕ → List Edge → ℕ → Bool
+endless n es p = some_edge (λ e. e.grows && (reaches n es p e.from && reaches n es e.to p)) es
+
+-- how many of the first m parameters it leads to
+unfoldable pub rank : ℕ → List Edge → ℕ → ℕ → ℕ
+rank n es zero p = zero
+rank n es (suc m) p = cond (reaches n es p m) (suc (rank n es m p)) (rank n es m p)
+
+unfoldable pub falls : (ℕ → ℕ) → Edge → Bool
+falls r e = cond e.grows (leb (suc (r e.to)) (r e.from)) (leb (r e.to) (r e.from))
+
+-- does the rank fall along each edge between parameters that are kept?
+unfoldable pub settled : (ℕ → ℕ) → (ℕ → Bool) → List Edge → Bool
+settled r erased [] = true
+settled r erased (e ∷ es) = (erased e.from || (erased e.to || falls r e)) && settled r erased es
+
+pub data Answer : Type 0 where
+  erased : Answer
+  kept : Answer
+  unfinished : Answer
+
+unfoldable pub decide : ℕ → List Edge → ℕ → Answer
+decide n es p = cond (settled (rank n es n) (endless n es) es) (cond (endless n es p) erased kept) unfinished
+
+-- the walks over parameters that are not erased, and how often each grows
+pub data Walk (gone : ℕ → Bool) (es : List Edge) : ℕ → ℕ → ℕ → Type 0 where
+  stay : {p : ℕ} → Walk gone es p p zero
+  step : {q n : ℕ} (e : Edge) → In e es → gone e.from ≡ false → gone e.to ≡ false → Walk gone es e.to q n
+      → Walk gone es e.from q (cond e.grows (suc n) n)
+
+judged : (r : ℕ → ℕ) (gone : ℕ → Bool) (es : List Edge) → settled r gone es ≡ true → (e : Edge) → In e es
+    → gone e.from ≡ false → gone e.to ≡ false → falls r e ≡ true
+unfolding settled
+judged r gone [] h e i a b = absurd i
+judged r gone (x ∷ es) h e (inl q) a b = go (gone e.from) (gone e.to) (falls r e) a b
+    (subst (λ y. (gone y.from || (gone y.to || falls r y)) ≡ true) q (grind_qf h))
+  where
+    go : (x y z : Bool) → x ≡ false → y ≡ false → (x || (y || z)) ≡ true → z ≡ true
+    go x y z a b c = grind_qf (a, b, c)
+judged r gone (x ∷ es) h e (inr i) a b = judged r gone es (grind_qf h) e i a b
+
+-- a walk grows no more often than the rank can fall, so an instance needs finitely many others
+pub bounded : (r : ℕ → ℕ) (gone : ℕ → Bool) (es : List Edge) → settled r gone es ≡ true → {p q n : ℕ}
+    → Walk gone es p q n → n + r q ≤ r p
+unfolding falls
+bounded r gone es h stay = omega
+bounded r gone es h (step {q = q} {n = n} e i a b w) = go e.grows (judged r gone es h e i a b) (bounded r gone es h w)
+  where
+    go : (g : Bool) → cond g (leb (suc (r e.to)) (r e.from)) (leb (r e.to) (r e.from)) ≡ true
+        → n + r q ≤ r e.to → cond g (suc n) n + r q ≤ r e.from
+    go true f k = omega ((leb-eq-true_iff (suc (r e.to)) (r e.from)).0 f, k)
+    go false f k = omega ((leb-eq-true_iff (r e.to) (r e.from)).0 f, k)
+
+-- so where the plan answers, what is kept has finitely many instances
+pub kept_ends : (n : ℕ) (es : List Edge) (p : ℕ) → decide n es p ≡ kept → {q m : ℕ}
+    → Walk (endless n es) es p q m → m ≤ rank n es n p
+unfolding decide
+kept_ends n es p h w = omega (bounded (rank n es n) (endless n es) es (found (settled (rank n es n) (endless n es) es) h) w)
+  where
+    found : (b : Bool) → cond b (cond (endless n es p) erased kept) unfinished ≡ kept → b ≡ true
+    found true e = refl
+    found false e = absurd (grind e)
+
+nothing : ℕ → Bool
+nothing p = false
+
+abbrev pub Any : List Edge → ℕ → ℕ → ℕ → Type 0
+Any es = Walk (λ p. false) es
+
+-- a walk that grows at least so often
+abbrev pub Grown : List Edge → ℕ → ℕ → ℕ → Type 0
+Grown es p q k = (n : ℕ) × Any es p q n × (k ≤ n)
+
+more : (g : Bool) (m k n : ℕ) → m + k ≤ n → cond g (suc m) m + k ≤ cond g (suc n) n
+more true m k n h = omega h
+more false m k n h = h
+
+join : (es : List Edge) {p q r m k : ℕ} → Any es p q m → Grown es q r k → Grown es p r (m + k)
+join es stay (n, v, l) = (n, v, omega l)
+join es {r = r} {k = k} (step {n = m} e i a b w) g = longer (join es w g)
+  where
+    longer : Grown es e.to r (m + k) → Grown es e.from r (cond e.grows (suc m) m + k)
+    longer (n, v, l) = (cond e.grows (suc n) n, step e i a b v, more e.grows m k n l)
+
+which : (f : Edge → Bool) (es : List Edge) → some_edge f es ≡ true → (e : Edge) × In e es × (f e ≡ true)
+unfolding some_edge
+which f [] h = absurd (grind h)
+which f (x ∷ es) h = go (which f es) (f x) refl h
+  where
+    go : (some_edge f es ≡ true → (e : Edge) × In e es × (f e ≡ true)) → (b : Bool) → f x ≡ b
+        → (b || some_edge f es) ≡ true → (e : Edge) × In e (x ∷ es) × (f e ≡ true)
+    go rest true q k = (x, inl refl, q)
+    go rest false q k = let (e, i, v) = rest k in (e, inr i, v)
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b e = grind e
+
+walked : (n : ℕ) (es : List Edge) (p q : ℕ) → reaches n es p q ≡ true → (m : ℕ) × Any es p q m
+unfolding reaches
+walked zero es p q h = (zero, subst (λ y. Any es p y zero) (same p q h) stay)
+walked (suc n) es p q h = go (walked n es) (eqb p q) refl h
+  where
+    go : ((x y : ℕ) → reaches n es x y ≡ true → (m : ℕ) × Any es x y m) → (b : Bool) → eqb p q ≡ b
+        → (b || some_edge (λ e. eqb e.from p && reaches n es e.to q) es) ≡ true → (m : ℕ) × Any es p q m
+    go rest true t k = (zero, subst (λ y. Any es p y zero) (same p q t) stay)
+    go rest false t k =
+      let (e, i, v) = which (λ e. eqb e.from p && reaches n es e.to q) es k in
+      let (m, w) = rest e.to q (grind_qf v) in
+      (cond e.grows (suc m) m, subst (λ x. Any es x q (cond e.grows (suc m) m)) (same e.from p (grind_qf v))
+          (step e i refl refl w))
+
+-- a parameter is erased only where its instances have no end: a walk comes back to it having grown as often as
+-- one likes
+pub erased_grows : (n : ℕ) (es : List Edge) (p : ℕ) → endless n es p ≡ true → (k : ℕ) → Grown es p p k
+unfolding endless
+erased_grows n es p h zero = (zero, stay, omega)
+erased_grows n es p h (suc k) =
+  let (e, i, v) = which (λ e. e.grows && (reaches n es p e.from && reaches n es e.to p)) es h in
+  let (l, there) = walked n es p e.from (grind_qf v) in
+  let (m, back) = walked n es e.to p (grind_qf v) in
+  let (o, around, big) = join es back (erased_grows n es p h k) in
+  let (t, whole, enough) = join es there (cond e.grows (suc o) o, step e i refl refl around, once e.grows (grind_qf v) big) in
+  (t, whole, omega enough)
+  where
+    once : (g : Bool) → g ≡ true → {m o : ℕ} → m + k ≤ o → suc k ≤ cond g (suc o) o
+    once true q l = omega l
+    once false q l = absurd (grind q)
+
+-- what each of these parameters is
+unfoldable pub answers : ℕ → List Edge → List ℕ → List Answer
+answers n es [] = []
+answers n es (p ∷ ps) = decide n es p ∷ answers n es ps
+
+-- to unfold this is to unfold the functions that a case runs
+unfoldable pub runs : Unit {0}
+unfolding some_edge reaches endless rank falls settled decide answers
+runs = tt

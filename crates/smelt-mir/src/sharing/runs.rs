@@ -11,7 +11,7 @@ use super::search::Cost;
 use super::translate::{Kind, Model};
 use super::{Body, Name, Site, Step};
 use crate::flow_graph::FlowGraph;
-use crate::strong_components::strong_components;
+use smelt_hir::strong_components::strong_components;
 
 /// How often a loop is taken to run.
 const TURNS: u64 = 10;

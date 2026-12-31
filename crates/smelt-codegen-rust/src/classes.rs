@@ -245,6 +245,38 @@ pub(crate) fn find_class(mir: &Mir, name: Symbol) -> Option<&MirClass> {
     mir.class_named(name)
 }
 
+/// Whether an instance of the class `name` has the member `member`, by its source name:
+/// a field, a method or an accessor of the class or of one it extends.
+pub(crate) fn has_member(mir: &Mir, name: Symbol, member: &str) -> bool {
+    let named =
+        |symbol: Symbol| mir.names.get(symbol).or_else(|| mir.symbols.get(symbol)) == Some(member);
+    let own = |class: &MirClass| {
+        class.fields.iter().any(|field| named(field.name))
+            || class
+                .descriptors
+                .iter()
+                .any(|accessor| !accessor.is_static && named(accessor.name))
+            || class.methods.iter().any(|id| {
+                mir.function(*id).is_some_and(|function| {
+                    matches!(function.origin, smelt_mir::HirOrigin::ClassMethod { method, .. } if named(method))
+                })
+            })
+    };
+    let classes = mir.class_mro(name).into_iter();
+    classes.filter_map(|class| find_class(mir, class)).any(own)
+}
+
+/// The subclasses of the class `name` whose instances have the member `member`, when
+/// its own do not.
+pub(crate) fn subclasses_with(mir: &Mir, name: Symbol, member: &str) -> Vec<Symbol> {
+    if has_member(mir, name, member) {
+        return Vec::new();
+    }
+    let mut below = crate::structural_views::Subclasses::of(mir).descendants(name);
+    below.retain(|class| has_member(mir, *class, member));
+    below
+}
+
 /// Render the generic parameters of the hand-written `Default` impl of the
 /// class or record `owner`, which declares `type_params`.
 ///

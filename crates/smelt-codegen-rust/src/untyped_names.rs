@@ -91,7 +91,7 @@ fn written_properties(mir: &Mir) -> Properties {
         return Properties::new();
     }
     let written = |record: Symbol| {
-        let fields = crate::structural_views::view_source_fields(mir, record)?;
+        let fields = crate::structural_views::stored_properties(mir, record)?;
         let found: HashSet<_> = fields
             .into_iter()
             .filter(|field| {

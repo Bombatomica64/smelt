@@ -1,12 +1,13 @@
 //! Arithmetic, comparisons of order and logic: one Rust operator between two
 //! operands, each read at the type the operator needs.
 
-use smelt_hir::{BinOp, Type, TypeId};
+use smelt_hir::{BinOp, Language, Type, TypeId};
 use smelt_mir::Operand;
 
 use super::super::FunctionEmitter;
 use super::Operation;
 use crate::EmitError;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 /// How an operand is read.
@@ -376,6 +377,27 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether `op` is the remainder of two JavaScript numbers held as `f64`, for
+    /// which Rust's `%` calls `fmod`: the runtime has a faster one. Integers have
+    /// an operator of their own (`Operation::FixedInt`).
+    fn is_float_remainder(
+        &self,
+        infix: Infix,
+        op: BinOp,
+        lhs: &Operand,
+    ) -> Result<bool, EmitError> {
+        if op != BinOp::Rem || self.function.language != Language::TypeScript {
+            return Ok(false);
+        }
+        let read_as = match infix.left {
+            Reading::At(ty) | Reading::Number(ty) | Reading::OrZero { target: ty, .. } => ty,
+            Reading::Own => self.operand_ty(lhs)?,
+            Reading::ToNumber => return Ok(true),
+            Reading::Truth => return Ok(false),
+        };
+        Ok(matches!(self.mir.types.get(read_as), Some(Type::Float)))
+    }
+
     /// Writes `lhs op rhs` as `infix` says.
     pub(super) fn write_infix(
         &self,
@@ -387,11 +409,23 @@ impl FunctionEmitter<'_> {
         let left = self.write_infix_side(op, infix.left, lhs)?;
         let right = self.write_infix_side(op, infix.right, rhs)?;
         let sign = smelt_hir::bin_op_text(op);
-        let result = RustExpr::loose(if infix.is_grouped {
-            format!("({}) {sign} ({})", left.delimited(), right.delimited())
+        let result = if self.is_float_remainder(infix, op, lhs)? {
+            self.context.note_emitted_need(Need::NumberRemainder);
+            RustExpr::chain(format!(
+                "{}({}, {})",
+                smelt_stdlib::runtime_symbols::math::REMAINDER,
+                left.delimited(),
+                right.delimited()
+            ))
+        } else if infix.is_grouped {
+            RustExpr::loose(format!(
+                "({}) {sign} ({})",
+                left.delimited(),
+                right.delimited()
+            ))
         } else {
-            format!("{} {sign} {}", left.delimited(), right.delimited())
-        });
+            RustExpr::loose(format!("{} {sign} {}", left.delimited(), right.delimited()))
+        };
         Ok(match infix.answer {
             Answer::Value => result,
             Answer::Truncated => RustExpr::loose(format!(

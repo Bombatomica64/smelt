@@ -52,7 +52,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Interval` | `Interval` in `integer_range.rs` | `add_sound`, `sub_sound`, `mul_sound`, `join_sound`, `widen_sound`, `new_sound`, `at_least_sound`, `at_most_sound`: the result holds every value it should |
 | `Calls` | `Effect` in `list_borrow.rs`: what a call may do to its caller's lists | `covers_sound`: a summary that covers every body counts every write, however deep the calls go. `rounds_exact`: the rounds count nothing that no run does. `keeps_sound`, `writes_sound`: what each answer means. `walk_checks.rs` asks the same summary, counting writes to maps, sets, records and dicts, whether a loop leaves what it walks alone: it then steps over the storage itself, and a Python one drops its size check. Counting only the writes that can take a property away, it asks whether a `for...in` may skip the test that its key is still there |
 | `Captures` | `reassigned_after` in `capture_paths.rs`: may a closure copy the variable it captures? | `copied_sound`: after `copied`, whatever the body runs next leaves the captured variable as it was. `older_kept`: a variable that has started anew leaves the older one alone. The body then gives its own up at its last read, as any other local (`GivenUp` in `flow_graph/liveness.rs`) |
-| `Loan` | `loan.rs`: may a value read out of cells that others share be read in place instead of copied? | `place_sound`: where the answer is `place`, no borrowed cell is written while the value may still be used, by the body, a call or code that runs while it waits, so nothing panics; and each holds what it held at the read. `used_held`: every use is at such a point. Which kinds of write end the loan is a parameter |
+| `Loan` | `loan.rs`: may a value read out of cells that others share, an element of a list or the value of a key in a `Map`, be read in place instead of copied? | `place_sound`: where the answer is `place`, no borrowed cell is written while the value may still be used, by the body, a call or code that runs while it waits, so nothing panics; and each holds what it held at the read. `used_held`: every use is at such a point. Which kinds of write end the loan is a parameter |
 | `Compared` | `lists_only_compared` in `compared_lists.rs`: may a list read out of an erased array, or the lists of a dictionary read out of an erased object, hold copies of their elements? | `compared_sound`: where every statement between the conversion and the operation that reads the list only builds a value, the operation reads what the array held at the conversion. `dictionary_sound`: the same for the array at every key of a dictionary. `acting_differs`: one other statement is enough for the two to differ. That the statements the Rust lists as building write no list is tested, not proved |
 | `Int32` | `Int32Prover` in `int32.rs` of the TypeScript frontend | `add_sound`, `sub_sound`, `mul_sound`, `rem_sound`, `neg_sound`, `join_sound`, `and_sound`, `shr_sound`, `ushr_sound`, `larger_sound`, `smaller_sound` (`Math.max`, `Math.min`): the range holds what JavaScript's operator gives, which is whole and not `-0`. `exact_sound`: the same after rounding, up to 2^53. `store_sound`: a value whose range fits survives `as i32`. `counter_sound`: a variable that is only ever increased or decreased by one stays whole, and in the range that starts at its first value. `refine_sound`: where a test came out as `b`, each local, an `int32` or a counter, lies in the range the test leaves it |
 | `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
@@ -66,9 +66,10 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Generics` | `generic_decision.rs` with `type_param_seams.rs` and `argument_is_published` of `list_escape.rs`: which functions keep a type parameter as a Rust generic | `published_sound`: a function that keeps the list it is given, itself or through a call, is known to. `kept_sound`: where the last round found nothing, a container that is kept is never the copy a generic function handed on. `linked_needs`: a list, which is linked to the erased one and so never a copy, costs a function its parameter only where it asks what an item holds. `opaque`: no function left generic asks what an item holds. `plan_sound`: both, where the plan answers `generic`. `shrinks`, `loses`: a round only takes away, and takes one away unless it is the last |
 | `TypeTests` | `type_tests.rs` in `smelt-hir`: a test of a value that its type decides, such as `isPromise(result)` for a `number` | `decide_sound`: where both ways through the test that the type leaves open give one answer, every value of the type gets it. `known_sound`: the same for each value the test makes on the way |
 | `HeldValues` | `typed_locals` in `held_values.rs` of `smelt-hir`, and `MissingFlow` in `missing_flow.rs` of the Rust backend: which variables can hold a missing element (`items[i]` past the end), which is of no type | `held_sound`: a variable the answer is yes for holds a value of its type at every point of every run, whatever order the assignments run in and however often. `decide_held_sound`: so a decided test of a variable gives that answer for whatever it holds. `TypeTests.decide_sound` alone is about values that are of the type |
-| `Called` | `SlotFunctions::functions` in `slot_function_names.rs` and the groups of `untyped_fields.rs`: which functions a called or converted value can be | `known_sound`: at every read of a slot, a member, an answer, or what a local or a closure took from one earlier, whatever has run before, the function found is in the set, or the set is not known. `only_sound`: so where all of the set take the arguments as the call gives them, the function called does. `unknown_refused`: where the set is not known, the answer is no. `one_item_sound`: where all of the set are values of one generic function, so is the function found; a read that finds none is not spoken of, so an absent value stays absent. `open_sound`: an object that code without types has is open at every record type it is seen as |
+| `Called` | `SlotFunctions::functions` in `slot_function_names.rs` and the groups of `untyped_fields.rs`: which functions a called or converted value can be | `known_sound`: at every read of a slot, a member, an answer, or what a local or a closure took from one earlier, whatever has run before, the function found is in the set, or the set is not known. `only_sound`: so where all of the set take the arguments as the call gives them, the function called does. It is what `class_receivers.rs` leaves the receiver of a static call out by: all of the set ask for none. `unknown_refused`: where the set is not known, the answer is no. `one_item_sound`: where all of the set are values of one generic function, so is the function found; a read that finds none is not spoken of, so an absent value stays absent. `open_sound`: an object that code without types has is open at every record type it is seen as |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
+| `Endless` | `find` in `endless_params.rs` of `smelt-hir`, with `edges_on_cycles` in `strong_components.rs`: which type parameters of records and classes have no end of instances (`interface Nest<T> { next?: Nest<T[]> }`), so that they are erased | `kept_ends`: from an instance of a parameter that is kept, each step to an instance it holds grows no more often than the parameter has others below it, so it needs finitely many. `erased_grows`: an erased one comes back to itself having grown as often as one likes, so nothing is erased that Rust could write out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
@@ -174,6 +175,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   accessor reads and writes the property itself, or the property holds an instance read as a class above; that a property
   that holds a union of records has a pair for every arm and every arm it enters (`held_records`); and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
   on the number of pairs only ever answers `copied`;
+- for `Endless`, the reading of the declarations: that every type an object holds is among those `Holder` lists, and that
+  an argument is no larger than its parameter where it is a property of it or has its properties. One missed is a
+  compiler that does not stop, one too many a parameter erased without need;
 - for `Plain`, the reading of the program (`definitions.rs`): that every assignment, call, `return`, capture
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
   come from (`slice`, `trim`, `repeat`, `toUpperCase`, `join`, NFC and NFD add no `%` of their own; NFKC can, so it
@@ -332,6 +336,20 @@ has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
   `"malformed"`, the components are not in that order, so they decide nothing. The Rust
   test takes the components from the case; that the compiler computes the right ones is not checked
   here, but a wrong order gives `malformed`, and then every type is traced.
+
+### `endless.json`
+
+```json
+{"name": "held_by_an_endless_one", "params": ["Nest", "Held"],
+ "edges": [["Nest", "grows", "Nest"], ["Nest", "gives", "Held"]], "endless": ["Nest"]}
+```
+
+- `params`: the type parameters, each of an interface of that name.
+- `edges`: `[from, step, to]`, an interface that holds another one. It gives it its own parameter (`"gives"`, `to<T>`) or a
+  larger type (`"grows"`, `to<T[]>`).
+- `endless`: those without an end of instances. One missing is a **compiler that does not stop**.
+
+The Rust test is `the_endless_parameters_are_those_of_the_shared_cases` in `endless_params/tests.rs`.
 
 ### `defaults.json`
 
@@ -772,6 +790,18 @@ The same rule in Rust, with one mistake at a time (2026-12-30). Each was caught 
 | a class constructed as `new this(..)` is not seen | 1 |
 | a property left unset is not seen | 1 |
 | what a generic function answers is not looked at | 3 |
+
+In `Endless` (2026-12-30). Only the cases see the last two, one of which changes no answer without saying so:
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| an edge that does not grow counts as one | `erased_grows` | 6 |
+| a growing edge that never comes back counts | `erased_grows` | 4 |
+| the rank may stay the same along a growing edge | `bounded` | 0 |
+| only the first edge is checked at the end | `judged` | 0 |
+| the answer does not wait for the check at the end | `kept_ends` | 0 |
+| nothing is erased | none | 7 |
+| one step instead of as many as there are parameters, which the check at the end makes `unfinished` | none | 2 |
 
 The part of it that follows texts inside other types (`places.rs`, `definitions/`), in the same way:
 

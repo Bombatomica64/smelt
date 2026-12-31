@@ -673,6 +673,6 @@ impl ModuleBuilder<'_> {
             // conditional/generic call result without changing the call.
             contextual_expr.ty = hint;
         }
-        Ok(self.claimed_call_result(call, value, body))
+        Ok(value)
     }
 }

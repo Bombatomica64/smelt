@@ -1,7 +1,8 @@
 //! Emission of Python's `collections` containers (`deque`, `Counter`,
 //! `defaultdict`, `OrderedDict`), of the `range` a loop walks, of a tuple of
 //! any length, which renders as `SmeltPyTuple<T>` (`py_tuple.rs`), and of a
-//! `frozenset`, which renders as `SmeltPyFrozenSet<S>` (`py_frozen_set.rs`).
+//! `frozenset`, which renders as `SmeltPyFrozenSet<S>` (`py_frozen_set.rs`),
+//! and of a view of a dictionary, `SmeltPyView<T>` (`py_dict_view.rs`).
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
 //! `py_collections.rs`): `deque[T]` renders as `SmeltPyDeque<T>`, `Counter[K]`
@@ -35,6 +36,7 @@ impl FunctionEmitter<'_> {
             Some(StdlibClass::PyRange) => Some("SmeltPyRange"),
             Some(StdlibClass::PyTuple) => Some("SmeltPyTuple"),
             Some(StdlibClass::PyFrozenSet) => Some("SmeltPyFrozenSet"),
+            Some(StdlibClass::PyDictView) => Some("SmeltPyView"),
             _ => None,
         })
     }
@@ -60,12 +62,13 @@ impl FunctionEmitter<'_> {
                     | StdlibClass::PyRange
                     | StdlibClass::PyTuple
                     | StdlibClass::PyFrozenSet
+                    | StdlibClass::PyDictView
             )
         {
             return Ok((class, args.clone()));
         }
         Err(EmitError::new(
-            "internal: a Python collection operation needs a deque, Counter, defaultdict, OrderedDict, range, tuple or frozenset receiver",
+            "internal: a Python collection operation needs a deque, Counter, defaultdict, OrderedDict, range, tuple, frozenset or view receiver",
         ))
     }
 
@@ -170,12 +173,13 @@ impl FunctionEmitter<'_> {
                 .first()
                 .is_some_and(|key| self.text_needs_type_argument(*key));
         let prefix = if typed || names_key { "typed_" } else { "" };
+        // `len` of a view is the machine length the steps of a loop compare.
+        let name = match (class, method) {
+            (StdlibClass::PyDictView, PyCollectionMethod::Len) => "count",
+            _ => method.rust_name(),
+        };
         Ok((
-            receiver_text.postfix(format!(
-                ".{prefix}{}({})",
-                method.rust_name(),
-                rendered.join(", ")
-            )),
+            receiver_text.postfix(format!(".{prefix}{name}({})", rendered.join(", "))),
             source_ty,
         ))
     }
@@ -253,7 +257,10 @@ impl FunctionEmitter<'_> {
                 self.type_id(Type::Optional(py_int, smelt_hir::Absence::Undefined))?
             }
             PyCollectionMethod::Items
-                if matches!(class, StdlibClass::PyDeque | StdlibClass::PyTuple) =>
+                if matches!(
+                    class,
+                    StdlibClass::PyDeque | StdlibClass::PyTuple | StdlibClass::PyDictView
+                ) =>
             {
                 self.type_id(Type::List(first))?
             }

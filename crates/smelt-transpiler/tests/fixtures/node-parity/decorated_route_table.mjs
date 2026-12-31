@@ -40,17 +40,21 @@ let Api = (() => {
     let _instanceExtraInitializers = [];
     let _x_decorators;
     let _y_decorators;
+    let _delete_decorators;
     return class Api {
         static {
             const _metadata = typeof Symbol === "function" && Symbol.metadata ? Object.create(null) : void 0;
             _x_decorators = [get("/x")];
             _y_decorators = [get("/y")];
+            _delete_decorators = [get("/z")];
             __esDecorate(this, null, _x_decorators, { kind: "method", name: "x", static: false, private: false, access: { has: obj => "x" in obj, get: obj => obj.x }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _y_decorators, { kind: "method", name: "y", static: false, private: false, access: { has: obj => "y" in obj, get: obj => obj.y }, metadata: _metadata }, null, _instanceExtraInitializers);
+            __esDecorate(this, null, _delete_decorators, { kind: "method", name: "delete", static: false, private: false, access: { has: obj => "delete" in obj, get: obj => obj.delete }, metadata: _metadata }, null, _instanceExtraInitializers);
             if (_metadata) Object.defineProperty(this, Symbol.metadata, { enumerable: true, configurable: true, writable: true, value: _metadata });
         }
         x(path) { return `x:${path}`; }
         y(path) { return `y:${path}`; }
+        delete(path) { return `delete:${path}`; }
         constructor() {
             __runInitializers(this, _instanceExtraInitializers);
         }
@@ -59,4 +63,5 @@ let Api = (() => {
 const api = new Api();
 for (const [path, handler] of routes)
     console.log(path, handler.call(api, path));
+console.log(api.delete("/own"));
 export {};

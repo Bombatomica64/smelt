@@ -453,7 +453,7 @@ impl ModuleBuilder<'_> {
     /// TypeScript accepts a computed read of a record only with a key typed
     /// as its keys, so a `string` key here is a `keyof` key.
     ///
-    /// Nor is a record that may own more than it declares (`HirCtx::open_records`)
+    /// Nor is a record that may own more than it declares (`HirCtx::closed_records`)
     /// read so: its keys name those properties too ([`Self::open_record_read`]).
     pub(in crate::lowering) fn keyof_record_read_type(
         &mut self,
@@ -475,8 +475,15 @@ impl ModuleBuilder<'_> {
     /// does not declare.
     pub(in crate::lowering) fn is_open_record(&self, object: TypeId) -> bool {
         let krate = &self.ctx.krate;
-        matches!(krate.types.get(object), Some(Type::Class { name, .. })
-            if krate.symbols.get(*name).is_some_and(|own| self.ctx.open_records.contains(own)))
+        let (Some(closed), Some(Type::Class { name, .. })) =
+            (&self.ctx.closed_records, krate.types.get(object))
+        else {
+            return false;
+        };
+        krate
+            .symbols
+            .get(*name)
+            .is_some_and(|own| !closed.contains(own))
     }
 
     /// `read`, the erased read of a record of type `object` at a key of type `key`, as

@@ -39,29 +39,29 @@ Fixtures: `int_in_a_float_slot`, `int_in_a_float_union`. A `.stdout` is what the
 
 Nobody decided to keep these: each is a place the compiler does not follow CPython yet.
 
-### A member of a `StrEnum` in a container of an alias, a generic class or a `TypedDict`
+### A member of a `StrEnum` in a container of a generic class
 
 Listed on 2026-12-28, narrowed on 2026-12-30. Such a member prints as its value. Fixtures:
-`enum_members_behind_an_alias`, `enum_members_read_from_a_generic_field`, `enum_members_in_typed_dicts`.
+`enum_members_read_from_a_generic_field`, `enum_members_in_a_generic_dictionary`.
 
 ```python
-type Names = list[str]
+class Box[T]:
+    def __init__(self, items: list[T]) -> None:
+        self.items = items
 
-def put(names: Names) -> None:
-    names.append(Color.RED)
-    print(names)   # CPython: [<Color.RED: 'red'>]    generated: ['red']
+box = Box[str]([Color.RED])
+print(box.items)   # CPython: [<Color.RED: 'red'>]    generated: ['red']
 ```
 
 A member of a `StrEnum` is a `str`, and a `str` is a Rust `String`, which has no class. A place that the program asks
 about is therefore declared as what it holds: `str` becomes `str | Color` and `list[str]` becomes `list[str | Color]`,
 and `isinstance`, `repr`, `type` and `is` answer as in CPython.
 
-A class with a type parameter does not say where a `list[T]` of it goes: `Box[str]([Color.RED]).items` prints `['red']`.
+A class with a type parameter does not say where a `list[T]` of it goes.
 
 A container is shared by every place it goes to, so all of them must have one type. The compiler checks that on the
-finished program. Where two places disagree, as with the alias above, the containers of the whole program keep the text
-of that class alone; a container is never copied for it. A place for one value keeps the member either way,
-except a field of a `TypedDict`: neither `label: str` nor `names: list[str]` in one keeps it.
+finished program. Where two places disagree, as with the `list[str]` and the `list[T]` above, the containers of the whole program keep the text
+of that class alone; a container is never copied for it. A place for one value keeps the member either way.
 
 The text is the same, so `==`, `in`, `print(name)`, sorting and lookups give the same result. `repr` and the text of the
 container differ, and `isinstance(name, Color)` is `False`. A container declared with the class, `list[str | Color]`,

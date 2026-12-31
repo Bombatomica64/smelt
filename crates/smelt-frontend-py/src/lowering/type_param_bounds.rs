@@ -280,6 +280,19 @@ impl ModuleBuilder<'_> {
         ORDER_OPERATORS.iter().any(|order| operators.contains_key(*order))
     }
 
+    /// Whether `ty` is a tuple or a list some items of which are ordered by a
+    /// method, or raise: Rust's `<` orders the others.
+    fn is_ordered_by_its_items(&self, ty: TypeId) -> bool {
+        let is_nested = |item: TypeId| matches!(self.ctx.krate.types.get(item), Some(Type::Tuple(_) | Type::List(_)));
+        let asks = |item: TypeId| if is_nested(item) { self.is_ordered_by_its_items(item) } else { self.orders_itself(item) };
+        let has_asked = match self.ctx.krate.types.get(ty) {
+            Some(Type::Tuple(items)) => items.iter().any(|item| asks(*item)),
+            Some(Type::List(item)) => asks(*item),
+            _ => false,
+        };
+        has_asked && self.orders_itself(ty)
+    }
+
     /// Whether Python orders values of type `ty` and they answer the comparison
     /// themselves: values of an ordered type parameter, and instances of a class
     /// with an order. [`Self::is_python_orderable`] says it of the types Rust
@@ -354,7 +367,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(key, value)) => is_answered(&[*key, *value]),
             Some(Type::Tuple(items)) => is_answered(items),
             // What it holds when it runs answers, or raises Python's `TypeError`.
-            Some(Type::PyValue) => !operators.contains_key("__hash__"),
+            Some(Type::PyValue | Type::None(_)) => !operators.contains_key("__hash__"),
             Some(Type::Union(members)) => !operators.contains_key("__hash__") && is_answered(members),
             Some(Type::Optional(inner, _)) => !operators.contains_key("__hash__") && is_answered(&[*inner]),
             Some(Type::TypeParam { .. }) => {

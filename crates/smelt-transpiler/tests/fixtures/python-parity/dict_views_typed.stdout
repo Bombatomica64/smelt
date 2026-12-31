@@ -1,0 +1,6 @@
+dict_keys(['a', 'b']) dict_items([('a', 1), ('b', 2)]) Index(names=dict_keys(['a', 'b']), count=0) dict_keys(['a', 'b']) [1, 2] True True
+a,b list none 2 3 2
+dict_keys([1]) dict_keys([(1, 2)]) ['a', 'b', 'later']
+4 ['A', 'B', 'LATER', 'C'] {'a': 1, 'b': 2, 'later': 1, 'c': 3}
+dict_keys(['a', 'b', 'later', 'c', 'z']) z True True
+['nope'] a b later c z

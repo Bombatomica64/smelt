@@ -291,6 +291,12 @@ pub(crate) struct KeptValue {
     cells: (String, String),
     /// Whether the read's cell is one made for it, which the accessor cannot lend.
     is_fresh: bool,
+    /// Whether untyped code writes the property by the setter of its object, which keeps
+    /// what the field cannot hold.
+    has_setter: bool,
+    /// `smelt_stray`, what the object keeps, as a view answers it at its own type; a
+    /// value that type does not have throws.
+    seen: String,
 }
 
 /// How a callable slot takes one parameter.
@@ -695,16 +701,16 @@ fn slot_signature(ty_text: &str) -> Option<(Vec<String>, String)> {
 }
 
 impl KeptValue {
-    /// That of the property `own`, stored as the field `rust` of the type `ty_text`,
-    /// with its presence when `keyed`.
+    /// That of the property `own` of `class`, stored as the field `rust` of the type
+    /// `ty_text`, with its presence when `keyed`.
     fn of(
         mir: &Mir,
         context: &crate::emitter::EmitContext,
-        own: &MirField,
+        (class, own): (Symbol, &MirField),
         (rust, ty_text): (&str, &str),
         keyed: bool,
     ) -> Result<Self, crate::EmitError> {
-        use crate::stray_storage::{key_text, records, typed_cell};
+        use crate::stray_storage::{key_text, records, seen_text, typed_cell};
         let place = |fresh: &str| format!("{fresh}.borrow_mut().{rust}");
         let owner = records::Owner {
             cell: "self.0",
@@ -716,11 +722,41 @@ impl KeptValue {
         Ok(Self {
             key: key_text(mir, own.name),
             is_fresh: fresh.is_some(),
+            has_setter: context.is_live_class(class) && context.erased_view_write_through(),
+            seen: seen_text(
+                mir,
+                own.name,
+                own.ty,
+                "SmeltFromUnknown::smelt_from_unknown(smelt_present)",
+                keyed,
+            ),
             cells: (
                 fresh.unwrap_or_else(|| typed_cell(mir, "self.0", own, false)),
                 typed_cell(mir, "self.0", own, true),
             ),
         })
+    }
+
+    /// The property as a view reads it: what the object keeps for it, else `field`, its
+    /// field's value converted.
+    fn view_read_text(&self, field: &str) -> String {
+        format!(
+            "match smelt_stray_get(self.source.smelt_identity() as usize, {}) {{ Some(smelt_stray) => {}, None => {{ {field} }} }}",
+            self.key, self.seen
+        )
+    }
+
+    /// What a view does first with a write of the property, `erased` as an untyped value:
+    /// `holder.value = "text"`, where `holder` is a `Holder<unknown>` built with a number.
+    /// The object behind another view is asked by that one.
+    fn view_write_text(&self, written: &str, erased: &str) -> String {
+        if !self.has_setter {
+            return String::new();
+        }
+        format!(
+            "if {written}!self.source.smelt_is_view() {{ let smelt_live: ::std::rc::Rc<dyn SmeltLiveObject> = ::std::rc::Rc::new(self.source.clone()); return smelt_live_set(&smelt_live, smelt_text!({}), {erased}); }} ",
+            self.key
+        )
     }
 }
 
@@ -828,7 +864,15 @@ pub(crate) fn widened_fields(
         let kept = context
             .strays()
             .stores(class.name, field.name)
-            .then(|| KeptValue::of(mir, context, &own, (&rust, &ty_text), presence.is_some()))
+            .then(|| {
+                KeptValue::of(
+                    mir,
+                    context,
+                    (class.name, &own),
+                    (&rust, &ty_text),
+                    presence.is_some(),
+                )
+            })
             .transpose()?;
         fields.push(WidenedField {
             rust,
@@ -1123,7 +1167,12 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
                         ),
                     ),
                     format!(
-                        "*self.source.{write}() = {};",
+                        "{}*self.source.{write}() = {};",
+                        kept.as_ref()
+                            .map_or_else(String::new, |it| it.view_write_text(
+                                "value.is_present() && ",
+                                &format!("{name}::{type_args}::{erase_fn}(value.value())")
+                            )),
                         converted(
                             "value",
                             &format!(
@@ -1138,14 +1187,23 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
                         "let smelt_source = self.source.{read}(); {name}::{type_args}::{extract_fn}({name}::{source_args}::{erase_fn}(&*smelt_source))"
                     ),
                     format!(
-                        "*self.source.{write}() = {name}::{source_args}::{extract_fn}({name}::{type_args}::{erase_fn}(&value));"
+                        "{}*self.source.{write}() = {name}::{source_args}::{extract_fn}({name}::{type_args}::{erase_fn}(&value));",
+                        kept.as_ref()
+                            .map_or_else(String::new, |it| it.view_write_text(
+                                "",
+                                &format!("{name}::{type_args}::{erase_fn}(&value)")
+                            ))
                     ),
                 )
+            };
+            let seen_body = match kept {
+                Some(value) => value.view_read_text(&read_body),
+                None => read_body,
             };
             declared.push(format!("fn {view_read}(&self) -> {slot_ty};"));
             declared.push(format!("fn {view_write}(&self, value: {slot_ty});"));
             implemented.push(format!(
-                "fn {view_read}(&self) -> {slot_ty} {{ {read_body} }}"
+                "fn {view_read}(&self) -> {slot_ty} {{ {seen_body} }}"
             ));
             implemented.push(format!(
                 "fn {view_write}(&self, value: {slot_ty}) {{ {write_body} }}"

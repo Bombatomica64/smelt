@@ -1,0 +1,4 @@
+['x', <Color.RED: 'red'>, <Color.BLUE: 'blue'>]
+['x', <Color.RED: 'red'>, <Color.BLUE: 'blue'>, <Color.RED: 'red'>] 4
+{<Color.RED: 'red'>: 1, 'k': 2.5} False
+[<Color.RED: 'red'>, 'y']

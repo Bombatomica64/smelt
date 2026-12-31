@@ -168,8 +168,7 @@ export function fromUnknown(value: unknown): unknown {
         .find(|line| line.contains(".call("))
         .unwrap_or_else(|| panic!("prepare calls the erased lazy: {prepare}"));
     assert!(
-        call_line
-            .contains("SmeltUnknown::Function(smelt_function) => Some(smelt_function.clone())"),
+        call_line.contains("smelt_typed_callable::<dyn Fn("),
         "the erased result is extracted to the typed callback: {call_line}"
     );
     assert!(

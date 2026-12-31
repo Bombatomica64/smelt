@@ -84,8 +84,7 @@ macro_rules! visit_op_field {
 /// compile error here.
 macro_rules! walk_rvalue_operands {
     ($rvalue:expr, $visit:ident, $mutability:tt, $(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
@@ -181,8 +180,7 @@ smelt_hir::for_each_op!(define_rvalue_walks);
 /// Generates [`Rvalue::is_fallible`] from the op table's `fallible` facts.
 macro_rules! define_rvalue_is_fallible {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
@@ -235,8 +233,7 @@ smelt_hir::for_each_op!(define_rvalue_is_fallible);
 /// Generates [`Rvalue::mutated_receiver`] from the op table's `mutates` facts.
 macro_rules! define_rvalue_mutated_receiver {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
@@ -292,8 +289,7 @@ smelt_hir::for_each_op!(define_rvalue_mutated_receiver);
 /// facts.
 macro_rules! define_rvalue_runs_source_code {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {

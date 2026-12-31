@@ -12,6 +12,7 @@ pub(in crate::lowering) use host_constructors::HostConstructor;
 
 use super::ModuleBuilder;
 use super::declared_arguments::SlotConstructor;
+use super::erasure::NotNewErasure;
 use crate::SmeltError;
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan as _;
@@ -1151,13 +1152,32 @@ impl ModuleBuilder<'_> {
         let constructor = match params {
             Some(_) if self.class_is_abstract(name) => None,
             Some(params) => {
-                let instance_ty = self.ctx.krate.types.intern(Type::Class {
-                    name: class,
-                    args: Vec::new(),
-                });
+                // Whoever constructs through the value has no types to give the
+                // class's own parameters.
+                let own = self.ctx.class_type_params.get(&class).cloned();
+                let mut open = HashMap::new();
+                let mut args = Vec::new();
+                for param in own.unwrap_or_default() {
+                    let ty = match param.constraint {
+                        Some(bound) => self.substitute_type_params(bound, &open),
+                        None => self.unknown_type(NotNewErasure::TypeArgument),
+                    };
+                    open.insert(param.name, ty);
+                    args.push(ty);
+                }
+                let instance_ty = self
+                    .ctx
+                    .krate
+                    .types
+                    .intern(Type::Class { name: class, args });
+                let types = params
+                    .types
+                    .into_iter()
+                    .map(|ty| self.substitute_type_params(ty, &open))
+                    .collect();
                 let hint = self.ctx.krate.types.intern(Type::Function(FunctionType {
                     rest: params.rest,
-                    ..FunctionType::new(params.types, instance_ty)
+                    ..FunctionType::new(types, instance_ty)
                 }));
                 let span = oxc::span::Span::new(start, end);
                 self.class_constructor_value_expression(name, Some(hint), span, body)?
@@ -1254,10 +1274,16 @@ impl ModuleBuilder<'_> {
                     span,
                     body,
                 )?;
-                let ty = this.ctx.krate.types.intern(Type::Class {
-                    name: class_symbol,
-                    args: Vec::new(),
-                });
+                // The slot may say at which arguments.
+                let ty = match this.ctx.krate.types.get(expected.return_ty) {
+                    Some(Type::Class { name: built, .. }) if *built == class_symbol => {
+                        expected.return_ty
+                    }
+                    _ => this.ctx.krate.types.intern(Type::Class {
+                        name: class_symbol,
+                        args: Vec::new(),
+                    }),
+                };
                 Ok(body.push_expr(Expr {
                     kind: ExprKind::New {
                         class: class_symbol,
