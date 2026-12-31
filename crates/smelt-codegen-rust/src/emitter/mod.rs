@@ -588,7 +588,7 @@ impl EmitContext {
                 crate::union_instances::FieldUnions::of(
                     mir,
                     &|name| self.is_generic_candidate(mir, name),
-                    self.lifting_facts.missing(mir),
+                    self.body_analyses.missing_elements(mir),
                 )
             })
             .instance(mir, ty);

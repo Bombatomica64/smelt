@@ -23,7 +23,7 @@
     reason = "crate-visible items are shared with the crate root and the emitter shards"
 )]
 
-use std::{cell::OnceCell, collections::HashSet};
+use std::collections::HashSet;
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
@@ -37,15 +37,12 @@ use crate::{
     generic_bindings,
     generic_elision::TypeParamElision,
     id_index,
-    missing_elements::MissingElements,
     record_keys::{KEY_BOUNDS, RecordKeys},
 };
 
-/// What the lifting asks of the whole program, each computed on first ask.
+/// What the lifting asks of the whole program.
 #[derive(Debug, Default)]
 pub(crate) struct LiftingFacts {
-    /// The functions that may hand back a missing value.
-    missing: OnceCell<MissingElements>,
     /// The type parameters that stand only for record keys.
     record_keys: RecordKeys,
 }
@@ -55,7 +52,6 @@ impl LiftingFacts {
     pub(crate) fn of(mir: &Mir) -> Self {
         Self {
             record_keys: RecordKeys::of(mir),
-            ..Self::default()
         }
     }
 
@@ -74,11 +70,6 @@ impl LiftingFacts {
         name: Symbol,
     ) -> bool {
         !self.record_keys.contains(name) && type_param_used_as_map_key(mir, function, name)
-    }
-
-    /// The program's functions that may hand back a missing value.
-    pub(crate) fn missing(&self, mir: &Mir) -> &MissingElements {
-        self.missing.get_or_init(|| MissingElements::of(mir))
     }
 }
 

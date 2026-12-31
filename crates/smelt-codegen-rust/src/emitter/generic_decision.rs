@@ -159,7 +159,7 @@ impl EmitContext {
                 if allowed.is_empty() {
                     continue;
                 }
-                let missing = || self.lifting_facts.missing(mir).held_by(function);
+                let missing = || self.body_analyses.missing_elements(mir).held_by(function);
                 let mut found = Vec::new();
                 // In declaration order: the set has none.
                 for param in &function.type_params {

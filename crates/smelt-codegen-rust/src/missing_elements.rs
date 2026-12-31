@@ -79,13 +79,12 @@ pub(crate) struct MissingElements {
 
 impl MissingElements {
     /// Find them, to a fixpoint over the calls between functions.
-    pub(crate) fn of(mir: &Mir) -> Self {
-        let asserted = AssertedOptionals::compute(mir);
+    pub(crate) fn of(mir: &Mir, asserted: &AssertedOptionals) -> Self {
         let kinds = StoredKinds::of(mir);
         let mut searched: Vec<(FuncId, Search<'_>)> = mir
             .functions
             .iter()
-            .map(|function| (function.id, Search::of(&kinds, &asserted, function)))
+            .map(|function| (function.id, Search::of(&kinds, asserted, function)))
             .collect();
         carry_calls(&kinds, &mut searched);
         Self {
