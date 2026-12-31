@@ -1,7 +1,7 @@
 //! Classes held as values, and classes whose names or statics meet those of the
 //! generated program.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// Behaviour: a class put into a slot of a constructor type compares equal with
@@ -72,6 +72,11 @@ fn members_are_read_by_number() -> TestResult {
     ensure(
         !program.contains("(a, \"7\")") && !program.contains("smelt_get_unknown_field(&a"),
         format!("a member of `a` is searched for by its name in:\n{program}"),
+    )?;
+    let pick = generated_fn(&program, "pick")?;
+    ensure(
+        pick.contains("of.0.borrow()."),
+        format!("`of[7]` is not read by its field:\n{pick}"),
     )
 }
 
