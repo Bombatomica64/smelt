@@ -1882,19 +1882,33 @@ pub(crate) fn for_each_operand_flow(
     }
 }
 
-/// Call `flow(source, slot)` for every value a body hands to a slot, and every
-/// value it asserts to another type, where one of the two may be erased:
-/// `source` is `None` for a member or element of an erased value (`erased`), and for
-/// an asserted value that may hold an erased one.
+/// Which way a value crosses the erased boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Crossing {
+    /// An erased value read at a type.
+    In,
+    /// A typed value handed to an erased slot.
+    Out,
+}
+
+/// Call `cross(ty, way)` for every value a body hands to a slot of another type or
+/// asserts to one, where one of the two types is made of something erased (`erased`):
+/// the slot's type takes in what the value holds erased, and the value's own type
+/// goes out to what the slot holds erased.
+///
+/// ```ts
+/// const open: { xs: unknown } = { xs: JSON.parse("[1]") };
+/// const tight = open as { xs: number[] };          // its `number[]` comes in
+/// const add: (xs: any) => void = (xs: number[]) => { xs.push(1); };  // goes out
+/// ```
 ///
 /// `proofs/src/Crossed.antt` proves that a value whose type is made of nothing
-/// erased gives no erased value to the type it is asserted to.
-pub(crate) fn for_each_erased_flow(
+/// erased gives no erased value to the type it is handed to.
+pub(crate) fn for_each_erased_crossing(
     mir: &Mir,
     erased: &impl Fn(smelt_hir::TypeId) -> bool,
-    mut flow: impl FnMut(Option<smelt_hir::TypeId>, smelt_hir::TypeId),
+    mut cross: impl FnMut(smelt_hir::TypeId, Crossing),
 ) {
-    for_each_value_flow_into_parts(mir, |source, slot| flow(Some(source), slot));
     // Asked once of a type: a `switch` casts one union to each of its arms.
     let mut clean = HashMap::new();
     let mut is_clean = |ty: smelt_hir::TypeId| {
@@ -1902,6 +1916,30 @@ pub(crate) fn for_each_erased_flow(
             .entry(ty)
             .or_insert_with(|| !is_made_of(mir, ty, erased, &mut HashSet::new()))
     };
+    // `source` is `None` for a member of an erased value.
+    let mut hand = |source: Option<smelt_hir::TypeId>, slot: smelt_hir::TypeId| {
+        if source == Some(slot) {
+            return;
+        }
+        if !erased(slot) && !source.is_some_and(&mut is_clean) {
+            cross(slot, Crossing::In);
+        }
+        if let Some(typed) = source.filter(|ty| !erased(*ty))
+            && !is_clean(slot)
+        {
+            cross(typed, Crossing::Out);
+        }
+    };
+    let mut moved = HashSet::new();
+    for_each_value_flow_into_parts(mir, |source, slot| {
+        // An arm of a union is the same value there.
+        if moved.insert((source, slot))
+            && !is_arm_of(mir, source, slot)
+            && !is_arm_of(mir, slot, source)
+        {
+            hand(Some(source), slot);
+        }
+    });
     let functions = mir
         .functions
         .iter()
@@ -1926,7 +1964,7 @@ pub(crate) fn for_each_erased_flow(
             true,
             |operand, slot, _| {
                 if member_of_erased(operand) {
-                    flow(None, slot);
+                    hand(None, slot);
                 }
             },
         );
@@ -1937,10 +1975,19 @@ pub(crate) fn for_each_erased_flow(
                     .place()
                     .filter(|_| !member_of_erased(value))
                     .and_then(|place| stored_type(mir, locals, place));
-                flow(source.filter(|ty| is_clean(*ty)), *target);
+                hand(source, *target);
             }
         }
     }
+}
+
+/// Whether `arm` is one of the types of the union `ty`, or what the optional `ty` holds.
+fn is_arm_of(mir: &Mir, arm: smelt_hir::TypeId, ty: smelt_hir::TypeId) -> bool {
+    matches!(mir.types.get(ty), Some(Type::Union(_) | Type::Optional(..)))
+        && mir
+            .types
+            .get(ty)
+            .is_some_and(|kind| kind.children().any(|part| part == arm))
 }
 
 /// Whether `wanted` holds of `ty` or of a type it is made of, the fields of its

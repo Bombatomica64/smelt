@@ -125,7 +125,7 @@ There is no axiom and no hole. Notes on the edges:
 | `Places` | what the paths of fields add to `Sharing` | `whole_valid`, `whole_reads_same`: a program that names whole variables only is asked what the model without paths asked, so what was proved for it still holds. `beside_owned`, `beside_lent`: parts beside each other are never in each other's way. `overlap_owned`, `overlap_lent`: a part and one inside it always are, whichever way round. `stored_unused`: after a store into a part nothing uses what was there. `lent_part_changed`, `lent_part_stored`, `lent_part_moved`, `moved_part_read`, `stored_through`, `moved_through`: without the clash named, a program that reads a wrong value would pass, for any two paths that overlap |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 | `Objects` | `object_equality.rs`: what Python's `==` says of two values of different types where one is an instance of a class, so that no erased copy of the two is compared | `pair_sound`: what the classes of two objects say of them is so, whatever their `__eq__` returns, whichever is asked first. `decide_sound`: so is the verdict on two slots, for any objects of the classes below theirs. `never` means unequal, `object` equal exactly when they are one object, and `asks` says nothing. `inside_sound`: the same in a container, where one object equals itself. `itself_sound`: an object held by handle equals itself by its own `==`, unless `may_differ_from_itself` says it may not, so a search of a list needs no other test |
-| `Crossed` | the casts of `for_each_erased_flow` in `classify.rs`, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all casts of a program |
+| `Crossed` | what `for_each_erased_crossing` in `classify.rs` hands from one type to another, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all that a program hands on |
 
 ## What stays trusted
 
@@ -757,11 +757,11 @@ The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`
 
 - `types`: `"erased"`, `{"list": item}`, `{"record": [part, ..]}` or `{"union": [part, ..]}`. A name that is not there is a type
   without parts.
-- `casts`: the type of each value that is cast, and the type it is cast to.
+- `casts`: the type of each value that is handed on, by a cast or by a plain assignment, and the type it gets there.
 - `answer`: `"linked"` if a list of items of the type `ask` is taken out of an erased value, else `"copied"`. `"copied"` where the
   file says `"linked"` loses a write: a **wrong value**.
 
-`tests/list_crossing_tests.rs` writes the types as a TypeScript program and adds the casts to its MIR.
+`tests/list_crossing_tests.rs` writes the types as a TypeScript program and adds to its MIR the casts, then the assignments.
 
 ## How to write one
 

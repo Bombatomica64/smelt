@@ -48,6 +48,14 @@ fn a_tuple_of_an_erased_array_is_the_same_array() -> TestResult {
     verify_node_parity("erased_array_tuples")
 }
 
+/// Behaviour, against Node: so is an array in an erased part of a value that typed code
+/// reads as a list, once the whole value goes to a slot of another type: a record, a
+/// `Map`, a tuple, a union of records, and what a function takes or answers.
+#[test]
+fn an_array_in_a_part_of_a_value_is_the_same_array() -> TestResult {
+    verify_node_parity("erased_array_in_a_part")
+}
+
 /// Behaviour, against Node: the list a library function hands its callback for
 /// every element is one array on both sides. What the function, a callback or
 /// an earlier turn wrote is read by the next callback, also where two lists take
