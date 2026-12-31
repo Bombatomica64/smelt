@@ -625,12 +625,26 @@ impl ModuleBuilder<'_> {
     /// guards. Types: the list's item type is the element's type, which is
     /// the lazy generator's yield type. Any other argument lowers as usual.
     pub(crate) fn drained_iterable(&mut self, arg: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.drained_iterable_at(arg, None, body)
+    }
+
+    /// [`Self::drained_iterable`], for a list of the type `list`.
+    fn drained_iterable_at(&mut self, arg: &Expr, list: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Expr::Generator(comp) = arg {
             let span = self.span(comp.range);
             let source = ComprehensionSource::List(&comp.elt);
-            return self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint: None }, span, body);
+            return self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint: list }, span, body);
         }
-        let value = self.expression(arg, body)?;
+        // Only its items are taken from a display.
+        let written = match (arg, list) {
+            (Expr::Tuple(items), Some(_)) => Some(Expr::List(ruff_python_ast::ExprList { node_index: ruff_python_ast::AtomicNodeIndex::default(), range: items.range, elts: items.elts.clone(), ctx: items.ctx })),
+            (Expr::List(_) | Expr::ListComp(_), Some(_)) => Some(arg.clone()),
+            _ => None,
+        };
+        let value = match &written {
+            Some(display) => self.expression_with_hint(display, body, list)?,
+            None => self.expression(arg, body)?,
+        };
         self.stepped_through(value, arg.range(), body)
     }
 

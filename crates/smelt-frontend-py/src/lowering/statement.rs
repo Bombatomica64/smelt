@@ -346,7 +346,8 @@ impl ModuleBuilder<'_> {
         } else {
             // The right side is drained into a list before the target is
             // touched (`drained_iterable`; a generator object is collected).
-            let drained = self.drained_iterable(value, body)?;
+            let slot = self.static_receiver_type(&sub.value, body).filter(|&ty| matches!(self.ctx.krate.types.get(ty), Some(Type::List(_))));
+            let drained = self.drained_iterable_at(value, slot, body)?;
             let collected = self.generator_as_list(drained, body).unwrap_or(drained);
             let items = self.iterable_as_list(collected, body);
             let items_ty = Self::expr_ty(body, items);

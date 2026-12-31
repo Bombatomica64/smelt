@@ -36,3 +36,15 @@ fn items_keep_what_they_are_given() -> TestResult {
 fn entries_given_by_name() -> TestResult {
     verified_program("entries_given_by_name").map(drop)
 }
+
+/// A slice takes the items of any iterable, each at the type of the list's items.
+#[test]
+fn slices_given_other_containers() -> TestResult {
+    verified_program("slices_given_other_containers").map(drop)
+}
+
+/// Each place of an unpacking takes its part at the type it has.
+#[test]
+fn unpacked_into_other_types() -> TestResult {
+    verified_program("unpacked_into_other_types").map(drop)
+}

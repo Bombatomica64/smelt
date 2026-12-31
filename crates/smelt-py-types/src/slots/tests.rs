@@ -267,3 +267,32 @@ fn a_dictionary_is_given_what_it_is_passed_by_name() -> Result<()> {
     let spread = "more = {'a': {2}}\nrows: dict[str, Iterable[int]] = dict([('c', [1])], **more)\n";
     check(spread, &[("Iterable[int]]", &["set[int]", "list[int]"])])
 }
+
+/// `rows[0:1] = given` puts the items of `given` in the list, and not `given`.
+#[test]
+fn a_slice_is_given_items() -> Result<()> {
+    let source = "from collections import deque\nfrom collections.abc import MutableSequence\nother: list[Sequence[int]] = [[1]]\nrows: MutableSequence[int] = [1]\nrows[0:1] = deque([2])\n";
+    check(source, &[("rows: MutableSequence[int]", &["list[int]"])])?;
+    let items = "rows: list[Sequence[int]] = [[1]]\nrows[0:1] = [(2, 3)]\n";
+    check(
+        items,
+        &[("Sequence[int]]", &["list[int]", "tuple[int, ...]"])],
+    )
+}
+
+/// Each of `a, b = one, other` is given the part beside it; of a value that is
+/// not written out, nothing is known.
+#[test]
+fn unpacked_places_are_given_the_parts_beside_them() -> Result<()> {
+    let head = "class Node:\n    def __init__(self, kids: Iterable[int]) -> None:\n        self.kids: Iterable[int] = kids\na = Node([1])\nb = Node({2})\n";
+    let both: &[&str] = &["list[int]", "set[int]"];
+    let slot = "Iterable[int] = kids";
+    check(
+        &format!("{head}a.kids, b.kids = b.kids, a.kids\n"),
+        &[(slot, both)],
+    )?;
+    let stored = "rows: dict[str, Iterable[int]] = {'a': [1]}\nn, rows['b'] = 3, {2}\n";
+    check(stored, &[("Iterable[int]]", both)])?;
+    let read = "def two() -> tuple[set[int], int]:\n    return {2}, 3\nrows: dict[str, Iterable[int]] = {'a': [1]}\nrows['b'], n = two()\n";
+    check(read, &[("Iterable[int]]", &[])])
+}

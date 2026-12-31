@@ -121,6 +121,18 @@ fn pair_of(entry: &Expr) -> Option<[&Expr; 2]> {
     }
 }
 
+/// The parts of `value` that each of `targets` takes, when they are written out.
+fn parts_beside<'ast>(targets: &[Expr], value: &'ast Expr) -> Option<&'ast [Expr]> {
+    let (Expr::Tuple(ruff_python_ast::ExprTuple { elts, .. })
+    | Expr::List(ruff_python_ast::ExprList { elts, .. })) = value
+    else {
+        return None;
+    };
+    let is_paired =
+        elts.len() == targets.len() && !elts.iter().chain(targets).any(Expr::is_starred_expr);
+    is_paired.then_some(elts)
+}
+
 impl FlowCollector<'_, '_> {
     /// Record that the place at `position` is given `expr`.
     pub(super) fn give(&mut self, position: Position, expr: &Expr) {
@@ -427,8 +439,13 @@ impl FlowCollector<'_, '_> {
     /// Record that `target` is given `value`, or a value nothing says the type of.
     pub(super) fn store(&mut self, target: &Expr, value: Option<&Expr>) {
         match target {
-            Expr::Tuple(tuple) => tuple.elts.iter().for_each(|part| self.store(part, None)),
-            Expr::List(list) => list.elts.iter().for_each(|part| self.store(part, None)),
+            Expr::Tuple(ruff_python_ast::ExprTuple { elts, .. })
+            | Expr::List(ruff_python_ast::ExprList { elts, .. }) => {
+                let written = value.and_then(|given| parts_beside(elts, given));
+                for (at, part) in elts.iter().enumerate() {
+                    self.store(part, written.and_then(|parts| parts.get(at)));
+                }
+            }
             Expr::Starred(starred) => self.store(&starred.value, None),
             Expr::Name(_) | Expr::Attribute(_) => {
                 let Some(position) = self.reader.named_place(self.flow, target) else {
@@ -442,9 +459,20 @@ impl FlowCollector<'_, '_> {
                     None => self.give_unknown(position),
                 }
             }
-            Expr::Subscript(_) if self.flow.has_items => {
+            // A slice takes the items of what it is given.
+            Expr::Subscript(place) if self.flow.has_items && place.slice.is_slice_expr() => {
                 if let (Some(node), Some(given)) = (self.reader.origin(self.flow, target), value) {
-                    self.give_to(&node, given);
+                    self.put_all(&place.value, &node, given);
+                }
+            }
+            Expr::Subscript(_) if self.flow.has_items => {
+                match (self.reader.origin(self.flow, target), value) {
+                    (Some(node), Some(given)) => self.give_to(&node, given),
+                    (Some(node), None) => {
+                        let unknown = (self.reader.here(target), Source::Unknown);
+                        self.flow.node(node).given.insert(unknown);
+                    }
+                    (None, _) => {}
                 }
             }
             _ => {}
