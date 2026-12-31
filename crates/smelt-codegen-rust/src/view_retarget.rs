@@ -44,7 +44,7 @@ use crate::{
     EmitError,
     class_widening::{between_brackets, source_side},
     emitter::EmitContext,
-    generic_bindings::visit_type_params,
+    generic_bindings::{CalleeTypeParamBindings, substituted_type_id_interning, visit_type_params},
     presence_storage, stray_storage,
     structural_views::{self, AccessorNames, StructuralViews},
 };
@@ -58,12 +58,14 @@ enum Access {
     Param,
     /// An optional type parameter, with the value that is its absence.
     OptionalParam(Absence),
-    /// A function over a type parameter, or an optional one.
+    /// A function or a list over a type parameter, or an optional one.
     Callable,
 }
 
 /// The [`Access`] of a property declared at `ty`, `None` when a wrapper has
-/// none: a container over the parameter would be a converted copy.
+/// none: a set, a map or a record over the parameter would be a converted copy, where a
+/// list at another element type is linked to the one it is made from
+/// (`crate::list_links`).
 fn access(mir: &Mir, ty: TypeId) -> Option<Access> {
     if !visit_type_params(mir, ty, &mut |_| true) {
         return Some(Access::Kept);
@@ -74,9 +76,12 @@ fn access(mir: &Mir, ty: TypeId) -> Option<Access> {
         Some(Type::Optional(inner, absence)) if is_param(*inner) => {
             Some(Access::OptionalParam(*absence))
         }
-        Some(Type::Function(_)) => Some(Access::Callable),
+        Some(Type::Function(_) | Type::List(_)) => Some(Access::Callable),
         Some(Type::Optional(inner, _))
-            if matches!(mir.types.get(*inner), Some(Type::Function(_))) =>
+            if matches!(
+                mir.types.get(*inner),
+                Some(Type::Function(_) | Type::List(_))
+            ) =>
         {
             Some(Access::Callable)
         }
@@ -118,6 +123,32 @@ pub(crate) fn callable_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, Typ
         .flatten()
         .filter(|field| access(mir, field.ty) == Some(Access::Callable))
         .map(|field| (field.name, field.ty))
+        .collect()
+}
+
+/// The type of each list over a type parameter that the wrappable record `name` holds, at
+/// each of two lists of type arguments.
+pub(crate) fn lists_at(
+    mir: &Mir,
+    name: Symbol,
+    (held, seen): (&[TypeId], &[TypeId]),
+) -> Vec<(TypeId, TypeId)> {
+    let params = structural_views::record_type_params(mir, name);
+    let at = |ty: TypeId, args: &[TypeId]| {
+        let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
+        for (param, arg) in params.iter().zip(args) {
+            bindings.state(*param, *arg);
+        }
+        substituted_type_id_interning(mir, ty, &bindings)
+    };
+    let list = |ty: TypeId| {
+        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+        matches!(mir.types.get(payload), Some(Type::List(_)))
+    };
+    callable_properties(mir, name)
+        .into_iter()
+        .filter(|(_, ty)| list(*ty))
+        .filter_map(|(_, ty)| at(ty, held).zip(at(ty, seen)))
         .collect()
 }
 

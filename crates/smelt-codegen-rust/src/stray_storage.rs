@@ -215,9 +215,9 @@ fn stated_parameters(mir: &Mir, callee: &Callee) -> Vec<(usize, TypeId, TypeId)>
 }
 
 /// Each generic record with the concrete type arguments the program sees it at:
-/// those a type names, and those a call's type arguments give a parameter of
-/// its callee.
-fn instances(mir: &Mir) -> HashMap<Symbol, Vec<Vec<TypeId>>> {
+/// those a type names, those a call's type arguments give a parameter of its callee, and
+/// those of a slot over type parameters that the callee erases.
+fn instances(mir: &Mir, views: &StructuralViews) -> HashMap<Symbol, Vec<Vec<TypeId>>> {
     let mut found: HashMap<Symbol, Vec<Vec<TypeId>>> = HashMap::new();
     let mut see = |ty: TypeId| {
         let payload = peel_optional(&mir.types, ty).0;
@@ -247,6 +247,7 @@ fn instances(mir: &Mir) -> HashMap<Symbol, Vec<Vec<TypeId>>> {
             }
         }
     }
+    views.erased_instances().for_each(see);
     found
 }
 
@@ -330,7 +331,7 @@ impl StrayPlan {
             .collect();
         if !targets.is_empty() && views.has_converted_fields() {
             let written = written_properties(mir);
-            let named = instances(mir);
+            let named = instances(mir, views);
             for target in targets.iter().copied().map(Symbol) {
                 let at = named.get(&target).map_or(&[][..], Vec::as_slice);
                 plan.find(mir, views, target, &written, (at, &named));

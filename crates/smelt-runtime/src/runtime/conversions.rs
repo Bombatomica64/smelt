@@ -351,6 +351,9 @@ pub trait SmeltFromUnknown {
     //~ A fact of the type, as converting `null` to any other type throws.
     /// Whether `null` is a value of this type.
     const TAKES_NULL: bool = false;
+    //~ A generated record's own conversion throws, so it cannot be asked by one.
+    /// Whether converting `undefined` to this type throws.
+    const REFUSES_UNDEFINED: bool = false;
     // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self;
     // @smelt:if int32_values

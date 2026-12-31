@@ -460,8 +460,9 @@ impl Crossings<'_> {
 
 /// Visit the list slot a list of type `source` lands in at `slot`: the slot
 /// itself, or the list arms of a union (`PropertyKey | T[]`) that has no arm of
-/// exactly `source`. `visit` gets the source element, the slot's list type and
-/// its element.
+/// exactly `source`. A generic record at other type arguments is seen in place
+/// (`crate::view_retarget`), and so is each list it holds. `visit` gets the source
+/// element, the slot's list type and its element.
 fn for_each_list_slot(
     mir: &Mir,
     source: TypeId,
@@ -470,6 +471,17 @@ fn for_each_list_slot(
 ) {
     let list = present(mir, source);
     let place = present(mir, slot);
+    if let (Some(Type::Class { name, args: held }), Some(Type::Class { name: seen, args })) =
+        (mir.types.get(list), mir.types.get(place))
+        && name == seen
+        && held != args
+        && crate::view_retarget::wrappable(mir, *name)
+    {
+        for (from, to) in crate::view_retarget::lists_at(mir, *name, (held, args)) {
+            for_each_list_slot(mir, from, to, visit);
+        }
+        return;
+    }
     let Some(Type::List(from)) = mir.types.get(list) else {
         return;
     };

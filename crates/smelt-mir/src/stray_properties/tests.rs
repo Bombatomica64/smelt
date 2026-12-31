@@ -235,3 +235,17 @@ fn a_named_property_of_an_open_record_is_checked() {
         );
     }
 }
+
+/// A generic function may erase its type parameter, and then what it writes in a record
+/// over it is of any type.
+#[test]
+fn a_write_at_a_type_parameter_reaches_the_reads_of_the_object() {
+    let types = "interface Own<T> { v: T; w: string }\n\
+        function set<T>(o: Own<T>, v: T): void { o.v = v; }\n";
+    let other = "interface Own<T> { v: T; w: string }\n\
+        function set<T>(o: Own<T>): void { o.w = 'a'; }\n";
+    for (program, expected) in [(types, true), (other, false)] {
+        let source = format!("{program}function read(o: Own<number>) {{ return o.v; }}\n");
+        assert_eq!(read_can_throw(&source), expected, "{program}");
+    }
+}

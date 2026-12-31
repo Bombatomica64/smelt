@@ -175,13 +175,13 @@ impl FunctionEmitter<'_> {
                         self.erase(arg)?
                     }
                     (None, Some(Type::TypeParam { .. })) => self.operand_expr(arg)?,
-                    (None, _) => self.value_at_type(arg, target_ty)?,
+                    (None, _) => self.value_at_erased_params(function, arg, target_ty)?,
                 };
                 rendered_args.push(self.given_to(function, param, value).into_string());
             } else if let Some(value) = self.present_argument((function, param), arg, target_ty)? {
                 rendered_args.push(value.into_string());
             } else {
-                let value = self.value_at_type(arg, target_ty)?;
+                let value = self.value_at_erased_params(function, arg, target_ty)?;
                 rendered_args.push(self.given_to(function, param, value).into_string());
             }
         }
@@ -217,6 +217,19 @@ impl FunctionEmitter<'_> {
             &format!("{rust_function_name}{turbofish}({arg_values})"),
             &result_expr,
         )))
+    }
+
+    /// `arg` for a parameter of `function` of type `target`, none of whose type parameters
+    /// this call gives a type.
+    fn value_at_erased_params(
+        &self,
+        function: &MirFunction,
+        arg: &Operand,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let ends = (self.operand_ty(arg)?, target);
+        let erased = self.record_at_erased_params(function, ends)?;
+        self.value_at_type(arg, erased.unwrap_or(target))
     }
 
     /// The list arguments of `call`, a call of a free function, that the callee
