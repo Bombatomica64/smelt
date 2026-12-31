@@ -484,6 +484,23 @@ impl FunctionEmitter<'_> {
         Ok(format!("{base}_with({arguments})"))
     }
 
+    /// The method that erases a list of functions, each of type `item`, to a live
+    /// view of it. `None` for a list of anything else.
+    pub(super) fn callback_list_erasure(&self, item: TypeId) -> Result<Option<String>, EmitError> {
+        let is_live = crate::runtime_prelude::flag(self.context, "live_arrays") == Some(true);
+        if !is_live || !self.holds_bare_function(item) {
+            return Ok(None);
+        }
+        let Some(erase) = self.element_erasure_closure(item, "smelt_value")? else {
+            return Ok(None);
+        };
+        self.context.note_emitted_need(Need::CallbackListViews);
+        let restore = self.element_restores(&[item], &self.render_scope())?;
+        Ok(Some(format!(
+            ".into_live_smelt_unknown_through({erase}, {restore})"
+        )))
+    }
+
     /// The closures that read each of a `Set`'s or a `Map`'s `elements` back from
     /// an erased value, when it holds functions (`holds_callbacks`): what the live view of a container stores
     /// where the elements have no `SmeltFromUnknown`. `None` for any other one.

@@ -411,7 +411,7 @@ impl<F: ?Sized + 'static> SmeltList<::std::rc::Rc<F>> {
 //~ arm the static type excludes follows (`smelt_throw_union_arm`). The erased
 //~ side keeps the value and goes on as JavaScript does. `undefined`, which is
 //~ also what a slot left empty past the end holds, is the hole of a `number[]`
-//~ (`smelt_list_hole`) and a value like any other elsewhere: an element
+//~ (`smelt_list_hole_from`) and a value like any other elsewhere: an element
 //~ type that excludes it throws.
 
 /// The `TypeError` of a typed list that holds a value of another kind.
@@ -452,7 +452,7 @@ impl<S: SmeltFromUnknown + Clone + 'static> SmeltList<S> {
 // @smelt:item-end
 
 // @smelt:item into_linked_unknown_list when unknown & list_links
-impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
+impl<T: 'static> SmeltList<T> {
     //~ The erased list this one is linked to, when there is one: it may hold
     //~ values this one cannot, so it is what the array erases to. Only a
     //~ linked buffer has weak handles.
@@ -460,6 +460,9 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         if ::std::rc::Rc::weak_count(&self.values) == 0 { return None; }
         SMELT_LIST_LINKS.with(|links| smelt_list_view(&links.borrow(), smelt_list_address(&self.values), None)).map(|erased| SmeltList::with_storage(self.id(), erased))
     }
+}
+
+impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     //~ This list at an erased-element slot: an erased-element list with this
     //~ list's identity, linked to it (see `smelt_list_sync`). `expected` is the
     //~ element's JavaScript kind; `erase` erases one element.
@@ -467,10 +470,10 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
         let erase = ::std::rc::Rc::new(erase);
         let forward = { let erase = ::std::rc::Rc::clone(&erase); move |value| Ok(smelt_list_slot_unknown(value, &*erase)) };
         let adopt = { let erase = ::std::rc::Rc::clone(&erase); move |typed: &mut [T], _: &[T], erased: &::std::cell::RefCell<Vec<SmeltUnknown>>, from: usize, index: usize| smelt_list_adopt_slots(typed, erased, from, index, &*erase) };
-        //~ Only a `number` has a value for a hole (`smelt_list_hole`).
+        //~ Only a `number` has a value for a hole (`smelt_list_hole_from`).
         let holds_holes = ::std::any::TypeId::of::<T>() == ::std::any::TypeId::of::<f64>();
         //~ One erased element at the typed element type, or the error when it does not round-trip.
-        let narrow = move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) && holds_holes { return Ok(smelt_list_hole::<T>()); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) } };
+        let narrow = move |value: SmeltUnknown| { if matches!(value, SmeltUnknown::Undefined) && holds_holes { return Ok(smelt_list_hole_from(&T::smelt_from_unknown)); } let held = T::smelt_from_unknown(value.clone()); if smelt_live_same_content(&erase(held.clone()), &value, 0) { Ok(held) } else { Err(smelt_list_foreign(expected, value.list_item_kind())) } };
         self.linked_view(forward, narrow, ::std::rc::Rc::new(adopt), |step| smelt_list_typed_step(step))
     }
 }
@@ -500,7 +503,7 @@ fn smelt_typed_array_list<T: Clone + 'static>(array: impl Into<SmeltArray>, conv
 /// The two directions, to the typed side and to the erased one, of a link whose
 /// erased side may hold what a `T` cannot.
 fn smelt_erased_link<T: Clone + 'static>(convert: impl Fn(usize, SmeltUnknown) -> T + Clone + 'static, erase: impl Fn(T) -> SmeltUnknown + Clone + 'static) -> (SmeltListEnd<impl Fn(usize, SmeltUnknown) -> Result<T, SmeltPanic> + 'static, SmeltUnknown, T>, SmeltListEnd<impl Fn(usize, T) -> Result<SmeltUnknown, SmeltPanic> + 'static, T, SmeltUnknown>) {
-    //~ `undefined` is the hole of a `number[]` (`smelt_list_hole`).
+    //~ `undefined` is the hole of a `number[]` (`smelt_list_hole_from`).
     let read = move |index: usize, value: SmeltUnknown| match (&smelt_number_hole() as &dyn ::std::any::Any).downcast_ref::<T>() { Some(hole) if matches!(value, SmeltUnknown::Undefined) => hole.clone(), _ => convert(index, value) };
     let adopt = { let erase = erase.clone(); move |typed: &mut [T], _: &[T], erased: &::std::cell::RefCell<Vec<SmeltUnknown>>, from: usize, index: usize| smelt_list_adopt_slots(typed, erased, from, index, &erase) };
     let keep = { let (read, erase) = (read.clone(), erase.clone()); move |taken: &mut [SmeltUnknown], before: &[SmeltUnknown], typed: &::std::cell::RefCell<Vec<T>>, _: usize, _: usize| {

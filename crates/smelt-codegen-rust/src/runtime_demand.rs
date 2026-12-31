@@ -149,6 +149,9 @@ declare_needs! {
     UntypedList,
     /// One read as a list of erased items (`smelt_untyped_items`).
     UntypedItems,
+    /// A list of functions seen through a live erased array
+    /// (`SmeltList::into_live_smelt_unknown_through`).
+    CallbackListViews,
     /// One read as a typed dictionary (`smelt_untyped_dictionary`).
     UntypedDictionary,
     /// One read as a dictionary of erased values (`smelt_untyped_entries`).
@@ -1557,6 +1560,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UntypedText,
     Need::UntypedList,
     Need::UntypedItems,
+    Need::CallbackListViews,
     Need::UntypedDictionary,
     Need::UntypedEntries,
     Need::TypedCallable,

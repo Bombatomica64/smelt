@@ -2420,14 +2420,18 @@ impl LoweringCtx<'_> {
         // (`(er as unknown[]).push(x)` with `er: unknown`): the erased array
         // takes the elements in place.
         if let Some(place_ty) = asserted_from
-            && matches!(self.krate.types.get(place_ty), Some(Type::Unknown))
+            && matches!(
+                self.krate.types.get(place_ty),
+                Some(Type::Unknown | Type::TypeParam { .. })
+            )
             && let Some(local_decl) = usize::try_from(local.0)
                 .ok()
                 .and_then(|index| self.function.locals.get(index))
             && matches!(self.krate.types.get(local_decl.ty), Some(Type::List(_)))
         {
             let span = local_decl.span;
-            let receiver = self.assign_temp(place_ty, span, Rvalue::Use(Operand::Copy(place)))?;
+            let erased = self.krate.types.intern_late(Type::Unknown);
+            let receiver = self.assign_temp(erased, span, Rvalue::Use(Operand::Copy(place)))?;
             let dest = self.push_temp(self.krate.types.intern_late(Type::UNDEFINED), span);
             let target = self.function.push_block(span);
             self.terminate(Terminator::Call {

@@ -56,6 +56,14 @@ fn an_array_in_a_part_of_a_value_is_the_same_array() -> TestResult {
     verify_node_parity("erased_array_in_a_part")
 }
 
+/// Every operation on an array through an `any`, an `unknown` or a type parameter is
+/// one on the typed list: `Object.assign`, `delete`, the methods that change it, a write
+/// past its end, a list of functions, and a walk of one that grows.
+#[test]
+fn arrays_changed_through_untyped_values() -> TestResult {
+    verify_node_parity("arrays_changed_through_untyped_values")
+}
+
 /// Behaviour, against Node: the list a library function hands its callback for
 /// every element is one array on both sides. What the function, a callback or
 /// an earlier turn wrote is read by the next callback, also where two lists take

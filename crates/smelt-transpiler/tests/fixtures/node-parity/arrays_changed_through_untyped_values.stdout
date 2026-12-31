@@ -1,0 +1,14 @@
+[ 42, 1, 2 ]
+true [ 42, 7, 2 ]
+true [ 42, <1 empty item>, 2 ] 3 false
+true [ 'x', 'x', 'y', 'w' ]
+[ 'w', 'y', 'x', 'x' ] [ 'w', 'x', 'x', 'y' ] [ 'x', 'v', 'w' ] [ 'x', 'x', 'y', 'u' ] 2
+RangeError Invalid index : 9
+[ 'x', 'x', 'y', 'w' ]
+[ { n: 1 }, { n: 2 }, { n: 3 } ] 3
+[ 42, <1 empty item>, 2, <2 empty items>, 9 ] 6
+[ { n: 10 }, { n: 2 }, { n: 3 } ]
+2 60
+3 6
+7 7
+3 [ 3, 2, 3 ] -1
