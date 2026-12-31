@@ -2,18 +2,18 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 125263,
-      "generic": 3063,
+      "concrete": 125370,
+      "generic": 3071,
       "erased": 8009
     },
     "reads": {
-      "concrete": 10917,
+      "concrete": 10924,
       "generic": 514,
       "erased": 535
     },
     "calls": {
-      "concrete": 28022,
-      "generic": 455,
+      "concrete": 28041,
+      "generic": 456,
       "erased": 1800
     }
   },
@@ -11530,18 +11530,18 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/abstract_slots_of_classes.py": {
       "values": {
-        "concrete": 346,
-        "generic": 46,
+        "concrete": 362,
+        "generic": 54,
         "erased": 0
       },
       "reads": {
-        "concrete": 22,
+        "concrete": 26,
         "generic": 8,
         "erased": 0
       },
       "calls": {
-        "concrete": 81,
-        "generic": 6,
+        "concrete": 87,
+        "generic": 7,
         "erased": 0
       }
     },
@@ -11649,17 +11649,17 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/union_of_sequences.py": {
       "values": {
-        "concrete": 328,
+        "concrete": 419,
         "generic": 0,
         "erased": 2
       },
       "reads": {
-        "concrete": 7,
+        "concrete": 10,
         "generic": 0,
         "erased": 0
       },
       "calls": {
-        "concrete": 71,
+        "concrete": 84,
         "generic": 0,
         "erased": 0
       }
