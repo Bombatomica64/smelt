@@ -133,3 +133,42 @@ def describe(p: Point) -> str:
         "expected `p[-1]` to read the `label: str` field",
     )
 }
+
+/// A view is found from its items by position (`written_view`): each is pushed right
+/// before the expression that lists it. Separated, a held view would be a list again.
+#[test]
+fn a_view_is_pushed_right_before_its_items() -> TestResult {
+    use smelt_hir::{PyCollectionCtor as Ctor, PyCollectionMethod as Method};
+    let source = py!(r#"
+from collections import Counter
+def shown(d: dict[str, int], c: Counter[str]) -> None:
+    print(d.keys(), d.values(), d.items())
+    print(c.keys(), c.values(), c.items())
+"#);
+    let mut ctx = HirCtx::new();
+    lower_module(source, &mut ctx)?;
+    let mut pairs = Vec::new();
+    for body in &ctx.krate.bodies {
+        for (index, expr) in body.exprs.iter().enumerate() {
+            let ExprKind::PyCollectionNew { ctor, args } = &expr.kind else {
+                continue;
+            };
+            let shows = match body.exprs.get(index + 1).map(|next| &next.kind) {
+                Some(ExprKind::DictProjection { dict, .. }) => *dict,
+                Some(ExprKind::PyCollectionOp {
+                    method: Method::Keys | Method::Values | Method::Items,
+                    receiver,
+                    ..
+                }) => *receiver,
+                other => return Err(format!("{ctor} is followed by {other:?}")),
+            };
+            ensure(args == &[shows], "a view and its items read one dictionary")?;
+            pairs.push(*ctor);
+        }
+    }
+    let each = [Ctor::DictKeys, Ctor::DictValues, Ctor::DictItems];
+    ensure(
+        pairs == [each, each].concat(),
+        "each call makes a view and lists it",
+    )
+}

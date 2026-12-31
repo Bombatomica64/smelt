@@ -34,6 +34,7 @@ impl FunctionEmitter<'_> {
             Some(StdlibClass::PyDefaultDict) => Some("SmeltPyDefaultDict"),
             Some(StdlibClass::PyOrderedDict) => Some("SmeltPyOrderedDict"),
             Some(StdlibClass::PyRange) => Some("SmeltPyRange"),
+            Some(StdlibClass::PyRangeObject) => Some("SmeltPyRangeObject"),
             Some(StdlibClass::PyTuple) => Some("SmeltPyTuple"),
             Some(StdlibClass::PyFrozenSet) => Some("SmeltPyFrozenSet"),
             Some(StdlibClass::PyDictView) => Some("SmeltPyView"),
@@ -60,6 +61,7 @@ impl FunctionEmitter<'_> {
                     | StdlibClass::PyDefaultDict
                     | StdlibClass::PyOrderedDict
                     | StdlibClass::PyRange
+                    | StdlibClass::PyRangeObject
                     | StdlibClass::PyTuple
                     | StdlibClass::PyFrozenSet
                     | StdlibClass::PyDictView
@@ -151,7 +153,10 @@ impl FunctionEmitter<'_> {
         for (index, arg) in args.iter().enumerate() {
             rendered.push(if index == 0 && method.first_arg_by_ref() {
                 self.operand_borrow_expr(arg)?.looked_at().into_string()
-            } else if method == PyCollectionMethod::MostCommon {
+            } else if matches!(
+                method,
+                PyCollectionMethod::MostCommon | PyCollectionMethod::Slice
+            ) {
                 self.py_collection_optional_int(arg)?
             } else {
                 self.operand_expr(arg)?.delimited().to_owned()
@@ -206,7 +211,7 @@ impl FunctionEmitter<'_> {
         let py_int = self.type_id(Type::PyInt)?;
         let first = match args.first() {
             Some(first) => *first,
-            None if class == StdlibClass::PyRange => py_int,
+            None if matches!(class, StdlibClass::PyRange | StdlibClass::PyRangeObject) => py_int,
             None => {
                 return Err(EmitError::new(
                     "internal: a Python collection type has no type argument",
@@ -242,24 +247,42 @@ impl FunctionEmitter<'_> {
             | PyCollectionMethod::PopLeft
             | PyCollectionMethod::GetIndex
             | PyCollectionMethod::RangeNext => first,
-            PyCollectionMethod::Len => self.type_id(Type::Int)?,
+            PyCollectionMethod::Len | PyCollectionMethod::RangeLen => self.type_id(Type::Int)?,
             PyCollectionMethod::Contains
             | PyCollectionMethod::Equals
             | PyCollectionMethod::RangeHasNext => self.type_id(Type::Bool)?,
-            PyCollectionMethod::Count | PyCollectionMethod::Index | PyCollectionMethod::Total => {
-                py_int
-            }
+            PyCollectionMethod::Count
+            | PyCollectionMethod::Index
+            | PyCollectionMethod::RangeStart
+            | PyCollectionMethod::RangeStop
+            | PyCollectionMethod::RangeStep
+            | PyCollectionMethod::Total => py_int,
             PyCollectionMethod::Copy
             | PyCollectionMethod::Plus
             | PyCollectionMethod::Minus
+            | PyCollectionMethod::Slice
             | PyCollectionMethod::Reversed => receiver_ty,
+            PyCollectionMethod::RangeWalk => self.type_id(Type::Class {
+                name: self
+                    .mir
+                    .symbols
+                    .lookup_rendered(
+                        smelt_stdlib::PY_RANGE_CLASS_NAME,
+                        smelt_stdlib::PY_RANGE_CLASS_NAME,
+                    )
+                    .ok_or_else(|| EmitError::new("internal: the walk of a range has no class"))?,
+                args: Vec::new(),
+            })?,
             PyCollectionMethod::MaxLen => {
                 self.type_id(Type::Optional(py_int, smelt_hir::Absence::Undefined))?
             }
             PyCollectionMethod::Items
                 if matches!(
                     class,
-                    StdlibClass::PyDeque | StdlibClass::PyTuple | StdlibClass::PyDictView
+                    StdlibClass::PyDeque
+                        | StdlibClass::PyTuple
+                        | StdlibClass::PyDictView
+                        | StdlibClass::PyRangeObject
                 ) =>
             {
                 self.type_id(Type::List(first))?

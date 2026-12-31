@@ -66,6 +66,7 @@ impl LoweringCtx<'_> {
             ExprKind::Literal(literal) => {
                 Operand::Const(lower_literal_as(literal, self.krate.types.get(expr.ty)))
             }
+            kind if let Some(listed) = self.listed_range(kind, expr.ty, expr.span)? => listed,
             ExprKind::Local(local) => {
                 if self.volatile_locals.contains(self.body.id, *local) {
                     // Not cached: each evaluation is its own read. The snapshot has

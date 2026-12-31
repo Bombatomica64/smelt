@@ -517,6 +517,31 @@ fn smelt_py_view_method(view: &SmeltPyDictView, call: &SmeltPyArguments<'_>) -> 
         _ => None,
     })
 }
+// @smelt:if py_range_object
+
+/// The methods of a `range`, which looks for a number without a walk.
+fn smelt_py_range_method(range: &SmeltPyRangeObject, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+    //~ A whole `float` is the `int` it equals.
+    let sought = |value: &SmeltPyValue| <SmeltPyInt as SmeltPyTyped>::from_py_key(value);
+    Ok(Some(match call.method {
+        "__len__" => SmeltPyValue::Int(range.smelt_len()?),
+        "__getitem__" => if let [key] = call.values {
+            SmeltPyValue::Int(range.get(smelt_py_position(key, "range")?)?)
+        } else {
+            let [from, to, step] = smelt_py_bounds(call.values)?;
+            range.slice(from, to, step)?.into_py_value()
+        },
+        "__contains__" => SmeltPyValue::Bool(sought(&call.values[0]).is_some_and(|number| range.contains(&number))),
+        "count" => SmeltPyValue::Int(sought(call.only()?).map_or(SmeltPyInt::Small(0), |number| range.count(&number))),
+        "index" => {
+            let given = call.only()?;
+            let number = sought(given).ok_or_else(|| smelt_py_value_error("sequence.index(x): x not in sequence"))?;
+            SmeltPyValue::Int(range.index(&number)?)
+        }
+        _ => return Ok(None),
+    }))
+}
+// @smelt:end
 
 /// The method of a dictionary, which reads a missing key with `missing` and is
 /// copied by `copy`.

@@ -358,7 +358,7 @@ impl ModuleBuilder<'_> {
             }
             return answers.iter().all(|answer| *answer == Some(false)).then_some(false);
         }
-        let name = expr_simple_name(class).filter(|name| !self.program_binds_name(name) && matches!(*name, "int" | "bool" | "float" | "str" | "list" | "dict" | "set" | "frozenset" | "tuple"))?;
+        let name = expr_simple_name(class).filter(|name| !self.program_binds_name(name) && matches!(*name, "int" | "bool" | "float" | "str" | "list" | "dict" | "set" | "frozenset" | "tuple" | "range"))?;
         let own: &[&str] = match self.ctx.krate.types.get(ty)? {
             // An `int` may hold a `bool`.
             Type::PyInt if name == "bool" => return None,
@@ -374,6 +374,7 @@ impl ModuleBuilder<'_> {
             Type::Tuple(_) => &["tuple"],
             Type::Class { .. } if self.any_length_item(ty).is_some() => &["tuple"],
             Type::Class { .. } if self.frozen_members(ty).is_some() => &["frozenset"],
+            Type::Class { .. } if self.is_range(ty) => &["range"],
             Type::Function(_) => &[],
             _ => return None,
         };

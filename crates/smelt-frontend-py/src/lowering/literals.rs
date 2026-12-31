@@ -2053,6 +2053,9 @@ impl ModuleBuilder<'_> {
         {
             return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_expression(member, attr, inner));
         }
+        if let Some(read) = self.range_attribute(receiver, attr.attr.as_str(), span, body) {
+            return Ok(read);
+        }
         if let Some(read) = self.library_attribute(receiver, attr, body)? {
             return Ok(read);
         }
@@ -2802,7 +2805,8 @@ impl ModuleBuilder<'_> {
             let comparison = if let Some(told) = self.fresh_view_compared(*op, (lhs, rhs), body)? {
                 told
             } else {
-                let (one, other) = self.compared_views(*op, (lhs, rhs), body)?;
+                let views = self.compared_views(*op, (lhs, rhs), body)?;
+                let (one, other) = self.ranges_compared(*op, views, body)?;
                 self.compare_pair(*op, one, other, span, body)?
             };
             chained = Some(chained.map_or(comparison, |previous| {

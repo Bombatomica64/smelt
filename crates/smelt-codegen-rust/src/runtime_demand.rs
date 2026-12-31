@@ -407,6 +407,8 @@ declare_needs! {
     PyTuple,
     /// Python's `frozenset` (`py_frozen_set.rs`).
     PyFrozenSet,
+    /// A `range` that a program keeps (`py_range.rs`).
+    PyRangeObject,
     /// A view of a dictionary that a program keeps (`py_dict_view.rs`).
     PyDictView,
     /// The checks of a Python call bound at run time (`py_call_binding.rs`).
@@ -856,6 +858,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
+    (
+        Need::PyRangeObject,
+        &[Need::PyRange, Need::PyRepr, Need::SmeltList],
+    ),
     (Need::PyOsError, &[Need::PyException, Need::PyRepr]),
     (Need::PyText, &[Need::PyException, Need::PyRepr]),
     (Need::PyBytes, &[Need::PyText, Need::PyInt]),
@@ -2432,6 +2438,7 @@ impl RuntimeDemand {
             ClassRuntime::PyExceptionClass => self.add(Need::PyExceptionClass),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyRange => self.add(Need::PyRange),
+            ClassRuntime::PyRangeObject => self.add(Need::PyRangeObject),
             ClassRuntime::PyBytes => self.add(Need::PyBytes),
             ClassRuntime::PyPath => self.add(Need::PyPath),
             ClassRuntime::PyFile => self.add(Need::PyFile),

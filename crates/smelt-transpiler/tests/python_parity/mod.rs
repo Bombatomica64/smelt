@@ -75,6 +75,7 @@ mod printed_text;
 mod program_decorators;
 mod protocol_objects;
 mod range_loops;
+mod range_objects;
 mod set_collection_operands;
 mod sorted_tuples;
 mod standard_input;
