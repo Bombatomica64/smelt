@@ -367,7 +367,7 @@ impl<T: SmeltKey + Clone> SmeltJsSet<T> {
         true
     }
     //~ The members, in insertion order, as an owned snapshot.
-    fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.held().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() }
+    fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() }
     fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
@@ -384,8 +384,8 @@ impl<T: SmeltKey + Clone> ::std::iter::FromIterator<T> for SmeltJsSet<T> { fn fr
 //~ Taking the members by value reclaims the store when this handle is the
 //~ last one and copies them only when it is not, so the `T: Clone` bound is
 //~ the price of the shared store (every generated element type is `Clone`).
-impl<T: Clone> IntoIterator for SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.held().into_iter()) { return answer; } /*@end*/smelt_js_set_into_members(self.store).into_iter() } }
-impl<T: Clone> IntoIterator for &SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.held().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() } }
+impl<T: Clone> IntoIterator for SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/smelt_js_set_into_members(self.store).into_iter() } }
+impl<T: Clone> IntoIterator for &SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() } }
 //~ As a member of another set, or a key, a set is the object it is.
 impl<T> SmeltKey for SmeltJsSet<T> { fn same_key(&self, other: &Self) -> bool { self.id == other.id } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["set", "set"]) } /*@end*/}
 impl<T: SmeltKey + Clone> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) -> bool { /*@if py_wide*/if let Some(crossing) = self.wide_set().or_else(|| other.wide_set()).map(|wide| wide.member) { return self.wide_members(crossing) == other.wide_members(crossing); } /*@end*/self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
