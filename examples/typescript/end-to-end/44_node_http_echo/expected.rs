@@ -2408,8 +2408,8 @@ pub trait SmeltKey {
 
 impl SmeltKey for SmeltUnknown {
     fn key_hash(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
-    fn same_key(&self, other: &Self) -> bool { match (self, other) { (SmeltUnknown::Number(left), SmeltUnknown::Number(right)) => left.same_key(right), (SmeltUnknown::Array(left), SmeltUnknown::Array(right)) => left.id() == right.id(), (SmeltUnknown::Object(left), SmeltUnknown::Object(right)) => left.id == right.id, (SmeltUnknown::Function(left), SmeltUnknown::Function(right)) => smelt_same_erased_function(left, right), (SmeltUnknown::Promise(left), SmeltUnknown::Promise(right)) => left.id == right.id, (SmeltUnknown::String(left), SmeltUnknown::String(right)) => left == right, _ => self == other } }
-    fn integer_key(&self) -> Option<i32> { if let SmeltUnknown::Number(number) = self { number.integer_key() } else { None } }
+    fn same_key(&self, other: &Self) -> bool { match (self, other) { (Self::Number(left), Self::Number(right)) => left.same_key(right), (Self::Array(left), Self::Array(right)) => left.id() == right.id(), (Self::Object(left), Self::Object(right)) => left.id == right.id, (Self::Function(left), Self::Function(right)) => smelt_same_erased_function(left, right), (Self::Promise(left), Self::Promise(right)) => left.id == right.id, (Self::String(left), Self::String(right)) => left == right, _ => self == other } }
+    fn integer_key(&self) -> Option<i32> { if let Self::Number(number) = self { number.integer_key() } else { None } }
 }
 smelt_key_by_erasure!(&SmeltUnknown);
 
@@ -2423,7 +2423,7 @@ impl SmeltKey for bool { fn same_key(&self, other: &Self) -> bool { self == othe
 impl SmeltKey for i64 { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltKey for f64 {
     fn same_key(&self, other: &Self) -> bool { self == other || (self.is_nan() && other.is_nan() && smelt_is_number_hole(*self) == smelt_is_number_hole(*other)) }
-    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(if self.is_nan() { f64::NAN.to_bits() } else if *self == 0.0 { 0_f64.to_bits() } else { self.to_bits() }))) }
+    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&(if self.is_nan() { Self::NAN.to_bits() } else if *self == 0.0 { 0_f64.to_bits() } else { self.to_bits() }))) }
     #[expect(clippy::cast_possible_truncation, clippy::float_cmp, reason = "the exact round trip rejects every lossy cast and accepts both zeros")]
     fn integer_key(&self) -> Option<i32> {
         let key = *self as i32;
