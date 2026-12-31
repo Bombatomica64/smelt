@@ -138,8 +138,6 @@ const BY_VALUE: &[&str] = &[
     "class A:\n    def go(self, k: Sequence[int | str]) -> int:\n        return len(k)\n\nclass B:\n    def go(self, k: Sequence[int | str]) -> int:\n        return 2\n\ndef f(o: A | B, x: list[int] | list[str]) -> None:\n    print(o.go(x))\n\nf(A(), [1])\nf(B(), ['a'])",
     // The values of a dictionary that is copied.
     "def f(x: dict[str, list[int] | list[str]]) -> None:\n    y: dict[str, Sequence[int | str]] = {**x}\n    print(len(y))\n\nf({'a': [1]})",
-    // Two classes below one arm.
-    "def f(x: Animal | int, ys: dict[str, Dog | Cat]) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'), {})",
 ];
 
 #[test]
@@ -150,6 +148,16 @@ fn a_value_told_by_its_erased_copy_brings_the_runtime() {
         let emitted = emit_source(&mir);
         assert!(emitted.is_ok(), "{emitted:?}\n{place}");
     }
+}
+
+/// Two classes below one arm go to the union of the two as themselves.
+#[test]
+fn classes_below_an_arm_are_told_apart_typed() {
+    let program = "def f(x: Animal | int, ys: dict[str, Dog | Cat]) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'), {})";
+    let mir = lowered(Source::Py, &format!("{DECLARED}{program}\n"));
+    assert!(!carries_the_runtime(&mir), "{program}");
+    let emitted = emit_source(&mir);
+    assert!(emitted.is_ok(), "{emitted:?}");
 }
 
 /// The program that puts a pair of types in a place.

@@ -135,19 +135,24 @@ impl ModuleBuilder<'_> {
         if held == Some(item) || is_arm {
             return Ok(whole);
         }
-        // Each of several tuples of a written length: `path` in `for path in [(1,), (1, 2)]`.
+        // Each of several tuples: `path` in `for path in [(1,), (1, 2)]`.
         if let Some(Type::Union(members)) = self.ctx.krate.types.get(given_ty)
             && !members.is_empty()
-            && members.iter().all(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::Tuple(_))))
+            && members.iter().all(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::Tuple(_))) || self.any_length_item(*member).is_some())
         {
             return self.union_member_dispatch(whole, Self::expr_span(body, whole), body, |this, member, inner| this.tuple_at_slot(member, slot, inner));
         }
         let list = self.intern_type(Type::List(item));
-        let own_items = if held.is_some() { Some(given) } else { self.items_of_tuple(whole, item, body)? };
+        let own_items = if held.is_some() { Some(self.items_view(whole, None, body)) } else { self.items_of_tuple(whole, item, body)? };
         let Some(items) = own_items else {
             return Ok(whole);
         };
-        let stored = self.numbers_at_slot(items, list, body)?;
+        let mut stored = self.numbers_at_slot(items, list, body)?;
+        // Each item of a `tuple[int, ...]` is one of a `tuple[int | str, ...]`.
+        if Self::expr_ty(body, stored) != list && held.is_some_and(|narrower| self.is_value_of(narrower, item)) {
+            let span = Self::expr_span(body, stored);
+            stored = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: stored }, ty: list, span });
+        }
         Ok(if Self::expr_ty(body, stored) == list { self.tuple_of_items(stored, body) } else { whole })
     }
 
