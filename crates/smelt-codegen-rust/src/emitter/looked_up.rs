@@ -1,0 +1,204 @@
+//! The value that a `Map` has for a key, read where it is.
+//!
+//! `const order = orders.get(id)` copies the value. A hand port writes
+//! `let order = orders.get(&id)` and has a reference to it, or nothing. Where the
+//! cheapest answer makes the local a view ([`smelt_mir::sharing::References::views`]),
+//! as it does an element of a list (`emitter::element_ref`), it is declared
+//! `Option<Ref<'_, V>>` and given `orders.get_ref(&id)`. The local that has the value
+//! where it is there, `order` after `if (order === undefined) return`, is a
+//! reference to it ([`FunctionEmitter::part_references`]).
+//!
+//! The program has a `V | undefined` where the generated code has no `Option<V>`. So
+//! the local is a view only if each use of it is one of these two:
+//!
+//! - a test whether the value is there: `order === undefined`, `!order`;
+//! - the value, given to a local that is bound as a reference to it.
+//!
+//! Any other local keeps its copy, and nothing borrows the `Map` for longer than the
+//! lookup.
+//!
+//! Requirements, checked by the `map_value_in_place` node-parity fixture:
+//!
+//! - behaviour: the value is the one the copying read would have copied; the answer
+//!   allows no write of the `Map` until the last use, after which the guard is
+//!   dropped (`emitter::element_ref`).
+//! - types: the reference is to a `V`, so every use sees the type it saw before.
+
+use super::absent_value::PRESENT_AFTER_NARROWING;
+use super::*;
+use crate::generic_inspection::{absent_only_locals, operand_absence};
+use crate::runtime_demand::Need;
+use crate::rust::RustExpr;
+use smelt_mir::sharing::View;
+
+/// The value taken out of a local that may hold none, where it is there.
+struct Present<'a> {
+    /// The local.
+    local: LocalId,
+    /// What JavaScript says where it is not, if nothing has asked before.
+    message: Option<&'a smelt_hir::AbsentMessage>,
+}
+
+/// The read `value` is of a local that may hold nothing, if it is one.
+fn present_of(value: &Rvalue) -> Option<Present<'_>> {
+    let (operand, message) = match value {
+        Rvalue::Use(operand) => (operand, None),
+        Rvalue::PresentValue { value, message } => (value, Some(message)),
+        _ => return None,
+    };
+    Some(Present {
+        local: operand.local()?,
+        message,
+    })
+}
+
+impl FunctionEmitter<'_> {
+    /// Whether `local`, `view` by the answer, is bound as a view of the value that
+    /// a `Map` has for a key.
+    pub(super) fn binds_looked_up(&self, local: LocalId, view: &View) -> Result<bool, EmitError> {
+        let Some(Type::Optional(held, _)) = self.mir.types.get(self.local_decl(local)?.ty) else {
+            return Ok(false);
+        };
+        if !view.copied.is_empty()
+            || !self.copy_costs(*held)
+            || self.holds_function(*held)
+            // An absent value has a form of its own there.
+            || matches!(self.mir.types.get(*held), Some(Type::TypeParam { .. }))
+            || self.renders_erased(*held)?
+        {
+            return Ok(false);
+        }
+        for value in self.assigned_to(local) {
+            let Rvalue::DictGet { dict, key, .. } = value else {
+                return Ok(false);
+            };
+            let map = self.mir.types.get(self.operand_ty(dict)?);
+            if !matches!(map, Some(Type::JsMap(wanted, _)) if self.operand_ty(key)? == *wanted) {
+                return Ok(false);
+            }
+        }
+        for map in &view.lists {
+            if !self.can_hold_a_view(local, *map)? {
+                return Ok(false);
+            }
+        }
+        self.only_asks_for_the_value(local, *held)
+    }
+
+    /// Whether every use of `local` tests whether it holds a value, of type `held`, or
+    /// gives the value to a reference.
+    fn only_asks_for_the_value(&self, local: LocalId, held: TypeId) -> Result<bool, EmitError> {
+        let absent = absent_only_locals(&self.function.locals, &self.function.blocks);
+        // Every object is true.
+        let is_object = matches!(
+            self.mir.types.get(held),
+            Some(Type::Class { .. } | Type::List(_) | Type::Set(_) | Type::JsMap(..))
+        );
+        for block in &self.function.blocks {
+            for statement in &block.statements {
+                let mut is_read = false;
+                statement.read_locals(&mut |read| is_read |= read == local);
+                if !is_read {
+                    continue;
+                }
+                let allowed = match (statement.assigned_local(), statement.value()) {
+                    (Some(_), Some(Rvalue::Binary { op, lhs, rhs })) => {
+                        op.is_equality()
+                            && [lhs, rhs]
+                                .into_iter()
+                                .any(|operand| operand_absence(operand, &absent).is_some())
+                    }
+                    (Some(_), Some(Rvalue::Unary { op, .. })) => {
+                        is_object && *op == smelt_hir::UnaryOp::Not
+                    }
+                    (Some(dest), Some(value)) => {
+                        present_of(value).is_some()
+                            && self.refers_to_the_value(dest, local, held)?
+                    }
+                    _ => false,
+                };
+                if !allowed {
+                    return Ok(false);
+                }
+            }
+            let mut is_read = false;
+            if let Some(terminator) = &block.terminator {
+                terminator.read_locals(&mut |read| is_read |= read == local);
+            }
+            if is_read {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether `dest` is bound as a reference to the value, of type `held`, that
+    /// `local` holds.
+    fn refers_to_the_value(
+        &self,
+        dest: LocalId,
+        local: LocalId,
+        held: TypeId,
+    ) -> Result<bool, EmitError> {
+        let is_answered = self
+            .body_views()
+            .is_some_and(|body| body.references.contains(&dest));
+        let mut given = self.assigned_to(dest).map(present_of);
+        Ok(is_answered
+            && self.local_decl(dest)?.ty == held
+            && given.all(|value| value.is_some_and(|it| it.local == local))
+            && self.can_be_a_reference(dest)?
+            && self.outlives(local, dest)
+            && self
+                .views_through(dest)
+                .iter()
+                .all(|view| self.outlives(local, *view)))
+    }
+
+    /// The value that a local bound as a view is given by `value`: a key looked up.
+    pub(super) fn looked_up_definition(&self, value: &Rvalue) -> Result<RustExpr, EmitError> {
+        let Rvalue::DictGet { dict, key, .. } = value else {
+            return Err(EmitError::new("a view of a value is given no lookup"));
+        };
+        let key_ty = self.operand_ty(key)?;
+        self.context.note_emitted_need(Need::MapViews);
+        let key = self.dict_key_reference_expr(key, key_ty)?;
+        let map = self.operand_borrow_expr(dict)?;
+        Ok(map.postfix(format!(".get_ref({})", key.delimited())))
+    }
+
+    /// The local that `dest = value` takes the value out of, where it is there and
+    /// the local may hold none, and the reference to it.
+    pub(super) fn present_reference(
+        &self,
+        dest: LocalId,
+        value: &Rvalue,
+    ) -> Result<Option<(LocalId, RustExpr)>, EmitError> {
+        let Some(present) = present_of(value) else {
+            return Ok(None);
+        };
+        let Some(Type::Optional(held, absence)) =
+            self.mir.types.get(self.local_decl(present.local)?.ty)
+        else {
+            return Ok(None);
+        };
+        if self.local_decl(dest)?.ty != *held {
+            return Ok(None);
+        }
+        let borrowed = if self.is_element_view(present.local) {
+            ".as_deref()"
+        } else {
+            ".as_ref()"
+        };
+        let ending = present.message.map_or_else(
+            || PRESENT_AFTER_NARROWING.to_owned(),
+            |message| {
+                let text = message.of(*absence);
+                format!(".unwrap_or_else(|| smelt_throw_absent({text:?}))")
+            },
+        );
+        let holder = self.local_value(present.local)?;
+        let reference = holder.postfix(format!("{borrowed}{ending}"));
+        Ok(Some((present.local, reference)))
+    }
+}

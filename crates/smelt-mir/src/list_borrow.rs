@@ -104,7 +104,7 @@ mod record_stores;
 
 pub use captured_reads::{CapturedReads, captured_reads, operand_base};
 pub use collection_walk::{CollectionStep, collection_walks_that_write, enumerations_that_delete};
-pub(crate) use list_writes::ListWrites;
+pub(crate) use list_writes::{ListWrites, looked_up_in};
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
 pub(crate) use operation_code::Runs;
@@ -232,7 +232,10 @@ impl ListBorrowFacts {
     pub(crate) fn with_writes(mir: &Mir) -> (Self, ListWrites) {
         let mut analysis = Analysis::new(mir);
         analysis.solve_effects();
-        (analysis.verdicts(), ListWrites::of(&analysis, mir))
+        (
+            analysis.verdicts(),
+            ListWrites::of(&analysis, mir).and_maps(mir),
+        )
     }
 
     /// How element reads of `list` in `body` may borrow.

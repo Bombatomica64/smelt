@@ -79,6 +79,9 @@ pub(super) struct ElementView {
     /// Whether the guard may have to hold a value of its own: a missing one, or a
     /// copy.
     may_hold: bool,
+    /// Whether it is the value a `Map` has for a key, or nothing
+    /// (`emitter::looked_up`).
+    is_looked_up: bool,
 }
 
 /// The views given back at one statement.
@@ -314,6 +317,14 @@ impl FunctionEmitter<'_> {
         self.element_views().contains_key(&local)
     }
 
+    /// Whether `local` is bound as a view of the value a `Map` has for a key, or
+    /// nothing: it holds an optional guard, and not a value of its type.
+    pub(super) fn is_looked_up(&self, local: LocalId) -> bool {
+        self.element_views()
+            .get(&local)
+            .is_some_and(|view| view.is_looked_up)
+    }
+
     /// Whether some local is bound as a view of an element of `list`.
     pub(super) fn views_an_element_of(&self, list: LocalId) -> bool {
         self.element_views()
@@ -435,6 +446,15 @@ impl FunctionEmitter<'_> {
         let Some(view) = self.element_views().get(&local) else {
             return Ok(None);
         };
+        if view.is_looked_up {
+            let Some(Type::Optional(held, _)) = self.mir.types.get(ty) else {
+                return Err(EmitError::new("a value looked up is always there"));
+            };
+            return Ok(Some(RustType::raw(format!(
+                "Option<::std::cell::Ref<'_, {}>>",
+                self.rendered_type(*held)?
+            ))));
+        }
         let guard = if view.may_hold {
             "SmeltElementRef"
         } else {
@@ -453,7 +473,13 @@ impl FunctionEmitter<'_> {
         local: LocalId,
         value: &Rvalue,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let (Some(view), Rvalue::Use(read)) = (self.element_views().get(&local), value) else {
+        let Some(view) = self.element_views().get(&local) else {
+            return Ok(None);
+        };
+        if view.is_looked_up {
+            return self.looked_up_definition(value).map(Some);
+        }
+        let Rvalue::Use(read) = value else {
             return Ok(None);
         };
         let Some(Place::Index {
@@ -511,11 +537,13 @@ impl FunctionEmitter<'_> {
         self.element_views.get_or_init(|| {
             let views = self.body_views().into_iter().flat_map(|body| &body.views);
             views
-                .filter(|(local, view)| {
-                    let binds = |list: &LocalId| self.binds_element_view(**local, *list);
-                    view.lists.iter().all(|list| binds(list).unwrap_or(false))
+                .filter_map(|(local, view)| {
+                    let is_looked_up = self.binds_looked_up(*local, view).unwrap_or(false);
+                    let binds = |list: &LocalId| self.binds_element_view(*local, *list);
+                    (is_looked_up || view.lists.iter().all(|list| binds(list).unwrap_or(false)))
+                        .then_some((local, view, is_looked_up))
                 })
-                .map(|(local, view)| {
+                .map(|(local, view, is_looked_up)| {
                     let places = view.copied.iter();
                     let copied: HashSet<_> = places
                         .filter_map(|(row, statement)| {
@@ -528,6 +556,7 @@ impl FunctionEmitter<'_> {
                         lists: view.lists.clone(),
                         may_hold: !copied.is_empty() || self.element_read_answers_missing(*local),
                         copied,
+                        is_looked_up,
                     };
                     (*local, held)
                 })
@@ -552,10 +581,17 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(self.local_decl(list)?.ty) else {
             return Ok(false);
         };
-        if self.local_decl(local)?.ty != *item_ty
-            || self.local_is_vec_list(list)
-            || !self.copy_costs(*item_ty)
-            || self.local_uses_shared_capture_storage(local)
+        Ok(self.local_decl(local)?.ty == *item_ty
+            && !self.local_is_vec_list(list)
+            && self.copy_costs(*item_ty)
+            && self.can_hold_a_view(local, list)?)
+    }
+
+    /// Whether the variable of `local` can hold a guard of what `list` holds: both
+    /// are plain bindings, that of `list` lasts longer, and no call takes `local` by
+    /// `&mut`.
+    pub(super) fn can_hold_a_view(&self, local: LocalId, list: LocalId) -> Result<bool, EmitError> {
+        if self.local_uses_shared_capture_storage(local)
             || self.local_uses_shared_capture_storage(list)
             // Read out of a cell, the list is a borrow that ends with the statement.
             || self.local_binding(list)?.shared_cell().is_some()

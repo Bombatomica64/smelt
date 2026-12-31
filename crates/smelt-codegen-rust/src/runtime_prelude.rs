@@ -453,6 +453,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "record_views" => Need::RecordViews,
         "list_length" => Need::ListLength,
         "list_walks" => Need::ListWalks,
+        "map_views" => Need::MapViews,
         "py_list_sort" => Need::PyListSort,
         "bigint" => Need::BigInt,
         "wide_tuple" => Need::WideTuple,

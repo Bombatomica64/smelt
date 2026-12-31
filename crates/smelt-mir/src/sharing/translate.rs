@@ -9,7 +9,9 @@
 //! An element of a list is a part of what the list's variable holds, and reading
 //! one is a [`Step::Part`]: the local it goes to, or the parameter, can refer to
 //! the element where it is. What writes the list ends that ([`Step::Ends`],
-//! [`crate::list_borrow::ListWrites`]).
+//! [`crate::list_borrow::ListWrites`]). So is the value that a `Map` has for a key:
+//! the local refers to it or holds nothing, and one that is given the value where
+//! it is there refers to the same.
 //!
 //! The model knows a function's own variables. A value read from anywhere else is
 //! a copy the answer does not decide, and [`Outside`] says from where. So is one
@@ -35,6 +37,7 @@ use crate::borrow_region::BodyNames;
 use crate::definite_assignment::yield_edges;
 use crate::flow_graph::liveness::private_locals;
 use crate::int_bools::place_ty;
+use crate::list_borrow::looked_up_in;
 use crate::stored_fields::StoredFields;
 use crate::{
     BlockId, BodyOwner, BuiltinFn, Callee, Edge, FuncId, LocalId, LocalInit, Mir, MirBody, Operand,
@@ -308,6 +311,8 @@ struct Translation<'mir, 'model> {
     captured: HashMap<LocalId, Name>,
     /// The parts taken so far, each with the list.
     parts: Vec<(Site, LocalId)>,
+    /// The locals that hold the value a `Map` has for a key, or nothing.
+    looked_up: HashSet<LocalId>,
     /// Every [`Step::Ends`], with the lists that are written there.
     ended: Vec<Ended<'mir>>,
 }
@@ -334,6 +339,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             arms: source.facts.arms.of(body.owner),
             captured: HashMap::new(),
             parts: Vec::new(),
+            looked_up: HashSet::new(),
             ended: Vec::new(),
             absent: absent_only_locals(body.locals, body.blocks),
             closed,
@@ -356,6 +362,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             body,
             at: 0,
         };
+        translation.looked_up = translation.looked_up();
         translation.guards = translation.references();
         translation
     }
@@ -522,24 +529,30 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     /// Whether `place` is an element of a list that can be read where it is: its
     /// list.
     fn list_of(&self, place: &Place) -> Option<LocalId> {
-        element_list(self.source, self.body, place).filter(|list| {
-            match self.closed.get(list.index()).copied().flatten() {
-                None => true,
-                // The variable holds the same list for as long as the closure runs.
-                Some(Outside::Captured) => {
-                    !self.source.facts.writes.is_rebound(self.body.owner, *list)
-                }
-                // The caller's variable. What puts another list in it ends the use
-                // of the elements ([`crate::list_borrow::ListWrites`]).
-                Some(Outside::Written) => true,
-                Some(Outside::Container | Outside::Global | Outside::Unbound) => false,
-            }
-        })
+        element_list(self.source, self.body, place).filter(|list| self.stays(*list))
+    }
+
+    /// Whether what the variable `list` holds can be read where it is.
+    fn stays(&self, list: LocalId) -> bool {
+        match self.closed.get(list.index()).copied().flatten() {
+            None => true,
+            // The variable holds the same list for as long as the closure runs.
+            Some(Outside::Captured) => !self.source.facts.writes.is_rebound(self.body.owner, list),
+            // The caller's variable. What puts another list in it ends the use
+            // of the elements ([`crate::list_borrow::ListWrites`]).
+            Some(Outside::Written) => true,
+            Some(Outside::Container | Outside::Global | Outside::Unbound) => false,
+        }
     }
 
     /// `to` is given the element of `list` that `operand` reads.
     fn part(&mut self, to: Name, list: LocalId, operand: &Operand) {
         self.reads(operand);
+        self.part_of(to, list);
+    }
+
+    /// `to` is given a part of what `list` holds, read where the program is.
+    fn part_of(&mut self, to: Name, list: LocalId) {
         let handle = self.part_at(&Place::Local(list));
         let (from, path) = handle.unwrap_or_else(|| {
             if let Some(known) = self.captured.get(&list) {
@@ -852,7 +865,10 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 place: Place::Local(dest),
                 value,
             } => {
-                if !self.names_again(*dest, value) && !self.names_element(*dest, value) {
+                if !self.names_again(*dest, value)
+                    && !self.names_element(*dest, value)
+                    && !self.names_value(*dest, value)
+                {
                     if !self.reads_an_arm(*dest, value) {
                         self.operation(value, Vec::new());
                         let ty = self.body.local_decl(*dest).map(|decl| decl.ty);
@@ -897,7 +913,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
     /// the same type. Then it is a site.
     fn names_again(&mut self, dest: LocalId, value: &Rvalue) -> bool {
         let wanted = self.body.local_decl(dest).map(|decl| decl.ty);
-        let Some(read) = self.value_read(value).filter(|it| Some(it.ty) == wanted) else {
+        let mut read = self.value_read(value).filter(|it| Some(it.ty) == wanted);
+        if read.is_none() {
+            read = self.present_read(value).filter(|it| Some(it.ty) == wanted);
+        }
+        let Some(read) = read else {
             return false;
         };
         let Some(to) = self.named(dest) else {
@@ -928,6 +948,29 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         }
         self.look(looks);
         self.part(to, list, operand);
+        true
+    }
+
+    /// Whether `dest = value` looks a key up in a `Map`, for a value that can be read
+    /// where it is.
+    fn names_value(&mut self, dest: LocalId, value: &Rvalue) -> bool {
+        let Some(map) = named_value(self.source, self.body, dest, value) else {
+            return false;
+        };
+        let (true, Rvalue::DictGet { dict, key, .. }) = (self.stays(map), value) else {
+            return false;
+        };
+        let Some(to) = self.named(dest) else {
+            return false;
+        };
+        let mut looks = Vec::new();
+        self.reads_place(&Place::Local(map), &mut looks);
+        self.operand(key, false, &mut looks);
+        self.look(looks);
+        self.reads(dict);
+        self.spot.ty = self.body.local_decl(dest).map(|decl| decl.ty);
+        self.spot.copies = true;
+        self.part_of(to, map);
         true
     }
 
@@ -1171,6 +1214,28 @@ fn named_element<'mir>(
     let list = element_list(source, body, place)?;
     (place_ty(source.mir, body, place) == Some(body.local_decl(dest)?.ty))
         .then_some((operand, list))
+}
+
+/// The `Map`, where `dest = value` looks a key up in one and `dest` holds its value or
+/// nothing: the value alone says neither.
+fn named_value(
+    source: Source<'_>,
+    body: MirBody<'_>,
+    dest: LocalId,
+    value: &Rvalue,
+) -> Option<LocalId> {
+    let types = &source.mir.types;
+    let map = looked_up_in(value).filter(|_| is_script(source.mir, body.owner))?;
+    let Some(Type::JsMap(_, held)) = types.get(body.local_decl(map)?.ty) else {
+        return None;
+    };
+    let Some(Type::Optional(found, _)) = types.get(body.local_decl(dest)?.ty) else {
+        return None;
+    };
+    (found == held
+        && !matches!(types.get(*held), Some(Type::Optional(..)))
+        && !is_plain(source.mir, *held))
+    .then_some(map)
 }
 
 /// Why each local of `body` is outside the model, where it is.

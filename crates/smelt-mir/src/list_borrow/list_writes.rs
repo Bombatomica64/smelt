@@ -1,5 +1,5 @@
-//! Which lists each statement may write: where the sharing model ends the use
-//! of an element that is read in place.
+//! Which lists and `Map`s each statement may write: where the sharing model ends the use
+//! of an element, or of the value of a key, that is read in place.
 //!
 //! This is the one source of [`crate::sharing`]'s `Step::Ends`, and nothing
 //! checks it. An answer is "may be written" unless the analysis shows otherwise.
@@ -13,8 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::captured_reads::{operand_base, written_captures};
 use super::method_walk::walk_parts;
-use super::{Analysis, BodyFacts, Frame, LocalTarget, ReqKey, Site, for_each_site};
+use super::{Analysis, BodyFacts, Frame, LocalTarget, ReqKey, Site, Written, for_each_site};
 use crate::{BodyOwner, LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator};
+use smelt_hir::Type;
 
 /// A statement of a body, or its terminator.
 type BodySite = (BodyOwner, Site);
@@ -22,7 +23,7 @@ type BodySite = (BodyOwner, Site);
 type Waiting = (BodySite, LocalId, Vec<ReqKey>);
 
 /// The lists whose elements each statement may write, of those the program reads
-/// an element of or walks with an array method.
+/// an element of or walks with an array method, and the `Map`s it looks a key up in.
 #[derive(Debug, Default)]
 #[expect(
     clippy::redundant_pub_crate,
@@ -46,11 +47,42 @@ impl ListWrites {
 
     /// The writes of every body of `mir`, which `analysis` solved the effects of.
     pub(super) fn of(analysis: &Analysis<'_>, mir: &Mir) -> Self {
+        Self {
+            written: Self::found_by(analysis),
+            rebound: written_captures(mir)
+                .into_iter()
+                .map(|(body, local)| (body.into(), local))
+                .collect(),
+        }
+    }
+
+    /// With the writes to the `Map`s of `mir` that a key is looked up in.
+    pub(super) fn and_maps(mut self, mir: &Mir) -> Self {
+        let looks_up = |value: &Rvalue| looked_up_in(value).is_some();
+        let mut statements = mir
+            .bodies()
+            .flat_map(|body| body.blocks)
+            .flat_map(|block| &block.statements);
+        if !statements.any(|statement| statement.value().is_some_and(looks_up)) {
+            return self;
+        }
+        let mut analysis = Analysis::of(mir, Written::Collections);
+        analysis.solve_effects();
+        for (site, maps) in Self::found_by(&analysis) {
+            let known = self.written.entry(site).or_default();
+            known.extend(maps);
+            known.sort_unstable();
+        }
+        self
+    }
+
+    /// By statement, what `analysis` finds written of the containers that are read.
+    fn found_by(analysis: &Analysis<'_>) -> HashMap<BodySite, Vec<LocalId>> {
         let mut written: HashMap<BodySite, Vec<LocalId>> = HashMap::new();
         // What the callers must keep to for a list to stay as it is.
         let mut waiting: Vec<Waiting> = Vec::new();
         for body in &analysis.bodies {
-            let lists = analysis.lists_read(body);
+            let lists = analysis.containers_read(body);
             if lists.is_empty() {
                 continue;
             }
@@ -93,13 +125,7 @@ impl ListWrites {
         for lists in written.values_mut() {
             lists.sort_unstable();
         }
-        Self {
-            written,
-            rebound: written_captures(mir)
-                .into_iter()
-                .map(|(body, local)| (body.into(), local))
-                .collect(),
-        }
+        written
     }
 
     /// Whether a closure may put another value in the variable `local`, one that
@@ -108,8 +134,8 @@ impl ListWrites {
         self.rebound.contains(&(body, local))
     }
 
-    /// The lists that the statement at `site` of `body`, or its terminator, may
-    /// write an element of, take away, or put another list in the variable of.
+    /// The lists and `Map`s that the statement at `site` of `body`, or its terminator,
+    /// may write an element of, take away, or put another one in the variable of.
     pub(crate) fn at(&self, body: BodyOwner, site: Site) -> &[LocalId] {
         let found = self.written.get(&(body, site));
         found.map_or(&[], Vec::as_slice)
@@ -117,6 +143,23 @@ impl ListWrites {
 }
 
 impl Analysis<'_> {
+    /// The containers of the kind whose writes count that `body` reads a part of.
+    fn containers_read(&self, body: &BodyFacts<'_>) -> HashSet<LocalId> {
+        if self.written == Written::Lists {
+            return self.lists_read(body);
+        }
+        let blocks = body.blocks.iter();
+        blocks
+            .flat_map(|block| &block.statements)
+            .filter_map(Statement::value)
+            .filter_map(looked_up_in)
+            .filter(|map| {
+                let ty = body.local_ty(*map).and_then(|ty| self.mir.types.get(ty));
+                matches!(ty, Some(Type::JsMap(..)))
+            })
+            .collect()
+    }
+
     /// The lists `body` reads an element of, or walks with an array method.
     fn lists_read(&self, body: &BodyFacts<'_>) -> HashSet<LocalId> {
         let mut lists: HashSet<LocalId> = body
@@ -146,6 +189,20 @@ impl Analysis<'_> {
             }
         });
         lists
+    }
+}
+
+/// The local whose container `value` looks a key up in, to answer its value or nothing.
+pub(crate) fn looked_up_in(value: &Rvalue) -> Option<LocalId> {
+    if let Rvalue::DictGet {
+        dict,
+        default: None,
+        ..
+    } = value
+    {
+        dict.local()
+    } else {
+        None
     }
 }
 

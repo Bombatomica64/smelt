@@ -9,7 +9,10 @@ use std::collections::HashSet;
 
 use smelt_hir::{Language, Symbol, Type, TypeId};
 
-use super::{Name, Path, Translation, is_handle, named_element, place_ty, yield_edges};
+use super::{
+    Name, Path, Translation, is_handle, named_element, named_value, peel_optional, place_ty,
+    yield_edges,
+};
 use crate::{BodyOwner, Constant, LocalId, Mir, Operand, Place, Rvalue, Statement, Terminator};
 
 /// A part of what a name holds.
@@ -121,9 +124,54 @@ impl Translation<'_, '_> {
         })
     }
 
+    /// The locals that are given nothing but the value a `Map` has for a key.
+    pub(super) fn looked_up(&self) -> HashSet<LocalId> {
+        let mut found = HashSet::new();
+        let mut others = HashSet::new();
+        for statement in self.body.blocks.iter().flat_map(|block| &block.statements) {
+            let given = statement.assigned_local().zip(statement.value());
+            match given {
+                Some((dest, value))
+                    if named_value(self.source, self.body, dest, value).is_some() =>
+                {
+                    found.insert(dest);
+                }
+                _ => others.extend(statement.defs()),
+            }
+        }
+        found.retain(|local| !others.contains(local));
+        found
+    }
+
+    /// The local that `value` takes the value out of, where it is there, and the
+    /// operand and the type: `value` is what a `Map` had for a key.
+    fn present_of<'v>(&self, value: &'v Rvalue) -> Option<(LocalId, &'v Operand, TypeId)> {
+        let (Rvalue::Use(operand) | Rvalue::PresentValue { value: operand, .. }) = value else {
+            return None;
+        };
+        let local = operand.local().filter(|it| self.looked_up.contains(it))?;
+        let (held, ..) = peel_optional(&self.source.mir.types, self.body.local_decl(local)?.ty);
+        Some((local, operand, held))
+    }
+
+    /// The same, as a read of the whole variable: what it holds is that value.
+    pub(super) fn present_read<'v>(&mut self, value: &'v Rvalue) -> Option<PartRead<'v>> {
+        let (local, operand, ty) = self.present_of(value)?;
+        Some(PartRead {
+            operand,
+            part: self.part_at(&Place::Local(local))?,
+            ty,
+        })
+    }
+
     /// Whether `dest = value` gives `dest` what a variable of the model holds, or a
     /// part of it, as it is.
     fn names_part(&self, dest: LocalId, value: &Rvalue) -> bool {
+        if let Some((local, _, ty)) = self.present_of(value)
+            && self.body.local_decl(dest).is_some_and(|decl| decl.ty == ty)
+        {
+            return self.is_open(local);
+        }
         let (read, ty) = if let Rvalue::Use(operand) = value {
             let ty = operand
                 .place()
@@ -157,7 +205,8 @@ impl Translation<'_, '_> {
             for statement in &block.statements {
                 match statement.assigned_local().zip(statement.value()) {
                     Some((dest, value))
-                        if named_element(self.source, self.body, dest, value).is_some() =>
+                        if named_element(self.source, self.body, dest, value).is_some()
+                            || named_value(self.source, self.body, dest, value).is_some() =>
                     {
                         elements.insert(dest);
                     }

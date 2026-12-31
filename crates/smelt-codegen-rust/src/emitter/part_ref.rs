@@ -63,28 +63,35 @@ impl FunctionEmitter<'_> {
     /// assigned is a place in a variable that lasts as long, and no call takes the
     /// local by `&mut`.
     fn binds_reference(&self, local: LocalId) -> Result<bool, EmitError> {
-        let ty = self.local_decl(local)?.ty;
-        if !self.copy_costs(ty)
-            || self.is_copy_type(ty)
-            || self.holds_function(ty)
-            || !self.is_plain_binding(local)?
-            || self.local_may_be_used_before_assignment(local)?
-            || self.lends_mutably(local)
-        {
+        if !self.can_be_a_reference(local)? {
             return Ok(false);
         }
         let views = self.views_through(local);
         for value in self.assigned_to(local) {
-            let Some(part) = self.part_read(value)? else {
-                return Ok(false);
+            let base = if let Some((base, _)) = self.present_reference(local, value)? {
+                Some(base).filter(|_| self.is_plain_binding(base).unwrap_or(false))
+            } else {
+                self.part_read(value)?
+                    .and_then(|part| part.text.is_some().then_some(part.base))
             };
             let mut through = views.iter().chain([&local]);
-            let lasts = through.all(|it| self.outlives(part.base, *it));
-            if part.text.is_none() || !lasts {
+            if !base.is_some_and(|it| through.all(|local| self.outlives(it, *local))) {
                 return Ok(false);
             }
         }
         Ok(true)
+    }
+
+    /// Whether the variable of `local` can hold a reference to a value of its type, and
+    /// a copy would cost something.
+    pub(super) fn can_be_a_reference(&self, local: LocalId) -> Result<bool, EmitError> {
+        let ty = self.local_decl(local)?.ty;
+        Ok(self.copy_costs(ty)
+            && !self.is_copy_type(ty)
+            && !self.holds_function(ty)
+            && self.is_plain_binding(local)?
+            && !self.local_may_be_used_before_assignment(local)?
+            && !self.lends_mutably(local))
     }
 
     /// Whether the variable of `local` is a binding that holds a value of its type.
@@ -145,6 +152,9 @@ impl FunctionEmitter<'_> {
         if !self.refers_to_a_part(local) {
             return Ok(None);
         }
+        if let Some((_, reference)) = self.present_reference(local, value)? {
+            return Ok(Some(reference));
+        }
         let text = self.part_read(value)?.and_then(|part| part.text);
         text.map(|place| Some(place.lent()))
             .ok_or_else(|| EmitError::new("a reference is given a value that is no place"))
@@ -167,7 +177,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The views of an element, by the answer, that are reached through `local`.
-    fn views_through(&self, local: LocalId) -> Vec<LocalId> {
+    pub(super) fn views_through(&self, local: LocalId) -> Vec<LocalId> {
         let Some(body) = self.body_views() else {
             return Vec::new();
         };
