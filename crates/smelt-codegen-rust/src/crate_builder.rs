@@ -543,6 +543,7 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                     | MirClassProtocol::Hash { .. }
                     | MirClassProtocol::ObjectRepr { .. }
                     | MirClassProtocol::PyEnum { .. }
+                    | MirClassProtocol::PyNamedTuple
                     | MirClassProtocol::PyTypedDict { .. } => {}
                     MirClassProtocol::PyException {
                         builtin_base,

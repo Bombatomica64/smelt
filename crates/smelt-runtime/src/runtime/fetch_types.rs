@@ -186,6 +186,7 @@ impl SmeltHeaders {
 // concrete struct above.
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltHeaders when headers & unknown
 /// Erase a header list for a dynamic boundary (identity marker + pairs).
+smelt_key_by_erasure!(SmeltHeaders);
 impl IntoSmeltUnknown for SmeltHeaders {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         //~ Retain the live value under the record's id, so narrowing
@@ -349,6 +350,7 @@ impl SmeltUrlSearchParams {
 // DYNAMIC BOUNDARY adapter only — the internal representation stays concrete.
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltUrlSearchParams when unknown & url_search_params
 /// Erase a parameter list for a dynamic boundary.
+smelt_key_by_erasure!(SmeltUrlSearchParams);
 impl IntoSmeltUnknown for SmeltUrlSearchParams {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         //~ Same identity retention as `SmeltHeaders`: an erased view of
@@ -556,6 +558,7 @@ impl SmeltBody {
 // in its `HTTPException` error handler reads it).
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltBody when body & unknown
 /// Erase a body for a dynamic boundary, retaining the live handle.
+smelt_key_by_erasure!(SmeltBody);
 impl IntoSmeltUnknown for SmeltBody {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let smelt_host_origin = self.clone();
@@ -683,6 +686,7 @@ impl SmeltResponse {
 //~ Retains the live response, for the reason its `Request` sibling does:
 //~ erasing a value and narrowing it back is the SAME object in JavaScript,
 //~ body handle and `bodyUsed` cell included.
+smelt_key_by_erasure!(SmeltResponse);
 impl IntoSmeltUnknown for SmeltResponse {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         //~ The field record is built on first use (`lazy_view`): a response
@@ -932,6 +936,7 @@ impl SmeltRequest {
 //~ `new Request(input)` on an erased input must disturb the ORIGINAL's body
 //~ (Node leaves `input.bodyUsed` true at once), which a rebuilt copy cannot
 //~ do. Same rule, and the same registry, as `host_value_erasure`'s pair.
+smelt_key_by_erasure!(SmeltRequest);
 impl IntoSmeltUnknown for SmeltRequest {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         //~ Built on first use, as the response's record is.

@@ -131,11 +131,17 @@ struct Lookups {
     multiple_inheritance_hierarchy: std::collections::HashSet<Symbol>,
 }
 
+/// Positions of classes by the name of a class.
+type ClassPositions = HashMap<Symbol, Vec<usize>>;
+
 /// Lazily built answers, which never serialize and never survive a clone.
 #[derive(Default)]
 pub struct MirIndex {
     /// The lookups.
     lookups: OnceLock<Lookups>,
+    /// Positions of the classes that are or derive from each class, in class order.
+    /// Its own lock, since the resolution order it reads asks the lookups.
+    deriving: OnceLock<ClassPositions>,
 }
 
 impl Clone for MirIndex {
@@ -274,6 +280,22 @@ impl Mir {
     #[must_use]
     pub fn class_derives_from(&self, sub: Symbol, sup: Symbol) -> bool {
         sub == sup || self.class_mro(sub).contains(&sup)
+    }
+
+    /// The classes that are `name` or derive from it ([`Self::class_derives_from`]),
+    /// in class order: those whose instances a slot of the class `name` may hold.
+    pub fn classes_deriving_from(&self, name: Symbol) -> impl Iterator<Item = &MirClass> {
+        let deriving = self.index.deriving.get_or_init(|| {
+            let mut deriving = ClassPositions::new();
+            for (position, class) in self.classes.iter().enumerate() {
+                for above in self.class_mro(class.name) {
+                    deriving.entry(above).or_default().push(position);
+                }
+            }
+            deriving
+        });
+        let positions = deriving.get(&name).into_iter().flatten();
+        positions.filter_map(|position| self.classes.get(*position))
     }
 
     /// Whether class `name` belongs to a multiple-inheritance hierarchy: the

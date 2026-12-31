@@ -146,6 +146,7 @@ impl SmeltBlob {
 //~ The record shape has ONE definition, `smelt_blob_record`, shared with the
 //~ reflected host constructor, so a concrete blob and a reflectively-built one
 //~ erase to the same object.
+smelt_key_by_erasure!(SmeltBlob);
 impl IntoSmeltUnknown for SmeltBlob {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let record = smelt_blob_record(self.id, &self.bytes, &self.blob_type, self.file_name.clone(), self.last_modified);

@@ -247,12 +247,12 @@ impl FunctionEmitter<'_> {
     /// The text of a dict stored as a `SmeltJsMap`, which touches the erased
     /// carrier only through a key that compares by its erased value.
     #[track_caller]
-    pub(super) fn js_map_dict_text(
+    pub(super) fn keyed_text(
         &self,
         key_ty: TypeId,
         template: std::fmt::Arguments<'_>,
     ) -> Result<String, EmitError> {
-        if js_map_key_is_typed(self.mir, key_ty) {
+        if crate::class_keys::key_is_typed(self.mir, key_ty) {
             self.context.demand().require(Need::JsKeyed)?;
             return Ok(template.to_string());
         }
@@ -660,10 +660,9 @@ impl FunctionEmitter<'_> {
                 RustType::composed(format!("SmeltRecord<{key}, {value}>"), parts)
             }
             DictStorage::KeyMap => {
-                let text =
-                    self.js_map_dict_text(key_ty, format_args!("SmeltJsMap<{key}, {value}>"))?;
+                let text = self.keyed_text(key_ty, format_args!("SmeltJsMap<{key}, {value}>"))?;
                 let map = RustType::composed(text, parts);
-                if js_map_key_is_typed(self.mir, key_ty) {
+                if crate::class_keys::key_is_typed(self.mir, key_ty) {
                     map
                 } else {
                     map.on_carrier()

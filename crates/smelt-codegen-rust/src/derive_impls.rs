@@ -49,7 +49,10 @@ pub(crate) const EMITTED_TRAITS: &[(&str, &[&str])] = &[
         "SmeltFromUnknown",
         &["smelt_from_unknown", "smelt_into_shared_unknown"],
     ),
-    ("SmeltJsKeyEq", &["same_js_key", "js_key_hash"]),
+    (
+        "SmeltKey",
+        &["same_key", "key_hash", "integer_key", "checked_hash"],
+    ),
     (
         "SmeltReferenceHandle",
         &["smelt_handle_cell", "smelt_from_handle_cell"],
@@ -434,7 +437,7 @@ pub(crate) fn type_supports_partial_eq_where(
             type_supports_partial_eq_where(mir, is_reference, *item, seen)
         }
         // A map keyed by a TYPE PARAMETER is a `SmeltJsMap<P, _>`, whose
-        // `PartialEq` needs `P: SmeltJsKeyEq`. A `#[derive(PartialEq)]` only
+        // `PartialEq` needs `P: SmeltKey`. A `#[derive(PartialEq)]` only
         // adds `P: PartialEq`, so the derive does not compile (E0369); the
         // record is not derivably comparable.
         Some(Type::Dict(key, _) | Type::JsMap(key, _))
