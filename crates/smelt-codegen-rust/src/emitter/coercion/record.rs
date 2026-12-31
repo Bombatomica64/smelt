@@ -496,6 +496,14 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
     }
 }
 
+/// Write, in the `SmeltFromUnknown` impl of a type without `undefined`, that converting it
+/// throws: a property that may hold any value is asked first whether its type has one.
+pub(crate) fn write_refusal(writer: &mut CodeWriter, context: &EmitContext) {
+    if context.demand().has(crate::runtime_demand::Need::Strays) {
+        writer.line("const REFUSES_UNDEFINED: bool = true;");
+    }
+}
+
 /// Emits `SmeltFromUnknown` for a generated record storage type.
 ///
 /// The inbound mirror of [`emit_record_into_smelt_unknown_impl`]. Every lifted
@@ -532,6 +540,9 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
         format!("impl{impl_generics} SmeltFromUnknown for {name}{type_args}"),
         |impl_writer| {
             impl_writer.line("const HOLDS_RECORD: bool = true;");
+            if builtin_member_keys(mir, fields).is_none() {
+                write_refusal(impl_writer, context);
+            }
             impl_writer.block(
                 "fn smelt_from_unknown(value: SmeltUnknown) -> Self",
                 |fn_writer| {

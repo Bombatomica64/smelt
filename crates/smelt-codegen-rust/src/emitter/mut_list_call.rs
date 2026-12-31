@@ -220,16 +220,28 @@ impl FunctionEmitter<'_> {
     }
 
     /// `arg` for a parameter of `function` of type `target`, none of whose type parameters
-    /// this call gives a type.
+    /// this call gives a type. A record that cannot be seen in place there would be copied,
+    /// and what the function writes would be lost without a word.
     fn value_at_erased_params(
         &self,
         function: &MirFunction,
         arg: &Operand,
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let ends = (self.operand_ty(arg)?, target);
-        let erased = self.record_at_erased_params(function, ends)?;
+        let source = self.operand_ty(arg)?;
+        let erased = self
+            .record_at_erased_params(function, (source, target))?
+            .filter(|at| self.sees_in_place(self.record_in(source), self.record_in(*at)));
         self.value_at_type(arg, erased.unwrap_or(target))
+    }
+
+    /// The record that `ty` is, or the items of the list that it is.
+    fn record_in(&self, ty: TypeId) -> TypeId {
+        let held = self.flatten_optional_inner(ty);
+        match self.mir.types.get(held) {
+            Some(Type::List(item)) => self.record_in(*item),
+            _ => held,
+        }
     }
 
     /// The list arguments of `call`, a call of a free function, that the callee

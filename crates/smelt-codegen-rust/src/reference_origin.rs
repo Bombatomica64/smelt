@@ -67,7 +67,6 @@
 )]
 
 use crate::class_polymorphism::SubclassOrigin;
-use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 /// Stamp the typed reference handle `handle` as the origin of the erased object
@@ -472,8 +471,8 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         |impl_writer| {
             impl_writer.line("const HOLDS_RECORD: bool = true;");
             let members = crate::emitter::record_coercion::builtin_member_keys(mir, fields);
-            if context.demand().has(Need::Strays) && members.is_none() {
-                impl_writer.line("const REFUSES_UNDEFINED: bool = true;");
+            if members.is_none() {
+                crate::emitter::record_coercion::write_refusal(impl_writer, context);
             }
             impl_writer.block("fn smelt_from_unknown(value: SmeltUnknown) -> Self", |fn_writer| {
                 let carried = crate::emitter::python_value::takes_back_carried_text(context.demand());
