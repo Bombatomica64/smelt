@@ -567,14 +567,7 @@ impl ModuleBuilder<'_> {
                 if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                     errors.push(error);
                 }
-                if let Err(error) =
-                    this.predeclare_forward_referenced_locals(&function_body.statements, &mut body)
-                {
-                    errors.push(error);
-                }
-                if let Err(error) =
-                    this.predeclare_local_function_declarations(&function_body.statements, &mut body)
-                {
+                if let Err(error) = this.predeclare_body(&function_body.statements, &mut body) {
                     errors.push(error);
                 }
                 let generator_yields = function

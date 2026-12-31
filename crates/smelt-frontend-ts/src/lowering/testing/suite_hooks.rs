@@ -164,14 +164,7 @@ impl ModuleBuilder<'_> {
         let (body, errors) = self.with_nested_body(ctx, ScopeGroups::ALL, |this, _| {
             let mut body = Body::new(None, this.arrow_body_span(arrow));
             let mut errors = Vec::new();
-            if let Err(error) = this
-                .predeclare_local_function_declarations(arrow_block_statements(arrow), &mut body)
-            {
-                errors.push(error);
-            }
-            if let Err(error) =
-                this.predeclare_forward_referenced_locals(arrow_block_statements(arrow), &mut body)
-            {
+            if let Err(error) = this.predeclare_body(arrow_block_statements(arrow), &mut body) {
                 errors.push(error);
             }
             this.test_arrow_body(arrow, &mut body, &mut errors);

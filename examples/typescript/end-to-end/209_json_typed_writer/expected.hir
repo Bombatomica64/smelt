@@ -82,181 +82,182 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     #49: List<Tag> = [#38, #43, #48]
     #50: List<Tag> = %3
     #51: Todo = record_spread {id: #18, title: #31, done: #22, owner: #33, tags: #50, pair: #28} copies [note: #29] sources [#16] written [None, Some(Symbol(4)), Some(Symbol(6)), Some(Symbol(7))]
-    #52: Todo = %4
-    #53: String = json_stringify #52
-    #54: None = @14(console_log)
-    #55: None = call #54(#53)
-    #56: Float = 0.0
+    #52: Todo = block BlockId(4)
+    #53: Todo = %4
+    #54: String = json_stringify #53
+    #55: None = @14(console_log)
+    #56: None = call #55(#54)
     #57: Float = 0.0
-    #58: Float = Neg #57
-    #59: Float = 1.0
+    #58: Float = 0.0
+    #59: Float = Neg #58
     #60: Float = 1.0
-    #61: Float = Neg #60
-    #62: Float = 1.5
-    #63: Float = 0.1
-    #64: Float = 0.2
-    #65: Float = Add #63, #64
-    #66: Float = 1.0
-    #67: Float = 3.0
-    #68: Float = Div #66, #67
-    #69: Float = NaN
-    #70: Float = inf
+    #61: Float = 1.0
+    #62: Float = Neg #61
+    #63: Float = 1.5
+    #64: Float = 0.1
+    #65: Float = 0.2
+    #66: Float = Add #64, #65
+    #67: Float = 1.0
+    #68: Float = 3.0
+    #69: Float = Div #67, #68
+    #70: Float = NaN
     #71: Float = inf
-    #72: Float = Neg #71
-    #73: Float = 1000000000000000000000.0
-    #74: Float = 0.0000001
-    #75: Float = 0.000001
-    #76: Float = 123456789012345683968.0
-    #77: Float = 2.0
-    #78: Float = 53.0
-    #79: Float = numeric_pow #77, #78
-    #80: Float = 2.0
-    #81: Float = 53.0
-    #82: Float = numeric_pow #80, #81
-    #83: Float = 2.0
-    #84: Float = Add #82, #83
-    #85: Float = 9007199254740992.0
-    #86: Float = 1500000000000000078757140382806630373056702871662238732373781173267703686983362293679557062620671796065556665749325817265413784853040645863467188277180060474272580801389863705606745350692182135089053429852456199917621678558451461320111979114170213741868888183230085264257173504208294580298189100810240.0
-    #87: Float = 0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000025
-    #88: Float = Neg #87
-    #89: Float = 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005
-    #90: List<Float> = [#56, #58, #59, #61, #62, #65, #68, #69, #70, #72, #73, #74, #75, #76, #79, #84, #85, #86, #88, #89]
-    #91: List<Float> = %5
-    #92: String = json_stringify #91
-    #93: None = @15(console_log)
-    #94: None = call #93(#92)
-    #95: List<Tag> = []
-    #96: List<Float> = %5
-    #97: List<Tag> = %6
-    #98: String = "name"
-    #99: String = "n"
-    #100: List<Tag> = %6
-    #101: Float = len #100
-    #102: String = Add #99, #101
-    #103: String = "weight"
-    #104: Float = %7
-    #105: Tag = {#98: #102, #103: #104}
-    #106: Float = list_push #97, #105
-    #107: List<Tag> = %6
-    #108: String = json_stringify #107
-    #109: None = @16(console_log)
-    #110: None = call #109(#108)
-    #111: List<Tag> = []
-    #112: List<Tag> = %8
-    #113: String = json_stringify #112
-    #114: None = @17(console_log)
-    #115: None = call #114(#113)
-    #116: Float = 1.0
-    #117: Float = 2.0
-    #118: List<Float> = [#116, #117]
-    #119: List<Float> = []
-    #120: Float = 3.0
-    #121: List<Float> = [#120]
-    #122: List<List<Float>> = [#118, #119, #121]
-    #123: List<List<Float>> = %9
-    #124: String = json_stringify #123
-    #125: None = @18(console_log)
-    #126: None = call #125(#124)
-    #127: String = "a"
-    #128: None = undefined
-    #129: String = "c"
-    #130: List<Optional<String>> = [#127, #128, #129]
-    #131: List<Optional<String>> = %10
-    #132: String = json_stringify #131
-    #133: None = @19(console_log)
-    #134: None = call #133(#132)
-    #135: Float = 1.0
-    #136: None = none
-    #137: Float = 3.0
-    #138: List<Nullable<Float>> = [#135, #136, #137]
-    #139: List<Nullable<Float>> = %11
-    #140: String = json_stringify #139
-    #141: None = @20(console_log)
-    #142: None = call #141(#140)
-    #143: Todo = global_get @3(plain)
-    #144: Todo = global_get @4(noted)
-    #145: Todo = global_get @5(cleared)
-    #146: List<Todo> = [#143, #144, #145]
-    #147: List<Todo> = %12
-    #148: String = json_stringify #147
-    #149: None = @21(console_log)
-    #150: None = call #149(#148)
-    #151: Bool = true
-    #152: Bool = %13
-    #153: String = json_stringify #152
-    #154: None = @22(console_log)
-    #155: None = call #154(#153)
-    #156: String = "plain"
-    #157: String = %14
-    #158: String = json_stringify #157
-    #159: None = @23(console_log)
-    #160: None = call #159(#158)
-    #161: None = undefined
-    #162: Optional<String> = %15
-    #163: Optional<String> = json_stringify #162
-    #164: None = @24(console_log)
-    #165: None = call #164(#163)
-    #166: None = none
-    #167: Nullable<Todo> = %16
-    #168: String = json_stringify #167
-    #169: None = @25(console_log)
-    #170: None = call #169(#168)
-    #171: Float = 1.0
-    #172: String = "first"
-    #173: None = none
-    #174: None = undefined
-    #175: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @6(to_row)
-    #176: Row = call #175(#171, #172, #173, #174)
-    #177: Float = 2.0
-    #178: String = "second 😀 \uD800"
-    #179: String = "me"
-    #180: Float = 7.0
-    #181: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @6(to_row)
-    #182: Row = call #181(#177, #178, #179, #180)
-    #183: Float = 3.0
-    #184: String = ""
+    #72: Float = inf
+    #73: Float = Neg #72
+    #74: Float = 1000000000000000000000.0
+    #75: Float = 0.0000001
+    #76: Float = 0.000001
+    #77: Float = 123456789012345683968.0
+    #78: Float = 2.0
+    #79: Float = 53.0
+    #80: Float = numeric_pow #78, #79
+    #81: Float = 2.0
+    #82: Float = 53.0
+    #83: Float = numeric_pow #81, #82
+    #84: Float = 2.0
+    #85: Float = Add #83, #84
+    #86: Float = 9007199254740992.0
+    #87: Float = 1500000000000000078757140382806630373056702871662238732373781173267703686983362293679557062620671796065556665749325817265413784853040645863467188277180060474272580801389863705606745350692182135089053429852456199917621678558451461320111979114170213741868888183230085264257173504208294580298189100810240.0
+    #88: Float = 0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000025
+    #89: Float = Neg #88
+    #90: Float = 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005
+    #91: List<Float> = [#57, #59, #60, #62, #63, #66, #69, #70, #71, #73, #74, #75, #76, #77, #80, #85, #86, #87, #89, #90]
+    #92: List<Float> = %5
+    #93: String = json_stringify #92
+    #94: None = @15(console_log)
+    #95: None = call #94(#93)
+    #96: List<Tag> = []
+    #97: List<Float> = %5
+    #98: List<Tag> = %6
+    #99: String = "name"
+    #100: String = "n"
+    #101: List<Tag> = %6
+    #102: Float = len #101
+    #103: String = Add #100, #102
+    #104: String = "weight"
+    #105: Float = %7
+    #106: Tag = {#99: #103, #104: #105}
+    #107: Float = list_push #98, #106
+    #108: List<Tag> = %6
+    #109: String = json_stringify #108
+    #110: None = @16(console_log)
+    #111: None = call #110(#109)
+    #112: List<Tag> = []
+    #113: List<Tag> = %8
+    #114: String = json_stringify #113
+    #115: None = @17(console_log)
+    #116: None = call #115(#114)
+    #117: Float = 1.0
+    #118: Float = 2.0
+    #119: List<Float> = [#117, #118]
+    #120: List<Float> = []
+    #121: Float = 3.0
+    #122: List<Float> = [#121]
+    #123: List<List<Float>> = [#119, #120, #122]
+    #124: List<List<Float>> = %9
+    #125: String = json_stringify #124
+    #126: None = @18(console_log)
+    #127: None = call #126(#125)
+    #128: String = "a"
+    #129: None = undefined
+    #130: String = "c"
+    #131: List<Optional<String>> = [#128, #129, #130]
+    #132: List<Optional<String>> = %10
+    #133: String = json_stringify #132
+    #134: None = @19(console_log)
+    #135: None = call #134(#133)
+    #136: Float = 1.0
+    #137: None = none
+    #138: Float = 3.0
+    #139: List<Nullable<Float>> = [#136, #137, #138]
+    #140: List<Nullable<Float>> = %11
+    #141: String = json_stringify #140
+    #142: None = @20(console_log)
+    #143: None = call #142(#141)
+    #144: Todo = global_get @3(plain)
+    #145: Todo = global_get @4(noted)
+    #146: Todo = global_get @5(cleared)
+    #147: List<Todo> = [#144, #145, #146]
+    #148: List<Todo> = %12
+    #149: String = json_stringify #148
+    #150: None = @21(console_log)
+    #151: None = call #150(#149)
+    #152: Bool = true
+    #153: Bool = %13
+    #154: String = json_stringify #153
+    #155: None = @22(console_log)
+    #156: None = call #155(#154)
+    #157: String = "plain"
+    #158: String = %14
+    #159: String = json_stringify #158
+    #160: None = @23(console_log)
+    #161: None = call #160(#159)
+    #162: None = undefined
+    #163: Optional<String> = %15
+    #164: Optional<String> = json_stringify #163
+    #165: None = @24(console_log)
+    #166: None = call #165(#164)
+    #167: None = none
+    #168: Nullable<Todo> = %16
+    #169: String = json_stringify #168
+    #170: None = @25(console_log)
+    #171: None = call #170(#169)
+    #172: Float = 1.0
+    #173: String = "first"
+    #174: None = none
+    #175: None = undefined
+    #176: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @6(to_row)
+    #177: Row = call #176(#172, #173, #174, #175)
+    #178: Float = 2.0
+    #179: String = "second 😀 \uD800"
+    #180: String = "me"
+    #181: Float = 7.0
+    #182: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @6(to_row)
+    #183: Row = call #182(#178, #179, #180, #181)
+    #184: Float = 3.0
     #185: String = ""
-    #186: Float = 0.0
-    #187: Float = Neg #186
-    #188: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @6(to_row)
-    #189: Row = call #188(#183, #184, #185, #187)
-    #190: List<Row> = [#176, #182, #189]
-    #191: List<Row> = %17
-    #192: Float = 0.0
-    #193: Row = #191[#192]
-    #194: String = json_stringify #193
-    #195: None = @26(console_log)
-    #196: None = call #195(#194)
-    #197: List<Row> = %17
-    #198: String = json_stringify #197
-    #199: None = @27(console_log)
-    #200: None = call #199(#198)
-    #201: List<Row> = %17
-    #202: fn(T) -> Optional<String> = @7(encode)<#43 = type 25>
-    #203: Optional<String> = call #202(#201)
-    #204: None = @28(console_log)
-    #205: None = call #204(#203)
-    #206: Todo = global_get @3(plain)
-    #207: fn(T) -> Optional<String> = @7(encode)<#43 = type 10>
-    #208: Optional<String> = call #207(#206)
-    #209: None = @29(console_log)
-    #210: None = call #209(#208)
-    #211: List<Todo> = %12
-    #212: fn(T) -> Optional<String> = @7(encode)<#43 = type 22>
-    #213: Optional<String> = call #212(#211)
-    #214: None = @30(console_log)
-    #215: None = call #214(#213)
-    #216: Float = 0.0
-    #217: Float = Neg #216
-    #218: fn(T) -> Optional<String> = @7(encode)<#43 = type 1>
-    #219: Optional<String> = call #218(#217)
-    #220: None = @31(console_log)
-    #221: None = call #220(#219)
-    #222: String = "\uD83D"
-    #223: fn(T) -> Optional<String> = @7(encode)<#43 = type 0>
-    #224: Optional<String> = call #223(#222)
-    #225: None = @32(console_log)
-    #226: None = call #225(#224)
+    #186: String = ""
+    #187: Float = 0.0
+    #188: Float = Neg #187
+    #189: fn(Float, String, Nullable<String>, Optional<Float>) -> Row = @6(to_row)
+    #190: Row = call #189(#184, #185, #186, #188)
+    #191: List<Row> = [#177, #183, #190]
+    #192: List<Row> = %17
+    #193: Float = 0.0
+    #194: Row = #192[#193]
+    #195: String = json_stringify #194
+    #196: None = @26(console_log)
+    #197: None = call #196(#195)
+    #198: List<Row> = %17
+    #199: String = json_stringify #198
+    #200: None = @27(console_log)
+    #201: None = call #200(#199)
+    #202: List<Row> = %17
+    #203: fn(T) -> Optional<String> = @7(encode)<#43 = type 25>
+    #204: Optional<String> = call #203(#202)
+    #205: None = @28(console_log)
+    #206: None = call #205(#204)
+    #207: Todo = global_get @3(plain)
+    #208: fn(T) -> Optional<String> = @7(encode)<#43 = type 10>
+    #209: Optional<String> = call #208(#207)
+    #210: None = @29(console_log)
+    #211: None = call #210(#209)
+    #212: List<Todo> = %12
+    #213: fn(T) -> Optional<String> = @7(encode)<#43 = type 22>
+    #214: Optional<String> = call #213(#212)
+    #215: None = @30(console_log)
+    #216: None = call #215(#214)
+    #217: Float = 0.0
+    #218: Float = Neg #217
+    #219: fn(T) -> Optional<String> = @7(encode)<#43 = type 1>
+    #220: Optional<String> = call #219(#218)
+    #221: None = @31(console_log)
+    #222: None = call #221(#220)
+    #223: String = "\uD83D"
+    #224: fn(T) -> Optional<String> = @7(encode)<#43 = type 0>
+    #225: Optional<String> = call #224(#223)
+    #226: None = @32(console_log)
+    #227: None = call #226(#225)
   stmts
     s0: #0
     s1: #4
@@ -268,40 +269,40 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     s7: let %1: String = #30
     s8: let %2: String = #32
     s9: let %3: List<Tag> = #49
-    s10: let %4: Todo = #51
-    s11: #55
-    s12: let %5: List<Float> = #90
-    s13: #94
-    s14: let %6: List<Tag> = #95
-    s15: #106
-    s16: for %7 in #96 BlockId(6)
-    s17: #110
-    s18: let %8: List<Tag> = #111
-    s19: #115
-    s20: let %9: List<List<Float>> = #122
-    s21: #126
-    s22: let %10: List<Optional<String>> = #130
-    s23: #134
-    s24: let %11: List<Nullable<Float>> = #138
-    s25: #142
-    s26: let %12: List<Todo> = #146
-    s27: #150
-    s28: let %13: Bool = #151
-    s29: #155
-    s30: let %14: String = #156
-    s31: #160
-    s32: let %15: Optional<String> = #161
-    s33: #165
-    s34: let %16: Nullable<Todo> = #166
-    s35: #170
-    s36: let %17: List<Row> = #190
-    s37: #196
-    s38: #200
-    s39: #205
-    s40: #210
-    s41: #215
-    s42: #221
-    s43: #226
+    s10: let %4: Todo = #52
+    s11: #56
+    s12: let %5: List<Float> = #91
+    s13: #95
+    s14: let %6: List<Tag> = #96
+    s15: #107
+    s16: for %7 in #97 BlockId(7)
+    s17: #111
+    s18: let %8: List<Tag> = #112
+    s19: #116
+    s20: let %9: List<List<Float>> = #123
+    s21: #127
+    s22: let %10: List<Optional<String>> = #131
+    s23: #135
+    s24: let %11: List<Nullable<Float>> = #139
+    s25: #143
+    s26: let %12: List<Todo> = #147
+    s27: #151
+    s28: let %13: Bool = #152
+    s29: #156
+    s30: let %14: String = #157
+    s31: #161
+    s32: let %15: Optional<String> = #162
+    s33: #166
+    s34: let %16: Nullable<Todo> = #167
+    s35: #171
+    s36: let %17: List<Row> = #191
+    s37: #197
+    s38: #201
+    s39: #206
+    s40: #211
+    s41: #216
+    s42: #222
+    s43: #227
 
 interned types
   t0 = String

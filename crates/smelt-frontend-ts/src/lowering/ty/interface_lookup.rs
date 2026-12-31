@@ -394,7 +394,7 @@ impl ModuleBuilder<'_> {
         };
         let local_name = name.name.as_str();
         let qualified_name = self.types.qualify(local_name);
-        let parent = self.intern_type_name(&qualified_name);
+        let parent = self.declared_type_name_symbol(local_name, &qualified_name);
         if !self.interfaces.resolves_locally(local_name, parent) {
             return Ok(None);
         }
@@ -450,7 +450,8 @@ impl ModuleBuilder<'_> {
             })
             .transpose()?
             .unwrap_or_default();
-        Ok((self.intern_type_name(&name_text), args))
+        // The name means here what it means in any other type.
+        Ok((self.resolve_type_reference_symbol(&name_text), args))
     }
 
     /// Find the latest previously lowered interface by symbol.
