@@ -667,15 +667,7 @@ impl ModuleBuilder<'_> {
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
         let in_place = !self.is_reflected_by(aug.op, rhs, body);
-        if in_place && let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
-            body.push_stmt_to_block(block, HirStmt::Expr(update));
-            return Ok(None);
-        }
-        if in_place && let Some(update) = self.dict_in_place_update(aug.op, (current, rhs), span, body)? {
-            body.push_stmt_to_block(block, HirStmt::Expr(update));
-            return Ok(None);
-        }
-        if in_place && self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
+        if in_place && self.in_place_update(aug.op, (current, rhs), span, body, block)? {
             return Ok(None);
         }
         if let Some(frozen) = self.frozen_set_update(aug.op, current, rhs, span, body)? {

@@ -1114,6 +1114,7 @@ include!("lowering/live_class_attributes.rs");
 include!("lowering/class_call_dispatch.rs");
 // Storing an attribute of a union: `v.limit = 1` with `v: C | D`.
 include!("lowering/union_containers.rs");
+include!("lowering/collection_operators.rs");
 include!("lowering/union_stores.rs");
 // `type(x).__name__`: the runtime class name.
 include!("lowering/type_name.rs");

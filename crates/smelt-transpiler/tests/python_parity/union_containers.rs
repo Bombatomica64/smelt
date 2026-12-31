@@ -30,3 +30,18 @@ fn one_of_several_sequences() -> TestResult {
 fn equality_and_identity_of_containers() -> TestResult {
     verified_program("container_identity_in_unions").map(drop)
 }
+
+/// Behaviour, against `CPython`: `+`, `*`, `|`, `&` and `-` of deques and of the
+/// dictionaries of `collections`, and their `op=`, which every name of the container
+/// sees.
+#[test]
+fn operators_of_collections() -> TestResult {
+    verified_program("collection_operators").map(drop)
+}
+
+/// Behaviour, against `CPython`: set operators where an operand is one of several
+/// sets, and `op=` of a value that changes in place only as some of its types.
+#[test]
+fn operators_of_one_of_several_containers() -> TestResult {
+    verified_program("union_of_operands").map(drop)
+}

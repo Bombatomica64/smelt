@@ -105,6 +105,46 @@ impl ModuleBuilder<'_> {
         result
     }
 
+    /// Lower `target op= value` when `target` is one of several containers. Whether it
+    /// is. A list, a set and a mapping change in place; `target` is bound to what
+    /// the operator makes of any other member.
+    fn union_update(&mut self, aug: &StmtAugAssign, body: &mut Body, block: smelt_hir::BlockId) -> Result<bool, SmeltError> {
+        let is_named = |written: &Expr| matches!(written, Expr::Name(_) | Expr::Attribute(_));
+        // The place is read and then stored to.
+        let is_read_again = match aug.target.as_ref() {
+            Expr::Subscript(sub) => is_named(&sub.value) && (is_named(&sub.slice) || sub.slice.is_literal_expr()),
+            target => is_named(target),
+        };
+        if !is_read_again || !self.static_held_type(&aug.target, body).is_some_and(|ty| self.is_one_of_containers(ty)) {
+            return Ok(false);
+        }
+        let read = self.expression(&aug.target, body)?;
+        let value = self.whole_tuple(read, body);
+        let Some(Type::Union(every)) = self.ctx.krate.types.get(Self::expr_ty(body, value)).cloned() else {
+            return Ok(false);
+        };
+        let members = self.held_members(value, every, body);
+        let node_index = ruff_python_ast::AtomicNodeIndex::default;
+        let (range, member) = (aug.range, Box::new(name_at(UNION_MEMBER, aug.target.range())));
+        let in_place = Stmt::AugAssign(StmtAugAssign { target: member.clone(), ..aug.clone() });
+        let made = Expr::BinOp(ruff_python_ast::ExprBinOp { node_index: node_index(), range, left: member, op: aug.op, right: aug.value.clone() });
+        let rebound = Stmt::Assign(StmtAssign { node_index: node_index(), range, targets: vec![(*aug.target).clone()], value: Box::new(made) });
+        let known = self.scope.narrowed.clone();
+        let outer = self.scope.locals.remove(UNION_MEMBER);
+        let mut members_left = members.iter();
+        let result = self.on_each_member((value, &members), body, block, |this, inner, branch| {
+            let is_mutable = members_left.next().is_some_and(|&held| {
+                matches!(this.ctx.krate.types.get(held), Some(Type::List(_) | Type::Set(_) | Type::Dict(..))) || !this.is_read_as_items(held) && this.py_collection_of(held).is_some()
+            });
+            this.scope.narrowed = known.clone();
+            this.statement_in_block(if is_mutable { &in_place } else { &rebound }, inner, branch)
+        });
+        self.restore_local(UNION_MEMBER, outer);
+        self.scope.narrowed = known;
+        self.forget_stored(std::slice::from_ref(&rebound));
+        result.map(|()| true)
+    }
+
     /// Bind `name` to the local it named before, or to none.
     fn restore_local(&mut self, name: &str, outer: Option<smelt_hir::LocalId>) {
         match outer {

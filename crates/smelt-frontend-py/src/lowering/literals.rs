@@ -1023,7 +1023,11 @@ impl ModuleBuilder<'_> {
             let beside_ty = Self::expr_ty(body, beside);
             let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, beside_ty);
             if self.holds_empty_placeholder(body, empty) && !self.holds_empty_placeholder(body, beside) {
-                self.settle_empty_placeholder(body, empty, present);
+                let types = match self.ctx.krate.types.get(present) {
+                    Some(Type::Union(members)) => members.as_slice(),
+                    _ => std::slice::from_ref(&present),
+                };
+                let _is_settled = types.iter().any(|&ty| self.settle_empty_placeholder(body, empty, ty));
             }
         }
     }
@@ -1666,6 +1670,9 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if let Some(combined) = self.union_combined(op, (lhs, rhs), span, body)? {
+            return Ok(Some(combined));
+        }
         let left_ty = Self::expr_ty(body, lhs);
         let right_ty = Self::expr_ty(body, rhs);
         if !matches!(self.ctx.krate.types.get(left_ty), Some(Type::Set(_)))
@@ -1791,6 +1798,9 @@ impl ModuleBuilder<'_> {
         let (lhs, rhs) = (self.member_value(given, body), self.member_value(added, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
+        }
+        if let Some(made) = self.collection_operation(op, (lhs, rhs), span, body)? {
+            return Ok(made);
         }
         if let Some(dynamic) = self.dynamic_arithmetic(op, false, lhs, rhs, span, body) {
             return Ok(dynamic);

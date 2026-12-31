@@ -1,0 +1,22 @@
+[2, 3] frozenset({2, 3}) [] [] frozenset
+[1, 2, 3] frozenset({2}) [3] [1, 3] frozenset
+[2, 3, 7] set frozenset frozenset({3})
+[2, 5, 9] [2, 5, 9] [2]
+OrderedDict({'b': 2, 'z': 3})
+[1, 2, 3] {2} [1] [1, 3] set
+[1, 2] {1, 2} [] [] set
+[1, 2, 7] set frozenset {1}
+[1, 2, 9] [1, 2, 9] [1, 2]
+{'a': 1, 'z': 3}
+[1, 2] [1, 2] frozenset
+frozenset({1, 2}) frozenset({1}) deque([1, 2]) deque([1, 2]) (1,)
+frozenset({2}) frozenset({1, 2})
+deque([1, 2, 4, 5]) deque([1, 2, 4, 5])
+{1, 2} {1, 2} [1, 2] [1, 2] [1]
+{2} {2}
+[1, 2, 4, 5] [1, 2, 4, 5]
+[1, 9] [1, 9] True
+[0, 1] {'a': [1, 3]}
+(1, 9) (1,) False
+[0, 1] {'a': (1, 3)}
+(1, 2, 3)

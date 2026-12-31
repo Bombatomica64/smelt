@@ -113,6 +113,39 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// `one op other` of sets, where one of them is a set or another container: the
+    /// set each member makes. `None` for any other pair.
+    fn union_combined(&mut self, op: Operator, (one, other): AskedPair, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let is_combined = matches!(op, Operator::BitOr | Operator::BitAnd | Operator::BitXor | Operator::Sub);
+        if !is_combined || ![one, other].into_iter().any(|side| self.is_set_in_union(Self::expr_ty(body, side))) {
+            return Ok(None);
+        }
+        let combine = |this: &mut Self, left, right, inner: &mut Body| {
+            let [left, right] = [left, right].map(|side| {
+                let set = this.view_as_set(side, inner);
+                this.items_view(set, None, inner)
+            });
+            if let Some(made) = this.set_operator_expression(op, left, right, span, inner)? {
+                return Ok(made);
+            }
+            let arithmetic = Self::python_arithmetic_op(op).ok_or_else(|| SmeltError::unsupported(span, format!("binary operator '{op}' is not supported")))?;
+            this.python_arithmetic(arithmetic, left, right, span, inner)
+        };
+        // The members of a frozen set are a plain set once a name holds them.
+        let (one, other) = (self.whole_tuple(one, body), self.whole_tuple(other, body));
+        self.union_binary_dispatch(one, other, span, body, combine).map(Some)
+    }
+
+    /// Whether a value of the union `ty` can be a set, or what combines as one.
+    fn is_set_in_union(&self, ty: TypeId) -> bool {
+        let Some(Type::Union(members)) = self.ctx.krate.types.get(ty) else {
+            return false;
+        };
+        members.iter().any(|member| {
+            matches!(self.ctx.krate.types.get(*member), Some(Type::Set(_))) || self.frozen_members(*member).is_some() || matches!(self.view_of(*member), Some((View::Keys | View::Items, _)))
+        })
+    }
+
     /// Whether a value of type `ty` is one of several containers, of which some are
     /// equal to one of another type, as a frozen set is to a set, or to one of its
     /// own by more than its Rust type compares.

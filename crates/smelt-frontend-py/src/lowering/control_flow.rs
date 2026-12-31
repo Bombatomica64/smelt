@@ -332,15 +332,7 @@ impl ModuleBuilder<'_> {
         let is_set = matches!(self.ctx.krate.types.get(Self::expr_ty(body, current)), Some(Type::Set(_)));
         let rhs = if is_set { self.view_as_set(given, body) } else { given };
         let in_place = !self.is_reflected_by(aug.op, rhs, body);
-        if in_place && let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
-            body.push_stmt_to_block(block, HirStmt::Expr(update));
-            return Ok(());
-        }
-        if in_place && let Some(update) = self.dict_in_place_update(aug.op, (current, rhs), span, body)? {
-            body.push_stmt_to_block(block, HirStmt::Expr(update));
-            return Ok(());
-        }
-        if in_place && self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
+        if in_place && self.in_place_update(aug.op, (current, rhs), span, body, block)? {
             return Ok(());
         }
         if let Some(frozen) = self.frozen_set_update(aug.op, current, rhs, span, body)? {
