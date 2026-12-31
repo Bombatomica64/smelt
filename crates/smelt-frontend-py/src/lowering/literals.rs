@@ -3218,7 +3218,8 @@ impl ModuleBuilder<'_> {
             _ => false,
         };
         let is_tuple = matches!(self.ctx.krate.types.get(ty), Some(Type::Tuple(_)));
-        if ty == item || (!is_a_member && !self.instances_fit(ty, item) && !(is_tuple && self.is_same_item(ty, item))) {
+        let fits = is_a_member || self.instances_fit(ty, item) || (is_tuple && self.is_same_item(ty, item));
+        if ty == item || !fits {
             return self.number_beside(value, item, body);
         }
         let span = Self::expr_span(body, value);

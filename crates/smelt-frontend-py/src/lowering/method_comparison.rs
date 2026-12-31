@@ -175,10 +175,8 @@ impl ModuleBuilder<'_> {
         let (left, right) = (self.bind_temporary(lhs, span, body, block), self.bind_temporary(rhs, span, body, block));
         let read = |local, ty, target: &mut Body| target.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
         let bool_ty = self.intern_type(Type::Bool);
-        let mut answer = match self.builtin_values_equal((left, left_ty), (right, right_ty), span, body)? {
-            Some(answer) => answer,
-            None => self.is_one_object((left, left_ty), (right, right_ty), span, body),
-        };
+        let as_builtin = self.builtin_values_equal((left, left_ty), (right, right_ty), span, body)?;
+        let mut answer = as_builtin.unwrap_or_else(|| self.is_one_object((left, left_ty), (right, right_ty), span, body));
         for (asked, asked_ty, other, other_ty) in [(right, right_ty, left, left_ty), (left, left_ty, right, right_ty)] {
             let (receiver, operand) = (read(asked, asked_ty, body), read(other, other_ty, body));
             let Some(told) = self.ask_other(("__eq__", receiver, operand), span, body)? else {
@@ -233,10 +231,8 @@ impl ModuleBuilder<'_> {
         let reads = [(left, left_ty), (right, right_ty)].map(|(local, ty)| body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span }));
         let mut values = Vec::with_capacity(reads.len());
         for read in reads {
-            values.push(match self.named_tuple_as_tuple(read, body)? {
-                Some(tuple) => tuple,
-                None => self.member_value(read, body),
-            });
+            let tuple = self.named_tuple_as_tuple(read, body)?;
+            values.push(tuple.unwrap_or_else(|| self.member_value(read, body)));
         }
         let &[one, other] = values.as_slice() else {
             return Ok(None);
