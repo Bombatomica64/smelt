@@ -267,6 +267,15 @@ function notedValue(items: Map<string, Item>, key: string): string {
   return notes.join() + items.size;
 }
 
+// `undefined` is a value of `unknown`: the call gets it.
+function kind(value: unknown): string { return value === undefined ? 'undefined' : typeof value; }
+function kindOf(value?: unknown): string {
+  const same: unknown = value;
+  return kind(value) + kind(same) + kind(value);
+}
+function kindIn(values: Map<string, unknown>, key: string): string { return kind(values.get(key)); }
+function kindOfAny<T>(value: T | undefined): string { return kind(value) + kind(value); }
+
 for (const key of ['b', 'x']) {
   console.log(lookedAtBetween(stock(), key), notedValue(stock(), key));
   console.log(present(stock(), key), truthy(stock(), key), chained(stock(), key), asserted(stock(), key));
@@ -296,3 +305,5 @@ const later = stock();
 const pending = waited(later, 'a');
 later.clear();
 pending.then((text) => { console.log(text); });
+console.log(kindOf(), kindOf(1), kindOf(undefined), kindOf(null), kindOfAny<string>(undefined), kindOfAny('x'));
+console.log(kindIn(new Map<string, unknown>([['k', 1], ['u', undefined]]), 'k'), kindIn(new Map(), 'k'), kindIn(new Map<string, unknown>([['u', undefined]]), 'u'));

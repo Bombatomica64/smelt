@@ -63,7 +63,8 @@ impl FunctionEmitter<'_> {
     /// Whether `local`, `view` by the answer, is bound as a view of the value that
     /// a `Map` has for a key.
     pub(super) fn binds_looked_up(&self, local: LocalId, view: &View) -> Result<bool, EmitError> {
-        let Some(Type::Optional(held, _)) = self.mir.types.get(self.local_decl(local)?.ty) else {
+        let Some(Type::Optional(held, absence)) = self.mir.types.get(self.local_decl(local)?.ty)
+        else {
             return Ok(false);
         };
         if !view.copied.is_empty()
@@ -74,6 +75,9 @@ impl FunctionEmitter<'_> {
             // A Python dict seen at a wider type holds its values as another type.
             || crate::stdlib::has_python(self.mir)
             || self.renders_erased(*held)?
+            || self
+                .absence_unwrapped(*held, *absence, &self.render_scope())?
+                .is_some()
         {
             return Ok(false);
         }
@@ -186,6 +190,8 @@ impl FunctionEmitter<'_> {
     /// `function`, which takes the value, of type `target`, by reference: the value
     /// where the local has it. The call only looks at it (`sharing`), so a reference to
     /// it may be used afterwards. `None` for any other argument or parameter.
+    ///
+    /// A type that `undefined` is a value of (`unknown`) is given that instead of nothing.
     pub(super) fn present_argument(
         &self,
         (function, param): (&MirFunction, Option<LocalId>),
@@ -195,7 +201,8 @@ impl FunctionEmitter<'_> {
         let Some(local) = arg.local() else {
             return Ok(None);
         };
-        let Some(Type::Optional(held, _)) = self.mir.types.get(self.local_decl(local)?.ty) else {
+        let Some(Type::Optional(held, absence)) = self.mir.types.get(self.local_decl(local)?.ty)
+        else {
             return Ok(None);
         };
         if *held != target || !param.is_some_and(|it| self.lends_parameter(function, it)) {
@@ -209,7 +216,14 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let holder = self.local_value(local)?;
-        let value = holder.postfix(format!("{borrowed}{PRESENT_AFTER_NARROWING}"));
+        let scope = self.callee_parameter_render_scope(function);
+        let ending = self
+            .absence_unwrapped(target, *absence, &scope)?
+            .map_or_else(
+                || PRESENT_AFTER_NARROWING.to_owned(),
+                |absent| format!(".unwrap_or(&{})", absent.tight()),
+            );
+        let value = holder.postfix(format!("{borrowed}{ending}"));
         Ok(Some(RustExpr::reference(value.into_string())))
     }
 
@@ -263,7 +277,11 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        if self.local_decl(dest)?.ty != *held {
+        if self.local_decl(dest)?.ty != *held
+            || self
+                .absence_unwrapped(*held, *absence, &self.render_scope())?
+                .is_some()
+        {
             return Ok(None);
         }
         let borrowed = if self.is_element_view(present.local) {
