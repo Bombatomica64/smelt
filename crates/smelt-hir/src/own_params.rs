@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ids::{Symbol, TypeId};
 use crate::item::TypeParamDef;
-use crate::ty::{FunctionType, Growing, Type, TypeInterner};
+use crate::ty::{FunctionType, Type, TypeInterner};
 
 /// The mark of a symbol that stands for a signature's own type parameter.
 const OWN_PARAM: u32 = 1 << 31;
@@ -67,12 +67,13 @@ pub(crate) fn closed(table: &mut impl Table, function: &FunctionType) -> Option<
         return None;
     }
     let types = table.types();
-    let (mentioned, own): (Vec<Symbol>, Vec<Symbol>) = names(types, function).into_iter().unzip();
-    if own == function.type_params && own == mentioned {
+    let names = names(types, function);
+    let own: Vec<Symbol> = names.iter().map(|(_, own)| *own).collect();
+    if own == function.type_params && names.iter().all(|(name, own)| name == own) {
         return None;
     }
     let mut renamed = HashMap::new();
-    for (name, own) in mentioned.iter().zip(&own) {
+    for (name, own) in &names {
         let Some(own) = table.put(Type::TypeParam { name: *own }) else {
             return Some(Closed::Absent);
         };
@@ -96,17 +97,15 @@ pub(crate) fn closed(table: &mut impl Table, function: &FunctionType) -> Option<
 /// its symbol by height and position.
 fn names(types: &TypeInterner, function: &FunctionType) -> Vec<(Symbol, Symbol)> {
     let parts = || function.params.iter().chain([&function.return_ty]);
-    let mut mentioned = Vec::new();
-    let mut seen = HashSet::new();
+    let mut mentioned = Found::default();
     for part in parts() {
-        let found = (&mut mentioned, &mut seen);
-        mentions(types, *part, &function.type_params, found);
+        mentions(types, *part, &function.type_params, &mut mentioned);
     }
-    seen.clear();
+    let mut seen = HashSet::new();
     let heights = parts().map(|part| height(types, *part, &mut seen));
     let height = heights.max().unwrap_or(0);
     let positions = (0..).map(|position| Symbol::own_param(height, position));
-    mentioned.into_iter().zip(positions).collect()
+    mentioned.params.into_iter().zip(positions).collect()
 }
 
 /// What [`closed`] made of a signature.
@@ -117,36 +116,56 @@ pub(crate) enum Closed {
     Absent,
 }
 
-/// Adds those of `listed` that `ty` mentions to `found`, in the order of their mentions.
-/// The types of a program share most of their parts, so each is looked into once: `seen`
-/// has those that were.
-fn mentions(
-    types: &TypeInterner,
-    ty: TypeId,
-    listed: &[Symbol],
-    (found, seen): (&mut Vec<Symbol>, &mut HashSet<TypeId>),
-) {
-    if !seen.insert(ty) {
+/// The parameters a walk over a type has found, in the order of their mentions.
+#[derive(Default)]
+struct Found {
+    /// Each parameter once.
+    params: Vec<Symbol>,
+    /// What was looked into: the types of a program share most of their parts, so each is
+    /// looked into once.
+    seen: HashSet<TypeId>,
+}
+
+impl Found {
+    /// Adds the parameter `name`.
+    fn add(&mut self, name: Symbol) {
+        if !self.params.contains(&name) {
+            self.params.push(name);
+        }
+    }
+
+    /// Runs `walk` inside a signature that lists parameters: what is asked for differs in
+    /// there, and so does what was looked into.
+    fn inside(&mut self, walk: impl FnOnce(&mut Self)) {
+        let around = std::mem::take(&mut self.seen);
+        walk(self);
+        self.seen = around;
+    }
+}
+
+/// Adds those of `listed` that `ty` mentions to `found`.
+fn mentions(types: &TypeInterner, ty: TypeId, listed: &[Symbol], found: &mut Found) {
+    if !found.seen.insert(ty) {
         return;
     }
     match types.get(ty) {
         Some(Type::TypeParam { name }) => {
-            if listed.contains(name) && !found.contains(name) {
-                found.push(*name);
+            if listed.contains(name) {
+                found.add(*name);
             }
         }
         Some(Type::Function(inner)) if inner.type_params.iter().any(|own| listed.contains(own)) => {
             let is_outer = |name: &Symbol| !inner.type_params.contains(name);
             let outer: Vec<Symbol> = listed.iter().copied().filter(is_outer).collect();
-            // What is asked for differs in there, and so does what was looked into.
-            let mut seen_there = HashSet::new();
-            for part in inner.params.iter().chain([&inner.return_ty]) {
-                mentions(types, *part, &outer, (found, &mut seen_there));
-            }
+            found.inside(|found| {
+                for part in inner.params.iter().chain([&inner.return_ty]) {
+                    mentions(types, *part, &outer, found);
+                }
+            });
         }
         Some(other) => {
             for part in other.children() {
-                mentions(types, part, listed, (found, seen));
+                mentions(types, part, listed, found);
             }
         }
         None => {}
@@ -220,40 +239,37 @@ impl<'a, T: Table> Stated<'a, T> {
 
 /// Adds the parameters that `ty` mentions and no signature in it lists to `found`; `listed`
 /// are those of the signatures around it.
-fn free(
-    types: &TypeInterner,
-    ty: TypeId,
-    listed: &[Symbol],
-    (found, seen): (&mut Vec<Symbol>, &mut HashSet<TypeId>),
-) {
-    if !seen.insert(ty) {
+fn free(types: &TypeInterner, ty: TypeId, listed: &[Symbol], found: &mut Found) {
+    if !found.seen.insert(ty) {
         return;
     }
     match types.get(ty) {
         Some(Type::TypeParam { name }) => {
-            if name.is_own_param() && !listed.contains(name) && !found.contains(name) {
-                found.push(*name);
+            if name.is_own_param() && !listed.contains(name) {
+                found.add(*name);
             }
         }
         Some(Type::Function(inner)) if !inner.type_params.is_empty() => {
             let around = [listed, &inner.type_params].concat();
-            let mut seen_there = HashSet::new();
-            for part in inner.params.iter().chain([&inner.return_ty]) {
-                free(types, *part, &around, (found, &mut seen_there));
-            }
+            found.inside(|found| {
+                for part in inner.params.iter().chain([&inner.return_ty]) {
+                    free(types, *part, &around, found);
+                }
+            });
         }
         Some(other) => {
             for part in other.children() {
-                free(types, part, listed, (found, seen));
+                free(types, part, listed, found);
             }
         }
         None => {}
     }
 }
 
-/// The type parameters of a declaration with `declared` that a value of its
-/// type lists as its own ([`Symbol::own_param`]): one with a constraint is that
-/// constraint there, and one the source does not write is the erased value.
+/// The type parameters `declared` that a value of the declaration's type lists as its own.
+///
+/// One with a constraint is that constraint there, and one the source does not write is the
+/// erased value.
 #[must_use]
 pub fn listed(declared: &[TypeParamDef]) -> Vec<Symbol> {
     let own = declared
@@ -267,9 +283,9 @@ impl TypeInterner {
     /// with none, since the parameters of its own signature are given at each call.
     #[must_use]
     pub fn unlisted_own_params(&self, ty: TypeId) -> Vec<Symbol> {
-        let (mut found, mut seen) = (Vec::new(), HashSet::new());
-        free(self, ty, &[], (&mut found, &mut seen));
-        found
+        let mut found = Found::default();
+        free(self, ty, &[], &mut found);
+        found.params
     }
 
     /// The symbols the parameters `function` lists have in its type, by those it is written
@@ -295,16 +311,12 @@ impl TypeInterner {
         let Some(kind) = self.get(ty).cloned() else {
             return ty;
         };
-        let stored = match &kind {
-            Type::TypeParam { name } => Type::TypeParam {
-                name: names.get(name).copied().unwrap_or(*name),
-            },
-            Type::Function(function) => Type::Function(FunctionType {
-                type_params: Vec::new(),
-                ..function.clone()
-            }),
-            _ => kind.clone(),
-        };
+        let mut stored = kind.clone();
+        if let Type::TypeParam { name } = &mut stored {
+            *name = names.get(name).copied().unwrap_or(*name);
+        } else if let Type::Function(function) = &mut stored {
+            function.type_params.clear();
+        }
         let mut part = |part| Some(self.stored_signature(part, names, known));
         let stored = stored.try_map_children(&mut part).unwrap_or(stored);
         let id = if stored == kind {
@@ -326,8 +338,7 @@ impl TypeInterner {
             .copied()
             .zip(given.iter().copied());
         let given: HashMap<Symbol, TypeId> = given.collect();
-        let mut table = Growing(self);
-        let mut inside = Stated::new(&mut table, &given);
+        let mut inside = Stated::new(self, &given);
         let mut stated = |part: &TypeId| inside.of(*part).unwrap_or(*part);
         FunctionType {
             type_params: Vec::new(),

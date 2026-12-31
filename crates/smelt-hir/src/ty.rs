@@ -810,22 +810,19 @@ fn only_member(ty: &Type) -> Option<TypeId> {
     others.iter().all(|item| item == first).then_some(*first)
 }
 
-/// The table where it may grow.
-pub(crate) struct Growing<'a>(pub(crate) &'a mut TypeInterner);
-
 /// The table as it is.
 struct Known<'a>(&'a TypeInterner);
 
 /// The table with the types only a consumer asked for.
 struct Late<'a>(&'a TypeInterner);
 
-impl Table for Growing<'_> {
+impl Table for TypeInterner {
     fn types(&self) -> &TypeInterner {
-        self.0
+        self
     }
 
     fn put(&mut self, ty: Type) -> Option<TypeId> {
-        Some(self.0.intern(ty))
+        Some(self.intern(ty))
     }
 }
 
@@ -865,7 +862,7 @@ impl TypeInterner {
             ty = with_erased(ty, &positions, unknown);
         }
         if let Type::Function(function) = &ty
-            && let Some(Closed::As(function)) = closed(&mut Growing(self), function)
+            && let Some(Closed::As(function)) = closed(self, function)
         {
             ty = Type::Function(function);
         }

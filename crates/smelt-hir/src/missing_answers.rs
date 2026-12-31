@@ -90,18 +90,18 @@ pub fn puts_missing_element(krate: &Crate, body: BodyId) -> bool {
 fn declared_signature(krate: &Crate, body: &Body, callee: ExprId) -> Option<FunctionType> {
     let node = body.exprs.get(callee.0 as usize)?;
     if let ExprKind::Item(item, _) = &node.kind {
-        return match krate.items.get(item.0 as usize)? {
-            Item::Function(function) => Some(FunctionType {
-                type_params: listed(&function.type_params),
-                ..function.function_type()
-            }),
-            _ => None,
+        let Item::Function(function) = krate.items.get(item.0 as usize)? else {
+            return None;
         };
+        return Some(FunctionType {
+            type_params: listed(&function.type_params),
+            ..function.function_type()
+        });
     }
-    match krate.types.get(node.ty)? {
-        Type::Function(signature) => Some(signature.clone()),
-        _ => None,
-    }
+    let Type::Function(signature) = krate.types.get(node.ty)? else {
+        return None;
+    };
+    Some(signature.clone())
 }
 
 /// Whether a container of type `ty` holds an `item`.
@@ -115,9 +115,12 @@ fn holds(krate: &Crate, ty: TypeId, item: TypeId) -> bool {
     })
 }
 
+/// What is told of each body, with the closures its variables hold.
+type Visit<'a> = dyn FnMut(BodyId, &Body, &Closures) + 'a;
+
 /// Visit `body` and the closures it makes, each with the closures its variables
 /// hold.
-fn each_body(krate: &Crate, body: BodyId, visit: &mut dyn FnMut(BodyId, &Body, &Closures)) {
+fn each_body(krate: &Crate, body: BodyId, visit: &mut Visit<'_>) {
     let mut pending = vec![(body, Closures::new())];
     let mut seen = HashSet::new();
     while let Some((id, captured)) = pending.pop() {
