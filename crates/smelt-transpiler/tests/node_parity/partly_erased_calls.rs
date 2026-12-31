@@ -8,13 +8,18 @@ use crate::verified_program;
 /// the function keeps and one it only prints.
 ///
 /// Type preservation: the function takes the record at the type it keeps, and
-/// the caller converts to that, not to a record that is untyped throughout.
+/// the caller converts to that, not to a record that is untyped throughout. The
+/// member that names only the kept one is passed as it is, without an adapter.
 #[test]
 fn a_type_parameter_is_kept_beside_an_erased_one() -> TestResult {
     let program = verified_program("type_parameters_kept_beside_erased", &[])?;
     ensure(
         program.contains("context: Ctx<This, SmeltUnknown>)"),
         format!("`field` does not keep `This` alone in:\n{program}"),
+    )?;
+    ensure(
+        program.contains("{ has: smelt_struct_value.has, get: {"),
+        format!("`has`, which names only `This`, is adapted in:\n{program}"),
     )
 }
 
