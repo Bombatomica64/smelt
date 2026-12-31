@@ -996,8 +996,9 @@ pub(crate) struct WidenedClass<'a> {
     pub(crate) has_proto_entries: bool,
     /// The instantiations a placeholder can exist at ([`viewable_instantiations`]).
     pub(crate) viewable: Vec<String>,
-    /// The subclasses a view hands its object as ([`overrides`]).
-    pub(crate) subclasses: Vec<overrides::Subclass>,
+    /// The subclasses a view hands its object as, where it tells the class of the
+    /// object ([`overrides`]).
+    pub(crate) subclasses: Option<Vec<overrides::Subclass>>,
 }
 
 /// The hidden view slot's Rust type for widened class `name` at `type_args`.
@@ -1137,8 +1138,8 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             ));
         }
     }
-    if !subclasses.is_empty() {
-        let (signature, body) = overrides::own_class_text(idents, subclasses);
+    if let Some(below) = subclasses {
+        let (signature, body) = overrides::own_class_text(idents, below);
         declared.push(signature);
         implemented.push(body);
     }

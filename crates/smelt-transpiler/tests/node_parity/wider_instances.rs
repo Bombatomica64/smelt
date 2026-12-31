@@ -39,6 +39,15 @@ fn an_override_runs_at_a_wider_type() -> TestResult {
     verify_node_parity("overridden_at_a_wider_instance")
 }
 
+/// Rule: so it does in a subclass that fixes the type, `class Count extends Holder<number>`.
+///
+/// Behaviour, against Node: a method with an answer, one a further subclass inherits, two
+/// such classes of different types, and a list of several classes.
+#[test]
+fn an_override_runs_in_a_class_of_one_type() -> TestResult {
+    verify_node_parity("overridden_in_a_class_of_one_type")
+}
+
 /// Rule: an inherited override takes the type arguments of the class that inherits it.
 #[test]
 fn an_inherited_override_takes_its_type_arguments() -> TestResult {

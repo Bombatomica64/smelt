@@ -522,14 +522,25 @@ impl FunctionEmitter<'_> {
             };
             let answer = self.write_override_forward(
                 forward,
+                false,
                 &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
             )?;
             arms.push_str(&format!(
                 "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{concrete_type}Inner{generics}>>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n"
             ));
-            if of_views {
+            if of_views && self.is_below_of_one_type(*concrete) {
+                let answer_of_object = self.write_override_forward(
+                    forward,
+                    true,
+                    &format!("{concrete_type}(smelt_cell).{method_name}{absences}"),
+                )?;
+                view_arms.push_str(&format!(
+                    "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_own).downcast::<::std::cell::RefCell<{concrete_type}Inner>>() {{ return {answer_of_object}; }}\n"
+                ));
+            } else if of_views {
                 let answer_of_view = self.write_override_forward(
                     forward,
+                    false,
                     &format!("smelt_handle.{method_name}{absences}"),
                 )?;
                 view_arms.push_str(&format!(
@@ -1013,11 +1024,28 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether `concrete`, a class below that of this method, is of one type only.
+    fn is_below_of_one_type(&self, concrete: Symbol) -> bool {
+        self.method_impl_owner()
+            .and_then(|owner| crate::classes::find_class(self.mir, owner))
+            .is_some_and(|owner| {
+                crate::class_widening::overrides::is_of_one_type(
+                    self.mir,
+                    self.context,
+                    owner,
+                    concrete,
+                )
+            })
+    }
+
     /// The call of `callee`, the receiver-bound path of an override, that
-    /// `forward` describes, with its answer at this method's return type.
+    /// `forward` describes, with its answer at this method's return type. `of_view`
+    /// where this method runs on a view of the object: a type that the class of the
+    /// object fixes is then not the one this method has.
     fn write_override_forward(
         &self,
         forward: &OverrideForward,
+        of_view: bool,
         callee: &str,
     ) -> Result<String, EmitError> {
         let scope = self.render_scope();
@@ -1034,11 +1062,12 @@ impl FunctionEmitter<'_> {
                     ForwardedArgument::Missing(target) => {
                         self.missing_argument_value(*target)?.into_string()
                     }
-                    ForwardedArgument::Fixed { local, target } => {
+                    ForwardedArgument::Fixed { local, target } if !of_view => {
                         let name = RustExpr::path(self.local_name(*local)?.into_owned());
                         self.at_fixed_type(&name.cloned_value(), *target)?
                     }
-                    ForwardedArgument::Recovered { local, target } => {
+                    ForwardedArgument::Fixed { local, target }
+                    | ForwardedArgument::Recovered { local, target } => {
                         let name = RustExpr::path(self.local_name(*local)?.into_owned());
                         let erased = RustExpr::atom(format!(
                             "IntoSmeltUnknown::into_smelt_unknown({})",
@@ -1091,7 +1120,7 @@ impl FunctionEmitter<'_> {
         let own_answer = self.own_answer();
         let answer = if forward.answer == own_answer {
             call
-        } else if forward.is_answer_fixed {
+        } else if forward.is_answer_fixed && !of_view {
             self.at_fixed_type(&RustExpr::atom(call), own_answer)?
         } else {
             self.rendered_at_type(&RustExpr::atom(call), forward.answer, own_answer, &scope)?
