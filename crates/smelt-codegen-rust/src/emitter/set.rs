@@ -186,18 +186,34 @@ impl FunctionEmitter<'_> {
         item: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let set_ty = self.operand_ty(set)?;
+        if !self.answers_target_or_nothing(dest_ty, self.operand_ty(set)?) {
+            return Err(EmitError::new(
+                "set add destination must be None or the receiver set type",
+            ));
+        }
+        let (binding, insert, receiver) = self.set_insert(set, item)?;
+        Ok(RustExpr::atom(format!(
+            "{{ {binding}{}; {} }}",
+            insert.delimited(),
+            self.changed_in_place(set, &receiver, dest_ty)?.tight()
+        )))
+    }
+
+    /// What is bound ahead of the insertion, the insertion, and the set it is
+    /// made into.
+    pub(super) fn set_insert(
+        &self,
+        set: &Operand,
+        item: &Operand,
+    ) -> Result<(String, RustExpr, RustExpr), EmitError> {
         let (Operand::Copy(place) | Operand::Move(place)) = set else {
             return Err(EmitError::new("set add receiver must be a place operand"));
         };
         let set_text = self.assignment_place_expr(place)?;
-        let Some(Type::Set(item_ty)) = self.mir.types.get(set_ty) else {
+        let Some(Type::Set(item_ty)) = self.mir.types.get(self.operand_ty(set)?) else {
             return Err(EmitError::new("set add receiver must be a set"));
         };
-        let EarlyArgument {
-            binding,
-            text: item_text,
-        } = Self::argument_before_guard(
+        let early = Self::argument_before_guard(
             place,
             item,
             self.value_at_type(item, *item_ty)?,
@@ -207,24 +223,8 @@ impl FunctionEmitter<'_> {
         // for everything else) expose an `insert` that dedups, so a single
         // insertion shape works for every element type — including `f64`, whose
         // `SmeltJsSet` insert applies SameValueZero (`NaN` equals `NaN`).
-        if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
-            Ok(RustExpr::atom(format!(
-                "{{ {binding}{set_text}.insert({item_text}); () }}",
-                set_text = set_text.tight(),
-                item_text = item_text.delimited()
-            )))
-        } else if dest_ty == set_ty {
-            Ok(RustExpr::atom(format!(
-                "{{ {binding}{set_text}.insert({item_text}); {set_text_owned} }}",
-                set_text_owned = self.changed_in_place(set, &set_text)?.tight(),
-                set_text = set_text.tight(),
-                item_text = item_text.delimited()
-            )))
-        } else {
-            Err(EmitError::new(
-                "set add destination must be None or the receiver set type",
-            ))
-        }
+        let insert = set_text.postfix(format!(".insert({})", early.text.delimited()));
+        Ok((early.binding, insert, set_text))
     }
 
     /// Takes `item` out of `set`: whether it was there.
@@ -419,12 +419,16 @@ impl FunctionEmitter<'_> {
                                 | Type::Float
                                 | Type::Bool
                                 | Type::PyStr
+                                | Type::Variants(_)
                                 | Type::Class { .. }
                         )
                     )
                 };
                 let is_python = |arm: &TypeId| {
-                    matches!(self.mir.types.get(*arm), Some(Type::PyInt | Type::PyStr))
+                    matches!(
+                        self.mir.types.get(*arm),
+                        Some(Type::PyInt | Type::PyStr | Type::Variants(_))
+                    )
                 };
                 arms.iter().any(is_python) && arms.iter().filter(is_number).count() > 1
             }

@@ -7,23 +7,28 @@ impl ModuleBuilder<'_> {
     fn note_literal_texts(&mut self, module: &ModModule) {
         let mut declared = AnnotatedDeclarations::default();
         ruff_python_ast::visitor::Visitor::visit_body(&mut declared, &module.body);
-        for (range, annotation, is_async) in declared.found {
-            let Some(own) = self.stated_texts(annotation) else {
-                continue;
-            };
-            let stated = LiteralTexts { own: Some(own), inside: Vec::new() };
-            // What calling an `async` function gives holds what its annotation says.
-            let texts = if is_async { LiteralTexts::around([stated]) } else { stated };
-            let span = self.span(range);
-            self.ctx.krate.literal_texts.push((span, texts));
-        }
+        // What calling an `async` function gives holds what its annotation says.
+        let answer = |annotation, is_async| {
+            let stated = self.stated_texts(annotation);
+            if is_async { LiteralTexts::around([stated]) } else { stated }
+        };
+        let values = declared.found.iter().map(|(range, annotation, is_async)| (*range, answer(*annotation, *is_async)));
+        let methods = declared.protocol_methods.iter().map(|function| {
+            let parameters = function.parameters.iter_non_variadic_params().skip(1);
+            let parameters = parameters.map(|parameter| parameter.parameter.annotation.as_deref().map(|own| self.stated_texts(own)));
+            let returned = function.returns.as_deref().map(|own| answer(own, function.is_async));
+            (function.range, LiteralTexts::around(parameters.chain([returned]).map(Option::unwrap_or_default)))
+        });
+        let noted: Vec<_> = values.chain(methods).filter(|(_, texts)| !texts.is_empty()).map(|(range, texts)| (self.span(range), texts)).collect();
+        self.ctx.krate.literal_texts.extend(noted);
     }
 
-    /// The union of string literals that `annotation` states, alone or beside `None`.
-    fn stated_texts(&self, annotation: &Expr) -> Option<TextUnion> {
+    /// The unions of string literals that `annotation` states, alone, beside `None` or
+    /// as a part of another type.
+    fn stated_texts(&self, annotation: &Expr) -> LiteralTexts {
         if let Expr::StringLiteral(quoted) = annotation {
-            let parsed = ruff_python_parser::parse_expression(quoted.value.to_str()).ok()?;
-            return self.stated_texts(&parsed.syntax().body);
+            let parsed = ruff_python_parser::parse_expression(quoted.value.to_str());
+            return parsed.map_or_default(|own| self.stated_texts(&own.syntax().body));
         }
         let aliased = dotted_name(annotation).and_then(|name| self.type_aliases.get(&name));
         if let Some(alias) = aliased.or_else(|| self.type_aliases.get(expr_type_name(annotation)?)) {
@@ -32,19 +37,31 @@ impl ModuleBuilder<'_> {
         let mut parts = Vec::new();
         collect_bitor_parts(annotation, &mut parts);
         if let [single] = *parts.as_slice() {
-            let (name, Some(slice)) = typing_name(single)? else {
-                return None;
+            let Some((name, Some(slice))) = typing_name(single) else {
+                return LiteralTexts::default();
             };
             parts = match (name, slice) {
-                ("Literal", _) => return self.listed_texts(slice),
+                ("Literal", _) => return LiteralTexts { own: self.listed_texts(slice), inside: Vec::new() },
                 ("Annotated", Expr::Tuple(own)) => own.elts.iter().take(1).collect(),
                 ("Union", Expr::Tuple(members)) => members.elts.iter().collect(),
                 ("Optional" | "Union" | "Final" | "ClassVar" | "Required" | "NotRequired" | "ReadOnly", _) => vec![slice],
-                _ => return None,
+                // Its members are those of a `set`, which it holds.
+                ("frozenset" | "FrozenSet", _) => return LiteralTexts::around([LiteralTexts::around([self.stated_texts(slice)])]),
+                ("Callable", Expr::Tuple(own)) => return self.texts_inside(own.elts.iter().flat_map(listed_types)),
+                (_, Expr::Tuple(own)) => return self.texts_inside(own.elts.iter().filter(|part| !matches!(part, Expr::EllipsisLiteral(_)))),
+                _ => return self.texts_inside([slice]),
             };
         }
         parts.retain(|part| !matches!(part, Expr::NoneLiteral(_)));
-        joined_texts(&parts, |part| self.stated_texts(part))
+        if let [single] = *parts.as_slice() {
+            return self.stated_texts(single);
+        }
+        LiteralTexts { own: joined_texts(&parts, |part| self.stated_texts(part).own), inside: Vec::new() }
+    }
+
+    /// The unions in the type that is made of `parts`.
+    fn texts_inside<'part>(&self, parts: impl IntoIterator<Item = &'part Expr>) -> LiteralTexts {
+        LiteralTexts::around(parts.into_iter().map(|part| self.stated_texts(part)))
     }
 
     /// The texts of `Literal[values]`, if it lists nothing else but `None`.
@@ -53,9 +70,14 @@ impl ModuleBuilder<'_> {
         let texts: Vec<_> = listed.iter().filter(|value| !matches!(value, Expr::NoneLiteral(_))).collect();
         joined_texts(&texts, |value| match value {
             Expr::StringLiteral(text) => TextUnion::new(None, vec![text.value.to_str().to_owned()]),
-            nested => self.stated_texts(nested),
+            nested => self.stated_texts(nested).own,
         })
     }
+}
+
+/// The types in the list `part`, or `part` alone: the parameters of `Callable[[A, B], C]`.
+fn listed_types(part: &Expr) -> &[Expr] {
+    if let Expr::List(listed) = part { &listed.elts } else { std::slice::from_ref(part) }
 }
 
 /// The union of what `texts` says of each of `parts`. That of a single part keeps
@@ -74,6 +96,8 @@ fn joined_texts(parts: &[&Expr], texts: impl Fn(&Expr) -> Option<TextUnion>) -> 
 struct AnnotatedDeclarations<'module> {
     /// Those found so far.
     found: Vec<(TextRange, &'module Expr, bool)>,
+    /// The methods of the protocols. Each is noted as the function type it declares.
+    protocol_methods: Vec<&'module StmtFunctionDef>,
 }
 
 impl<'module> ruff_python_ast::visitor::Visitor<'module> for AnnotatedDeclarations<'module> {
@@ -83,6 +107,16 @@ impl<'module> ruff_python_ast::visitor::Visitor<'module> for AnnotatedDeclaratio
                 // A field of a class body has the range of the whole statement, an attribute
                 // or a variable that of its name.
                 self.found.extend([assign.range, assign.target.range()].map(|range| (range, assign.annotation.as_ref(), false)));
+            }
+            Stmt::ClassDef(class) if class.bases().iter().any(|base| matches!(typing_name(base), Some(("Protocol", _)))) => {
+                for member in &class.body {
+                    if let Stmt::FunctionDef(method) = member {
+                        self.protocol_methods.push(method);
+                    } else {
+                        self.visit_stmt(member);
+                    }
+                }
+                return;
             }
             Stmt::FunctionDef(function) => {
                 self.found.extend(function.returns.as_deref().map(|returned| (function.range, returned, function.is_async)));

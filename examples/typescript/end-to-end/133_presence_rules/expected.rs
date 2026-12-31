@@ -4158,11 +4158,11 @@ fn smelt_live_is_open<T: ?Sized>(cell: &::std::rc::Rc<T>) -> bool {
     })
 }
 
-/// Whether the record cell `cell` has the own property `key`, which its type
+/// Whether the object at `address` has the own property `key`, which its type
 /// declares (`declared`) or not: `key in record` on a live record.
 #[allow(dead_code)]
-fn smelt_live_has<T: ?Sized>(cell: &::std::rc::Rc<T>, key: &str, declared: bool) -> bool {
-    smelt_open_shape_read(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, |shape| {
+fn smelt_live_has(address: usize, key: &str, declared: bool) -> bool {
+    smelt_open_shape_read(address, |shape| {
         if declared { !shape.deleted.iter().any(|name| name.as_js_str() == key) } else { shape.extras.iter().any(|(name, _)| name.as_js_str() == key) }
     })
     .unwrap_or(declared)
@@ -7422,12 +7422,12 @@ fn main() {
     let _smelt_tmp_26: JsString = pick(&_smelt_tmp_24, &Some(_smelt_tmp_25), smelt_text!("action"));
     _smelt_tmp_27 = SmeltRecord::from([(smelt_text!("id").clone(), smelt_text!("1").clone())]);
     let _smelt_tmp_28: JsString = pick(&_smelt_tmp_27, &(None::<SmeltRecord<JsString, JsString>>), smelt_text!("id"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_26), SmeltFormatArg::Text(&_smelt_tmp_28)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_26, _smelt_tmp_28)); };
     _smelt_tmp_30 = SmeltRecord::from([]);
     let _smelt_tmp_31: JsString = pick_or(&_smelt_tmp_30, smelt_text!("x"));
     _smelt_tmp_32 = SmeltRecord::from([(smelt_text!("x").clone(), smelt_text!("y").clone())]);
     let _smelt_tmp_33: JsString = pick_or(&_smelt_tmp_32, smelt_text!("x"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_31), SmeltFormatArg::Text(&_smelt_tmp_33)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_31, _smelt_tmp_33)); };
     let _smelt_tmp_35: JsString = buckets();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
     _smelt_tmp_37 = smelt_regex!("^[0-9]+$", "");

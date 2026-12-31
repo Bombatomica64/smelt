@@ -26,6 +26,7 @@ untyped list none,none none,none
 empty slots undefined undefined ,,none,none
 slots more none more none none none none more none,none,none,none
 items in slots none none more none,none,none,none none none
+static slot Slots none MoreSlots none
 own this asked none other none asked none
 method values second none none none none
 refused called none none,refusing none none,held none none,bound none none none

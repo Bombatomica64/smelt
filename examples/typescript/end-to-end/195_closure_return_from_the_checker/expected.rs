@@ -1034,6 +1034,15 @@ fn smelt_virtual_advance_to(target: ::std::time::Duration) {
     SMELT_VIRTUAL_TIME.with(|virtual_time| virtual_time.set(virtual_time.get().saturating_add(ahead)));
 }
 
+/// JavaScript `dividend % divisor`.
+#[inline]
+#[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::float_cmp, reason = "the exact round trip rejects every lossy cast")]
+fn smelt_number_remainder(dividend: f64, divisor: f64) -> f64 {
+    let (whole, by) = (dividend as i64, divisor as i64);
+    if dividend.is_sign_positive() && whole as f64 == dividend && whole != i64::MAX && by as f64 == divisor && by != 0 { return (whole % by) as f64; }
+    dividend % divisor
+}
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -4174,11 +4183,11 @@ fn smelt_live_is_open<T: ?Sized>(cell: &::std::rc::Rc<T>) -> bool {
     })
 }
 
-/// Whether the record cell `cell` has the own property `key`, which its type
+/// Whether the object at `address` has the own property `key`, which its type
 /// declares (`declared`) or not: `key in record` on a live record.
 #[allow(dead_code)]
-fn smelt_live_has<T: ?Sized>(cell: &::std::rc::Rc<T>, key: &str, declared: bool) -> bool {
-    smelt_open_shape_read(::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, |shape| {
+fn smelt_live_has(address: usize, key: &str, declared: bool) -> bool {
+    smelt_open_shape_read(address, |shape| {
         if declared { !shape.deleted.iter().any(|name| name.as_js_str() == key) } else { shape.extras.iter().any(|(name, _)| name.as_js_str() == key) }
     })
     .unwrap_or(declared)
@@ -7136,7 +7145,7 @@ pub(crate) async fn main__1() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_11), SmeltFormatArg::Number(_smelt_tmp_14)]); };
     _smelt_tmp_16 = ::std::rc::Rc::new(move |closure_arg_0: f64| { SmeltFuture::from_future_primed(Box::pin(async move {
         let smelt_async_value = {
-    let _smelt_tmp_1: f64 = closure_arg_0 % 2.0;
+    let _smelt_tmp_1: f64 = smelt_number_remainder(closure_arg_0, 2.0);
     let _smelt_tmp_2: bool = _smelt_tmp_1 == 0.0;
     _smelt_tmp_2
         };

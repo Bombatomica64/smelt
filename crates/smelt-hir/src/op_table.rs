@@ -59,6 +59,9 @@
 //!   `ExprKind::runs_code_or_stores` answers it, with `mutates`, for the
 //!   lowering's evaluation-order analysis (`volatile_locals`): a read before
 //!   such an op is taken where it is evaluated.
+//! * `moves(line)`: how the op moves the values it is given, as the type of a
+//!   function says it ([`crate::moves`]). `None`, and no fact, is an op that may
+//!   do anything with them.
 //!
 //! A field may also state its role for list escape analysis, `name: kind @ROLE`,
 //! with `ROLE` a constant of `operand_roles` or a parenthesised expression over
@@ -204,6 +207,7 @@ macro_rules! op_group_transcribed {
                 // a `Map`'s or a `Set`'s, known where it is stepped.
                 builtin: [bool],
             }
+                moves(Some(Moves::new(&[Moved::Of(&[T, U, V]), V], MAP)))
                 // The generator's body may throw, and a `try` around the
                 // `.next()` that resumed it must see the throw. A built-in
                 // iterator runs no program code, so its step cannot.
@@ -225,6 +229,7 @@ macro_rules! op_group_transcribed {
                 // [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
                 builtin: [bool],
             }
+                moves(Some(Moves::new(&[Moved::Of(&[T, U, V])], LIST)))
                 fallible(!*builtin)
                 call("@generator_collect".to_owned())
                 => (format!("generator_collect {generator}{}", if *builtin { " builtin" } else { "" }));
@@ -242,6 +247,7 @@ macro_rules! op_group_transcribed {
                 // [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
                 builtin: [bool],
             }
+                moves(Some(Moves::new(&[Moved::Of(&[T, U, V])], LIST)))
                 fallible(!*builtin)
                 call("@generator_take".to_owned())
                 => (format!("generator_take {generator} {count}{}", if *builtin { " builtin" } else { "" }));
@@ -280,6 +286,7 @@ macro_rules! op_group_transcribed {
                 // Resume result to inspect.
                 result: one,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("done {result}"));
             // Whether a synchronous generator's body has been entered: false
             // for a generator neither resumed nor completed yet (Python's
@@ -288,12 +295,14 @@ macro_rules! op_group_transcribed {
                 // Generator handle to inspect.
                 generator: one,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("started {generator}"));
             // Extract the yielded or returned value from a generator resume result.
             GeneratorValue {
                 // Resume result whose payload is extracted.
                 result: one,
             }
+                moves(Some(Moves::new(&[Moved::Of(&[T, T])], T)))
                 => (format!("value {result}"));
             // Build the step `{ value, done: false }` of the iterator protocol:
             // the `IteratorResult<T, R>` that yields `value` (typed at `T`).
@@ -301,6 +310,7 @@ macro_rules! op_group_transcribed {
                 // The yielded value.
                 value: one,
             }
+                moves(Some(Moves::new(&[T], Moved::Of(&[T, READ]))))
                 => (format!("yielded {value}"));
             // Build the step `{ value, done: true }` of the iterator protocol:
             // the `IteratorResult<T, R>` that completes with `value` (typed at
@@ -512,6 +522,7 @@ macro_rules! op_group_transcribed {
                 // The value measured.
                 operand: one @RECV,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("len {operand}"));
             // Whether a string, list or set has no element. No frontend
             // produces it: MIR's `EmptyTests` rewrites a comparison of a
@@ -522,6 +533,7 @@ macro_rules! op_group_transcribed {
                 // Whether the test is for at least one element instead.
                 negated: [bool],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("{} {operand}", if *negated { "is_not_empty" } else { "is_empty" }));
             // Read JavaScript `Function.prototype.name` off a function value.
             FunctionName {
@@ -661,6 +673,7 @@ macro_rules! op_group_transcribed {
                 // Primitive operand to convert.
                 operand: one,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("primitive_cast_{op} {operand}"));
             // Change the case of a string value.
             StringCase {
@@ -723,6 +736,7 @@ macro_rules! op_group_transcribed {
                 // The messages of the `TypeError`.
                 message: [$crate::AbsentMessage],
             }
+                moves(Some(Moves::new(&[T], T)))
                 => (format!("present {value} else {message}"));
             // Evaluate a `Symbol(d)` call: a symbol no other evaluation returns.
             //
@@ -786,6 +800,7 @@ macro_rules! op_group_transcribed {
                 // The operand's type can hold a function.
                 can_throw: [bool],
             }
+                moves(typed.then_some(Moves::new(&[T], T)))
                 fallible(*can_throw)
                 call(format!("@structured_clone"))
                 => (format!("structured_clone {operand} typed={typed:?} throws={can_throw:?}"));
@@ -1104,6 +1119,7 @@ macro_rules! op_group_transcribed {
                 // Item to search for.
                 item: one @READ,
             }
+                moves(Some(Moves::new(&[LIST, T], READ)))
                 => (format!("list_contains {list}, {item}"));
             // Test whether a set contains an item.
             SetContains {
@@ -1112,6 +1128,7 @@ macro_rules! op_group_transcribed {
                 // Item to search for.
                 item: one,
             }
+                moves(Some(Moves::new(&[LIST, T], READ)))
                 => (format!("set_contains {set}, {item}"));
             // Test whether two sets have no shared items.
             SetDisjoint {
@@ -1120,6 +1137,7 @@ macro_rules! op_group_transcribed {
                 // Right set operand.
                 right: one,
             }
+                moves(Some(Moves::new(&[LIST, LIST], READ)))
                 => (format!("set_isdisjoint {left}, {right}"));
             // Test a relation between two sets.
             SetRelation {
@@ -1130,6 +1148,7 @@ macro_rules! op_group_transcribed {
                 // Right set operand.
                 right: one,
             }
+                moves(Some(Moves::new(&[LIST, LIST], READ)))
                 => (format!("set_{op} {left}, {right}"));
             // Insert an item into a set.
             SetAdd {
@@ -1138,6 +1157,7 @@ macro_rules! op_group_transcribed {
                 // Item to insert.
                 item: one @STORED,
             }
+                moves(Some(Moves::new(&[LIST, T], LIST)))
                 mutates(Some(set))
                 => (format!("set_add {set}, {item}"));
             // Remove an item from a set.
@@ -1149,6 +1169,7 @@ macro_rules! op_group_transcribed {
                 // Item to remove.
                 item: one,
             }
+                moves(Some(Moves::new(&[LIST, T], READ)))
                 mutates(Some(set))
                 fallible(matches!(op, $crate::SetRemoveOp::Remove))
                 call("@set_remove".to_owned())
@@ -1158,6 +1179,7 @@ macro_rules! op_group_transcribed {
                 // Set value to mutate.
                 set: one,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 mutates(Some(set))
                 => (format!("set_clear {set}"));
             // Replace the members of `set` IN PLACE with `set <op> other`:
@@ -1173,6 +1195,7 @@ macro_rules! op_group_transcribed {
                 // The other operand.
                 other: one,
             }
+                moves(Some(Moves::new(&[LIST, LIST], READ)))
                 mutates(Some(set))
                 => (format!("set_{op}_update {set}, {other}"));
             // Return a shallow copy of a set.
@@ -1180,6 +1203,7 @@ macro_rules! op_group_transcribed {
                 // Set value to copy.
                 set: one,
             }
+                moves(Some(Moves::new(&[LIST], LIST)))
                 => (format!("set_copy {set}"));
             // Combine two sets into a new set.
             SetBinary {
@@ -1190,6 +1214,7 @@ macro_rules! op_group_transcribed {
                 // Right set operand.
                 right: one,
             }
+                moves(Some(Moves::new(&[LIST, LIST], LIST)))
                 => (format!("set_{op} {left}, {right}"));
             // Project values or entries from a set.
             SetProjection {
@@ -1198,6 +1223,10 @@ macro_rules! op_group_transcribed {
                 // Set value to project.
                 set: one,
             }
+                moves(Some(match op {
+                    $crate::SetProjectionOp::Values => Moves::new(&[LIST], LIST),
+                    $crate::SetProjectionOp::Entries => Moves::new(&[LIST], Moved::Of(&[Moved::Of(&[T, T])])),
+                }))
                 fresh(true)
                 => (format!("set_{op} {set}"));
             // `new Headers(init?)`.
@@ -1646,6 +1675,7 @@ macro_rules! op_group_transcribed {
                 // Right list value.
                 right: one @RECV,
             }
+                moves(Some(Moves::new(&[LIST, LIST], LIST)))
                 fresh(true)
                 => (format!("list_concat {left}, {right}"));
             // Python's `list * n` (and `n * list`): a NEW list holding the
@@ -1658,6 +1688,7 @@ macro_rules! op_group_transcribed {
                 // The repeat count, a machine integer.
                 count: one,
             }
+                moves(Some(Moves::new(&[LIST, READ], LIST)))
                 fresh(true)
                 => (format!("list_repeat {list}, {count}"));
             // Normalize one `Array.prototype.concat` argument whose static type is
@@ -1688,6 +1719,7 @@ macro_rules! op_group_transcribed {
                 // negative values count back from the end). `None` searches the whole array.
                 from_index: opt @READ,
             }
+                moves(Some(Moves::new(&[LIST, T, READ], READ)))
                 => (
                     {
                         let base = format!("list_{op} {list}, {item}");
@@ -1705,6 +1737,23 @@ macro_rules! op_group_transcribed {
                 // Closure or callable value.
                 callback: one @CALLED,
             }
+                moves(Some(match op {
+                    $crate::ListCallbackOp::Map => {
+                        Moves::new(&[LIST, Moved::Function(&[T, READ, LIST], &U)], OTHER_LIST)
+                    }
+                    $crate::ListCallbackOp::FlatMap => {
+                        Moves::new(&[LIST, Moved::Function(&[T, READ, LIST], &OTHER_LIST)], OTHER_LIST)
+                    }
+                    $crate::ListCallbackOp::Filter => Moves::new(&[LIST, TEST], LIST),
+                    $crate::ListCallbackOp::Find | $crate::ListCallbackOp::FindLast => {
+                        Moves::new(&[LIST, TEST], T)
+                    }
+                    $crate::ListCallbackOp::FindIndex
+                    | $crate::ListCallbackOp::FindLastIndex
+                    | $crate::ListCallbackOp::Some
+                    | $crate::ListCallbackOp::Every
+                    | $crate::ListCallbackOp::ForEach => Moves::new(&[LIST, TEST], READ),
+                }))
                 // JavaScript hands the receiver to the callback as its third argument, so
                 // the callback can retain a handle on the array: the receiver escapes.
                 fresh(matches!(
@@ -1767,6 +1816,11 @@ macro_rules! op_group_transcribed {
                 // zero (the callback still receives each element's original index).
                 from_right: [bool],
             }
+                moves(Some(if initial.is_some() {
+                    Moves::new(&[LIST, U, Moved::Function(&[U, T, READ, LIST], &U)], U)
+                } else {
+                    Moves::new(&[LIST, T, Moved::Function(&[T, T, READ, LIST], &T)], T)
+                }))
                 // The seed flows into the result and through the callback, and `reduce`
                 // passes the array as the reducer's fourth argument.
                 => (
@@ -1791,6 +1845,7 @@ macro_rules! op_group_transcribed {
                 // Exclusive end index, or omitted for collection length.
                 end: opt @READ,
             }
+                moves(Some(Moves::new(&[LIST, READ, READ], LIST)))
                 fresh(true)
                 => (format!("list_slice {}, {}, {}", list, opt(&start), opt(&end)));
             // Remove and optionally insert list items.
@@ -1806,6 +1861,7 @@ macro_rules! op_group_transcribed {
                 // Whether to mutate the source list and return removed items.
                 mutate: [bool],
             }
+                moves(Some(Moves::new(&[LIST, READ, READ, T], LIST)))
                 mutates(if *mutate { Some(list) } else { None })
                 fresh(true)
                 => (
@@ -1827,6 +1883,7 @@ macro_rules! op_group_transcribed {
                 // `RangeError`.
                 length_checked: [bool],
             }
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 mutates(Some(list))
                 => (format!("list_resize {list}, {length}{}", if *length_checked { " checked" } else { "" }));
             // Empty one slot of a list (`delete xs[i]`): the slot holds what a
@@ -1838,6 +1895,7 @@ macro_rules! op_group_transcribed {
                 // The number of the slot.
                 index: one @READ,
             }
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 mutates(Some(list))
                 => (format!("list_vacate {list}, {index}"));
             // Return a copied list with one replaced item.
@@ -1849,6 +1907,7 @@ macro_rules! op_group_transcribed {
                 // Replacement value.
                 value: one @STORED,
             }
+                moves(Some(Moves::new(&[LIST, READ, T], LIST)))
                 // `with` copies, but the replacement lands inside the copy.
                 fresh(true)
                 => (format!("list_with {list}, {index}, {value}"));
@@ -1859,6 +1918,7 @@ macro_rules! op_group_transcribed {
                 // Explicit flatten depth, or omitted for JavaScript's depth of one.
                 depth: opt @READ,
             }
+                moves(depth.is_none().then_some(Moves::new(&[Moved::Of(&[LIST])], LIST)))
                 fresh(true)
                 => (format!("list_flat {}, {}", list, opt(&depth)));
             // Project array keys, values, or entries.
@@ -1868,6 +1928,11 @@ macro_rules! op_group_transcribed {
                 // List value to project.
                 list: one @RECV,
             }
+                moves(Some(match op {
+                    $crate::ListProjectionOp::Keys => Moves::new(&[READ], READ),
+                    $crate::ListProjectionOp::Values => Moves::new(&[LIST], LIST),
+                    $crate::ListProjectionOp::Entries => Moves::new(&[LIST], NUMBERED),
+                }))
                 fresh(true)
                 => (format!("list_{op} {list}"));
             // Return a shallow copy of a list.
@@ -1875,6 +1940,7 @@ macro_rules! op_group_transcribed {
                 // List value to copy.
                 list: one @RECV,
             }
+                moves(Some(Moves::new(&[LIST], LIST)))
                 fresh(true)
                 => (format!("list_copy {list}"));
             // Count list items equal to a target item.
@@ -1884,6 +1950,7 @@ macro_rules! op_group_transcribed {
                 // Item to count.
                 item: one @READ,
             }
+                moves(Some(Moves::new(&[LIST, T], READ)))
                 => (format!("list_count {list}, {item}"));
             // Sum numeric items in a list.
             ListSum {
@@ -1911,6 +1978,7 @@ macro_rules! op_group_transcribed {
                 // Whether to sort in descending order, as in Python `reverse=True`.
                 reverse: [bool],
             }
+                moves(Some(Moves::new(&[LIST, KEY], LIST)))
                 fresh(true)
                 => (
                     {
@@ -1924,6 +1992,7 @@ macro_rules! op_group_transcribed {
                 // List value to copy in reverse order.
                 list: one @RECV,
             }
+                moves(Some(Moves::new(&[LIST], LIST)))
                 fresh(true)
                 => (format!("list_reversed {list}"));
             // Pair list items with zero-based integer indexes.
@@ -1931,6 +2000,7 @@ macro_rules! op_group_transcribed {
                 // List value to enumerate.
                 list: one @RECV,
             }
+                moves(Some(Moves::new(&[LIST], NUMBERED)))
                 fresh(true)
                 => (format!("list_enumerate {list}"));
             // Pair two lists elementwise, truncating to the shorter list.
@@ -1940,6 +2010,7 @@ macro_rules! op_group_transcribed {
                 // Right list value to zip.
                 right: one @RECV,
             }
+                moves(Some(Moves::new(&[LIST, OTHER_LIST], ENTRIES)))
                 fresh(true)
                 => (format!("list_zip {left}, {right}"));
             // Materialize an integer range as a list.
@@ -1958,6 +2029,7 @@ macro_rules! op_group_transcribed {
                 // List value to choose from.
                 list: one @RECV,
             }
+                moves(Some(Moves::new(&[LIST], T)))
                 => (format!("list_random_choice {list}"));
             // Return the first index of an equal list item.
             ListIndex {
@@ -1966,6 +2038,7 @@ macro_rules! op_group_transcribed {
                 // Item to locate.
                 item: one @READ,
             }
+                moves(Some(Moves::new(&[LIST, T], READ)))
                 fallible(true)
                 call("@list_index".to_owned())
                 => (format!("list_index {list}, {item}"));
@@ -1976,6 +2049,7 @@ macro_rules! op_group_transcribed {
                 // Item to search for.
                 item: one,
             }
+                moves(Some(Moves::new(&[Moved::Each(&T), T], READ)))
                 => (format!("tuple_contains {tuple}, {item}"));
             // Test whether a dictionary contains a key.
             DictContainsKey {
@@ -1988,6 +2062,7 @@ macro_rules! op_group_transcribed {
                 // chain (the `in` operator).
                 lookup: [$crate::PropertyLookup],
             }
+                moves(Some(Moves::new(&[SEEN_MAP, T], READ)))
                 => (format!("dict_contains_key {dict}, {key}, {lookup}"));
             // Insert or replace a dictionary key-value pair.
             DictSet {
@@ -1998,6 +2073,7 @@ macro_rules! op_group_transcribed {
                 // Value to write.
                 value: one @STORED,
             }
+                moves(Some(Moves::new(&[MAP, T, U], MAP)))
                 mutates(Some(dict))
                 => (format!("dict_set {dict}, {key}, {value}"));
             // Remove a dictionary key and return whether it existed.
@@ -2007,6 +2083,7 @@ macro_rules! op_group_transcribed {
                 // Key to remove.
                 key: one,
             }
+                moves(Some(Moves::new(&[MAP, T], READ)))
                 mutates(Some(dict))
                 => (format!("dict_remove_key {dict}, {key}"));
             // Look up a dictionary key and return an optional value or default.
@@ -2018,6 +2095,7 @@ macro_rules! op_group_transcribed {
                 // Optional default value for missing keys.
                 default: opt,
             }
+                moves(Some(Moves::new(&[MAP, T, U], U)))
                 => (format!("dict_get {}, {}, {}", dict, key, opt(&default)));
             // Return an existing dictionary value or insert and return a default.
             DictSetDefault {
@@ -2028,6 +2106,7 @@ macro_rules! op_group_transcribed {
                 // Default value to insert for a missing key.
                 default: one,
             }
+                moves(Some(Moves::new(&[MAP, T, U], U)))
                 mutates(Some(dict))
                 => (format!("dict_setdefault {dict}, {key}, {default}"));
             // Clear all entries from a dictionary and return `None`.
@@ -2035,6 +2114,7 @@ macro_rules! op_group_transcribed {
                 // Dictionary value to mutate.
                 dict: one,
             }
+                moves(Some(Moves::new(&[MAP], READ)))
                 mutates(Some(dict))
                 => (format!("dict_clear {dict}"));
             // Remove a dictionary key and return its value.
@@ -2046,6 +2126,7 @@ macro_rules! op_group_transcribed {
                 // Optional default value for missing keys.
                 default: opt,
             }
+                moves(Some(Moves::new(&[MAP, T, U], U)))
                 mutates(Some(dict))
                 fallible(default.is_none())
                 call("@dict_pop".to_owned())
@@ -2056,6 +2137,7 @@ macro_rules! op_group_transcribed {
                 // Dictionary value to mutate.
                 dict: one,
             }
+                moves(Some(Moves::new(&[MAP], MAP)))
                 mutates(Some(dict))
                 fallible(true)
                 call("@dict_popitem".to_owned())
@@ -2113,6 +2195,7 @@ macro_rules! op_group_transcribed {
                 // Dictionary supplying entries to copy.
                 other: one,
             }
+                moves(Some(Moves::new(&[MAP, MAP], READ)))
                 mutates(Some(dict))
                 => (format!("dict_update {dict}, {other}"));
             // Merge source dictionaries into a target dictionary and return the target.
@@ -2187,6 +2270,7 @@ macro_rules! op_group_transcribed {
                 // Dictionary value to copy.
                 dict: one,
             }
+                moves(Some(Moves::new(&[T], T)))
                 => (format!("dict_copy {dict}"));
             // Project keys, values, or entries from a dictionary.
             DictProjection {
@@ -2195,6 +2279,17 @@ macro_rules! op_group_transcribed {
                 // Dictionary value to project.
                 dict: one,
             }
+                moves(match op {
+                    $crate::DictProjectionOp::Keys | $crate::DictProjectionOp::ForInKeys => {
+                        Some(Moves::new(&[SEEN_MAP], LIST))
+                    }
+                    $crate::DictProjectionOp::Values => Some(Moves::new(&[MAP], OTHER_LIST)),
+                    $crate::DictProjectionOp::Entries => Some(Moves::new(&[MAP], ENTRIES)),
+                    $crate::DictProjectionOp::FromEntries => Some(Moves::new(&[ENTRIES], MAP)),
+                    $crate::DictProjectionOp::OwnKeys
+                    | $crate::DictProjectionOp::OwnNames
+                    | $crate::DictProjectionOp::Symbols => Some(Moves::new(&[READ], READ)),
+                })
                 fresh(true)
                 => (format!("dict_{op} {dict}"));
             // How many properties have been taken from an object so far, for
@@ -2203,6 +2298,7 @@ macro_rules! op_group_transcribed {
                 // The object.
                 object: one,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("removal_count {object}"));
             // Whether a key `for...in` listed when it began is still one of
             // the object's: JavaScript does not visit a property deleted before
@@ -2217,6 +2313,7 @@ macro_rules! op_group_transcribed {
                 // object counts them.
                 since: opt,
             }
+                moves(Some(Moves::new(&[READ, READ, READ], READ)))
                 => (format!("enumerated_key_kept {object}[{key}]{}", if let Some(count) = since { format!(" since={count}") } else { String::new() }));
             // Whether a walk over a `Map`, `Set` or `dict` is at an entry:
             // `CollectionNext` answered a position, not that nothing is left.
@@ -2243,6 +2340,7 @@ macro_rules! op_group_transcribed {
                 // Its places in the storage are then the positions.
                 unwritten: [bool],
             }
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 => (format!("collection_next set={set}{} {collection}{}", if *unwritten { " unwritten" } else { "" }, after.map_or_else(String::new, |after| format!(" after {after}"))));
             // `CollectionNext` for a loop over a Python `dict` or `set`, which
             // raises `RuntimeError` when the collection changed size since the
@@ -2259,6 +2357,7 @@ macro_rules! op_group_transcribed {
                 // The number of entries the loop has visited.
                 seen: one,
             }
+                moves(Some(Moves::new(&[READ, READ, READ, READ], READ)))
                 fallible(true)
                 => (format!("checked_collection_next set={set} {collection} after {after} size={size} seen={seen}"));
             // The key, value or `[key, value]` entry at a position of a `Map`
@@ -2277,6 +2376,15 @@ macro_rules! op_group_transcribed {
                 // Whether the position is one of an `unwritten` walk.
                 unwritten: [bool],
             }
+                moves(match (op, set) {
+                    ($crate::DictProjectionOp::Keys | $crate::DictProjectionOp::Values, true) => {
+                        Some(Moves::new(&[LIST, READ], T))
+                    }
+                    ($crate::DictProjectionOp::Keys, false) => Some(Moves::new(&[MAP, READ], T)),
+                    ($crate::DictProjectionOp::Values, false) => Some(Moves::new(&[MAP, READ], U)),
+                    ($crate::DictProjectionOp::Entries, false) => Some(Moves::new(&[MAP, READ], MAP)),
+                    _ => None,
+                })
                 => (format!("collection_at {op} set={set}{} {collection}[{index}]", if *unwritten { " unwritten" } else { "" }));
             // A live, single-pass iterator over a `Map` or `Set`
             // (`map.keys()`, `set.values()`, `map.entries()`), typed as a
@@ -2298,6 +2406,21 @@ macro_rules! op_group_transcribed {
                 // The collection.
                 collection: one,
             }
+                moves(match (op, set) {
+                    ($crate::DictProjectionOp::Keys | $crate::DictProjectionOp::Values, true) => {
+                        Some(Moves::new(&[LIST], Moved::Of(&[T, READ, READ])))
+                    }
+                    ($crate::DictProjectionOp::Keys, false) => {
+                        Some(Moves::new(&[MAP], Moved::Of(&[T, READ, READ])))
+                    }
+                    ($crate::DictProjectionOp::Values, false) => {
+                        Some(Moves::new(&[MAP], Moved::Of(&[U, READ, READ])))
+                    }
+                    ($crate::DictProjectionOp::Entries, false) => {
+                        Some(Moves::new(&[MAP], Moved::Of(&[MAP, READ, READ])))
+                    }
+                    _ => None,
+                })
                 fresh(true)
                 => (format!("collection_iterator {op} set={set} checked={checked} {collection}"));
             // A live iterator over an array's positions, elements or pairs of
@@ -2311,6 +2434,15 @@ macro_rules! op_group_transcribed {
                 // The array.
                 list: one,
             }
+                moves(Some(match op {
+                    $crate::ListProjectionOp::Keys => Moves::new(&[READ], READ),
+                    $crate::ListProjectionOp::Values => {
+                        Moves::new(&[LIST], Moved::Of(&[T, READ, READ]))
+                    }
+                    $crate::ListProjectionOp::Entries => {
+                        Moves::new(&[LIST], Moved::Of(&[Moved::Of(&[READ, T]), READ, READ]))
+                    }
+                }))
                 => (format!("list_iterator {op} {list}"));
             // Split a string into a list of strings.
             StringSplit {
@@ -2367,6 +2499,7 @@ macro_rules! op_group_transcribed {
                 // Separator string.
                 separator: one @READ,
             }
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 => (format!("string_join {items}, {separator}"));
             // Serialize a JSON-compatible value to a JSON string.
             JsonStringify {
@@ -2376,6 +2509,7 @@ macro_rules! op_group_transcribed {
                 // (`None` when the source passed none, `null` or `undefined`).
                 replacer: opt,
             }
+                moves(replacer.is_none().then_some(Moves::new(&[READ], READ)))
                 => (format!("json_stringify {value}{}", tail(", ", ", ", &replacer.iter().cloned().collect::<Vec<_>>())));
             // The `space` argument of `JSON.stringify(value, replacer, space)`:
             // re-indent compact JSON `text` the way JavaScript lays out an indented
@@ -2396,6 +2530,7 @@ macro_rules! op_group_transcribed {
                 // The argument.
                 value: one @READ,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("console_text %{} {value}", directive.letter()));
             // Perform a blocking HTTP GET request and return response text.
             HttpGetText {
@@ -2619,6 +2754,7 @@ macro_rules! op_group_transcribed {
                 // Which level.
                 op: [$crate::IntegrityOp],
             }
+                moves(Some(Moves::new(&[T], T)))
                 // The level is state every later test and guard reads.
                 side_effect(true)
                 => (format!("object_integrity_set_{op:?} {object}"));
@@ -2629,6 +2765,7 @@ macro_rules! op_group_transcribed {
                 // Which test.
                 op: [$crate::IntegrityOp],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("object_integrity_test_{op:?} {object}"));
             // Check that an object admits a change of its properties before it is
             // made; throws the strict-mode `TypeError` when the object's integrity
@@ -2643,6 +2780,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(true)
                 call("@object_integrity_guard".to_owned())
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 => (format!("object_integrity_guard_{change:?} {object} [{}]", args.join(", ")));
             // A freshly constructed `Map`/`Set` (a `JsMap`/`Set` value) made a
             // `WeakMap`/`WeakSet`: the same keyed store, but an instance of the weak
@@ -2875,6 +3013,7 @@ macro_rules! op_group_transcribed {
                 // crate's `HostGlobalWrite`s, which may sit in another module.
                 rebound: [bool],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 fallible(*rebound)
                 call("@instanceof_rebound".to_owned())
                 => (format!(
@@ -2954,6 +3093,7 @@ macro_rules! op_group_transcribed {
                 // Runtime tag to check.
                 kind: [$crate::UnknownKind],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("unknown_is {kind:?} {value}"));
             // Whether a value of a concrete union (or an optional) currently
             // holds one of `arms`, members of its static type: Python's
@@ -2965,12 +3105,14 @@ macro_rules! op_group_transcribed {
                 // The member types that pass.
                 arms: [Vec<$crate::TypeId>],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("union_arm_test {value} {arms:?}"));
             // Return the JavaScript `typeof` string for a runtime-erased value.
             TypeofValue {
                 // Value being classified.
                 value: one @READ,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("typeof {value}"));
             // Compute the opaque `Object.getPrototypeOf` sentinel for an erased value.
             //
@@ -3151,18 +3293,21 @@ macro_rules! op_group_transcribed {
                 // List value to collect into a set.
                 list: one @RECV,
             }
+                moves(Some(Moves::new(&[LIST], LIST)))
                 => (format!("list_to_set {list}"));
             // Convert a list of key/value tuples into a dictionary.
             ListPairsToDict {
                 // List of pair tuples to collect into a dictionary.
                 list: one @RECV,
             }
+                moves(Some(Moves::new(&[ENTRIES], MAP)))
                 => (format!("list_pairs_to_dict {list}"));
             // Convert a homogeneous tuple into a list.
             TupleToList {
                 // Tuple value to collect into a list.
                 tuple: one,
             }
+                moves(Some(Moves::new(&[Moved::Each(&T)], LIST)))
                 fresh(true)
                 => (format!("tuple_to_list {tuple}"));
             // Convert a homogeneous list into a statically-sized tuple.
@@ -3170,12 +3315,14 @@ macro_rules! op_group_transcribed {
                 // List value to collect into a tuple.
                 list: one @RECV,
             }
+                moves(Some(Moves::new(&[LIST], Moved::Each(&T))))
                 => (format!("list_to_tuple {list}"));
             // Convert a homogeneous tuple into a set by collecting unique items.
             TupleToSet {
                 // Tuple value to collect into a set.
                 tuple: one,
             }
+                moves(Some(Moves::new(&[Moved::Each(&T)], LIST)))
                 => (format!("tuple_to_set {tuple}"));
             // Read one statically-known tuple field by index.
             TupleIndex {
@@ -3284,6 +3431,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(true)
                 call(format!("@binding_check_{}", unbound.name()))
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("binding_check {binding} or {}", unbound.name()));
             // A check, before a use of a typed list inside a `try`, that the
             // list holds no value its element cannot: an erased view of it
@@ -3295,6 +3443,7 @@ macro_rules! op_group_transcribed {
                 // The list, a place without an index.
                 list: one @READ,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 fallible(true)
                 call("@list_check".to_owned())
                 => (format!("list_check {list}"));
@@ -3310,6 +3459,7 @@ macro_rules! op_group_transcribed {
                 // The member's key.
                 key: one @READ,
             }
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 fallible(true)
                 call("@property_write_check".to_owned())
                 => (format!("property_write_check {receiver}, {key}"));
@@ -3324,6 +3474,7 @@ macro_rules! op_group_transcribed {
                 // The property read.
                 read: one @READ,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 fallible(true)
                 call("@property_read_check".to_owned())
                 => (format!("property_read_check {read}"));
@@ -3340,6 +3491,7 @@ macro_rules! op_group_transcribed {
                 // The property.
                 field: (sym "field"),
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("property_kept {object}, {field}"));
             // What a call answered, at the type the checker claims for it, one that a
             // look at the value decides
@@ -3395,6 +3547,7 @@ macro_rules! op_group_transcribed {
                 // The call's callee, as the `TypeError` names it.
                 callee: [String],
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("method_check {receiver}.{method} ({callee})"));
             // Python's `d[k]` read, which raises `KeyError` on a missing key.
             PythonDictRead {
@@ -3403,6 +3556,7 @@ macro_rules! op_group_transcribed {
                 // The key.
                 key: one,
             }
+                moves(Some(Moves::new(&[MAP, T], U)))
                 fallible(true)
                 call("@python_dict_read".to_owned())
                 => (format!("python_dict_read {dict}, {key}"));
@@ -3539,6 +3693,7 @@ macro_rules! op_group_transcribed {
                 // The index, an `int`.
                 index: one,
             }
+                moves(Some(Moves::new(&[LIST, READ], T)))
                 fallible(true)
                 call("@python_list_read".to_owned())
                 => (format!("python_list_read {list}, {index}"));
@@ -3555,6 +3710,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(true)
                 call("@python_unpack".to_owned())
+                moves(Some(Moves::new(&[LIST], Moved::Each(&T))))
                 => (format!("python_unpack {items} into {count}{}", if *counted { " counted" } else { "" }));
             // A Python exception instance: an instance of the class whose own
             // name and bases up to `BaseException` are `classes`, built from
@@ -3572,12 +3728,14 @@ macro_rules! op_group_transcribed {
                 // The value.
                 value: one,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("py_str {value}"));
             // Python's `repr(value)`.
             PyRepr {
                 // The value.
                 value: one,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 => (format!("py_repr {value}"));
             // Python's `json.dumps(value)` with its default arguments, encoded
             // by the value's static type (`int` and `float` stay distinct).
@@ -3592,6 +3750,7 @@ macro_rules! op_group_transcribed {
                 // raises `TypeError`: a part of no static type.
                 refusable: [bool],
             }
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 fallible(*refusable)
                 call("@py_json_dumps".to_owned())
                 => (
@@ -3824,6 +3983,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(true)
                 call("@python_sequence_read".to_owned())
+                moves(Some(Moves::new(&[SEEN_LIST, READ], T)))
                 => (format!("python_sequence_read {sequence}, {index}"));
             // Python's `min(iterable)` / `max(iterable)` over a list (a set or
             // other iterable is projected to one first): the FIRST item no
@@ -3840,6 +4000,7 @@ macro_rules! op_group_transcribed {
                 // item to the comparable value.
                 key: opt @CALLED,
             }
+                moves(Some(Moves::new(&[LIST, KEY], T)))
                 fallible(true)
                 call("@python_list_extrema".to_owned())
                 => (
@@ -3857,6 +4018,7 @@ macro_rules! op_group_transcribed {
                 // The position, a machine integer.
                 index: one,
             }
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 fallible(true)
                 call("@py_list_store_at".to_owned())
                 => (format!("py_list_store_at {list}, {index}"));
@@ -3871,6 +4033,7 @@ macro_rules! op_group_transcribed {
                 // Whether to sort in descending order.
                 reverse: [bool],
             }
+                moves(key.is_some().then_some(Moves::new(&[LIST, KEY], LIST)))
                 fallible(true)
                 call("@py_sorted".to_owned())
                 fresh(true)
@@ -3891,6 +4054,7 @@ macro_rules! op_group_transcribed {
                 // Optional key closure: maps one item to the value compared.
                 key: opt @CALLED,
             }
+                moves(key.is_some().then_some(Moves::new(&[LIST, KEY], T)))
                 fallible(true)
                 call("@py_extremum".to_owned())
                 => (
@@ -3912,6 +4076,7 @@ macro_rules! op_group_transcribed {
                 // The step.
                 step: one,
             }
+                moves(Some(Moves::new(&[LIST, READ, READ, READ], LIST)))
                 fallible(true)
                 call("@python_step_slice".to_owned())
                 => (format!("python_step_slice {sequence}, {}, {}, {step}", opt(&start), opt(&end)));
@@ -4111,6 +4276,7 @@ macro_rules! op_group_custom {
                 // Fallback operand used when the optional is empty.
                 fallback: one @ALIAS,
             }
+                moves(Some(Moves::new(&[T, T], T)))
                 // Both arms may become the result.
                 => (format!("{optional} ?? {fallback}"));
             // Return an optional value, or a fallback when it is `undefined`:
@@ -4121,6 +4287,7 @@ macro_rules! op_group_custom {
                 // Fallback operand used when the optional is `undefined`.
                 fallback: one @ALIAS,
             }
+                moves(Some(Moves::new(&[T, T], T)))
                 // Both arms may become the result.
                 => (format!("{optional} default {fallback}"));
             // Push one item into a list and return the new length.
@@ -4130,6 +4297,7 @@ macro_rules! op_group_custom {
                 // Item to append.
                 item: one @STORED,
             }
+                moves(Some(Moves::new(&[LIST, T], READ)))
                 mutates(Some(list))
                 => (format!("list_push {list}, {item}"));
             // Extend a list with items from another list and return `None`.
@@ -4139,6 +4307,7 @@ macro_rules! op_group_custom {
                 // List supplying items to copy.
                 other: one @READ,
             }
+                moves(Some(Moves::new(&[LIST, LIST], READ)))
                 // `extend` copies `other`'s elements out; `other` keeps its buffer.
                 mutates(Some(list))
                 => (format!("list_extend {list}, {other}"));
@@ -4151,6 +4320,7 @@ macro_rules! op_group_custom {
                 // Item to insert.
                 item: one @STORED,
             }
+                moves(Some(Moves::new(&[LIST, READ, T], READ)))
                 mutates(Some(list))
                 => (format!("list_insert {list}, {index}, {item}"));
             // Insert zero or more items at the front of a list and return the new length.
@@ -4160,6 +4330,7 @@ macro_rules! op_group_custom {
                 // Items to insert at the front.
                 items: splice @STORED,
             }
+                moves(Some(Moves::new(&[LIST, T], READ)))
                 mutates(Some(list))
                 => (format!("list_unshift {list} [{}]", items.join(", ")));
             // Reverse a list in place and return the language-specific result.
@@ -4167,6 +4338,7 @@ macro_rules! op_group_custom {
                 // List value to mutate.
                 list: one @ALIAS_MUT,
             }
+                moves(Some(Moves::new(&[LIST], LIST)))
                 mutates(Some(list))
                 => (format!("list_reverse {list}"));
             // Fill a list range with one value.
@@ -4180,6 +4352,7 @@ macro_rules! op_group_custom {
                 // Exclusive end index, or omitted for collection length.
                 end: opt,
             }
+                moves(Some(Moves::new(&[LIST, T, READ, READ], LIST)))
                 mutates(Some(list))
                 => (format!("list_fill {}, {}, {}, {}", list, value, opt(&start), opt(&end)));
             // Copy a range inside a list.
@@ -4193,6 +4366,7 @@ macro_rules! op_group_custom {
                 // Source end index, or omitted for collection length.
                 end: opt,
             }
+                moves(Some(Moves::new(&[LIST, READ, READ, READ], LIST)))
                 mutates(Some(list))
                 => (format!("list_copy_within {}, {}, {}, {}", list, target, start, opt(&end)));
             // Python's `del xs[start:end:step]`: removes, in place, the items
@@ -4208,6 +4382,7 @@ macro_rules! op_group_custom {
                 // Optional step.
                 step: opt,
             }
+                moves(Some(Moves::new(&[LIST, READ, READ, READ], READ)))
                 mutates(Some(list))
                 fallible(true)
                 call("@python_slice_delete".to_owned())
@@ -4229,6 +4404,7 @@ macro_rules! op_group_custom {
                 // The replacement items (a list, evaluated before the target).
                 items: one,
             }
+                moves(Some(Moves::new(&[LIST, READ, READ, READ, LIST], READ)))
                 mutates(Some(list))
                 fallible(true)
                 call("@python_slice_assign".to_owned())
@@ -4238,6 +4414,7 @@ macro_rules! op_group_custom {
                 // List value to mutate.
                 list: one @RECV_MUT,
             }
+                moves(Some(Moves::new(&[READ], READ)))
                 mutates(Some(list))
                 => (format!("list_clear {list}"));
             // Remove the first list item equal to a target item and return `None`.
@@ -4247,6 +4424,7 @@ macro_rules! op_group_custom {
                 // Item to remove.
                 item: one @READ,
             }
+                moves(Some(Moves::new(&[LIST, T], READ)))
                 mutates(Some(list))
                 fallible(true)
                 call("@list_remove".to_owned())
@@ -4262,6 +4440,7 @@ macro_rules! op_group_custom {
                 // Whether to sort in descending order.
                 reverse: [bool],
             }
+                moves(key.is_some().then_some(Moves::new(&[LIST, KEY], READ)))
                 mutates(Some(list))
                 fallible(true)
                 call("@py_list_sort".to_owned())
@@ -4290,6 +4469,7 @@ macro_rules! op_group_custom {
                 // Whether to sort in descending order, as in Python `reverse=True`.
                 reverse: [bool],
             }
+                moves(Some(Moves::new(&[LIST, Moved::Function(&[T, T], &READ), KEY], LIST)))
                 mutates(Some(list))
                 => (
                     {
@@ -4312,6 +4492,7 @@ macro_rules! op_group_custom {
                 // Whether an empty list raises instead of answering a missing value.
                 raises_when_empty: [bool],
             }
+                moves(Some(Moves::new(&[LIST], T)))
                 mutates(Some(list))
                 fallible(*raises_when_empty)
                 => (format!("list_pop {list}{}", if *raises_when_empty { " raises" } else { "" }));
@@ -4348,6 +4529,7 @@ macro_rules! op_group_custom {
                 // The position, a machine integer.
                 index: one,
             }
+                moves(Some(Moves::new(&[LIST, READ], T)))
                 mutates(Some(list))
                 fallible(true)
                 call("@py_list_pop_at".to_owned())
@@ -4361,6 +4543,7 @@ macro_rules! op_group_custom {
                 // The position, a machine integer.
                 index: one,
             }
+                moves(Some(Moves::new(&[READ, READ], READ)))
                 mutates(Some(list))
                 fallible(true)
                 call("@py_list_delete_at".to_owned())
@@ -4370,6 +4553,7 @@ macro_rules! op_group_custom {
                 // List value to mutate.
                 list: one @RECV_MUT,
             }
+                moves(Some(Moves::new(&[LIST], T)))
                 mutates(Some(list))
                 => (format!("list_shift {list}"));
         }

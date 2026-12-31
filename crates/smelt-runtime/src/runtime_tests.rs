@@ -1160,6 +1160,23 @@ mod number_family {
         assert!(smelt_math_round(-0.4).is_sign_negative(), "-0 keeps its sign");
     }
 
+    /// The integer path of `%` answers what `fmod` does, sign of zero included.
+    #[test]
+    fn number_remainder_is_fmod() {
+        let whole = [0.0, 1.0, 2.0, 3.0, 7.0, 700.0, 2_147_483_647.0, 9_007_199_254_740_993.0];
+        let wide = [9_223_372_036_854_774_784.0, 9_223_372_036_854_775_808.0, 1e300, f64::MAX];
+        let other = [0.5, 1.5, 5e-324, 0.1, f64::INFINITY, f64::NAN];
+        let positive = whole.iter().chain(&wide).chain(&other).copied();
+        let values: Vec<f64> = positive.flat_map(|value| [value, -value]).collect();
+        for dividend in &values {
+            for divisor in &values {
+                let (ours, fmod) = (smelt_number_remainder(*dividend, *divisor), dividend % divisor);
+                let same = ours.to_bits() == fmod.to_bits() || (ours.is_nan() && fmod.is_nan());
+                assert!(same, "{dividend} % {divisor}: {ours}, not {fmod}");
+            }
+        }
+    }
+
     /// `Math.max`/`Math.min` answer `NaN` when either operand is `NaN`, and
     /// order `-0` below `+0`.
     #[test]

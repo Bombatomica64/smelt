@@ -5317,6 +5317,40 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
+/// Makes an enum the text of each of its arms.
+macro_rules! smelt_variants {
+    ($name:ident { $first:ident = $first_text:tt $(, $arm:ident = $text:tt)* }) => {
+        #[allow(dead_code)]
+        impl $name {
+            /// Its text.
+            pub const fn as_str(self) -> &'static str {
+                match self { Self::$first => $first_text, $(Self::$arm => $text),* }
+            }
+            /// Whether that is the empty text.
+            pub const fn is_empty(self) -> bool { self.as_str().is_empty() }
+            /// Its text, as the program holds one.
+            fn text(self) -> JsString {
+                match self { Self::$first => smelt_text!($first_text).clone(), $(Self::$arm => smelt_text!($text).clone()),* }
+            }
+            /// The one with this text. A test of the program found it to be one of them.
+            fn of_text<T: PartialEq<str> + ?Sized>(text: &T) -> Self {
+                if *text == *$first_text { return Self::$first; }
+                $(if *text == *$text { return Self::$arm; })*
+                unreachable!("a text outside the union")
+            }
+        }
+        impl Default for $name { fn default() -> Self { Self::$first } }
+        impl ::std::fmt::Display for $name { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(self.as_str()) } }
+        impl IntoSmeltUnknown for $name {
+            fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.text()) }
+        }
+        impl SmeltFromUnknown for $name {
+            fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::of_text(&<JsString as SmeltFromUnknown>::smelt_from_unknown(value)) }
+        }
+        impl SmeltJsStrictEq for $name { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
+        impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+    };
+}
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -5799,6 +5833,12 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 
 // @smelt:prelude-end — generated program below
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Mime {
+    ApplicationJson,
+    TextPlain,
+}
+smelt_variants!(Mime { ApplicationJson = "application/json", TextPlain = "text/plain" });
 #[derive(Clone)]
 pub enum SmeltUnion6 {
     M0(SmeltList<(JsString, JsString)>),
@@ -5851,9 +5891,11 @@ fn main() {
     let _smelt_tmp_14: SmeltList<SmeltList<JsString>>;
     let _smelt_tmp_15: SmeltHeaders;
     let _smelt_tmp_18: SmeltRecord<JsString, JsString>;
-    let mimes: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("json").clone(), smelt_text!("application/json").clone()), (smelt_text!("text").clone(), smelt_text!("text/plain").clone())]);
-    let declared: JsString = mimes.get(smelt_text!("json")).expect("missing field").clone();
-    let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("Content-Type").clone(), declared)]);
+    let _smelt_tmp_22: JsString;
+    let mimes: SmeltRecord<JsString, Mime> = SmeltRecord::from([(smelt_text!("json").clone(), Mime::ApplicationJson), (smelt_text!("text").clone(), Mime::TextPlain)]);
+    let declared: Mime = mimes.get(smelt_text!("json")).expect("missing field");
+    let _smelt_tmp_21: JsString = declared.text();
+    let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("Content-Type").clone(), _smelt_tmp_21)]);
     let _smelt_tmp_4: JsString = header_of(&(SmeltUnion6::M1(_smelt_tmp_3)), smelt_text!("content-type").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_4)); };
     _smelt_tmp_6 = (smelt_text!("x-kind").clone(), smelt_text!("pairs").clone());
@@ -5868,7 +5910,8 @@ fn main() {
     _smelt_tmp_15 = SmeltHeaders::from_pairs(_smelt_tmp_14.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     let _smelt_tmp_16: JsString = header_of(&(SmeltUnion6::M2(_smelt_tmp_15)), smelt_text!("x-kind").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    _smelt_tmp_18 = SmeltRecord::from([(smelt_text!("Content-Type").clone(), mimes.get(smelt_text!("text")).expect("missing field").clone())]);
+    _smelt_tmp_22 = mimes.get(smelt_text!("text")).expect("missing field").text();
+    _smelt_tmp_18 = SmeltRecord::from([(smelt_text!("Content-Type").clone(), _smelt_tmp_22)]);
     let _smelt_tmp_19: JsString = header_of(&(SmeltUnion6::M1(_smelt_tmp_18)), smelt_text!("x-missing").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_19)); };
     return;

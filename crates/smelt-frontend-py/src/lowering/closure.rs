@@ -122,39 +122,80 @@ impl ModuleBuilder<'_> {
     /// itself emits nothing, since creating a lambda has no effect. Answers
     /// whether the statement was recorded.
     fn record_lambda_template(&mut self, assign: &StmtAssign) -> bool {
-        let ([Expr::Name(target)], Expr::Lambda(lambda)) = (assign.targets.as_slice(), assign.value.as_ref()) else {
+        let [Expr::Name(target)] = assign.targets.as_slice() else {
+            return false;
+        };
+        let Some(lambda) = assign.value.as_lambda_expr().cloned().or_else(|| self.operator_lambda(&assign.value)) else {
             return false;
         };
         let name = target.id.as_str();
-        let plain_params = lambda.parameters.as_ref().is_none_or(|params| {
-            params.vararg.is_none()
-                && params.kwarg.is_none()
-                && params.kwonlyargs.is_empty()
-                && params.posonlyargs.iter().chain(&params.args).all(|param| param.default.is_none())
-        });
         let single = if self.scope.is_module {
             self.module_single_binding.contains(name) && !self.items.contains_key(name)
         } else {
             self.scope.single_binding.contains(name)
         };
-        if !plain_params || !single || self.scope.locals.contains_key(name) || self.scope.globals.contains(name) {
+        if !Self::has_plain_parameters(&lambda) || !single || self.scope.locals.contains_key(name) || self.scope.globals.contains(name) {
             return false;
         }
+        let free_names = Self::free_names_of(&lambda).into_iter().map(|read| {
+            let local = self.scope.locals.get(&read).copied();
+            (read, local)
+        }).collect();
+        self.scope.lambda_templates.insert(name.to_owned(), LambdaTemplate { lambda, free_names });
+        true
+    }
+
+    /// Whether `lambda` takes positional parameters only, none with a default.
+    fn has_plain_parameters(lambda: &ruff_python_ast::ExprLambda) -> bool {
+        lambda.parameters.as_ref().is_none_or(|params| {
+            params.vararg.is_none()
+                && params.kwarg.is_none()
+                && params.kwonlyargs.is_empty()
+                && params.posonlyargs.iter().chain(&params.args).all(|param| param.default.is_none())
+        })
+    }
+
+    /// The names the body of `lambda` reads that are not its parameters, each once.
+    fn free_names_of(lambda: &ruff_python_ast::ExprLambda) -> Vec<String> {
         let params: HashSet<&str> = lambda
             .parameters
             .as_ref()
             .map_or_default(|params| params.posonlyargs.iter().chain(&params.args).map(|param| param.parameter.name.as_str()).collect());
         let mut reads = Vec::new();
         Self::collect_name_reads(&lambda.body, &mut reads);
-        let mut free_names: Vec<(String, Option<smelt_hir::LocalId>)> = Vec::new();
+        let mut free_names: Vec<String> = Vec::new();
         for read in reads {
-            if !params.contains(read.as_str()) && !free_names.iter().any(|(known, _)| *known == read) {
-                let local = self.scope.locals.get(&read).copied();
-                free_names.push((read, local));
+            if !params.contains(read.as_str()) && !free_names.contains(&read) {
+                free_names.push(read);
             }
         }
-        self.scope.lambda_templates.insert(name.to_owned(), LambdaTemplate { lambda: lambda.clone(), free_names });
-        true
+        free_names
+    }
+
+    /// The unannotated lambda that `name` is: one this scope binds, or one the
+    /// module body does, read in a function.
+    fn lambda_named(&self, name: &str) -> Option<LambdaTemplate> {
+        if self.scope.locals.contains_key(name) {
+            return None;
+        }
+        if let Some(template) = self.scope.lambda_templates.get(name) {
+            return Some(template.clone());
+        }
+        if self.scope.is_module || self.items.contains_key(name) || !self.module_single_binding.contains(name) {
+            return None;
+        }
+        let [value] = self.module_named_values.get(name)?.as_slice() else {
+            return None;
+        };
+        let lambda = value.as_lambda_expr().cloned().or_else(|| self.operator_lambda(value)).filter(Self::has_plain_parameters)?;
+        let free_names = Self::free_names_of(&lambda).into_iter().map(|read| (read, None)).collect();
+        Some(LambdaTemplate { lambda, free_names })
+    }
+
+    /// Whether each name the body of `template` reads means here what it means
+    /// where the lambda is written.
+    fn reads_as_written(&self, template: &LambdaTemplate) -> bool {
+        template.free_names.iter().all(|(name, local)| self.scope.locals.get(name).copied() == *local)
     }
 
     /// The names `expr` reads.
@@ -187,14 +228,11 @@ impl ModuleBuilder<'_> {
         let Expr::Name(callee) = call.func.as_ref() else {
             return Ok(None);
         };
-        if self.scope.locals.contains_key(callee.id.as_str()) {
-            return Ok(None);
-        }
-        let Some(template) = self.scope.lambda_templates.get(callee.id.as_str()).cloned() else {
+        let Some(template) = self.lambda_named(callee.id.as_str()) else {
             return Ok(None);
         };
         let span = self.span(call.range());
-        if template.free_names.iter().any(|(name, local)| self.scope.locals.get(name).copied() != *local) {
+        if !self.reads_as_written(&template) {
             return Err(SmeltError::unsupported(
                 span,
                 format!("`{}` is called where a name its body reads means another variable; annotate the lambda with `Callable[...]`", callee.id),

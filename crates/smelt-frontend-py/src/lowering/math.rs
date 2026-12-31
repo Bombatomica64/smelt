@@ -366,6 +366,13 @@ impl ModuleBuilder<'_> {
                 "Python min() and max() require at least one argument",
             ));
         }
+        // `max(a, b, key=f)` is `max([a, b], key=f)`.
+        if call.arguments.args.len() > 1 && !call.arguments.keywords.is_empty() {
+            let mut listed = call.clone();
+            let items = std::mem::take(&mut listed.arguments.args).to_vec();
+            listed.arguments.args = [Self::list_display(items, call.range())].into();
+            return self.numeric_extrema_call_expression(&listed, body);
+        }
         // A generator expression as the only argument is drained before any
         // comparison (`drained_iterable`), unless a `key=` callback runs per
         // item: `CPython` interleaves those calls with the pulls.
@@ -410,12 +417,6 @@ impl ModuleBuilder<'_> {
                 let kind = self.extremum_kind(op, list, key, compared);
                 return Ok(body.push_expr(HirExpr { kind, ty: item_ty, span }));
             }
-        }
-        if let Some(keyword) = call.arguments.keywords.first() {
-            return Err(SmeltError::unsupported(
-                self.span(keyword.range),
-                "Python min() and max() take keyword arguments only with one iterable argument",
-            ));
         }
         let int_ty = self.intern_type(Type::PyInt);
         let float_ty = self.intern_type(Type::Float);

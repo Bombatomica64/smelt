@@ -827,13 +827,13 @@ struct Body {
 struct Counter {
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HeadOrTail {
     Head,
     Tail,
 }
 smelt_variants!(HeadOrTail { Head = "head", Tail = "tail" });
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum JsonOrRawOrText {
     Json,
     Raw,

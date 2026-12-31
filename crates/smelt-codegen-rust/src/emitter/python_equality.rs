@@ -100,12 +100,14 @@ pub(super) enum Number {
     Text,
     /// A member of a `StrEnum` that compares as its text does.
     TextMember(Symbol),
+    /// A text of a union of literals, which is a Rust enum.
+    Variant,
 }
 
 impl Number {
     /// Whether it is a text.
     const fn is_text(self) -> bool {
-        matches!(self, Self::Text | Self::TextMember(_))
+        matches!(self, Self::Text | Self::TextMember(_) | Self::Variant)
     }
 }
 
@@ -351,6 +353,9 @@ impl FunctionEmitter<'_> {
     /// The number or the text a value of type `ty` is.
     fn number_of(&self, ty: TypeId) -> Option<Number> {
         let kind = self.mir.types.get(ty)?;
+        if matches!(kind, Type::Variants(_)) {
+            return Some(Number::Variant);
+        }
         if let Type::Class { name, .. } = kind {
             let class = self
                 .mir
@@ -704,11 +709,12 @@ impl FunctionEmitter<'_> {
         left: (Number, &str),
         right: (Number, &str),
     ) -> Result<String, EmitError> {
-        // A member of an `Enum` is read as its value.
+        // A member of an `Enum` is read as its value, and a literal as its text.
         let read = |(number, text): (Number, &str)| {
             let (name, kind) = match number {
                 Number::Member(name) => (name, Number::Int),
                 Number::TextMember(name) => (name, Number::Text),
+                Number::Variant => return Ok((Number::Text, format!("(&{text}.as_str())"))),
                 Number::Bool | Number::Int | Number::Float | Number::Text => {
                     return Ok((number, text.to_owned()));
                 }

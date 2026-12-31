@@ -1,4 +1,4 @@
-"""A list in a `TypedDict` keeps the text alone (`docs/python-differences.md`)."""
+"""A list in a `TypedDict` keeps the members put in it by either name."""
 
 from enum import StrEnum
 from typing import TypedDict

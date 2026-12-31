@@ -240,6 +240,8 @@ Slots.run = function (): string { return byItem(); };
 console.log("slots", slots.maybe(), slots.maybe?.(), slots.bare(), slots.bare?.(), slots.held(), slots.all());
 slots.bare = byItem;
 console.log("items in slots", slots.bare(), slots.bare?.(), slots.all(), Slots.run(), Slots.item());
+Slots.run = function (this: any): string { return this.name + " " + byItem(); };
+console.log("static slot", Slots.run(), MoreSlots.run());
 const asked: Asked = { name: "asked", ask(this: Named) { return this.name + " " + byItem(); } };
 console.log("own this", asked.ask(), asked.ask.call({ name: "other" }), asks.call(asked));
 

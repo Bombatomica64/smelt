@@ -3902,8 +3902,8 @@ fn any_slot_identity() -> TestResult {
     for typed in [
         "replace_first(SmeltList::clone(&pts).into_live_smelt_unknown())",
         "erased = SmeltList::clone(&classes).into_live_smelt_unknown()",
-        "smelt_live_has(&k.0, \"label\", true)",
-        "smelt_live_has(&k.0, \"extra\", false)",
+        "smelt_live_has(::std::rc::Rc::as_ptr(&k.0) as *const () as usize, \"label\", true)",
+        "smelt_live_has(::std::rc::Rc::as_ptr(&k.0) as *const () as usize, \"extra\", false)",
     ] {
         ensure(
             program.contains(typed),
@@ -6797,4 +6797,17 @@ fn erased_list_written() -> TestResult {
 #[test]
 fn variable_cleared_by_closure() -> TestResult {
     verified_program("variable_cleared_by_closure", &[]).map(drop)
+}
+
+/// `%` of every pair of awkward numbers: `-0`, fractions, `NaN`, the infinities
+/// and whole numbers past 2^53 and 2^63.
+#[test]
+fn number_remainder() -> TestResult {
+    verified_program("number_remainder", &[]).map(drop)
+}
+
+/// A call that answers its own receiver does the same with its answer unused.
+#[test]
+fn unused_receivers() -> TestResult {
+    verified_program("unused_receivers", &[]).map(drop)
 }

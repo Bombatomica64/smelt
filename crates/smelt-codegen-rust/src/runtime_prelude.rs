@@ -368,6 +368,8 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 && demand.has(Need::Unknown),
         ),
         "write_through" => Some(facts.erased_view_write_through && facts.reference_classes),
+        // Which part of a dictionary a view shows, typed or not.
+        "dict_views" => Some(demand.has(Need::PyDictView) || demand.has(Need::PyValueMethods)),
         // A live record's map-shaped views read and write the record itself
         // (`emitter::live_view`, `smelt-runtime/src/runtime/live_view.rs`).
         // A typed dictionary's erased views use the same link (`SmeltLiveDict`).
@@ -463,6 +465,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "object_integrity" => Need::ObjectIntegrity,
         "date" => Need::Date,
         "math_round" => Need::MathRound,
+        "number_remainder" => Need::NumberRemainder,
         "math_extrema" => Need::MathExtrema,
         "parse_number" => Need::ParseNumber,
         "string_to_number" => Need::StringToNumber,
@@ -583,6 +586,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "list_order" => Need::ListOrder,
         "py_tuple" => Need::PyTuple,
         "py_frozen_set" => Need::PyFrozenSet,
+        "py_dict_view" => Need::PyDictView,
         "py_memo" => Need::PyMemo,
         "module_state" => Need::ModuleState,
         "py_value" => Need::PyValue,
@@ -593,6 +597,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_wide" => Need::PyWide,
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,
+        "py_json_dumps" => Need::PyJsonDumps,
         "py_json_indent" => Need::PyJsonIndent,
         "claimed_read" => Need::ClaimedRead,
         "list_check" => Need::ListCheck,

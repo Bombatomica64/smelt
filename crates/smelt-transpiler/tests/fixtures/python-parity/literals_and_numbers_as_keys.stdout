@@ -3,3 +3,13 @@
 3 True False True
 {0: 1, 'slow': 1, 'fast': 1}
 2 True False False
+True False 2 True
+{'slow': 2, 'fast': 1} True
+False True 1 True
+{'slow': 1} False
+True True False True True
+False False True False False
+True True False True True
+False False True False False
+2 True False True
+1 False True False

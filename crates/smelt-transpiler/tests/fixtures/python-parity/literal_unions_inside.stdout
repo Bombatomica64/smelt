@@ -1,0 +1,24 @@
+Options(modes=['slow', 'fast', 'slow', 'fast', 'slow'], by={'x': 'slow'}, pair=('slow', 'c'), picks={'a'}) slow slow ['fast', 'slow'] 3
+['fast', 'fast', 'slow', 'slow', 'slow'] slow 1 True
+['slow', 'slow', 'slow', 'fast'] slow-slow-slow-fast-fast fast ['fast', 'slow', 'slow', 'slow'] ['slow', 'slow', 'slow', 'fast', 'slow', 'slow', 'slow', 'fast']
+['fast', 'fast', 'fast', 'slow'] ['slow', 'slow', 'slow', 'fast'] [4, 4, 4, 4]
+slow c ('slow', 'c') True {'a'} False
+{'x': 'slow'} slow None fast ['slow']
+{'slow': 3, 'fast': 1} ['fast', 'slow'] [('fast', 1), ('slow', 3)] True
+[['fast', 'slow']] slow
+None
+True ['fast'] any
+['fast', 'slow'] ['fast', None] ['slow']
+fast slow-fast slow
+unbound cannot access local variable 'found' where it is not associated with a value
+True True False True
+True True ('slow', 'c')
+True True True
+False False True False
+True True ('slow', 'c')
+True True False
+["slow", "slow", "slow", "slow", "fast"] {"by": {"x": "slow"}, "none": null} [["slow", "c"]]
+Told(modes=['fast', 'wrong']) wrong
+[['fast'], ['slow']] ['fast', 'slow'] [('slow', ['fast']), ('slow', ['slow'])] [(0, 'fast')]
+slow ['slow', 'fast']
+True slow

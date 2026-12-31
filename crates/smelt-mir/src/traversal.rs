@@ -163,7 +163,7 @@ macro_rules! define_rvalue_walks {
     ($($table:tt)*) => {
         impl Rvalue {
             /// Visit every operand read by this rvalue, in evaluation order.
-            pub fn reads<'own>(&'own self, mut visit: impl FnMut(&'own Operand)) {
+            pub fn reads<'read>(&'read self, mut visit: impl FnMut(&'read Operand)) {
                 walk_rvalue_operands!(self, visit, (), $($table)*);
             }
 
@@ -640,7 +640,7 @@ impl Statement {
 
 impl Terminator {
     /// Visit every operand this terminator reads, including an indirect callee.
-    pub fn reads(&self, mut visit: impl FnMut(&Operand)) {
+    pub fn reads<'read>(&'read self, mut visit: impl FnMut(&'read Operand)) {
         walk_terminator_operands!(self, visit, reads);
     }
 

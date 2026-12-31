@@ -64,12 +64,18 @@ mod closures;
 mod function_slots;
 /// Whole-program MIR analyses that run after core HIR lowering.
 mod passes;
+
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "also run on the finished program, and by no other crate"
+)]
+pub(crate) use passes::inherited_types::intern_inherited_member_types;
 pub use passes::read_kept_values;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "shared with an analysis of the finished program, and with no other crate"
 )]
-pub(crate) use passes::unset_fields::settled_fields;
+pub(crate) use passes::unset_fields::fields_set_before_a_read;
 
 use context::{FunctionSpec, LoweringCtx, LoweringShared};
 use generics::{InterfaceFlattening, lower_effective_interface_fields};
@@ -1295,7 +1301,7 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     crate::normalize_operational_types(mir);
     // Requires: normalized types. Establishes: every type an inherited member
     // copy is emitted at is in the table, so its declaration is emitted.
-    passes::inherited_types::intern_inherited_member_types(mir);
+    intern_inherited_member_types(mir);
     // Requires: final types. Establishes: a method a class holds as its own is
     // typed in that class, also when its body is a generic base's.
     passes::inherited_types::retype_filed_base_methods(mir);

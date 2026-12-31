@@ -306,7 +306,7 @@ impl StrayPlan {
             .collect();
         for (owner, name) in &self.stored {
             let declared = |record: Symbol| {
-                structural_views::view_source_fields(mir, record)
+                structural_views::stored_properties(mir, record)
                     .into_iter()
                     .flatten()
                     .find(|field| field.name.0 == *name)

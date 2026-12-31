@@ -60,7 +60,7 @@ impl ValueKind {
         Some(match kind {
             Type::None(_) => Self::None,
             Type::PyInt | Type::Float | Type::Bool => Self::Number,
-            Type::PyStr => Self::Text,
+            Type::PyStr | Type::Variants(_) => Self::Text,
             Type::List(_) => Self::List,
             Type::Tuple(_) => Self::Tuple,
             Type::Set(_) => Self::Set,
