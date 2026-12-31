@@ -447,6 +447,8 @@ impl FunctionEmitter<'_> {
         if (callee_bindings.is_none()
             || !self.type_mentions_any(target_ty, free_function_type_params))
             && let Some(erased) = self.record_at_erased_params(function, (source_ty, target_ty))?
+            && (self.record_in(source_ty) == self.flatten_optional_inner(source_ty)
+                || self.keeps_the_record(arg, source_ty, erased))
         {
             return Ok(StaticArgumentKind::AtType(erased));
         }

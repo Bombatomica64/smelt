@@ -221,7 +221,7 @@ impl FunctionEmitter<'_> {
 
     /// `arg` for a parameter of `function` of type `target`, none of whose type parameters
     /// this call gives a type. A record that cannot be seen in place there would be copied,
-    /// and what the function writes would be lost without a word.
+    /// and what the function writes would be lost without a word, unless nobody else has it.
     fn value_at_erased_params(
         &self,
         function: &MirFunction,
@@ -231,12 +231,18 @@ impl FunctionEmitter<'_> {
         let source = self.operand_ty(arg)?;
         let erased = self
             .record_at_erased_params(function, (source, target))?
-            .filter(|at| self.sees_in_place(self.record_in(source), self.record_in(*at)));
+            .filter(|at| self.keeps_the_record(arg, source, *at));
         self.value_at_type(arg, erased.unwrap_or(target))
     }
 
+    /// Whether `arg`, a record of type `source` or a list of them, is the same objects at
+    /// the type `at`, or nobody else has them.
+    pub(super) fn keeps_the_record(&self, arg: &Operand, source: TypeId, at: TypeId) -> bool {
+        self.is_fresh_record(arg) || self.sees_in_place(self.record_in(source), self.record_in(at))
+    }
+
     /// The record that `ty` is, or the items of the list that it is.
-    fn record_in(&self, ty: TypeId) -> TypeId {
+    pub(super) fn record_in(&self, ty: TypeId) -> TypeId {
         let held = self.flatten_optional_inner(ty);
         match self.mir.types.get(held) {
             Some(Type::List(item)) => self.record_in(*item),
