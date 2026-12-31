@@ -186,6 +186,9 @@ declare_needs! {
     Date,
     /// JavaScript `Math.round`.
     MathRound,
+    /// JavaScript `%` of two numbers, asked for by the emitter
+    /// ([`EMITTED_NEEDS`]): only it knows which are left to `f64`.
+    NumberRemainder,
     /// JavaScript `Math.max`/`Math.min` of two numbers.
     MathExtrema,
     /// The `parseInt`/`parseFloat` prefix parsers.
@@ -1462,6 +1465,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
+    Need::NumberRemainder,
     Need::SharedContainers,
     Need::PyListSort,
     Need::PyException,
