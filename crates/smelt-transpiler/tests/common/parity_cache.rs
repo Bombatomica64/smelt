@@ -25,7 +25,11 @@
 //!
 //! With `SMELT_PARITY_KNOWN_ONLY=1` no program runs: a check no store lists is an
 //! error, so the tests that fail are the ones whose program changed since it last
-//! passed (`scripts/parity.sh changed`).
+//! passed (`scripts/parity.sh changed`). With `SMELT_PARITY_NEW_PIECES=<file>` such a
+//! check adds a line to that file instead, and its test goes on to the next program:
+//! the test's name and those pieces of the program ([`pieces`]) that no program that
+//! passed had. A pass is recorded with its pieces, in a file beside
+//! the manifest (`.pieces` for its extension) and in one of the local cache.
 //!
 //! # Unpinned generated `Cargo.toml` dependencies
 //!
@@ -56,13 +60,15 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::{
-        Mutex, OnceLock,
+        Mutex, OnceLock, PoisonError,
         atomic::{AtomicUsize, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use sha2::{Digest as _, Sha256};
+
+mod pieces;
 
 use super::{TestResult, nested_rustc};
 
@@ -86,6 +92,10 @@ const ORACLE_CACHE_SCHEMA: &str = "smelt-parity-oracle-v2";
 
 /// Default maximum disk budget for the shared cache directory, in mebibytes.
 const DEFAULT_MAX_CACHE_MB: u64 = 256;
+
+/// Size of the local list of pieces past which it starts over. One run of every suite
+/// makes about 8 MB.
+const MAX_PIECES_BYTES: u64 = 64 << 20;
 
 /// Eviction runs once per this many writes so concurrent runs stay cheap.
 const PRUNE_EVERY_WRITES: usize = 64;
@@ -223,6 +233,7 @@ const UNREPEATABLE: &str = "unrepeatable";
 const EVALUATED: &str = "evaluated";
 
 /// What identifies a check.
+#[derive(Clone)]
 struct Key {
     /// SHA-256 over everything the harness knows of the check.
     hash: String,
@@ -339,6 +350,14 @@ pub(crate) struct ParityStores {
     stats_file: Option<PathBuf>,
     /// Whether a check no store lists is an error instead of a run.
     known_only: bool,
+    /// Pieces of programs that passed, by the files that list them.
+    passed_pieces: OnceLock<HashSet<String>>,
+    /// Pieces this process has added to those files or found there.
+    listed_pieces: Mutex<pieces::Listed>,
+    /// The manifest file read, which names the file of its pieces.
+    manifest: Option<PathBuf>,
+    /// The file that gets the new pieces of each program not known to pass.
+    new_pieces: Option<PathBuf>,
     /// This process's check counts.
     stats: Mutex<Stats>,
     /// Local cache writes of this process, for periodic size pruning.
@@ -362,6 +381,8 @@ impl ParityStores {
         Self {
             cache: resolve_cache_root(&var),
             verified: path("SMELT_PARITY_MANIFEST_READ").map(|file| read_manifest(&file)),
+            manifest: path("SMELT_PARITY_MANIFEST_READ"),
+            new_pieces: path("SMELT_PARITY_NEW_PIECES"),
             record: path("SMELT_PARITY_MANIFEST_WRITE"),
             stats_file: path("SMELT_PARITY_CACHE_STATS_FILE"),
             known_only: var("SMELT_PARITY_KNOWN_ONLY").is_some_and(|value| value == "1"),
@@ -413,7 +434,7 @@ impl ParityStores {
         input: &CrateRunKeyInput<'_>,
         verify: impl FnOnce() -> TestResult,
     ) -> TestResult {
-        self.check(CheckKind::Crate, || crate_cache_key(input), verify)
+        self.check_program(input, || crate_cache_key(input), verify)
     }
 
     /// Runs `verify`, which asks of a generated crate what its key does not say,
@@ -429,7 +450,57 @@ impl ParityStores {
                 ..key
             })
         };
-        self.check(CheckKind::Crate, key, verify)
+        self.check_program(input, key, verify)
+    }
+
+    /// Checks a generated crate, and notes what it is made of: with the passes when
+    /// it passed, for `scripts/parity.sh changed` when it is not known to.
+    fn check_program(
+        &self,
+        input: &CrateRunKeyInput<'_>,
+        key: impl FnOnce() -> Option<Key>,
+        verify: impl FnOnce() -> TestResult,
+    ) -> TestResult {
+        let program = key();
+        let result = self.check(CheckKind::Crate, || program.clone(), verify);
+        let beside = |file: &PathBuf| file.with_extension("pieces");
+        let cached = self.cache.as_ref().map(|root| root.join("passed.pieces"));
+        if result.is_err() {
+            let Some(list) = self.listing() else {
+                return result;
+            };
+            let passed = self.passed_pieces.get_or_init(|| {
+                [self.manifest.as_ref().map(beside), cached]
+                    .iter()
+                    .flatten()
+                    .flat_map(|file| pieces::read(file))
+                    .collect()
+            });
+            if program.is_some_and(|known| passed.contains(&known.hash)) {
+                return Ok(());
+            }
+            let made_of = pieces::of_crate(input.crate_dir, input.project_root)?;
+            return list_unknown(list, made_of.difference(passed));
+        }
+        let stores = [self.record.as_ref().map(beside), cached];
+        if stores.iter().any(Option::is_some) {
+            let mut made_of = pieces::of_crate(input.crate_dir, input.project_root)?;
+            // No manifest lists this program, since it has to run every time.
+            made_of.extend(program.filter(|run| !run.repeatable).map(|run| run.hash));
+            let mut listed = self
+                .listed_pieces
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            for store in stores.iter().flatten() {
+                pieces::add(&mut listed, store, &made_of)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The file that lists what is not known to pass, when no program may run.
+    fn listing(&self) -> Option<&Path> {
+        self.new_pieces.as_deref().filter(|_| self.known_only)
     }
 
     /// Runs `verify` (run Node or `CPython` and compare) unless the same check
@@ -440,7 +511,11 @@ impl ParityStores {
         verify: impl FnOnce() -> TestResult,
     ) -> TestResult {
         let key = || oracle_cache_key(input, &runtime_version_text(input.tool));
-        self.check(CheckKind::Oracle, key, verify)
+        let result = self.check(CheckKind::Oracle, key, verify);
+        // A listing asks what an edit changed. An edit to the source or to the expected
+        // output is in the key of the program too, and another version of Node or
+        // `CPython` than the one CI has is no edit.
+        self.listing().map_or(result, |_| Ok(()))
     }
 
     /// The one path to every store: a check with no key is neither looked up nor
@@ -576,6 +651,19 @@ impl ParityStores {
             drop(prune_to_budget(root, max_cache_bytes()));
         }
     }
+}
+
+/// Adds this test to `list`, with what it shows that nothing that passed did.
+fn list_unknown<'a>(list: &Path, new: impl Iterator<Item = &'a String>) -> TestResult {
+    let test = std::thread::current();
+    let mut line = test.name().unwrap_or("unnamed").to_owned();
+    for piece in new {
+        line.push(' ');
+        line.push_str(piece);
+    }
+    line.push('\n');
+    open_locked(list)?.write_all(line.as_bytes())?;
+    Ok(())
 }
 
 /// First line of a manifest: its keys mean something only to a run with the
@@ -1241,6 +1329,11 @@ fn max_cache_bytes() -> u64 {
 /// Deletes the oldest cache entries under `root` until total size is within 80%
 /// of `max_bytes`.
 fn prune_to_budget(root: &Path, max_bytes: u64) -> io::Result<()> {
+    // Every edit adds pieces and none tells which are old. Main's list stays.
+    let pieces = root.join("passed.pieces");
+    if fs::metadata(&pieces).is_ok_and(|file| file.len() > MAX_PIECES_BYTES) {
+        fs::remove_file(pieces)?;
+    }
     let mut entries: Vec<CacheEntryMeta> = Vec::new();
     let mut total: u64 = 0;
     for bucket in [
@@ -1675,6 +1768,49 @@ mod tests {
         )
     }
 
+    /// A listing names each unknown program with its new pieces and lets the test go
+    /// on, so a program after a changed one is looked at too.
+    #[test]
+    fn a_listing_has_the_new_pieces_of_every_program() -> TestResult {
+        let project = TempProject::new()?;
+        let manifest = recorded_manifest(project.path())?;
+        let list = project.path().with_extension("new");
+        let stores = stores_from(&[
+            ("SMELT_PARITY_CACHE", Path::new("0")),
+            ("SMELT_PARITY_MANIFEST_READ", &manifest),
+            ("SMELT_PARITY_KNOWN_ONLY", Path::new("1")),
+            ("SMELT_PARITY_NEW_PIECES", &list),
+        ]);
+        for text in ["3", "4"] {
+            fs::write(
+                project.path().join("dist/src/main.rs"),
+                format!("fn main() {{ println!(\"{text}\"); }}\n"),
+            )?;
+            ensure_eq(
+                &checked(&stores, project.path(), "3\n"),
+                &(true, false),
+                "a listing goes on and runs nothing",
+            )?;
+        }
+        fs::write(project.path().join("dist/src/main.rs"), "fn main() {\n}\n")?;
+        ensure_eq(
+            &checked(&stores, project.path(), "3\n"),
+            &(true, false),
+            "a listing goes on and runs nothing",
+        )?;
+        let listed = fs::read_to_string(&list)?;
+        fs::remove_file(&list)?;
+        fs::remove_file(manifest.with_extension("pieces"))?;
+        fs::remove_file(&manifest)?;
+        let new: Vec<usize> = listed
+            .lines()
+            .map(|line| line.split(' ').count().saturating_sub(1))
+            .collect();
+        // A text the source does not have is the compiler's choice, so a new piece. Two
+        // new lines are too, and that the one follows the other.
+        ensure_eq(&new, &vec![1, 3], &listed)
+    }
+
     /// A program that is not repeatable runs every time, also after it passed; that
     /// pass only says that its text did not change since.
     #[test]
@@ -1698,6 +1834,41 @@ mod tests {
             &steps,
             &[(true, true), (true, true), (true, false)],
             "(passed, ran) of a first run, a second one and a listing",
+        )
+    }
+
+    /// CI's pass of a program that is not repeatable is in no manifest, so nothing skips
+    /// it, but a listing knows its text from the file beside.
+    #[test]
+    fn a_listing_knows_an_impure_program_ci_ran() -> TestResult {
+        let project = TempProject::new()?;
+        write_pure_fixture(
+            project.path(),
+            "fn main() {}\n",
+            "[package]\nname = \"p\"\n",
+        )?;
+        fs::write(project.path().join("src/main.ts"), "Math.random();\n")?;
+        let manifest = project.path().with_extension("manifest");
+        let list = project.path().with_extension("new");
+        let writer = stores_from(&[
+            ("CI", Path::new("true")),
+            ("SMELT_PARITY_MANIFEST_WRITE", &manifest),
+        ]);
+        let listing = stores_from(&[
+            ("SMELT_PARITY_CACHE", Path::new("0")),
+            ("SMELT_PARITY_MANIFEST_READ", &manifest),
+            ("SMELT_PARITY_KNOWN_ONLY", Path::new("1")),
+            ("SMELT_PARITY_NEW_PIECES", &list),
+        ]);
+        let steps = [&writer, &listing].map(|stores| checked(stores, project.path(), "3\n"));
+        let listed = list.exists();
+        let skips = checked(&manifest_reader(&manifest), project.path(), "3\n");
+        drop(fs::remove_file(&manifest));
+        fs::remove_file(manifest.with_extension("pieces"))?;
+        ensure_eq(
+            &(steps, listed, skips),
+            &([(true, true), (true, false)], false, (true, true)),
+            "(passed, ran) of CI's run and a listing, whether it lists it, and a later run",
         )
     }
 
@@ -1894,7 +2065,14 @@ mod tests {
             .set_modified(older)?;
         atomic_write(&new_path, &[b'b'; 100])?;
 
+        let pieces = root.join("passed.pieces");
+        let list = fs::File::create(&pieces)?;
+        list.set_len(MAX_PIECES_BYTES)?;
         prune_to_budget(root, 150)?;
+        ensure(pieces.exists(), "a list within its limit must remain")?;
+        list.set_len(MAX_PIECES_BYTES.saturating_add(1))?;
+        prune_to_budget(root, 150)?;
+        ensure(!pieces.exists(), "a list over its limit must go")?;
         ensure(!old_path.exists(), "oldest entry must be evicted")?;
         ensure(new_path.exists(), "newest entry must remain")
     }
