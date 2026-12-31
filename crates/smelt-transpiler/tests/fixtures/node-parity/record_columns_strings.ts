@@ -1,5 +1,6 @@
 // A list by field held by an object, in a program that prints only strings: other values
 // are cloned and written as JSON.
+/** @columns */
 interface Reading { at: number; rain: number; wind: number; note: string }
 interface Limits { name: string; values: number[] }
 class Station {

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 
+# @columns
 @dataclass
 class Reading:
     station: int
@@ -32,7 +33,7 @@ def hottest(all: list[Reading]) -> float:
     return best
 
 
-# Every loop reads the cost alone.
+# The loops read the cost alone.
 # @columns
 @dataclass(frozen=True)
 class Step:

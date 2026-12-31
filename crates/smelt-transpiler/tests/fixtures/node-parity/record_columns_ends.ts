@@ -1,4 +1,5 @@
 // Reads of a list stored by field at its ends, and past them.
+/** @columns */
 interface Row { at: number; price: number | undefined; kind: "in" | "out" | 7; tags: string[]; owner: Owner; note: string }
 interface Owner { name: string; visits: number }
 const owner: Owner = { name: "ann", visits: 0 };

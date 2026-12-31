@@ -12,20 +12,29 @@
 //! The type decides, not the list: a list that crosses a call is stored alike on both
 //! sides. So each use of a list or an element, anywhere in the program, has to be one
 //! that this module names. Any other keeps the type as rows, and is the reason given.
+//!
+//! Only a type that the program marks `@columns` is looked at
+//! ([`smelt_hir::column_marks`]): the arrays cost time where a list is short or read a few
+//! times, and nothing in the program says how long it gets.
+
+#![expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "what is not named here uses its values whole, which keeps rows"
+)]
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "counts of what stands in the program, and differences of sets"
+)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use smelt_hir::list_layout::ListLayout;
 use smelt_hir::{ListCallbackOp, Span, Symbol, Type, TypeId};
 
 use crate::int_bools::operand_ty;
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, ClosureId, Constant, FuncId, LocalId, Mir, MirBody,
-    MirClass, MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
+    BasicBlock, BodyOwner, Callee, ClosureId, Constant, FuncId, LocalId, Mir, MirBody, MirClass,
+    MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
-
-/// How many loops have to read few fields before columns are worth their cost.
-const LOOPS: usize = 2;
 
 /// What keeps the lists of a record type as rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,10 +52,6 @@ pub enum Kept {
     NotNew,
     /// An operation reads or changes the list in a way that needs whole records.
     Operation,
-    /// Fewer than two loops read at most half of the fields.
-    FewLoops,
-    /// The program asks for rows.
-    Marked,
 }
 
 impl Kept {
@@ -60,35 +65,45 @@ impl Kept {
             Self::Written => "a field of a record is written here",
             Self::NotNew => "a record that is not made here is put into a list",
             Self::Operation => "a list is used here in a way that needs its records whole",
-            Self::FewLoops => "fewer than two loops read at most half of its fields",
-            Self::Marked => "it is marked `@rows`",
         }
     }
 }
 
-/// The answer for every record type that some list holds.
+/// Why the lists of a type stay rows, and where, for a reason that has a place.
+pub type Reason = (Kept, Option<Span>);
+
+/// A local that is given what another holds: the first, the other and the place.
+type Renamed = (LocalId, LocalId, Span);
+
+/// Is told of a type and of the one it is a part of. It answers whether to look into it.
+type Visit<'visit> = dyn FnMut(TypeId, Option<&Type>) -> bool + 'visit;
+
+/// The answer for every record type that the program marks `@columns` and some list holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Columns {
     /// The types whose lists are stored as columns.
     pub stored: BTreeSet<Symbol>,
     /// The others, with the first reason and where it is. A reason that is about a type
     /// has no place.
-    pub kept: BTreeMap<Symbol, (Kept, Option<Span>)>,
+    pub kept: BTreeMap<Symbol, Reason>,
 }
 
 impl Columns {
     /// Decide for `mir`. A record in `shared` is a handle that several names reach.
     #[must_use]
     pub fn of(mir: &Mir, shared: &HashSet<Symbol>) -> Self {
+        if mir.column_marks.is_empty() {
+            return Self::default();
+        }
         let listed = mir.types.all().iter().filter_map(|ty| match ty {
             Type::List(item) => record_of(mir, *item),
             _ => None,
         });
+        let is_marked = |record: &Symbol| mir.column_marks.contains_key(record);
         let mut reading = Reading {
             mir,
-            candidates: listed.collect(),
+            candidates: listed.filter(is_marked).collect(),
             kept: BTreeMap::new(),
-            loops: HashMap::new(),
             callbacks: HashSet::new(),
             mappers: HashSet::new(),
             constructors: mir
@@ -110,21 +125,12 @@ impl Columns {
         for body in mir.bodies() {
             reading.read_body(body);
         }
-        let mut answer = Self::default();
-        for record in reading.candidates {
-            let loops = reading.loops.get(&record).copied().unwrap_or_default();
-            let mark = mir.list_layouts.get(&record).map(|(layout, _)| *layout);
-            if let Some(reason) = reading.kept.get(&record) {
-                answer.kept.insert(record, *reason);
-            } else if mark == Some(ListLayout::Rows) {
-                answer.kept.insert(record, (Kept::Marked, None));
-            } else if loops < LOOPS && mark.is_none() {
-                answer.kept.insert(record, (Kept::FewLoops, None));
-            } else {
-                answer.stored.insert(record);
-            }
+        let kept = reading.kept;
+        let stored = reading.candidates.into_iter();
+        Self {
+            stored: stored.filter(|record| !kept.contains_key(record)).collect(),
+            kept,
         }
-        answer
     }
 }
 
@@ -160,27 +166,16 @@ pub fn fields_of(mir: &Mir, name: Symbol) -> &[MirField] {
 struct Reading<'mir> {
     /// The program.
     mir: &'mir Mir,
-    /// The record types that some list holds.
+    /// The marked record types that some list holds.
     candidates: BTreeSet<Symbol>,
     /// Those that stay rows.
-    kept: BTreeMap<Symbol, (Kept, Option<Span>)>,
-    /// By type, how many loops read at most half of the fields.
-    loops: HashMap<Symbol, usize>,
+    kept: BTreeMap<Symbol, Reason>,
     /// The closures that a method of a list calls with its elements, and nobody else.
     callbacks: HashSet<ClosureId>,
     /// Those of them whose answers are put into a list and are not named.
     mappers: HashSet<ClosureId>,
     /// The class that each constructor makes an object of.
     constructors: HashMap<FuncId, Symbol>,
-}
-
-/// What a body does with one local that is an element.
-#[derive(Default)]
-struct Element {
-    /// The fields it reads.
-    fields: BTreeSet<Symbol>,
-    /// Whether it is bound anew on each turn of a loop.
-    is_looped: bool,
 }
 
 /// One body while it is read.
@@ -191,15 +186,15 @@ struct Reader<'body, 'mir> {
     body: MirBody<'mir>,
     /// The block being read.
     block: &'mir BasicBlock,
-    /// The locals that are elements.
-    elements: HashMap<LocalId, Element>,
+    /// The locals that are elements, and other records that are read by field.
+    elements: HashSet<LocalId>,
     /// The locals that a literal or a constructor gives a new record, and nothing else.
     made: HashSet<LocalId>,
     /// The locals that only ever hold a record the body made. Such a record is an object
     /// like any other: no list has it.
     own: HashSet<LocalId>,
     /// The locals that are given what another local holds, with it.
-    renamed: Vec<(LocalId, LocalId, Span)>,
+    renamed: Vec<Renamed>,
     /// The record whose class the body is a member of.
     member_of: Option<Symbol>,
 }
@@ -249,11 +244,8 @@ impl<'mir> Reading<'mir> {
     /// properties of what it holds.
     fn lists_in(&self, ty: Option<TypeId>, fields: bool) -> BTreeSet<Symbol> {
         let mut found = BTreeSet::new();
-        let Some(ty) = ty else {
-            return found;
-        };
         let mut seen = HashSet::new();
-        let mut pending = vec![ty];
+        let mut pending = Vec::from_iter(ty);
         while let Some(next) = pending.pop() {
             self.look_in(next, &mut seen, &mut |part, _| {
                 found.extend(self.listed(Some(part)));
@@ -268,12 +260,7 @@ impl<'mir> Reading<'mir> {
 
     /// Calls `visit` with `ty` and each type it is made of, and the type that part is in.
     /// It answers whether to look into the part.
-    fn look_in(
-        &self,
-        ty: TypeId,
-        seen: &mut HashSet<TypeId>,
-        visit: &mut dyn FnMut(TypeId, Option<&Type>) -> bool,
-    ) {
+    fn look_in(&self, ty: TypeId, seen: &mut HashSet<TypeId>, visit: &mut Visit<'_>) {
         let mut pending = vec![(ty, None)];
         while let Some((part, holder)) = pending.pop() {
             if visit(part, holder)
@@ -295,15 +282,15 @@ impl<'mir> Reading<'mir> {
             .map(|own| (own.ty, Some(own.span)));
         let statics = self.mir.classes.iter().flat_map(|own| &own.static_fields);
         let functions = self.mir.functions.iter();
-        let functions = functions.filter(|own| !self.constructors.contains_key(&own.id));
-        let functions = functions.map(|own| {
+        let results = functions.filter(|own| !self.constructors.contains_key(&own.id));
+        let answers = results.map(|own| {
             let start = own.blocks.first().map(|block| block.span);
             (own.return_ty, start)
         });
         let places: Vec<_> = globals
             .chain(fields)
             .chain(statics.map(|own| (own.ty, None)))
-            .chain(functions)
+            .chain(answers)
             .collect();
         for (ty, at) in places {
             for record in self.held(ty) {
@@ -371,7 +358,7 @@ impl<'mir> Reading<'mir> {
             BodyOwner::Function(id) => self.constructors.get(&id).copied().or_else(|| {
                 let mut classes = self.mir.classes.iter();
                 let own = classes.find(|own| own.methods.contains(&id));
-                own.map(|own| own.name)
+                own.map(|class| class.name)
             }),
             BodyOwner::Closure(_) => None,
         };
@@ -379,7 +366,7 @@ impl<'mir> Reading<'mir> {
             program: self,
             body,
             block: first,
-            elements: HashMap::new(),
+            elements: HashSet::new(),
             made: HashSet::new(),
             own: HashSet::new(),
             renamed: Vec::new(),
@@ -398,7 +385,6 @@ impl<'mir> Reading<'mir> {
             }
         }
         reader.follow_names();
-        reader.count_loops();
     }
 }
 
@@ -440,7 +426,7 @@ impl Reader<'_, '_> {
                 continue;
             };
             if is_callback {
-                self.elements.entry(*param).or_default().is_looped = true;
+                self.elements.insert(*param);
             } else {
                 self.program.keep(record, Kept::UsedWhole, Some(decl.span));
             }
@@ -499,35 +485,6 @@ impl Reader<'_, '_> {
             .collect();
     }
 
-    /// Counts the loops of the body that read few fields of an element.
-    fn count_loops(&mut self) {
-        let elements = std::mem::take(&mut self.elements);
-        for (local, element) in elements {
-            let Some(record) = self.program.record(self.ty(local)) else {
-                continue;
-            };
-            let fields = fields_of(self.program.mir, record).len();
-            let read = element.fields.len();
-            if element.is_looped && read > 0 && read * 2 <= fields {
-                *self.program.loops.entry(record).or_default() += 1;
-            }
-        }
-    }
-
-    /// Whether the block being read may run again after it ended.
-    fn is_in_loop(&self) -> bool {
-        let mut pending = following(self.block);
-        let mut seen: HashSet<BlockId> = HashSet::new();
-        while let Some(next) = pending.pop() {
-            if seen.insert(next)
-                && let Some(block) = self.body.blocks.iter().find(|block| block.id == next)
-            {
-                pending.extend(following(block));
-            }
-        }
-        seen.contains(&self.block.id)
-    }
-
     /// Whether `value` is a variable that holds a record.
     fn names_record(&self, value: &Rvalue) -> bool {
         matches!(value, Rvalue::Use(read)
@@ -538,10 +495,9 @@ impl Reader<'_, '_> {
     /// use of the whole record.
     fn follow_names(&mut self) {
         for (name, source, at) in std::mem::take(&mut self.renamed).into_iter().rev() {
-            let read = self.elements.remove(&name).unwrap_or_default();
-            if let Some(element) = self.elements.get_mut(&source) {
-                element.fields.extend(read.fields);
-            } else if let Some(record) = self.program.record(self.ty(name)) {
+            if !self.elements.contains(&source)
+                && let Some(record) = self.program.record(self.ty(name))
+            {
                 self.program.keep(record, Kept::UsedWhole, Some(at));
             }
         }
@@ -559,8 +515,7 @@ impl Reader<'_, '_> {
             return;
         };
         if reads_element(value) {
-            let is_looped = self.is_in_loop();
-            self.elements.entry(dest).or_default().is_looped |= is_looped;
+            self.elements.insert(dest);
         } else if let Rvalue::Use(read) = value
             && let Some(Place::Local(source)) = read.place()
         {
@@ -659,15 +614,15 @@ impl Reader<'_, '_> {
             Some(own?.locals.get(index)?.ty)
         };
         Called {
-            params: own.map_or_else(Vec::new, |own| own.params.iter().map(ty).collect()),
-            answer: own.map(|own| own.return_ty),
+            params: own.map_or_else(Vec::new, |found| found.params.iter().map(ty).collect()),
+            answer: own.map(|found| found.return_ty),
         }
     }
 
     /// What a function value takes and answers.
     fn called_value(&self, value: &Operand) -> Called {
         let ty = operand_ty(self.program.mir, self.body, value);
-        match ty.and_then(|ty| self.program.mir.types.get(ty)) {
+        match ty.and_then(|known| self.program.mir.types.get(known)) {
             Some(Type::Function(own)) => Called {
                 params: own.params.iter().copied().map(Some).collect(),
                 answer: Some(own.return_ty),
@@ -750,7 +705,7 @@ impl Reader<'_, '_> {
 
     /// Only what is a list is used as one: what may be a list is another Rust type.
     fn check_list(&mut self, ty: Option<TypeId>) {
-        let kind = ty.and_then(|ty| self.program.mir.types.get(ty));
+        let kind = ty.and_then(|known| self.program.mir.types.get(known));
         if matches!(kind, Some(Type::Optional(..) | Type::Union(_))) {
             self.keep_lists(ty);
         }
@@ -759,13 +714,9 @@ impl Reader<'_, '_> {
     /// Reads an operand where a list may stand, but no record.
     fn read_operand(&mut self, operand: &Operand) {
         match operand.place() {
-            Some(Place::Field { base, field }) => {
+            Some(Place::Field { base, .. }) => {
                 if self.program.record(self.ty(*base)).is_some() {
-                    self.elements
-                        .entry(*base)
-                        .or_default()
-                        .fields
-                        .insert(*field);
+                    self.elements.insert(*base);
                 }
             }
             Some(Place::Index { base, index, .. }) => {
@@ -790,17 +741,8 @@ impl Reader<'_, '_> {
     }
 }
 
-/// The blocks that may run after `block`.
-fn following(block: &BasicBlock) -> Vec<BlockId> {
-    block
-        .terminator
-        .as_ref()
-        .map(Terminator::successors)
-        .unwrap_or_default()
-}
-
 /// Whether `value` is an element of a list.
-fn reads_element(value: &Rvalue) -> bool {
+const fn reads_element(value: &Rvalue) -> bool {
     match value {
         Rvalue::Use(read) => matches!(read.place(), Some(Place::Index { .. })),
         Rvalue::PythonListRead { .. } => true,
@@ -871,7 +813,7 @@ fn hands_on(value: &Rvalue) -> bool {
 }
 
 /// The callback of a method that walks a list and keeps none of its elements.
-fn callback(value: &Rvalue) -> Option<&Operand> {
+const fn callback(value: &Rvalue) -> Option<&Operand> {
     match value {
         Rvalue::ListCallback { op, callback, .. } => match op {
             ListCallbackOp::Map

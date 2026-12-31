@@ -1,4 +1,4 @@
-//! How the program asks for lists of a record type to be stored.
+//! The record types that the program asks to store with one array for each field.
 //!
 //! ```text
 //! /** @columns */
@@ -18,27 +18,16 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
-
 use crate::{Crate, FileId, Item, Span, Symbol};
 
-/// The layout that a mark names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ListLayout {
-    /// `@columns`: one array for each field.
-    Columns,
-    /// `@rows`: whole records, never columns.
-    Rows,
-}
-
 /// The marked record types of a program, each with its declaration.
-pub type ListLayouts = BTreeMap<Symbol, (ListLayout, Span)>;
+pub type ColumnMarks = BTreeMap<Symbol, Span>;
 
 /// The words that may stand between the comment and where a declaration begins.
 const MODIFIERS: [&str; 5] = ["export", "default", "declare", "abstract", "type"];
 
 /// The marks of the record types of `krate`, whose files have the texts `text_of` gives.
-pub fn read<'text>(krate: &Crate, text_of: impl Fn(FileId) -> Option<&'text str>) -> ListLayouts {
+pub fn read<'text>(krate: &Crate, text_of: impl Fn(FileId) -> Option<&'text str>) -> ColumnMarks {
     let declared = krate.items.iter().filter_map(|item| match item {
         Item::Class(own) => Some((own.name, own.span)),
         Item::Interface(own) => Some((own.name, own.span)),
@@ -47,13 +36,14 @@ pub fn read<'text>(krate: &Crate, text_of: impl Fn(FileId) -> Option<&'text str>
     declared
         .filter_map(|(name, span)| {
             let before = text_of(span.file)?.get(..usize::try_from(span.start).ok()?)?;
-            Some((name, (mark_at_end(before)?, span)))
+            ends_with_mark(before)?.then_some((name, span))
         })
         .collect()
 }
 
-/// The mark in the comments that `text` ends with, the nearest one first.
-fn mark_at_end(text: &str) -> Option<ListLayout> {
+/// Whether the mark is in the comments that `text` ends with. It ends the search with
+/// `None` at the first line that is no comment.
+fn ends_with_mark(text: &str) -> Option<bool> {
     let mut rest = text.trim_end();
     loop {
         let modifier = MODIFIERS.iter().find_map(|word| {
@@ -78,49 +68,42 @@ fn mark_at_end(text: &str) -> Option<ListLayout> {
                 return None;
             }
         };
-        if let Some(mark) = comment.lines().rev().find_map(mark_of_line) {
-            return Some(mark);
+        if comment.lines().any(begins_with_mark) {
+            return Some(true);
         }
         rest = before.trim_end();
     }
 }
 
-/// The mark that a line of a comment begins with.
-fn mark_of_line(line: &str) -> Option<ListLayout> {
+/// Whether a line of a comment begins with the mark.
+fn begins_with_mark(line: &str) -> bool {
     let words =
         line.trim_start_matches(|start: char| start.is_whitespace() || "/*#".contains(start));
-    match words.split_whitespace().next()? {
-        "@columns" => Some(ListLayout::Columns),
-        "@rows" => Some(ListLayout::Rows),
-        _ => None,
-    }
+    words.split_whitespace().next() == Some("@columns")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ListLayout, mark_at_end};
+    use super::ends_with_mark;
 
     #[test]
     fn a_mark_stands_in_the_comment_above_the_declaration() {
         for (text, mark) in [
-            ("/** @columns */\n", Some(ListLayout::Columns)),
-            ("/** @rows */ export ", Some(ListLayout::Rows)),
+            ("/** @columns */\n", true),
+            ("/** @columns */ export ", true),
             (
                 "/**\n * What a station saw.\n * @columns read by one field\n */\nexport type ",
-                Some(ListLayout::Columns),
+                true,
             ),
-            ("// @columns\n// A reading.\n", Some(ListLayout::Columns)),
-            (
-                "# @columns\n@dataclass(frozen=True)\n",
-                Some(ListLayout::Columns),
-            ),
-            ("", None),
-            ("/** A list of @columns. */\n", None),
-            ("/** @columnsWide */\n", None),
-            ("/** @columns */\nconst first = 1;\n", None),
-            ("x = 1  # @columns\n", None),
+            ("// @columns\n// A reading.\n", true),
+            ("# @columns\n@dataclass(frozen=True)\n", true),
+            ("", false),
+            ("/** A list of @columns. */\n", false),
+            ("/** @columnsWide */\n", false),
+            ("/** @columns */\nconst first = 1;\n", false),
+            ("x = 1  # @columns\n", false),
         ] {
-            assert_eq!(mark_at_end(text), mark, "{text:?}");
+            assert_eq!(ends_with_mark(text) == Some(true), mark, "{text:?}");
         }
     }
 }

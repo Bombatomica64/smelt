@@ -84,9 +84,9 @@ pub struct Crate {
     /// The unions of string literals the source declares values at.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub literal_texts: crate::literal_texts::LiteralTextNotes,
-    /// How the program asks for the lists of its record types to be stored.
+    /// The record types whose lists the program asks to store as one array for each field.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub list_layouts: crate::list_layout::ListLayouts,
+    pub column_marks: crate::column_marks::ColumnMarks,
     /// Record fields that some object literal supplies through a `get`
     /// accessor, as `(record name, field name)`.
     ///

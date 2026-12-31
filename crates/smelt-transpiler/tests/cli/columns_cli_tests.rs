@@ -1,4 +1,4 @@
-//! CLI tests for the marks `@columns` and `@rows` on a record type.
+//! CLI tests for the mark `@columns` on a record type.
 
 use crate::common;
 
@@ -6,8 +6,8 @@ use std::{fs, process::Command};
 
 use common::{TempProject, TestResult, ensure};
 
-/// `@rows` keeps a list as it is, and a build says at which place `@columns` fails and
-/// passes.
+/// A list without the mark stays as it is, and a build says at which place the mark does not
+/// hold and passes.
 #[test]
 fn a_mark_that_does_not_hold_is_a_warning() -> TestResult {
     let project = TempProject::new()?;
@@ -42,7 +42,7 @@ build = false
         .filter(|line| line.contains("warning[columns]"))
         .collect();
     ensure(
-        matches!(warnings.as_slice(), [one] if one.contains("src/main.ts:11:") && one.contains("lists of `Whole` keep whole records")),
+        matches!(warnings.as_slice(), [one] if one.contains("src/main.ts:10:") && one.contains("lists of `Whole` keep whole records")),
         format!("the build said: {said}"),
     )?;
     let source = fs::read_to_string(root.join("out/src/main.rs"))?;

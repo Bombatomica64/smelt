@@ -1,7 +1,6 @@
-// One loop only: the mark asks for columns where the count of loops does not.
+// Of three types two are marked, and one of those is used whole.
 /** @columns */
 interface Step { at: number; cost: number; label: string; next: number; }
-/** @rows */
 interface Edge { from: number; to: number; cost: number; label: string; }
 /**
  * A record that is handed on whole.

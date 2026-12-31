@@ -1,5 +1,6 @@
 import { deepStrictEqual } from "node:assert";
 // A list stored by field beside code that converts, clones and compares other values.
+/** @columns */
 interface Sample { at: number; value: number; label: string; low: number; high: number; owner: Sensor | null; }
 interface Config { name: string; limits: number[]; }
 class Sensor {

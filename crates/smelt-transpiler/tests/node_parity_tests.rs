@@ -6835,9 +6835,9 @@ fn number_remainder() -> TestResult {
     verified_program("number_remainder", &[]).map(drop)
 }
 
-/// Lists of records of which only fields are read, stored as one array per field:
+/// Lists of records marked `@columns`, stored as one array per field:
 /// every kind of loop, a list that grows while it is walked, a second name of one, and
-/// the same lists beside conversions, clones, classes and marks.
+/// the same lists beside conversions, clones, classes and other types.
 #[test]
 fn record_columns() -> TestResult {
     for (name, record) in [
@@ -6858,7 +6858,7 @@ fn record_columns() -> TestResult {
 }
 
 /// Lists whose records are sorted, removed, copied, compared or given to a generic
-/// function keep whole records.
+/// function keep whole records, marked or not.
 #[test]
 fn record_columns_kept_whole() -> TestResult {
     let source = verified_program("record_columns_kept_whole", &[])?;

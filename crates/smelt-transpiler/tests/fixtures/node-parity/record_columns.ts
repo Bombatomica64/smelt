@@ -1,4 +1,5 @@
 // Lists of records of which only fields are read: each is stored as one array per field.
+/** @columns */
 interface Reading {
   station: number;
   rain: number;

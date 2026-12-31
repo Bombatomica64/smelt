@@ -16,7 +16,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::list_layout::ListLayout;
 use smelt_hir::{Span, Symbol, Type, TypeId};
 use smelt_mir::Mir;
 use smelt_mir::columns::{self, Columns};
@@ -47,6 +46,7 @@ pub(crate) struct ListStorage {
 
 /// A record type that the program marks `@columns` and whose lists stay rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RefusedColumns {
     /// The name of the type.
     pub record: String,
@@ -66,7 +66,7 @@ impl ListStorage {
         } else {
             reached(mir, crate::untyped_records::of(mir))
         };
-        let prevented = answer.stored.iter().filter_map(|record| {
+        let found = answer.stored.iter().filter_map(|record| {
             let why = if untyped.contains(record) {
                 "a record of it, or what holds a list of it, becomes a value without a type"
             } else {
@@ -74,9 +74,9 @@ impl ListStorage {
             };
             Some((*record, why))
         });
-        let prevented: HashMap<Symbol, &'static str> = prevented.collect();
-        let marked = mir.list_layouts.iter();
-        let refused = marked.filter_map(|(record, (layout, declared))| {
+        let prevented: HashMap<Symbol, &'static str> = found.collect();
+        let marked = mir.column_marks.iter();
+        let reasons = marked.filter_map(|(record, declared)| {
             let (why, at) = match (answer.kept.get(record), prevented.get(record)) {
                 (Some((why, at)), _) => (why.text(), at.unwrap_or(*declared)),
                 (None, Some(why)) => (*why, *declared),
@@ -86,16 +86,17 @@ impl ListStorage {
                     *declared,
                 ),
             };
-            (*layout == ListLayout::Columns).then(|| RefusedColumns {
+            Some(RefusedColumns {
                 record: mir.symbols.get(*record).unwrap_or_default().to_owned(),
                 at,
                 why,
             })
         });
-        let refused = refused.collect();
-        let stored = answer.stored.into_iter();
+        let refused = reasons.collect();
         Self {
-            stored: stored
+            stored: answer
+                .stored
+                .into_iter()
                 .filter(|record| !prevented.contains_key(record))
                 .collect(),
             refused,
@@ -114,10 +115,10 @@ impl ListStorage {
 
     /// The record that `ty` is, when its lists are columns.
     pub(crate) fn stored_record(&self, mir: &Mir, ty: TypeId) -> Option<Symbol> {
-        match mir.types.get(ty)? {
-            Type::Class { name, .. } => self.has_columns(*name).then_some(*name),
-            _ => None,
-        }
+        let Type::Class { name, .. } = mir.types.get(ty)? else {
+            return None;
+        };
+        self.has_columns(*name).then_some(*name)
     }
 }
 
@@ -213,8 +214,10 @@ fn trace(mir: &Mir, answer: &Columns) {
         .iter()
         .map(|record| (record, "columns".to_owned()));
     let kept = answer.kept.iter().map(|(record, (why, at))| {
-        let at = at.map_or_else(String::new, |at| format!(" at {}..{}", at.start, at.end));
-        (record, format!("rows, {why:?}{at}"))
+        let place = at.map_or_else(String::new, |span| {
+            format!(" at {}..{}", span.start, span.end)
+        });
+        (record, format!("rows, {why:?}{place}"))
     });
     for (record, line) in stored.chain(kept) {
         let name = mir.symbols.get(*record).unwrap_or_default();

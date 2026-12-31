@@ -65,7 +65,7 @@ impl<T: ::soa_rs::SoaClone + PartialEq> PartialEq for SmeltColumns<T> { fn eq(&s
 impl<T: ::soa_rs::SoaClone + IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltColumns<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown { self.rows().into_smelt_unknown() }
 }
-impl<T: ::soa_rs::Soars> SmeltFromUnknown for SmeltColumns<T> where SmeltList<T>: SmeltFromUnknown, T: Clone {
+impl<T: ::soa_rs::Soars + Clone> SmeltFromUnknown for SmeltColumns<T> where SmeltList<T>: SmeltFromUnknown {
     const HOLDS_RECORD: bool = <SmeltList<T> as SmeltFromUnknown>::HOLDS_RECORD;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::new(SmeltList::<T>::smelt_from_unknown(value).into_vec()) }
 }

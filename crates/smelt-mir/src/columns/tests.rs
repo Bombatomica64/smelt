@@ -10,9 +10,9 @@ use super::{Columns, Kept};
 use crate::testing::fail;
 use crate::{Mir, lower_hir, opt};
 
-/// What every program starts with: a record, a list of new ones, and two loops that read
-/// one field of four.
+/// What every program starts with: a marked record, a list of new ones, and two loops.
 const READINGS: &str = "
+/** @columns */
 interface Reading { station: number; rain: number; wind: number; note: string }
 function readings(count: number): Reading[] {
   const out: Reading[] = [];
@@ -36,6 +36,7 @@ fn program(body: &str) -> Mir {
     };
     let lowered = to_hir_with_options(&source, FileId(0), PATH, &mut ctx, options);
     assert!(lowered.is_ok(), "HIR: {lowered:?}");
+    ctx.krate.column_marks = smelt_hir::column_marks::read(&ctx.krate, |_| Some(source.as_str()));
     let mut mir = lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")));
     opt::optimize(&mut mir);
     mir
@@ -149,6 +150,7 @@ fn a_type_whose_records_are_written_is_rows() {
 #[test]
 fn a_class_is_a_record_unless_a_method_is_called_on_an_element() {
     const HIT: &str = "
+/** @columns */
 class Hit {
   constructor(readonly at: number, readonly path: string, readonly size: number, readonly agent: string) {}
   line(): string { return this.at + this.path; }
@@ -183,46 +185,12 @@ console.log(sum, last);
     }
 }
 
-/// `@columns` replaces the count of loops and nothing else; `@rows` is the last word.
+/// A type without the mark keeps rows, and there is nothing to say about it.
 #[test]
-fn a_mark_decides_where_the_rule_leaves_a_choice() {
-    use smelt_hir::list_layout::ListLayout;
-
-    const STEPS: &str = "
-interface Step { at: number; cost: number; label: string; next: number }
-const steps: Step[] = []; steps.push({ at: 1, cost: 2, label: 'a', next: 2 });
-let cost = 0; for (const one of steps) cost += one.cost; console.log(cost);
-";
-    let more =
-        "for (const one of steps) cost += one.next; for (const one of steps) cost += one.at;";
-    let whole = "function show(one: Step): void { console.log(one.at); } show(steps[0]);";
-    for (body, mark, why) in [
-        ("", None, Some(Kept::FewLoops)),
-        ("", Some(ListLayout::Columns), None),
-        (more, None, None),
-        (more, Some(ListLayout::Rows), Some(Kept::Marked)),
-        (whole, Some(ListLayout::Columns), Some(Kept::UsedWhole)),
-    ] {
-        let mut mir = program(&format!("{STEPS}{body}"));
-        let step = mir
-            .interfaces
-            .iter()
-            .find(|own| mir.symbols.get(own.name) == Some("Step"));
-        let Some((step, span)) = step.map(|own| (own.name, own.fields[0].span)) else {
-            fail("no interface".to_owned());
-        };
-        mir.list_layouts
-            .extend(mark.map(|mark| (step, (mark, span))));
-        let answer = Columns::of(&mir, &HashSet::new());
-        assert_eq!(
-            answer.kept.get(&step).map(|(kept, _)| *kept),
-            why,
-            "{mark:?} {body}"
-        );
-        assert_eq!(
-            answer.stored.contains(&step),
-            why.is_none(),
-            "{mark:?} {body}"
-        );
-    }
+fn a_type_without_the_mark_is_not_looked_at() {
+    let mir = program(
+        "interface Step { at: number } const steps: Step[] = []; steps.push({ at: 1 }); for (const one of steps) console.log(one.at);",
+    );
+    let answer = Columns::of(&mir, &HashSet::new());
+    assert_eq!((answer.stored.len(), answer.kept.len()), (1, 0));
 }

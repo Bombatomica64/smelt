@@ -1,4 +1,5 @@
 // Lists of the objects of a class, of which only fields are read.
+/** @columns */
 class Hit {
   readonly at: number;
   readonly path: string;

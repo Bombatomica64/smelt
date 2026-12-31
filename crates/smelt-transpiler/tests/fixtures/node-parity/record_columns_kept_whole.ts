@@ -1,6 +1,8 @@
-// Lists of records that some operation uses whole: each keeps its records together.
+// Lists of records that some operation uses whole: each keeps its records together, and the
+// build says why the mark does not hold.
 
 // A generic function takes the list.
+/** @columns */
 interface Row2 { at: number; price: number; kind: string; note: string }
 function case2(): void {
   function make(count: number): Row2[] {
@@ -19,6 +21,7 @@ function case2(): void {
 case2();
 
 // A sort moves the records.
+/** @columns */
 interface Row3 { at: number; price: number; kind: string; note: string }
 function case3(): void {
   function make(count: number): Row3[] {
@@ -37,6 +40,7 @@ function case3(): void {
 case3();
 
 // A record has a name while the list loses it.
+/** @columns */
 interface Row4 { at: number; price: number; kind: string; note: string }
 function case4(): void {
   function make(count: number): Row4[] {
@@ -54,6 +58,7 @@ function case4(): void {
 case4();
 
 // Records are compared, and are the keys of a `Map`.
+/** @columns */
 interface Row5 { at: number; price: number; kind: string; note: string }
 function case5(): void {
   function make(count: number): Row5[] {
@@ -72,6 +77,7 @@ function case5(): void {
 case5();
 
 // Copies of the list hold the same records.
+/** @columns */
 interface Row6 { at: number; price: number; kind: string; note: string }
 function case6(): void {
   function make(count: number): Row6[] {
@@ -90,6 +96,7 @@ function case6(): void {
 case6();
 
 // A record outlives its place in the list.
+/** @columns */
 interface Row7 { at: number; price: number; kind: string; note: string }
 function case7(): void {
   function make(count: number): Row7[] {

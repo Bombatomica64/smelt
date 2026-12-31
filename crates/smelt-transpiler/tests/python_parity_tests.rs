@@ -1037,8 +1037,7 @@ fn functools_lru_cache_heavy() -> TestResult {
     verify_python_parity_release("functools_lru_cache_heavy")
 }
 
-/// Lists of dataclass objects of which only fields are read, stored as one array per
-/// field: loops, comprehensions, and an index past either end.
+/// Lists of dataclass objects marked `# @columns`, stored as one array per field: loops, comprehensions, and an index past either end.
 #[test]
 fn record_columns() -> TestResult {
     let source = verified_program("record_columns")?;
