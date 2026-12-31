@@ -973,6 +973,9 @@ impl ModuleBuilder<'_> {
     /// read out of a TYPED value (`const { start } = interval` with `interval:
     /// Interval<D, D>`), whose erased HIR type the backend renders as its real
     /// type: only a part of an erased value is erased at run time.
+    ///
+    /// A `const` that holds a written cast is one already: each read of it converts
+    /// (`lowering::assertion_views`).
     fn checker_typed_erased_binding(
         &mut self,
         binding: &oxc::ast::ast::BindingIdentifier<'_>,
@@ -980,6 +983,10 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let value_ty = Self::expr_ty(body, value);
+        let declared = self.span(binding.span.start, binding.span.end);
+        if self.declares_cast_view(declared) {
+            return value;
+        }
         // Only a PART read out of an erased container: a whole erased value
         // bound to a name (`const start = performance.now()`) keeps the name
         // erased, since typing it moves the erased value into a temporary and

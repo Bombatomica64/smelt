@@ -379,6 +379,9 @@ pub struct RecordReadFacts {
     /// The declarations of the assertion views (`const view = erased as T`),
     /// with the asserted type; see `lowering::assertion_views`.
     pub assertion_views: HashMap<SourceSpan, TypeId>,
+    /// Those among them that hold a primitive the source casts (`const s = x as string`).
+    /// Unlike a claim, such a cast converts where a use needs the type.
+    pub cast_views: HashSet<SourceSpan>,
     /// The expressions used where JavaScript needs an object.
     pub object_positions: HashMap<SourceSpan, ObjectPosition>,
 }

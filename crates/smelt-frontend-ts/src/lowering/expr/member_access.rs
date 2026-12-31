@@ -2014,6 +2014,19 @@ impl ModuleBuilder<'_> {
                 .is_none_or(|(temp, present_ty)| Self::local_ty(body, temp) == present_ty)
     }
 
+    /// `receiver` of a read `receiver[key]`: where it casts an erased value to a `string`, the
+    /// text itself. Any other value has no characters, and its own text has some.
+    fn indexed_text(&self, receiver: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, receiver);
+        match body.written_cast(receiver) {
+            Some(held) if self.ctx.krate.types.get(ty) == Some(&Type::String) => {
+                let span = Self::body_expr_span(body, receiver);
+                self.claim(held, ty, span, body)
+            }
+            _ => receiver,
+        }
+    }
+
     /// Lower a computed member access expression to the place it names, at its
     /// declared type.
     pub(in crate::lowering) fn computed_member(
@@ -2052,10 +2065,16 @@ impl ModuleBuilder<'_> {
         let tests_object = self.tests_object(member, body);
         // A bracket read probing an assertion view reads the erased value
         // (see `lowering::assertion_views`).
-        let receiver = match self.assertion_view_read(&member.object, body) {
+        let view = if self.is_written_cast(&member.object, body) {
+            None
+        } else {
+            self.assertion_view_read(&member.object, body)
+        };
+        let receiver = match view {
             Some(view) => view,
             None => self.expression(&member.object, body)?,
         };
+        let receiver = self.indexed_text(receiver, body);
         let receiver = self.narrowed_receiver(receiver, body);
         let receiver = if tests_object {
             receiver

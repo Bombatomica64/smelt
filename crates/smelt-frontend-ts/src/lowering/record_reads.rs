@@ -1056,6 +1056,19 @@ impl ModuleBuilder<'_> {
         object_use: &ObjectUse,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        // A cast says nothing about the value: what may be missing is under it.
+        // Handed on, it stays unlooked at, as in the source.
+        if let Some(held) = body.written_cast(value) {
+            let (ty, span) = (
+                Self::expr_ty(body, value),
+                Self::body_expr_span(body, value),
+            );
+            if self.admits_absent(ty) || matches!(object_use, ObjectUse::HandOver(_)) {
+                return value;
+            }
+            let present = self.checked_present(held, object_use, body);
+            return body.push_written_cast(present, ty, span);
+        }
         if self.record_read_may_miss(body, value)
             || self.is_nullish_record(body, value)
             || self.lacks_a_declared_property(body, value)

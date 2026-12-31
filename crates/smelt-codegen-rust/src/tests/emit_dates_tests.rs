@@ -378,6 +378,10 @@ return;
 /// setter writes the date in place through any receiver and answers the new
 /// time value, a number, as every JavaScript `Date` setter does; nothing
 /// re-binds the receiver (`date_setters_in_place` Node-parity fixture).
+///
+/// Corrected expectation (`value as number`). Old requirement: the cast refuses
+/// `null`. New requirement: `setFullYear` converts whatever it is given, so `null` is
+/// year 0, as in JavaScript (`cast_to_number` fixture).
 #[test]
 fn emits_date_getters_and_setters_for_erased_datearg_surfaces() {
     let source = source_for(
@@ -392,13 +396,13 @@ export function yearRoundTrip(value: unknown): number {
 
     assert_eq!(
         rust_fn(&source, "year_round_trip"),
-        r#"fn year_round_trip(value: SmeltUnknown) -> f64 {
+        r"fn year_round_trip(value: SmeltUnknown) -> f64 {
 let date: SmeltDate = SmeltDate::new((0.0) as f64);
-let _smelt_tmp_3: f64 = smelt_untyped_number(smelt_seen_not_null(&value, "number"));
+let _smelt_tmp_3: f64 = smelt_unknown_to_number(&value);
 let _smelt_tmp_4: f64 = (date).set_time(smelt_time_value((smelt_date_utc_from_local({ use chrono::{Datelike as _, Timelike as _}; let smelt_timestamp_ms = (smelt_date_local_time(((date).get_time()) as f64)) as f64; if smelt_timestamp_ms.is_finite() && ((_smelt_tmp_3) as f64).is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).and_then(|smelt_date| { let smelt_month_index = smelt_date.month0() as i32; let smelt_normalized_year = (_smelt_tmp_3 as i32) + smelt_month_index.div_euclid(12); let smelt_normalized_month0 = smelt_month_index.rem_euclid(12) as u32; chrono::NaiveDate::from_ymd_opt(smelt_normalized_year, smelt_normalized_month0 + 1, 1).and_then(|smelt_base| smelt_base.and_hms_nano_opt(smelt_date.hour(), smelt_date.minute(), smelt_date.second(), smelt_date.nanosecond())).map(|smelt_base| smelt_base + chrono::Duration::days((smelt_date.day() as i64) - 1)).map(|smelt_date| smelt_date.and_utc()) }).map(|smelt_date| smelt_date.timestamp_millis()).unwrap_or(i64::MIN) } else { i64::MIN } })) as f64)).get_time();
 let _smelt_tmp_5: f64 = { use chrono::Datelike as _; let smelt_timestamp_ms = (smelt_date_local_time(((date).get_time()) as f64)) as f64; if smelt_timestamp_ms.is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map_or(f64::NAN, |smelt_date| smelt_date.year() as f64) } else { f64::NAN } };
 return _smelt_tmp_5;
-}"#
+}"
     );
 }
 

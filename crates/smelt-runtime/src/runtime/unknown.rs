@@ -392,7 +392,17 @@ fn smelt_erased_operand_text(value: &SmeltUnknown) -> Option<JsString> {
 //~ `__smelt_date` objects surface their timestamp, an array is read as its
 //~ text (`[5]` is `5`, `[]` is `0`), a `bigint` is a `TypeError`, and every
 //~ remaining shape is `NaN`.
+//~
+//~ A number is one test where the program reads it. The rest is a call, kept out of
+//~ line so that the test alone is inlined, into a loop too.
+#[inline]
 fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
+    if let SmeltUnknown::Number(value) = value { *value } else { smelt_other_to_number(value) }
+}
+
+/// [`smelt_unknown_to_number`] of a value that is seldom a number.
+#[inline(never)]
+fn smelt_other_to_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
 // @smelt:end

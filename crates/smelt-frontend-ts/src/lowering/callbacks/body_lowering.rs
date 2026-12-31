@@ -603,14 +603,31 @@ impl ModuleBuilder<'_> {
         return_ty: smelt_hir::TypeId,
         outer_body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let declares_erased_return =
+            self.declares_erased_return(arrow.return_type.as_deref(), return_ty)?;
+        self.arrow_closure_body_answering(
+            arrow,
+            param_tys,
+            (return_ty, declares_erased_return),
+            outer_body,
+        )
+    }
+
+    /// [`Self::arrow_closure_body_expr`], with whether an erased return is what the
+    /// arrow answers and no missing hint ([`Self::declares_erased_return`]).
+    pub(in crate::lowering) fn arrow_closure_body_answering(
+        &mut self,
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
+        param_tys: &[smelt_hir::TypeId],
+        (return_ty, declares_erased_return): (smelt_hir::TypeId, bool),
+        outer_body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(arrow.span.start, arrow.span.end);
         let body_kind = if arrow.is_expression() {
             ClosureBodyKind::ArrowExpression(arrow)
         } else {
             ClosureBodyKind::Statements(arrow_block_statements(arrow))
         };
-        let declares_erased_return =
-            self.declares_erased_return(arrow.return_type.as_deref(), return_ty)?;
         self.closure_body_expr_from_parts(
             &arrow.params,
             body_kind,
@@ -1489,6 +1506,11 @@ impl ModuleBuilder<'_> {
             }
             let mark = self.speculation_mark(body);
             let mut closure = self.arrow_closure_body_expr(arrow, &params, return_ty, body)?;
+            let slot = contextual_function.as_ref();
+            if no_return_hint && self.casts_for_untyped_slot(closure, slot, mark, body) {
+                self.roll_back_to(mark, body);
+                return self.arrow_closure_body_answering(arrow, &params, (return_ty, true), body);
+            }
             if no_return_hint && self.closure_return_erased(closure, body) {
                 // With neither an annotation nor any contextual signature (a
                 // callback handed to an erased or `any`-typed parameter,
@@ -1523,6 +1545,36 @@ impl ModuleBuilder<'_> {
         })();
         self.pop_type_parameter_scope();
         result.inspect(|closure| self.close_signature(*closure, &own_type_params, body))
+    }
+
+    /// Whether `closure`, lowered since `mark`, answers a cast (`() => value as string`)
+    /// where `slot` takes any value. The cast does nothing there, so the closure is
+    /// lowered again to answer `value` itself.
+    pub(in crate::lowering) fn casts_for_untyped_slot(
+        &self,
+        closure: smelt_hir::ExprId,
+        slot: Option<&FunctionType>,
+        mark: SpeculationMark,
+        body: &Body,
+    ) -> bool {
+        let takes_any = slot.is_some_and(|function| {
+            self.ctx.krate.types.get(function.return_ty) == Some(&Type::Unknown)
+        });
+        if !takes_any || self.speculation_declared_items(mark) {
+            return false;
+        }
+        let Some(ExprKind::Closure(own)) = body.expr_at(closure).map(|expr| &expr.kind) else {
+            return false;
+        };
+        let answers = smelt_hir::static_calls::produced_values(&self.ctx.krate, own.body);
+        let own = usize::try_from(own.body.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.bodies.get(index));
+        own.is_some_and(|own| {
+            answers
+                .iter()
+                .any(|answer| own.written_cast(*answer).is_some())
+        })
     }
 
     /// The checker's inferred return for the unhinted `arrow` (its

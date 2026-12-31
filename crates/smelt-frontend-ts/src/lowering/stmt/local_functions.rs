@@ -76,6 +76,7 @@ impl ModuleBuilder<'_> {
             } else {
                 None
             };
+            let is_annotated = return_ty.is_some();
             let no_return_hint =
                 return_ty.is_none() && declared_return.is_none() && checker_return.is_none();
             let mut return_ty = return_ty
@@ -97,7 +98,14 @@ impl ModuleBuilder<'_> {
                 is_async: arrow.r#async,
                 ..FunctionType::new(params.clone(), return_ty)
             }));
-            let value = self.arrow_closure_body_expr(arrow, &params, return_ty, body)?;
+            let mark = self.speculation_mark(body);
+            let mut value = self.arrow_closure_body_expr(arrow, &params, return_ty, body)?;
+            let slot = contextual_function.as_ref();
+            if !is_annotated && self.casts_for_untyped_slot(value, slot, mark, body) {
+                self.roll_back_to(mark, body);
+                value =
+                    self.arrow_closure_body_answering(arrow, &params, (return_ty, true), body)?;
+            }
             self.close_signature(value, &own, body);
             if no_return_hint {
                 self.record_unhinted_closure_return(value, arrow.span, body);

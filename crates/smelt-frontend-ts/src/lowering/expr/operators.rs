@@ -1,6 +1,7 @@
 //! Operator expressions: binary, unary, `in`, `delete` and `void`.
 
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::resolve::ValueBinding;
@@ -18,6 +19,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         binary: &oxc::ast::ast::BinaryExpression<'_>,
         body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         // `instanceof` and `in` are not arithmetic/comparison operators that map
         // onto a `BinOp`; they have dedicated lowering (predicate and key-membership
@@ -64,12 +66,25 @@ impl ModuleBuilder<'_> {
             }
         };
         let (mut lhs, mut rhs) = self.binary_operands(op, binary, body)?;
+        if let Some(sum) = self.sum_of_cast_texts(op, (lhs, rhs), binary.span, body) {
+            return Ok(sum);
+        }
         (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
 
         let lhs_ty = Self::expr_ty(body, lhs);
         let rhs_ty = Self::expr_ty(body, rhs);
         let op = self.loose_equality_op(op, lhs_ty, rhs_ty);
-        let ty = self.operator_value_type(op, lhs_ty, rhs_ty, binary.span);
+        // Erased operands beside a place for a string are joined into one.
+        let joins = op == BinOp::Add
+            && type_hint.is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::String))
+            && [lhs_ty, rhs_ty]
+                .into_iter()
+                .any(|ty| self.is_string_compatible_type(ty) || self.type_contains_unknown(ty));
+        let ty = if joins {
+            self.ctx.krate.types.intern(Type::String)
+        } else {
+            self.operator_value_type(op, lhs_ty, rhs_ty, binary.span)
+        };
         let span = self.span(binary.span.start, binary.span.end);
         if let Some(call) = self.bigint_fallible_binary(op, lhs, rhs, span, body) {
             return Ok(call);
@@ -81,6 +96,29 @@ impl ModuleBuilder<'_> {
         });
         Self::note_equality(answer, binary.operator, (lhs, rhs), body);
         Ok(answer)
+    }
+
+    /// `(a as string) + (b as string)` of two erased values: what they hold decides
+    /// between joining and adding, and the program says it is a string.
+    fn sum_of_cast_texts(
+        &mut self,
+        op: BinOp,
+        (lhs, rhs): (smelt_hir::ExprId, smelt_hir::ExprId),
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let string = self.ctx.krate.types.intern(Type::String);
+        if op != BinOp::Add || [lhs, rhs].map(|side| Self::expr_ty(body, side)) != [string; 2] {
+            return None;
+        }
+        let (lhs, rhs) = (body.written_cast(lhs)?, body.written_cast(rhs)?);
+        let span = self.span(span.start, span.end);
+        let sum = body.push_expr(Expr {
+            kind: ExprKind::BinOp { op, lhs, rhs },
+            ty: self.unknown_type(NotNewErasure::ErasedUpstream),
+            span,
+        });
+        Some(body.push_written_cast(sum, string, span))
     }
 
     /// Notes that `answer`, the comparison `operator` makes of `lhs` and `rhs`, may

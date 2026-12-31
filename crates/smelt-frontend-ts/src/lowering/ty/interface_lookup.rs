@@ -360,7 +360,7 @@ impl ModuleBuilder<'_> {
             }
             PropertyKey::CallExpression(call) => self.call_expression(call, body),
             PropertyKey::LogicalExpression(logical) => self.logical_expression(logical, body),
-            PropertyKey::BinaryExpression(binary) => self.binary_expression(binary, body),
+            PropertyKey::BinaryExpression(binary) => self.binary_expression(binary, body, None),
             PropertyKey::ConditionalExpression(conditional) => {
                 self.conditional_expression(conditional, body, None)
             }
