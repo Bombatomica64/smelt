@@ -1119,6 +1119,64 @@ impl ModuleBuilder<'_> {
             })
     }
 
+    /// What the value of `class` constructs, and what stands for each type
+    /// parameter in it: whoever constructs through the value has no types to give,
+    /// so a parameter is its bound, or unknown.
+    fn instance_of_class_value(
+        &mut self,
+        class: smelt_hir::Symbol,
+    ) -> (
+        smelt_hir::TypeId,
+        HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) {
+        let own = self.ctx.class_type_params.get(&class).cloned();
+        let mut open = HashMap::new();
+        let mut args = Vec::new();
+        for param in own.unwrap_or_default() {
+            let ty = match param.constraint {
+                Some(bound) => self.substitute_type_params(bound, &open),
+                None => self.unknown_type(NotNewErasure::TypeArgument),
+            };
+            open.insert(param.name, ty);
+            args.push(ty);
+        }
+        let instance = Type::Class { name: class, args };
+        (self.ctx.krate.types.intern(instance), open)
+    }
+
+    /// `args` of the constructor of `class`, which a slot hands on without a type,
+    /// each at the type its parameter has where `open` stands for the class's own
+    /// parameters: nothing else says what a `T` is there.
+    fn open_constructor_arguments(
+        &mut self,
+        class: smelt_hir::Symbol,
+        open: &HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+        args: &mut [smelt_hir::ExprId],
+        body: &mut Body,
+    ) {
+        let Some(params) = self.known_constructor_params(class, 0) else {
+            return;
+        };
+        for (arg, declared) in args.iter_mut().zip(params.types) {
+            let target = self.substitute_type_params(declared, open);
+            let given = Self::expr_ty(body, *arg);
+            if target != declared
+                && target != given
+                && matches!(self.ctx.krate.types.get(given), Some(Type::Unknown))
+            {
+                let span = Self::body_expr_span(body, *arg);
+                *arg = body.push_expr(Expr {
+                    kind: ExprKind::UnknownCast {
+                        value: *arg,
+                        target,
+                    },
+                    ty: target,
+                    span,
+                });
+            }
+        }
+    }
+
     /// A class name in value position: the runtime constructor object.
     ///
     /// `SmeltUnknown` is the honest carrier: a slot can hold any class, and a read
@@ -1152,24 +1210,7 @@ impl ModuleBuilder<'_> {
         let constructor = match params {
             Some(_) if self.class_is_abstract(name) => None,
             Some(params) => {
-                // Whoever constructs through the value has no types to give the
-                // class's own parameters.
-                let own = self.ctx.class_type_params.get(&class).cloned();
-                let mut open = HashMap::new();
-                let mut args = Vec::new();
-                for param in own.unwrap_or_default() {
-                    let ty = match param.constraint {
-                        Some(bound) => self.substitute_type_params(bound, &open),
-                        None => self.unknown_type(NotNewErasure::TypeArgument),
-                    };
-                    open.insert(param.name, ty);
-                    args.push(ty);
-                }
-                let instance_ty = self
-                    .ctx
-                    .krate
-                    .types
-                    .intern(Type::Class { name: class, args });
+                let (instance_ty, open) = self.instance_of_class_value(class);
                 let types = params
                     .types
                     .into_iter()
@@ -1266,7 +1307,7 @@ impl ModuleBuilder<'_> {
                     let message = this.argument_at_slot(&expected, taken, 0, span, body);
                     return Ok(this.error_object_from_message(message, name, span, body));
                 }
-                let args = this.constructor_arguments_at_slot(
+                let mut args = this.constructor_arguments_at_slot(
                     class_symbol,
                     0,
                     &expected,
@@ -1279,10 +1320,11 @@ impl ModuleBuilder<'_> {
                     Some(Type::Class { name: built, .. }) if *built == class_symbol => {
                         expected.return_ty
                     }
-                    _ => this.ctx.krate.types.intern(Type::Class {
-                        name: class_symbol,
-                        args: Vec::new(),
-                    }),
+                    _ => {
+                        let (instance, open) = this.instance_of_class_value(class_symbol);
+                        this.open_constructor_arguments(class_symbol, &open, &mut args, body);
+                        instance
+                    }
                 };
                 Ok(body.push_expr(Expr {
                     kind: ExprKind::New {

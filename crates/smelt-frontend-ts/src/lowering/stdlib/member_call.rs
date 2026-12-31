@@ -1692,6 +1692,7 @@ impl ModuleBuilder<'_> {
             ));
         }
         let call_span = self.span(call.span.start, call.span.end);
+        self.iterable_arguments_at_slots(&mut args, &function.params, function.rest, body)?;
         let args = self.pack_value_call_arguments(&function, args, &[], call_span, body)?;
         let ty = if optional_callee {
             self.optional_chain_result_type(function.return_ty)
@@ -1811,7 +1812,7 @@ impl ModuleBuilder<'_> {
             };
             (function_ty, function)
         });
-        let args = self.private_callable_field_arguments(call, typed.as_ref(), body)?;
+        let mut args = self.private_callable_field_arguments(call, typed.as_ref(), body)?;
         // Hono's `#renderer: Renderer` resolves through a conditional type
         // (`ContextRenderer extends Function ? ...`) that carries no callable
         // shape, so the read is erased, and so is its call.
@@ -1868,6 +1869,7 @@ impl ModuleBuilder<'_> {
             self.callee_as_function(callee, function_ty, call, body)
         };
         let call_span = self.span(call.span.start, call.span.end);
+        self.iterable_arguments_at_slots(&mut args, &function.params, function.rest, body)?;
         let args = self.pack_value_call_arguments(&function, args, &[], call_span, body)?;
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::ClosureCall {
