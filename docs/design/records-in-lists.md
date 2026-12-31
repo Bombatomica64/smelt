@@ -29,3 +29,5 @@ and es-toolkit's `ImmutableCache`.
 
 A field read in a loop written by hand was about 2 times faster with short lists, and 4 to 6 times faster with
 200,000 records or more. A program that updates large lists of records would be a reason to look again.
+
+The proof is used for something else: lists stored as one array per field ([`columns.md`](columns.md)).
