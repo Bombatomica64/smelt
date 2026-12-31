@@ -131,6 +131,28 @@ impl SmeltPyOs {
 }
 // @smelt:item-end
 
+// @smelt:item SmeltPyExpandUser when py_expand_user
+/// Replace only the leading account component, preserving the rest verbatim.
+struct SmeltPyExpandUser;
+
+impl SmeltPyExpandUser {
+    fn expand(path: impl AsRef<::std::path::Path>) -> String {
+        use ::nix::unistd::{Uid, User};
+        let text = SmeltPyOs::text(path);
+        let Some(after) = text.strip_prefix('~') else { return text; };
+        let (account, suffix) = after.split_at(after.find('/').unwrap_or(after.len()));
+        let directory = if account.is_empty() {
+            SmeltPyOs::getenv("HOME").or_else(|| User::from_uid(Uid::current()).ok().flatten().map(|user| SmeltPyOs::text(user.dir)))
+        } else {
+            User::from_name(account).ok().flatten().map(|user| SmeltPyOs::text(user.dir))
+        };
+        let Some(home) = directory else { return text; };
+        let expanded = format!("{}{suffix}", home.trim_end_matches('/'));
+        if expanded.is_empty() { "/".to_owned() } else { expanded }
+    }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_py_exit when py_exit
 /// The argument of a `SystemExit`.
 #[allow(dead_code)]

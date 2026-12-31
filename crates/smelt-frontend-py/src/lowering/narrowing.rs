@@ -326,7 +326,7 @@ impl ModuleBuilder<'_> {
                         }
                     }
                     ruff_python_ast::Pattern::MatchMapping(mapping) => {
-                        if let Some(rest) = &mapping.rest {
+                        if let Some(rest) = mapping.rest() {
                             self.store(rest.as_str());
                         }
                     }
@@ -982,6 +982,8 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Dict(..)), PyInstanceTarget::Dict)
                 | (Some(Type::Set(_)), PyInstanceTarget::Set)
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
+                (Some(&Type::Class { name, .. }), PyInstanceTarget::Dict)
+                    if self.ctx.krate.symbols.lookup_rendered(DICT_BASE, DICT_BASE).is_some_and(|base| self.class_extends(name, base)) => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Dict) if self.typed_dict_at(member).is_some() => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Tuple) if self.any_length_item(member).is_some() => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::FrozenSet) if self.frozen_members(member).is_some() => InstanceAnswer::Always,
@@ -1228,6 +1230,48 @@ impl ModuleBuilder<'_> {
         let ([op], [right]) = (compare.ops.as_ref(), compare.comparators()) else {
             return None;
         };
+        // A miss against a literal tuple containing None excludes None.
+        // Restrict the other elements to literals: evaluating a call in the
+        // tuple could rebind the tested name before the branch is reached.
+        if matches!(op, CmpOp::In | CmpOp::NotIn)
+            && let Expr::Tuple(tuple) = right
+            && tuple.elts.iter().all(|item| {
+                matches!(
+                    item,
+                    Expr::NoneLiteral(_)
+                        | Expr::StringLiteral(_)
+                        | Expr::BooleanLiteral(_)
+                        | Expr::NumberLiteral(_)
+                )
+            })
+            && tuple.elts.iter().any(Expr::is_none_literal_expr)
+        {
+            let tested = compare.first_operand();
+            let (NarrowKey::Local(_), ty) = self.tested_place(tested, body)? else {
+                return None;
+            };
+            let &Type::Optional(inner, _) = self.ctx.krate.types.get(ty)? else {
+                return None;
+            };
+            if !matches!(
+                self.ctx.krate.types.get(inner),
+                Some(Type::PyStr | Type::Bool | Type::PyInt | Type::Float)
+            ) {
+                return None;
+            }
+            let present = self.present_facts(tested, body)?;
+            return Some(if *op == CmpOp::NotIn {
+                NarrowingFacts {
+                    then_facts: present,
+                    else_facts: Vec::new(),
+                }
+            } else {
+                NarrowingFacts {
+                    then_facts: Vec::new(),
+                    else_facts: present,
+                }
+            });
+        }
         let is_absent = |side: &Expr| side.is_none_literal_expr() || is_not_implemented(side);
         let (tested, absent) = match (compare.first_operand(), right) {
             (tested, absent) if is_absent(absent) => (tested, absent),
@@ -1912,11 +1956,26 @@ impl ModuleBuilder<'_> {
     /// Whether a block that ends with `stmts` never falls through to the
     /// statement after it.
     fn always_leaves(stmts: &[Stmt]) -> bool {
+        Self::leaves_with(stmts, &|_| false)
+    }
+
+    /// Query each managed suite for its exit behavior. Before lowering,
+    /// the caller can only check whether an exit is syntactically possible.
+    fn leaves_with(stmts: &[Stmt], managed: &dyn Fn(TextRange) -> bool) -> bool {
+        let leaves = |suite: &[Stmt]| Self::leaves_with(suite, managed);
         match stmts.last() {
             Some(Stmt::Return(_) | Stmt::Raise(_) | Stmt::Continue(_) | Stmt::Break(_)) => true,
+            Some(Stmt::With(last)) => managed(last.range) && leaves(&last.body),
             Some(Stmt::If(last)) => {
                 let has_else = last.elif_else_clauses.last().is_some_and(|clause| clause.test.is_none());
-                has_else && Self::always_leaves(&last.body) && last.elif_else_clauses.iter().all(|clause| Self::always_leaves(&clause.body))
+                has_else && leaves(&last.body) && last.elif_else_clauses.iter().all(|clause| leaves(&clause.body))
+            }
+            Some(Stmt::Try(last)) => {
+                // Normal completion goes through else. A caught exception
+                // skips else, so every handler must independently leave.
+                // A finally can replace an exit with another exit.
+                (leaves(&last.body) || leaves(&last.orelse))
+                    && last.handlers.iter().all(|ExceptHandler::ExceptHandler(handler)| leaves(&handler.body))
             }
             _ => false,
         }

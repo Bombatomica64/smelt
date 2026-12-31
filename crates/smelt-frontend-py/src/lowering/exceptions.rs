@@ -1069,6 +1069,11 @@ impl ModuleBuilder<'_> {
                         mutable: true,
                         span: this.span(name.range),
                     });
+                    if let Some(owner) = handler.type_.as_deref().and_then(|expr| this.qualified_reference(expr))
+                        && smelt_stdlib::py_library_exception_chain(&owner).is_some()
+                    {
+                        this.scope.caught_library_classes.insert(local, owner);
+                    }
                     this.scope.locals.insert(name.as_str().to_owned(), local);
                     let pat = body.push_pattern(HirPattern::Binding(local));
                     body.push_stmt_to_block(handler_block, HirStmt::Let { pat, ty: binding_ty, value: Some(value) });
@@ -1208,6 +1213,15 @@ impl ModuleBuilder<'_> {
         }
         if let Some(answer) = self.exception_own_attribute(exception, attr, body) {
             return Ok(answer);
+        }
+        // The same spelling can mean different things on different errors,
+        // for example SystemExit.code and HTTPError.code.
+        if let Some(ExprKind::Local(local)) = Self::expr_kind(body, exception)
+            && let Some(owner) = self.scope.caught_library_classes.get(local)
+            && let Some(function) = smelt_stdlib::py_library_functions(&format!("{owner}.{}", attr.attr))
+                .find(|function| function.row().kind == smelt_stdlib::PyLibraryKind::Property)
+        {
+            return self.library_method_op(function, vec![exception], span, body);
         }
         if let Some(told) = self.os_error_attribute(exception, attr, body)? {
             return Ok(told);

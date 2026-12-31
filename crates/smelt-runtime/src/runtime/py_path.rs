@@ -249,6 +249,10 @@ impl SmeltPyPath {
         }
     }
 
+    fn realpath(filename: impl AsRef<::std::path::Path>, strict: bool) -> Result<String, Box<dyn ::std::error::Error>> {
+        Self::new(filename).resolve(strict).map(|resolved| resolved.text())
+    }
+
     //~ `os.path.realpath`: each link is followed where it is met. What cannot
     //~ be read is kept as it is written, unless `strict`.
     fn resolve(&self, strict: bool) -> Result<Self, Box<dyn ::std::error::Error>> {

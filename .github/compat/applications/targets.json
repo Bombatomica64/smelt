@@ -28,6 +28,6 @@
   "dashboard": {
     "ref": "825288e4284af1187272e40114be618a39aa8485",
     "root": "dashboard",
-    "entries": ["dashboard/app.py", "dashboard/cifre_hub.py"]
+    "entries": ["dashboard/app.py", "dashboard/cifre_hub.py", "dashboard/accesso.py", "dashboard/api.py"]
   }
 }

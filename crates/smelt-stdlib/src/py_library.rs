@@ -17,12 +17,17 @@
 
 mod argparse;
 mod bytes;
+mod calendar;
 mod files;
+mod http;
 mod pathlib;
 mod re;
 mod shutil;
 mod subprocess;
 mod system;
+mod threading;
+mod time;
+mod urls;
 
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +49,8 @@ pub enum PyLibraryKind {
     Property,
     /// A method called on the class: `Path.cwd`.
     ClassMethod,
+    /// A value read directly from a class, such as `datetime.timezone.utc`.
+    ClassAttribute,
 }
 
 /// What a call does with the functions the program gives it.
@@ -220,8 +227,31 @@ pub enum PyLibraryClass {
     TextFile,
     /// What `open` answers for a binary file.
     BinaryFile,
+    /// A primitive Python lock.
+    Lock,
+    /// A Python thread notification flag.
+    Event,
+    /// A parsed Python URL.
+    ParseResult,
+    /// `urllib.request.Request`.
+    Request,
+    /// `http.client.HTTPResponse`.
+    HTTPResponse,
+    /// A case-insensitive HTTP message header collection.
+    HttpMessage,
+
     /// `os.stat_result`.
     Stat,
+    /// `zoneinfo.ZoneInfo`.
+    ZoneInfo,
+    /// `datetime.date`.
+    Date,
+    /// `datetime.datetime`.
+    DateTime,
+    /// A timezone attached to a datetime.
+    TzInfo,
+    /// `datetime.timedelta`.
+    TimeDelta,
     /// `re.Pattern`.
     Pattern,
     /// `re.Match`.
@@ -299,6 +329,16 @@ const STAT: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// The row of `zoneinfo.ZoneInfo`.
+const ZONE: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::ZoneInfo,
+    name: "zoneinfo.ZoneInfo",
+    symbol: "__SmeltPyZoneInfo",
+    rust: "SmeltPyZoneInfo",
+    is_ordered: false,
+    aliases: &[],
+};
+
 /// The row of `re.Pattern`.
 const PATTERN: PyLibraryClassRow = PyLibraryClassRow {
     class: PyLibraryClass::Pattern,
@@ -342,12 +382,72 @@ const COMMANDS: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// The row of `datetime.date`.
+const DATE: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Date,
+    name: "datetime.date",
+    symbol: "__SmeltPyDate",
+    rust: "SmeltPyDate",
+    is_ordered: true,
+    aliases: &[],
+};
+
+/// The row of `urllib.request.Request`.
+const HTTP_REQUEST: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Request,
+    name: "urllib.request.Request",
+    symbol: "__SmeltPyRequest",
+    rust: "SmeltPyRequest",
+    is_ordered: false,
+    aliases: &[],
+};
+
+/// The headers carried by a response or an HTTP error.
+const HTTP_MESSAGE: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::HttpMessage,
+    name: "http.client.HTTPMessage",
+    symbol: "__SmeltPyHTTPMessage",
+    rust: "SmeltPyHTTPMessage",
+    is_ordered: false,
+    aliases: &[],
+};
+
+/// The row of `http.client.HTTPResponse`.
+const HTTP_RESPONSE: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::HTTPResponse,
+    name: "http.client.HTTPResponse",
+    symbol: "__SmeltPyHTTPResponse",
+    rust: "SmeltPyHTTPResponse",
+    is_ordered: false,
+    aliases: &[],
+};
+
+/// A URL broken into Python's six components.
+const PARSE_RESULT: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::ParseResult,
+    name: "urllib.parse.ParseResult",
+    symbol: "__SmeltPyParseResult",
+    rust: "SmeltPyParseResult",
+    is_ordered: false,
+    aliases: &[],
+};
+
 /// The row of `subprocess.CompletedProcess`.
 const COMPLETED: PyLibraryClassRow = PyLibraryClassRow {
     class: PyLibraryClass::Completed,
     name: "subprocess.CompletedProcess",
     symbol: "__SmeltPyCompleted",
     rust: "SmeltPyCompleted",
+    is_ordered: false,
+    aliases: &[],
+};
+
+/// A shared notification flag.
+const EVENT: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Event,
+    name: "threading.Event",
+    symbol: "__SmeltPyEvent",
+    rust: "SmeltPyEvent",
     is_ordered: false,
     aliases: &[],
 };
@@ -362,13 +462,64 @@ const TEMPORARY_DIRECTORY: PyLibraryClassRow = PyLibraryClassRow {
     aliases: &[],
 };
 
+/// Python exposed the concrete class as `_thread.LockType` before 3.13.
+const LOCK: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::Lock,
+    name: "threading.Lock",
+    symbol: "__SmeltPyLock",
+    rust: "SmeltPyLock",
+    is_ordered: false,
+    aliases: &["_thread.LockType", "_thread.lock"],
+};
+
+/// The row of `datetime.datetime`.
+const DATETIME: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::DateTime,
+    name: "datetime.datetime",
+    symbol: "__SmeltPyDateTime",
+    rust: "SmeltPyDateTime",
+    is_ordered: false,
+    aliases: &[],
+};
+
+/// Fixed offsets and named zones share the tzinfo interface.
+const TZINFO: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::TzInfo,
+    name: "datetime.tzinfo",
+    symbol: "__SmeltPyTzInfo",
+    rust: "SmeltPyTzInfo",
+    is_ordered: false,
+    aliases: &["datetime.timezone"],
+};
+
+/// The row of `datetime.timedelta`.
+const DELTA: PyLibraryClassRow = PyLibraryClassRow {
+    class: PyLibraryClass::TimeDelta,
+    name: "datetime.timedelta",
+    symbol: "__SmeltPyTimeDelta",
+    rust: "SmeltPyTimeDelta",
+    is_ordered: true,
+    aliases: &[],
+};
+
 /// Every library class.
 pub const PY_LIBRARY_CLASSES: &[PyLibraryClassRow] = &[
     PATH,
     BYTES,
     TEXT_FILE,
     BINARY_FILE,
+    LOCK,
+    EVENT,
+    PARSE_RESULT,
+    HTTP_REQUEST,
+    HTTP_RESPONSE,
+    HTTP_MESSAGE,
     STAT,
+    ZONE,
+    DATE,
+    DATETIME,
+    TZINFO,
+    DELTA,
     PATTERN,
     MATCH,
     ARGUMENT_PARSER,
@@ -383,12 +534,40 @@ type ExceptionChain = &'static [&'static str];
 /// The exception classes of the library's modules.
 const EXCEPTIONS: &[(&str, ExceptionChain)] = &[
     (
+        "urllib.error.URLError",
+        &["URLError", "OSError", "Exception", "BaseException"],
+    ),
+    (
+        "urllib.error.HTTPError",
+        &[
+            "HTTPError",
+            "URLError",
+            "OSError",
+            "Exception",
+            "BaseException",
+        ],
+    ),
+    (
+        "gzip.BadGzipFile",
+        &["BadGzipFile", "OSError", "Exception", "BaseException"],
+    ),
+    (
         "asyncio.CancelledError",
         &["CancelledError", "BaseException"],
     ),
     (
         "asyncio.TimeoutError",
         &["TimeoutError", "OSError", "Exception", "BaseException"],
+    ),
+    (
+        "zoneinfo.ZoneInfoNotFoundError",
+        &[
+            "ZoneInfoNotFoundError",
+            "KeyError",
+            "LookupError",
+            "Exception",
+            "BaseException",
+        ],
     ),
     (
         "io.UnsupportedOperation",
@@ -525,7 +704,12 @@ pub fn py_library_exception_chain(name: &str) -> Option<&'static [&'static str]>
 const TABLES: &[&[PyLibraryRow]] = &[
     pathlib::ROWS,
     files::ROWS,
+    http::ROWS,
     bytes::ROWS,
+    calendar::ROWS,
+    threading::ROWS,
+    time::ROWS,
+    urls::ROWS,
     re::ROWS,
     system::ROWS,
     argparse::ROWS,
@@ -588,13 +772,22 @@ pub fn all_py_library_functions() -> impl Iterator<Item = PyLibraryFunction> {
 /// handler's variable has the type of every exception, so its class does not say.
 #[must_use]
 pub fn py_library_exception_attribute(name: &str) -> Option<PyLibraryFunction> {
-    all_py_library_functions().find(|function| {
+    py_library_exception_members(name, PyLibraryKind::Property).next()
+}
+
+/// Exception members can also be used through a helper's `BaseException` parameter.
+pub fn py_library_exception_members(
+    name: &str,
+    kind: PyLibraryKind,
+) -> impl Iterator<Item = PyLibraryFunction> {
+    all_py_library_functions().filter(move |function| {
         function
             .row()
             .name
             .rsplit_once('.')
             .is_some_and(|(owner, attribute)| {
-                attribute == name
+                function.row().kind == kind
+                    && attribute == name
                     && (py_library_exception_chain(owner).is_some()
                         || BUILTIN_EXCEPTIONS.contains(&owner))
             })
@@ -643,7 +836,18 @@ impl PyLibraryClass {
             Self::Bytes => &BYTES,
             Self::TextFile => &TEXT_FILE,
             Self::BinaryFile => &BINARY_FILE,
+            Self::Lock => &LOCK,
+            Self::Event => &EVENT,
+            Self::Request => &HTTP_REQUEST,
+            Self::HttpMessage => &HTTP_MESSAGE,
+            Self::HTTPResponse => &HTTP_RESPONSE,
+            Self::ParseResult => &PARSE_RESULT,
             Self::Stat => &STAT,
+            Self::ZoneInfo => &ZONE,
+            Self::Date => &DATE,
+            Self::DateTime => &DATETIME,
+            Self::TzInfo => &TZINFO,
+            Self::TimeDelta => &DELTA,
             Self::Pattern => &PATTERN,
             Self::Match => &MATCH,
             Self::ArgumentParser => &ARGUMENT_PARSER,
@@ -659,7 +863,7 @@ mod tests {
     use super::*;
 
     /// The classes with rows of their own whose instances are no library type.
-    const OTHER_OWNERS: &[&str] = &["builtins.str"];
+    const OTHER_OWNERS: &[&str] = &["builtins.int", "builtins.str"];
 
     #[test]
     fn a_class_finds_its_own_row() {

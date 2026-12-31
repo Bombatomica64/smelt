@@ -1,4 +1,4 @@
-// Calls of a function value whose argument count only the run tells: `f(*xs)`
+// Calls of a function value whose argument binding depends on the function: `f(*xs)`
 // where `f` is a parameter, a field, an item of a list.
 // Included into lowering.rs via include!, so this file uses plain comments.
 //
@@ -28,7 +28,7 @@
 struct HeldCallNames {
     /// The variables, parameters and attributes the program stores to.
     stored: HashSet<String>,
-    /// The names the program calls with unpacked arguments.
+    /// The names the program calls with keywords or unpacked arguments.
     called: HashSet<String>,
     /// Whether it calls another expression so (`handlers[0](*xs)`).
     calls_expression: bool,
@@ -43,7 +43,7 @@ impl HeldCallNames {
         ruff_python_ast::visitor::Visitor::visit_body(self, &module.body);
     }
 
-    /// Whether the program calls a value it stores with unpacked arguments.
+    /// Whether the program calls a value it stores with keywords or unpacked arguments.
     fn makes_held_calls(&self) -> bool {
         self.calls_expression || self.called.iter().any(|name| self.stored.contains(name))
     }
@@ -97,7 +97,9 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for HeldCallNames {
             Expr::Call(call) => {
                 let unpacked = call.arguments.args.iter().filter_map(Expr::as_starred_expr).map(|starred| starred.value.as_ref());
                 let named = call.arguments.keywords.iter().filter(|keyword| keyword.arg.is_none()).map(|keyword| &keyword.value);
-                if unpacked.chain(named).any(|value| !self.is_forwarded(value)) {
+                if call.arguments.keywords.iter().any(|keyword| keyword.arg.is_some())
+                    || unpacked.chain(named).any(|value| !self.is_forwarded(value))
+                {
                     match call.func.as_ref() {
                         Expr::Name(name) => {
                             self.called.insert(name.id.to_string());
@@ -131,7 +133,7 @@ const DESCRIBED_FUNCTION: &str = "__smelt_function";
 const GIVEN_ARGUMENT: &str = "__smelt_builtin_arg_";
 
 impl ModuleBuilder<'_> {
-    /// Whether the program calls a function value with unpacked arguments.
+    /// Whether the program calls a function value with keywords or unpacked arguments.
     fn describes_functions(&self) -> bool {
         self.program_classes.held_calls.makes_held_calls()
     }
@@ -165,7 +167,7 @@ impl ModuleBuilder<'_> {
 
     /// The function that calls a function of type `ty` with its arguments
     /// packed (see the file header). `None` when `described` does not take
-    /// them: a builtin that is not called with unpacked arguments.
+    /// them: a builtin that is not called with keywords or unpacked arguments.
     fn describing_closure(&mut self, ty: TypeId, described: Described, body: &mut Body) -> Option<smelt_hir::ExprId> {
         let answer = self.callable_type(ty)?.return_ty;
         let expected = self.described_answer(answer);
@@ -392,13 +394,13 @@ impl ModuleBuilder<'_> {
 
     /// `f(*xs, **extra)` for the function value `callee`: the call packs its
     /// arguments, and the function binds them. `None` when the call shows what
-    /// it passes.
+    /// it passes. A keyword needs the parameter names of the actual function.
     fn held_call(&mut self, callee: smelt_hir::ExprId, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let spread = self.spread_tuples(call, body);
         let displayed = Self::spread_displays(spread.as_ref().unwrap_or(call));
         let shown = displayed.as_ref().or(spread.as_ref()).unwrap_or(call);
         let arguments = &shown.arguments;
-        if !arguments.args.iter().any(Expr::is_starred_expr) && arguments.keywords.iter().all(|keyword| keyword.arg.is_some()) {
+        if !arguments.args.iter().any(Expr::is_starred_expr) && arguments.keywords.is_empty() {
             return Ok(None);
         }
         let ty = Self::expr_ty(body, callee);

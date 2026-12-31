@@ -18,7 +18,7 @@ use anyhow::{Context, Result};
 use ruff_db::Db as RuffDb;
 use ruff_db::diagnostic::Diagnostic;
 use ruff_db::files::{File, Files};
-use ruff_db::system::{InMemorySystem, System, SystemPathBuf};
+use ruff_db::system::{InMemorySystem, System, SystemPath, SystemPathBuf};
 use ruff_db::vendored::VendoredFileSystem;
 use ty_module_resolver::{Db as ModuleResolverDb, SearchPathSettings, SearchPaths};
 use ty_python_core::ProgramFile;
@@ -40,7 +40,7 @@ pub(crate) struct SmeltTyDb {
     /// Incremental query storage required by salsa.
     storage: salsa::Storage<Self>,
     /// Ruff's interned source-file registry.
-    files: Files,
+    files: Arc<Files>,
     /// The files of the program, in memory.
     system: InMemorySystem,
     /// What `system` holds.
@@ -102,7 +102,7 @@ impl SmeltTyDb {
         let vendored = ty_vendored::file_system().clone();
         Ok(Self {
             storage: salsa::Storage::new(None),
-            files: Files::default(),
+            files: Arc::default(),
             program_settings: ProgramSettings {
                 python_version: PythonVersionWithSource::default(),
                 python_platform: PythonPlatform::default(),
@@ -197,6 +197,12 @@ impl SemanticDb for SmeltTyDb {
 
     fn program_file(&self, file: File) -> ProgramFile<'_> {
         self.program().program_file(self, file)
+    }
+
+    // Every input in this database belongs to the same temporary project,
+    // even when imports resolve through several source roots.
+    fn project_root(&self, _file: File) -> &SystemPath {
+        SystemPath::new(super::check::PROGRAM_ROOT)
     }
 
     fn python_version_with_source(&self, _file: File) -> &PythonVersionWithSource {

@@ -31,6 +31,12 @@ by blocker shape from the recoverable lowering scan. One unresolved import can
 hide many more failures. Counts describe visible diagnostics, not the fraction
 of an application supported.
 
+The dashboard probe checks its imported modules separately as well. A module
+can finish initialization while some function bodies still need argument
+types from callers. If a different module fails first, those deferred errors
+can disappear from the main entry point's report. Compare each entry on its
+own because the reports overlap.
+
 A changed result fails CI. Compare the printed actual and expected records,
 explain the change and pin verified improvements in the same PR. Check that
 a drop reflects newly supported code and that the same modules are reached.

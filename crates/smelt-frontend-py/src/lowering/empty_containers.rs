@@ -52,6 +52,8 @@ enum EmptyContainer {
 /// Collects the [`Puts`] of a scope and of the functions in it that see its names.
 #[derive(Default)]
 struct PutCollector {
+    /// When collecting field writes, the current method's instance parameter.
+    receiver: Option<String>,
     /// What was found.
     found: Puts,
     /// The names that each function around the statement binds itself.
@@ -64,7 +66,12 @@ impl PutCollector {
     /// Record `put` of the container that `place` reads.
     fn record(&mut self, place: &Expr, put: Put) {
         match place {
-            Expr::Name(name) if !self.own.iter().any(|names| names.contains(name.id.as_str())) => {
+            Expr::Attribute(field) if matches!(field.value.as_ref(), Expr::Name(owner)
+                if self.receiver.as_deref() == Some(owner.id.as_str())
+                    && !self.own.iter().any(|names| names.contains(owner.id.as_str()))) => {
+                self.found.entry(field.attr.to_string()).or_default().push(put);
+            }
+            Expr::Name(name) if self.receiver.is_none() && !self.own.iter().any(|names| names.contains(name.id.as_str())) => {
                 self.found.entry(name.id.to_string()).or_default().push(put);
             }
             Expr::Subscript(sub) if !sub.slice.is_slice_expr() => self.record(&sub.value, Put::Inside(sub.slice.as_ref().clone(), Box::new(put))),
@@ -146,6 +153,22 @@ impl<'ast> ruff_python_ast::visitor::Visitor<'ast> for PutCollector {
     }
 }
 
+/// Writes to the same instance field across methods, independent of how
+/// each method names its receiver. Locals belong to a different namespace.
+fn field_puts(class: &StmtClassDef) -> Puts {
+    let mut collector = PutCollector::default();
+    for stmt in &class.body {
+        let Stmt::FunctionDef(method) = stmt else { continue; };
+        if !method.decorator_list.is_empty() || method.name.as_str() == "__new__" {
+            continue;
+        }
+        let Some(first) = method.parameters.iter_non_variadic_params().next() else { continue; };
+        collector.receiver = Some(first.name().to_string());
+        ruff_python_ast::visitor::Visitor::visit_body(&mut collector, &method.body);
+    }
+    collector.found
+}
+
 /// What `stmts` put in each name.
 fn puts_of(stmts: &[Stmt]) -> Puts {
     let mut collector = PutCollector::default();
@@ -187,13 +210,29 @@ impl ModuleBuilder<'_> {
                 Put::Among(container) => self.held_item_type(container, body),
                 _ => None,
             }?;
-            let is_same_kind = match (&kind, self.ctx.krate.types.get(place)) {
-                (EmptyContainer::List, Some(Type::List(_))) | (EmptyContainer::Set, Some(Type::Set(_))) | (EmptyContainer::Dict, Some(Type::Dict(..))) => true,
-                (EmptyContainer::Collection(class, _), _) => self.py_collection_of(place).is_some_and(|held| held.class == *class),
-                _ => false,
-            };
-            is_same_kind.then_some(place)
+            self.matching_container(&kind, place)
         })
+    }
+
+    /// The type of an empty fallback in `values or []`, where both sides
+    /// produce the same kind of container.
+    fn empty_fallback_type(&mut self, left: TypeId, right: &Expr) -> Option<TypeId> {
+        let kind = self.empty_container(right)?;
+        let present = match self.ctx.krate.types.get(left) {
+            Some(&Type::Optional(inner, _)) => inner,
+            _ => left,
+        };
+        self.matching_container(&kind, present)
+    }
+
+    /// Keep a known container's element types only for its own kind.
+    fn matching_container(&mut self, kind: &EmptyContainer, place: TypeId) -> Option<TypeId> {
+        let same = match (kind, self.ctx.krate.types.get(place)) {
+            (EmptyContainer::List, Some(Type::List(_))) | (EmptyContainer::Set, Some(Type::Set(_))) | (EmptyContainer::Dict, Some(Type::Dict(..))) => true,
+            (EmptyContainer::Collection(class, _), _) => self.py_collection_of(place).is_some_and(|held| held.class == *class),
+            _ => false,
+        };
+        same.then_some(place)
     }
 
     /// The type of what `container` holds under each key or position.

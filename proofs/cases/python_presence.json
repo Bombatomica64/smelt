@@ -1,0 +1,10 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "excluded", "has_none": true, "negated": true, "outcome": true, "answer": "present"},
+    {"name": "miss", "has_none": true, "negated": false, "outcome": false, "answer": "present"},
+    {"name": "hit", "has_none": true, "negated": false, "outcome": true, "answer": "unproved"},
+    {"name": "negated_hit", "has_none": true, "negated": true, "outcome": false, "answer": "unproved"},
+    {"name": "no_none", "has_none": false, "negated": true, "outcome": true, "answer": "unproved"}
+  ]
+}

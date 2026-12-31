@@ -1,0 +1,28 @@
+-- A program class can be below the builtin dict via other program classes.
+-- The root records resolved identity, not the spelling of the base.
+from std.Bool use Bool, false, true
+from std.Path use ◌≡◌
+
+pub data Line : Type 0 where
+  other : Line
+  mapping : Line
+  derived : Line → Line
+
+unfoldable pub dictionary : Line → Bool
+dictionary other = false
+dictionary mapping = true
+dictionary (derived base) = dictionary base
+
+-- The runtime class can be any descendant of the static class.
+pub data Below : Line → Line → Type 0 where
+  same : (c : Line) → Below c c
+  child : (c base : Line) → Below c base → Below (derived c) base
+
+pub sound : (c base : Line) → Below c base → dictionary base ≡ true → dictionary c ≡ true
+unfolding dictionary
+sound _ _ (same c) evidence = evidence
+sound _ _ (child c base prior) evidence = sound c base prior evidence
+
+unfoldable pub runs : Unit {0}
+unfolding dictionary
+runs = tt

@@ -1,0 +1,15 @@
+b'+/8=' b'-_8='
+b'\xfb\xff' b'\xfb\xff' b'\xfb\xff'
+b'foo' b'abc'
+b'hello' b'f'
+b'' b''
+Invalid base64-encoded string: number of data characters (1) cannot be 1 more than a multiple of 4
+Incorrect padding
+Incorrect padding
+string argument should contain only ASCII characters
+64511
+-256
+-256
+65280
+18446744073709551616
+0

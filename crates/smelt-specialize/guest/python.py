@@ -7,9 +7,11 @@ bindings, and writes exactly one specialization manifest to stdout.
 
 from __future__ import annotations
 
+import _thread
 import collections
 import contextlib
 import dataclasses
+import datetime
 import enum
 import functools
 import hashlib
@@ -23,10 +25,13 @@ import socket
 import subprocess
 import sys
 import sysconfig
+import threading
 import time
 import traceback
 import types
 import typing
+import urllib.parse
+import zoneinfo
 
 
 class SpecializationRejected(RuntimeError):
@@ -990,6 +995,20 @@ def should_materialize(
 ) -> bool:
     """Return whether a public module binding belongs in the static snapshot."""
     if name.startswith("_") or isinstance(value, types.ModuleType) or is_type_form(value):
+        return False
+    # Native library values have no Python instance fields to snapshot.
+    # Their constructors run in the generated program. Subclasses can carry
+    # their own state, so leave those to the ordinary serializer.
+    if type(value) in (
+        _thread.LockType,
+        threading.Event,
+        urllib.parse.ParseResult,
+        datetime.date,
+        datetime.datetime,
+        datetime.timedelta,
+        datetime.timezone,
+        zoneinfo.ZoneInfo,
+    ):
         return False
     owner = getattr(value, "__module__", module_name)
     if inspect.isclass(value) or callable(value):

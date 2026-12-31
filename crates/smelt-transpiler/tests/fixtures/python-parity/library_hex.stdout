@@ -1,0 +1,18 @@
+0001020304 00:01:02:03:04 00-0102-0304
+0001 0203 04 0001020304
+aabbcdef
+
+
+invalid hex
+invalid hex
+invalid hex
+invalid hex
+invalid hex
+invalid hex
+invalid separator
+invalid separator
+invalid separator
+non-hexadecimal number found in fromhex() arg at position 3
+non-hexadecimal number found in fromhex() arg at position 4
+non-hexadecimal number found in fromhex() arg at position 4
+non-hexadecimal number found in fromhex() arg at position 0

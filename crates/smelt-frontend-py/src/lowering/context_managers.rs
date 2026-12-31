@@ -62,6 +62,8 @@ impl ModuleBuilder<'_> {
         }
         if let Some(end) = self.managed_block(ManagedBlock { stmt, items: &stmt.items }, body, block)? {
             self.scope.narrowed = end;
+        } else {
+            self.scope.leaving_managers.insert(stmt.range);
         }
         Ok(())
     }
@@ -73,7 +75,7 @@ impl ModuleBuilder<'_> {
             for stmt in &rest.stmt.body {
                 self.statement_in_block(stmt, body, block)?;
             }
-            return Ok((!Self::always_leaves(&rest.stmt.body)).then(|| self.scope.narrowed.clone()));
+            return Ok((!Self::leaves_with(&rest.stmt.body, &|range| self.scope.leaving_managers.contains(&range))).then(|| self.scope.narrowed.clone()));
         };
         let range = item.context_expr.range();
         let span = self.span(range);

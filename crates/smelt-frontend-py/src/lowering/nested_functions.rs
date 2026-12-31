@@ -293,7 +293,7 @@ is_async: result.is_async,
     fn nested_param_ty(&mut self, param: &ruff_python_ast::Parameter) -> Result<TypeId, SmeltError> {
         match param.annotation.as_deref() {
             Some(annotation) => self.annotation_to_hir(annotation),
-            None => Ok(self.unannotated_param_ty(param)),
+            None => Ok(self.unannotated_param_ty(param, None)),
         }
     }
 

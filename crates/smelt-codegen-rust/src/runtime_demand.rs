@@ -402,8 +402,26 @@ declare_needs! {
     PyBytes,
     /// Python's `pathlib.Path` (`py_path.rs`).
     PyPath,
+    /// Calendar dates, intervals and named time zones.
+    PyCalendar,
     /// The files Python's `open` answers (`py_file.rs`).
     PyFile,
+    /// Python wall and monotonic clocks.
+    PyClock,
+    /// Python Base64 operations on immutable bytes.
+    PyBase64,
+    /// Python gzip members decoded from bytes.
+    PyGzip,
+    /// Home directory expansion through the Python environment and Unix accounts.
+    PyExpandUser,
+    /// A primitive Python lock.
+    PyLock,
+    /// A shared Python notification flag.
+    PyEvent,
+    /// Python URL components and query parameters.
+    PyUrl,
+    /// Python HTTP clients.
+    PyHttp,
     /// Python's `re` (`py_re.rs`).
     PyRe,
     /// The characters a text of the program names (`\N{EM DASH}`), for `re`.
@@ -883,9 +901,31 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::SmeltList,
         ],
     ),
+    (
+        Need::PyCalendar,
+        &[
+            Need::PyText,
+            Need::PyInt,
+            Need::DepChrono,
+            Need::DepChronoTz,
+        ],
+    ),
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
     (Need::PyOsError, &[Need::PyException, Need::PyRepr]),
     (Need::PyText, &[Need::PyException, Need::PyRepr]),
+    (
+        Need::PyUrl,
+        &[Need::PyText, Need::SmeltList, Need::Record, Need::DepUrl],
+    ),
+    (
+        Need::PyHttp,
+        &[Need::PyBytes, Need::Record, Need::DepReqwest],
+    ),
+    (Need::PyEvent, &[Need::PyText]),
+    (Need::PyLock, &[Need::PyText]),
+    (Need::PyBase64, &[Need::PyBytes]),
+    (Need::PyGzip, &[Need::PyBytes]),
+    (Need::PyExpandUser, &[Need::PySystem]),
     (Need::PyBytes, &[Need::PyText, Need::PyInt]),
     // A file or path answers lists of texts and counts in `int`s.
     (
@@ -2475,7 +2515,12 @@ impl RuntimeDemand {
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyRange => self.add(Need::PyRange),
             ClassRuntime::PyBytes => self.add(Need::PyBytes),
+            ClassRuntime::PyCalendar => self.add(Need::PyCalendar),
             ClassRuntime::PyPath => self.add(Need::PyPath),
+            ClassRuntime::PyHttp => self.add(Need::PyHttp),
+            ClassRuntime::PyUrl => self.add(Need::PyUrl),
+            ClassRuntime::PyEvent => self.add(Need::PyEvent),
+            ClassRuntime::PyLock => self.add(Need::PyLock),
             ClassRuntime::PyFile => self.add(Need::PyFile),
             ClassRuntime::PyBinaryFile => {
                 self.add(Need::PyFile);
@@ -3122,6 +3167,9 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
         (Need::DepSha, BackendDependency::Sha),
         (Need::DepHmac, BackendDependency::Hmac),
         (Need::Base64, BackendDependency::Base64),
+        (Need::PyBase64, BackendDependency::Base64),
+        (Need::PyGzip, BackendDependency::Flate2),
+        (Need::PyExpandUser, BackendDependency::Nix),
         (Need::BigInt, BackendDependency::BigInt),
         (Need::PyInt, BackendDependency::BigInt),
         (Need::DepMd5, BackendDependency::Md5),

@@ -291,6 +291,7 @@ impl SmeltPyValue {
             (Self::Object(_), SmeltPyBuiltin::FrozenSet) => self.is_frozen_set(),
             (Self::Object(_), SmeltPyBuiltin::Set) if self.is_frozen_set() => false,
             // @smelt:end
+            (Self::Object(object), SmeltPyBuiltin::Dict) if object.class_names().contains(&"builtins.dict") => true,
             (Self::Object(object), _) => matches!(
                 (object.parts(), builtin),
                 (Some(SmeltPyParts::List(_)), SmeltPyBuiltin::List)
@@ -634,7 +635,9 @@ pub trait SmeltPyTyped: Clone + 'static {
     //~ `1.0` looks up the `int` 1. [`SmeltPyValue::as_key`] checks they are equal.
     fn from_py_key(value: &SmeltPyValue) -> Option<Self> { Self::from_py_value(value) }
     //~ `isinstance` with a builtin type, answered by the type itself.
-    fn is_builtin(&self, _builtin: SmeltPyBuiltin) -> bool { false }
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {
+        matches!(builtin, SmeltPyBuiltin::Dict) && self.class_names().contains(&"builtins.dict")
+    }
     //~ The names of the value's program class and of the classes above it.
     fn class_names(&self) -> &'static [&'static str] { &[] }
     //~ `isinstance` with a class of the program.

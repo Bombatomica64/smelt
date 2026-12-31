@@ -173,6 +173,10 @@ mod runtime {
     include!("runtime/py_bytes.rs");
     include!("runtime/py_path.rs");
     include!("runtime/py_file.rs");
+    include!("runtime/py_url.rs");
+    include!("runtime/py_http.rs");
+    include!("runtime/py_clock.rs");
+    include!("runtime/py_lock.rs");
     include!("runtime/py_system.rs");
     include!("runtime/py_argparse.rs");
     include!("runtime/py_process.rs");

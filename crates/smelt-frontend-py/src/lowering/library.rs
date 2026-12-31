@@ -233,10 +233,16 @@ impl ModuleBuilder<'_> {
         if let Some(qualified) = self.qualified_reference(written) {
             return smelt_stdlib::py_library_class_named(&qualified);
         }
-        match written {
-            Expr::Name(name) if !self.program_binds_name(name.id.as_str()) => smelt_stdlib::py_library_class_spelled(name.id.as_str()),
-            _ => None,
+        let Expr::Name(identifier) = written else { return None };
+        let name = identifier.id.as_str();
+        // Module globals are typed before the item table has the program's
+        // classes. Their declarations already reserve those names.
+        if self.program_binds_name(name) || self.module_classes.contains_key(name)
+            || self.type_aliases.contains_key(name) || self.function_type_params.iter().any(|param| param == name)
+        {
+            return None;
         }
+        smelt_stdlib::py_library_class_spelled(name)
     }
 
     /// The type an annotation gives when it names a library class. What a
@@ -319,11 +325,28 @@ impl ModuleBuilder<'_> {
     fn library_function_name(&self, callee: &Expr) -> Option<String> {
         let qualified = match callee {
             Expr::Name(name) if !self.program_binds_name(name.id.as_str()) => format!("builtins.{}", name.id),
+            Expr::Attribute(member) => {
+                if let Expr::Name(owner) = member.value.as_ref()
+                    && !self.program_binds_name(owner.id.as_str())
+                {
+                    let name = format!("builtins.{}.{}", owner.id, member.attr);
+                    let is_class_method = smelt_stdlib::py_library_functions(&name)
+                        .any(|function| function.row().kind == smelt_stdlib::PyLibraryKind::ClassMethod);
+                    return is_class_method.then_some(name);
+                }
+                self.qualified_reference(callee)?
+            }
             _ => self.qualified_reference(callee)?,
         };
         let named = smelt_stdlib::py_library_class_named(&qualified).map_or(qualified, |class| class.name.to_owned());
-        let is_mapped = smelt_stdlib::py_library_functions(&named).next().is_some();
+        let is_mapped = smelt_stdlib::py_library_functions(&named).any(|function| function.row().kind != smelt_stdlib::PyLibraryKind::ClassAttribute);
         is_mapped.then_some(named)
+    }
+
+    /// Read a class attribute by its imported binding, including module aliases.
+    fn library_class_attribute(&self, expr: &Expr) -> Option<smelt_hir::PyLibraryFunction> {
+        let name = self.qualified_reference(expr)?;
+        smelt_stdlib::py_library_functions(&name).find(|function| function.row().kind == smelt_stdlib::PyLibraryKind::ClassAttribute)
     }
 
     /// The rows of the member `name` of a library class.
@@ -368,6 +391,11 @@ impl ModuleBuilder<'_> {
         }
         let functions: Vec<_> = match expr {
             Expr::BytesLiteral(_) => return Some(self.library_class_type(smelt_stdlib::PyLibraryClass::Bytes.row())),
+            // The JSON encoder accepts heterogeneous inputs, but its result
+            // is always text, including when a method is chained directly.
+            Expr::Call(call) if self.stdlib_call_rule(call) == Some(RuleId::PyJsonDumps) => {
+                return Some(self.intern_type(Type::PyStr));
+            }
             Expr::Call(call) => {
                 if let Some(name) = self.library_function_name(&call.func) {
                     smelt_stdlib::py_library_functions(&name).collect()
@@ -378,6 +406,9 @@ impl ModuleBuilder<'_> {
                 }
             }
             Expr::Attribute(attribute) => {
+                if let Some(function) = self.library_class_attribute(expr) {
+                    return self.library_type(library_declaration(function.row().signature)?.returns.as_deref()?);
+                }
                 let owner = self.static_receiver_type(&attribute.value, body)?;
                 self.library_members_of(owner, attribute.attr.as_str())
             }
@@ -411,13 +442,38 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let owner = self.static_receiver_type(&method.value, body).or_else(|| Self::is_text_expression(&method.value).then(|| self.intern_type(Type::PyStr)));
-        if owner.is_some_and(|ty| self.ctx.krate.types.get(ty) == Some(&Type::PyStr)) {
-            let rows: Vec<_> = smelt_stdlib::py_library_functions(&format!("builtins.str.{}", method.attr)).collect();
+        if owner.is_some_and(|ty| ty == self.py_exception_type()) {
+            let kind = smelt_stdlib::PyLibraryKind::Method;
+            let rows: Vec<_> = if let Expr::Name(name) = method.value.as_ref()
+                && let Some(local) = self.scope.locals.get(name.id.as_str())
+                && let Some(class) = self.scope.caught_library_classes.get(local)
+            {
+                smelt_stdlib::py_library_functions(&format!("{class}.{}", method.attr))
+                    .filter(|function| function.row().kind == kind)
+                    .collect()
+            } else {
+                smelt_stdlib::py_library_exception_members(method.attr.as_str(), kind).collect()
+            };
+            if !rows.is_empty() {
+                let receiver = self.expression(&method.value, body)?;
+                return self.library_call(&rows, Some(receiver), call, body).map(Some);
+            }
+        }
+        let primitive = match owner.and_then(|ty| self.ctx.krate.types.get(ty)) {
+            Some(Type::PyStr) => Some("str"),
+            Some(Type::PyInt) => Some("int"),
+            None if matches!(method.value.as_ref(), Expr::NumberLiteral(number) if matches!(number.value, Number::Int(_))) => Some("int"),
+            _ => None,
+        };
+        if let Some(name) = primitive {
+            let rows: Vec<_> = smelt_stdlib::py_library_functions(&format!("builtins.{name}.{}", method.attr))
+                .filter(|function| function.row().kind == smelt_stdlib::PyLibraryKind::Method)
+                .collect();
             if rows.is_empty() {
                 return Ok(None);
             }
-            let text = self.expression(&method.value, body)?;
-            return self.library_call(&rows, Some(text), call, body).map(Some);
+            let receiver = self.expression(&method.value, body)?;
+            return self.library_call(&rows, Some(receiver), call, body).map(Some);
         }
         if owner.and_then(|ty| self.library_class_of(ty)).is_none() {
             return Ok(None);
@@ -579,11 +635,35 @@ impl ModuleBuilder<'_> {
         let Some(wanted) = self.library_type(&argument.annotation) else { return true };
         let wants_function = matches!(self.ctx.krate.types.get(wanted), Some(Type::Function(_)));
         let value = argument.value.as_ref();
+        // A mapping and a sequence can have the same call syntax. Resolve
+        // their overloads without evaluating a nested library call twice.
+        if matches!(self.ctx.krate.types.get(wanted), Some(Type::Dict(..) | Type::List(_))) {
+            let wants_dict = matches!(self.ctx.krate.types.get(wanted), Some(Type::Dict(..)));
+            match value {
+                Expr::Dict(_) | Expr::DictComp(_) => return wants_dict,
+                Expr::List(_) | Expr::ListComp(_) => return !wants_dict,
+                _ => {}
+            }
+            let actual = self.static_receiver_type(value, body).or_else(|| self.library_static_type(value, body));
+            match actual.and_then(|ty| self.ctx.krate.types.get(ty)) {
+                Some(Type::Dict(..)) => return wants_dict,
+                Some(Type::List(_)) => return !wants_dict,
+                _ => {}
+            }
+        }
         let known = match value {
             Expr::Lambda(_) => return wants_function,
             Expr::StringLiteral(_) | Expr::FString(_) => Some(Type::PyStr),
             Expr::NumberLiteral(_) => Some(Type::PyInt),
-            _ => self.static_receiver_type(value, body).and_then(|ty| self.ctx.krate.types.get(ty).cloned()),
+            _ => {
+                let actual = self.static_receiver_type(value, body);
+                if matches!(self.ctx.krate.types.get(wanted), Some(Type::PyStr))
+                    && actual.and_then(|ty| self.library_class_of(ty)).is_some_and(|class| class.class == smelt_stdlib::PyLibraryClass::Bytes)
+                {
+                    return false;
+                }
+                actual.and_then(|ty| self.ctx.krate.types.get(ty).cloned())
+            }
         };
         match known {
             Some(Type::Function(_)) => wants_function,

@@ -126,13 +126,16 @@ impl SmeltPyOnError {
             Self::Replace => text.push('\u{FFFD}'),
             Self::Backslash => text.extend(bytes[at].iter().map(|byte| format!("\\x{byte:02x}"))),
             Self::Reference => return Err(smelt_py_error(&["TypeError", "Exception", "BaseException"], "don't know how to handle UnicodeDecodeError in error callback")),
-            Self::Strict => {
-                let what = if at.len() == 1 { format!("byte 0x{:02x} in position {}", bytes[at.start], at.start) } else { format!("bytes in position {}-{}", at.start, at.end - 1) };
-                return Err(smelt_py_error(&["UnicodeDecodeError", "UnicodeError", "ValueError", "Exception", "BaseException"], &format!("'{encoding}' codec can't decode {what}: {reason}")));
-            }
+            Self::Strict => return Err(smelt_py_decode_error(encoding, bytes, at, reason)),
         }
         Ok(())
     }
+}
+
+/// A decoding failure with offsets in the original byte sequence.
+fn smelt_py_decode_error(encoding: &str, bytes: &[u8], at: ::std::ops::Range<usize>, reason: &str) -> Box<dyn ::std::error::Error> {
+    let what = if at.len() == 1 { format!("byte 0x{:02x} in position {}", bytes[at.start], at.start) } else { format!("bytes in position {}-{}", at.start, at.end - 1) };
+    smelt_py_error(&["UnicodeDecodeError", "UnicodeError", "ValueError", "Exception", "BaseException"], &format!("'{encoding}' codec can't decode {what}: {reason}"))
 }
 
 /// A character as a Python escape: `\xe9`, `\u20ac`, `\U0001f600`.

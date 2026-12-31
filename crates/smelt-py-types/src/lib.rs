@@ -29,10 +29,8 @@
 //! `ty` resolves a parameter's type from its *annotation* (or a resolvable
 //! binding); it reports an **unannotated** parameter as dynamic/`Unknown` — it
 //! does not infer a parameter type from a default value or from call sites.
-//! Such dynamic results are dropped by [`displayable_type`], so a genuinely
-//! unannotated parameter stays an explicit boundary and the frontend keeps
-//! requiring an annotation for it. The productive win from `ty` is therefore
-//! **return-type resolution**, which is the dominant blocker family.
+//! [`displayable_type`] drops dynamic results. The frontend can specialize a
+//! function separately for each concrete set of arguments at its call sites.
 //!
 //! # Return type: actual vs. declared
 //!
@@ -56,6 +54,7 @@
 use std::collections::HashMap;
 
 mod check;
+mod constructors;
 pub(crate) mod db;
 
 pub use check::{
@@ -210,11 +209,38 @@ pub fn resolve_module_types(source: &str, module_stem: &str) -> Result<ResolvedM
     let root = SystemPathBuf::from(check::PROGRAM_ROOT);
     let path = root.join(format!("{stem}.py"));
     let files = std::iter::once((path.clone(), source.to_owned())).collect();
-    db::ask(files, vec![root], |db| file_types(db, &path))
+    db::ask(files, vec![root], |db| {
+        program_types(db, &[path])?.pop().context("missing module")
+    })
+}
+
+/// Collect class bindings before visiting calls, independently of import order.
+fn program_types(db: &SmeltTyDb, paths: &[SystemPathBuf]) -> Result<Vec<ResolvedModuleTypes>> {
+    let mut constructors = constructors::Constructors::default();
+    for (index, path) in paths.iter().enumerate() {
+        let file = system_path_to_file(db, path).context("resolve file in ty db")?;
+        let program_file = db.program().program_file(db, file);
+        let parsed = parsed_module(db, program_file.python_file(db)).load(db);
+        constructors.index(
+            index,
+            &SemanticModel::new(db, program_file),
+            &parsed.syntax().body,
+        );
+    }
+    let mut modules = paths
+        .iter()
+        .map(|path| file_types(db, path, &mut constructors))
+        .collect::<Result<Vec<_>>>()?;
+    constructors.finish(db, &mut modules);
+    Ok(modules)
 }
 
 /// The types ty finds in the file at `path` of `db`.
-fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleTypes> {
+fn file_types<'db>(
+    db: &'db SmeltTyDb,
+    path: &SystemPathBuf,
+    constructors: &mut constructors::Constructors<'db>,
+) -> Result<ResolvedModuleTypes> {
     let file = system_path_to_file(db, path).context("resolve file in ty db")?;
 
     // Since ty 0.0.10 the semantic model and the parser are keyed on the
@@ -229,6 +255,7 @@ fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleType
     let environment = ProgramEnvironment::from_program(db.program());
 
     let mut collector = TypeCollector {
+        constructors,
         db,
         environment: &environment,
         model: &model,
@@ -247,7 +274,9 @@ fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleType
 /// type is derived only from the `return` statements in *its own* body, not
 /// those of nested functions (see [`FunctionReturnVisitor`]).
 struct TypeCollector<'a, 'db> {
-    /// `ty` database used to display resolved types.
+    /// Call evidence for classes throughout the program.
+    constructors: &'a mut constructors::Constructors<'db>,
+    /// `ty` project database used to display resolved types.
     db: &'db SmeltTyDb,
     /// Program context a resolved `Type` is rendered against (ty 0.0.10+).
     environment: &'a ProgramEnvironment<'db>,
@@ -513,6 +542,9 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
                     .keyword_receivers
                     .insert(call.arguments.start().to_u32(), spelling);
             }
+        }
+        if let Expr::Call(call) = expr {
+            self.record_constructor(call);
         }
         self.record_display_items(expr);
         self.record_dictionaries(expr);

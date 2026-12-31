@@ -146,10 +146,33 @@ smelt_py_json_decode_tuple!(4; A, B, C, D);
 smelt_py_json_decode_tuple!(5; A, B, C, D, E);
 smelt_py_json_decode_tuple!(6; A, B, C, D, E, F);
 
+/// A JSON document as Unicode characters for the scanner.
+trait SmeltPyJsonInput {
+    fn json_chars(&self) -> Result<Vec<char>, Box<dyn ::std::error::Error>>;
+}
+
+impl SmeltPyJsonInput for str {
+    fn json_chars(&self) -> Result<Vec<char>, Box<dyn ::std::error::Error>> {
+        Ok(self.chars().collect())
+    }
+}
+
+impl SmeltPyJsonInput for String {
+    fn json_chars(&self) -> Result<Vec<char>, Box<dyn ::std::error::Error>> {
+        self.as_str().json_chars()
+    }
+}
+
+impl<T: SmeltPyJsonInput + ?Sized> SmeltPyJsonInput for &T {
+    fn json_chars(&self) -> Result<Vec<char>, Box<dyn ::std::error::Error>> {
+        (**self).json_chars()
+    }
+}
+
 /// `json.loads(text)` at the destination type `T`.
 #[allow(dead_code)]
-fn smelt_py_json_loads<T: SmeltPyJsonDecode>(text: &str) -> Result<T, Box<dyn ::std::error::Error>> {
-    let chars: Vec<char> = text.chars().collect();
+fn smelt_py_json_loads<T: SmeltPyJsonDecode>(text: &(impl SmeltPyJsonInput + ?Sized)) -> Result<T, Box<dyn ::std::error::Error>> {
+    let chars = text.json_chars()?;
     let mut reader = SmeltPyJsonReader { chars: &chars };
     let start = reader.skip_ws(0);
     let (value, end) = reader.value(start).map_err(|(message, at)| smelt_py_json_decode_error(&chars, message, at))?;
@@ -382,5 +405,69 @@ fn smelt_py_json_indent(text: &str, indent: &str) -> String {
         }
     }
     out
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltPyJsonInput_for_SmeltPyBytes when py_json_loads & py_bytes
+impl SmeltPyJsonInput for SmeltPyBytes {
+    fn json_chars(&self) -> Result<Vec<char>, Box<dyn ::std::error::Error>> {
+        let bytes = self.0.as_ref();
+        // A BOM takes precedence. Without one, the first JSON token or
+        // whitespace is ASCII, so its zero bytes identify the code units.
+        let (encoding, input) = match bytes {
+            [0, 0, 0xfe, 0xff, rest @ ..] => ("utf-32-be", rest),
+            [0xff, 0xfe, 0, 0, rest @ ..] => ("utf-32-le", rest),
+            [0xfe, 0xff, rest @ ..] => ("utf-16-be", rest),
+            [0xff, 0xfe, rest @ ..] => ("utf-16-le", rest),
+            [0, 0, _, _, ..] => ("utf-32-be", bytes),
+            [0, _] | [0, _, _, _, ..] => ("utf-16-be", bytes),
+            [_, 0, 0, 0, ..] => ("utf-32-le", bytes),
+            [_, 0] | [_, 0, _, _, ..] => ("utf-16-le", bytes),
+            _ => {
+                return SmeltPyEncoding::Utf8Signed
+                    .decode(bytes, SmeltPyOnError::Strict)?
+                    .json_chars();
+            }
+        };
+        let invalid = |range, reason| smelt_py_decode_error(encoding, bytes, range, reason);
+        let mut chars = Vec::new();
+        let rest = if encoding.starts_with("utf-32") {
+            let (words, tail) = input.as_chunks::<4>();
+            let read = if encoding == "utf-32-le" {
+                u32::from_le_bytes
+            } else {
+                u32::from_be_bytes
+            };
+            for (index, word) in words.iter().enumerate() {
+                let start = bytes.len() - input.len() + index * 4;
+                chars.push(char::from_u32(read(*word)).ok_or_else(|| {
+                    invalid(start..start + 4, "code point not in range(0x110000)")
+                })?);
+            }
+            tail
+        } else {
+            let (words, tail) = input.as_chunks::<2>();
+            let read = if encoding == "utf-16-le" {
+                u16::from_le_bytes
+            } else {
+                u16::from_be_bytes
+            };
+            let mut start = bytes.len() - input.len();
+            for decoded in char::decode_utf16(words.iter().copied().map(read)) {
+                let ch =
+                    decoded.map_err(|_surrogate| invalid(start..start + 2, "illegal encoding"))?;
+                start += ch.len_utf16() * 2;
+                chars.push(ch);
+            }
+            tail
+        };
+        if !rest.is_empty() {
+            return Err(invalid(
+                bytes.len() - rest.len()..bytes.len(),
+                "truncated data",
+            ));
+        }
+        Ok(chars)
+    }
 }
 // @smelt:item-end

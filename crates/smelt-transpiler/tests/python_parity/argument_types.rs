@@ -2,7 +2,10 @@
 //! them: parameters of an abstract collection type, and type parameters with a
 //! bound or constraints.
 
-use crate::common::{TestResult, ensure};
+use std::fs;
+
+use super::class_methods_across_modules::{MANIFEST, verified_modules};
+use crate::common::{TempProject, TestResult, ensure, smelt_in};
 use crate::verified_program;
 
 /// Behaviour, against `CPython`: parameters annotated with the types of
@@ -178,5 +181,159 @@ fn overloads_of_fewer_parameters() -> TestResult {
         program.contains("fn cut_form1(text: &String, sep: ()) -> SmeltPyInt")
             && program.contains("fn area_form1(side: &SmeltPyInt, name: ()) -> SmeltPyInt"),
         format!("the short overloads have no copy of their own:\n{program}"),
+    )
+}
+
+/// Concrete calls supply both the parameter types and the missing result
+/// type, including a call inside another specialized function.
+#[test]
+fn arguments_without_annotations() -> TestResult {
+    let program = verified_program("inferred_arguments")?;
+    for signature in [
+        "fn twice_int(value: &SmeltPyInt) -> SmeltPyInt",
+        "fn twice_str(value: &String) -> String",
+    ] {
+        ensure(program.contains(signature), format!("missing {signature}"))?;
+    }
+    Ok(())
+}
+
+/// A loop yields typed pairs. A second generator with no arguments must
+/// still get a distinct copy, and both of its yields must agree.
+#[test]
+fn inferred_generator_items() -> TestResult {
+    verified_program("inferred_generators").map(|_| ())
+}
+
+/// A method may need a separate body per argument type. Calls through a
+/// specialized function and through another method keep the same receiver.
+#[test]
+fn inferred_method_arguments() -> TestResult {
+    verified_program("inferred_methods").map(|_| ())
+}
+
+/// A constructor gives its stored fields the types supplied at calls.
+#[test]
+fn inferred_constructor_arguments() -> TestResult {
+    verified_program("inferred_constructors").map(|_| ())
+}
+
+/// A selected lambda takes its parameter types from the immediate call.
+/// The selection runs once before the arguments, whichever branch wins.
+#[test]
+fn selected_lambda() -> TestResult {
+    verified_program("selected_lambda").map(|_| ())
+}
+
+/// Integers use the same exact magnitude through typed and dynamic calls.
+#[test]
+fn integer_bits() -> TestResult {
+    verified_program("integer_bits").map(|_| ())
+}
+
+/// Concrete calls infer the result through branches, handlers and else.
+#[test]
+fn inferred_return_paths() -> TestResult {
+    verified_modules("return_paths")
+}
+
+/// A JSON payload and a typed fallback can share a tuple result in
+/// either source order, with arithmetic on the independent status field.
+#[test]
+fn json_return_paths() -> TestResult {
+    verified_program("json_return_paths").map(drop)
+}
+
+/// Keep a value return even on the fallthrough cases. A function with
+/// no value returns already has the result type None.
+fn managed_return_source(leaves: bool, suppresses: bool) -> String {
+    let exit = if suppresses {
+        "bool:\n        return True"
+    } else {
+        "None:\n        pass"
+    };
+    let body = if leaves {
+        "return x"
+    } else {
+        "if x:\n            return x"
+    };
+    format!(
+        "class Manager:\n    def __enter__(self) -> int:\n        return 1\n    def __exit__(self, *exc: object) -> {exit}\n\ndef f(x):\n    with Manager():\n        {body}\nprint(f(42))\n"
+    )
+}
+
+/// A handler can resume after the try even if the body always returns.
+/// A context manager can resume after suppressing an exception.
+#[test]
+fn try_return_paths() -> TestResult {
+    let document: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../proofs/cases/python_exits.json"))?;
+    let cases = document
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing cases")?;
+    for case in cases {
+        let suite = |key: &str| {
+            if case[key] == true {
+                "return x"
+            } else {
+                "pass"
+            }
+        };
+        let source = case["suppression"].as_bool().map_or_else(
+            || format!(
+                "def f(x):\n    try:\n        {}\n    except ValueError:\n        return x\n    except TypeError:\n        {}\n    else:\n        {}\nprint(f(42))\n",
+                suite("body"), suite("handlers"), suite("otherwise")
+            ),
+            |suppresses| managed_return_source(case["body"] == true, suppresses),
+        );
+        let project = TempProject::new()?;
+        let root = project.path();
+        fs::create_dir_all(root.join("src"))?;
+        fs::write(root.join("Smelt.toml"), MANIFEST)?;
+        fs::write(root.join("src/main.py"), source)?;
+        let result = smelt_in(root, &["build"]);
+        if case["answer"] == true {
+            result?;
+        } else {
+            let Err(error) = result else {
+                return Err(format!("inferred a result despite fallthrough: {case}").into());
+            };
+            ensure(
+                error
+                    .to_string()
+                    .contains("must have an explicit return type annotation"),
+                format!("{case}: {error}"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Default callbacks retain the signature of local functions, imported
+/// aliases and module members, including when stored by a constructor.
+#[test]
+fn callback_defaults() -> TestResult {
+    verified_modules("callback_defaults")
+}
+
+/// A missing method signature rolls back the class and its pending bodies together.
+#[test]
+fn failed_class_keeps_the_signature_error() -> TestResult {
+    let project = TempProject::new()?;
+    let root = project.path();
+    fs::create_dir_all(root.join("src"))?;
+    fs::write(root.join("Smelt.toml"), MANIFEST)?;
+    fs::write(
+        root.join("src/main.py"),
+        "class Box:\n    def __init__(self, value: int):\n        self.value = value\n\n    def choose(self, other):\n        return other\n",
+    )?;
+    let Err(error) = smelt_in(root, &["build"]) else {
+        return Err("expected a missing method signature".into());
+    };
+    let message = error.to_string();
+    ensure(
+        message.contains("Box.choose") && !message.contains("unknown class field"),
+        message,
     )
 }

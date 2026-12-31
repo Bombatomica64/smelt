@@ -2,7 +2,7 @@
 
 import os
 import os.path as path
-from os.path import join, splitext
+from os.path import expanduser, join, splitext
 from tempfile import TemporaryDirectory
 
 SPELLINGS = [
@@ -84,6 +84,12 @@ def show_files(folder: str) -> None:
             path.islink(at),
         )
     print(path.getsize(file), os.readlink(link) == file)
+    print(path.realpath(link, strict=True) == path.realpath(file))
+    print(path.realpath(broken) == join(path.realpath(folder), "nothing"))
+    try:
+        path.realpath(broken, strict=True)
+    except FileNotFoundError:
+        print("missing target")
     try:
         path.getsize(join(folder, "nothing"))
     except FileNotFoundError as error:
@@ -95,3 +101,9 @@ show_joins()
 show_relative()
 with TemporaryDirectory() as made:
     show_files(made)
+
+os.environ["HOME"] = "/users/example//"
+print(expanduser("~"), os.path.expanduser("~/./docs//"))
+print(expanduser("a/~/b"), expanduser("~smelt-missing-account-19341/doc"))
+os.environ["HOME"] = "/"
+print(expanduser("~"), expanduser("~/data"))

@@ -377,6 +377,10 @@ impl FnKind {
 /// panicked indexing the module body.
 #[derive(Debug, Clone, Default)]
 struct FnScope {
+    /// Lowered context managers with neither normal nor suppressed continuation.
+    leaving_managers: HashSet<TextRange>,
+    /// The qualified library class named by a single-class except clause.
+    caught_library_classes: HashMap<smelt_hir::LocalId, String>,
     /// In-scope locals by source name.
     locals: HashMap<String, smelt_hir::LocalId>,
     /// Those of them that a `:=` gave a value.
@@ -1090,6 +1094,7 @@ include!("lowering/operator_methods.rs");
 include!("lowering/method_aliases.rs");
 // The orders of `@total_ordering`.
 include!("lowering/total_ordering.rs");
+include!("lowering/dict_subclasses.rs");
 // The methods that may answer `NotImplemented`.
 include!("lowering/declined_operators.rs");
 // `type(x) is type(y)` and `type(x) is C`.

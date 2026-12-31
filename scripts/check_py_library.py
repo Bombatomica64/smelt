@@ -18,14 +18,21 @@ as one positional argument.
 from __future__ import annotations
 
 import ast
+import datetime
+import http.client
 import importlib
 import inspect
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
+import types
+import urllib.error
+import urllib.parse
+import zoneinfo
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from inspect import Parameter
@@ -41,6 +48,17 @@ TEXT = "encoding=None, errors=None, text=None, universal_newlines=None"
 # CPython gives these a text signature that leaves out what they take, or none.
 # The parameters are typeshed's (`stdlib/builtins.pyi`, `stdlib/typing.pyi`).
 TYPESHED = {
+    "http.client.HTTPResponse.__exit__": "(self, /, *exc_info)",
+    "time.time": "()",
+    "time.monotonic": "()",
+    "time.perf_counter": "()",
+    "zoneinfo.ZoneInfo": "(key)",
+    "datetime.date": "(year, month, day)",
+    "datetime.datetime.isoformat": "(self, sep='T', timespec='auto')",
+    "datetime.datetime.astimezone": "(self, tz=None)",
+    "datetime.datetime.replace": "(self, year=..., month=..., day=..., hour=..., minute=..., second=..., microsecond=..., tzinfo=..., *, fold=...)",
+    "datetime.datetime.date": "(self, /)",
+    "datetime.timedelta": "(days=0, seconds=0, microseconds=0, milliseconds=0, minutes=0, hours=0, weeks=0)",
     "builtins.bytes.startswith": "(self, prefix, start=None, end=None, /)",
     "builtins.bytes.endswith": "(self, suffix, start=None, end=None, /)",
     "builtins.bytes.hex": "(self, sep=None, bytes_per_sep=1)",
@@ -56,6 +74,18 @@ TYPESHED = {
     "subprocess.call": f"({PROCESS}, {TEXT}, timeout=None)",
     "subprocess.check_call": f"({PROCESS}, {TEXT}, timeout=None)",
 }
+
+
+# Before 3.13 the primitive lock methods expose no inspectable signatures.
+if sys.version_info < (3, 13):
+    TYPESHED.update({
+        "threading.Lock": "()",
+        "threading.Lock.acquire": "(self, /, blocking=True, timeout=-1)",
+        "threading.Lock.release": "(self, /)",
+        "threading.Lock.locked": "(self, /)",
+        "threading.Lock.__enter__": "(self, /)",
+        "threading.Lock.__exit__": "(self, /, *exc_info)",
+    })
 
 
 @dataclass
@@ -96,8 +126,24 @@ def denoted(name: str) -> object:
 def samples() -> dict[str, object]:
     """An instance of each class, for the attributes only an instance has."""
     folder = Path(tempfile.gettempdir())
+    incoming, outgoing = socket.socketpair()
+    with incoming, outgoing:
+        outgoing.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        response = http.client.HTTPResponse(incoming)
+        response.begin()
+        response.close()
     failure = FileNotFoundError(2, "No such file", "one", None, "two")
     return {
+        "http.client.HTTPResponse": response,
+        "urllib.error.URLError": urllib.error.URLError("offline"),
+        "urllib.error.HTTPError": urllib.error.HTTPError(
+            "http://example.org/", 404, "Not Found", response.headers, response
+        ),
+        "zoneinfo.ZoneInfo": zoneinfo.ZoneInfo("UTC"),
+        "urllib.parse.ParseResult": urllib.parse.urlparse("https://example.org/"),
+        "datetime.date": datetime.date.today(),
+        "datetime.datetime": datetime.datetime.now(datetime.timezone.utc),
+        "datetime.timedelta": datetime.timedelta(),
         "pathlib.Path": folder,
         "io.TextIOWrapper": open(os.devnull),
         "io.BufferedIOBase": open(os.devnull, "rb"),
@@ -166,7 +212,7 @@ def library_parameters(row: Row, value: object) -> list[Parameter] | None:
         found = list(inspect.signature(told).parameters.values())
     except (TypeError, ValueError):
         return None
-    return found[1:] if isinstance(value, classmethod) else found
+    return found[1:] if isinstance(value, (classmethod, types.ClassMethodDescriptorType)) else found
 
 
 def is_other_default(own: Parameter, library: Parameter) -> bool:
@@ -254,6 +300,8 @@ def is_answer(value: object, answer: str) -> bool:
 def check_property(row: Row, holders: dict[str, object]) -> list[str]:
     """What is wrong with a row for an attribute."""
     owner, _, member = row.name.rpartition(".")
+    if row.kind == "ClassAttribute":
+        holders = {owner: denoted(owner)}
     taken, answer = parameters(row.signature)
     # An overload is for the receivers the annotation of `self` says.
     receiver = str(taken[0].annotation) if taken else ""
@@ -275,7 +323,7 @@ def check_property(row: Row, holders: dict[str, object]) -> list[str]:
 
 def check_row(row: Row, holders: dict[str, object]) -> list[str]:
     """What is wrong with `row`."""
-    if row.kind == "Property":
+    if row.kind in ("Property", "ClassAttribute"):
         return check_property(row, holders)
     owner, _, member = row.name.rpartition(".")
     value = next(
@@ -286,6 +334,10 @@ def check_row(row: Row, holders: dict[str, object]) -> list[str]:
         ),
         MISSING,
     )
+    # Some wrappers delegate methods to a stream stored on the instance.
+    if value is MISSING and owner in holders:
+        bound = getattr(holders[owner], member, None)
+        value = getattr(inspect.unwrap(bound), "__func__", MISSING)
     if value is MISSING:
         return ["CPython has no such function"]
     library = library_parameters(row, value)
@@ -303,7 +355,7 @@ def check_row(row: Row, holders: dict[str, object]) -> list[str]:
 def unmapped(rows: list[Row]) -> list[str]:
     """The parameters of CPython's that no row of a function takes."""
     lines = []
-    for name in dict.fromkeys(row.name for row in rows if row.kind != "Property"):
+    for name in dict.fromkeys(row.name for row in rows if row.kind not in ("Property", "ClassAttribute")):
         overloads = [row for row in rows if row.name == name]
         library = library_parameters(overloads[0], denoted(name)) or []
         taken = {

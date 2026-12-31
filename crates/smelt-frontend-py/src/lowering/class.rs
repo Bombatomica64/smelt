@@ -129,16 +129,27 @@ impl ModuleBuilder<'_> {
         module: &ModModule,
         hir_module: &mut Module,
     ) -> Result<(), SmeltError> {
+        let expanded = self.with_dict_methods(class)?;
+        let base_definition = expanded.as_ref().unwrap_or(class);
+        let specialized = self.with_callback_instances(base_definition)?;
+        let definition = specialized.as_ref().unwrap_or(base_definition);
         let before = self.class_fields.get(class_name_str).cloned();
         // The class's own parameters are type parameters in its fields and
         // methods.
         let params = self.class_type_param_names(class);
         let enclosing = std::mem::replace(&mut self.function_type_params, params.clone());
         let enclosing_bounds = self.enter_bounds(&params, class.type_params.as_deref(), ParamBounds::new());
-        let result = self.lower_class_def(class, class_name_str, module, hir_module);
+        let result = self.lower_class_def(definition, class_name_str, module, hir_module);
         self.param_bounds = enclosing_bounds;
         self.function_type_params = enclosing;
         if result.is_err() {
+            // The queued methods depend on the layout we are rolling back.
+            // Lowering them afterwards would report their own fields as missing.
+            self.deferred_bodies.retain(|job| {
+                !class.range.contains_range(job.func.range)
+                    || job.scope.qualname.as_deref().and_then(|name| name.rsplit_once('.'))
+                        .is_none_or(|(owner, _)| owner != class_name_str)
+            });
             match before {
                 Some(fields) => {
                     self.class_fields.insert(class_name_str.to_owned(), fields);
@@ -200,7 +211,11 @@ impl ModuleBuilder<'_> {
         // An exception root's base is a builtin exception class, which is no
         // program class: what it contributes is synthesized on the root
         // (`exception_root_members`).
-        let base = declared_base.filter(|_| !self.is_exception_root(class_name_str));
+        let base = if self.inherits_dict(class) {
+            Some(self.intern_name(DICT_BASE))
+        } else {
+            declared_base.filter(|_| !self.is_exception_root(class_name_str))
+        };
         if is_protocol {
             return self.protocol_def(
                 class,
@@ -919,14 +934,26 @@ impl ModuleBuilder<'_> {
                         // and codegen emits the `obj.name()` call.
                         let is_property = self.is_property_getter(func);
                         let is_classmethod = self.is_classmethod(func)?;
-                        let mid = self.class_method_with_receiver(
+                        let mid = match self.class_method_with_receiver(
                             class_name_str,
                             class_sym,
                             class_ty,
                             func,
                             false,
                             reserved_slot,
-                        )?;
+                        ) {
+                            Ok(item) => item,
+                            Err(error) if self.defer_method_signature(class_name_str, method_name, &error) => {
+                                // Only the standalone signature failed. A concrete
+                                // call can still type the method as a function
+                                // with its receiver as the first argument.
+                                if let Some(methods) = self.class_methods.get_mut(class_name_str) {
+                                    methods.remove(method_name);
+                                }
+                                continue;
+                            }
+                            Err(error) => return Err(error),
+                        };
                         self.rename_materialized_descriptor_callable(class_name_str, func, mid)?;
                         if is_property {
                             let descriptor = self.property_descriptor(func, mid)?;
@@ -1309,6 +1336,7 @@ impl ModuleBuilder<'_> {
         }
 
         let mut collected: Vec<Field> = Vec::new();
+        let mut writes = None;
         for initializer in initializers {
             // Parameter name -> declared type, skipping `self` / `cls`.
             let mut param_types: HashMap<&str, TypeId> = HashMap::new();
@@ -1316,7 +1344,7 @@ impl ModuleBuilder<'_> {
                 let param = &param_with_default.parameter;
                 let param_ty = match param.annotation.as_deref() {
                     Some(annotation) => self.annotation_to_hir(annotation)?,
-                    None => self.unannotated_param_ty(param),
+                    None => self.unannotated_param_ty(param, param_with_default.default.as_deref()),
                 };
                 param_types.insert(param.name.as_str(), param_ty);
             }
@@ -1340,31 +1368,13 @@ impl ModuleBuilder<'_> {
                 }));
             }
 
-            // `self.a, self.b = a, b` declares each field as the matching
-            // single assignment would.
-            let statements = initializer.body.iter().flat_map(|statement| match statement {
-                Stmt::Assign(assign) => match (assign.targets.as_slice(), assign.value.as_ref()) {
-                    ([Expr::Tuple(targets)], Expr::Tuple(values)) if targets.elts.len() == values.elts.len() => targets
-                        .elts
-                        .iter()
-                        .zip(&values.elts)
-                        .map(|(target, value)| {
-                            let mut single = assign.clone();
-                            single.targets = vec![target.clone()];
-                            single.value = Box::new(value.clone());
-                            Stmt::Assign(single)
-                        })
-                        .collect::<Vec<_>>(),
-                    _ => vec![statement.clone()],
-                },
-                _ => vec![statement.clone()],
-            });
-            for statement in &statements.collect::<Vec<_>>() {
+            for statement in &constructor_statements(initializer) {
                 let Some((field_name, field_ty, target)) = self.constructor_field_declaration(
                     statement,
                     &receivers,
                     &param_types,
-                    class.name.as_str(),
+                    class,
+                    &mut writes,
                     &class_variable_types,
                 )?
                 else {
@@ -1402,13 +1412,14 @@ impl ModuleBuilder<'_> {
     /// attribute shadowing a class variable has that variable's type when the
     /// value's own is not knowable before lowering, and `self.x = Class.var`
     /// takes the class variable's type.
-    #[expect(clippy::too_many_arguments, reason = "one statement and the four facts about its class it is read against")]
+    #[expect(clippy::too_many_arguments, reason = "one statement and the facts about its class it is read against")]
     fn constructor_field_declaration(
         &mut self,
         statement: &Stmt,
         receivers: &HashSet<&str>,
         param_types: &HashMap<&str, TypeId>,
-        class_name: &str,
+        class: &StmtClassDef,
+        writes: &mut Option<Puts>,
         class_variable_types: &HashMap<&str, TypeId>,
     ) -> Result<Option<(String, TypeId, TextRange)>, SmeltError> {
         /// `<instance>.<name>` as an assignment target, or `None` otherwise.
@@ -1444,6 +1455,7 @@ impl ModuleBuilder<'_> {
                 };
                 // `self.x = Class.var`: a class variable of this class (not
                 // registered yet) or of a class lowered before it.
+                let class_name = class.name.as_str();
                 let class_variable_value = match assign.value.as_ref() {
                     Expr::Attribute(value) => match value.value.as_ref() {
                         Expr::Name(owner) if owner.id.as_str() == class_name => {
@@ -1453,7 +1465,7 @@ impl ModuleBuilder<'_> {
                             .items
                             .get(owner.id.as_str())
                             .and_then(|item| match self.item_ref(*item) {
-                                Item::Class(class) => Some(class.name),
+                                Item::Class(owner_class) => Some(owner_class.name),
                                 _ => None,
                             })
                             .and_then(|class_sym| self.class_variable(class_sym, value.attr.as_str()))
@@ -1464,6 +1476,11 @@ impl ModuleBuilder<'_> {
                 };
                 Ok(self
                     .given_value_type(assign.value.as_ref(), target.range(), param_types)
+                    .or_else(|| {
+                        let kind = self.empty_container(&assign.value)?;
+                        let puts = writes.get_or_insert_with(|| field_puts(class)).get(field_name)?;
+                        self.filled_type(&kind, &puts.iter().collect::<Vec<_>>(), self.span(assign.value.range()))
+                    })
                     .or(class_variable_value)
                     .or_else(|| class_variable_types.get(field_name).copied())
                     .map(|field_ty| (field_name.to_owned(), field_ty, target.range())))
@@ -1476,14 +1493,15 @@ impl ModuleBuilder<'_> {
     /// without lowering the constructor body.
     ///
     /// This pass runs before any method body is lowered, so it cannot ask the
-    /// expression lowerer for a type. Three value shapes carry one anyway:
+    /// expression lowerer for a type. These value shapes carry one anyway:
     ///
     /// * a reference to an `__init__` parameter — the parameter's type;
     /// * a scalar literal (`0`, `1.5`, `"s"`, `True`, `None`);
+    /// * arithmetic over scalar parameters and literals;
     /// * a constructor call for a class already registered in this module —
     ///   `self.inner = Inner()` — which yields that class's type.
     ///
-    /// Anything else (a call result, an operator expression, an empty container
+    /// Anything else (a call result, an empty container
     /// with no element type) returns `None` and simply does not declare a
     /// field; guessing would be worse than leaving it undeclared.
     fn constructor_value_type(
@@ -1492,6 +1510,11 @@ impl ModuleBuilder<'_> {
         param_types: &HashMap<&str, TypeId>,
     ) -> Option<TypeId> {
         match value {
+            Expr::BinOp(_) | Expr::UnaryOp(_) => self.field_arithmetic_type(value, param_types),
+            Expr::BoolOp(op) if op.op == BoolOp::Or => {
+                let [Expr::Name(name), fallback] = op.values.as_slice() else { return None; };
+                self.empty_fallback_type(*param_types.get(name.id.as_str())?, fallback)
+            }
             Expr::Name(name) => param_types.get(name.id.as_str()).copied(),
             Expr::NumberLiteral(number) => match &number.value {
                 Number::Int(_) => Some(self.intern_type(Type::PyInt)),
@@ -1506,6 +1529,37 @@ impl ModuleBuilder<'_> {
             Expr::Call(call) => self.unlowered_construction_type(call, param_types),
             _ => None,
         }
+    }
+
+    /// Reuse expression lowering for a computed field before its method
+    /// has a body. Only scalar operands are self-contained here. An object
+    /// could dispatch to a method we have yet to declare.
+    fn field_arithmetic_type(&mut self, value: &Expr, params: &HashMap<&str, TypeId>) -> Option<TypeId> {
+        fn scalar(builder: &ModuleBuilder<'_>, expr: &Expr, params: &HashMap<&str, TypeId>) -> bool {
+            match expr {
+                Expr::BinOp(op) => scalar(builder, &op.left, params) && scalar(builder, &op.right, params),
+                Expr::UnaryOp(op) => scalar(builder, &op.operand, params),
+                Expr::Name(name) => matches!(
+                    params.get(name.id.as_str()).and_then(|ty| builder.ctx.krate.types.get(*ty)),
+                    Some(Type::PyInt | Type::Float | Type::PyStr | Type::Bool)
+                ),
+                Expr::NumberLiteral(_) | Expr::StringLiteral(_) | Expr::BooleanLiteral(_) => true,
+                _ => false,
+            }
+        }
+        if !scalar(self, value, params) {
+            return None;
+        }
+        let span = self.span(value.range());
+        self.with_fn_scope(FnKind::Sync, |this| {
+            let mut body = Body::new(None, span);
+            let mut ordered = params.iter().collect::<Vec<_>>();
+            ordered.sort_unstable_by_key(|(name, _)| **name);
+            for (name, ty) in ordered {
+                this.nested_local(name, *ty, span, &mut body);
+            }
+            this.supplied_type(value, None, &mut body)
+        })
     }
 
     /// Returns whether `__init__` directly assigns the named instance field.
@@ -2492,7 +2546,7 @@ impl ModuleBuilder<'_> {
 
                 let param_ty = match p.annotation.as_deref() {
                     Some(ann) => this.annotation_to_hir(ann)?,
-                    None => this.unannotated_param_ty(p),
+                    None => this.unannotated_param_ty(p, param_with_default.default.as_deref()),
                 };
 
                 // A parameter with a default takes `None` when the caller
@@ -2602,4 +2656,25 @@ impl ModuleBuilder<'_> {
     }
 
     // Class helper lowering continues in `class_init.rs`.
+}
+
+/// Pair each field in a parallel assignment with its own initializer.
+fn constructor_statements(initializer: &StmtFunctionDef) -> Vec<Stmt> {
+    initializer.body.iter().flat_map(|statement| match statement {
+        Stmt::Assign(assign) => match (assign.targets.as_slice(), assign.value.as_ref()) {
+            ([Expr::Tuple(targets)], Expr::Tuple(values)) if targets.elts.len() == values.elts.len() => targets
+                .elts
+                .iter()
+                .zip(&values.elts)
+                .map(|(target, value)| {
+                    let mut single = assign.clone();
+                    single.targets = vec![target.clone()];
+                    single.value = Box::new(value.clone());
+                    Stmt::Assign(single)
+                })
+                .collect::<Vec<_>>(),
+            _ => vec![statement.clone()],
+        },
+        _ => vec![statement.clone()],
+    }).collect()
 }

@@ -37,4 +37,10 @@ broken False True False False True
 nothing False False False False False
 . True True False True False
 4 True
+True
+True
+missing target
 2 No such file or directory True
+/users/example /users/example/./docs//
+a/~/b ~smelt-missing-account-19341/doc
+/ /data

@@ -7,7 +7,7 @@
 //!
 //! Run with: `cargo test -p smelt-frontend-py --features ty ty_resolution`
 
-use super::{ensure, ensure_eq, item, lower_module};
+use super::{ensure, ensure_eq, item, lower_errors, lower_module};
 use crate::HirCtx;
 use smelt_hir::{Item, Type};
 
@@ -39,10 +39,8 @@ fn function_without_return_annotation_lowers() -> Result<(), String> {
 /// from their bodies and lower together.
 ///
 /// This exercises the dominant blocker family from the library probes: plain
-/// `def`s with no `-> T`. (Unannotated *parameters* are a separate, deferred
-/// case: `ty` reports an unannotated parameter as dynamic, so those still
-/// require a source annotation — see the module-level note in
-/// `smelt-py-types`.)
+/// `def`s with no `-> T`. Call-site parameter specialization is exercised
+/// separately by the Python argument parity tests.
 #[test]
 fn multiple_unannotated_functions_lower() -> Result<(), String> {
     let source = concat!(
@@ -212,4 +210,46 @@ fn unannotated_return_still_resolves_via_ty() -> Result<(), String> {
         "ty-inferred return type for unannotated function",
     )?;
     Ok(())
+}
+
+/// Without a caller, the parameter can stay dynamic when the function
+/// already declares its result.
+#[test]
+fn unused_parameter_keeps_its_dynamic_type() -> Result<(), String> {
+    let source = "def unused(value) -> int:\n    return 1\n";
+    let mut ctx = HirCtx::new();
+    let module_id = lower_module(source, &mut ctx)?;
+    let module = crate::tests::module(&ctx, module_id)?;
+    let [id] = module.items.as_slice() else {
+        return Err("expected one function".to_owned());
+    };
+    let Item::Function(function) = item(&ctx, *id)? else {
+        return Err("expected a function".to_owned());
+    };
+    let [param] = function.params.as_slice() else {
+        return Err("expected one parameter".to_owned());
+    };
+    ensure_eq(
+        &ctx.krate.types.get(param.ty),
+        &Some(&Type::PyValue),
+        "uncalled parameter type",
+    )
+}
+
+/// When the return type depends on the argument, no caller supplies it.
+/// The module must report that missing result even after another error.
+#[test]
+fn unresolved_return_survives_another_error() -> Result<(), String> {
+    let source = "def unused(value):\n    return value\n\nprint(undefined_name)\n";
+    let errors = lower_errors(source, &mut HirCtx::new())?;
+    ensure(
+        errors.iter().any(|error| {
+            error
+                .message
+                .contains("function 'unused' must have an explicit return type annotation")
+        }) && errors
+            .iter()
+            .any(|error| error.message.contains("undefined_name")),
+        "expected the uncalled function and the invalid read",
+    )
 }

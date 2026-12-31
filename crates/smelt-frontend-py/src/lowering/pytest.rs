@@ -172,51 +172,85 @@ impl ModuleBuilder<'_> {
         names
     }
 
+    /// Reuse a result layout already returned by the function. Only slots
+    /// already dynamic on that path (for example JSON data) may differ.
+    fn fits_return_layout(&self, source: TypeId, layout: TypeId) -> bool {
+        if source == layout {
+            return true;
+        }
+        let types = &self.ctx.krate.types;
+        match (types.get(source), types.get(layout)) {
+            (_, Some(Type::PyValue)) => true,
+            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) => {
+                parts.len() == slots.len() && parts.iter().zip(slots).all(|(&part, &slot)| self.fits_return_layout(part, slot))
+            }
+            _ => false,
+        }
+    }
+
+    /// Convert the other paths just as an explicit return annotation would.
+    fn inferred_return_layout(&mut self, body: &mut Body) -> Result<Option<TypeId>, SmeltError> {
+        let none = self.intern_type(Type::UNDEFINED);
+        let returns = body.stmts.iter().enumerate().filter_map(|(index, stmt)| match stmt {
+            HirStmt::Return(value) => Some((index, *value, value.map_or(none, |id| Self::expr_ty(body, id)))),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let Some(layout) = returns.iter().map(|&(_, _, ty)| ty).find(|&slot| {
+            returns.iter().all(|&(_, _, ty)| self.fits_return_layout(ty, slot))
+        }) else {
+            return Ok(None);
+        };
+        for (index, value, ty) in returns {
+            if ty != layout {
+                let Some(id) = value else { return Ok(None) };
+                let converted = self.at_dynamic_slot(id, layout, body)?;
+                if let Some(stmt) = body.stmts.get_mut(index) {
+                    *stmt = HirStmt::Return(Some(converted));
+                }
+            }
+        }
+        Ok(Some(layout))
+    }
+
     /// [`Self::function_def`] with its type parameters in scope.
     fn function_def_inner(&mut self, func: &StmtFunctionDef, type_param_names: &[String]) -> Result<ItemId, SmeltError> {
         let name_str = func.name.as_str();
         let name = self.intern_name(name_str);
 
-        // Return type — required except for pytest test functions, where an
-        // omitted annotation is treated as `-> None`. `resolve_return_ty`
-        // reconciles any declared annotation with `ty`'s inferred *actual*
-        // returned type, preferring the accurate type. Only a
-        // genuinely unresolved, unannotated case falls through to the error.
-        let generator = self.generator_signature(func)?;
-        let annotated_return_ty = if let Some((generator_ty, _)) = generator {
-            generator_ty
-        } else if self.is_pytest_test_function(func) && func.returns.is_none() {
-            self.intern_type(Type::UNDEFINED)
+        // A per-call copy can know more than the checker did at the
+        // declaration. Its parameters are concrete and its body lowers now.
+        let infer_yield = self.defer_bodies == BodyLowering::Eager
+            && func.returns.is_none() && !func.is_async && is_generator_function(func);
+        let generator = if infer_yield { None } else { self.generator_signature(func)? };
+        let declared = if let Some((generator_ty, _)) = generator {
+            Some(generator_ty)
+        } else if infer_yield || (self.is_pytest_test_function(func) && func.returns.is_none()) {
+            Some(self.intern_type(Type::UNDEFINED))
         } else {
-            match self.resolve_return_ty(func, func.returns.as_deref(), ReturnOwner::Function) {
-                Some(ty) => ty,
-                None => {
-                    return Err(SmeltError::type_constraint(
-                        self.span(func.range),
-                        format!(
-                            "function '{name_str}' must have an explicit return type annotation"
-                        ),
-                    ));
-                }
-            }
+            self.resolve_return_ty(func, func.returns.as_deref(), ReturnOwner::Function)
         };
-        let return_ty = if func.is_async {
-            self.future_type(annotated_return_ty)
-        } else {
-            annotated_return_ty
-        };
-
         let func_span = self.span(func.range);
+        let missing_result = || SmeltError::type_constraint(
+            func_span,
+            format!("function '{name_str}' must have an explicit return type annotation"),
+        );
+        // Skip bodies that cannot supply a result even if no manager
+        // suppresses exceptions. Check actual suppression after lowering.
+        if declared.is_none() && (func.returns.is_some() || self.defer_bodies == BodyLowering::Deferred
+            || !Self::leaves_with(&func.body, &|_| true)) {
+            return Err(missing_result());
+        }
+
         // The body is lowered in a fresh function scope, restored on every
         // exit -- including a failed parameter annotation -- so nothing of this
         // function leaks into the items and module statements lowered after it.
         let generator_scope = generator.map(|(_, scope)| scope);
-        let (fn_body, params, variadics, deferred) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
+        let (mut fn_body, params, variadics, deferred, signature) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
             this.scope.qualname = Some(name_str.to_owned());
             let mut fn_body = Body::new(None, func_span);
             this.scope.generator = generator_scope;
-            this.scope.returned = Some(annotated_return_ty);
-            if generator_scope.is_some() {
+            this.scope.returned = declared;
+            if infer_yield || generator_scope.is_some() {
                 fn_body.set_generator(true);
             }
             let mut params: Vec<Param> = Vec::new();
@@ -283,7 +317,9 @@ impl ModuleBuilder<'_> {
 
                 let param_ty = match p.annotation.as_deref() {
                     Some(ann) => this.annotation_to_hir(ann)?,
-                    None => this.unannotated_param_ty(p),
+                    None => this.resolved_param_ty(p).or_else(|| {
+                        this.omitted_argument_type(param_with_default.default.as_deref()?)
+                    }).unwrap_or_else(|| this.unannotated_param_ty(p, param_with_default.default.as_deref())),
                 };
 
                 // A parameter with a default takes `None` when the caller
@@ -329,9 +365,26 @@ impl ModuleBuilder<'_> {
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;
-            Ok((fn_body, params, variadics, deferred))
+            if declared.is_none() && !Self::leaves_with(&func.body, &|range| this.scope.leaving_managers.contains(&range)) {
+                return Err(missing_result());
+            }
+            Ok((fn_body, params, variadics, deferred, this.scope.generator))
         })?;
 
+        let result = if infer_yield {
+            let inferred = signature.ok_or_else(missing_result)?;
+            self.intern_type(Type::Generator {
+                is_async: false,
+                yield_ty: inferred.yielded,
+                return_ty: inferred.returned,
+                next_ty: inferred.sent,
+            })
+        } else if let Some(ty) = declared {
+            ty
+        } else {
+            self.inferred_return_layout(&mut fn_body)?.ok_or_else(missing_result)?
+        };
+        let return_ty = if func.is_async { self.future_type(result) } else { result };
         let body_id = self.ctx.krate.push_body(fn_body);
         if let Some(scope) = deferred {
             self.defer_body(func, body_id, scope, name_str);

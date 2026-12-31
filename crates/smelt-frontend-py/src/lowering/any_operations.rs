@@ -9,7 +9,7 @@
 
 /// The methods of Python's own types that a dynamic value answers.
 const DYNAMIC_METHODS: &[&str] = &[
-    "__getitem__", "__setitem__", "__delitem__", "__next__", "add", "append", "appendleft", "capitalize", "clear", "copy", "count", "difference", "difference_update", "discard", "endswith", "extend",
+    "__getitem__", "__setitem__", "__delitem__", "__next__", "add", "append", "appendleft", "bit_length", "capitalize", "clear", "copy", "count", "difference", "difference_update", "discard", "endswith", "extend",
     "extendleft", "find", "get", "index", "insert", "intersection", "intersection_update", "isalnum", "isalpha", "isdecimal", "isdigit", "isdisjoint", "isspace", "issubset", "issuperset",
     "items", "join", "keys", "lower", "lstrip", "partition", "pop", "popitem", "popleft", "remove", "removeprefix", "removesuffix", "replace", "reverse", "rfind",
     "rindex", "rotate", "rpartition", "rsplit", "rstrip", "setdefault", "sort", "split", "splitlines", "startswith", "strip", "swapcase", "symmetric_difference", "symmetric_difference_update", "title",

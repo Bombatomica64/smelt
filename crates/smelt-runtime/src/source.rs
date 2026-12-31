@@ -392,8 +392,28 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_bytes.rs"),
     },
     RuntimeModule {
+        name: "py_calendar",
+        source: include_str!("runtime/py_calendar.rs"),
+    },
+    RuntimeModule {
         name: "py_path",
         source: include_str!("runtime/py_path.rs"),
+    },
+    RuntimeModule {
+        name: "py_http",
+        source: include_str!("runtime/py_http.rs"),
+    },
+    RuntimeModule {
+        name: "py_url",
+        source: include_str!("runtime/py_url.rs"),
+    },
+    RuntimeModule {
+        name: "py_clock",
+        source: include_str!("runtime/py_clock.rs"),
+    },
+    RuntimeModule {
+        name: "py_lock",
+        source: include_str!("runtime/py_lock.rs"),
     },
     RuntimeModule {
         name: "py_file",

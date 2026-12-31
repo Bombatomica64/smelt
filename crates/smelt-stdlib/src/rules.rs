@@ -225,6 +225,4 @@ pub enum RuleId {
     PyDateTimeNow,
     /// Python `datetime.datetime.fromtimestamp(seconds)`.
     PyDateTimeFromTimestamp,
-    /// Python `urllib.parse.urlparse(text).field`.
-    PyUrlparseField,
 }

@@ -139,13 +139,20 @@ impl ModuleBuilder<'_> {
             {
                 continue;
             }
+            // An alias of an already typed library global keeps that exact
+            // class, even if its short name denotes a local class here.
+            let library_alias = || {
+                let Expr::Name(source) = value else { return None };
+                let (_, ty, ..) = candidates.iter().find(|(seen, ..)| *seen == source.id.as_str())?;
+                self.library_class_of(*ty).map(|_| *ty)
+            };
             let ty = match annotation {
                 Some(annotation_expr) => match self.annotation_to_hir(annotation_expr) {
                     Ok(ty) if self.module_single_binding.contains(name) => self.literal_value_type(value).map_or(ty, |given| self.open_variable_type(annotation_expr, ty, given)),
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },
-                None => match self.refilled_display_type(value, puts.get(name)).or_else(|| self.literal_value_type(value)).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)).or_else(|| self.empty_container_type(value, puts.get(name))) {
+                None => match library_alias().or_else(|| self.refilled_display_type(value, puts.get(name))).or_else(|| self.literal_value_type(value)).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)).or_else(|| self.empty_container_type(value, puts.get(name))) {
                     Some(ty) => {
                         let kept = match stmt {
                             Stmt::Assign(assign) => assign.targets.first().and_then(|target| self.kept_binding(target.range(), ty).ok()),
@@ -285,6 +292,16 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
+        // A constructor's import identifies the class even when the checker
+        // spells its result like a different class declared in this module.
+        if let Stmt::Assign(assign) = stmt
+            && let Expr::Call(call) = assign.value.as_ref()
+            && let Some(path) = self.qualified_reference(&call.func)
+            && let Some(class) = smelt_stdlib::py_library_class_named(&path)
+            && smelt_stdlib::py_library_functions(class.name).any(|function| function.row().kind == smelt_stdlib::PyLibraryKind::Constructor)
+        {
+            return Some(self.library_class_type(class));
+        }
         let spelling = self.resolved_types.module_binding_type_at(stmt.start())?.to_owned();
         self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))
     }
@@ -315,6 +332,7 @@ impl ModuleBuilder<'_> {
                 Number::Complex { .. } => return None,
             },
             Expr::StringLiteral(_) => Type::PyStr,
+            Expr::BytesLiteral(_) => return Some(self.library_class_type(smelt_stdlib::PyLibraryClass::Bytes.row())),
             Expr::BooleanLiteral(_) => Type::Bool,
             // A signed number (`-3`, `+2.5`) has its literal's type.
             Expr::UnaryOp(unary)

@@ -127,7 +127,29 @@ pub stored_sound : (v : Value) → Plain v → is_present v ≡ true
 unfolding is_present
 stored_sound v plain = refl
 
+-- Python membership of an optional scalar in a tuple of scalar literals.
+-- None matches exactly when the tuple includes None. A present value can
+-- match or miss independently. Negation turns a miss into a true branch.
+unfoldable pub member_result : Bool → Bool → Bool
+member_result true hit = not hit
+member_result false hit = hit
+
+unfoldable pub python_present : Bool → Bool → Bool → Bool
+python_present true negated_test outcome = member_result negated_test (not outcome)
+python_present false negated_test outcome = false
+
+-- No outcome that proves presence is possible for None.
+pub python_present_sound : (has_none negated_test outcome : Bool)
+    → member_result negated_test has_none ≡ outcome
+    → python_present has_none negated_test outcome ≡ true → ⊥
+unfolding member_result python_present not
+python_present_sound false n o e p = grind_qf p
+python_present_sound true true true e p = grind_qf e
+python_present_sound true true false e p = grind_qf p
+python_present_sound true false true e p = grind_qf p
+python_present_sound true false false e p = grind_qf e
+
 -- to unfold this is to unfold the operations
 unfoldable pub runs : Unit {0}
-unfolding same rules_out none_left proves
+unfolding same rules_out none_left proves member_result python_present not
 runs = tt
