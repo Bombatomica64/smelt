@@ -46,7 +46,7 @@ class Held {
   static run: (by: number) => number = (by) => by;
 }
 new Loud().hold();
-function outer(this: Counter, by: number): number { return Held.run(by) + this.count; }
+function outer(this: Counter, by: number): number { return Held.run(by); }
 const around = new Counter();
 console.log(outer.call(around, 3), around.count);
 export {};
