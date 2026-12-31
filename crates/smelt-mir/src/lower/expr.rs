@@ -1023,6 +1023,11 @@ impl LoweringCtx<'_> {
                     Some(expr.span),
                 ));
             }
+            ExprKind::DictAssign {
+                target,
+                sources,
+                merge: smelt_hir::RecordMerge::Literal { own },
+            } => self.lower_spread_literal(&expr, (*target, sources, own))?,
             transcribed_op_pattern!() => self.lower_transcribed_op(&expr)?,
         };
         if let Some(erased) = self.body.written_cast(expr_id)

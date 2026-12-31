@@ -1311,6 +1311,10 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // Requires: nothing. Establishes: only a `for...in` whose loop may delete a
     // property asks before each iteration whether its key is still there.
     passes::walk_checks::settle_enumerations(mir);
+    // Requires: no later pass reads the statement positions `facts` hold, which
+    // this one shifts. Establishes: a literal that spreads a record takes from it
+    // what it held where the spread stands.
+    passes::spread_reads::read_spreads_in_order(mir)?;
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);

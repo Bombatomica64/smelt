@@ -118,7 +118,7 @@ impl ModuleBuilder<'_> {
     /// This pass reserves the local; declaration lowering later fills in the
     /// runtime value, and the earlier closure captures it through the ordinary
     /// shared-cell capture path.
-    pub(in crate::lowering) fn predeclare_forward_referenced_locals(
+    fn predeclare_forward_referenced_locals(
         &mut self,
         statements: &[Statement<'_>],
         body: &mut Body,
@@ -146,7 +146,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        self.declare_body_classes_ahead(statements.clone());
+        self.declare_body_types_ahead(statements.clone());
         self.reserve_block_functions(statements.clone(), body, block)?;
         self.predeclare_forward_referenced_locals_where(
             statements,
@@ -289,7 +289,7 @@ impl ModuleBuilder<'_> {
                     // already routed there by their own declaration paths
                     // (`local_arrow_callback_declaration` assigns a block-entry
                     // arrow binding rather than redeclaring it).
-                    self.reserve_forward_local(binding.name.as_str().to_owned());
+                    self.reserve_forward_local(local);
                 }
             }
         }
@@ -404,12 +404,23 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Bind what the statements of a function or closure body name before its
+    /// declaration: types, functions, then `const` and `let` bindings.
+    pub(in crate::lowering) fn predeclare_body(
+        &mut self,
+        statements: &[Statement<'_>],
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        self.predeclare_local_function_declarations(statements, body)?;
+        self.predeclare_forward_referenced_locals(statements, body)
+    }
+
     /// Predeclare nested function declarations before source-order statement lowering.
     ///
     /// JavaScript hoists `function name(...) {}` declarations within a function
     /// body. Reserving callable locals here lets earlier sibling functions call
     /// declarations that appear later in the same block.
-    pub(in crate::lowering) fn predeclare_local_function_declarations(
+    fn predeclare_local_function_declarations(
         &mut self,
         statements: &[Statement<'_>],
         body: &mut Body,
@@ -418,7 +429,7 @@ impl ModuleBuilder<'_> {
         // `new`/`instanceof`/`Foo.prototype.x = …` in this block are synthesized
         // into classes here, before the binding is treated as a function value.
         self.synthesize_const_constructor_functions(statements)?;
-        self.declare_body_classes_ahead(statements);
+        self.declare_body_types_ahead(statements);
         // Which sibling functions the block constructs, in one scoped walk of
         // the block for all of them.
         let sibling_names: HashSet<&str> = statements
@@ -803,15 +814,14 @@ impl ModuleBuilder<'_> {
             // Both shapes assign into a local reserved before this statement
             // list was lowered: an initializer that mentions its own binding,
             // and a binding a closure in an earlier statement already reads.
-            let reserved_forward_local =
-                if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
-                    self.take_forward_local_reservation(binding.name.as_str())
-                } else {
-                    false
-                };
             let deferred_self_local = if let BindingPattern::BindingIdentifier(binding) =
                 &declarator.id
-                && (reserved_forward_local
+                && let Some(local) = self.local_reserved_at(
+                    binding.name.as_str(),
+                    self.span(binding.span.start, binding.span.end),
+                    body,
+                )
+                && (self.take_forward_local_reservation(local)
                     || declarator.init.as_ref().is_some_and(|initializer| {
                         self.initializer_needs_deferred_self_binding(
                             initializer,
@@ -819,7 +829,7 @@ impl ModuleBuilder<'_> {
                             decl.kind == oxc::ast::ast::VariableDeclarationKind::Const,
                         )
                     })) {
-                self.local_arrow_existing_body_local(binding.name.as_str(), body)
+                Some(local)
             } else {
                 None
             };

@@ -4,7 +4,6 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::RestParam;
-use crate::lowering::arguments_forwarding::ARGUMENTS_NAME;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
@@ -325,6 +324,9 @@ impl ModuleBuilder<'_> {
         // not denote a value it can reach (see `defining_local_functions`).
         let defining = id.name.as_str().to_owned();
         let result = self.with_defining_local_function(defining, |this| {
+            // What the function binds, its parameters, captures and all that its body
+            // declares, are locals of its own body: none is known after it.
+            let enclosing = this.scope.snapshot_bindings();
             let mut param_tys = Vec::new();
             let mut closure_body = Body::new(
                 None,
@@ -333,7 +335,6 @@ impl ModuleBuilder<'_> {
             closure_body.set_generator(function.generator);
             let mut closure_params = Vec::new();
             let mut param_names = HashSet::new();
-            let mut saved_locals = Vec::new();
             let mut bound_params = Vec::new();
 
             // A nested `function` that reads its own `arguments` is variadic: the
@@ -370,13 +371,10 @@ impl ModuleBuilder<'_> {
                 if let Some(rest) = &function.params.rest {
                     Self::binding_pattern_names(&rest.rest.argument, &mut names);
                 }
-                for name in names {
-                    saved_locals.push((name.clone(), this.scope.lookup(name.as_str())));
-                    param_names.insert(name);
-                }
+                param_names.extend(names);
                 for (name, local) in std::mem::take(&mut forwarding.bound) {
                     param_names.insert(name.clone());
-                    saved_locals.push((name.clone(), this.scope.bind(name, local)));
+                    this.scope.bind(name, local);
                 }
                 bound_params.append(&mut forwarding.preludes);
             }
@@ -425,14 +423,11 @@ impl ModuleBuilder<'_> {
                 param_tys.push(ty);
                 if let Some(source_name) = source_name {
                     param_names.insert(source_name.clone());
-                    saved_locals.push((source_name.clone(), this.scope.bind(source_name, local)));
+                    this.scope.bind(source_name, local);
                 } else {
                     let mut names = Vec::new();
                     Self::binding_pattern_names(&param.pattern, &mut names);
-                    for name in names {
-                        saved_locals.push((name.clone(), this.scope.lookup(name.as_str())));
-                        param_names.insert(name);
-                    }
+                    param_names.extend(names);
                 }
                 bound_params.extend(BoundParam::new(
                     param,
@@ -491,7 +486,7 @@ impl ModuleBuilder<'_> {
                 param_tys.push(ty);
                 let source_name = binding.name.as_str().to_owned();
                 param_names.insert(source_name.clone());
-                saved_locals.push((source_name.clone(), this.scope.bind(source_name, local)));
+                this.scope.bind(source_name, local);
                 Some(rest_index)
             } else {
                 None
@@ -532,15 +527,13 @@ impl ModuleBuilder<'_> {
                 provisional_fn_ty,
                 outer_body,
             );
-            saved_locals.push((id.name.as_str().to_owned(), Some(outer_local)));
             this.scope.bind(id.name.as_str().to_owned(), outer_local);
 
             // A local function has its own `this` (its frame takes it), never
             // the enclosing one: it is not a capture, and the enclosing binding
             // is shadowed for its body (`own_this`), restored with the rest.
             param_names.insert("this".to_owned());
-            let prior_this = this.shadow_enclosing_this();
-            saved_locals.push(("this".to_owned(), prior_this));
+            this.shadow_enclosing_this();
             let mut capture_names = Vec::new();
             for statement in &function_body.statements {
                 this.collect_statement_capture_names(statement, &param_names, &mut capture_names);
@@ -550,13 +543,7 @@ impl ModuleBuilder<'_> {
 
             let mut captures = Vec::new();
             for name in capture_names {
-                let Some(source_local) = saved_locals
-                    .iter()
-                    .find_map(|(saved_name, prior)| {
-                        (saved_name == &name).then_some(*prior).flatten()
-                    })
-                    .or_else(|| this.scope.lookup(name.as_str()))
-                else {
+                let Some(source_local) = this.scope.lookup(name.as_str()) else {
                     continue;
                 };
                 let Some(source_decl) = outer_body.local_at(source_local) else {
@@ -571,7 +558,7 @@ impl ModuleBuilder<'_> {
                     mutable: source_decl.mutable,
                     span: source_decl.span,
                 });
-                saved_locals.push((name.clone(), this.scope.bind(name, body_local)));
+                this.scope.bind(name, body_local);
                 captures.push(ClosureCapture {
                     source_local,
                     body_local: Some(body_local),
@@ -588,13 +575,16 @@ impl ModuleBuilder<'_> {
                 });
                 this.fn_ctx.generator = generator_yields;
                 if arguments_forwarding.is_none() {
-                    let previous = this.bind_arguments_to_rest(&function.params);
-                    saved_locals.push((ARGUMENTS_NAME.to_owned(), previous));
+                    this.bind_arguments_to_rest(&function.params);
                 }
                 // Defaults run first, in callee scope, before any body
                 // statement; each rebinds its parameter name to the applied
-                // local, which the `saved_locals` restore below undoes.
-                let mut lowering_result = this.bind_parameters(bound_params, &mut closure_body);
+                // local.
+                let mut lowering_result = this
+                    .bind_parameters(bound_params, &mut closure_body)
+                    .and_then(|()| {
+                        this.predeclare_body(&function_body.statements, &mut closure_body)
+                    });
                 for statement in
                     crate::lowering::hoisting::hoisted_statements(&function_body.statements)
                 {
@@ -614,13 +604,7 @@ impl ModuleBuilder<'_> {
                 }
                 lowering_result
             });
-            for (name, prior) in saved_locals.into_iter().rev() {
-                if let Some(local) = prior {
-                    this.scope.bind(name, local);
-                } else {
-                    this.scope.unbind(name.as_str());
-                }
-            }
+            this.scope.restore_bindings(enclosing);
             lowering_result?;
 
             let mut return_ty = if function.generator && declared_return_ty.is_none() {
@@ -779,14 +763,16 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Return a predeclared local arrow binding that belongs to this body.
-    pub(in crate::lowering) fn local_arrow_existing_body_local(
+    /// The local of this body that was reserved for the declaration of `name` at
+    /// `span`. Another binding with that name, one of a block around it, is not it.
+    pub(in crate::lowering) fn local_reserved_at(
         &self,
         name: &str,
+        span: Span,
         body: &Body,
     ) -> Option<smelt_hir::LocalId> {
         let local = self.scope.lookup(name)?;
-        body.local_at(local).map(|_| local)
+        (body.local_at(local)?.span == span).then_some(local)
     }
 
     /// Return the local slot for a local arrow declaration, updating predeclared slots.
@@ -798,13 +784,12 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::LocalId {
-        if let Some(local) = self.local_arrow_existing_body_local(name, body)
+        if let Some(local) = self.local_reserved_at(name, span, body)
             && let Some(local_decl) = body.local_at_mut(local)
         {
             local_decl.name = Some(symbol);
             local_decl.ty = ty;
             local_decl.mutable = false;
-            local_decl.span = span;
             return local;
         }
         body.push_local(LocalDecl {

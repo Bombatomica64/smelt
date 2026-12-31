@@ -113,7 +113,7 @@ impl ModuleBuilder<'_> {
             return Ok(fields);
         }
 
-        let symbol = self.intern_type_name(name_text);
+        let symbol = self.resolve_type_reference_symbol(name_text);
         // An ambient fetch init is not in the crate, so neither lookup below
         // can see it. Its fields are declared in the shared registry, and
         // reading them here is what lets every utility above compose over one:

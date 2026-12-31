@@ -331,6 +331,7 @@ impl<'m> BodyReader<'_, 'm> {
             ),
             // A getter or a setter is called on the object it was found in.
             Runs::OwnGetters(_)
+            | Runs::Spreads(_)
             | Runs::Accessors(_)
             | Runs::Member(..)
             | Runs::Element(..)

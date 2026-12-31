@@ -177,15 +177,19 @@ impl ModuleBuilder<'_> {
     /// does for a class: successive tests declaring `type Input` each mean their
     /// own type, and one crate-level item per spelling made every later `Input`
     /// the first one's struct.
-    pub(in crate::lowering) fn shadow_outer_type(&mut self, name: &str, start: u32) {
+    ///
+    /// The declaration at `at` may be lowered already, for a use above it
+    /// ([`Self::declare_body_types_ahead`]), and keeps the symbol it got then.
+    pub(in crate::lowering) fn shadow_outer_type(&mut self, name: &str, at: oxc::span::Span) {
+        let at = self.span(at.start, at.end);
         let plain = self.intern_type_name(name);
         let taken = self.classes.scoped_type_name(name).is_some()
             || (self.classes.in_body() && self.ctx.top_level_type_names.contains(name))
-            || self.ctx.declares_type_named(plain);
+            || self.ctx.declares_type_elsewhere(plain, at);
         if !taken {
             return;
         }
-        let internal_name = format!("{}SmeltSuiteF{}S{}", name, self.file_id.0, start);
+        let internal_name = format!("{}SmeltSuiteF{}S{}", name, self.file_id.0, at.start);
         let symbol = self.intern_type_name(&internal_name);
         if self.classes.scoped_type_name(name) == Some(symbol) {
             return;
@@ -265,12 +269,12 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Statement::TSTypeAliasDeclaration(alias) => {
-                self.shadow_outer_type(alias.id.name.as_str(), alias.span.start);
+                self.shadow_outer_type(alias.id.name.as_str(), alias.span);
                 self.type_alias_declaration(alias)?;
                 Ok(())
             }
             Statement::TSInterfaceDeclaration(interface) => {
-                self.shadow_outer_type(interface.id.name.as_str(), interface.span.start);
+                self.shadow_outer_type(interface.id.name.as_str(), interface.span);
                 self.interface_declaration(interface)?;
                 Ok(())
             }
@@ -602,43 +606,37 @@ impl ModuleBuilder<'_> {
                 let scrutinee = body.unnarrowed(scrutinee);
                 let scrutinee = self.asserted_read_or_absent(scrutinee, body);
                 // The cases share one scope, which ends with the switch.
-                let saved = self.scope.snapshot_bindings();
                 let statements = switch_stmt.cases.iter().flat_map(|case| &case.consequent);
-                self.predeclare_block_forward_reads(statements.clone(), body, block)?;
-                // The `Match` arms compare by literal label against a text,
-                // number or boolean scrutinee. A switch the labels cannot
-                // express that way (an erased or union discriminant, a label
-                // that is no literal: `case undefined`, `case Kind.A`) is a
-                // chain of `===` tests, exactly JavaScript's definition of
-                // `switch`, through the same chain lowering.
-                if Self::switch_has_fallthrough(switch_stmt)
-                    || !self.switch_matches_by_label(switch_stmt, Self::expr_ty(body, scrutinee))
-                {
-                    // Every `break` of it, top-level or nested, leaves the
-                    // chain's labelled region.
-                    let break_label = Self::switch_breaks(switch_stmt, true)
-                        .then(|| self.switch_break_symbol(switch_stmt));
+                self.with_block_scope(statements, body, block, |this, body| {
+                    // The `Match` arms compare by literal label against a text,
+                    // number or boolean scrutinee. A switch the labels cannot
+                    // express that way (an erased or union discriminant, a label
+                    // that is no literal: `case undefined`, `case Kind.A`) is a
+                    // chain of `===` tests, exactly JavaScript's definition of
+                    // `switch`, through the same chain lowering.
+                    let chained = Self::switch_has_fallthrough(switch_stmt)
+                        || !this
+                            .switch_matches_by_label(switch_stmt, Self::expr_ty(body, scrutinee));
+                    // Every `break` of a chain, top-level or nested, leaves its
+                    // labelled region. In a `Match` a top-level `break` ends its
+                    // case by ending the arm; one below that (`case 1: if (c)
+                    // break; ..`) targets the region the `Match` is lowered in.
+                    let labelled = if chained {
+                        Self::switch_breaks(switch_stmt, true)
+                    } else {
+                        Self::switch_has_nested_break(switch_stmt)
+                    };
+                    let break_label = labelled.then(|| this.switch_break_symbol(switch_stmt));
                     let enclosing_switch =
-                        std::mem::replace(&mut self.switch_break_label, break_label);
-                    let lowered =
-                        self.switch_fallthrough_statement(switch_stmt, scrutinee, body, block);
-                    self.switch_break_label = enclosing_switch;
-                    self.scope
-                        .close_lexical_block(&saved, &Self::lexically_declared_names(statements));
-                    return lowered;
-                }
-                // A `break` below a case's top level (`case 1: if (c) break;
-                // ..`) leaves the switch: the `Match` is lowered inside a
-                // labelled region that `break` targets. A top-level `break`
-                // ends its case by ending the arm (below).
-                let break_label = Self::switch_has_nested_break(switch_stmt)
-                    .then(|| self.switch_break_symbol(switch_stmt));
-                let enclosing_switch = std::mem::replace(&mut self.switch_break_label, break_label);
-                let lowered = self.match_switch_statement(switch_stmt, scrutinee, body, block);
-                self.switch_break_label = enclosing_switch;
-                self.scope
-                    .close_lexical_block(&saved, &Self::lexically_declared_names(statements));
-                lowered
+                        std::mem::replace(&mut this.switch_break_label, break_label);
+                    let lowered = if chained {
+                        this.switch_fallthrough_statement(switch_stmt, scrutinee, body, block)
+                    } else {
+                        this.match_switch_statement(switch_stmt, scrutinee, body, block)
+                    };
+                    this.switch_break_label = enclosing_switch;
+                    lowered
+                })
             }
             Statement::BreakStatement(break_stmt) => {
                 let stmt = match &break_stmt.label {
@@ -745,21 +743,7 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Statement::BlockStatement(block_stmt) => {
-                // A nested `function` declaration is bound for its whole BLOCK,
-                // not just from its textual position, so it lowers before the
-                // first sibling that mentions it (`lowering::hoisting`).
-                let saved = self.scope.snapshot_bindings();
-                let lowered = self
-                    .predeclare_block_forward_reads(&block_stmt.body, body, block)
-                    .and_then(|()| {
-                        crate::lowering::hoisting::hoisted_statements(&block_stmt.body)
-                            .into_iter()
-                            .try_for_each(|child| self.statement_in_block(child, body, block))
-                    });
-                // Its `let`/`const` bindings end with it, like any block's.
-                self.scope
-                    .close_lexical_block(&saved, &Self::lexically_declared_names(&block_stmt.body));
-                lowered
+                self.block_statements(&block_stmt.body, body, block)
             }
             // A value namespace of the module is resolved already
             // (`module_shapes`): what is left names a declaration of another

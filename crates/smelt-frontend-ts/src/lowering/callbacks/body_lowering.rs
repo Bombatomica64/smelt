@@ -1122,7 +1122,7 @@ impl ModuleBuilder<'_> {
                 // The `saved_locals` bookkeeping above restores only the names THIS
                 // lowering bound (the parameters and the captures); every `const`/`let`
                 // the body's own statements declare — and every slot
-                // `predeclare_forward_referenced_locals` reserves for one — stayed bound
+                // `predeclare_body` reserves for one — stayed bound
                 // in the enclosing scope after the closure was finished. A later SIBLING
                 // closure then saw them, and because a `LocalId` is an index into the
                 // body that owns it, a stale one silently named a DIFFERENT slot of the
@@ -1142,14 +1142,9 @@ impl ModuleBuilder<'_> {
                     .bind_parameters(bound_params, &mut closure_body)
                     .and_then(|()| match body_kind {
                         ClosureBodyKind::ArrowExpression(_) => Ok(()),
-                        ClosureBodyKind::Statements(statements) => this
-                            .predeclare_local_function_declarations(statements, &mut closure_body)
-                            .and_then(|()| {
-                                this.predeclare_forward_referenced_locals(
-                                    statements,
-                                    &mut closure_body,
-                                )
-                            }),
+                        ClosureBodyKind::Statements(statements) => {
+                            this.predeclare_body(statements, &mut closure_body)
+                        }
                     });
                 let lowering_result = if let Err(error) = predeclare_result {
                     Err(error)

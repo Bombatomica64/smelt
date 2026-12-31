@@ -187,11 +187,7 @@ impl ModuleBuilder<'_> {
         let Some(decl) = body.local_at(local) else {
             return (Vec::new(), None);
         };
-        let mode = if decl
-            .name
-            .and_then(|symbol| self.ctx.krate.symbols.get(symbol))
-            .is_some_and(|name| self.is_forward_referenced_local(name))
-        {
+        let mode = if self.is_forward_referenced_local(local) {
             CaptureMode::ByMut
         } else {
             CaptureMode::ByRef

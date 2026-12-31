@@ -7177,11 +7177,11 @@ use super::*;
 pub(crate) fn with_defaults(opt: &Option<SmeltRecord<JsString, JsString>>) -> JsString {
     let _smelt_tmp_2: SmeltRecord<JsString, JsString> = SmeltRecord::from([]);
     let _smelt_tmp_3: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("path").clone(), smelt_text!("/").clone())]);
-    let _smelt_tmp_4: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("domain").clone(), smelt_text!("example.com").clone())]);
-    let merged: SmeltRecord<JsString, JsString> = { _smelt_tmp_2.extend(_smelt_tmp_3.iter()); _smelt_tmp_2.extend(smelt_copied_properties(&IntoSmeltUnknown::into_smelt_unknown(opt.clone())).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_untyped_text(smelt_not_null(smelt_value, "string"))))); _smelt_tmp_2.extend(_smelt_tmp_4.iter()); _smelt_tmp_2 };
-    let _smelt_tmp_6: JsString = merged.get(smelt_text!("path")).expect("missing field").clone() + smelt_text!(" ");
-    let _smelt_tmp_7: JsString = _smelt_tmp_6 + &merged.get(smelt_text!("domain")).expect("missing field");
-    return _smelt_tmp_7;
+    let _smelt_tmp_5: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("domain").clone(), smelt_text!("example.com").clone())]);
+    let merged: SmeltRecord<JsString, JsString> = { _smelt_tmp_2.extend(_smelt_tmp_3.iter()); _smelt_tmp_2.extend(smelt_copied_properties(&IntoSmeltUnknown::into_smelt_unknown(opt.clone())).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_untyped_text(smelt_not_null(smelt_value, "string"))))); _smelt_tmp_2.extend(_smelt_tmp_5.iter()); _smelt_tmp_2 };
+    let _smelt_tmp_7: JsString = merged.get(smelt_text!("path")).expect("missing field").clone() + smelt_text!(" ");
+    let _smelt_tmp_8: JsString = _smelt_tmp_7 + &merged.get(smelt_text!("domain")).expect("missing field");
+    return _smelt_tmp_8;
 }
 
 pub(crate) fn next_accept(header: &JsString) -> (f64, Option<Accept>) {

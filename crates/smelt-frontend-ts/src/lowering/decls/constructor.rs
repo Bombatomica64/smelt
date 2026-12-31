@@ -842,14 +842,7 @@ impl ModuleBuilder<'_> {
             if this.declaring_class() {
                 return (body, params, errors);
             }
-            if let Err(error) =
-                this.predeclare_forward_referenced_locals(&function_body.statements, &mut body)
-            {
-                errors.push(error);
-            }
-            if let Err(error) =
-                this.predeclare_local_function_declarations(&function_body.statements, &mut body)
-            {
+            if let Err(error) = this.predeclare_body(&function_body.statements, &mut body) {
                 errors.push(error);
             }
             for statement in
@@ -990,14 +983,7 @@ impl ModuleBuilder<'_> {
             if this.declaring_class() {
                 return (body, params, param_sigs, errors);
             }
-            if let Err(error) =
-                this.predeclare_forward_referenced_locals(&function_body.statements, &mut body)
-            {
-                errors.push(error);
-            }
-            if let Err(error) =
-                this.predeclare_local_function_declarations(&function_body.statements, &mut body)
-            {
+            if let Err(error) = this.predeclare_body(&function_body.statements, &mut body) {
                 errors.push(error);
             }
             for statement in

@@ -825,7 +825,7 @@ impl ModuleBuilder<'_> {
             let ctx = self.nested_fn_ctx(BodyKind::Method, false, Some(unit));
             let lowered = self.with_nested_body(ctx, ScopeGroups::MEMBER_BODY, |this, _| {
                 let mut init_body = Body::new(None, span);
-                this.predeclare_forward_referenced_locals(&block.body, &mut init_body)?;
+                this.predeclare_body(&block.body, &mut init_body)?;
                 for statement in crate::lowering::hoisting::hoisted_statements(&block.body) {
                     this.statement(statement, &mut init_body)?;
                 }
@@ -1323,14 +1323,7 @@ impl ModuleBuilder<'_> {
                             &mut body,
                         );
                     }
-                    if let Err(error) =
-                        this.predeclare_forward_referenced_locals(statements, &mut body)
-                    {
-                        errors.push(error);
-                    }
-                    if let Err(error) =
-                        this.predeclare_local_function_declarations(statements, &mut body)
-                    {
+                    if let Err(error) = this.predeclare_body(statements, &mut body) {
                         errors.push(error);
                     }
                     let generator_yields = method.value.generator.then(|| {
