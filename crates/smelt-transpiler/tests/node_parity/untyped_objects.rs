@@ -84,9 +84,7 @@ fn a_callback_inherited_from_a_generic_base_is_read_at_its_type() -> TestResult 
 fn a_base_takes_a_type_made_of_the_class_parameter() -> TestResult {
     let program = verified_program("generic_base_arguments", &[])?;
     ensure(
-        program.contains(
-            "smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(&SmeltList<U>) -> SmeltList<U>>>",
-        ),
+        program.contains("smelt_typed_callable::<dyn Fn(&SmeltList<U>) -> SmeltList<U>>("),
         "a restored callback is typed by the class's own parameter",
     )
 }

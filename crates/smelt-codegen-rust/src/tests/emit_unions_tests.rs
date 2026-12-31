@@ -1158,11 +1158,11 @@ console.log(widen("a"), narrow(1));
         rest[..rest.find("\n}\n").unwrap_or(rest.len())].to_owned()
     };
     let narrow = body("narrow");
-    assert!(narrow.contains("catch_unwind"), "{narrow}");
+    assert!(narrow.contains("smelt_catch_panic("), "{narrow}");
     assert!(
         narrow.contains("(_) => smelt_throw_union_arm(\"string\", \"number\")"),
         "{narrow}"
     );
     let widen = body("widen");
-    assert!(!widen.contains("catch_unwind"), "{widen}");
+    assert!(!widen.contains("smelt_catch_panic("), "{widen}");
 }

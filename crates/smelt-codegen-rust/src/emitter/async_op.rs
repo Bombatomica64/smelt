@@ -184,11 +184,8 @@ impl FunctionEmitter<'_> {
         } else {
             "Vec::new()"
         };
-        // The erased callable probe matches on `SmeltUnknown`. The object arm
-        // binds through `get`, which yields a reference, so it must clone to
-        // match the owned handle produced by the function arm.
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_function_value = smelt_timer_callback.clone(); let smelt_callable = match smelt_function_value {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function.clone()), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_callable {{ (smelt_function)({call_args}).map(|_| ()) }} else {{ Err(std::io::Error::new(std::io::ErrorKind::Other, \"timer callback is not callable\").into()) }} }}"
+            "{{ if let Some(smelt_function) = smelt_erased_callable(&smelt_timer_callback) {{ (smelt_function)({call_args}).map(|_| ()) }} else {{ Err(std::io::Error::new(std::io::ErrorKind::Other, \"timer callback is not callable\").into()) }} }}"
         ))))
     }
 
@@ -354,7 +351,7 @@ impl FunctionEmitter<'_> {
         // absent handler (the resolved value still evaluates).
         if self.mir.types.get(self.operand_ty(callback)?) == Some(&Type::Unknown) {
             return Ok(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_callable = match {callback} {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; match smelt_callable {{ Some(smelt_function) => (smelt_function)(vec![IntoSmeltUnknown::into_smelt_unknown({arg_expr})]).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)), None => {{ let _ = {arg_expr}; SmeltUnknown::Undefined }} }} }}", callback = callback_text.cloned_value().delimited(), arg_expr = arg_expr.delimited()
+                "match smelt_erased_callable({callback}) {{ Some(smelt_function) => smelt_erased_invoke(&smelt_function, vec![IntoSmeltUnknown::into_smelt_unknown({arg_expr})]), None => {{ let _ = {arg_expr}; SmeltUnknown::Undefined }} }}", callback = callback_text.looked_at().delimited(), arg_expr = arg_expr.delimited()
             )));
         }
         if let Some(Type::Function(function)) = self.mir.types.get(self.operand_ty(callback)?) {

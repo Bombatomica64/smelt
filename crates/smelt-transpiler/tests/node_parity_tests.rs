@@ -2925,6 +2925,17 @@ fn date_local_tz() -> TestResult {
     )
 }
 
+/// The parts of a `Date` outside their calendar range, across the hours a zone skips
+/// and repeats.
+#[test]
+fn date_parts_as_numbers() -> TestResult {
+    verify_node_parity_in_zones(
+        "date_parts_as_numbers",
+        &[],
+        &["Europe/Rome", "America/New_York"],
+    )
+}
+
 /// Zoned dates retain their instant and use the explicit zone for local
 /// fields, mutation and formatting in both erased and typed Date paths.
 #[test]
