@@ -54,6 +54,12 @@ fn a_foreign_value_throws_where_a_number_is_needed() -> TestResult {
     verify_decided_difference("foreign_value_where_a_number_is_needed")
 }
 
+/// Rule: a generic function used as a value writes an object made at any type argument.
+#[test]
+fn a_function_value_writes_a_narrower_object() -> TestResult {
+    verify_node_parity("writer_used_as_a_value")
+}
+
 /// Rule: a method read as a value is one that may be called on the object it is read from.
 #[test]
 fn a_bound_method_writes_through_a_wider_type() -> TestResult {

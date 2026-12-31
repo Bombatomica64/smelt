@@ -352,11 +352,12 @@ impl FunctionEmitter<'_> {
             .iter()
             .enumerate()
             .map(|(index, arg)| {
-                let target_ty = function
+                let written = function
                     .params
                     .get(index)
                     .copied()
                     .ok_or_else(|| EmitError::new("indirect call has too many arguments"))?;
+                let target_ty = self.erased_instance(self.operand_ty(arg)?, written)?;
                 let zero_defaulted = self.zero_defaulted_operand(
                     arg,
                     (target_ty, function.may_omit(index)),

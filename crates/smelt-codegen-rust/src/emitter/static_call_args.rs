@@ -479,6 +479,33 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// `target`, the type of a parameter of a function value, for an argument of type
+    /// `source` that is one generic class with it at other type arguments: with the
+    /// carrier for each type parameter that this body does not declare (`const act =
+    /// store; act<unknown>(holder, "text")`), as the parameter is rendered.
+    pub(super) fn erased_instance(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<TypeId, EmitError> {
+        if !self.is_one_type_at_other_arguments(source, target) {
+            return Ok(target);
+        }
+        let scope = self.render_scope();
+        let mut foreign = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, target, &mut foreign);
+        foreign.retain(|name| !scope.spells(*name));
+        if foreign.is_empty() {
+            return Ok(target);
+        }
+        let erased = CalleeTypeParamBindings::all_erased(foreign)
+            .erased_pinned_to(self.type_id(Type::Unknown)?);
+        Ok(
+            crate::generic_bindings::substituted_type_id_interning(self.mir, target, &erased)
+                .unwrap_or(target),
+        )
+    }
+
     /// Whether `ty`, written in `function`'s signature, names a type parameter
     /// of its own.
     fn mentions_own_type_params(&self, function: &MirFunction, ty: TypeId) -> bool {
