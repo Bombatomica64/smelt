@@ -52,7 +52,7 @@
 //! list at another element type is the same array. The array may hold a value
 //! the element type cannot hold (a string at `number[]`). Typed code reads its
 //! conversion, as `o.xs[0] as number` does, and the array keeps the value until
-//! typed code writes that slot. [`elements_read_from_erased`] says which
+//! typed code writes that slot. [`lists_read_from_erased`] says which
 //! programs read one.
 //!
 //! A list that is only compared (`expect(chunk(xs, 2)).toEqual(..)`) is copied,
@@ -98,6 +98,7 @@ use smelt_mir::{LocalDecl, Mir, MirFunction};
 use crate::EmitError;
 use crate::classify::SlotOwner;
 use crate::emitter::{CallDecisions, EmitContext, FunctionEmitter};
+use crate::reachable_types::ReachableTypes;
 use crate::runtime_demand::Need;
 
 use crate::rust::RustExpr;
@@ -267,7 +268,7 @@ fn holds_type_parameter(mir: &Mir, ty: TypeId) -> bool {
 /// Add to `elements` those of every list the body of `function` or a closure in
 /// it hands to an erased-element slot ([`elements_at_erased_slots`]) or, for a
 /// crossing `way` in, takes from a list of erased items
-/// ([`elements_read_from_erased`]), where only the body can tell: an element
+/// ([`lists_read_from_erased`]), where only the body can tell: an element
 /// that holds a type parameter the function has as a Rust generic, and a slot
 /// of an instance that holds its class's parameter erased.
 fn elements_of_type_parameters(
@@ -339,20 +340,46 @@ fn held_by_instance(mir: &Mir, owner: SlotOwner, item: TypeId) -> Option<TypeId>
         .find_map(|(param, arg)| (param == name).then_some(*arg))
 }
 
-/// The element types of every list the program reads out of an erased value
-/// (`const l: number[] = o.xs`, `JSON.parse(text) as { rows: Row[] }`), or out
-/// of a list of erased items (`const l: number[] = anys`), and of those a typed
-/// function takes or answers across an erased slot.
-fn elements_read_from_erased(
-    mir: &Mir,
-    context: &EmitContext,
-) -> Result<HashSet<TypeId>, EmitError> {
+/// The lists a program reads out of erased values ([`lists_read_from_erased`]).
+#[derive(Default)]
+struct ReadLists {
+    /// The element types of every list the program reads out of an erased value
+    /// (`const l: number[] = o.xs`, `JSON.parse(text) as { rows: Row[] }`), or out
+    /// of a list of erased items (`const l: number[] = anys`), and of those a typed
+    /// function takes or answers across an erased slot.
+    elements: HashSet<TypeId>,
+    /// Whether an array of the program may be a typed list and a list of erased
+    /// items at once: an erased value is read as a list of erased items, and some
+    /// list of the program is a typed one.
+    ///
+    /// ```ts
+    /// function cut(b: unknown) { if (Array.isArray(b)) b.splice(0, 1); }
+    /// const nums: number[] = [3, 1]; cut(nums);   // nums is [1]
+    /// ```
+    ///
+    /// `b` is an `any[]` past the test. The runtime makes a buffer of erased items
+    /// for it (`SmeltArray::storage`), which only the link keeps in step with
+    /// `nums`. How `nums` came to be erased is not asked: a generic, a callback, a
+    /// container and a record each hand it over in their own way.
+    as_erased_items: bool,
+}
+
+/// The lists that `mir` reads out of erased values.
+fn lists_read_from_erased(mir: &Mir, context: &EmitContext) -> Result<ReadLists, EmitError> {
     let Some(host) = mir.functions.first() else {
-        return Ok(HashSet::new());
+        return Ok(ReadLists::default());
     };
     let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
     let erased = |ty: TypeId| emitter.renders_erased(present(mir, ty)).unwrap_or(false);
     let mut elements = elements_crossing_from(mir, &erased);
+    let is_typed_list = |ty: TypeId| {
+        matches!(mir.types.get(ty), Some(Type::List(item))
+            if !emitter.stores_erased_without_a_scope(*item))
+    };
+    let as_erased_items = elements
+        .iter()
+        .any(|item| emitter.stores_erased_without_a_scope(*item))
+        && ReachableTypes::of(mir).ids().any(is_typed_list);
     crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
         for_each_list_slot(mir, source, slot, &mut |from, _, to| {
             // A slot of a type parameter is its own body's question
@@ -370,11 +397,14 @@ fn elements_read_from_erased(
     for function in &mir.functions {
         elements_of_type_parameters(mir, context, function, Crossing::In, &mut elements)?;
     }
-    Ok(elements)
+    Ok(ReadLists {
+        elements,
+        as_erased_items,
+    })
 }
 
 /// The element types of the lists read out of a value of a type `erased` holds
-/// for ([`elements_read_from_erased`]).
+/// for ([`lists_read_from_erased`]).
 pub(crate) fn elements_crossing_from(
     mir: &Mir,
     erased: &impl Fn(TypeId) -> bool,
@@ -666,10 +696,10 @@ pub(crate) fn settle(
         .functions
         .retain(|function| links_source(mir, *function, |_| false));
     let mut elements = elements_at_erased_slots(mir, context, calls)?;
-    let read = elements_read_from_erased(mir, context)?;
+    let read = lists_read_from_erased(mir, context)?;
     // Such a list converts its elements in place, whatever they are.
-    settled.links = !read.is_empty();
-    elements.extend(read);
+    settled.links = !read.elements.is_empty() || read.as_erased_items;
+    elements.extend(read.elements);
     for element in elements {
         let mut functions = HashSet::new();
         collect_function_types(mir, element, &mut functions);

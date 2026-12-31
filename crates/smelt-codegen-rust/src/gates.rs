@@ -39,10 +39,12 @@ pub(crate) fn assert_runtime_symbols_defined<'a>(
 pub(crate) fn assert_no_carrier<'a>(
     sources: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), EmitError> {
-    if runtime_symbols_check::names_the_carrier(sources) {
-        return Err(EmitError::new(
-            "internal: the emitter named the erased runtime in a program planned without it",
-        ));
+    let is_named = |text: &&str| runtime_symbols_check::names_the_carrier([*text]);
+    if let Some(source) = sources.into_iter().find(is_named) {
+        let line = source.lines().find(is_named).unwrap_or_default().trim();
+        return Err(EmitError::new(format!(
+            "internal: the emitter named the erased runtime in a program planned without it: `{line}`"
+        )));
     }
     Ok(())
 }

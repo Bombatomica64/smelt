@@ -50,7 +50,7 @@
 //! `contains_key`, the guarded `insert` and `entry_or_insert` each hash the key
 //! and scan its bucket, so the source shape costs three probes per element where
 //! one suffices. `SmeltJsMapStore::position` + `smelt_js_member_hash_key` +
-//! `same_js_key` were 43% of es-toolkit's `group_by` under callgrind. A team
+//! `same_key` were 43% of es-toolkit's `group_by` under callgrind. A team
 //! hand-writing this in Rust would write `result.entry(key).or_default()
 //! .push(item)` and probe once; this pass is what makes the emitted code do the
 //! same.

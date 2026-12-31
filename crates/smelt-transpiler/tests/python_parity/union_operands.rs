@@ -33,3 +33,16 @@ fn a_slice_is_of_the_member_held() -> TestResult {
 fn a_display_takes_its_own_member_of_the_union() -> TestResult {
     verified_program("displays_in_a_union_slot").map(drop)
 }
+
+/// A union whose arms are narrower than its place becomes the wider type arm by arm,
+/// in every place that takes a value, and a `bool` in it stays that `bool`.
+#[test]
+fn unions_at_a_wider_type() -> TestResult {
+    verified_program("unions_at_a_wider_type").map(|_| ())
+}
+
+/// A union that no arm says how to convert is asked which value it holds.
+#[test]
+fn unions_read_by_their_value() -> TestResult {
+    verified_program("unions_read_by_their_value").map(|_| ())
+}

@@ -1099,10 +1099,10 @@ impl SmeltPyInt {
 // @smelt:end
 
 // @smelt:if js_keyed
-//~ A key of `dict[int | None, V]`; a dict keyed by `int` is a `SmeltRecord`.
-impl SmeltJsKeyEq for SmeltPyInt {
-    fn same_js_key(&self, other: &Self) -> bool { self == other }
-    fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+//~ By its exact value, where its erasure rounds past 2^53.
+impl SmeltKey for SmeltPyInt {
+    fn same_key(&self, other: &Self) -> bool { self == other }
+    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
 }
 // @smelt:end
 // @smelt:if unknown
@@ -1118,10 +1118,9 @@ impl IntoSmeltUnknown for SmeltPyInt {
         // @smelt:end
         SmeltUnknown::Number(self.to_f64_lossy())
     }
-    //~ By its exact value: the erased number above rounds past 2^53.
-    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
 }
+// @smelt:end
+// @smelt:if py_number_key
 
 /// The set member or dict key a Python number is: `1`, `1.0` and `True` are one.
 //~ A whole float is its `int`, exactly, so an `int` past 2^53 never meets the
@@ -1155,6 +1154,8 @@ impl SmeltPyNumeric for f64 {
         }
     }
 }
+// @smelt:end
+// @smelt:if unknown
 
 //~ Back out of the carrier, a number is the `int` of its whole part (the
 //~ value a `number` holding an integer is) and a boolean is `0` or `1`;

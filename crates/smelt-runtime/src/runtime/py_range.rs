@@ -207,19 +207,15 @@ impl SmeltPyRepr for SmeltPyRangeObject {
 }
 
 // @smelt:if js_keyed
-impl SmeltJsKeyEq for SmeltPyRangeObject {
-    fn same_js_key(&self, other: &Self) -> bool { self == other }
-    fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+impl SmeltKey for SmeltPyRangeObject {
+    fn same_key(&self, other: &Self) -> bool { self == other }
+    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
 }
 // @smelt:end
 
 // @smelt:if unknown
 //~ JavaScript has no such object: it is given the numbers.
-impl IntoSmeltUnknown for SmeltPyRangeObject {
-    fn into_smelt_unknown(self) -> SmeltUnknown { self.items().into_smelt_unknown() }
-    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
-}
+impl IntoSmeltUnknown for SmeltPyRangeObject { fn into_smelt_unknown(self) -> SmeltUnknown { self.items().into_smelt_unknown() } }
 impl SmeltFromUnknown for SmeltPyRangeObject {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         //~ None is made in JavaScript.
@@ -230,12 +226,5 @@ impl SmeltFromUnknown for SmeltPyRangeObject {
         smelt_panic_throw(SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&"a range was expected".to_owned())]).into_error())
     }
 }
-// @smelt:else
-// @smelt:if js_keyed
-//= impl SmeltJsMember for SmeltPyRangeObject {
-//=     fn js_same_member(&self, other: &Self) -> bool { self == other }
-//=     fn js_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
-//= }
-// @smelt:end
 // @smelt:end
 // @smelt:item-end

@@ -300,7 +300,7 @@ fn smelt_stray_fits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown
     if T::HOLDS_RECORD { return true; }
     let held = T::smelt_from_unknown(value.clone()).into_smelt_unknown();
     //~ An object of a type that is no record may be copied on the way: its kind stays.
-    match value { SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) => ::std::mem::discriminant(&held) == ::std::mem::discriminant(value), _ => held.same_js_key(value) }
+    match value { SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) => ::std::mem::discriminant(&held) == ::std::mem::discriminant(value), _ => held.same_key(value) }
 }
 /// `entries`, the fields of the object at `address`, as the object has them.
 #[allow(dead_code)]
@@ -326,7 +326,7 @@ impl<K, V> SmeltLiveLink<K, V> {
         if let Some(fits) = &self.fits { return fits(value); }
         let back = (self.unwrap)(&(self.wrap)(value.clone()));
         match value {
-            SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => back.same_js_key(value),
+            SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => back.same_key(value),
             _ => ::std::mem::discriminant(&back) == ::std::mem::discriminant(value),
         }
     }

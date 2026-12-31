@@ -1,0 +1,7 @@
+3 True False
+2 2 None
+2 True
+open 2
+2 True False True
+cannot use 'Loose' as a set element (unhashable type: 'Loose')
+cannot use 'tuple' as a dict key (unhashable type: 'Loose')

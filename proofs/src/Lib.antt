@@ -9,6 +9,7 @@ pub mod Closure
 pub mod Compared
 pub mod Complete
 pub mod Copies
+pub mod Crossed
 pub mod Cycle
 pub mod Default
 pub mod Differ
@@ -32,6 +33,7 @@ pub mod Loan
 pub mod MissingAnswers
 pub mod Moved
 pub mod Names
+pub mod Objects
 pub mod Open
 pub mod Places
 pub mod Plain
