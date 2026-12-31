@@ -6854,7 +6854,14 @@ fn last_use_in_a_branch() -> TestResult {
 /// closure above the declaration, and end with it.
 #[test]
 fn names_of_a_block() -> TestResult {
-    let modules = ["captured.ts", "facts.ts", "read_ahead.ts", "wrong_value.ts"];
+    let modules = [
+        "arrows.ts",
+        "captured.ts",
+        "facts.ts",
+        "read_ahead.ts",
+        "read_ahead_of_two.ts",
+        "wrong_value.ts",
+    ];
     verified_program("names_of_a_block", &modules).map(drop)
 }
 
@@ -6869,6 +6876,7 @@ fn types_of_a_block() -> TestResult {
         "merged.ts",
         "named_ahead.ts",
         "nested_ahead.ts",
+        "used_around.ts",
     ];
     verified_program("types_of_a_block", &modules).map(drop)
 }

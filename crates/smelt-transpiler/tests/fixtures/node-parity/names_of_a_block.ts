@@ -1,7 +1,9 @@
+import "./arrows.ts";
 import "./captured.ts";
 import "./wrong_value.ts";
 import "./facts.ts";
 import "./read_ahead.ts";
+import "./read_ahead_of_two.ts";
 const Kind = 5;
 interface Later2 { s: string }
 {

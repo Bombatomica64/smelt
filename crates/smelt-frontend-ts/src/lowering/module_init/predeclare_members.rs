@@ -195,7 +195,7 @@ impl ModuleBuilder<'_> {
         for declared in &ahead {
             match declared.statement {
                 Statement::ClassDeclaration(class) => self.shadow_outer_class(class),
-                other => self.shadow_outer_type(declared.name, other.span().start),
+                other => self.shadow_outer_type(declared.name, other.span()),
             }
         }
         // The lowering of each at its own statement logs the erasure of its types,

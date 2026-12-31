@@ -287,7 +287,7 @@ impl ModuleBuilder<'_> {
                     // already routed there by their own declaration paths
                     // (`local_arrow_callback_declaration` assigns a block-entry
                     // arrow binding rather than redeclaring it).
-                    self.reserve_forward_local(binding.name.as_str().to_owned());
+                    self.reserve_forward_local(local);
                 }
             }
         }
@@ -811,15 +811,14 @@ impl ModuleBuilder<'_> {
             // Both shapes assign into a local reserved before this statement
             // list was lowered: an initializer that mentions its own binding,
             // and a binding a closure in an earlier statement already reads.
-            let reserved_forward_local =
-                if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
-                    self.take_forward_local_reservation(binding.name.as_str())
-                } else {
-                    false
-                };
             let deferred_self_local = if let BindingPattern::BindingIdentifier(binding) =
                 &declarator.id
-                && (reserved_forward_local
+                && let Some(local) = self.local_reserved_at(
+                    binding.name.as_str(),
+                    self.span(binding.span.start, binding.span.end),
+                    body,
+                )
+                && (self.take_forward_local_reservation(local)
                     || declarator.init.as_ref().is_some_and(|initializer| {
                         self.initializer_needs_deferred_self_binding(
                             initializer,
@@ -827,7 +826,7 @@ impl ModuleBuilder<'_> {
                             decl.kind == oxc::ast::ast::VariableDeclarationKind::Const,
                         )
                     })) {
-                self.local_arrow_existing_body_local(binding.name.as_str(), body)
+                Some(local)
             } else {
                 None
             };

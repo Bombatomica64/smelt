@@ -136,15 +136,19 @@ impl ModuleBuilder<'_> {
     /// does for a class: successive tests declaring `type Input` each mean their
     /// own type, and one crate-level item per spelling made every later `Input`
     /// the first one's struct.
-    pub(in crate::lowering) fn shadow_outer_type(&mut self, name: &str, start: u32) {
+    ///
+    /// The declaration at `at` may be lowered already, for a use above it
+    /// ([`Self::declare_body_types_ahead`]), and keeps the symbol it got then.
+    pub(in crate::lowering) fn shadow_outer_type(&mut self, name: &str, at: oxc::span::Span) {
+        let at = self.span(at.start, at.end);
         let plain = self.intern_type_name(name);
         let taken = self.classes.scoped_type_name(name).is_some()
             || (self.classes.in_body() && self.ctx.top_level_type_names.contains(name))
-            || self.ctx.declares_type_named(plain);
+            || self.ctx.declares_type_elsewhere(plain, at);
         if !taken {
             return;
         }
-        let internal_name = format!("{}SmeltSuiteF{}S{}", name, self.file_id.0, start);
+        let internal_name = format!("{}SmeltSuiteF{}S{}", name, self.file_id.0, at.start);
         let symbol = self.intern_type_name(&internal_name);
         if self.classes.scoped_type_name(name) == Some(symbol) {
             return;
@@ -224,12 +228,12 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Statement::TSTypeAliasDeclaration(alias) => {
-                self.shadow_outer_type(alias.id.name.as_str(), alias.span.start);
+                self.shadow_outer_type(alias.id.name.as_str(), alias.span);
                 self.type_alias_declaration(alias)?;
                 Ok(())
             }
             Statement::TSInterfaceDeclaration(interface) => {
-                self.shadow_outer_type(interface.id.name.as_str(), interface.span.start);
+                self.shadow_outer_type(interface.id.name.as_str(), interface.span);
                 self.interface_declaration(interface)?;
                 Ok(())
             }

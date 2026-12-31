@@ -21,6 +21,11 @@ abcd
 s2 3 1/2 h80 w 7 3 a 1
 yy
 12 c 1
+6
+t
+[ 6, 1 ]
+{ n: 1 }
+a1,2,3a1,2,33 a1,2,3a1,2,33
 true k { block: 3 } mtrue
 12
 3

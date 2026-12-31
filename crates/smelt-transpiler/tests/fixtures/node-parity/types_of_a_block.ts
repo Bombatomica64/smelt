@@ -4,6 +4,7 @@ import "./extended.ts";
 import "./merged.ts";
 import "./named_ahead.ts";
 import "./nested_ahead.ts";
+import "./used_around.ts";
 interface Base { top: string }
 interface Alone extends Base { a: number }
 namespace N { export interface Base { inner: number } export interface Kid extends Base { k: string } }

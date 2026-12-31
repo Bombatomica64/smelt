@@ -743,14 +743,16 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Return a predeclared local arrow binding that belongs to this body.
-    pub(in crate::lowering) fn local_arrow_existing_body_local(
+    /// The local of this body that was reserved for the declaration of `name` at
+    /// `span`. Another binding with that name, one of a block around it, is not it.
+    pub(in crate::lowering) fn local_reserved_at(
         &self,
         name: &str,
+        span: Span,
         body: &Body,
     ) -> Option<smelt_hir::LocalId> {
         let local = self.scope.lookup(name)?;
-        body.local_at(local).map(|_| local)
+        (body.local_at(local)?.span == span).then_some(local)
     }
 
     /// Return the local slot for a local arrow declaration, updating predeclared slots.
@@ -762,13 +764,12 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::LocalId {
-        if let Some(local) = self.local_arrow_existing_body_local(name, body)
+        if let Some(local) = self.local_reserved_at(name, span, body)
             && let Some(local_decl) = body.local_at_mut(local)
         {
             local_decl.name = Some(symbol);
             local_decl.ty = ty;
             local_decl.mutable = false;
-            local_decl.span = span;
             return local;
         }
         body.push_local(LocalDecl {
