@@ -4345,6 +4345,7 @@ fn smelt_erased_truthy(value: &SmeltUnknown) -> bool {
         SmeltUnknown::Bool(value) => *value,
         SmeltUnknown::Number(value) => *value != 0.0 && !value.is_nan(),
         SmeltUnknown::String(value) => !value.is_empty(),
+        SmeltUnknown::BigInt(value) => !::num_traits::Zero::is_zero(value),
         _ => true,
     }
 }

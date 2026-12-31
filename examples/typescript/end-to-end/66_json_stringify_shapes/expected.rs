@@ -3586,6 +3586,54 @@ fn smelt_value_of_method(receiver: SmeltUnknown) -> SmeltUnknown {
 /// Box a primitive the way `Object(value)` does; objects pass through.
 fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = match value { SmeltUnknown::Number(_) => ("__smelt_number", value), SmeltUnknown::Bool(_) => ("__smelt_boolean", value), SmeltUnknown::Symbol(_) => ("__smelt_symbol", value), SmeltUnknown::String(_) => ("__smelt_string", value), SmeltUnknown::Null | SmeltUnknown::Undefined => return SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), other => return other }; let fields = Vec::from([(marker.to_owned(), SmeltUnknown::Bool(true)), ("value".to_owned(), boxed)]); SmeltUnknown::Object(SmeltObject::new(fields)) }
 
+/// The number an erased value holds: a date's time, a text's or a boolean's
+/// number, `NaN` for what has none.
+fn smelt_read_number(value: &SmeltUnknown) -> f64 {
+    match value {
+        SmeltUnknown::Number(value) => *value,
+        SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
+        SmeltUnknown::String(value) => smelt_js_string_to_number(value),
+        SmeltUnknown::Bool(value) => f64::from(u8::from(*value)),
+        SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
+    }
+}
+
+/// The text an erased value holds: a string's own, else the text of the value.
+/// An absent value has none, and reads as the empty text.
+fn smelt_read_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_read_utf8_text(&other)) }
+}
+
+/// [`smelt_read_text`] as UTF-8.
+fn smelt_read_utf8_text(value: &SmeltUnknown) -> String {
+    match value {
+        SmeltUnknown::String(value) => value.to_string(),
+        SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// The units of `text` under their indices.
+fn smelt_text_entries(text: &JsString) -> impl Iterator<Item = (JsString, SmeltUnknown)> {
+    text.units().iter().enumerate().map(|(index, unit)| (JsString::from(index.to_string()), SmeltUnknown::String(JsString::from_units(&[*unit]))))
+}
+
+/// The dictionary of `item`s an erased value holds: an object as `object`
+/// answers it, else what is under the indices of an array or a text, in a new one.
+fn smelt_read_dictionary<V: Clone, Item: Fn(SmeltUnknown) -> V>(value: SmeltUnknown, item: Item, object: impl FnOnce(SmeltObject, &Item) -> SmeltRecord<JsString, V>) -> SmeltRecord<JsString, V> {
+    match value {
+        SmeltUnknown::Object(values) => object(values, &item),
+        SmeltUnknown::Array(values) => values.into_iter().enumerate().map(|(index, value)| (JsString::from(index.to_string()), item(value))).collect(),
+        SmeltUnknown::String(text) => smelt_text_entries(&text).map(|(index, unit)| (index, item(unit))).collect(),
+        _ => SmeltRecord::new(),
+    }
+}
+
+/// The properties of `object`, converted, in a dictionary that is the same object.
+fn smelt_converted_entries<V: Clone>(object: SmeltObject, item: &impl Fn(SmeltUnknown) -> V) -> SmeltRecord<JsString, V> {
+    SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (key, item(value))))
+}
+
 /// Resolve the AbortSignal record behind an abort controller or signal object.
 fn smelt_abort_signal_object(object: &SmeltObject) -> Option<SmeltObject> { if object.contains_key("__smelt_abortsignal") { return Some(object.clone()); } match object.get("signal") { Some(SmeltUnknown::Object(signal)) if signal.contains_key("__smelt_abortsignal") => Some(signal), _ => None } }
 /// The `AbortError` reason `abort()` uses when the caller names none.
@@ -6069,9 +6117,9 @@ impl IntoSmeltUnknown for SmeltUnion3 {
 impl SmeltUnion3 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         smelt_refuse_null(&value, "number | string | object");
-        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(match &value { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }); }
-        if matches!(value, SmeltUnknown::String(_)) { return Self::M1(match value { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
-        Self::M2({ let smelt_to_item = |smelt_value: SmeltUnknown| match smelt_seen_not_null(&smelt_value, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; match (value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_to_item(smelt_value)))), SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_to_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| { let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), smelt_to_item(smelt_value)) }).collect(), _ => SmeltRecord::new() } })
+        if matches!(value, SmeltUnknown::Number(_)) { return Self::M0(smelt_read_number(&value)); }
+        if matches!(value, SmeltUnknown::String(_)) { return Self::M1(smelt_read_text(value)); }
+        Self::M2(smelt_read_dictionary(value.into_smelt_unknown(), |smelt_value: SmeltUnknown| smelt_read_number(smelt_seen_not_null(&smelt_value, "number")), smelt_converted_entries))
     }
 }
 impl PartialEq for SmeltUnion3 {

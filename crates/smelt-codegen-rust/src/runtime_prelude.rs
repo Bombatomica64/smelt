@@ -311,6 +311,10 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
                 || demand.has(Need::MixedEntries)
                 || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
         ),
+        // A text read as a dictionary, of erased values or of others.
+        "text_entries" => {
+            Some(demand.has(Need::UntypedDictionary) || demand.has(Need::UntypedEntries))
+        }
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
         "crypto_any" => Some(
@@ -619,6 +623,12 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "promise_any" => Need::PromiseAny,
         "object_to_primitive" => Need::ObjectToPrimitive,
         "boxed_primitives" => Need::BoxedPrimitives,
+        "untyped_number" => Need::UntypedNumber,
+        "untyped_text" => Need::UntypedText,
+        "untyped_list" => Need::UntypedList,
+        "untyped_items" => Need::UntypedItems,
+        "untyped_dictionary" => Need::UntypedDictionary,
+        "untyped_entries" => Need::UntypedEntries,
         "prototype_members" => Need::PrototypeMembers,
         "prototype_to_json" => Need::PrototypeToJson,
         "number_locale" => Need::NumberLocale,

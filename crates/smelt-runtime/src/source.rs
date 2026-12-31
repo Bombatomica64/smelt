@@ -568,6 +568,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/unknown.rs"),
     },
     RuntimeModule {
+        name: "untyped_read",
+        source: include_str!("runtime/untyped_read.rs"),
+    },
+    RuntimeModule {
         name: "uri",
         source: include_str!("runtime/uri.rs"),
     },

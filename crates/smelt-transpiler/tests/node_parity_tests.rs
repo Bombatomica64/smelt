@@ -6798,3 +6798,10 @@ fn erased_list_written() -> TestResult {
 fn variable_cleared_by_closure() -> TestResult {
     verified_program("variable_cleared_by_closure", &[]).map(drop)
 }
+
+/// An untyped value read as a number, a text, a truth value, a function, a list
+/// and a dictionary, from each kind of value it may hold.
+#[test]
+fn untyped_reads() -> TestResult {
+    verified_program("untyped_reads", &[]).map(drop)
+}

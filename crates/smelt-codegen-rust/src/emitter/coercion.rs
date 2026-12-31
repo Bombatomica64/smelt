@@ -43,10 +43,7 @@ pub(in crate::emitter) use adapter_plan::{
 };
 pub(in crate::emitter) use container_step::{ContainerStep, ListStep};
 pub(in crate::emitter) use conversion::{CallableStep, Conversion};
-pub(in crate::emitter) use extract::{
-    ContainerAdoption, ErasedArrayLink, erased_to_bounded_list_expr,
-};
-use extract::{SHARED_ITEM, SharedItemConversion, erased_to_list_expr};
+pub(in crate::emitter) use extract::{ContainerAdoption, ErasedArrayLink};
 pub(in crate::emitter) use optional_step::OptionalStep;
 pub(in crate::emitter) use record_step::{RecordStep, SharedObject};
 use smelt_hir::FunctionType;
@@ -863,13 +860,10 @@ impl FunctionEmitter<'_> {
                 "match {looked_at} {{ SmeltUnknown::BigInt(smelt_value) => smelt_value.clone(), SmeltUnknown::Number(smelt_value) => smelt_bigint_from_number(*smelt_value).unwrap_or_default(), SmeltUnknown::String(smelt_value) => smelt_bigint_from_string(smelt_value).unwrap_or_default(), SmeltUnknown::Bool(smelt_value) => {big}::from(i64::from(*smelt_value)), SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => {big}::default() }}",
                 big = crate::bigint_prelude::BIGINT_TYPE, looked_at = text.cloned_value().looked_at().delimited()
             )))),
-            Some(Type::Bool) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {looked_at} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), {smelt_bigint_arm}SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Truth), looked_at = text.cloned_value().looked_at().delimited()
-            )))),
-            Some(Type::Float) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {looked_at} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Number), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), looked_at = text.cloned_value().looked_at().delimited()
-            )))),
-            Some(Type::Int) => self.extract_int(&smelt_owned_text),
+            Some(Type::Bool) => self.untyped_truth(&text.cloned_value()),
+            Some(Type::Float) => self.read_number(text),
+            // Truncated: no date, text or boolean holds more than its number.
+            Some(Type::Int) => Ok(RustExpr::cast(format!("{} as i64", self.read_number(text)?.tight()))),
             // Throws for a value that is no `int32`: nothing is cut to fit.
             Some(Type::FixedInt(smelt_hir::IntWidth::I32)) => {
                 Ok(RustExpr::chain(self.carrier_format(self.carrier()?, format_args!(
@@ -905,174 +899,45 @@ impl FunctionEmitter<'_> {
             // pads with `undefined`) the type's default is the closest the slot
             // can come -- and it is at least the SAME answer on both sides of a
             // comparison.
-            // A JavaScript string target takes the erased payload itself and
-            // transcodes only the text a non-string value coerces to.
-            Some(Type::String) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_text} {{ SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other {{ {smelt_boxed_arm}{smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"[object Object]\".to_owned(), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}) }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Text), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), smelt_owned_text = smelt_owned_text.delimited()
-            )))),
-            Some(Type::PyStr) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {looked_at} {{ {smelt_boxed_arm}{smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(*smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"[object Object]\".to_owned(), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Text), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), looked_at = text.cloned_value().looked_at().delimited()
-            )))),
-            // Iterable-to-list extraction inspects the source through the
-            // `SmeltUnknown` variant space (array/string/`Symbol.iterator`). The
-            // source expression is usually erased already, but a statically typed
-            // `SmeltList<_>` or `Option<SmeltList<_>>` (e.g. `Array.from(arr)`
-            // where `arr: ArrayLike<T> | null | undefined`) reaches here too, so
-            // normalize through the `IntoSmeltUnknown` boundary adapter first
-            // rather than matching `SmeltUnknown::` arms against a non-erased
-            // value. The adapter is identity on an existing `SmeltUnknown` and
-            // preserves the backing array id, so already-erased callers are
-            // unaffected.
+            Some(Type::String) => self.untyped_read(
+                Need::UntypedText,
+                format_args!("smelt_read_text({})", smelt_owned_text.delimited()),
+            ),
+            Some(Type::PyStr) => self.untyped_read(
+                Need::UntypedText,
+                format_args!("smelt_read_utf8_text({})", smelt_owned_text.looked_at().delimited()),
+            ),
             Some(Type::List(item))
                 if self.list_items_render_as_unknown(target, scope)
                     || self.stores_erased_without_a_scope(*item) =>
             {
-                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), None, ContainerAdoption::None, None))
+                self.read_items(text, None)
             }
-            Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
-                Ok(erased_to_list_expr(
-                    text,
-                    Some("<JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)"),
-                    &RustExpr::path("smelt_ch"),
-                    self.erased_array_link(*item, scope)?.as_ref(),
-                    self.container_adoption(*item),
-                    None,
-                ))
-            }
-            Some(Type::List(item)) if self.mir.types.get(*item).is_some_and(Type::is_text) => {
-                Ok(erased_to_list_expr(
-                    text,
-                    Some(
-                        "if let SmeltUnknown::String(smelt_text) = smelt_value { smelt_text.to_string() } else { smelt_value.to_string() }",
-                    ),
-                    &RustExpr::chain("smelt_ch.to_string()"),
-                    self.erased_array_link(*item, scope)?.as_ref(),
-                    self.container_adoption(*item),
-                    None,
-                ))
-            }
-            Some(Type::List(item)) => {
-                let rendered_item = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
-                let holds_record = record_coercion::type_holds_generated_record(self.mir, *item);
-                let item_text = if holds_record {
-                    RustExpr::atom(format!("{{ smelt_conv_next_item(); {rendered_item} }}", rendered_item = rendered_item.delimited()))
-                } else {
-                    rendered_item
-                };
-                let shared = SharedItemConversion::new(item_text);
-                let char_text = match shared.binding() {
-                    Some(_) => RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "{SHARED_ITEM}(SmeltUnknown::String(smelt_ch))"
-                    ))),
-                    None => self.extract_rendered(
-                        &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")),
-                        *item,
-                        scope,
-                    )?,
-                };
-                let placed = self.placed_items(target, *item, shared.use_text(), scope)?;
-                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.erased_array_link(*item, scope)?.as_ref(), self.container_adoption(*item), placed.as_deref()));
-                Ok(if holds_record {
-                    RustExpr::atom(format!("{{ let _smelt_conv_list = smelt_conv_enter_list(); {list} }}", list = list.delimited()))
-                } else {
-                    list
-                })
-            }
+            Some(Type::List(item)) => self.read_list(text, target, *item, scope),
             Some(Type::Dict(key, item))
                 if self.mir.types.get(*key).is_some_and(Type::is_text)
                     && self.mir.types.get(*item) == Some(&Type::Unknown) =>
             {
-                // An erased object read as a dictionary is its own store,
-                // shared, except a class value: its enumerable static fields
-                // (`Object.keys(Box)`) live in their storage
-                // (`smelt_object_dict_view`, in a program with class values).
-                let object_view = if self.context.demand().has(Need::ClassValue) {
-                    "smelt_object_dict_view(&smelt_value)"
-                } else {
-                    "smelt_value.smelt_shared_record()"
-                };
-                let units = "smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| (JsString::from(smelt_index.to_string()), SmeltUnknown::String(JsString::from_units(&[*smelt_unit]))))";
-                // A `String` object has the keys of its text, then its own
-                // (without the marker and the text it is stored with).
-                let boxed_text = if self.context.demand().has(Need::BoxedPrimitives) {
-                    format!("SmeltUnknown::Object(smelt_object) if let Some(SmeltUnknown::String(smelt_value)) = smelt_boxed_primitive(&smelt_object) => {units}.chain(smelt_object.smelt_shared_record().iter().filter(|(smelt_key, _)| !smelt_key.starts_with(\"__smelt\") && smelt_key != \"value\")).collect(), ")
-                } else {
-                    String::new()
-                };
-                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match ({text}).into_smelt_unknown() {{ {boxed_text}SmeltUnknown::Object(smelt_value) => {object_view}, SmeltUnknown::Array(smelt_values) => smelt_values.own_entries().into_iter().map(|(smelt_key, smelt_value)| (JsString::from(smelt_key), smelt_value)).collect(), SmeltUnknown::String(smelt_value) => {units}.collect(), SmeltUnknown::Function(smelt_value) => smelt_function_record(smelt_value), _ => SmeltRecord::new() }}", text = text.delimited()
-                ))))
+                self.untyped_read(
+                    Need::UntypedEntries,
+                    format_args!(
+                        "smelt_read_entries({}.into_smelt_unknown())",
+                        text.tight()
+                    ),
+                )
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key) == Some(&Type::String) => {
-                let shared = SharedItemConversion::new(
-                    self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?,
-                );
-                let item_text = shared.use_text();
-                // An erased object that is a view of a typed record
-                // (`emitter::live_view`) is read as a dictionary VIEW of that
-                // record: the record stays one object, and the dictionary's
-                // reads and writes are the record's. Any other object is its
-                // own store and is copied entry by entry, as before.
-                let entries = self.erased_object_entries_copy("(smelt_key, {item_text})")
-                    .replace("{item_text}", item_text);
-                // While the argument of an erased call is converted, the object
-                // becomes a view of the dictionary built from it.
-                let same_object = self.shared_dictionary_text("smelt_values", item_text, *item);
-                let is_view = same_object.is_some();
-                let copied = match self.container_adoption(*item) {
-                    _ if let Some(dictionary) = same_object => dictionary,
-                    ContainerAdoption::None => entries,
-                    ContainerAdoption::View => format!("{{ let smelt_source = smelt_values.clone(); smelt_source.smelt_adopt_dictionary({entries}) }}"),
-                    ContainerAdoption::Refused => format!("{{ let smelt_copied = {entries}; smelt_refuse_copied_argument(); smelt_copied }}"),
-                };
-                // A class value is likewise read as a dictionary VIEW of the
-                // class (`SmeltClassStatics`): its statics stay the class's
-                // own storage, read and written through the dictionary.
-                let object_view = if crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
-                    && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
-                {
-                    let admitting =
-                        crate::stray_storage::admitting_text(self.mir, self.context, *item);
-                    // `smelt_as_dictionary` looks for the view itself.
-                    let own_view = if is_view && admitting.is_empty() {
-                        copied
-                    } else {
-                        format!(
-                        "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view{admitting}, None => {copied} }}",
-                        erased_item = erased_item.delimited()
-                    )};
-                    let typed_view = match self.accessor_view_text("smelt_values", item_text, *item)? {
-                        _ if is_view => own_view,
-                        Some(view) => format!(
-                            "match {view} {{ Some(smelt_view) => smelt_view, None => {own_view} }}"
-                        ),
-                        None => own_view,
-                    };
-                    if self.context.demand().has(Need::ClassValue) {
-                        format!(
-                            "match smelt_values.smelt_class_statics_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view, None => {typed_view} }}",
-                            erased_item = erased_item.delimited()
-                        )
-                    } else {
-                        typed_view
-                    }
-                } else {
-                    copied
-                };
-                Ok(shared.wrap(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {object_view}, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), {item_text})).collect(), SmeltUnknown::String(smelt_value) => smelt_value.units().iter().enumerate().map(|(smelt_index, smelt_unit)| {{ let smelt_value = SmeltUnknown::String(JsString::from_units(&[*smelt_unit])); (JsString::from(smelt_index.to_string()), {item_text}) }}).collect(), _ => SmeltRecord::new() }}", text = text.delimited()
-                )))))
+                self.read_dictionary(text, *item, scope)
             }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_some_and(Type::is_text) => {
-                let shared = SharedItemConversion::new(
-                    self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?,
-                );
-                let item_text = shared.use_text();
-                let copied = self.erased_object_entries_copy("(smelt_key.to_string_lossy(), {item_text})")
-                    .replace("{item_text}", item_text);
-                Ok(shared.wrap(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {copied}, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (smelt_index.to_string(), {item_text})).collect(), SmeltUnknown::String(smelt_value) => smelt_value.code_point_strings().into_iter().enumerate().map(|(smelt_index, smelt_ch)| {{ let smelt_value = SmeltUnknown::String(smelt_ch); (smelt_index.to_string(), {item_text}) }}).collect(), _ => SmeltRecord::new() }}", text = text.delimited()
-                )))))
+                let item_text = self.extract_rendered(&RustExpr::bound("smelt_value"), *item, scope)?;
+                // Bound once: spelled in each arm, a nested dictionary would grow
+                // by a power of its depth.
+                let copied = self.erased_object_entries_copy("(smelt_key.to_string_lossy(), smelt_to_item(smelt_value))");
+                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                    "{{ let smelt_to_item = |smelt_value: SmeltUnknown| {item_text}; match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {copied}, SmeltUnknown::Array(smelt_values) => smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (smelt_index.to_string(), smelt_to_item(smelt_value))).collect(), SmeltUnknown::String(smelt_value) => smelt_value.code_point_strings().into_iter().enumerate().map(|(smelt_index, smelt_ch)| (smelt_index.to_string(), smelt_to_item(SmeltUnknown::String(smelt_ch)))).collect(), _ => SmeltRecord::new() }} }}",
+                    text = text.delimited(), item_text = item_text.delimited()
+                ))))
             }
             // A property-key record reads its keys back through the inverse of
             // the storage encoding: a reserved `__smelt_symbol` key is the
@@ -1103,7 +968,7 @@ impl FunctionEmitter<'_> {
                         smelt_owned_text = smelt_owned_text.delimited(), item_text = item_text.delimited()
                     ))));
                 }
-                if let Some(view) = self.accessor_view_text("smelt_values", item_text.as_str(), *item)? {
+                if let Some(view) = self.accessor_view_text("smelt_values", &format!("move |smelt_value: SmeltUnknown| {}", item_text.delimited()), *item)? {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                         "{{ let smelt_source = {smelt_owned_text}; let smelt_view = if let SmeltUnknown::Object(smelt_values) = &smelt_source {{ {view} }} else {{ None }}; match smelt_view {{ Some(smelt_view) => SmeltPropKeyRecord::smelt_of_view(smelt_view), None => SmeltPropKeyRecord::from_unknown_with(smelt_source, |smelt_value| {item_text}) }} }}",
                         smelt_owned_text = smelt_owned_text.delimited(), item_text = item_text.delimited()
