@@ -1045,7 +1045,7 @@ impl FunctionEmitter<'_> {
             return Ok(list);
         }
         let item = self.rendered_at_type(&RustExpr::bound("smelt_value"), from, to, scope)?;
-        Ok(item.delimited().to_string())
+        Ok(item.delimited().to_owned())
     }
 
     /// Whether a value of type `held` holds a record, outside any other record, that is
