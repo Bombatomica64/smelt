@@ -205,8 +205,8 @@ enum NodeOutput {
 
 /// [`verify_fixture`], with Node's output as `node` says.
 fn verify_fixture_against(name: &str, lowering: &Lowering, node: NodeOutput) -> TestResult {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/literal-records")
+    let root = common::workspace_root()?
+        .join("crates/smelt-transpiler/tests/fixtures/literal-records")
         .join(name);
     let source = fs::read_to_string(root.join("input.ts"))?;
     let expected = fs::read_to_string(root.join("expected.stdout"))?;
