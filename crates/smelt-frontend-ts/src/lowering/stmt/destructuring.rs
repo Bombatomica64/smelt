@@ -6,7 +6,7 @@ use crate::SmeltError;
 use crate::context::ObjectUse;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
-use crate::lowering::js_text::{has_lone_surrogate, js_str_literal};
+use crate::lowering::js_text::{has_lone_surrogate, js_str_literal, number_text};
 use crate::lowering::stmt::destructured_pattern::{DestructuringPattern, PatternShape};
 use oxc::ast::ast::{BindingPattern, Expression, PropertyKey};
 use oxc::span::GetSpan;
@@ -408,7 +408,7 @@ impl ModuleBuilder<'_> {
         let (at, ty) = items
             .iter()
             .enumerate()
-            .find(|(at, _)| Self::numeric_property_key_name(position) == at.to_string())?;
+            .find(|(at, _)| number_text(position) == at.to_string())?;
         Some(body.push_expr(Expr {
             kind: ExprKind::TupleIndex {
                 tuple: receiver,
@@ -1048,7 +1048,7 @@ impl ModuleBuilder<'_> {
                 }));
             }
             PropertyKey::NumericLiteral(literal) => (
-                Self::numeric_property_key_name(literal.value),
+                number_text(literal.value),
                 literal.span.start,
                 literal.span.end,
             ),

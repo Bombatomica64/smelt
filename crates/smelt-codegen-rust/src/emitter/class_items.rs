@@ -33,29 +33,24 @@ impl ClassConstructors {
         let mut found = HashMap::new();
         for body in mir.bodies() {
             for value in body.blocks.iter().flat_map(smelt_mir::BasicBlock::values) {
-                match value {
-                    Rvalue::ClassValue { class, constructor } => {
-                        let known: &mut Option<_> = found.entry(*class).or_default();
-                        if known.is_none() {
-                            *known = constructor
-                                .as_ref()
-                                .and_then(|constructor| created(body, constructor));
-                        }
+                if let Rvalue::ClassValue { class, constructor } = value {
+                    let known: &mut Option<_> = found.entry(*class).or_default();
+                    if known.is_none() {
+                        *known = constructor.as_ref().and_then(|made| created(body, made));
                     }
-                    Rvalue::StaticDispatch {
-                        class,
-                        member: StaticMember::ClassValue,
-                        ..
-                    } => {
-                        found.entry(*class).or_default();
-                    }
-                    _ => {}
+                } else if let Rvalue::StaticDispatch {
+                    class,
+                    member: StaticMember::ClassValue,
+                    ..
+                } = value
+                {
+                    found.entry(*class).or_default();
                 }
             }
         }
         // A class made at each evaluation of its declaration has no one value.
         found.retain(|class, _| {
-            crate::classes::find_class(mir, *class).is_some_and(|class| class.statics_of.is_none())
+            crate::classes::find_class(mir, *class).is_some_and(|known| known.statics_of.is_none())
         });
         Self(found)
     }
@@ -69,10 +64,10 @@ fn created(body: smelt_mir::MirBody<'_>, operand: &Operand) -> Option<(ClosureId
     let ty = body.locals.get(usize::try_from(local.0).ok()?)?.ty;
     let mut statements = body.blocks.iter().flat_map(|block| &block.statements);
     let made = statements.find(|statement| statement.defs() == Some(*local))?;
-    match made.value()? {
-        Rvalue::Closure { id, captures } if captures.is_empty() => Some((*id, ty)),
-        _ => None,
-    }
+    let Rvalue::Closure { id, captures } = made.value()? else {
+        return None;
+    };
+    captures.is_empty().then_some((*id, ty))
 }
 
 impl EmitContext {
@@ -107,8 +102,8 @@ impl FunctionEmitter<'_> {
             .and_then(|known| known.0.get(&class).copied().flatten());
         let (made, made_ty) = constructor.unwrap_or((id, ty));
         let length = self.static_length_of(closure)?.unwrap_or(0);
-        let constructor = self.erased_item_text(made, made_ty, length)?;
-        let value = self.class_value_through(class, &crate::rust::RustExpr::atom(constructor))?;
+        let called = self.erased_item_text(made, made_ty, length)?;
+        let value = self.class_value_through(class, &crate::rust::RustExpr::atom(called))?;
         Ok(Some(value.into_string()))
     }
 

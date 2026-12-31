@@ -94,9 +94,9 @@ impl FunctionEmitter<'_> {
         constructor: Option<&Operand>,
     ) -> Result<RustExpr, EmitError> {
         let is_abstract =
-            || crate::classes::find_class(self.mir, class).is_some_and(|class| class.is_abstract);
+            || crate::classes::find_class(self.mir, class).is_some_and(|known| known.is_abstract);
         let constructor_text = match constructor {
-            Some(constructor) => self.erase(constructor)?,
+            Some(made) => self.erase(made)?,
             // It is a function all the same: a constructor type holds it.
             None if is_abstract() => RustExpr::chain(format!(
                 "smelt_abstract_constructor({:?})",

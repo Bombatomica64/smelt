@@ -282,7 +282,7 @@ impl ModuleBuilder<'_> {
         }
         let spelling = self.predeclared_unique_symbol(name)?;
         crate::lowering::ty::computed_key_symbols::unique_symbol_key(&spelling)
-            .map(|key| (key, true))
+            .map(|text| (text, true))
     }
 
     /// Resolve a const binding's folded literal to the member key it names.

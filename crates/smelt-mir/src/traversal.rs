@@ -885,7 +885,7 @@ impl crate::Mir {
                 }) => Some((self.function(*callee)?, stated)),
                 _ => None,
             });
-        for (function, stated) in calls {
+        for (function, written) in calls {
             let bounds: Vec<_> = (function.type_params.iter())
                 .filter_map(|param| Some((param.name, param.constraint.and_then(named)?)))
                 .collect();
@@ -893,7 +893,7 @@ impl crate::Mir {
                 continue;
             }
             // A call states them as the source names them until it is aligned.
-            let stated = stated.for_params(&function.type_params, &self.types, &self.symbols);
+            let stated = written.for_params(&function.type_params, &self.types, &self.symbols);
             for (param, bound) in bounds {
                 if let Some(TypeArgumentValue::Resolved(ty)) = stated.of(param)
                     && let Some(class) = named(ty)

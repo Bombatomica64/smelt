@@ -402,8 +402,8 @@ fn escape(spelling: Spelling<'_>, space: NameSpace) -> String {
 /// have (E0530): `class f` as `struct f` broke every runtime function with a
 /// parameter `f`. Parameters and locals start with a small letter.
 fn capitalize(name: &mut str) {
-    let first = name.len() - name.trim_start_matches('_').len();
-    if let Some(letter) = name.get_mut(first..=first) {
+    let first = name.find(|letter| letter != '_');
+    if let Some(letter) = first.and_then(|first| name.get_mut(first..)?.get_mut(..1)) {
         letter.make_ascii_uppercase();
     }
 }
