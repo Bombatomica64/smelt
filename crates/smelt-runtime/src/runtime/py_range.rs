@@ -227,7 +227,7 @@ impl SmeltFromUnknown for SmeltPyRangeObject {
         let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other };
         // @smelt:end
         drop(value);
-        smelt_panic_throw(smelt_py_type_error("a range was expected"))
+        smelt_panic_throw(SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&"a range was expected".to_owned())]).into_error())
     }
 }
 // @smelt:else

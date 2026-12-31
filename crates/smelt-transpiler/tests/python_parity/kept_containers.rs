@@ -21,3 +21,11 @@ fn loops_over_values_of_a_type_parameter() -> TestResult {
         "a loop over a generic collection needs no untyped value",
     )
 }
+
+/// Behaviour, against `CPython`: a variable, a module variable and a parameter
+/// annotated `Iterable`, `Collection` or `Sequence` is the view, range, tuple or dict
+/// it is given.
+#[test]
+fn slots_of_abstract_collections() -> TestResult {
+    verified_program("iterable_slots").map(drop)
+}
