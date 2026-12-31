@@ -264,6 +264,9 @@ fn emit_interface_type(
         .iter()
         .map(|param| param.name)
         .collect::<HashSet<_>>();
+    if context.stores_columns_of(interface.name) {
+        writer.line("#[derive(::soa_rs::Soars, ::soa_rs::SoaClone)]");
+    }
     writer.block(format!("struct {name}{type_params}"), |block_writer| {
         for field in &fields {
             let field_name = context.names().field(mir, field.name).into_string();

@@ -837,7 +837,9 @@ impl FunctionEmitter<'_> {
         // A zero-parameter callback (`values.map(stubTrue)`) ignores every
         // supplied argument, so it is called with no arguments at all.
         let mut call_args = Vec::new();
-        if let Some(item_param_ty) = function_ty.params.first().copied() {
+        if self.has_columns(element_ty) && !function_ty.params.is_empty() {
+            call_args.push(Self::walked_row(borrow).to_owned());
+        } else if let Some(item_param_ty) = function_ty.params.first().copied() {
             // The element parameter is by shared reference whenever the elements are
             // themselves lists (`unzipWith`, `zipWith`, ...). The iteration binds
             // `item` as a reference already, so pass it straight through instead of
@@ -1223,6 +1225,8 @@ impl FunctionEmitter<'_> {
                 self.callback_param_is_shared_reference(function_ty, ARRAY_ARG_INDEX, param_ty)
                     && param_ty == list_ty
             });
+        let is_row = self.has_columns(element_ty);
+        let borrow = self.walk_borrow(list, callback);
         let mut call_args = Vec::with_capacity(function_ty.params.len());
         for (index, param_ty) in function_ty.params.iter().copied().enumerate() {
             let Some((value_text, source_ty)) = candidate_args.get(index).copied() else {
@@ -1230,6 +1234,10 @@ impl FunctionEmitter<'_> {
                     "array reduce callback declares more parameters than reduce supplies",
                 ));
             };
+            if is_row && value_text == "smelt_item" {
+                call_args.push(Self::walked_row(borrow).to_owned());
+                continue;
+            }
             if index == INDEX_ARG_INDEX {
                 let position = self.callback_index_expr(param_ty)?;
                 call_args.push(
@@ -1327,7 +1335,7 @@ impl FunctionEmitter<'_> {
         )?;
         let callback_closure = callback_closure.delimited();
         let callback_text = callback_result_text.delimited();
-        if self.walk_borrow(list, callback) == ElementBorrow::Release {
+        if borrow == ElementBorrow::Release {
             // The reducer may write the array: each element is read when its
             // turn comes, and no borrow is held while the reducer runs.
             let array = self.operand_expr(list)?;
@@ -1359,8 +1367,13 @@ impl FunctionEmitter<'_> {
         let direction = if from_right { ".rev()" } else { "" };
         if let Some(initial_operand) = initial {
             let initial_text = self.operand_expr(initial_operand)?;
+            let copied_item = if is_row {
+                ""
+            } else {
+                "let smelt_item = (*smelt_item).clone(); "
+            };
             Ok(RustExpr::atom(format!(
-                "{{ let smelt_callback = {callback_closure}; {list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_array = {callback_array_text}; {callback_text} }}) }}",
+                "{{ let smelt_callback = {callback_closure}; {list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ {copied_item}let smelt_array = {callback_array_text}; {callback_text} }}) }}",
                 list_read = list_read.tight(),
                 initial_text = initial_text.delimited()
             )))

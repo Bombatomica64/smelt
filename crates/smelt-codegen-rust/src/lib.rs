@@ -87,6 +87,7 @@ pub(crate) mod class_widening;
 pub(crate) mod classes;
 pub(crate) mod classify;
 pub(crate) mod closure_frame;
+pub(crate) mod columns;
 mod console_inspect_prelude;
 mod container_classes;
 mod contract;

@@ -49,13 +49,6 @@ fn kept(body: &str) -> Option<Kept> {
     let reason = answer.kept.iter().find(|(record, _)| named(record));
     let is_stored = answer.stored.iter().any(named);
     assert_ne!(reason.is_some(), is_stored, "one answer: {answer:?}");
-    eprintln!(
-        "DBG {reason:?} {}",
-        reason
-            .and_then(|(_, (_, at))| *at)
-            .map_or("", |at| &format!("{READINGS}{body}").leak()
-                [at.start as usize..at.end as usize])
-    );
     reason.map(|(_, (why, _))| *why)
 }
 
@@ -71,10 +64,7 @@ fn a_type_whose_elements_are_only_read_by_field_is_columns() {
         "const all = readings(9); for (const { wind, note } of all) console.log(wind, note);",
         "const all: Reading[] = [{ station: 1, rain: 2, wind: 3, note: 'a' }]; console.log(rain(all));",
     ] {
-        let got = kept(body);
-        if got.is_some() {
-            eprintln!("BAD {body} {got:?}");
-        }
+        assert_eq!(kept(body), None, "{body}");
     }
 }
 
@@ -113,14 +103,11 @@ fn a_type_whose_elements_are_used_whole_is_rows() {
             Kept::NotNew,
         ),
         (
-            "const one: Reading = { station: 1, rain: 2, wind: 3, note: 'a' }; const all: Reading[] = [one, one]; console.log(rain(all));",
+            "function twice(): Reading[] { const one: Reading = { station: 1, rain: 2, wind: 3, note: 'a' }; return [one, one]; } console.log(rain(twice()));",
             Kept::NotNew,
         ),
     ] {
-        let got = kept(body);
-        if got != Some(why) {
-            eprintln!("BAD {body} {got:?} want {why:?}");
-        }
+        assert_eq!(kept(body), Some(why), "{body}");
     }
 }
 

@@ -238,7 +238,8 @@ impl FunctionEmitter<'_> {
             // closures coerce to the shared `Rc<dyn Fn>` element.
             let elem_text = self.rendered_type(item_ty)?;
             return Ok(RustExpr::atom(format!(
-                "SmeltList::from({{ let smelt_list_items: Vec<{elem_text}> = vec![{items_text}]; smelt_list_items }})",
+                "{container}::from({{ let smelt_list_items: Vec<{elem_text}> = vec![{items_text}]; smelt_list_items }})",
+                container = self.list_container(item_ty),
                 items_text = items_text.delimited()
             ))
             .smelt_list());

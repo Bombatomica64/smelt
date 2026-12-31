@@ -1,0 +1,103 @@
+//! Lists of records stored as one array per field, and the elements of them.
+//!
+//! `SmeltColumns<Reading>` stands wherever a `SmeltList<Reading>` would
+//! ([`crate::columns`] decides for the type). An element is never a `Reading` there: a
+//! loop, a variable or a parameter of a callback that is one holds a *row*, a value of
+//! one reference to each field, and the only thing the program does with it is to read
+//! a field ([`RustExpr::row`]):
+//!
+//! ```text
+//! for (_, one) in all.borrow().iter().enumerate() { sum = sum + (*one.rain); }
+//! ```
+//!
+//! Where a row cannot be held, because the list is appended to meanwhile, the element is
+//! a copy of the record. Nothing writes a record of such a type or asks which object it
+//! is, so a copy answers every read as the element does.
+
+use super::*;
+use crate::runtime_demand::Need;
+use crate::rust::{RustExpr, RustType};
+use smelt_mir::IndexBounds;
+use smelt_mir::list_borrow::ElementBorrow;
+
+impl FunctionEmitter<'_> {
+    /// Whether lists of `item` are stored as columns.
+    pub(super) fn has_columns(&self, item: TypeId) -> bool {
+        crate::columns::stored_record(self.mir, &self.context.columns, item).is_some()
+    }
+
+    /// The Rust type of a list of `item`, without its argument.
+    pub(super) fn list_container(&self, item: TypeId) -> &'static str {
+        if self.has_columns(item) {
+            self.context.note_emitted_need(Need::Columns);
+            "SmeltColumns"
+        } else {
+            "SmeltList"
+        }
+    }
+
+    /// The type of a row whose record is written `record`: `soa-rs` declares it.
+    pub(super) fn row_type(record: &RustType) -> RustType {
+        RustType::raw(format!("{record}Ref<'_>"))
+    }
+
+    /// `local` as a row: the item of a loop, the parameter of a callback, or what the
+    /// guard of an element gives. `None` where it is a record of its own.
+    pub(super) fn row_value(&self, local: LocalId) -> Result<Option<RustExpr>, EmitError> {
+        if !self.has_columns(self.local_decl(local)?.ty) {
+            return Ok(None);
+        }
+        let is_item = self.enumeration().is_some_and(|plan| plan.item == local);
+        if is_item || self.function.params.contains(&local) {
+            return Ok(Some(RustExpr::row(self.local_name(local)?)));
+        }
+        if self.is_element_view(local) {
+            return Ok(Some(RustExpr::row(format!(
+                "{}.get()",
+                self.local_name(local)?
+            ))));
+        }
+        Ok(None)
+    }
+
+    /// The guard of the element `at` of `list`, whose elements are `item`.
+    pub(super) fn row_view(
+        &self,
+        (list, at): (&RustExpr, &RustExpr),
+        bounds: &IndexBounds,
+        item: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let missing = self.missing_element(bounds, item)?;
+        Ok(list.postfix(format!(
+            ".row({}).unwrap_or_else(|| {})",
+            at.delimited(),
+            missing.delimited()
+        )))
+    }
+
+    /// A copy of the element `at` of `list`, whose elements are `item`.
+    pub(super) fn row_copy(
+        &self,
+        (list, at): (&RustExpr, &RustExpr),
+        bounds: &IndexBounds,
+        item: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let missing = self.missing_element(bounds, item)?;
+        Ok(list
+            .postfix(format!(
+                ".copy_at({}).unwrap_or_else(|| {})",
+                at.delimited(),
+                missing.delimited()
+            ))
+            .owned())
+    }
+
+    /// The element `smelt_item` of a walk over a list as its callback takes it: the row
+    /// itself while the list is borrowed, a row of the copy where it is not.
+    pub(super) const fn walked_row(borrow: ElementBorrow) -> &'static str {
+        match borrow {
+            ElementBorrow::Hold => "smelt_item",
+            ElementBorrow::Release => "::soa_rs::AsSoaRef::as_soa_ref(&smelt_item)",
+        }
+    }
+}

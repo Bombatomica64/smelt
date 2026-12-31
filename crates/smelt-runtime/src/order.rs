@@ -119,6 +119,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SMELT_NEXT_OBJECT_ID"),
     Entry::Item("smelt_next_object_id"),
     Entry::Item("SmeltList"),
+    Entry::Item("use_soars"),
+    Entry::Item("SmeltColumns"),
     Entry::Item("impl_PartialOrd_for_SmeltList"),
     Entry::Item("SmeltSlots"),
     Entry::Item("SmeltPrimSetStore"),

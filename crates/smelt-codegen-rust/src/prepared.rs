@@ -281,7 +281,7 @@ impl<'mir> SettledProgram<'mir> {
         if found.0.moves_parts() {
             found.0.give_up_parts(mir.to_mut());
         }
-        let plan = RepresentationPlan::decide(&mir, &self.planned_views, found)?;
+        let plan = RepresentationPlan::decide(&mir, &self.planned_views, found, kind)?;
         Ok(PreparedProgram { mir, plan })
     }
 }

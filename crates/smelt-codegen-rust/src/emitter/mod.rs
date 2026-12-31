@@ -136,6 +136,7 @@ pub(crate) mod class_receivers;
 mod closure_call;
 mod closures;
 mod coercion;
+mod columns;
 pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
@@ -439,6 +440,9 @@ pub(crate) struct EmitContext {
     /// element; empty until the representation plan is made
     /// ([`smelt_mir::sharing`]).
     references: std::rc::Rc<smelt_mir::sharing::References>,
+    /// The record types whose lists are stored as one array per field
+    /// ([`crate::columns`]); empty until the representation plan is made.
+    columns: std::rc::Rc<HashSet<Symbol>>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
@@ -823,6 +827,7 @@ impl EmitContext {
             map_key_bounds: map_key_bounds::plan(mir),
             body_analyses: std::rc::Rc::default(),
             references: std::rc::Rc::default(),
+            columns: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
             weak_receivers,
@@ -892,6 +897,11 @@ impl EmitContext {
     /// Set the module bodies `main` runs at start.
     pub(crate) fn set_startup(&mut self, startup: crate::startup::Startup) {
         self.startup = startup;
+    }
+
+    /// Whether lists of `record` are stored as one array per field.
+    pub(crate) fn stores_columns_of(&self, record: Symbol) -> bool {
+        self.columns.contains(&record)
     }
 
     /// Every declared item's Rust name.

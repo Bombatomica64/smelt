@@ -110,6 +110,9 @@ declare_needs! {
     /// (`SmeltList::visit_slots`), recorded by the emitter when it writes one
     /// ([`EMITTED_NEEDS`]): only it knows which walks may keep the borrow.
     ListWalks,
+    /// A list of records stored as one array per field (`SmeltColumns`), recorded by the
+    /// emitter when it spells one ([`EMITTED_NEEDS`]).
+    Columns,
     /// The value of a key read where the `Map` has it (`SmeltJsMap::get_ref`), recorded
     /// by the emitter when it writes one ([`EMITTED_NEEDS`]).
     MapViews,
@@ -1483,6 +1486,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
+    Need::Columns,
     Need::MapViews,
     Need::NumberRemainder,
     Need::SharedContainers,
@@ -3131,6 +3135,7 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
         (Need::DepMd5, BackendDependency::Md5),
         (Need::DepIndexMap, BackendDependency::IndexMap),
         (Need::PyLruCache, BackendDependency::Lru),
+        (Need::Columns, BackendDependency::SoaRs),
     ]
     .into_iter()
     .filter_map(|(need, dependency)| demand.has(need).then_some(dependency))
