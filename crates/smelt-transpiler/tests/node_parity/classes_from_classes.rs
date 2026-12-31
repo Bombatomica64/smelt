@@ -93,6 +93,20 @@ fn a_constant_has_the_name_of_its_class() -> TestResult {
     )
 }
 
+/// Behaviour: an argument that says the class by a call runs at its place among the
+/// others, at each call of the function.
+///
+/// Type preservation: the function is one copy, however the class is said.
+#[test]
+fn an_argument_that_says_the_class_runs() -> TestResult {
+    let program = verified_program("classes_given_by_calls", &[])?;
+    let copies = program.matches("fn tagged_point").count();
+    ensure(
+        copies == 1,
+        format!("{copies} copies of `Tagged` for `Point` in:\n{program}"),
+    )
+}
+
 /// Behaviour: a static field of a class made at each evaluation is what its name
 /// reads and writes, typed and through `any`, and not the accessor it inherits.
 ///

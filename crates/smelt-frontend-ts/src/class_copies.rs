@@ -19,6 +19,9 @@
 //! them ([`rewrite`]), so everything after it sees classes with a known parent. The
 //! function itself is left with nothing to do, unless something else reads it.
 //!
+//! An argument that is more than a name still runs at its place: `Tagged(pick(), "t")`
+//! is `Tagged_Point(void pick(), "t")`, for a parameter that nothing reads.
+//!
 //! A function that answers such a function is copied with it, and its call made to
 //! call that copy: `tag("a")(Point)` is `tag_Point("a")()`.
 //!
@@ -33,7 +36,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use oxc::allocator::{Allocator, Box as ArenaBox, CloneIn as _, Vec as ArenaVec};
+use oxc::allocator::{Allocator, Box as ArenaBox, CloneIn as _, TakeIn as _, Vec as ArenaVec};
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
     ArrowFunctionExpression, BindingIdentifier, BindingPattern, CallExpression, Class,
@@ -46,6 +49,7 @@ use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{Visit, VisitMut, walk, walk_mut};
 use oxc::semantic::{NodeId, Semantic, SymbolId};
 use oxc::span::{GetSpan as _, Span};
+use oxc::syntax::operator::UnaryOperator;
 use oxc::syntax::scope::{ScopeFlags, ScopeId};
 
 use crate::context::{ModuleKey, QualifiedExport};
@@ -166,7 +170,17 @@ struct WrittenCall {
     /// which calls the copy.
     name: Option<String>,
     /// The arguments it does not take, the last first.
-    named: Vec<usize>,
+    named: Vec<LeftOut>,
+}
+
+/// An argument that a copy does not take, as it names the class.
+#[derive(Debug, Clone, Copy)]
+struct LeftOut {
+    /// Its place.
+    index: usize,
+    /// Whether a call evaluates more than a name there, for which the copy keeps a
+    /// parameter.
+    is_evaluated: bool,
 }
 
 /// A binding of a copy that has another name there: a parameter that stands for a
@@ -181,6 +195,8 @@ struct Renamed {
     name: String,
     /// Whether that is the class, which the calls then do not give.
     is_named: bool,
+    /// See [`LeftOut::is_evaluated`].
+    is_evaluated: bool,
 }
 
 impl ClassCopies {
@@ -332,6 +348,17 @@ fn is_abstract(element: &ClassElement<'_>) -> bool {
 /// What an import from `module` is from.
 fn specifier(module: &ModuleKey) -> String {
     format!("{PREFIX}{}", module.as_str())
+}
+
+/// Whether `value` only names one: reading it does nothing else.
+pub(crate) fn is_a_name(value: &Expression<'_>) -> bool {
+    match value.get_inner_expression() {
+        Expression::Identifier(_) => true,
+        Expression::StaticMemberExpression(member) => {
+            matches!(&member.object, Expression::Identifier(_))
+        }
+        _ => false,
+    }
 }
 
 /// Where `node` is.
@@ -581,6 +608,8 @@ struct Copy {
     maker: Maker,
     /// What its parameters stand for.
     given: Vec<(usize, Given)>,
+    /// The parameters for which a call evaluates more than a name.
+    evaluated: HashSet<usize>,
     /// Its name.
     name: String,
     /// The copies its calls call.
@@ -627,10 +656,13 @@ impl Copy {
     }
 
     /// The arguments its calls do not give, the last first.
-    fn left_out(&self) -> Vec<usize> {
+    fn left_out(&self) -> Vec<LeftOut> {
         (self.given.iter().rev())
             .filter(|(index, given)| self.names(*index, given))
-            .map(|(index, _)| *index)
+            .map(|(index, _)| LeftOut {
+                index: *index,
+                is_evaluated: self.evaluated.contains(index),
+            })
             .collect()
     }
 }
@@ -915,15 +947,19 @@ impl<'p> Search<'_, 'p> {
     ) -> Option<usize> {
         let (Call { maker, .. }, making) = self.called(unit, call)?;
         let parameters = making.parameters.clone();
-        let mut given = Vec::new();
+        let (mut given, mut evaluated) = (Vec::new(), HashSet::new());
         for parameter in parameters {
             let argument = call.arguments.get(parameter)?.as_expression()?;
+            if !is_a_name(argument) {
+                evaluated.insert(parameter);
+            }
             given.push((parameter, self.given(unit, argument, copy)?));
         }
-        if let Some(known) =
-            (self.copies.iter()).position(|one| one.maker == maker && one.given == given)
+        if let Some((id, known)) = (self.copies.iter_mut().enumerate())
+            .find(|(_, one)| one.maker == maker && one.given == given)
         {
-            return Some(known);
+            known.evaluated.extend(evaluated);
+            return Some(id);
         }
         // A class that a copy of this function makes, while that copy is still being
         // followed: each copy asks for the next.
@@ -943,6 +979,7 @@ impl<'p> Search<'_, 'p> {
         self.copies.push(Copy {
             maker,
             given,
+            evaluated,
             name,
             calls: HashMap::new(),
             standing,
@@ -1354,7 +1391,12 @@ impl<'p> Search<'_, 'p> {
                 if is_named {
                     renamed.extend(self.hiding(copy.maker, &name));
                 }
-                parameters.extend(self.parameter(copy.maker, *index, (name, is_named)));
+                let is_evaluated = copy.evaluated.contains(index);
+                let own = self.parameter(copy.maker, *index, (name, is_named));
+                parameters.extend(own.map(|own| Renamed {
+                    is_evaluated,
+                    ..own
+                }));
             }
             renamed.append(&mut parameters);
             self.module(&mut written, unit).copies.push(WrittenCopy {
@@ -1472,6 +1514,7 @@ impl<'p> Search<'_, 'p> {
             mentions: unit.mentions(binding.symbol_id.get()?),
             name,
             is_named,
+            is_evaluated: false,
         })
     }
 
@@ -1491,6 +1534,7 @@ impl<'p> Search<'_, 'p> {
                 mentions: unit.mentions(symbol),
                 name: format!("{name}#own"),
                 is_named: false,
+                is_evaluated: false,
             })
             .collect()
     }
@@ -1687,9 +1731,20 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
             {
                 named.push((name.name.to_string(), written.name.clone()));
             }
-            if written.is_named {
-                parameters.items.remove(index);
+            if !written.is_named {
+                continue;
             }
+            if !written.is_evaluated {
+                parameters.items.remove(index);
+                continue;
+            }
+            let at = parameter.span;
+            let nothing = TSType::new_ts_undefined_keyword(at, &self.builder);
+            parameter.type_annotation = Some(TSTypeAnnotation::boxed(at, nothing, &self.builder));
+            // No mention of the parameter: those name the class.
+            let name = self.allocator.alloc_str(&format!("{PREFIX}{index}"));
+            let at = Span::empty(at.start);
+            parameter.pattern = BindingPattern::new_binding_identifier(at, name, &self.builder);
         }
         if let Some(declared) = types {
             (declared.params)
@@ -1882,8 +1937,17 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
                 call.callee = Expression::new_identifier(at, name, &self.builder);
             }
             call.type_arguments = None;
-            for index in &written.named {
-                call.arguments.remove(*index);
+            for left in &written.named {
+                if !left.is_evaluated {
+                    call.arguments.remove(left.index);
+                } else if let Some(argument) = (call.arguments)
+                    .get_mut(left.index)
+                    .and_then(|argument| argument.as_expression_mut())
+                {
+                    let (at, value) = (argument.span(), argument.take_in(&self.allocator));
+                    let void = UnaryOperator::Void;
+                    *argument = Expression::new_unary_expression(at, void, value, &self.builder);
+                }
             }
         }
     }

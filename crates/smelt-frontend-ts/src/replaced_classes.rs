@@ -54,6 +54,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+use crate::class_copies::is_a_name;
 use crate::context::{AddInitializer, ModuleKey};
 use crate::lowering::static_name_text;
 use crate::prototype_members::parse;
@@ -755,14 +756,6 @@ impl<'a> Writer<'_, 'a> {
             builder: AstBuilder::new(self.allocator),
         }
     }
-}
-
-/// Whether a call can name `decorator` where it stands.
-const fn is_a_name(decorator: &Expression<'_>) -> bool {
-    matches!(
-        decorator,
-        Expression::Identifier(_) | Expression::StaticMemberExpression(_)
-    )
 }
 
 /// The name of the class `name` as it is written, which its decorators get.
