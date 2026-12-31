@@ -75,6 +75,7 @@ use smelt_mir::{Mir, MirClass, MirField};
 use crate::classes::find_class;
 use crate::emitter::ViewedMethod;
 use crate::rust::RustExpr;
+use crate::structural_views::ObjectView;
 
 /// The companion name of a widened class's converting view type.
 pub(crate) fn view_type_name(type_name: &str) -> String {
@@ -988,6 +989,8 @@ pub(crate) struct WidenedClass<'a> {
     /// the ancestor's handle type name and its arguments at this class's
     /// parameters (`""` for a non-generic ancestor).
     pub(crate) upcasts: Vec<(String, String, String)>,
+    /// The conversions toward the interfaces its objects are seen as.
+    pub(crate) object_views: Vec<ObjectView>,
     /// Whether the crate erases (the view forwards erasure and methods).
     pub(crate) needs_unknown: bool,
     /// Whether the class emits `__smelt_proto_entries`, which the view
@@ -1032,6 +1035,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
         polymorphic,
         own_trait,
         upcasts,
+        object_views,
         needs_unknown,
         has_proto_entries,
         viewable,
@@ -1157,6 +1161,20 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
     }
     // The handle's accessors and the class's per-field adapters.
     let mut inherent = String::new();
+    for ObjectView {
+        method,
+        answers,
+        own,
+    } in object_views
+    {
+        declared.push(format!("fn {method}(&self) -> {answers};"));
+        implemented.push(format!(
+            "fn {method}(&self) -> {answers} {{ self.source.{method}() }}"
+        ));
+        inherent.push_str(&format!(
+            "    /// The object itself, as the interface.\n    #[allow(dead_code)]\n    fn {method}(&self) -> {answers} {{ if let Some(smelt_view) = self.smelt_view() {{ return smelt_view.{method}(); }} {own} }}\n"
+        ));
+    }
     for field in fields {
         let WidenedField {
             rust,

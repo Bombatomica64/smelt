@@ -91,3 +91,10 @@ fn a_function_value_writes_a_narrower_object() -> TestResult {
 fn a_bound_method_writes_through_a_wider_type() -> TestResult {
     verify_node_parity("method_read_through_a_wider_instance")
 }
+
+/// Rule: an instance of a generic class is the object an interface shows, whichever type
+/// arguments it is held at.
+#[test]
+fn an_interface_shows_the_instance_itself() -> TestResult {
+    verify_node_parity("generic_class_seen_as_an_interface")
+}
