@@ -17,12 +17,15 @@
 //! A handle that only ever held objects made at its own type, like the `this` of a
 //! constructor, shows no other instance: a write through it is of the type its object
 //! has.
+//!
+//! Neither does any handle in Python: a type parameter that a class writes is invariant
+//! there, so a `Holder[int]` is given for no other `Holder`.
 
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::record_views::counts_as_number;
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Symbol, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
+use smelt_hir::{Language, Symbol, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
 
 use super::{
     Property, PropertyKey, Record, Seen, changed_property, mentions_param, receiver_types, records,
@@ -182,13 +185,18 @@ impl<'mir> Search<'mir, '_> {
         None
     }
 
-    /// Every write the bodies of the program do themselves.
+    /// Every write the bodies of the program do themselves, but for those in Python (see
+    /// the module docs).
     fn own_writes(&mut self) -> Vec<Write<'mir>> {
         let mut found = Vec::new();
         for body in self.mir.bodies() {
             let Some(function) = self.function_of(body.owner) else {
                 continue;
             };
+            let written_in = self.mir.function(function).map(|own| own.language);
+            if written_in == Some(Language::Python) {
+                continue;
+            }
             for (base, ty, key) in body_writes(self.mir, body) {
                 let mut seen = receiver_types(self.types, ty);
                 seen.retain(|through| self.generic(*through));
