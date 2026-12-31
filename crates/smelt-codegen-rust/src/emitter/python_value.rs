@@ -1055,27 +1055,29 @@ fn generic_equality_text(
         return Ok(String::new());
     }
     let fields = crate::classes::effective_class_fields(mir, class);
-    let compare = |field: &smelt_mir::MirField| {
-        let place = |handle: &str, guard: &str| {
-            crate::record_cell::held_place(
-                mir,
-                context,
-                class.name,
-                (&format!("{handle}.0"), guard),
-                field.name,
-            )
-        };
-        let (left, right) = (place("self", "smelt_left"), place("other", "smelt_right"));
+    let compare = |field: &smelt_mir::MirField, (left, right): (&str, &str)| {
         if emitter.holds_type_param(field.ty) {
             Ok(format!("SmeltPyTyped::smelt_eq(&{left}, &{right})"))
         } else {
-            crate::dataclass_equality::field_equality(mir, context, field, (&left, &right))
+            crate::dataclass_equality::field_equality(mir, context, field, (left, right))
         }
     };
     let body = if context.is_reference_class(class.name) {
         crate::dataclass_equality::contents_equality(mir, context, class.name, &compare)?
     } else {
-        let compared = fields.iter().map(compare).collect::<Result<Vec<_>, _>>()?;
+        let compared = fields
+            .iter()
+            .map(|field| {
+                let name = context.names().field_text(mir, field.name);
+                compare(
+                    field,
+                    (
+                        &format!("smelt_left.{name}"),
+                        &format!("smelt_right.{name}"),
+                    ),
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let answer = if compared.is_empty() {
             "true".to_owned()
         } else {

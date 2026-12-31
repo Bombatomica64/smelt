@@ -3242,7 +3242,7 @@ const LENT_READ: &str = "::std::cell::Ref";
 /// with: the cell's own `Ref`/`RefMut` when every implementor stores the
 /// property at the target's type, the converting `SmeltFieldRead`/
 /// `SmeltFieldWrite` when one stores it narrower (which on a cell of the
-/// target's type are those same borrows) or it has a `Cell` of its own, which lends
+/// target's type are those same borrows) or in a `Cell` of its own, which lends
 /// nothing (`crate::record_cell`).
 pub(crate) fn guard_types(
     context: &crate::emitter::EmitContext,
@@ -3251,7 +3251,9 @@ pub(crate) fn guard_types(
 ) -> (&'static str, &'static str) {
     let views = context.structural_views();
     if views.converts_field(target, field)
-        || context.cell_fields().holds(target, field)
+        || std::iter::once(&target)
+            .chain(views.implementors(target))
+            .any(|record| context.cell_fields().holds(*record, field))
         || context.strays().stands_in_at(views, target, field)
     {
         ("SmeltFieldRead", "SmeltFieldWrite")

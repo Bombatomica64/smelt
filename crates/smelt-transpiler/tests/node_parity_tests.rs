@@ -14,8 +14,9 @@ use std::fs;
 
 use common::{
     CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
-    ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn,
-    smelt_in, verify_generated_crate_stdout, with_generated_binary, workspace_root,
+    ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, ensure_stores,
+    ensure_stores_among, generated_fn, smelt_in, some_record_stores, stored_fields,
+    verify_generated_crate_stdout, with_generated_binary, workspace_root,
 };
 
 /// Build fixture `name` and check its stdout against the golden and Node.
@@ -4538,8 +4539,8 @@ fn list_ascending_fill() -> TestResult {
     Ok(())
 }
 
-/// The fields of the struct the local `name` is declared at, one per line.
-fn struct_fields_of<'a>(program: &'a str, name: &str) -> TestResult<&'a str> {
+/// Fails unless the struct the local `name` is declared at stores just `fields`.
+fn ensure_local_stores(program: &str, name: &str, fields: &str) -> TestResult {
     let declared = [format!("let {name}: "), format!("let mut {name}: ")];
     let ty = program
         .lines()
@@ -4550,14 +4551,7 @@ fn struct_fields_of<'a>(program: &'a str, name: &str) -> TestResult<&'a str> {
         })
         .and_then(|rest| rest.split([';', ' ']).next())
         .ok_or_else(|| format!("no local `{name}` in the generated program"))?;
-    [
-        format!("struct {ty}Inner {{\n"),
-        format!("struct {ty} {{\n"),
-    ]
-    .iter()
-    .find_map(|head| program.split_once(head)?.1.split("\n}\n").next())
-    .map(str::trim)
-    .ok_or_else(|| format!("`{name}: {ty}` is not a struct").into())
+    ensure_stores(program, ty, fields)
 }
 
 /// The body of the generated function `name`, up to its closing brace.
@@ -5283,17 +5277,9 @@ fn empty_object_literal() -> TestResult {
         empty.starts_with("SmeltRecord") && !empty.contains('<'),
         format!("`plain` is no record struct: `{empty}`"),
     )?;
-    ensure(
-        program.contains(&format!("struct {empty}Inner {{\n}}"))
-            || program.contains(&format!("struct {empty} {{\n}}")),
-        format!("`{empty}` is not a record with no field"),
-    )?;
+    ensure_stores(&program, &empty, "")?;
     let holder = declared("holder").ok_or("missing `holder`")?;
-    ensure(
-        program.contains(&format!("struct {holder} {{\n    inner: {empty},"))
-            || program.contains(&format!("struct {holder}Inner {{\n    inner: {empty},")),
-        format!("`{holder}` does not hold `inner: {empty}`"),
-    )?;
+    ensure_stores_among(&program, &holder, &[&format!("inner: {empty},")])?;
     ensure(
         declared("spread").is_some_and(|ty| ty.starts_with("SmeltRecord<JsString")),
         "`spread` does not keep the dictionary",
@@ -5465,10 +5451,10 @@ fn function_length_optional_params() -> TestResult {
             format!("missing `{signature}`:\n{program}"),
         )?;
     }
-    ensure_eq(
-        &struct_fields_of(&program, "obj")?,
-        &"meth: ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>,",
-        "the field of `obj`",
+    ensure_local_stores(
+        &program,
+        "obj",
+        "meth: ::std::rc::Rc<dyn Fn(f64, Option<f64>) -> f64>,",
     )
 }
 
@@ -5583,11 +5569,7 @@ fn rest_signature_callables() -> TestResult {
 #[test]
 fn mapped_type_params() -> TestResult {
     let program = verified_program("mapped_type_params", &[])?;
-    ensure_eq(
-        &struct_fields_of(&program, "picked")?,
-        &"y: f64,",
-        "the fields of `picked`",
-    )
+    ensure_local_stores(&program, "picked", "y: f64,")
 }
 
 /// Reads of a module binding that is `undefined` for a while and that Smelt
@@ -5770,7 +5752,6 @@ fn module_loop_class_evaluation() -> TestResult {
         "struct K__smelt_statics",
         "struct Counter__smelt_statics",
         "struct Tag__smelt_statics",
-        "__smelt_capture_k: f64",
         "__smelt_capture_key: JsString",
     ] {
         ensure(
@@ -5778,6 +5759,10 @@ fn module_loop_class_evaluation() -> TestResult {
             format!("missing `{spelling}`:\n{program}"),
         )?;
     }
+    ensure(
+        some_record_stores(&program, "__smelt_capture_k: f64,"),
+        format!("the frame keeps the loop's `k` at its type:\n{program}"),
+    )?;
     ensure(
         !program.contains("struct Once__smelt_statics"),
         "a top-level class outside every loop got a per-evaluation frame",
@@ -5847,10 +5832,10 @@ fn rest_signature_slots() -> TestResult {
             format!("missing `{spelling}`:\n{program}"),
         )?;
     }
-    ensure_eq(
-        &struct_fields_of(&program, "opt")?,
-        &"fn_: Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>,",
-        "the field of `opt`",
+    ensure_local_stores(
+        &program,
+        "opt",
+        "fn_: Option<::std::rc::Rc<dyn Fn(SmeltList<f64>) -> f64>>,",
     )?;
     // The module's slots hold the value as it is; the one adapter left is
     // `localTable`'s, whose arrow is a local of its own signature.
@@ -5946,16 +5931,8 @@ fn promise_continuation_join() -> TestResult {
 #[test]
 fn class_value_as_object_type() -> TestResult {
     let program = verified_program("class_value_as_object_type", &[])?;
-    ensure_eq(
-        &struct_fields_of(&program, "ref_")?,
-        &"version: f64,",
-        "the fields of `ref_`",
-    )?;
-    ensure_eq(
-        &struct_fields_of(&program, "sides")?,
-        &"left: f64,\n    right: f64,",
-        "the fields of `sides`",
-    )
+    ensure_local_stores(&program, "ref_", "version: f64,")?;
+    ensure_local_stores(&program, "sides", "left: f64, right: f64,")
 }
 
 /// A class seen through an interface keeps a record, or stores one in a static.
@@ -5985,7 +5962,9 @@ fn class_shares_outer_binding() -> TestResult {
         let field = format!("__smelt_cell_{name}_");
         ensure(
             program.lines().any(|line| {
-                line.trim_start().starts_with(&field) && line.ends_with(&format!(": {ty},"))
+                line.trim_start().starts_with(&field)
+                    && (line.ends_with(&format!(": {ty},"))
+                        || line.ends_with(&format!(": ::std::cell::Cell<{ty}>,")))
             }),
             format!("the cell of `{name}` must hold `{ty}`:\n{program}"),
         )?;
@@ -6202,12 +6181,7 @@ fn merged_record_widening() -> TestResult {
             ty.starts_with("SmeltRecord") && !ty.contains('<'),
             format!("`target{index}` is no record struct: `{ty}`"),
         )?;
-        let open = format!("struct {ty}Inner {{");
-        let fields = program
-            .find(&open)
-            .and_then(|at| program.get(at..))
-            .and_then(|rest| rest.get(..rest.find('}')?))
-            .ok_or_else(|| format!("missing `{open}`"))?;
+        let fields = stored_fields(&program, &ty)?.join(" ");
         ensure(
             !fields.contains("SmeltUnknown"),
             format!("`target{index}` has an erased field: {fields}"),
@@ -6331,16 +6305,8 @@ fn optional_union_arm_narrowing() -> TestResult {
 #[test]
 fn class_value_shares_statics() -> TestResult {
     let program = verified_program("class_value_shares_statics", &[])?;
-    ensure_eq(
-        &struct_fields_of(&program, "o")?,
-        &"version: f64,",
-        "the fields of `o`",
-    )?;
-    ensure_eq(
-        &struct_fields_of(&program, "s")?,
-        &"version: f64,\n    extra: f64,",
-        "the fields of `s`",
-    )?;
+    ensure_local_stores(&program, "o", "version: f64,")?;
+    ensure_local_stores(&program, "s", "version: f64, extra: f64,")?;
     ensure(
         program.contains("ConfigSmeltStaticSide(::std::rc::Rc<ConfigSmeltStaticSide>)"),
         "`o` views the statics of `Config`",
@@ -6362,7 +6328,9 @@ fn loop_class_per_iteration_binding() -> TestResult {
         let field = format!("__smelt_cell_{name}_");
         ensure(
             program.lines().any(|line| {
-                line.trim_start().starts_with(&field) && line.ends_with(&format!(": {ty},"))
+                line.trim_start().starts_with(&field)
+                    && (line.ends_with(&format!(": {ty},"))
+                        || line.ends_with(&format!(": ::std::cell::Cell<{ty}>,")))
             }),
             format!("the cell of `{name}` must hold `{ty}`:\n{program}"),
         )?;

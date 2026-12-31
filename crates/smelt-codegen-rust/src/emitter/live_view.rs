@@ -1106,7 +1106,7 @@ impl FunctionEmitter<'_> {
                     target,
                     field.name,
                 )?;
-                arms.push(key, &held.cloned_value(), place.text().delimited());
+                arms.push(key, &held.cloned_value(), &place);
             }
             // The slot of an overridable method is the typed callers' side of
             // the write; the object gets an own property that hides the method.

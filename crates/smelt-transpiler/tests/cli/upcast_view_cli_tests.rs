@@ -324,7 +324,7 @@ fn a_widened_leaf_subclass_upcasts_to_its_base_as_the_same_object() -> TestResul
         "widened leaf subclass",
     )?;
     ensure(
-        all.contains("struct ValueSetter<Value>(::std::rc::Rc<::std::cell::RefCell<ValueSetterInner<Value>>>);"),
+        all.contains("struct ValueSetter<Value>(::std::rc::Rc<ValueSetterShared<Value>>);"),
         "the leaf keeps its concrete handle",
     )?;
     ensure(

@@ -320,7 +320,7 @@ impl FunctionEmitter<'_> {
                 crate::class_widening::read_accessor(&stored)
             )
         } else {
-            format!("smelt_own.0.borrow().{stored}")
+            self.stored_field_read(base_ty, "smelt_own.0", field)
         };
         let test = if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             "is_present"
@@ -429,6 +429,14 @@ impl FunctionEmitter<'_> {
                 field,
                 write,
             )?));
+        }
+        // A field that keeps its presence is never in a `Cell` of its own, so what is
+        // read there is a value.
+        if self.own_cell_path(base_ty, field).is_some() {
+            let cell = self.field_cell(&base.tight(), base_ty, field, write)?;
+            return Ok(RustExpr::chain(
+                self.stored_field_read(base_ty, &cell, field),
+            ));
         }
         let may_be_view =
             crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty)

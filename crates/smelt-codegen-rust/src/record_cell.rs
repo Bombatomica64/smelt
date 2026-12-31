@@ -491,7 +491,7 @@ pub(crate) fn emit_items(
         }
     });
     if has_rest {
-        writer.line(format!("impl{impl_params} ::std::ops::Deref for {shared}{args} {{ type Target = ::std::cell::RefCell<{name}Inner{args}>; fn deref(&self) -> &Self::Target {{ &self.{REST} }} }}"));
+        writer.line(format!("impl{params} ::std::ops::Deref for {shared}{args} {{ type Target = ::std::cell::RefCell<{name}Inner{args}>; fn deref(&self) -> &Self::Target {{ &self.{REST} }} }}"));
     }
     writer.line(format!(
         "impl{impl_params} Default for {shared}{args} {{ fn default() -> Self {{ Self {{ {} }} }} }}",
@@ -615,13 +615,13 @@ fn emit_nested_items(
     writer.line(format!(
         "struct {name}Shared{params} {{ {CELLS}: {cells}, {REST}: ::std::cell::RefCell<{inner}> }}"
     ));
-    writer.line(format!("impl{impl_params} ::std::ops::Deref for {name}Shared{args} {{ type Target = ::std::cell::RefCell<{inner}>; fn deref(&self) -> &Self::Target {{ &self.{REST} }} }}"));
+    writer.line(format!("impl{params} ::std::ops::Deref for {name}Shared{args} {{ type Target = ::std::cell::RefCell<{inner}>; fn deref(&self) -> &Self::Target {{ &self.{REST} }} }}"));
     writer.line(format!("impl{impl_params} Default for {name}Shared{args} {{ fn default() -> Self {{ Self {{ {CELLS}: ::std::default::Default::default(), {REST}: ::std::default::Default::default() }} }} }}"));
     writer.line(format!("impl{params} ::std::fmt::Debug for {name}Shared{args} {{ fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ ::std::fmt::Debug::fmt(&self.{CELLS}, formatter)?; ::std::fmt::Debug::fmt(&*self.{REST}.borrow(), formatter) }} }}"));
     if context.has_self_holding_records() {
         writer.line(format!("#[allow(dead_code)]\nimpl{impl_params} {name}Shared{args} {{ fn swap(&self, smelt_other: &Self) {{ self.{CELLS}.swap(&smelt_other.{CELLS}); self.{REST}.swap(&smelt_other.{REST}); }} }}"));
     }
     // The methods of the class's own cell come before those that see it as a base.
-    writer.line(format!("#[allow(dead_code)]\nimpl{impl_params} {name}Shared{args} {{ fn {CELLS}(&self) -> &{cells} {{ &self.{CELLS} }} fn borrow(&self) -> ::std::cell::Ref<'_, {inner}> {{ self.{REST}.borrow() }} fn borrow_mut(&self) -> ::std::cell::RefMut<'_, {inner}> {{ self.{REST}.borrow_mut() }} fn try_borrow(&self) -> Result<::std::cell::Ref<'_, {inner}>, ::std::cell::BorrowError> {{ self.{REST}.try_borrow() }} }}"));
+    writer.line(format!("#[allow(dead_code)]\nimpl{params} {name}Shared{args} {{ fn {CELLS}(&self) -> &{cells} {{ &self.{CELLS} }} fn borrow(&self) -> ::std::cell::Ref<'_, {inner}> {{ self.{REST}.borrow() }} fn borrow_mut(&self) -> ::std::cell::RefMut<'_, {inner}> {{ self.{REST}.borrow_mut() }} fn try_borrow(&self) -> Result<::std::cell::Ref<'_, {inner}>, ::std::cell::BorrowError> {{ self.{REST}.try_borrow() }} }}"));
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! A module-level constant object is ONE object, and so is every object inside
 //! it.
 
-use crate::common::{TempProject, TestResult, ensure, generated_fn, smelt_in};
+use crate::common::{TempProject, TestResult, builds_shared, ensure, generated_fn, smelt_in};
 use crate::verified_program;
 use std::fs;
 
@@ -260,8 +260,8 @@ fn identity_across_types() -> TestResult {
         .unwrap_or_default();
     ensure(
         !compared.is_empty()
-            && !compared.contains("KnotInner {")
-            && !compared.contains("LoopInner {"),
+            && !builds_shared(compared, "Knot")
+            && !builds_shared(compared, "Loop"),
         format!("a side is rebuilt to be compared:\n{compared}"),
     )
 }

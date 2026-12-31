@@ -67,27 +67,42 @@ fn declared_compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>> {
 /// The `eq` body of the handle of class `class`, or `None` when every instance
 /// it can hold compares by identity.
 ///
-/// `compare` writes the comparison of one field of `smelt_left` and
-/// `smelt_right`. The caller has already excluded the widened and view-target
+/// `compare` writes the comparison of one field, given where each of the two objects
+/// has it. The caller has already excluded the widened and view-target
 /// classes, whose handles may hold a view.
 pub(crate) fn contents_equality(
     mir: &Mir,
     context: &EmitContext,
     class: Symbol,
-    compare: &dyn Fn(&MirField) -> Result<String, EmitError>,
+    compare: &dyn Fn(&MirField, (&str, &str)) -> Result<String, EmitError>,
 ) -> Result<Option<String>, EmitError> {
-    let compared = |concrete: Symbol| -> Result<Option<String>, EmitError> {
+    // The comparison of two objects of the class `concrete`, whose cells are `cells` and
+    // whose `RefCell`s `smelt_left` and `smelt_right` borrow.
+    let compared = |concrete: Symbol, cells: (&str, &str)| -> Result<Option<String>, EmitError> {
         let Some(fields) = compared_fields(mir, concrete) else {
             return Ok(None);
         };
         if fields.is_empty() {
             return Ok(Some("true".to_owned()));
         }
-        let texts = fields.iter().map(compare).collect::<Result<Vec<_>, _>>()?;
+        let compared_field = |field: &MirField| {
+            let place = |cell: &str, guard: &str| {
+                crate::record_cell::held_place(mir, context, concrete, (cell, guard), field.name)
+            };
+            let sides = (
+                &*place(cells.0, "smelt_left"),
+                &*place(cells.1, "smelt_right"),
+            );
+            compare(field, sides)
+        };
+        let texts = fields
+            .iter()
+            .map(compared_field)
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Some(texts.join(" && ")))
     };
     if !context.is_polymorphic_class(class) {
-        return Ok(compared(class)?.map(|fields| {
+        return Ok(compared(class, ("self.0", "other.0"))?.map(|fields| {
             format!(
                 "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ {}{}{fields} }}",
                 crate::record_cell::hold(context, class, "self.0", "smelt_left"),
@@ -97,13 +112,16 @@ pub(crate) fn contents_equality(
     }
     let mut arms = String::new();
     for concrete in concrete_classes(mir, context.polymorphic_classes(), class) {
-        let (Some(fields), Some(found)) = (compared(concrete)?, find_class(mir, class)) else {
+        let (Some(fields), Some(found)) = (
+            compared(concrete, ("smelt_one", "smelt_other"))?,
+            find_class(mir, class),
+        ) else {
             continue;
         };
         for handle in descendant_handles(mir, context, found, concrete)? {
             let cell = crate::record_cell::cell_type(&handle.name, &handle.args);
             arms.push_str(&format!(
-                "if let (Some(smelt_left), Some(smelt_right)) = (smelt_left.downcast_ref::<{cell}>(), smelt_right.downcast_ref::<{cell}>()) {{ let (smelt_left, smelt_right) = (::std::cell::RefCell::borrow(smelt_left), ::std::cell::RefCell::borrow(smelt_right)); return {fields}; }} "
+                "if let (Some(smelt_one), Some(smelt_other)) = (smelt_left.downcast_ref::<{cell}>(), smelt_right.downcast_ref::<{cell}>()) {{ let (smelt_left, smelt_right) = (::std::cell::RefCell::borrow(smelt_one), ::std::cell::RefCell::borrow(smelt_other)); return {fields}; }} "
             ));
         }
     }
@@ -168,8 +186,7 @@ pub(crate) fn asks_a_field(mir: &Mir, class: Symbol) -> bool {
             })
 }
 
-/// The comparison of one field of `smelt_left` and `smelt_right`, spelled
-/// `slot`: `==` itself, where two items of a container are equal when they are
+/// The comparison of one field of two objects, which is at `left` and at `right`: `==` itself, where two items of a container are equal when they are
 /// one object.
 pub(crate) fn field_equality(
     mir: &Mir,

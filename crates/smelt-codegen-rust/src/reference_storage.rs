@@ -590,22 +590,6 @@ pub(crate) fn emit_reference_record_storage(
     // exception: its generated `__eq__` compares the fields
     // (`crate::dataclass_equality`). This also avoids requiring
     // `Inner: PartialEq`, which a callback-storing inner record could not satisfy.
-    let compare = |field: &smelt_mir::MirField| {
-        let place = |handle: &str, guard: &str| {
-            crate::record_cell::held_place(
-                mir,
-                context,
-                *declared_name,
-                (&format!("{handle}.0"), guard),
-                field.name,
-            )
-        };
-        let sides = (
-            &*place("self", "smelt_left"),
-            &*place("other", "smelt_right"),
-        );
-        crate::dataclass_equality::field_equality(mir, context, field, sides)
-    };
     let asked = crate::dataclass_equality::method_equality(mir, context, *declared_name)?;
     let runs_method = asked.is_some();
     let contents = if asked.is_some() {
@@ -613,7 +597,12 @@ pub(crate) fn emit_reference_record_storage(
     } else if context.is_widened_class(*declared_name) || view_target {
         None
     } else {
-        crate::dataclass_equality::contents_equality(mir, context, *declared_name, &compare)?
+        crate::dataclass_equality::contents_equality(
+            mir,
+            context,
+            *declared_name,
+            &|field, sides| crate::dataclass_equality::field_equality(mir, context, field, sides),
+        )?
     };
     let compared = if contents.is_none() || runs_method {
         String::new()
