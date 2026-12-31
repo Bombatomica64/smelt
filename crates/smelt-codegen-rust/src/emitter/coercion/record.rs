@@ -1311,9 +1311,15 @@ pub(crate) fn erased_function_field_expr(
     };
     let taken = function.rest.unwrap_or(function.params.len());
     let body = taken_arguments::taking(taken, RustExpr::atom(returned)).into_string();
+    let length = function
+        .required_params
+        .unwrap_or_else(|| function.rest.unwrap_or(function.params.len()));
+    emitter
+        .context
+        .note_emitted_need(crate::runtime_demand::Need::ErasedCallable);
     let adapter = |callable: &str| {
         format!(
-            "{{ let smelt_function_value: {rendered} = {callable}; let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {body}); smelt_link_function_identity(&smelt_erased_function, &smelt_function_origin); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); SmeltUnknown::Function(smelt_erased_function) }}"
+            "smelt_erase_callable({callable}, {length}.0, |smelt_function_value: {rendered}| ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {body}))"
         )
     };
     Some(if optional {

@@ -1,0 +1,36 @@
+[ 'early aa', 'early bb', 'early cc', 'late', 'late', 'none' ]
+[ 'one', 'rest 2', 'rest 3', 'high', 'high', 'rest 6' ]
+[
+  'low mid 1',
+  'low mid 2',
+  'mid 3',
+  'mid 4',
+  'other 5',
+  'nine other 9'
+]
+[
+  'x',        'after x',
+  '-skip',    'next row',
+  '-pass',    'after end',
+  'row done', 'next line',
+  'a',        'after a',
+  'b',        'after b'
+]
+[
+  'p!?2', 'p!?', 'p2',
+  'p3',   'r',   'r2',
+  'q!?2', 'q!?', 'q2',
+  's',    's2',  's3'
+]
+[
+  'text',   'text',
+  'number', 'number',
+  'mixed',  'mixed',
+  'mixed',  'mixed',
+  'mixed',  'yes',
+  'other',  'other'
+]
+[ 1, 2, 30 ]
+[ 0, 0, 1, 1, 4 ]
+[ 'first', 'first', 'second' ]
+[ 103, 104, 3, 5, 99 ]

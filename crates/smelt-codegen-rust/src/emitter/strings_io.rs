@@ -43,6 +43,15 @@ impl FunctionEmitter<'_> {
                 && crate::bound_traits::type_param_is_date_bounded(self.mir, self.function, *name))
     }
 
+    /// The `i64` JavaScript timestamp `text` as a number, `NaN` for its sentinel.
+    fn time_value_expr(&self, text: &RustExpr) -> RustExpr {
+        self.context.note_emitted_need(Need::TimeValue);
+        RustExpr::chain(format!(
+            "smelt_time_value(({text}) as f64)",
+            text = text.delimited()
+        ))
+    }
+
     /// Coerce an `i64` JavaScript timestamp expression into the destination type.
     pub(super) fn date_timestamp_result_expr(
         &self,
@@ -58,12 +67,10 @@ impl FunctionEmitter<'_> {
             )));
         }
         match self.mir.types.get(dest_ty) {
-            Some(Type::Float) => Ok(RustExpr::atom(format!(
-                "{{ let smelt_timestamp_ms = ({text}) as f64; if !smelt_timestamp_ms.is_finite() || smelt_timestamp_ms == i64::MIN as f64 {{ f64::NAN }} else {{ smelt_timestamp_ms }} }}", text = text.delimited()
-            ))),
+            Some(Type::Float) => Ok(self.time_value_expr(text)),
             // An erased destination holds the Date as its marker record.
-            _ if self.has_dynamic_shape(dest_ty) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_timestamp_ms = ({text}) as f64; let smelt_timestamp_ms = if !smelt_timestamp_ms.is_finite() || smelt_timestamp_ms == i64::MIN as f64 {{ f64::NAN }} else {{ smelt_timestamp_ms }}; SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"{SMELT_DATE}\".to_owned(), SmeltUnknown::Number(smelt_timestamp_ms))]))) }}", text = text.delimited()
+            _ if self.has_dynamic_shape(dest_ty) => Ok(RustExpr::chain(self.carrier_format(self.carrier()?, format_args!(
+                "SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"{SMELT_DATE}\".to_owned(), SmeltUnknown::Number({}))])))", self.time_value_expr(text).as_block_value()
             )))),
             Some(Type::Optional(inner, _)) => {
                 let inner_text = self.date_timestamp_result_expr(text, *inner)?;
@@ -490,15 +497,9 @@ impl FunctionEmitter<'_> {
                 "Date constructor internal part count mismatch",
             ));
         };
-        // ECMA-262 MakeDay/MakeTime/MakeDate/TimeClip: every component is
-        // truncated and may lie outside its calendar range, carrying into the
-        // next unit (`new Date(2014, 6, 2, 12, 20, 60)` is 12:21:00, month 14 is
-        // March of the next year); a year in 0..=99 means 19xx. Only the
-        // year/month pair goes through the calendar; the rest is arithmetic on
-        // milliseconds, as the spec states it. A non-finite part or a result
-        // past TimeClip's range is `NaN` (`i64::MIN` here).
-        let utc_parts = RustExpr::atom(format!(
-            "{{ let smelt_parts: [f64; 7] = [({year}) as f64, ({month}) as f64, ({day}) as f64, ({hour}) as f64, ({minute}) as f64, ({second}) as f64, ({milli}) as f64]; if smelt_parts.iter().all(|smelt_part| smelt_part.is_finite()) {{ let [smelt_year, smelt_month, smelt_day, smelt_hour, smelt_minute, smelt_second, smelt_milli] = smelt_parts.map(f64::trunc); let smelt_year = if (0.0..=99.0).contains(&smelt_year) {{ 1900.0 + smelt_year }} else {{ smelt_year }}; let smelt_month_year = smelt_year + (smelt_month / 12.0).floor(); let smelt_month0 = smelt_month.rem_euclid(12.0); i32::try_from(smelt_month_year as i64).ok().and_then(|smelt_month_year| chrono::NaiveDate::from_ymd_opt(smelt_month_year, smelt_month0 as u32 + 1, 1)).and_then(|smelt_first| smelt_first.and_hms_opt(0, 0, 0)).map(|smelt_first| smelt_first.and_utc().timestamp_millis() as f64 + (smelt_day - 1.0) * 86_400_000.0 + smelt_hour * 3_600_000.0 + smelt_minute * 60_000.0 + smelt_second * 1_000.0 + smelt_milli).filter(|smelt_time| smelt_time.abs() <= 8.64e15).map_or(i64::MIN, |smelt_time| smelt_time as i64) }} else {{ i64::MIN }} }}",
+        self.context.note_emitted_need(Need::DateFromParts);
+        let utc_parts = RustExpr::chain(format!(
+            "smelt_date_from_parts([({year}) as f64, ({month}) as f64, ({day}) as f64, ({hour}) as f64, ({minute}) as f64, ({second}) as f64, ({milli}) as f64])",
             year = year.delimited(),
             month = month.delimited(),
             day = day.delimited(),
@@ -742,38 +743,34 @@ impl FunctionEmitter<'_> {
 /// `t` plus the process zone's offset at `t` (`smelt_date_local_offset`), an
 /// `f64` that is `NaN` for a non-finite or out-of-range `t`.
 fn local_time(timestamp_text: &RustExpr, explicit_zone: Option<&RustExpr>) -> RustExpr {
-    let offset = explicit_zone.map_or_else(
-        || "smelt_date_local_offset(smelt_local_t as i64)".to_owned(),
-        |zone| {
-            format!(
-                "smelt_date_context_offset(smelt_local_t as i64, {zone})",
-                zone = zone.delimited()
-            )
-        },
-    );
+    let Some(zone) = explicit_zone else {
+        return RustExpr::chain(format!(
+            "smelt_date_local_time(({timestamp_text}) as f64)",
+            timestamp_text = timestamp_text.delimited()
+        ));
+    };
     RustExpr::atom(format!(
-        "{{ let smelt_local_t = ({timestamp_text}) as f64; if smelt_local_t.is_finite() {{ {offset}.map_or(f64::NAN, |smelt_offset| smelt_local_t + f64::from(smelt_offset) * 1000.0) }} else {{ f64::NAN }} }}",
-        timestamp_text = timestamp_text.delimited()
+        "{{ let smelt_local_t = ({timestamp_text}) as f64; if smelt_local_t.is_finite() {{ smelt_date_context_offset(smelt_local_t as i64, {zone}).map_or(f64::NAN, |smelt_offset| smelt_local_t + f64::from(smelt_offset) * 1000.0) }} else {{ f64::NAN }} }}",
+        timestamp_text = timestamp_text.delimited(),
+        zone = zone.delimited()
     ))
 }
 
 /// `UTC(t)` of the local time value `local_text`, an `i64` whose `i64::MIN`
 /// stands for `NaN` (the date templates' result form): `t` minus the offset
 /// the process zone gives that wall-clock time
-/// (`smelt_date_utc_offset_for_local`).
+/// (`smelt_date_utc_from_local`).
 fn utc_from_local_ms(local_text: &RustExpr, explicit_zone: Option<&RustExpr>) -> RustExpr {
-    let offset = explicit_zone.map_or_else(
-        || "smelt_date_utc_offset_for_local(smelt_local_ms)".to_owned(),
-        |zone| {
-            format!(
-                "smelt_date_context_wall_offset(smelt_local_ms, {zone})",
-                zone = zone.delimited()
-            )
-        },
-    );
+    let Some(zone) = explicit_zone else {
+        return RustExpr::chain(format!(
+            "smelt_date_utc_from_local({local_text})",
+            local_text = local_text.as_block_value()
+        ));
+    };
     RustExpr::atom(format!(
-        "{{ let smelt_local_ms: i64 = {local_text}; if smelt_local_ms == i64::MIN {{ i64::MIN }} else {{ {offset}.map_or(i64::MIN, |smelt_offset| smelt_local_ms - i64::from(smelt_offset) * 1000) }} }}",
-        local_text = local_text.delimited()
+        "{{ let smelt_local_ms: i64 = {local_text}; if smelt_local_ms == i64::MIN {{ i64::MIN }} else {{ smelt_date_context_wall_offset(smelt_local_ms, {zone}).map_or(i64::MIN, |smelt_offset| smelt_local_ms - i64::from(smelt_offset) * 1000) }} }}",
+        local_text = local_text.delimited(),
+        zone = zone.delimited()
     ))
 }
 

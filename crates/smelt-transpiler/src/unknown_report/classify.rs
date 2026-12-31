@@ -283,7 +283,7 @@ pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 66] = [
+const BOUNDARY_MARKERS: [&str; 69] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -443,6 +443,9 @@ const BOUNDARY_MARKERS: [&str; 66] = [
     boundary::UNTYPED_READ,
     boundary::ERASED_TRUTH_CALL,
     boundary::ERASED_CALLABLE_CALL,
+    boundary::TYPED_CALLABLE_CALL,
+    boundary::ERASE_CALLABLE_CALL,
+    boundary::CALLABLE_HANDLE_CALL,
     // What a call answered, read at the type the checker claims for it: the value is
     // looked at when it is there, and one of another type throws. A conversion of the
     // same answer is classified here through its `SmeltUnknown::Function` arm; the check

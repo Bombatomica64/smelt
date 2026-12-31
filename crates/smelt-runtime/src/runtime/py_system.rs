@@ -148,10 +148,7 @@ enum SmeltPyExitStatus {
 fn smelt_py_exit(program: impl FnOnce() -> Result<(), Box<dyn ::std::error::Error>>) -> ::std::process::ExitCode {
     // @smelt:if panic_route
     //~ A function in a slot that cannot answer an error raises by a panic.
-    smelt_panic_catch_enter();
-    let caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(program));
-    smelt_panic_catch_leave();
-    let ended = match caught {
+    let ended = match smelt_catch_panic(program) {
         Ok(ended) => ended,
         Err(panic) if panic.is::<SmeltPanic>() => Err(SmeltPyException::from_panic(&*panic).into_error()),
         Err(panic) => ::std::panic::resume_unwind(panic),
