@@ -40,3 +40,10 @@ fn erased_object_defaults() -> TestResult {
 fn defaults_of_a_type_parameter() -> TestResult {
     verified_program("defaults_of_a_type_parameter", &[]).map(drop)
 }
+
+/// Behaviour: the default of a parameter, and those in its pattern, read the variables
+/// of the function around when the call starts, in every form of a function.
+#[test]
+fn a_default_reads_the_variables_around() -> TestResult {
+    verified_program("defaults_that_read_outer_variables", &[]).map(drop)
+}

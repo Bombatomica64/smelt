@@ -936,9 +936,7 @@ impl ModuleBuilder<'_> {
             saved_locals.push(("this".to_owned(), prior));
         }
         let mut capture_names = Vec::new();
-        for initializer in bound_params.iter().filter_map(BoundParam::default) {
-            self.collect_expression_capture_names(initializer, &param_names, &mut capture_names);
-        }
+        self.collect_parameter_capture_names(&bound_params, &param_names, &mut capture_names);
         match body_kind {
             ClosureBodyKind::ArrowExpression(arrow) => {
                 let return_expression = self.arrow_return_expression(arrow)?;
@@ -966,49 +964,8 @@ impl ModuleBuilder<'_> {
         // closure, as TypeScript's own control flow does: the type the guard
         // established still holds whenever the closure runs.
         let mut captured_narrowings = HashMap::new();
-        // A name standing for a statics-frame field is reached through the
-        // frame's local, which the closure captures once for every such name.
-        let mut captured_frames: Vec<(smelt_hir::LocalId, smelt_hir::LocalId)> = Vec::new();
-        for name in &capture_names {
-            let Some(alias) = self.scope.alias(name.as_str()) else {
-                continue;
-            };
-            let body_base = if let Some((_, inner)) = captured_frames
-                .iter()
-                .find(|(outer, _)| *outer == alias.base)
-            {
-                *inner
-            } else {
-                let Some(source_decl) = outer_body.local_at(alias.base) else {
-                    continue;
-                };
-                let symbol = source_decl
-                    .name
-                    .unwrap_or_else(|| self.ctx.krate.symbols.intern("__smelt_frame"));
-                let inner = closure_body.push_local(LocalDecl {
-                    name: Some(symbol),
-                    ty: source_decl.ty,
-                    mutable: false,
-                    span: source_decl.span,
-                });
-                captures.push(ClosureCapture {
-                    source_local: alias.base,
-                    body_local: Some(inner),
-                    symbol,
-                    ty: source_decl.ty,
-                    mode: CaptureMode::ByRef,
-                });
-                captured_frames.push((alias.base, inner));
-                inner
-            };
-            self.scope.bind_alias(
-                name.clone(),
-                crate::lowering::state::local_scope::FrameAlias {
-                    base: body_base,
-                    ..alias
-                },
-            );
-        }
+        let frames = self.scope.aliases_of(&capture_names);
+        captures.extend(self.capture_frames(frames, outer_body, &mut closure_body));
         for name in capture_names {
             let Some(source_local) = saved_locals
                 .iter()
@@ -1226,11 +1183,7 @@ impl ModuleBuilder<'_> {
                 self.scope.unbind(name.as_str());
             }
         }
-        for (name, alias) in saved_aliases {
-            if self.scope.lookup(name.as_str()).is_none() {
-                self.scope.bind_alias(name, alias);
-            }
-        }
+        self.scope.restore_aliases(saved_aliases);
         lowering_result?;
         let may_throw = Self::body_contains_uncaught_throw(&closure_body);
         let body_id = self.ctx.krate.push_body(closure_body);
@@ -2085,6 +2038,23 @@ impl ModuleBuilder<'_> {
                     self.collect_pattern_capture_names(pattern, param_names, captures);
                 }
             }
+        }
+    }
+
+    /// Collect the outer names that the parameters `bound` read when a call starts:
+    /// in their defaults, and in the keys and defaults of their patterns.
+    pub(in crate::lowering) fn collect_parameter_capture_names(
+        &self,
+        bound: &[BoundParam<'_>],
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) {
+        for parameter in bound {
+            if let Some(default) = parameter.default() {
+                self.collect_expression_capture_names(default, param_names, captures);
+            }
+            let pattern = DestructuringPattern::Declared(parameter.destructured());
+            self.collect_pattern_capture_names(pattern, param_names, captures);
         }
     }
 
