@@ -365,7 +365,7 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
 //=         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
 // @smelt:end
     }
-    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let store = self.store.borrow(); /*@if live_containers*/if store.seen.is_some() { drop(store); return self.answer_seen(|wide| wide.contains(value)).unwrap_or(false); } /*@end*/store.contains(value, || Self::member_key(value)) }
+    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let store = self.store.borrow(); /*@if live_containers*/if matches!(store.index, SmeltSetIndex::General(_)) && store.seen.is_some() { let own = value.clone(); return self.answer_seen(store, move |wide| wide.contains(&own)).unwrap_or(false); } /*@end*/store.contains(value, || Self::member_key(value)) }
     fn insert(&self, value: T) -> bool {
         // @smelt:if py_wide
         if let Some(wide) = self.wide_set() { return wide.insert(&value); }

@@ -133,29 +133,42 @@ impl<K, V> SmeltSeenDict<K, V> {
     fn next(&self, from: usize) -> usize { smelt_next_walked(from, |at| self.entries.smelt_next_position(at), |at| self.entries.smelt_entry_at(at).is_some_and(|entry| self.entry(&entry).is_some())) }
 }
 impl<K, V> ::std::fmt::Debug for SmeltSeenDict<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltSeenDict") } }
-impl<K, V> SmeltJsMap<K, V> {
-    /// What `answer` makes of the map this one answers from, if there is one. Kept
-    /// out of the accesses that ask, which are small enough to be compiled into a loop.
-    #[inline]
-    fn when_seen<R>(&self, answer: impl FnOnce(SmeltSeenDict<K, V>) -> R) -> Option<R> { if matches!(self.store.borrow().index, SmeltMapIndex::Elsewhere) { self.answer_seen(answer) } else { None } }
+impl<K, V> SmeltJsMapStore<K, V> {
+    /// The value of `key` where the entries are held at another type.
     #[cold]
     #[inline(never)]
-    fn answer_seen<R>(&self, answer: impl FnOnce(SmeltSeenDict<K, V>) -> R) -> Option<R> { self.seen_dict().map(answer) }
+    fn held_seen(&self, key: K) -> Option<V> { let seen = self.seen.as_deref()?; seen.get_held(&(seen.key.widen)(&key)) }
     // @smelt:if map_views
     /// The value `get_ref` answers with where the entries are held at another type: its
     /// conversion, kept with this map until no answer is looked at any more.
     #[cold]
     #[inline(never)]
-    fn seen_ref(&self, key: &K) -> Option<::std::cell::Ref<'_, V>> {
+    fn keep_seen(&self, key: &K) -> Option<&V> { let seen = self.seen.as_deref()?; seen.get_held(&(seen.key.widen)(key)).map(|value| seen.kept.keep(value)) }
+    // @smelt:end
+}
+impl<K, V> SmeltJsMap<K, V> {
+    /// What `answer` makes of the map this one answers from, if there is one. Kept
+    /// out of the accesses that ask, which are small enough to be compiled into a loop.
+    #[inline]
+    fn when_seen<R>(&self, answer: impl FnOnce(SmeltSeenDict<K, V>) -> R) -> Option<R> { if matches!(self.store.borrow().index, SmeltMapIndex::Elsewhere) { self.answer_seen((), answer) } else { None } }
+    //~ `held` is the borrow of the one that asks, which ends here: a loop where it also
+    //~ ends elsewhere reads the count of borrows back from memory each time.
+    #[cold]
+    #[inline(never)]
+    fn answer_seen<R>(&self, held: impl Sized, answer: impl FnOnce(SmeltSeenDict<K, V>) -> R) -> Option<R> { drop(held); self.seen_dict().map(answer) }
+    // @smelt:if map_views
+    /// Drops the values kept for `get_ref`, unless one is looked at.
+    #[cold]
+    #[inline(never)]
+    fn forget_kept(&self) {
         let unused = self.store.try_borrow_mut().ok().and_then(|mut store| store.seen.as_mut().map(|seen| ::std::mem::replace(&mut seen.kept, SmeltKept::new())));
         drop(unused);
-        ::std::cell::Ref::filter_map(self.store.borrow(), |store| { let seen = store.seen.as_deref()?; seen.get_held(&(seen.key.widen)(key)).map(|value| seen.kept.keep(value)) }).ok()
     }
     // @smelt:end
     fn seen_dict(&self) -> Option<SmeltSeenDict<K, V>> { self.store.borrow().seen.as_deref().cloned() }
     #[cold]
     #[inline(never)]
-    fn insert_seen(&self, key: &K, value: &V) { if let Some(wide) = self.seen_dict() { wide.insert(key, value); } }
+    fn insert_seen(&self, held: impl Sized, key: K, value: V) { drop(held); if let Some(wide) = self.seen_dict() { wide.insert(&key, &value); } }
 }
 impl<K: SmeltJsKeyEq + Clone + 'static, V: Clone + 'static> SmeltJsMap<K, V> {
     /// The map `entries` as one of these types: the very one it is, if it has them.
@@ -232,10 +245,10 @@ macro_rules! smelt_seen_set {
             /// What `answer` makes of the set this one answers from, if there is one. Kept
             /// out of the accesses that ask, which are small enough to be compiled into a loop.
             #[inline]
-            fn when_seen<R>(&self, answer: impl FnOnce(SmeltSeenMembers<T>) -> R) -> Option<R> { if self.store.borrow().seen.is_some() { self.answer_seen(answer) } else { None } }
+            fn when_seen<R>(&self, answer: impl FnOnce(SmeltSeenMembers<T>) -> R) -> Option<R> { if self.store.borrow().seen.is_some() { self.answer_seen((), answer) } else { None } }
             #[cold]
             #[inline(never)]
-            fn answer_seen<R>(&self, answer: impl FnOnce(SmeltSeenMembers<T>) -> R) -> Option<R> { self.seen_set().map(answer) }
+            fn answer_seen<R>(&self, held: impl Sized, answer: impl FnOnce(SmeltSeenMembers<T>) -> R) -> Option<R> { drop(held); self.seen_set().map(answer) }
             fn seen_set(&self) -> Option<SmeltSeenMembers<T>> { self.store.borrow().seen.as_deref().cloned() }
         }
         impl<T: $($bound)+ + 'static> SmeltErasedSet for SmeltSeenSet<$set<T>, T> {
