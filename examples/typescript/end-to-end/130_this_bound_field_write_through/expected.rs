@@ -6397,7 +6397,6 @@ impl SmeltFromUnknown for Tally {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    smelt_reset_this();
     let tally: Tally;
     let other: Tally;
     let _smelt_tmp_3: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;

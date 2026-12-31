@@ -109,6 +109,26 @@ longer is, and one for each way to name the list and each operation that runs pr
 `lists_written_while_viewed` and `lists_written_by_any_name` run them all against Node. With one of those ways left out of
 `ListWrites`, some of them stop with "already borrowed", or rustc refuses them.
 
+The random programs check the same promise on shapes nobody wrote down (`tests/random_programs`, `Stmt::Hold` and
+`Stmt::Last`). Seeds of the first 256 that fail when one part is left out:
+
+| Left out | Failing seeds | First |
+| --- | --- | --- |
+| `ListWrites`: a write by a call | 4 | 29 |
+| `ListWrites`: a write by a closure | 3 | 111 |
+| `ListWrites`: a write by an operation that is assigned | 13 | 30 |
+| `ListWrites`: the list's variable is replaced | 2 | 30 |
+| `ListWrites`: a store into the list | 0 (2 of 1,024) | 309 |
+| `Runs::by`: a closure is called | 3 | 111 |
+| `Runs::by`: a callback is called | 3 | 53 |
+| `give_back_before` | 13 | 29 |
+| `give_back_after` | 3 | 29 |
+| `arm_fields`: the arm is read once | 1 | 78 |
+| `arm_fields`: every arm stores the field | 0 of 1,024 | none |
+
+The last one changes the generated Rust of many programs and the output of none: the emitter asks the same question again
+in `union_projection.rs`.
+
 ## Where a view gives its list back
 
 A guard borrows the list for as long as the variable holds it, which can be longer than it is used. If nothing writes the
@@ -119,7 +139,10 @@ a jump to stand there, and every way there to hold the guard:
 - a `return`, a `break` or a `continue` leaves by its own way, and the guard is given back on each;
 - a throw that the same function catches has no such place. The guard counts as used in the handler too. If that handler, or what
   follows it, writes the list, the local owns a copy: that choice is settled and the answer is looked for again;
-- a view of an element of a view borrows both lists. The inner one is given back first.
+- a view of an element of a view borrows both lists. The inner one is given back first;
+- after a loop that fills a view, the view may not be there: the loop may not have run. A name that may refer to it can still
+  be used (`let row = first; for (const one of items) row = one;`), and the view counts as used for as long. If the list is
+  written then, the local owns a copy.
 
 ## Two names for one element
 

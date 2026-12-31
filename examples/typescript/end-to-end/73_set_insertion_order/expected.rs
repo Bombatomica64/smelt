@@ -5879,8 +5879,6 @@ fn main() {
     let mut _smelt_tmp_33: SmeltList<JsString>;
     let mut _smelt_tmp_34: JsString;
     let mut _smelt_tmp_37: bool;
-    let mut _smelt_tmp_38: SmeltPrimSet<JsString>;
-    let mut _smelt_tmp_39: SmeltPrimSet<JsString>;
     let mut _smelt_tmp_40: SmeltList<JsString>;
     let mut _smelt_tmp_41: JsString;
     let mut _smelt_tmp_43: f64;
@@ -5931,8 +5929,8 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_34)); };
     letter_list = SmeltPrimSet::from([smelt_text!("c").clone(), smelt_text!("a").clone(), smelt_text!("b").clone()]);
     _smelt_tmp_37 = letter_list.remove(smelt_text!("a"));
-    _smelt_tmp_38 = { letter_list.insert(smelt_text!("z").clone()); letter_list.clone() };
-    _smelt_tmp_39 = { letter_list.insert(smelt_text!("c").clone()); letter_list.clone() };
+    letter_list.insert(smelt_text!("z").clone());
+    letter_list.insert(smelt_text!("c").clone());
     _smelt_tmp_40 = Into::<SmeltList<_>>::into(letter_list.iter().collect::<Vec<_>>());
     _smelt_tmp_41 = JsString::join(_smelt_tmp_40.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_41)); };
