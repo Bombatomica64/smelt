@@ -1856,7 +1856,13 @@ impl ModuleBuilder<'_> {
         // through `??=` before the call, so the read's type is the optional (or
         // union) that carries the callable. The call site asserts the callable
         // member, exactly as the public callable-field path does.
-        let callable = if callee_ty == function_ty {
+        // `C.#f?.()` calls the function where there is one, as `o.f?.()` does.
+        let maybe = call.optional
+            && matches!(
+                self.ctx.krate.types.get(callee_ty),
+                Some(Type::Optional(inner, _)) if *inner == function_ty
+            );
+        let callable = if callee_ty == function_ty || maybe {
             callee
         } else {
             self.callee_as_function(callee, function_ty, call, body)
@@ -1868,7 +1874,11 @@ impl ModuleBuilder<'_> {
                 callee: callable,
                 args,
             },
-            ty: function.return_ty,
+            ty: if maybe {
+                self.optional_chain_result_type(function.return_ty)
+            } else {
+                function.return_ty
+            },
             span: self.span(call.span.start, call.span.end),
         })))
     }
