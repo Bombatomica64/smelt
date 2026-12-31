@@ -324,9 +324,8 @@ pub(crate) fn record_type_params(mir: &Mir, name: Symbol) -> Vec<Symbol> {
 pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInstance> {
     let instance = record_instance(mir, source, target)?;
     // The object behind a placeholder was built at other arguments than its handle says.
-    let params = crate::classes::find_class(mir, source)
-        .map(|_| record_type_params(mir, source))
-        .unwrap_or_default();
+    let params =
+        crate::classes::find_class(mir, source).map_or_default(|_| record_type_params(mir, source));
     let names_param = |ty: &TypeId| {
         params
             .iter()

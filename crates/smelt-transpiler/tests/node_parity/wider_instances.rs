@@ -98,3 +98,11 @@ fn a_bound_method_writes_through_a_wider_type() -> TestResult {
 fn an_interface_shows_the_instance_itself() -> TestResult {
     verify_node_parity("generic_class_seen_as_an_interface")
 }
+
+/// Rule: a getter or method of a generic class answers through an interface; one whose
+/// type names the class's parameter is asked in place only where the interface says
+/// `unknown`.
+#[test]
+fn an_interface_runs_the_code_of_a_generic_class() -> TestResult {
+    verify_node_parity("generic_class_code_seen_as_an_interface")
+}
