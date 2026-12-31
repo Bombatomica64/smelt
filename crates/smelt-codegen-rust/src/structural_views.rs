@@ -1833,6 +1833,20 @@ impl StructuralViews {
         self.retargets.contains(&name)
     }
 
+    /// Whether a handle that does has a list to convert.
+    pub(crate) fn wraps_a_list(&self, mir: &Mir) -> bool {
+        self.retargets.iter().any(|target| {
+            crate::view_retarget::handed_properties(mir, *target)
+                .iter()
+                .any(|(_, ty)| match mir.types.get(*ty) {
+                    Some(Type::Optional(held, _)) => {
+                        matches!(mir.types.get(*held), Some(Type::List(_)))
+                    }
+                    declared => matches!(declared, Some(Type::List(_))),
+                })
+        })
+    }
+
     /// Whether any handle may ([`Self::retargets`]): the wrapper holds the
     /// conversions of its arguments, converted properties or none.
     pub(crate) fn has_retargets(&self) -> bool {

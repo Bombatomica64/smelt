@@ -1607,6 +1607,11 @@ impl RuntimeDemand {
         if views.has_wider_names() {
             demand.add(Need::PyWide);
         }
+        // A list read through a wrapped view of its object.
+        if views.wraps_a_list(mir) {
+            demand.add(Need::ViewedLists);
+            demand.add(Need::ListLinks);
+        }
         // A record built from a function known only at run time takes its name
         // from the registry of names (`emitter::function_name`).
         if crate::function_identity::records_take_registered_names(mir) {
@@ -2178,6 +2183,15 @@ impl RuntimeDemand {
                 && self.has(Need::StructuredCloneTyped)
             {
                 self.add(Need::StructuredClone);
+            }
+            // The store of any entry or member is a `SmeltJsMap` or `SmeltJsSet`, and
+            // what it is asked is what an array's view is.
+            if crate::runtime_prelude::has_live_containers(self) {
+                self.add(Need::JsKeyed);
+                self.add(Need::LiveArrays);
+                if self.has(Need::StructuredCloneTyped) {
+                    self.add(Need::StructuredClone);
+                }
             }
             if self.needs == before {
                 return;

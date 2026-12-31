@@ -1,0 +1,12 @@
+2 2 true
+3 3
+2 false two,three
+[["two",22],["three",3]] 22,3
+3 true true 1,2,3
+2,3
+3 true two,three,name x
+3 true 2,3,x
+2 3 [["two",22],["three",3]]
+4 5 true 4
+5 4
+0 0 0

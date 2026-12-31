@@ -577,7 +577,7 @@ impl RecordSlot {
                 .is_none_or(mentions)
         };
         let mut callables = Vec::new();
-        for (_, declared) in crate::view_retarget::callable_properties(mir, record) {
+        for (_, declared) in crate::view_retarget::handed_properties(mir, record) {
             let Some(callable) =
                 CallableSlot::of(mir, context, declared, &substitution, &through_record)?
             else {

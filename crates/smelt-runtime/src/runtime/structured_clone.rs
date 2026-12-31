@@ -156,6 +156,15 @@ impl<K: SmeltStructuredClone + SmeltJsKeyEq + Clone + 'static, V: SmeltStructure
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {
         let key = ::std::rc::Rc::as_ptr(&self.store).cast::<()>() as usize;
         if let Some(copy) = memo.get::<Self>(key) { return Ok(copy); }
+        // @smelt:if live_containers & structured_clone
+        if let Some(seen) = self.seen_dict() {
+            let entries = ::std::rc::Rc::clone(&seen.entries);
+            let copy = Self::smelt_copied_over(seen, ::std::iter::empty());
+            memo.insert(key, &copy);
+            if let Some(own) = copy.seen_dict() { for (entry_key, value) in entries.iter() { own.entries.insert(smelt_clone_erased(&entry_key, memo)?, smelt_clone_erased(&value, memo)?); } }
+            return Ok(copy);
+        }
+        // @smelt:end
         let mut copy = Self::new();
         memo.insert(key, &copy);
         for (entry_key, value) in self.iter() { let entry_key = entry_key.smelt_clone_in(memo)?; let value = value.smelt_clone_in(memo)?; copy.insert(entry_key, value); }
@@ -166,6 +175,15 @@ impl<T: SmeltStructuredClone + Clone + IntoSmeltUnknown + 'static> SmeltStructur
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {
         let key = ::std::rc::Rc::as_ptr(&self.store).cast::<()>() as usize;
         if let Some(copy) = memo.get::<Self>(key) { return Ok(copy); }
+        // @smelt:if live_containers & structured_clone
+        if let Some(seen) = self.seen_set() {
+            let members = ::std::rc::Rc::clone(&seen.members);
+            let copy = Self::smelt_copied_over(seen, ::std::iter::empty());
+            memo.insert(key, &copy);
+            if let Some(own) = copy.seen_set() { for member in members.iter() { own.members.insert(smelt_clone_erased(&member, memo)?); } }
+            return Ok(copy);
+        }
+        // @smelt:end
         let mut copy = Self::new();
         memo.insert(key, &copy);
         self.iter().try_for_each(|member| { let member = member.smelt_clone_in(memo)?; copy.insert(member); Ok(()) })?;
@@ -179,6 +197,15 @@ impl<T: SmeltStructuredClone + Clone + ::std::cmp::Eq + ::std::hash::Hash + 'sta
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {
         let key = ::std::rc::Rc::as_ptr(&self.store).cast::<()>() as usize;
         if let Some(copy) = memo.get::<Self>(key) { return Ok(copy); }
+        // @smelt:if live_containers & structured_clone
+        if let Some(seen) = self.seen_set() {
+            let members = ::std::rc::Rc::clone(&seen.members);
+            let copy = Self::smelt_copied_over(seen, ::std::iter::empty());
+            memo.insert(key, &copy);
+            if let Some(own) = copy.seen_set() { for member in members.iter() { own.members.insert(smelt_clone_erased(&member, memo)?); } }
+            return Ok(copy);
+        }
+        // @smelt:end
         let mut copy = Self::new();
         memo.insert(key, &copy);
         self.iter().try_for_each(|member| { let member = member.smelt_clone_in(memo)?; copy.insert(member); Ok(()) })?;
