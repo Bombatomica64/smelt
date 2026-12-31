@@ -860,7 +860,7 @@ pub(crate) fn inner_count(outer: Outer) -> f64 {
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -2.0;
     } else {
-    let _smelt_tmp_5: f64 = count_plus_one(&inner.expect("optional value was absent after narrowing"));
+    let _smelt_tmp_5: f64 = count_plus_one(inner.as_ref().expect("optional value was absent after narrowing"));
     _smelt_tmp_3 = _smelt_tmp_5;
     }
     return _smelt_tmp_3;

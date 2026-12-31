@@ -20,8 +20,8 @@
 use std::fmt::Write as _;
 
 use crate::program::{
-    Cond, Field, Fields, Head, Held, Helper, Index, Item, List, Many, Maybe, Num, One, Pick,
-    Program, Shape, Stmt, Text, Value, Walked, Writers,
+    Cond, Field, Fields, Head, Held, Helper, Index, Item, List, Looked, Many, Maybe, Num, One,
+    Pick, Program, Shape, Stmt, Text, Value, Walked, Writers,
 };
 
 /// What every generated file starts with: the `Item` type and the printers.
@@ -251,6 +251,15 @@ impl Effects {
     }
 }
 
+/// Why a variable is known to hold a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Presence {
+    /// Its type has no `undefined`.
+    Declared,
+    /// By a test for `undefined`.
+    Tested,
+}
+
 /// A variable in scope.
 #[derive(Debug, Clone)]
 struct Var {
@@ -275,6 +284,8 @@ struct Var {
     closure_written: bool,
     /// Whether it is a `let` read at a narrowed type.
     narrowed: bool,
+    /// Why it is known to hold a value.
+    presence: Presence,
     /// For a closure, what calling it can do.
     effects: Effects,
 }
@@ -401,6 +412,32 @@ fn choose<T>(candidates: &[T], pick: Pick) -> Option<&T> {
 /// A constant of `pool`.
 fn constant<'pool>(pool: &[&'pool str], pick: Pick) -> &'pool str {
     choose(pool, pick).copied().unwrap_or_default()
+}
+
+/// The statement that writes `map`, the one of `looked`: in place, by a function
+/// that is given it, by a callback or by a closure.
+fn map_write(map: &str, looked: &Looked, how: Pick) -> String {
+    let key = looked_key(looked);
+    let write = match how.div_euclid(5) % 3 {
+        0 => format!("{map}.delete({key})"),
+        1 => format!("{map}.clear()"),
+        // A value that is there, since an empty `Map` has none to give.
+        _ => format!("for (const other of [...{map}.values()]) {{ {map}.set({key}, other); }}"),
+    };
+    match how % 5 {
+        0 | 1 => format!("cutKey({map}, {key});"),
+        2 => format!("[1].forEach(() => {{ {write}; }});"),
+        3 => format!("(() => {{ {write}; }})();"),
+        _ => format!("{write};"),
+    }
+}
+
+/// The key that `looked` looks up: one with no value once in eight.
+fn looked_key(looked: &Looked) -> &'static str {
+    let keys = looked.values.len();
+    let known = KEYS.get(..keys).filter(|_| looked.key % 8 != 7);
+    let beyond = KEYS.get(keys..).unwrap_or_default();
+    constant(known.unwrap_or(beyond), looked.key)
 }
 
 /// Whether `text` is a variable or a field of one.
@@ -605,6 +642,7 @@ impl Renderer {
             writers,
             closure_written: false,
             narrowed: false,
+            presence: Presence::Declared,
             effects,
             arms: if ty == Ty::Shape { self.every_arm() } else { 0 },
             about: None,
@@ -1089,6 +1127,15 @@ impl Renderer {
         }
     }
 
+    /// The element type that `pick` stands for.
+    fn elem(&self, pick: Pick) -> Elem {
+        const ELEMS: [Elem; 3] = [Elem::Item, Elem::Shape, Elem::Text];
+        choose(&ELEMS, pick)
+            .copied()
+            .filter(|elem| *elem != Elem::Shape || !self.union.is_empty())
+            .unwrap_or(Elem::Item)
+    }
+
     /// The lists in scope whose elements are not numbers.
     fn lists_of_many(&self) -> Vec<(String, Elem)> {
         let listed = |var: &Var| match var.ty {
@@ -1100,13 +1147,9 @@ impl Renderer {
 
     /// A list whose elements are not numbers, and its type.
     fn many(&mut self, many: &Many) -> (String, Ty) {
-        const ELEMS: [Elem; 3] = [Elem::Item, Elem::Shape, Elem::Text];
         match many {
             Many::Literal(pick, items) => {
-                let elem = choose(&ELEMS, *pick)
-                    .copied()
-                    .filter(|elem| *elem != Elem::Shape || !self.union.is_empty())
-                    .unwrap_or(Elem::Item);
+                let elem = self.elem(*pick);
                 let items: Vec<String> = items.iter().map(|one| self.one(one, elem)).collect();
                 (format!("[{}]", items.join(", ")), Ty::Many(elem))
             }
@@ -1238,9 +1281,16 @@ impl Renderer {
         self.indent = self.indent.saturating_sub(1);
     }
 
-    /// Reads no field of a union value from here on in this function: the checker
-    /// narrows nothing where no way leads.
+    /// Reads no field of a union value from here on in this function, and no value that
+    /// a test showed to be there: the checker narrows nothing where no way leads.
     fn forget_arms(&mut self) {
+        for var in self
+            .vars
+            .iter_mut()
+            .filter(|var| var.presence == Presence::Tested)
+        {
+            var.ty = Ty::Hidden;
+        }
         for var in self.vars.iter_mut().filter(|var| var.ty == Ty::Shape) {
             var.arms = 0;
         }
@@ -1321,6 +1371,7 @@ impl Renderer {
             }
             Stmt::Hold(held, body) => return self.hold(held, body),
             Stmt::Last(walked, body) => return self.last(walked, body),
+            Stmt::Look(looked, body) => return self.look(looked, body),
             Stmt::Narrow(pick, form, through, then, other) => {
                 return self.narrow(*pick, *form, *through, [then, other]);
             }
@@ -1551,6 +1602,63 @@ impl Renderer {
                 renderer.line(&cut);
             }
             left
+        });
+        self.line("}");
+        left
+    }
+
+    /// The value a `Map` has for a key read into a variable that a block uses, and
+    /// prints at its end: whatever the block does to the `Map`, the value is the same.
+    /// After that the `Map` is written.
+    fn look(&mut self, looked: &Looked, body: &[Stmt]) -> bool {
+        let elem = self.elem(looked.kind);
+        let annotation = self.annotation(elem.ty());
+        self.line("{");
+        let left = self.scope(|renderer| {
+            let map = renderer.fresh("m");
+            renderer.line(&format!("const {map} = new Map<string, {annotation}>();"));
+            for (value, key) in looked.values.iter().zip(KEYS) {
+                let value = renderer.one(value, elem);
+                renderer.line(&format!("{map}.set({key}, {value});"));
+            }
+            let write = looked.written.as_ref().map(|(how, after, test)| {
+                let other = renderer.fresh("m");
+                let test = renderer.cond(test);
+                renderer.line(&format!("let {other} = new Map<string, {annotation}>();"));
+                renderer.line(&format!("if ({test}) {{ {other} = {map}; }}"));
+                (map_write(&other, looked, *how), usize::from(*after))
+            });
+            let key = looked_key(looked);
+            let name = renderer.fresh("e");
+            renderer.line(&format!("const {name} = {map}.get({key});"));
+            let test = match looked.test % 3 {
+                0 if elem != Elem::Text => name.clone(),
+                1 => format!("undefined !== {name}"),
+                _ => format!("{name} !== undefined"),
+            };
+            renderer.line(&format!("if ({test}) {{"));
+            renderer.scope(|renderer| {
+                renderer.declare(&name, elem.ty(), Writers::Nobody, Effects::default());
+                renderer.latest(|var| var.presence = Presence::Tested);
+                let after = write.as_ref().map_or(0, |(_, after)| *after);
+                let (before, rest) = body.split_at(after.min(body.len()));
+                if renderer.statements(before) {
+                    return true;
+                }
+                if let Some((write, _)) = write {
+                    renderer.line(&write);
+                }
+                let left = renderer.statements(rest);
+                if !left {
+                    renderer.print(&name, elem.ty());
+                    let write = map_write(&map, looked, looked.how);
+                    renderer.line(&write);
+                }
+                left
+            });
+            renderer.line("}");
+            renderer.line(&format!("console.log([...{map}.keys()].join());"));
+            false
         });
         self.line("}");
         left
@@ -1892,6 +2000,7 @@ impl Renderer {
                 ty: Ty::Num,
                 writers: Writers::Nobody,
                 narrowed: var.writers != Writers::Nobody,
+                presence: Presence::Tested,
                 ..var.clone()
             };
         }
