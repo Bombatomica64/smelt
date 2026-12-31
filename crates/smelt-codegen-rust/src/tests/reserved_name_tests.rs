@@ -72,7 +72,7 @@ const RUST_PRELUDE: &[&str] = &[
 /// `examples/`-only change, `scripts/ci_affected_packages.py`.)
 fn emitted_texts() -> std::io::Result<Vec<String>> {
     let mut texts = vec![rendered_text(&|_| true)];
-    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let examples = std::path::PathBuf::from("../../examples");
     let mut stack = vec![examples.clone()];
     while let Some(dir) = stack.pop() {
         let entries = std::fs::read_dir(&dir).map_err(|error| {
