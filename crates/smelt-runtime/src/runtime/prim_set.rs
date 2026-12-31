@@ -56,10 +56,10 @@ impl<T> SmeltPrimSet<T> {
     //~ The positions of the members, read live (see `SmeltJsMap::smelt_next_position`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_position(from); } /*@end*/let found = self.store.borrow().entries.next_position(from); /*@if live_containers*/if found == usize::MAX && let Some(answer) = self.when_seen(|wide| wide.members.smelt_next_position(from)) { return answer; } /*@end*/found }
+    fn smelt_next_position(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_position(from); } /*@end*/let found = self.store.borrow().entries.next_position(from); /*@if live_containers*/if found == usize::MAX && let Some(answer) = self.when_seen(|wide| wide.next(from)) { return answer; } /*@end*/found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_at(position).map(|member| wide.member.read(&member)); } /*@end*/let found = self.store.borrow().entries.at(position).cloned(); /*@if live_containers*/if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.members.smelt_member_at(position).map(|member| wide.member.walked(&member))) { return answer; } /*@end*/found }
+    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_at(position).map(|member| wide.member.read(&member)); } /*@end*/let found = self.store.borrow().entries.at(position).cloned(); /*@if live_containers*/if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.members.smelt_member_at(position).and_then(|member| wide.member.walked(&member))) { return answer; } /*@end*/found }
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
@@ -67,10 +67,10 @@ impl<T> SmeltPrimSet<T> {
     //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_slot(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_slot(from); } /*@end*/let found = self.store.borrow().entries.next_slot(from); /*@if live_containers*/if found == usize::MAX && let Some(answer) = self.when_seen(|wide| wide.members.smelt_next_slot(from)) { return answer; } /*@end*/found }
+    fn smelt_next_slot(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_slot(from); } /*@end*/let found = self.store.borrow().entries.next_slot(from); /*@if live_containers*/if found == usize::MAX && let Some(answer) = self.when_seen(|wide| wide.next(from)) { return answer; } /*@end*/found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_in(slot).map(|member| wide.member.read(&member)); } /*@end*/let found = self.store.borrow().entries.get(slot).cloned(); /*@if live_containers*/if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.members.smelt_member_in(slot).map(|member| wide.member.walked(&member))) { return answer; } /*@end*/found }
+    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_in(slot).map(|member| wide.member.read(&member)); } /*@end*/let found = self.store.borrow().entries.get(slot).cloned(); /*@if live_containers*/if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.members.smelt_member_in(slot).and_then(|member| wide.member.walked(&member))) { return answer; } /*@end*/found }
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_in(&self, slot: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_in(slot).map(|member| (member.clone(), member)) }
@@ -95,7 +95,7 @@ impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSet<T> {
 // @smelt:end
     //~ The members, in insertion order, as an owned snapshot.
     fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.held().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() }
-    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let found = self.store.borrow().index.contains_key(value); /*@if live_containers*/if !found && let Some(answer) = self.when_seen(|wide| wide.contains(value)) { return answer; } /*@end*/found }
+    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let store = self.store.borrow(); /*@if live_containers*/if store.seen.is_some() { drop(store); return self.answer_seen(|wide| wide.contains(value)).unwrap_or(false); } /*@end*/store.index.contains_key(value) }
     //~ `add` on an element already present is a no-op in JS, and in
     //~ particular does NOT move it to the end of the iteration order.
     fn insert(&self, value: T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.insert(&value); } /*@end*/let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } /*@if live_containers*/if store.seen.is_some() { drop(store); return self.when_seen(|wide| wide.insert(&value)).unwrap_or(false); } /*@end*/let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }

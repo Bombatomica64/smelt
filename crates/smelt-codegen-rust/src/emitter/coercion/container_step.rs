@@ -783,20 +783,13 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a value of type `held` read through the erased carrier at `wanted`
-    /// is that value: one of the two is the carrier's own type, or neither has a
-    /// record in it, which would be read by its properties.
+    /// is that value.
+    ///
+    /// An instance of a class is one only at its own class: read as an interface, or as
+    /// a class it extends, it is a copy. So a pair in which only that can be meant, a
+    /// class of one side among the records that the other side does not have, is not
+    /// whole.
     pub(in crate::emitter) fn crosses_whole(&self, held: TypeId, wanted: TypeId) -> bool {
-        let types = &self.mir.types;
-        let is_erased =
-            |ty: TypeId| matches!(types.get(ty), Some(Type::Unknown | Type::TypeParam { .. }));
-        let has_record = |ty: TypeId| {
-            crate::classes::type_holds(
-                self.mir,
-                ty,
-                crate::classes::NominalStorage::Opaque,
-                &|part| matches!(part, Type::Class { .. } | Type::Function(_)),
-            )
-        };
         let converts = |ty: TypeId| {
             super::record::type_round_trips_with(
                 self.mir,
@@ -805,12 +798,24 @@ impl FunctionEmitter<'_> {
                 &std::collections::HashSet::new(),
             )
         };
-        converts(held)
-            && converts(wanted)
-            && (held == wanted
-                || is_erased(held)
-                || is_erased(wanted)
-                || !has_record(held) && !has_record(wanted))
+        let has = |ty: TypeId, is_wanted: &dyn Fn(&Type) -> bool| {
+            crate::classes::type_holds(
+                self.mir,
+                ty,
+                crate::classes::NominalStorage::Opaque,
+                is_wanted,
+            )
+        };
+        // A record of `one` that `other` does not have, of any kind or of a class.
+        let alone = |one: TypeId, other: TypeId, of_class: bool| {
+            has(one, &|part| {
+                matches!(part, Type::Class { name, .. } if !of_class || self.mir.has_class(*name))
+                    && !has(other, &|own| own == part)
+            })
+        };
+        let differs = alone(held, wanted, false) && alone(wanted, held, false);
+        let has_class = alone(held, wanted, true) || alone(wanted, held, true);
+        converts(held) && converts(wanted) && !(differs && has_class)
     }
 
     /// How a value of type `ty` crosses to the erased carrier and back: a

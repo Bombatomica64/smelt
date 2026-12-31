@@ -1,6 +1,6 @@
 //! A container, or an object holding one, seen at wider types than it was built with.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::{verified_program, verify_decided_difference};
 
 /// Behaviour, against Node: a `Map<string, number>` at a `Map<string, unknown>` slot is
@@ -46,4 +46,21 @@ fn a_copy_and_a_walk_keep_a_foreign_entry() -> TestResult {
 #[test]
 fn a_foreign_entry_throws_where_it_is_read() -> TestResult {
     verify_decided_difference("foreign_entry_read_at_the_narrow_type")
+}
+
+/// Behaviour, against Node: a lookup that only looks at the value answers as Node's by
+/// each name of a `Map`, before and after a value of the wide type is stored by the wide
+/// name, by one of no type, or in a part of an object. Such a value moves the entries out
+/// of the narrow name's own store, where the value is otherwise read in place. One name
+/// is also written while the value found by the other is still used.
+///
+/// On the same source: the narrow name still reads the value where it is.
+#[test]
+fn a_value_is_found_by_either_name() -> TestResult {
+    let program = verified_program("map_value_read_by_a_wider_name", &[])?;
+    let body = generated_fn(&program, "by_narrow")?;
+    ensure(
+        body.contains(".get_ref("),
+        format!("`byNarrow` copies the value:\n{body}"),
+    )
 }

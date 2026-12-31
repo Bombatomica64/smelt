@@ -36,3 +36,22 @@ const cell: Cell<number> = { items: [1] };
 const open: Cell<unknown> = cell;
 open.items.push("x");
 attempt("a list item", () => `${cell.items.join()} ${open.items.join()}`);
+
+// Of a text no record can be made: a walk passes over it, everything else has it.
+interface Dog {
+  name: string;
+}
+const dogs = new Map<string, Dog>([["a", { name: "Ada" }]]);
+const things: Map<string, unknown> = dogs;
+things.set("k", "free");
+attempt("a record's size", () => `${dogs.size} ${dogs.has("k")} ${[...dogs.keys()].join()}`);
+attempt("a record's entry", () => `${dogs.get("k")!.name}`);
+attempt("a record's walk", () => [...dogs.values()].map((dog) => `${dog.name}`).join());
+attempt("a walk of any value", () => {
+  let read = "";
+  dogs.forEach((value: unknown) => {
+    read += `${typeof value} `;
+  });
+  return read;
+});
+attempt("a wide walk", () => [...things.values()].map((value) => typeof value).join());

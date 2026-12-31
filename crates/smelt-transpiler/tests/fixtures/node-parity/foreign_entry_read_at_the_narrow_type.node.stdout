@@ -7,3 +7,8 @@ the members 1,x
 the wide members 1,x
 a typed walk 1 x 
 a list item 1,x 1,x
+a record's size 2 true a,k
+a record's entry undefined
+a record's walk Ada,undefined
+a walk of any value object string 
+a wide walk object,string
