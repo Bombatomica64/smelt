@@ -173,27 +173,48 @@ fn flows(mir: &Mir, body: MirBody<'_>) -> Vec<(TypeId, TypeId)> {
         found.extend(operand_ty(mir, body, operand).map(|source| (source, slot)));
     };
     for block in body.blocks {
-        for statement in &block.statements {
-            let (slot, value) = match statement {
-                Statement::Assign { dest, value } => {
-                    (body.local_decl(*dest).map(|decl| decl.ty), value)
+        let local = |dest: LocalId| body.local_decl(dest).map(|decl| decl.ty);
+        let stored = block
+            .statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Assign { dest, value } => Some((local(*dest), value)),
+                Statement::AssignPlace { place, value } => {
+                    Some((place_ty(mir, body, place), value))
                 }
-                Statement::AssignPlace { place, value } => (place_ty(mir, body, place), value),
-                Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => continue,
-            };
+                Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => None,
+            });
+        // One that can fail, inside a `try`, ends its block.
+        let fallible = match &block.terminator {
+            Some(Terminator::Call {
+                callee: Callee::Op(value, _),
+                dest,
+                ..
+            }) => Some((local(*dest), &**value)),
+            _ => None,
+        };
+        for (slot, value) in stored.chain(fallible) {
             if let (Some(ty), Rvalue::Use(operand)) = (slot, value) {
                 flow(operand, ty);
+            }
+            // A store that can fail reads the value at the type of its slot first.
+            if let Rvalue::UnknownCast {
+                value: read,
+                target,
+            } = value
+            {
+                flow(read, *target);
             }
             for (item, ty) in slot.into_iter().flat_map(|ty| displayed(mir, value, ty)) {
                 flow(item, ty);
             }
             if let Rvalue::GlobalSet {
                 global,
-                value: stored,
+                value: given,
             } = value
                 && let Some(variable) = mir.global(*global)
             {
-                flow(stored, variable.ty);
+                flow(given, variable.ty);
             }
             if let Rvalue::UnionMethod {
                 receiver,
