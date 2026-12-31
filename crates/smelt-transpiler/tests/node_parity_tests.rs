@@ -6849,3 +6849,26 @@ fn absence_on_the_left() -> TestResult {
 fn last_use_in_a_branch() -> TestResult {
     verified_program("last_use_in_a_branch", &[]).map(drop)
 }
+
+/// The names a function's body or a block declares are bound for all of it, also in a
+/// closure above the declaration, and end with it.
+#[test]
+fn names_of_a_block() -> TestResult {
+    let modules = ["captured.ts", "facts.ts", "read_ahead.ts", "wrong_value.ts"];
+    verified_program("names_of_a_block", &modules).map(drop)
+}
+
+/// The types a body or a block declares are its own ones for all of it, named above
+/// their declaration or not, extended and implemented, and end with it.
+#[test]
+fn types_of_a_block() -> TestResult {
+    let modules = [
+        "block_ahead.ts",
+        "ended.ts",
+        "extended.ts",
+        "merged.ts",
+        "named_ahead.ts",
+        "nested_ahead.ts",
+    ];
+    verified_program("types_of_a_block", &modules).map(drop)
+}

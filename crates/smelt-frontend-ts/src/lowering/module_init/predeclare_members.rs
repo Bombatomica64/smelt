@@ -214,19 +214,16 @@ impl ModuleBuilder<'_> {
                 _ => {}
             }
         }
-        self.ctx.krate.erasures.truncate(erasures);
         for class in classes {
             let Some(name) = self.class_symbol_ahead(class) else {
                 continue;
             };
-            let erasures = self.ctx.krate.erasures.len();
             let annotated = self
                 .predeclared_class_fields(name, class)
                 .unwrap_or_default();
-            // The class's own lowering logs the erasure of its types.
-            self.ctx.krate.erasures.truncate(erasures);
             self.declare_class_ahead(name, class, annotated);
         }
+        self.ctx.krate.erasures.truncate(erasures);
     }
 
     /// Record the members `annotated` of `class`, the fields its initializers
