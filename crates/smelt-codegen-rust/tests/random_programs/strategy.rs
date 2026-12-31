@@ -644,8 +644,8 @@ fn compound_statements(
         let last = (walked.prop_map(Box::new), block())
             .prop_map(|(walked, body)| Stmt::Last(walked, body));
         arms.push((3, last.boxed()));
-        let written = option::weighted(0.5_f64, (pick(), 0..3_u8, level.cond.clone()));
-        let values = vec(level.one(), 0..4);
+        let written = option::weighted(0.7_f64, (pick(), 0..3_u8, level.cond.clone()));
+        let values = vec(level.one(), 1..4);
         let looked = (pick(), values, pick(), pick(), written, pick()).prop_map(
             |(kind, values, key, test, written, how)| Looked {
                 kind,

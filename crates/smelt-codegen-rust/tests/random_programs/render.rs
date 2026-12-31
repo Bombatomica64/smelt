@@ -403,6 +403,14 @@ fn constant<'pool>(pool: &[&'pool str], pick: Pick) -> &'pool str {
     choose(pool, pick).copied().unwrap_or_default()
 }
 
+/// The key that `looked` looks up: one with no value once in eight.
+fn looked_key(looked: &Looked) -> &'static str {
+    let keys = looked.values.len();
+    let known = KEYS.get(..keys).filter(|_| looked.key % 8 != 7);
+    let beyond = KEYS.get(keys..).unwrap_or_default();
+    constant(known.unwrap_or(beyond), looked.key)
+}
+
 /// Whether `text` is a variable or a field of one.
 fn is_place(text: &str) -> bool {
     text.starts_with(|ch: char| ch.is_ascii_lowercase())
@@ -1586,7 +1594,7 @@ impl Renderer {
                     usize::from(*after),
                 )
             });
-            let key = constant(&KEYS, looked.key % 4);
+            let key = looked_key(looked);
             let name = renderer.fresh("e");
             renderer.line(&format!("const {name} = {map}.get({key});"));
             let test = match looked.test % 3 {
@@ -1623,18 +1631,18 @@ impl Renderer {
 
     /// The statement that writes `map`, the one of `looked`: in place, by a function
     /// that is given it, by a callback or by a closure.
-    fn map_write(&mut self, map: &str, looked: &Looked, how: Pick) -> String {
-        let key = constant(&KEYS, looked.key % 4);
-        let write = match (how >> 2_u32) % 3 {
+    fn map_write(&self, map: &str, looked: &Looked, how: Pick) -> String {
+        let key = looked_key(looked);
+        let write = match (how / 5) % 3 {
             0 => format!("{map}.delete({key})"),
             1 => format!("{map}.clear()"),
             // A value that is there, since an empty `Map` has none to give.
             _ => format!("for (const other of [...{map}.values()]) {{ {map}.set({key}, other); }}"),
         };
-        match how & 3 {
-            0 => format!("cutKey({map}, {key});"),
-            1 => format!("[1].forEach(() => {{ {write}; }});"),
-            2 => format!("(() => {{ {write}; }})();"),
+        match how % 5 {
+            0 | 1 => format!("cutKey({map}, {key});"),
+            2 => format!("[1].forEach(() => {{ {write}; }});"),
+            3 => format!("(() => {{ {write}; }})();"),
             _ => format!("{write};"),
         }
     }

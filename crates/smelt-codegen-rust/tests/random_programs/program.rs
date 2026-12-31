@@ -377,7 +377,7 @@ pub(crate) struct Looked {
     pub(crate) kind: Pick,
     /// The values of the first keys.
     pub(crate) values: Vec<One>,
-    /// The key that is looked up, one more than there are at most.
+    /// The key that is looked up: one of the first, or sometimes one with no value.
     pub(crate) key: Pick,
     /// How the test whether there is a value is spelled.
     pub(crate) test: Pick,
