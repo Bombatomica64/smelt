@@ -1,7 +1,7 @@
 //! The type parameters that key a map.
 //!
 //! A `SmeltJsMap<K, V>` compares its keys by JavaScript key equality, so what
-//! reads or writes one at a type parameter `K` needs `K: SmeltJsKeyEq`. A
+//! reads or writes one at a type parameter `K` needs `K: SmeltKey`. A
 //! class or interface needs it for a parameter one of its fields keys a map
 //! by, and so does what is generic over a parameter it hands to such a type:
 //! `class Defaults<K, V> extends Registry<K, V>`, a field `held: Registry<K, V>`,

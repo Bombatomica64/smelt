@@ -50,6 +50,7 @@
 //~
 //~ Retains the live value in the erased record's origin slot, so narrowing the
 //~ erased value back hands out the SAME object rather than a copy.
+smelt_key_by_erasure!(SmeltTextEncoder);
 impl IntoSmeltUnknown for SmeltTextEncoder { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_textencoder".to_owned(), SmeltUnknown::Bool(true)), ("encoding".to_owned(), SmeltUnknown::String(self.encoding().into()))]))), smelt_host_origin) } }
 
 /// Recover a `SmeltTextEncoder` from an erased value.
@@ -65,6 +66,7 @@ impl SmeltFromUnknown for SmeltTextEncoder { fn smelt_from_unknown(value: SmeltU
 //~
 //~ Retains the live value in the erased record's origin slot, so narrowing the
 //~ erased value back hands out the SAME object rather than a copy.
+smelt_key_by_erasure!(SmeltTextDecoder);
 impl IntoSmeltUnknown for SmeltTextDecoder { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_textdecoder".to_owned(), SmeltUnknown::Bool(true)), ("encoding".to_owned(), SmeltUnknown::String(self.encoding().into()))]))), smelt_host_origin) } }
 
 /// Recover a `SmeltTextDecoder` from an erased value.
@@ -80,6 +82,7 @@ impl SmeltFromUnknown for SmeltTextDecoder { fn smelt_from_unknown(value: SmeltU
 //~
 //~ Retains the live value in the erased record's origin slot, so narrowing the
 //~ erased value back hands out the SAME object rather than a copy.
+smelt_key_by_erasure!(SmeltHash);
 impl IntoSmeltUnknown for SmeltHash { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_hash".to_owned(), SmeltUnknown::Bool(true))]))), smelt_host_origin) } }
 
 // @smelt:item-end
@@ -89,6 +92,7 @@ impl IntoSmeltUnknown for SmeltHash { fn into_smelt_unknown(self) -> SmeltUnknow
 //~
 //~ Retains the live value in the erased record's origin slot, so narrowing the
 //~ erased value back hands out the SAME object rather than a copy.
+smelt_key_by_erasure!(SmeltEventEmitter);
 impl IntoSmeltUnknown for SmeltEventEmitter { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_eventemitter".to_owned(), SmeltUnknown::Bool(true))]))), smelt_host_origin) } }
 
 /// Recover a `SmeltEventEmitter` from an erased value.
@@ -106,6 +110,7 @@ impl SmeltFromUnknown for SmeltEventEmitter { fn smelt_from_unknown(value: Smelt
 //~
 //~ Retains the live value in the erased record's origin slot, so narrowing the
 //~ erased value back hands out the SAME object rather than a copy.
+smelt_key_by_erasure!(SmeltIncomingMessage);
 impl IntoSmeltUnknown for SmeltIncomingMessage { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_incomingmessage".to_owned(), SmeltUnknown::Bool(true)), ("method".to_owned(), SmeltUnknown::String(self.method().into())), ("url".to_owned(), SmeltUnknown::String(self.url().into()))]))), smelt_host_origin) } }
 
 /// Recover a `SmeltIncomingMessage` from an erased value.
@@ -120,6 +125,7 @@ impl SmeltFromUnknown for SmeltIncomingMessage { fn smelt_from_unknown(value: Sm
 //~
 //~ Retains the live value in the erased record's origin slot, so narrowing the
 //~ erased value back hands out the SAME object rather than a copy.
+smelt_key_by_erasure!(SmeltServerResponse);
 impl IntoSmeltUnknown for SmeltServerResponse { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_serverresponse".to_owned(), SmeltUnknown::Bool(true)), ("statusCode".to_owned(), SmeltUnknown::Number(self.status_code()))]))), smelt_host_origin) } }
 
 /// Recover a `SmeltServerResponse` from an erased value.
@@ -134,6 +140,7 @@ impl SmeltFromUnknown for SmeltServerResponse { fn smelt_from_unknown(value: Sme
 //~
 //~ Retains the live value in the erased record's origin slot, so narrowing the
 //~ erased value back hands out the SAME object rather than a copy.
+smelt_key_by_erasure!(SmeltHttpServer);
 impl IntoSmeltUnknown for SmeltHttpServer { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_httpserver".to_owned(), SmeltUnknown::Bool(true))]))), smelt_host_origin) } }
 
 // @smelt:item-end
@@ -143,6 +150,7 @@ impl IntoSmeltUnknown for SmeltHttpServer { fn into_smelt_unknown(self) -> Smelt
 //~
 //~ Retains the live value in the erased record's origin slot, so narrowing the
 //~ erased value back hands out the SAME object rather than a copy.
+smelt_key_by_erasure!(SmeltSqliteDatabase);
 impl IntoSmeltUnknown for SmeltSqliteDatabase { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_databasesync".to_owned(), SmeltUnknown::Bool(true))]))), smelt_host_origin) } }
 
 /// Recover a `SmeltSqliteDatabase` from an erased value.
@@ -157,6 +165,7 @@ impl SmeltFromUnknown for SmeltSqliteDatabase { fn smelt_from_unknown(value: Sme
 //~
 //~ Retains the live value in the erased record's origin slot, so narrowing the
 //~ erased value back hands out the SAME object rather than a copy.
+smelt_key_by_erasure!(SmeltSqliteStatement);
 impl IntoSmeltUnknown for SmeltSqliteStatement { fn into_smelt_unknown(self) -> SmeltUnknown { let smelt_id = self.id; let smelt_host_origin = self.clone(); smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(smelt_id, Vec::from([("__smelt_statementsync".to_owned(), SmeltUnknown::Bool(true))]))), smelt_host_origin) } }
 
 /// Recover a `SmeltSqliteStatement` from an erased value.

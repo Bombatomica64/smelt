@@ -502,7 +502,7 @@ impl FunctionEmitter<'_> {
                 .owned());
             }
             if self.dict_uses_js_key_map(key_ty) {
-                return Ok(RustExpr::atom(self.js_map_dict_text(
+                return Ok(RustExpr::atom(self.keyed_text(
                     key_ty,
                     format_args!(
                         "SmeltJsMap::from([{entries_text}])",

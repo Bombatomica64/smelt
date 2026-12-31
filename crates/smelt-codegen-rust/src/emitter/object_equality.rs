@@ -1,0 +1,389 @@
+//! Python's `==` between an instance of a class and a value of another type.
+//!
+//! `x == y` asks the `__eq__` of the one, then that of the other, and when neither
+//! says it asks whether the two are one object. An instance has the `__eq__` of the
+//! first class of its method resolution order that has one, and a slot of a class
+//! may hold an instance of any class below it. So the answer for two types is that
+//! of each pair of classes their slots may hold.
+//!
+//! `proofs/src/Objects.antt` proves that the answer is that of any two such values.
+
+use std::collections::HashSet;
+
+use smelt_hir::{ClassKind, PyEnumData, Symbol, Type, TypeId};
+use smelt_mir::{HirOrigin, Mir, MirClass, MirClassProtocol, MirField};
+use smelt_stdlib::StdlibClass;
+
+use crate::runtime_demand::type_holds;
+use crate::stdlib::stdlib_class_of_class_symbol;
+
+/// How two values of different types compare, where one is an instance of a class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ObjectEquality {
+    /// No two of them are equal.
+    Never,
+    /// They are equal when they are one object, which both slots hold by handle.
+    SameObject,
+    /// Only the values can say.
+    Asks,
+}
+
+impl ObjectEquality {
+    /// What holds of two pairs of classes at once.
+    const fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Asks, _) | (_, Self::Asks) => Self::Asks,
+            (Self::SameObject, _) | (_, Self::SameObject) => Self::SameObject,
+            (Self::Never, Self::Never) => Self::Never,
+        }
+    }
+}
+
+/// The kinds of builtin values: only two of one kind can be equal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ValueKind {
+    /// `None`.
+    None,
+    /// `int`, `float`, `bool`, and an `IntEnum`.
+    Number,
+    /// `str`, and a `StrEnum`.
+    Text,
+    /// `list`.
+    List,
+    /// `tuple`, and a named one.
+    Tuple,
+    /// `set`, `frozenset`, and a view of a dictionary.
+    Set,
+    /// `dict`, a `TypedDict`, and the dictionaries of `collections`.
+    Dict,
+    /// `range`.
+    Range,
+    /// `collections.deque`.
+    Deque,
+    /// `bytes`.
+    Bytes,
+    /// `pathlib.Path`.
+    Path,
+}
+
+impl ValueKind {
+    /// That of the values of a builtin type; `None` for any other.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other type has no value of a builtin kind"
+    )]
+    const fn of(kind: &Type) -> Option<Self> {
+        Some(match kind {
+            Type::None(_) => Self::None,
+            Type::PyInt | Type::Float | Type::Bool => Self::Number,
+            Type::PyStr | Type::Variants(_) => Self::Text,
+            Type::List(_) => Self::List,
+            Type::Tuple(_) => Self::Tuple,
+            Type::Set(_) => Self::Set,
+            Type::Dict(..) => Self::Dict,
+            _ => return None,
+        })
+    }
+
+    /// That of the values of `class`, one of Python's library that the runtime writes;
+    /// `None` for one that compares by which object it is.
+    fn of_library(class: StdlibClass) -> Option<Self> {
+        use smelt_stdlib::PyLibraryClass as Library;
+        [
+            (StdlibClass::PyTuple, Self::Tuple),
+            (StdlibClass::PyFrozenSet, Self::Set),
+            (StdlibClass::PyDictView, Self::Set),
+            (StdlibClass::PyCounter, Self::Dict),
+            (StdlibClass::PyDefaultDict, Self::Dict),
+            (StdlibClass::PyOrderedDict, Self::Dict),
+            (StdlibClass::PyRangeObject, Self::Range),
+            (StdlibClass::PyDeque, Self::Deque),
+            (StdlibClass::PyLibrary(Library::Bytes), Self::Bytes),
+            (StdlibClass::PyLibrary(Library::Path), Self::Path),
+        ]
+        .into_iter()
+        .find_map(|(known, kind)| (known == class).then_some(kind))
+    }
+}
+
+/// What an `__eq__` says of another object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OwnEquality {
+    /// That of `object`: nothing, but of itself.
+    Silent,
+    /// That of `@dataclass`: an instance of the same class has equal fields.
+    Fields,
+    /// A written one that takes nothing for equal but instances of related classes.
+    Relatives,
+    /// That of a builtin value: another one of its kind has equal contents.
+    Value(ValueKind),
+    /// Any other.
+    Written,
+}
+
+impl OwnEquality {
+    /// That of the instances of `class`.
+    fn of(mir: &Mir, class: &MirClass) -> Self {
+        let mut order = mir.class_mro(class.name).into_iter();
+        order
+            .find_map(|above| Self::declared(mir, mir.class_named(above)?))
+            .unwrap_or(Self::Silent)
+    }
+
+    /// The one `class` has itself.
+    fn declared(mir: &Mir, class: &MirClass) -> Option<Self> {
+        let said = |by: fn(&MirClassProtocol) -> Option<Self>| class.protocols.iter().find_map(by);
+        let is_written = || {
+            let mut methods = class.methods.iter().filter_map(|id| mir.function(*id));
+            methods.any(|function| {
+                matches!(function.origin, HirOrigin::ClassMethod { method, .. }
+                    if mir.symbols.get(method) == Some("__eq__"))
+            })
+        };
+        // The front end writes the `__eq__` of a `TypedDict` itself.
+        said(|protocol| {
+            matches!(protocol, MirClassProtocol::PyTypedDict { .. })
+                .then_some(Self::Value(ValueKind::Dict))
+        })
+        // It resolves the `__eq__` of a class with this protocol.
+        .or_else(|| {
+            said(|protocol| {
+                let MirClassProtocol::Eq { written, .. } = protocol else {
+                    return None;
+                };
+                Some(written.map_or(Self::Relatives, |_| Self::Written))
+            })
+        })
+        .or_else(|| is_written().then_some(Self::Written))
+        .or_else(|| {
+            said(|protocol| {
+                if let MirClassProtocol::PyEnum { also } = protocol {
+                    return Some(Self::Value(match also.as_ref()? {
+                        PyEnumData::Int => ValueKind::Number,
+                        PyEnumData::Str => ValueKind::Text,
+                    }));
+                }
+                matches!(protocol, MirClassProtocol::PyNamedTuple)
+                    .then_some(Self::Value(ValueKind::Tuple))
+            })
+        })
+        .or_else(|| match &class.kind {
+            ClassKind::DataclassLike { compared, .. } => compared.as_ref().map(|_| Self::Fields),
+            ClassKind::Plain | ClassKind::Abstract => None,
+        })
+    }
+}
+
+/// What a slot of one type may hold.
+pub(super) struct Held {
+    /// The class of each such value, `None` for none of the program, with its `__eq__`.
+    kinds: Vec<(Option<Symbol>, OwnEquality)>,
+    /// Whether the slot holds the object by handle.
+    is_handle: bool,
+    /// Whether it is a value of Python's library that the runtime writes. No rule
+    /// compares one with a value of its kind and another type.
+    is_of_library: bool,
+}
+
+impl Held {
+    /// What a slot of type `kind` holds; `None` for one that is no class of the
+    /// program, no function and no value of a builtin kind.
+    fn at(mir: &Mir, is_handle: impl Fn(Symbol) -> bool, kind: &Type) -> Option<Self> {
+        let of_no_class = |own| Self {
+            kinds: vec![(None, own)],
+            is_handle: false,
+            is_of_library: false,
+        };
+        if let Type::Class { name, .. } = kind {
+            if mir.class_named(*name).is_none() {
+                let own = OwnEquality::Value(library_kind(mir, *name)?);
+                return Some(Self {
+                    is_of_library: true,
+                    ..of_no_class(own)
+                });
+            }
+            return Some(Self {
+                kinds: mir
+                    .classes_deriving_from(*name)
+                    .map(|class| (Some(class.name), OwnEquality::of(mir, class)))
+                    .collect(),
+                is_handle: is_handle(*name),
+                is_of_library: false,
+            });
+        }
+        if matches!(kind, Type::Function(_)) {
+            return Some(of_no_class(OwnEquality::Silent));
+        }
+        ValueKind::of(kind).map(|value| of_no_class(OwnEquality::Value(value)))
+    }
+
+    /// Whether each value is one of a builtin kind that compares as its number, its
+    /// text or its items do. The entries of a `TypedDict` are not read here.
+    fn is_plain_value(&self) -> bool {
+        let is_plain = |own| matches!(own, OwnEquality::Value(kind) if kind != ValueKind::Dict);
+        !self.is_of_library && self.kinds.iter().all(|(_, own)| is_plain(*own))
+    }
+
+    /// Whether each value is held by handle and an `__eq__` the program writes may
+    /// say of one that it is not equal to itself.
+    fn may_differ_from_itself(&self) -> bool {
+        let is_told = |own| matches!(own, OwnEquality::Written | OwnEquality::Relatives);
+        self.is_handle && self.kinds.iter().any(|(_, own)| is_told(*own))
+    }
+
+    /// How a value of one slot compares with one of another.
+    fn compared_with(&self, other: &Self) -> ObjectEquality {
+        let pairs = self
+            .kinds
+            .iter()
+            .flat_map(|one| other.kinds.iter().map(move |beside| (*one, *beside)));
+        let equality = pairs.fold(ObjectEquality::Never, |known, (one, beside)| {
+            known.and(of_pair(one, beside))
+        });
+        if equality == ObjectEquality::SameObject && !(self.is_handle && other.is_handle) {
+            return ObjectEquality::Asks;
+        }
+        equality
+    }
+}
+
+/// The kind of the values of the library class `name` ([`ValueKind::of_library`]).
+fn library_kind(mir: &Mir, name: Symbol) -> Option<ValueKind> {
+    ValueKind::of_library(stdlib_class_of_class_symbol(mir, name)?)
+}
+
+/// What a value of the library class `kind` holds that its `==` compares; `None` where
+/// a function or an instance of the program is among it, which Rust may not compare.
+fn library_parts(mir: &Mir, kind: &Type) -> Option<Vec<TypeId>> {
+    let is_of_program = |part: &Type| {
+        matches!(part, Type::Function(_))
+            || matches!(part, Type::Class { name, .. } if mir.class_named(*name).is_some())
+    };
+    if type_holds(mir, kind, is_of_program) {
+        return None;
+    }
+    let parts = kind.children().map(|part| match mir.types.get(part) {
+        // The set that a frozen set is stored as is no value of the program.
+        Some(Type::Set(member)) if is_frozen_set(mir, kind) => *member,
+        _ => part,
+    });
+    Some(parts.collect())
+}
+
+/// Whether `kind` is Python's `frozenset`.
+fn is_frozen_set(mir: &Mir, kind: &Type) -> bool {
+    matches!(kind, Type::Class { name, .. }
+        if stdlib_class_of_class_symbol(mir, *name) == Some(StdlibClass::PyFrozenSet))
+}
+
+/// How two objects compare, by the class and the `__eq__` of each.
+fn of_pair(
+    (class, own): (Option<Symbol>, OwnEquality),
+    (other, beside): (Option<Symbol>, OwnEquality),
+) -> ObjectEquality {
+    match (own, beside) {
+        (OwnEquality::Written, _) | (_, OwnEquality::Written) => ObjectEquality::Asks,
+        (OwnEquality::Silent, _) if class.is_some() && class == other => ObjectEquality::SameObject,
+        _ if class.is_some() && class == other => ObjectEquality::Asks,
+        (OwnEquality::Relatives, OwnEquality::Relatives) => ObjectEquality::Asks,
+        (OwnEquality::Value(kind), OwnEquality::Value(opposite)) if kind == opposite => {
+            ObjectEquality::Asks
+        }
+        _ => ObjectEquality::Never,
+    }
+}
+
+/// How a value of type `one` compares with one of the other type `other`, neither of
+/// them an optional or a union; `is_handle` says which classes have shared instances.
+pub(crate) fn object_equality(
+    mir: &Mir,
+    is_handle: impl Fn(Symbol) -> bool,
+    one: &Type,
+    other: &Type,
+) -> ObjectEquality {
+    match (
+        Held::at(mir, &is_handle, one),
+        Held::at(mir, &is_handle, other),
+    ) {
+        (Some(held), Some(beside)) => held.compared_with(&beside),
+        _ => ObjectEquality::Asks,
+    }
+}
+
+/// Whether an object of type `kind`, held by handle, may be unequal to itself.
+/// Python finds such a one in a container all the same.
+pub(crate) fn may_differ_from_itself(
+    mir: &Mir,
+    is_handle: impl Fn(Symbol) -> bool,
+    kind: &Type,
+) -> bool {
+    Held::at(mir, is_handle, kind).is_some_and(|held| held.may_differ_from_itself())
+}
+
+/// The fields of `kind`, in order, when each value of it is a named tuple and
+/// compares as the tuple of them.
+pub(super) fn named_tuple_fields(mir: &Mir, kind: &Type) -> Option<Vec<MirField>> {
+    let Type::Class { name, .. } = kind else {
+        return None;
+    };
+    let class = mir.class_named(*name)?;
+    let is_tuple = |protocol: &_| matches!(protocol, MirClassProtocol::PyNamedTuple);
+    let held = Held::at(mir, |_| false, kind)?;
+    let is_value = |(_, own): &(_, OwnEquality)| *own == OwnEquality::Value(ValueKind::Tuple);
+    (class.protocols.iter().any(is_tuple) && held.kinds.iter().all(is_value))
+        .then(|| class.fields.clone())
+}
+
+/// Whether `==` of two members of a union with the arms `members` is that of their
+/// types: so are all parts of the arms, each compared with each.
+pub(crate) fn members_compare_typed(
+    mir: &Mir,
+    handles: &HashSet<Symbol>,
+    members: &[TypeId],
+) -> bool {
+    let mut parts = Vec::from(members);
+    let mut seen = HashSet::new();
+    let (mut objects, mut values) = (Vec::new(), Vec::new());
+    while let Some(ty) = parts.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        let Some(kind) = mir.types.get(ty) else {
+            return false;
+        };
+        if let Type::Optional(..) | Type::Union(_) = kind {
+            parts.extend(kind.children());
+            continue;
+        }
+        let Some(held) = Held::at(mir, |name| handles.contains(&name), kind) else {
+            return false;
+        };
+        if is_builtin_value(kind) {
+            parts.extend(kind.children());
+            values.push(held);
+        } else if held.is_of_library {
+            let Some(held_parts) = library_parts(mir, kind) else {
+                return false;
+            };
+            parts.extend(held_parts);
+            objects.push(held);
+        } else {
+            let fields = named_tuple_fields(mir, kind).into_iter().flatten();
+            parts.extend(fields.map(|field| field.ty));
+            objects.push(held);
+        }
+    }
+    objects.iter().enumerate().all(|(at, one)| {
+        let mut others = objects.iter().skip(at.saturating_add(1)).chain(&values);
+        others.all(|other| {
+            one.compared_with(other) != ObjectEquality::Asks
+                || one.is_plain_value() && other.is_plain_value()
+        })
+    })
+}
+
+/// Whether `==` of a value of `kind` with one of another builtin type is decided by
+/// the two types.
+pub(super) const fn is_builtin_value(kind: &Type) -> bool {
+    ValueKind::of(kind).is_some()
+}

@@ -285,6 +285,7 @@ impl Default for SmeltArrayBuffer { fn default() -> Self { Self::new(0) } }
 // the boundary.
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltArrayBuffer when byte_array & unknown
 /// Erase byte storage for a dynamic boundary.
+smelt_key_by_erasure!(SmeltArrayBuffer);
 impl IntoSmeltUnknown for SmeltArrayBuffer {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let smelt_host_origin = self.clone();
@@ -518,6 +519,7 @@ impl SmeltTypedArray {
 // record, and the kind's own marker is what picks the right ones.
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltTypedArray when byte_array & unknown
 /// Erase a typed-array view for a dynamic boundary.
+smelt_key_by_erasure!(SmeltTypedArray);
 impl IntoSmeltUnknown for SmeltTypedArray {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         //~ The record's `bytes` are the view's OWN bytes and its `length`
@@ -722,6 +724,7 @@ impl SmeltDataView {
 // already produces for a view carrying its own `buffer` and `byteOffset`.
 // @smelt:item impl_IntoSmeltUnknown_for_SmeltDataView when byte_array & data_view & unknown
 /// Erase a `DataView` for a dynamic boundary.
+smelt_key_by_erasure!(SmeltDataView);
 impl IntoSmeltUnknown for SmeltDataView {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let smelt_host_origin = self.clone();

@@ -49,7 +49,14 @@ impl FunctionEmitter<'_> {
                 // runtime `SmeltUnknown` value (JS `Set.prototype.has`).
                 let erased =
                     self.erase_rendered(&RustExpr::path("smelt_value").cloned_value(), item_ty)?;
-                self.carrier_format(self.carrier()?, format_args!("{set_text}.iter().any(|smelt_value| ({erased}).same_js_key(&smelt_needle))", set_text = set_text.tight(), erased = erased.delimited()))
+                self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "{set_text}.iter().any(|smelt_value| ({erased}).same_key(&smelt_needle))",
+                        set_text = set_text.tight(),
+                        erased = erased.delimited()
+                    ),
+                )
             } else if self.union_has_member(item_ty, inner)
                 || self.keeps_identity_at(inner, item_ty)
             {

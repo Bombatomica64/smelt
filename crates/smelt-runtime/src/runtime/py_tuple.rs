@@ -23,25 +23,24 @@ impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltPyTuple<T> { fn hash<H: ::
 
 // @smelt:if js_keyed
 //~ A key of `dict[tuple[int, ...], V]`: as many items, each the same key.
-impl<T: SmeltJsKeyEq> SmeltJsKeyEq for SmeltPyTuple<T> {
-    fn same_js_key(&self, other: &Self) -> bool {
+impl<T: SmeltKey> SmeltKey for SmeltPyTuple<T> {
+    fn same_key(&self, other: &Self) -> bool {
         let (left, right) = (self.items.borrow(), other.items.borrow());
-        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left.same_js_key(right))
+        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left.same_key(right))
     }
-    fn js_key_hash(&self) -> Option<u64> { self.items.borrow().iter().map(SmeltJsKeyEq::js_key_hash).collect::<Option<Vec<_>>>().map(|hashes| smelt_js_hash_one(&hashes)) }
+    // @smelt:if py_unhashable
+    fn key_hash(&self) -> Option<u64> { self.checked_hash().unwrap_or_else(|[_, part]| smelt_panic_throw(smelt_py_unhashable(part))) }
+    fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { self.items.borrow().iter().map(|item| item.checked_hash().map_err(|[_, part]| ["tuple", part])).collect::<Result<Option<Vec<_>>, _>>().map(|hashes| hashes.map(|hashes| smelt_js_hash_one(&hashes))) }
+    // @smelt:else
+//=     fn key_hash(&self) -> Option<u64> { self.items.borrow().iter().map(SmeltKey::key_hash).collect::<Option<Vec<_>>>().map(|hashes| smelt_js_hash_one(&hashes)) }
+    // @smelt:end
 }
 // @smelt:end
 
 // @smelt:if unknown
-//~ Erased as a tuple of a written length is. A member of
-//~ `set[tuple[int, ...]]` is the same when each pair of items is.
+//~ Erased as a tuple of a written length is.
 impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltPyTuple<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Array(self.items.to_vec().into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect::<Vec<_>>().into()) }
-    fn smelt_same_member(&self, other: &Self) -> bool {
-        let (left, right) = (self.items.borrow(), other.items.borrow());
-        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left.smelt_same_member(right))
-    }
-    fn smelt_member_hash_key(&self) -> Option<u64> { self.items.borrow().iter().map(T::smelt_member_hash_key).collect::<Option<Vec<_>>>().map(|hashes| smelt_js_hash_one(&hashes)) }
 }
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltPyTuple<T> {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
@@ -49,16 +48,6 @@ impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltPyTuple<T>
         Self::new(SmeltList::new(items.into_iter().map(T::smelt_from_unknown).collect()))
     }
 }
-// @smelt:else
-// @smelt:if js_keyed
-//= impl<T: SmeltJsMember> SmeltJsMember for SmeltPyTuple<T> {
-//=     fn js_same_member(&self, other: &Self) -> bool {
-//=         let (left, right) = (self.items.borrow(), other.items.borrow());
-//=         left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left.js_same_member(right))
-//=     }
-//=     fn js_member_hash_key(&self) -> Option<u64> { self.items.borrow().iter().map(SmeltJsMember::js_member_hash_key).collect::<Option<Vec<_>>>().map(|hashes| smelt_js_hash_one(&hashes)) }
-//= }
-// @smelt:end
 // @smelt:end
 
 #[allow(dead_code)]

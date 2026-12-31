@@ -480,8 +480,9 @@ impl RuntimeDemand {
                 self.add(Need::Unknown);
                 self.add(Need::Generator);
             }
-            Rvalue::UnknownCast { .. }
-            | Rvalue::ErasedIterableTake { .. }
+            // Asked where the types are known (`scan_statement`).
+            Rvalue::UnknownCast { .. } => {}
+            Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedArrayLike { .. } => {
                 self.add(Need::Unknown);
             }

@@ -71,3 +71,21 @@ fn a_list_handed_to_every_callback_is_one_array() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a typed list that is handed over as `unknown`, and is an
+/// `any[]` past an `Array.isArray` test, is the caller's list still. The program has
+/// nothing else that asks for the link between the two.
+#[test]
+fn a_typed_list_cut_as_unknown_is_cut() -> TestResult {
+    verify_node_parity("typed_list_cut_as_unknown")
+}
+
+/// Behaviour, against Node: a typed list is written where only `unknown` or `any` is
+/// known of it: past a test or an assertion, by `Reflect`, through a parameter of
+/// `unknown[]`, in a `try` and in a loop over an iterator, out of a record, a list and
+/// a `Map`, and where a type parameter stands for it. Each side sees what the other
+/// wrote.
+#[test]
+fn typed_lists_are_written_as_untyped() -> TestResult {
+    verify_node_parity("typed_lists_written_as_untyped")
+}

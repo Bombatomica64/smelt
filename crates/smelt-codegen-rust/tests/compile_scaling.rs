@@ -1,4 +1,4 @@
-//! Compile-time scaling: the TypeScript → HIR → MIR → Rust pipeline must grow
+//! Compile-time scaling: the source → HIR → MIR → Rust pipeline must grow
 //! roughly linearly with program size for the shapes real code repeats.
 //!
 //! Design adapted from Bun's `--aot` (oven-sh/bun#45631) and its
@@ -45,7 +45,7 @@
 #![expect(
     clippy::format_push_string,
     clippy::format_collect,
-    reason = "the generators build small synthetic TypeScript programs; one `format!` per \
+    reason = "the generators build small synthetic programs; one `format!` per \
               line reads like the program it writes, and their cost is not what is measured"
 )]
 #![expect(
@@ -133,13 +133,15 @@ impl Phases {
     }
 }
 
-/// Runs the in-process pipeline once over `source` and times each phase.
+/// Lowers the source of a module to HIR.
 ///
 /// Panics with the failing phase when the program does not lower: every
-/// generated shape is valid TypeScript that the pipeline accepts, and a
+/// generated shape is a valid program that the pipeline accepts, and a
 /// rejection is a regression this test should report, not time.
-fn run_pipeline(source: &str) -> Phases {
-    let frontend_started = cpu_now();
+type Lower = fn(&str) -> smelt_hir::Crate;
+
+/// [`Lower`] of a TypeScript module.
+fn lower_typescript(source: &str) -> smelt_hir::Crate {
     // The manifest build's two frontend passes: type declarations are
     // predeclared across the crate first, then the module is lowered.
     let mut ctx = HirCtx::new();
@@ -151,9 +153,25 @@ fn run_pipeline(source: &str) -> Phases {
     if let Err(error) = to_hir_with_path(source, FileId(0), "main.ts", &mut ctx) {
         panic!("HIR lowering failed: {error:?}\n{source}");
     }
+    ctx.krate
+}
+
+/// [`Lower`] of a Python module.
+fn lower_python(source: &str) -> smelt_hir::Crate {
+    let mut ctx = smelt_frontend_py::HirCtx::new();
+    if let Err(error) = smelt_frontend_py::to_hir(source, FileId(0), &mut ctx) {
+        panic!("HIR lowering failed: {error:?}\n{source}");
+    }
+    ctx.krate
+}
+
+/// Runs the in-process pipeline once over `source` and times each phase.
+fn run_pipeline(lower: Lower, source: &str) -> Phases {
+    let frontend_started = cpu_now();
+    let krate = lower(source);
     let frontend = cpu_now().saturating_sub(frontend_started);
     let mir_started = cpu_now();
-    let mut mir = match smelt_mir::lower_hir(&ctx.krate) {
+    let mut mir = match smelt_mir::lower_hir(&krate) {
         Ok(mir) => mir,
         Err(errors) => panic!("MIR lowering failed: {errors:?}"),
     };
@@ -174,9 +192,9 @@ fn run_pipeline(source: &str) -> Phases {
 }
 
 /// The fastest of [`RUNS`] runs, by total time.
-fn measure(source: &str) -> Phases {
+fn measure(lower: Lower, source: &str) -> Phases {
     (0..RUNS)
-        .map(|_| run_pipeline(source))
+        .map(|_| run_pipeline(lower, source))
         .min_by_key(|phases| phases.total())
         .unwrap_or_default()
 }
@@ -201,14 +219,20 @@ struct Growth {
 /// Runs on a thread with a large stack: deeply nested shapes recurse in the
 /// parser and the lowering, and the default test-thread stack is sized for
 /// ordinary programs, not for the 4× size of a calibrated one.
-fn growth(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) -> Growth {
+fn growth(
+    shape: &str,
+    start: usize,
+    max_n: usize,
+    lower: Lower,
+    generate: fn(usize) -> String,
+) -> Growth {
     let _guard = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let shape_name = shape.to_owned();
     let worker = std::thread::Builder::new()
         .stack_size(256 * 1024 * 1024)
-        .spawn(move || measure_growth(&shape_name, start, max_n, generate))
+        .spawn(move || measure_growth(&shape_name, start, max_n, lower, generate))
         .expect("spawn the measuring thread");
     worker
         .join()
@@ -220,18 +244,19 @@ fn measure_growth(
     shape: &str,
     start: usize,
     max_n: usize,
+    lower: Lower,
     generate: fn(usize) -> String,
 ) -> Growth {
-    let baseline_phases = measure(&generate(1));
+    let baseline_phases = measure(lower, &generate(1));
     let baseline = baseline_phases.total();
     let baseline_bytes = baseline_phases.emitted_bytes;
     let mut n = start;
-    let mut small = measure(&generate(n));
+    let mut small = measure(lower, &generate(n));
     while net(small.total(), baseline) < MIN_MEASURED && n < max_n {
         n *= 2;
-        small = measure(&generate(n));
+        small = measure(lower, &generate(n));
     }
-    let large = measure(&generate(n * SCALE));
+    let large = measure(lower, &generate(n * SCALE));
     let ratio =
         net(large.total(), baseline).as_secs_f64() / net(small.total(), baseline).as_secs_f64();
     let bytes = |phases: Phases| {
@@ -275,7 +300,20 @@ fn assert_linear(shape: &str, start: usize, generate: fn(usize) -> String) {
 /// on some CI runs and not others. The cap keeps the depth deterministic; the
 /// shape still measures growth, from a smaller absolute time.
 fn assert_linear_up_to(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) {
-    let ratio = growth(shape, start, max_n, generate).time;
+    assert_growth_is_linear(
+        shape,
+        growth(shape, start, max_n, lower_typescript, generate),
+    );
+}
+
+/// [`assert_linear`] for a shape in Python.
+fn assert_python_linear(shape: &str, start: usize, generate: fn(usize) -> String) {
+    assert_growth_is_linear(shape, growth(shape, start, MAX_N, lower_python, generate));
+}
+
+/// Assert that `growth`, that of `shape`, is within [`MAX_GROWTH`].
+fn assert_growth_is_linear(shape: &str, growth: Growth) {
+    let ratio = growth.time;
     assert!(
         ratio < MAX_GROWTH,
         "{shape}: t({SCALE}n)/t(n) = {ratio:.2}, above the linear bound {MAX_GROWTH} \
@@ -296,7 +334,7 @@ fn assert_linear_up_to(shape: &str, start: usize, max_n: usize, generate: fn(usi
 /// and a further factor of `SCALE` on top of it (a per-member rescan of the
 /// whole chain) is the regression this catches.
 fn assert_linear_in_output(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) {
-    let growth = growth(shape, start, max_n, generate);
+    let growth = growth(shape, start, max_n, lower_typescript, generate);
     let bound = MAX_GROWTH_PER_OUTPUT * growth.output.max(1.0);
     assert!(
         growth.time < bound,
@@ -375,6 +413,34 @@ fn discriminated_object_union(n: usize) -> String {
         "type S = {members};\nfunction value(s: S): number {{\n  switch (s.kind) {{\n{cases}  }}\n  return -1;\n}}\nconst first: K0 = {{ kind: \"k0\", v0: 7 }};\nconsole.log(value(first));\n"
     ));
     source
+}
+
+/// A Python union of `n` dataclasses, with a function for each that compares a value
+/// of the union with one of its class and puts it into a set of such values.
+///
+/// At least two, because `S = K0` is a plain name of a class, and a `set[S]` of one
+/// does not lower today: a gap of its own, not this shape's question.
+fn dataclass_union(size: usize) -> String {
+    let n = size.max(2);
+    let classes: String = (0..n)
+        .map(|k| format!("@dataclass(frozen=True)\nclass K{k}:\n    v{k}: int\n\n"))
+        .collect();
+    let members = (0..n)
+        .map(|k| format!("K{k}"))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let uses: String = (0..n)
+        .map(|k| {
+            format!(
+                "def use{k}(s: S, seen: set[S]) -> bool:\n    seen.add(K{k}({k}))\n    \
+                 return s == K{k}({k})\n\n"
+            )
+        })
+        .collect();
+    format!(
+        "from dataclasses import dataclass\n\n{classes}S = {members}\n\n{uses}\
+         keys: set[S] = set()\nprint(use0(K0(0), keys), len(keys))\n"
+    )
 }
 
 /// `type X = A0 & A1 & …` over `n` single-field interfaces (at least two).
@@ -572,6 +638,13 @@ fn discriminated_object_union_scales_linearly() {
         128,
         discriminated_object_union,
     );
+}
+
+/// Whether a union compares and hashes by the types of its arms is asked at every
+/// use of it, and the answer looks at every arm.
+#[test]
+fn dataclass_union_scales_linearly() {
+    assert_python_linear("union of dataclasses", 32, dataclass_union);
 }
 
 /// The object literal's contextual type resolves every member interface by

@@ -183,6 +183,7 @@ impl SmeltMatch {
 //~ held on the `SmeltArray`, a `T[]`-typed reader that narrows the value
 //~ with `Array.isArray` and then reads `.index`/`.input` (es-toolkit
 //~ `cloneDeepWith`) still finds them through its typed list handle.
+smelt_key_by_erasure!(SmeltMatch);
 impl IntoSmeltUnknown for SmeltMatch {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let elements = self.groups.iter().map(|value| value.clone().map_or(SmeltUnknown::Undefined, SmeltUnknown::String)).collect::<Vec<_>>();
