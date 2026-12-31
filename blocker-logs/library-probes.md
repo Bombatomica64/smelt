@@ -1,6 +1,6 @@
 # Bug-library transpile probes (TypeScript + Python)
 
-_Generated 2026-12-30 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
+_Generated 2026-12-31 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
 
 Each library is checked out at a pinned ref (see `.github/compat/libraries.json`), prepared as the CI regression jobs prepare it (`scripts/ci_corpus.py`), given its `.github/compat/<name>/Smelt.toml`, and run through `smelt probe`. If a crate is emitted, its generated `cargo test` suite is run and counted. Otherwise the probe lowers the modules its entries and tests reach, past the first failure, to enumerate the distinct blocker classes. An abort at `(specialization: ...)` means the library's definition-time Python could not be run, usually because a dependency is not installed; what needed it is then counted as `definition-time metaprogramming ... requires host-runtime specialization`.
 
@@ -26,9 +26,9 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | [date-fns](https://github.com/date-fns/date-fns) | TS | **yes** | 330 / 0 | — | — | — |
 | [returns](https://github.com/dry-python/returns) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 14 | unsupported-lowering 359 |
 | [result](https://github.com/rustedpy/result) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'typing_extensions')` | 9 | unsupported-lowering 15 |
-| [more-itertools](https://github.com/more-itertools/more-itertools) | PY | **no** | n/a | `more_itertools/recipes.py` | 30 | unsupported-lowering 1859, type-constraint 71 |
+| [more-itertools](https://github.com/more-itertools/more-itertools) | PY | **no** | n/a | `more_itertools/recipes.py` | 31 | unsupported-lowering 1859, type-constraint 71 |
 | [funcy](https://github.com/Suor/funcy) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 23 | unsupported-lowering 503, type-constraint 152 |
-| [toolz](https://github.com/pytoolz/toolz) | PY | **no** | n/a | `toolz/itertoolz.py` | 25 | unsupported-lowering 533, type-constraint 88 |
+| [toolz](https://github.com/pytoolz/toolz) | PY | **no** | n/a | `toolz/itertoolz.py` | 27 | unsupported-lowering 532, type-constraint 88 |
 | [cachetools](https://github.com/tkem/cachetools) | PY | **no** | n/a | `src/cachetools/_cached.py` | 9 | unsupported-lowering 30, type-constraint 19 |
 
 ## remeda
@@ -123,7 +123,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 1 | 1 | unsupported-lowering | Set.add item must match the set element type |
 | 1 | 1 | missing-stdlib | `X` is not modeled |
 | 1 | 1 | unsupported-lowering | a value of this type where an `X` is expected is not lowered yet (…) |
-| 1 | 1 | unsupported-lowering | dynamic computed and this-parameter interface methods are not lowered yet |
+| 1 | 1 | unsupported-lowering | dynamic computed interface methods are not lowered yet |
 | 1 | 1 | unsupported-lowering | property names must be static identifiers or string literals |
 
 ## date-fns
@@ -190,7 +190,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 59 | 3 | type-constraint | function 'X' must have an explicit return type annotation |
 | 18 | 2 | unsupported-lowering | unresolved name 'X' |
 | 12 | 2 | type-constraint | method 'X' must have an explicit return type annotation |
-| 12 | 2 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
+| 11 | 2 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
 | 11 | 1 | unsupported-lowering | lambda expressions need an expected `X` type from their context (…) |
 | 9 | 2 | unsupported-lowering | nested class definitions are not yet supported |
 | 8 | 1 | unsupported-lowering | str.replace() requires exactly pattern and replacement string arguments; count is not supported yet |
@@ -199,7 +199,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 6 | 2 | unsupported-lowering | permutations() without r yields tuples as long as its source; pass r, or a source of static length |
 | 5 | 1 | unsupported-lowering | the decorator `X` on a function inside a function |
 
-16 less frequent classes are not listed.
+17 less frequent classes are not listed.
 
 ## funcy
 
@@ -236,9 +236,9 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 386 | 13 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
+| 382 | 13 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
 | 85 | 11 | type-constraint | function 'X' must have an explicit return type annotation |
-| 41 | 10 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
+| 40 | 10 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
 | 18 | 6 | unsupported-lowering | unresolved name 'X' |
 | 16 | 5 | unsupported-lowering | nested class definitions are not yet supported |
 | 16 | 2 | unsupported-lowering | unknown class field `X` |
@@ -251,7 +251,7 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 3 | 1 | unsupported-lowering | a set item must have one type; this literal mixes types of tuple (…) |
 | 3 | 1 | unsupported-lowering | attribute access is only supported on class instances |
 
-11 less frequent classes are not listed.
+13 less frequent classes are not listed.
 
 ## cachetools
 
@@ -278,8 +278,8 @@ Blocker classes hit by more than one probed library; fixing these unlocks the mo
 
 | Libraries hit | Total occ. | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 6 (cachetools, funcy, more-itertools, result, returns, toolz) | 1259 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
-| 5 (cachetools, funcy, more-itertools, returns, toolz) | 399 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
+| 6 (cachetools, funcy, more-itertools, result, returns, toolz) | 1255 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
+| 5 (cachetools, funcy, more-itertools, returns, toolz) | 397 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
 | 5 (funcy, more-itertools, result, returns, toolz) | 10 | unsupported-lowering | attribute access is only supported on class instances |
 | 4 (cachetools, more-itertools, returns, toolz) | 1163 | unsupported-lowering | unknown class field `X` |
 | 4 (cachetools, funcy, more-itertools, toolz) | 304 | type-constraint | function 'X' must have an explicit return type annotation |
@@ -299,5 +299,6 @@ Blocker classes hit by more than one probed library; fixing these unlocks the mo
 | 2 (cachetools, funcy) | 3 | unsupported-lowering | `X` declares fields without types; declare a `X` class with annotated fields instead |
 | 2 (returns, toolz) | 3 | unsupported-lowering | `X` is not an exception class |
 | 2 (funcy, toolz) | 3 | unsupported-lowering | isinstance() needs a type name or a tuple of them |
+| 2 (more-itertools, toolz) | 2 | unsupported-lowering | `X` gives a function typed only where it is called; annotate what holds it with `X` |
 | 2 (more-itertools, toolz) | 2 | unsupported-lowering | empty set() requires a set type annotation |
 
