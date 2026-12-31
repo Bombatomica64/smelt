@@ -45,11 +45,42 @@ impl ParamSlots {
     ) -> bool {
         let is_crossing = crosses(mir, (held, slot), erased);
         if is_crossing {
-            self.crossed.extend(erased_type(mir, slot, erased));
+            if let Some(seen) = erased_type(mir, slot, erased) {
+                self.see_crossed(mir, seen, &mut HashSet::new());
+            }
         } else {
             self.waiting.insert((held, slot));
         }
         is_crossing
+    }
+
+    /// Adds each record in `ty` to those crossed into, and what it holds: the program
+    /// may write that through the record. Those `within` are being added.
+    fn see_crossed(&mut self, mir: &Mir, ty: TypeId, within: &mut HashSet<Symbol>) {
+        let Some(kind) = mir.types.get(ty) else {
+            return;
+        };
+        for part in kind.children() {
+            self.see_crossed(mir, part, within);
+        }
+        let Type::Class { name, args } = kind else {
+            return;
+        };
+        self.crossed.insert(ty);
+        if !within.insert(*name) {
+            return;
+        }
+        let params = super::record_type_params(mir, *name);
+        let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
+        for (param, arg) in params.iter().zip(args) {
+            bindings.state(*param, *arg);
+        }
+        for (_, declared) in crate::view_retarget::handed_properties(mir, *name) {
+            if let Some(held) = substituted_type_id_interning(mir, declared, &bindings) {
+                self.see_crossed(mir, held, within);
+            }
+        }
+        within.remove(name);
     }
 
     /// The types of the slots that a record crosses into at its call.
@@ -77,7 +108,7 @@ impl ParamSlots {
             && self.waiting.iter().any(|(held, slot)| {
                 crosses(mir, (*held, *slot), erased)
                     && matches!(mir.types.get(*slot), Some(Type::Class { name, .. })
-                        if crate::view_retarget::wrappable(mir, *name))
+                        if crate::view_retarget::wraps_all_it_holds(mir, *name))
             })
     }
 }

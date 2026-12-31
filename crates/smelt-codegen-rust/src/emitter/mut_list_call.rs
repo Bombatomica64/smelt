@@ -238,7 +238,11 @@ impl FunctionEmitter<'_> {
     /// Whether `arg`, a record of type `source` or a list of them, is the same objects at
     /// the type `at`, or nobody else has them.
     pub(super) fn keeps_the_record(&self, arg: &Operand, source: TypeId, at: TypeId) -> bool {
-        self.is_fresh_record(arg) || self.sees_in_place(self.record_in(source), self.record_in(at))
+        let seen = self.record_in(at);
+        self.is_fresh_record(arg)
+            || (self.sees_in_place(self.record_in(source), seen)
+                && matches!(self.mir.types.get(seen), Some(Type::Class { name, .. })
+                    if crate::view_retarget::wraps_all_it_holds(self.mir, *name)))
     }
 
     /// The record that `ty` is, or the items of the list that it is.

@@ -88,6 +88,54 @@ pub(crate) fn wrappable(mir: &Mir, target: Symbol) -> bool {
     })
 }
 
+/// Whether `target` can be wrapped ([`wrappable`]) with every record it holds. It cannot
+/// with one of its own kind: the conversion of its property would have to be written
+/// inside itself. Nor with one in a list or a map: an item goes through the erased value,
+/// and what is written to it can stay there.
+pub(crate) fn wraps_all_it_holds(mir: &Mir, target: Symbol) -> bool {
+    wrappable(mir, target) && !holds_unwrapped(mir, target, &mut Vec::new())
+}
+
+/// Whether a handed property of `record`, or of a record it holds, holds a record that is
+/// not wrapped with it. Those `within` are being looked at.
+fn holds_unwrapped(mir: &Mir, record: Symbol, within: &mut Vec<Symbol>) -> bool {
+    if within.contains(&record) {
+        return true;
+    }
+    within.push(record);
+    let found = handed_properties(mir, record)
+        .into_iter()
+        .any(|(_, ty)| is_unwrapped(mir, ty, within));
+    within.pop();
+    found
+}
+
+/// [`holds_unwrapped`], for a property of type `ty`. What a function takes and gives is
+/// converted at its calls.
+fn is_unwrapped(mir: &Mir, ty: TypeId, within: &mut Vec<Symbol>) -> bool {
+    match mir.types.get(ty) {
+        None | Some(Type::Function(_)) => false,
+        Some(Type::Optional(inner, _)) => is_unwrapped(mir, *inner, within),
+        Some(Type::Class { name, .. }) => holds_unwrapped(mir, *name, within),
+        Some(kind) => kind
+            .children()
+            .any(|part| names_a_generic_record(mir, part)),
+    }
+}
+
+/// Whether a record with type parameters is in a value of type `ty`.
+fn names_a_generic_record(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        None | Some(Type::Function(_)) => false,
+        Some(kind) => {
+            matches!(kind, Type::Class { args, .. } if !args.is_empty())
+                || kind
+                    .children()
+                    .any(|part| names_a_generic_record(mir, part))
+        }
+    }
+}
+
 /// The properties of `target` a wrapper converts.
 pub(crate) fn converted_properties(mir: &Mir, target: Symbol) -> Vec<Symbol> {
     structural_views::is_viewable_shape(mir, target)
