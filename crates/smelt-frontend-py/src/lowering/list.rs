@@ -1163,7 +1163,7 @@ may_throw: function.may_throw,
             ty: closure_ty,
             span,
         });
-        Ok(self.described_item(closure, item, body))
+        Ok(self.described_item(closure, (item, None), body))
     }
 
     /// Lower `set(value)` for the currently supported direct container inputs.

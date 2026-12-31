@@ -74,3 +74,10 @@ fn described_functions_stay_generic() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against `CPython`: a function and a method with a constrained type
+/// parameter, passed on, answer a call with as many arguments as the run tells.
+#[test]
+fn generic_functions_as_values() -> TestResult {
+    verified_program("generic_functions_as_values").map(drop)
+}

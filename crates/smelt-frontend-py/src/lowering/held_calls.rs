@@ -226,13 +226,14 @@ impl ModuleBuilder<'_> {
         body.push_expr(HirExpr { kind: ExprKind::Block(block), ty, span })
     }
 
-    /// The value `closure` of the function `item` of the program, described.
-    fn described_item(&mut self, closure: smelt_hir::ExprId, item: ItemId, body: &mut Body) -> smelt_hir::ExprId {
+    /// The value `closure` of the function `item` of the program, described. `receiver` is
+    /// what it takes first, for a method.
+    fn described_item(&mut self, closure: smelt_hir::ExprId, (item, receiver): (ItemId, Option<&Expr>), body: &mut Body) -> smelt_hir::ExprId {
         const TARGET: &str = "__smelt_described";
         let Some(shape) = self.call_shape_of(item).filter(|_| self.describes_functions()) else {
             return closure;
         };
-        let Some(call) = Self::passing_all(TARGET, (&[], &[]), TextRange::default()) else {
+        let Some(call) = Self::passing_all(TARGET, (receiver.map_or(&[], std::slice::from_ref), &[]), TextRange::default()) else {
             return closure;
         };
         self.items.insert(TARGET.to_owned(), item);
@@ -305,6 +306,27 @@ impl ModuleBuilder<'_> {
         method.unwrap_or_else(|| if self.items.contains_key(&name) { format!("{}.{name}", self.module_name()) } else { name })
     }
 
+    /// The copy, for the types it is given, that the closure `value` calls
+    /// (`argument_instances.rs`), and whether it is one of a method. `None` when it
+    /// calls no copy.
+    fn copy_called(&self, value: smelt_hir::ExprId, body: &Body) -> Option<(ItemId, bool)> {
+        let ExprKind::Closure(closure) = Self::expr_kind(body, value)? else {
+            return None;
+        };
+        let own = &self.ctx.krate.bodies[usize::try_from(closure.body.0).ok()?];
+        let ExprKind::Call { callee, .. } = Self::expr_kind(own, own.blocks.first()?.tail?)? else {
+            return None;
+        };
+        let ExprKind::Item(item, _) = *Self::expr_kind(own, *callee)? else {
+            return None;
+        };
+        let Item::Function(function) = self.item_ref(item) else {
+            return None;
+        };
+        let name = self.ctx.krate.symbols.get(function.name)?;
+        self.written_function_of(name).map(|written| (item, written.contains(METHOD_OF)))
+    }
+
     /// The closure `value` of `lambda`, described. `frozen` is the parameters
     /// it takes past those its context passes, each with the local that holds
     /// its default.
@@ -322,6 +344,10 @@ impl ModuleBuilder<'_> {
         // so has its body.
         let is_written = lambda.range != lambda.body.range();
         if let Some(call) = Self::stands_for(lambda).filter(|_| !is_written) {
+            if let Some((copy, is_method)) = self.copy_called(value, body) {
+                let receiver = call.as_call_expr().and_then(|whole| whole.func.as_attribute_expr()).filter(|_| is_method);
+                return Ok(self.described_item(value, (copy, receiver.map(|method| method.value.as_ref())), body));
+            }
             let callee = self.name_of_callable(lambda, body);
             return Ok(self.described_value(value, (callee, Described::Named(call)), body));
         }
