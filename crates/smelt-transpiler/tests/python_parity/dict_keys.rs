@@ -87,8 +87,8 @@ fn containers_in_keys() -> TestResult {
     verified_program("containers_in_keys").map(|_| ())
 }
 
-/// A text literal, an enum member and a number that share an integer stay apart in a
-/// set and a dict.
+/// `1` and `1.0` of a union are one key of a set and a dict, though only the float
+/// offers an integer. A text literal, an enum member and a number stay apart.
 #[test]
 fn literals_and_numbers_as_keys() -> TestResult {
     verified_program("literals_and_numbers_as_keys").map(|_| ())
