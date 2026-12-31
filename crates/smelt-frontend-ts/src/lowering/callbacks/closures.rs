@@ -386,7 +386,7 @@ impl ModuleBuilder<'_> {
         let declared = function.type_parameters.as_deref();
         let mut own = self.push_closure_type_parameter_scope(declared)?;
         let declared_params = own.clone();
-        let mut type_hint = type_hint;
+        let mut expected_ty = type_hint;
         let contextual = type_hint
             .map(|hint| self.contextual_function_member_type(hint).unwrap_or(hint))
             .and_then(|hint| match self.ctx.krate.types.get(hint) {
@@ -400,7 +400,7 @@ impl ModuleBuilder<'_> {
             let at = self.span(span.start, span.end);
             let context = self.context_in_body(context, at, &mut own);
             let expected = Type::Function(context.clone());
-            type_hint = Some(self.ctx.krate.types.intern(expected));
+            expected_ty = Some(self.ctx.krate.types.intern(expected));
             context
         });
         let instantiated = match (declared, contextual) {
@@ -412,7 +412,7 @@ impl ModuleBuilder<'_> {
             _ => Ok(()),
         };
         let value = instantiated.and_then(|()| {
-            self.function_expression_in_scope(function, type_hint, span, outer_body)
+            self.function_expression_in_scope(function, expected_ty, span, outer_body)
         });
         self.pop_type_parameter_scope();
         value.inspect(|closure| self.close_signature(*closure, &own, outer_body))

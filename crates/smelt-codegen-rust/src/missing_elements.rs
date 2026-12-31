@@ -725,13 +725,12 @@ impl<'mir> Search<'mir> {
     /// one read into a variable first does ([`MissingFlow`]).
     fn gives_element(&mut self, body: MirBody<'_>, args: &[Operand]) {
         if args.iter().any(|operand| self.is_element(body, operand)) {
-            let held: Vec<LocalId> = args
+            let held: Vec<_> = args
                 .iter()
                 .filter(|operand| !self.is_element(body, operand))
-                .filter_map(|operand| self.container(body, operand))
+                .filter_map(|operand| Some((body.owner, self.container(body, operand)?)))
                 .collect();
-            self.left_in
-                .extend(held.into_iter().map(|local| (body.owner, local)));
+            self.left_in.extend(held);
         }
     }
 

@@ -397,10 +397,10 @@ impl ModuleBuilder<'_> {
         body: &mut smelt_hir::Body,
     ) {
         let index = usize::try_from(answer.0).ok();
-        let Some(answer) = index.and_then(|index| body.exprs.get_mut(index)) else {
+        let Some(node) = index.and_then(|index| body.exprs.get_mut(index)) else {
             return;
         };
-        let listed = self.ctx.krate.types.unlisted_own_params(answer.ty);
+        let listed = self.ctx.krate.types.unlisted_own_params(node.ty);
         if listed.is_empty() {
             return;
         }
@@ -413,7 +413,7 @@ impl ModuleBuilder<'_> {
                 (own, self.ctx.krate.types.intern(Type::TypeParam { name }))
             })
             .collect();
-        answer.ty = self.substitute_type_params(answer.ty, &open);
+        node.ty = self.substitute_type_params(node.ty, &open);
     }
 
     /// Gives `closure`, lowered in the scope of the type parameters `declared`, the type a
@@ -426,8 +426,8 @@ impl ModuleBuilder<'_> {
     ) {
         let ty = self.listing_own_params(Self::expr_ty(body, closure), declared);
         let index = usize::try_from(closure.0).ok();
-        if let Some(closure) = index.and_then(|index| body.exprs.get_mut(index)) {
-            closure.ty = ty;
+        if let Some(node) = index.and_then(|index| body.exprs.get_mut(index)) {
+            node.ty = ty;
         }
     }
 
