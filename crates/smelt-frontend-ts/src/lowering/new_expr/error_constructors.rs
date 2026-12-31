@@ -4,13 +4,24 @@
 
 use super::super::ModuleBuilder;
 use crate::SmeltError;
-use oxc::ast::ast::{Argument, Expression, ObjectPropertyKind, PropertyKey};
+use oxc::ast::ast::{Argument, ObjectPropertyKind, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Literal, Span, Type};
 
 impl ModuleBuilder<'_> {
-    /// An error of the class `class_name` with `message`, `"Error"` when there is
-    /// none.
+    /// Whether `ty` is `Error` or another error class of the language.
+    pub(in crate::lowering) fn is_error_object(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
+            if self.class_by_symbol(*name).is_none()
+                && self
+                    .ctx
+                    .krate
+                    .symbols
+                    .get(*name)
+                    .is_some_and(smelt_stdlib::is_error_class_name))
+    }
+
+    /// An error of the class `class_name` with `message`, empty when there is none.
     pub(in crate::lowering) fn error_object_from_message(
         &mut self,
         message: Option<smelt_hir::ExprId>,
@@ -18,15 +29,18 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let message = message.unwrap_or_else(|| {
-            let string_ty = self.ctx.krate.types.intern(Type::String);
-            body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::String("Error".to_owned())),
-                ty: string_ty,
-                span,
-            })
-        });
+        let message = message.unwrap_or_else(|| self.empty_text(span, body));
         self.error_object_with(message, class_name, Vec::new(), span, body)
+    }
+
+    /// The text `""`.
+    fn empty_text(&mut self, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::String(String::new())),
+            ty: string_ty,
+            span,
+        })
     }
 
     /// An error of the class `class_name` with `message` and the own properties
@@ -43,7 +57,8 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let is_shadowed = self.classes.is_known(class_name) || self.source_contains_class(class_name);
+        let is_shadowed =
+            self.classes.is_known(class_name) || self.source_contains_class(class_name);
         let ty = if is_shadowed {
             self.erase_with(ErasureReason::UntypedBuiltin, "Error record")
         } else {
@@ -69,25 +84,120 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// Lower `new Error(..)`, `new AggregateError(..)` and the other error classes
-    /// of the language, with the `cause` and the `errors` the source spells
-    /// ([`Self::error_constructor_parts`]).
-    pub(in crate::lowering) fn error_object_constructor_expression(
+    /// `new Error(message?, { cause }?)`, or `Error(..)` without `new`, which makes the
+    /// same; so with the other error classes of the language, and with
+    /// `AggregateError(errors, message?, options?)`.
+    ///
+    /// A `cause` the options do not have reads `undefined`, as it does on an error
+    /// made without one.
+    pub(in crate::lowering) fn error_construction(
         &mut self,
-        new_expr: &oxc::ast::ast::NewExpression<'_>,
+        class_name: &str,
+        given: &[Argument<'_>],
+        at: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let parts = self.error_constructor_parts(new_expr, body)?;
-        let span = self.span(new_expr.span.start, new_expr.span.end);
-        // Falls back to the base class for a callee that is no bare name.
-        let class_name = match &new_expr.callee {
-            Expression::Identifier(callee) => callee.name.as_str(),
-            _ => "Error",
+        let span = self.span(at.start, at.end);
+        let mut arguments = given.iter();
+        let errors = if class_name == "AggregateError" {
+            arguments.next()
+        } else {
+            None
         };
-        let cause = parts.cause.map(|cause| ("cause", cause));
-        let errors = parts.errors.map(|errors| ("errors", errors));
+        let errors = errors.map(|own| self.argument(own, body)).transpose()?;
+        let message = match arguments.next() {
+            None => self.empty_text(span, body),
+            Some(own) => self.error_message(own, body)?,
+        };
+        let cause = match arguments.next() {
+            None => None,
+            Some(Argument::ObjectExpression(options))
+                if options
+                    .properties
+                    .iter()
+                    .all(|property| matches!(property, ObjectPropertyKind::ObjectProperty(_))) =>
+            {
+                let mut cause = None;
+                for property in &options.properties {
+                    let ObjectPropertyKind::ObjectProperty(property) = property else {
+                        continue;
+                    };
+                    let value = self.expression(&property.value, body)?;
+                    if matches!(&property.key, PropertyKey::StaticIdentifier(key) if key.name == "cause")
+                    {
+                        cause = Some(value);
+                    }
+                }
+                cause
+            }
+            Some(options) => {
+                let receiver = self.argument(options, body)?;
+                let field = self.ctx.krate.symbols.intern("cause");
+                // ES2022 declares `ErrorOptions.cause` as `unknown`.
+                let ty = self.erase_with(ErasureReason::SourceUnknown, "Error.cause");
+                let is_optional = matches!(
+                    self.ctx.krate.types.get(Self::expr_ty(body, receiver)),
+                    Some(Type::Optional(..))
+                );
+                Some(body.push_expr(Expr {
+                    kind: if is_optional {
+                        ExprKind::OptionalField { receiver, field }
+                    } else {
+                        ExprKind::Field { receiver, field }
+                    },
+                    ty,
+                    span,
+                }))
+            }
+        };
+        // What JavaScript ignores is evaluated all the same.
+        for ignored in arguments {
+            self.argument(ignored, body)?;
+        }
+        let cause = cause.map(|value| ("cause", value));
+        let errors = errors.map(|value| ("errors", value));
         let added = cause.into_iter().chain(errors).collect();
-        Ok(self.error_object_with(parts.message, class_name, added, span, body))
+        Ok(self.error_object_with(message, class_name, added, span, body))
+    }
+
+    /// The message `given` to an error: a text, empty for an absent one.
+    fn error_message(
+        &mut self,
+        given: &Argument<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(given.span().start, given.span().end);
+        let message = self.argument(given, body)?;
+        let ty = Self::expr_ty(body, message);
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        if ty == string_ty {
+            return Ok(message);
+        }
+        let kind = match self.ctx.krate.types.get(ty) {
+            Some(Type::None(smelt_hir::Absence::Undefined)) => {
+                return Ok(self.empty_text(span, body));
+            }
+            Some(Type::Optional(inner, smelt_hir::Absence::Undefined)) if *inner == string_ty => {
+                ExprKind::OptionalCoalesce {
+                    optional: message,
+                    fallback: self.empty_text(span, body),
+                }
+            }
+            _ if self.is_string_compatible_type(ty) || self.type_contains_unknown(ty) => {
+                ExprKind::TypeAssert { value: message }
+            }
+            _ => {
+                return Err(SmeltError::unsupported(
+                    span,
+                    "Error constructor message must be a string",
+                ));
+            }
+        };
+        Ok(body.push_expr(Expr {
+            kind,
+            ty: string_ty,
+            span,
+        }))
     }
 
     /// Lower `new DOMException(message?, name?)` to a concrete marker record.
@@ -204,164 +314,4 @@ impl ModuleBuilder<'_> {
             span,
         }))
     }
-
-    /// Lower the positional pieces of a builtin Error construction exactly once.
-    ///
-    /// Supported shapes, following ES2022:
-    /// - `new Error(message?, options?)` (and the `EvalError`..`URIError`
-    ///   subclasses), where `options` is an object literal whose `cause`
-    ///   property is retained;
-    /// - `new AggregateError(errors, message?, options?)`, whose leading
-    ///   `errors` iterable is retained as a list value.
-    ///
-    /// A missing message lowers to the literal `"Error"`, a concrete `string`
-    /// passes through, and a string-compatible or erased operand is asserted to
-    /// `string`. A non-literal `options` expression is rejected with an honest
-    /// blocker rather than guessed at, because whether a `cause` is attached
-    /// depends on `"cause" in options`, which a general static rule can only answer
-    /// for a literal spelling. Options properties other than `cause` are lowered
-    /// for their effects and discarded, matching JavaScript (only `cause` is read).
-    fn error_constructor_parts(
-        &mut self,
-        new_expr: &oxc::ast::ast::NewExpression<'_>,
-        body: &mut Body,
-    ) -> Result<ErrorConstructorParts, SmeltError> {
-        let is_aggregate = matches!(
-            &new_expr.callee,
-            Expression::Identifier(callee) if self.names_host(callee.name.as_str(), "AggregateError")
-        );
-        let mut arguments = new_expr.arguments.iter();
-        let errors = if is_aggregate {
-            match arguments.next() {
-                Some(errors_arg) => Some(self.argument(errors_arg, body)?),
-                None => None,
-            }
-        } else {
-            None
-        };
-        let message_arg = arguments.next();
-        let options_arg = arguments.next();
-        if arguments.next().is_some() {
-            return Err(SmeltError::unsupported(
-                self.span(new_expr.span.start, new_expr.span.end),
-                "Error constructor lowering supports at most a message and an options argument",
-            ));
-        }
-        let message = match message_arg {
-            None => {
-                let ty = self.ctx.krate.types.intern(Type::String);
-                body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::String("Error".to_owned())),
-                    ty,
-                    span: self.span(new_expr.span.start, new_expr.span.end),
-                })
-            }
-            Some(message_arg) => {
-                let message = self.argument(message_arg, body)?;
-                if self.ctx.krate.types.get(Self::expr_ty(body, message)) == Some(&Type::String) {
-                    message
-                } else if self.is_string_compatible_type(Self::expr_ty(body, message))
-                    || self.type_contains_unknown(Self::expr_ty(body, message))
-                {
-                    let ty = self.ctx.krate.types.intern(Type::String);
-                    body.push_expr(Expr {
-                        kind: ExprKind::TypeAssert { value: message },
-                        ty,
-                        span: self.span(message_arg.span().start, message_arg.span().end),
-                    })
-                } else {
-                    return Err(SmeltError::unsupported(
-                        self.span(message_arg.span().start, message_arg.span().end),
-                        "Error constructor message must be a string",
-                    ));
-                }
-            }
-        };
-        let cause = match options_arg {
-            None => None,
-            Some(Argument::ObjectExpression(options)) => {
-                let mut cause = None;
-                for property in &options.properties {
-                    let ObjectPropertyKind::ObjectProperty(property) = property else {
-                        return Err(SmeltError::unsupported(
-                            self.span(options.span.start, options.span.end),
-                            "Error constructor options must not use spread properties",
-                        ));
-                    };
-                    let value = self.expression(&property.value, body)?;
-                    if matches!(&property.key, PropertyKey::StaticIdentifier(key) if key.name == "cause")
-                    {
-                        cause = Some(value);
-                    }
-                }
-                cause
-            }
-            Some(options_arg) => {
-                return Err(SmeltError::unsupported(
-                    self.span(options_arg.span().start, options_arg.span().end),
-                    "Error constructor options must be an object literal with an optional cause property",
-                ));
-            }
-        };
-        Ok(ErrorConstructorParts {
-            message,
-            cause,
-            errors,
-        })
-    }
-
-    /// Lower `Error(message)`-style calls to the message value used by HIR throws.
-    pub(in crate::lowering) fn error_function_call(
-        &mut self,
-        call: &oxc::ast::ast::CallExpression<'_>,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if call.arguments.len() > 1 {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                "Error function lowering supports at most one message argument",
-            ));
-        }
-        let Some(message_arg) = call.arguments.first() else {
-            let ty = self.ctx.krate.types.intern(Type::String);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::String("Error".to_owned())),
-                ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
-        };
-        let message = self.argument(message_arg, body)?;
-        if self.ctx.krate.types.get(Self::expr_ty(body, message)) == Some(&Type::String) {
-            return Ok(message);
-        }
-        if self.is_string_compatible_type(Self::expr_ty(body, message))
-            || self.type_contains_unknown(Self::expr_ty(body, message))
-        {
-            let ty = self.ctx.krate.types.intern(Type::String);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: message },
-                ty,
-                span: self.span(message_arg.span().start, message_arg.span().end),
-            }));
-        }
-        Err(SmeltError::unsupported(
-            self.span(message_arg.span().start, message_arg.span().end),
-            "Error function message must be a string",
-        ))
-    }
-}
-
-/// The lowered positional pieces of a builtin Error construction.
-///
-/// Produced by `error_constructor_parts` so the throw path (which keeps only
-/// the message) and the construction (which retains everything) lower the
-/// source arguments exactly once.
-struct ErrorConstructorParts {
-    /// The `string`-typed message expression (`"Error"` literal when absent).
-    message: smelt_hir::ExprId,
-    /// The retained ES2022 `cause` option value, when the construction spells
-    /// an options object literal with a `cause` property.
-    cause: Option<smelt_hir::ExprId>,
-    /// The retained `AggregateError` leading `errors` argument.
-    errors: Option<smelt_hir::ExprId>,
 }

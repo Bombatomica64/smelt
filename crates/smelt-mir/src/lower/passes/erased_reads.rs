@@ -652,13 +652,9 @@ impl GuardedBody<'_> {
         let Place::Field { base, field } = place else {
             return false;
         };
-        let held = self.locals.get(base.index());
-        let class = match held.and_then(|decl| self.types.get(decl.ty)) {
-            Some(Type::Class { name, .. }) => self.names.symbols.get(*name),
-            _ => None,
-        };
-        class.is_some_and(smelt_stdlib::is_error_class_name)
-            && matches!(self.names.symbols.get(*field), Some("name" | "message"))
+        self.locals
+            .get(base.index())
+            .is_some_and(|held| is_error_text(self.types, self.names.symbols, held.ty, *field))
     }
 
     /// Takes each throwing read of `position` into a temporary of its own, read
@@ -812,6 +808,19 @@ const fn suspends(value: &Rvalue) -> bool {
         value,
         Rvalue::GeneratorYield { .. } | Rvalue::GeneratorDelegate { .. } | Rvalue::Await(_)
     )
+}
+
+/// Whether the property `field` of an object of type `object` is one of the texts of an
+/// error class of the language, whose properties no declaration lists.
+pub(super) fn is_error_text(
+    types: &TypeInterner,
+    symbols: &SymbolInterner,
+    object: TypeId,
+    field: Symbol,
+) -> bool {
+    matches!(types.get(object), Some(Type::Class { name, .. })
+        if symbols.get(*name).is_some_and(smelt_stdlib::is_error_class_name))
+        && matches!(symbols.get(field), Some("name" | "message"))
 }
 
 #[cfg(test)]

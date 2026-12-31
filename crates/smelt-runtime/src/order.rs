@@ -432,6 +432,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_SmeltStructuredClone_for_SmeltPrimSet"),
     Entry::Item("impl_SmeltStructuredClone_for_SmeltRecord"),
     Entry::Item("impl_SmeltStructuredClone_for_SmeltDate"),
+    Entry::Item("impl_SmeltStructuredClone_for_SmeltError"),
     Entry::Item("impl_SmeltStructuredClone_for_SmeltRegExp"),
     Entry::Item("impl_SmeltStructuredClone_for_SmeltTypedArray"),
     Entry::Item("SmeltCcTrace"),

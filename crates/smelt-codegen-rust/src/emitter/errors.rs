@@ -1,5 +1,6 @@
 //! Values of the type `Error` and of the other error classes of the language: how
-//! one is made and how its properties are read. The runtime type is `SmeltError` (`smelt-runtime`'s `error.rs`).
+//! one is made and how its properties are read. The runtime type is `SmeltError`
+//! (`smelt-runtime`'s `error.rs`).
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::Operand;
@@ -32,10 +33,14 @@ impl FunctionEmitter<'_> {
             "SmeltError::new({class_name:?}, {})",
             message.delimited()
         ));
-        names.iter().zip(values).try_fold(made, |error, (name, value)| {
-            let value = self.erase(value)?;
-            Ok(error.postfix(format!(".with({name:?}, {})", value.delimited())))
-        })
+        names
+            .iter()
+            .zip(values)
+            .try_fold(made, |error, (name, value)| {
+                let value = self.erase(value)?;
+                Ok(error.postfix(format!(".with({name:?}, {})", value.delimited())))
+            })
+            .map(RustExpr::owned)
     }
 
     /// The type of the property `field` of an error that is no text.

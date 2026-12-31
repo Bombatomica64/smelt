@@ -87,7 +87,7 @@ let _smelt_tmp_1: bool = size.fract() == 0.0;
 let _smelt_tmp_2: bool = !(_smelt_tmp_1);
 let _smelt_tmp_3: bool = if _smelt_tmp_2 { true } else { size <= 0.0 };
 if _smelt_tmp_3 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("Size must be an integer greater than zero.").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltError::new("Error", smelt_text!("Size must be an integer greater than zero.").clone()).into_smelt_unknown()));
 }
 return Ok(size);
 }"#
@@ -118,7 +118,7 @@ export function chunk(size: number): number {
         r#"fn chunk(size: f64) -> Result<f64, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool = size <= 0.0;
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("Size must be an integer greater than zero.").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltError::new("Error", smelt_text!("Size must be an integer greater than zero.").clone()).into_smelt_unknown()));
 }
 return Ok(size);
 }"#

@@ -1862,7 +1862,7 @@ export class Holder {
         r#"fn __smelt_get_active(&self) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool = self.inner == "";
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("empty").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltError::new("Error", smelt_text!("empty").clone()).into_smelt_unknown()));
 }
 return Ok(self.inner.clone());
 }
@@ -1901,9 +1901,9 @@ export class Holder {
 ",
     );
     let rethrow = rust_items(&source, &["fn rethrow"]);
-    assert!(rethrow.contains("let _smelt_tmp_4: JsString;"), "{rethrow}");
+    assert!(rethrow.contains("let _smelt_tmp_3: JsString;"), "{rethrow}");
     assert!(
-        rethrow.contains("_smelt_tmp_4 = self.__smelt_get_active()?;"),
+        rethrow.contains("_smelt_tmp_3 = self.__smelt_get_active()?;"),
         "{rethrow}"
     );
 }

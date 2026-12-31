@@ -21,7 +21,8 @@
 //! the record is untyped (`crate::untyped_records`): `{ a: number }` read from an
 //! `any` and seen as `{ a: number; b?: string }` may have a `b` of any type
 //! ([`StrayPlan::may_be_undeclared`]). So is the `message` of an `Error`, once the
-//! program writes one through an object without a type.
+//! program writes one through an object without a type, or asserts a value without a
+//! type to be an error.
 //!
 //! An `int32` property seen as a `number` is one of them: `1.5` is a `number`
 //! its `i32` does not have, and is not cut to fit.
@@ -69,7 +70,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
+use smelt_hir::{Absence, AsyncOp, Symbol, Type, TypeArgumentValue, TypeId};
 use smelt_mir::stray_properties::{
     OpenKeys, PropertyKey, StrayProperties, instance_writes, only_absence, property_writes,
 };
@@ -88,6 +89,61 @@ use crate::{
     },
     viewed_handles::viewed_handles,
 };
+
+/// Whether `class` is `Error` or another error class of the language.
+fn is_error(mir: &Mir, class: Symbol) -> bool {
+    crate::stdlib::stdlib_class_of_class_symbol(mir, class)
+        == Some(smelt_stdlib::StdlibClass::Error)
+}
+
+/// Whether the program takes a value without a type to be an error: it asserts one
+/// (`e as Error`), or gives what a promise rejects with to a function of an error.
+fn asserts_errors(mir: &Mir) -> bool {
+    let holds_error = |ty: TypeId| {
+        crate::untyped_records::records_within(mir, std::iter::once(ty))
+            .into_iter()
+            .any(|class| is_error(mir, class))
+    };
+    mir.bodies().any(|body| {
+        let has_type = |operand: &Operand, holds: &dyn Fn(TypeId) -> bool| {
+            operand
+                .place()
+                .map_or_default(|place| crate::untyped_records::place_type(mir, body.locals, place))
+                .into_iter()
+                .any(holds)
+        };
+        let from_untyped = |value: &Operand, target: TypeId| {
+            holds_error(target)
+                && has_type(value, &|ty| {
+                    mir.types.get(peel_optional(&mir.types, ty).0) == Some(&Type::Unknown)
+                })
+        };
+        let moved = body.blocks.iter().flat_map(|block| &block.statements);
+        let is_moved = moved.into_iter().any(|statement| match statement {
+            Statement::Assign {
+                dest,
+                value: Rvalue::Use(value),
+            } => crate::classify::declared_local_type(body.locals, *dest)
+                .is_some_and(|target| from_untyped(value, target)),
+            _ => false,
+        });
+        let mut values = body.blocks.iter().flat_map(smelt_mir::BasicBlock::values);
+        is_moved
+            || values.any(|value| match value {
+                Rvalue::UnknownCast { value, target } => from_untyped(value, *target),
+                Rvalue::AsyncOp {
+                    op: AsyncOp::Then | AsyncOp::Catch,
+                    args,
+                } => args.iter().any(|reaction| {
+                    has_type(reaction, &|ty| {
+                        matches!(mir.types.get(ty), Some(Type::Function(function))
+                        if function.params.first().is_some_and(|given| holds_error(*given)))
+                    })
+                }),
+                _ => false,
+            })
+    })
+}
 
 /// Every property written or deleted through a record type, by record and name.
 /// A key computed at run time may name any property.
@@ -419,30 +475,32 @@ impl StrayPlan {
         }
     }
 
-    /// Adds the texts of the error classes of the language that the program may
-    /// overwrite with another value through an object without a type. Every value of
-    /// such a class is that object.
+    /// Adds the texts of the error classes of the language that may be something else:
+    /// the program may overwrite one through an object without a type, or asserts a
+    /// value without a type to be an error, which it need not be. Every value of such a
+    /// class is that object.
     fn keep_error_texts(&mut self, mir: &Mir, keys: &OpenKeys<'_>) {
-        if !keys.has_untyped_writes() {
+        let is_asserted = asserts_errors(mir);
+        if !is_asserted && !keys.has_untyped_writes() {
             return;
         }
-        let is_error = |name: Symbol| {
-            crate::stdlib::stdlib_class_of_class_symbol(mir, name)
-                == Some(smelt_stdlib::StdlibClass::Error)
-        };
         let classes: Vec<Symbol> = (mir.types.all().iter())
             .filter_map(|ty| match ty {
-                Type::Class { name, .. } if is_error(*name) => Some(*name),
+                Type::Class { name, .. } if is_error(mir, *name) => Some(*name),
                 _ => None,
             })
             .collect();
-        let Some(text) = mir.types.lookup(&Type::String).filter(|_| !classes.is_empty()) else {
+        let Some(text) = mir
+            .types
+            .lookup(&Type::String)
+            .filter(|_| !classes.is_empty())
+        else {
             return;
         };
         let texts = ["name", "message", "stack"]
             .into_iter()
             .filter_map(|name| mir.symbols.lookup_rendered(name, name))
-            .filter(|field| keys.write_untyped(*field, text));
+            .filter(|field| is_asserted || keys.write_untyped(*field, text));
         for field in texts {
             self.undeclared
                 .extend(classes.iter().map(|class| (class.0, field.0)));

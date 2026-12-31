@@ -165,6 +165,7 @@ mod super_members;
 mod text_appends;
 mod this_types;
 mod type_parameter_uses;
+mod typed_errors;
 mod typed_proxies;
 mod unchecked_nulls;
 mod undeclared_keys;

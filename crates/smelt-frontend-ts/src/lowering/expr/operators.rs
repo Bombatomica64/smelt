@@ -1,6 +1,7 @@
 //! Operator expressions: binary, unary, `in`, `delete` and `void`.
 
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::resolve::ValueBinding;
@@ -745,7 +746,20 @@ impl ModuleBuilder<'_> {
         let mut key = self.bare_untyped_value(key_value, body);
         let receiver = self.bare_untyped_value(receiver, body);
         let receiver = self.present_in_receiver(receiver, span, body);
-        let receiver = self.keyed_receiver(receiver, None, body)?;
+        let mut receiver = self.keyed_receiver(receiver, None, body)?;
+        // What an error owns belongs to the error, not to its class.
+        if self.is_error_object(Self::expr_ty(body, receiver)) {
+            // not a new erasure: it is the object the error is
+            let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
+            receiver = body.push_expr(Expr {
+                kind: ExprKind::UnknownCast {
+                    value: receiver,
+                    target: ty,
+                },
+                ty,
+                span,
+            });
+        }
         let receiver_ty = Self::expr_ty(body, receiver);
         // An iterator result's own properties are fixed by the protocol, so a
         // literal key is answered without erasing the typed result.

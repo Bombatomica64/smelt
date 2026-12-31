@@ -21,15 +21,17 @@ pub struct SmeltError {
 
 #[allow(dead_code)]
 impl SmeltError {
-    /// `new TypeError(message)`: what an error owns, with no `stack` and no `cause` yet.
+    /// `new TypeError(message)`: what an error owns when it is given nothing more. The `stack` is not known.
     pub fn new(class: &str, message: JsString) -> Self {
-        Self { value: SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(class.into())), ("message".to_owned(), SmeltUnknown::String(message)), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+        Self { value: SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(class.into())), ("message".to_owned(), SmeltUnknown::String(message)), ("stack".to_owned(), SmeltUnknown::Undefined)]))) }
     }
     /// The same error with a further property of its own.
     #[must_use]
     pub fn with(self, name: &str, value: SmeltUnknown) -> Self { self.set_property(name, value); self }
     /// The object it is wherever its type is not known.
     pub fn value(&self) -> &SmeltUnknown { &self.value }
+    /// The value `?.` reads on: none where the program asserted an absent value to be an error.
+    pub fn present(&self) -> Option<&Self> { (!matches!(self.value, SmeltUnknown::Undefined | SmeltUnknown::Null)).then_some(self) }
     /// `error.name`.
     pub fn name(&self) -> JsString { self.text("name") }
     /// `error.message`.
@@ -38,8 +40,6 @@ impl SmeltError {
     pub fn stack(&self) -> Option<JsString> { match self.property("stack") { SmeltUnknown::Undefined => None, held => Some(Self::as_text("stack", held)) } }
     /// A property as it is, whatever was written there.
     pub fn property(&self, name: &str) -> SmeltUnknown { smelt_get_unknown_field(&self.value, name) }
-    /// Whether untyped code wrote something that is no text into a property that is one.
-    pub fn holds_no_text(&self, name: &str) -> bool { !matches!(self.property(name), SmeltUnknown::String(_) | SmeltUnknown::Undefined) }
     /// `error[name] = value`.
     pub fn set_property(&self, name: &str, value: impl IntoSmeltUnknown) { smelt_index_assign(&mut self.value.clone(), name, value.into_smelt_unknown()); }
     //~ What `===` compares: which object it is, and for a value that is none, which

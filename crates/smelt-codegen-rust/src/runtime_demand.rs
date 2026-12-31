@@ -2241,8 +2241,9 @@ impl RuntimeDemand {
             }
             // A typed structured clone of a record that keeps undeclared JSON
             // properties copies those erased values with the erased helper. So does one of a
-            // dictionary that has a value of another type.
+            // dictionary that has a value of another type, and an error.
             if (self.has(Need::JsonExtras)
+                || self.has(Need::Error)
                 || self.has(Need::Strays)
                 || self.has(Need::MixedEntries))
                 && self.has(Need::StructuredCloneTyped)

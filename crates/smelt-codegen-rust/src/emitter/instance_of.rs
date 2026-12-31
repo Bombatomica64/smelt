@@ -107,7 +107,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// [`Self::instance_of_expr`] for a value with at most one optional layer.
-    fn single_absence_instance_of_expr(
+    pub(super) fn single_absence_instance_of_expr(
         &self,
         value: &RustExpr,
         value_ty: TypeId,

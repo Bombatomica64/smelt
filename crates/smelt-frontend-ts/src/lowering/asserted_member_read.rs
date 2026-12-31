@@ -21,7 +21,8 @@
 //! ([`smelt_hir::ExprKind::UnknownCast`]). A hand port writes the same: one property
 //! read, not a conversion of the whole object. The asserted type may be any
 //! structural object type (an object type literal, an interface); a class is
-//! nominal and keeps the ordinary assertion.
+//! nominal and keeps the ordinary assertion. `Error` is taken as an object type:
+//! what a `catch` binds is asserted to be one and may be anything.
 //!
 //! A member whose declared type has no absent value may still be missing. The
 //! read is then a `TypeError` where the value is used at that type
@@ -190,7 +191,7 @@ impl ModuleBuilder<'_> {
     ///
     /// Returns `None` (the caller then lowers the member expression normally)
     /// unless the value behind the assertion is erased and `T` is a
-    /// structural object type that declares the member.
+    /// structural object type that declares the member, or an error class.
     fn asserted_erased_member(
         &mut self,
         member: &StaticMemberExpression<'_>,
@@ -204,7 +205,7 @@ impl ModuleBuilder<'_> {
             };
             // An absent `value` in `(value as T | undefined)?.member` is `?.`'s to test.
             let target = smelt_hir::type_normalize::peel_optional(&this.ctx.krate.types, target).0;
-            if !this.is_structural_object_type(target) {
+            if !this.is_structural_object_type(target) && !this.is_error_object(target) {
                 return Ok(None);
             }
             let field = this.intern_source_name(member.property.name.as_str());
@@ -556,7 +557,7 @@ impl ModuleBuilder<'_> {
         };
         let read = match kind_of(*value) {
             Some(ExprKind::PresentValue { value: read, .. }) => *read,
-            _ if self.is_structural_object_type(*target) => *value,
+            _ if self.is_structural_object_type(*target) || self.is_error_object(*target) => *value,
             _ => return expr,
         };
         let erased = self.ctx.krate.types.get(Self::expr_ty(body, read)) == Some(&Type::Unknown);
