@@ -476,7 +476,7 @@ impl ParityStores {
                     .flat_map(|file| pieces::read(file))
                     .collect()
             });
-            if program.is_some_and(|key| passed.contains(&key.hash)) {
+            if program.is_some_and(|known| passed.contains(&known.hash)) {
                 return Ok(());
             }
             let made_of = pieces::of_crate(input.crate_dir, input.project_root)?;
@@ -486,7 +486,7 @@ impl ParityStores {
         if stores.iter().any(Option::is_some) {
             let mut made_of = pieces::of_crate(input.crate_dir, input.project_root)?;
             // No manifest lists this program, since it has to run every time.
-            made_of.extend(program.filter(|key| !key.repeatable).map(|key| key.hash));
+            made_of.extend(program.filter(|run| !run.repeatable).map(|run| run.hash));
             let mut listed = self
                 .listed_pieces
                 .lock()

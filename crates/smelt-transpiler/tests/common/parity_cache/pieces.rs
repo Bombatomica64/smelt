@@ -73,7 +73,11 @@ pub(super) fn of_crate(crate_dir: &Path, project_root: &Path) -> io::Result<Hash
             pieces.extend(shapes);
         }
     }
-    let hash = |piece: &String| hex::encode(&Sha256::digest(piece)[..8]);
+    let hash = |piece: &String| {
+        let mut hash = hex::encode(Sha256::digest(piece));
+        hash.truncate(16);
+        hash
+    };
     let marked = |item| format!("{RUNTIME_MARK}{}", hash(item));
     Ok(pieces
         .iter()
@@ -109,12 +113,11 @@ fn items(runtime: &str) -> Vec<String> {
 /// chose stays: a number or a text the source does not have, and the name of a method
 /// where it is called, which is `floor` or `trunc` as the compiler decides.
 fn shape(line: &str, source: &str) -> Option<String> {
-    let line = line.trim();
-    if line.is_empty() || line.starts_with("//") {
+    let mut rest = line.trim();
+    if rest.is_empty() || rest.starts_with("//") {
         return None;
     }
     let mut shape = String::with_capacity(line.len());
-    let mut rest = line;
     while let Some(first) = rest.chars().next() {
         let is_word = |ch: char| ch.is_alphanumeric() || ch == '_';
         let length = if first == '"' {
