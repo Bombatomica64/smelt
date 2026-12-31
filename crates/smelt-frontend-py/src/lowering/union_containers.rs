@@ -227,6 +227,27 @@ impl ModuleBuilder<'_> {
         self.generator_template(EACH_ITEM, &params, item, range, body, |_, _| Ok(())).map(Some)
     }
 
+    /// The items of the union `value` as a list a loop can walk in its place: the list it
+    /// is itself, or the items of a tuple, a frozen set or a text, which never change.
+    /// `None` where it may be anything else.
+    fn live_list(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Option<smelt_hir::ExprId> {
+        let Some(Type::Union(members)) = self.ctx.krate.types.get(Self::expr_ty(body, value)).cloned() else {
+            return None;
+        };
+        let mut lists = Vec::new();
+        for member in members {
+            match self.ctx.krate.types.get(member) {
+                Some(Type::List(_)) => lists.push(member),
+                Some(Type::Tuple(_) | Type::PyStr) => {}
+                _ if self.frozen_members(member).is_some() || self.any_length_item(member).is_some() => {}
+                _ => return None,
+            }
+        }
+        // A list with items of another type is copied.
+        let listed = self.union_as_list(value, body)?;
+        lists.iter().all(|list| *list == Self::expr_ty(body, listed)).then_some(listed)
+    }
+
     /// [`Self::steps_of`] the member that the union `value` holds.
     fn union_steps(&mut self, value: smelt_hir::ExprId, range: TextRange, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let span = self.span(range);

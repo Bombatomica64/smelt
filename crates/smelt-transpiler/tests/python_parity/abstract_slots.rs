@@ -1,0 +1,25 @@
+//! Attributes, names and results that are annotated as an abstract collection
+//! (`Iterable[int]`, `Mapping[str, int]`) and keep the container they are given.
+use crate::common::TestResult;
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: an attribute is the very container it is given, a view
+/// or a generator included, when one or several types reach it.
+#[test]
+fn attributes_keep_what_they_are_given() -> TestResult {
+    verified_program("abstract_attributes").map(drop)
+}
+
+/// Behaviour, against `CPython`: a result, a name bound twice and a name without an
+/// annotation that reads one of them.
+#[test]
+fn results_and_names_keep_what_they_are_given() -> TestResult {
+    verified_program("abstract_results_and_names").map(drop)
+}
+
+/// Behaviour, against `CPython`: what a subclass gives its base, an override, a
+/// protocol, a dataclass and a class with type parameters.
+#[test]
+fn classes_share_the_types_of_a_slot() -> TestResult {
+    verified_program("abstract_slots_of_classes").map(drop)
+}

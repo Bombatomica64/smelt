@@ -128,7 +128,7 @@ impl ModuleBuilder<'_> {
         let listed = self.intern_type(Type::List(item));
         let whole = |this: &mut Self, member: smelt_hir::ExprId, inner: &mut Body| {
             let items = this.items_view(member, None, inner);
-            let list = this.iterable_as_list(items, inner);
+            let list = this.drained_as_list(items, inner);
             Ok(if Self::expr_ty(inner, list) == listed { list } else { inner.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: list }, ty: listed, span }) })
         };
         self.union_member_dispatch(value, span, body, whole).ok()

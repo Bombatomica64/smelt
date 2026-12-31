@@ -170,6 +170,9 @@ impl ModuleBuilder<'_> {
             return self.protocol_method_expr(ProtocolMethodCall { receiver: value, method: "__iter__".to_owned(), args: Vec::new() }, body);
         }
         if matches!(self.ctx.krate.types.get(yield_ty), Some(Type::Union(_))) {
+            if let Some(listed) = self.live_list(value, body) {
+                return Ok(listed);
+            }
             let span = Self::expr_span(body, value);
             // The caller reports one that is no iterable.
             let steps = self.union_steps(value, TextRange::new(span.start.into(), span.end.into()), body);

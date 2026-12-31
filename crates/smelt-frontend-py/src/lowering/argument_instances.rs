@@ -149,7 +149,7 @@ impl ModuleBuilder<'_> {
         };
         let ty = self.intern_type(container);
         self.abstract_containers.insert(ty);
-        Ok(Some(ty))
+        Ok(Some(self.reaching_type(annotation).unwrap_or(ty)))
     }
 
     /// The type of a variable annotated `annotation`, which lowers to

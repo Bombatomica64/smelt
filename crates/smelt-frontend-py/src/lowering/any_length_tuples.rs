@@ -121,6 +121,14 @@ impl ModuleBuilder<'_> {
             return Ok(given);
         }
         let whole = self.whole_tuple(given, body);
+        // A range where only a list of its numbers is taken.
+        let whole_ty = Self::expr_ty(body, whole);
+        if self.is_range(whole_ty) && !self.is_value_of(whole_ty, slot) {
+            let numbers = self.viewed_type(whole_ty);
+            if self.is_value_of(numbers, slot) {
+                return Ok(self.items_view(whole, None, body));
+            }
+        }
         if let Some(declared) = self.declared_frozen_set(slot)
             && self.frozen_members(Self::expr_ty(body, whole)).is_some()
         {
