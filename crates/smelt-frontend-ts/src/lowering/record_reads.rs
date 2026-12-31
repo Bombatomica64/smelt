@@ -33,7 +33,7 @@ use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
-use super::js_text::js_str_text;
+use super::js_text::{js_str_text, number_text};
 use super::presence_tested_locals::PresenceTest;
 use super::stdlib::present_callee::not_a_function_message;
 use super::support::source_spelling;
@@ -1298,7 +1298,7 @@ fn continues_optional_chain(expression: &Expression<'_>) -> bool {
 fn spelled_key(key: &Expression<'_>) -> Option<String> {
     match key {
         Expression::StringLiteral(key) => Some(js_str_text(key.value).into_owned()),
-        Expression::NumericLiteral(key) => Some(key.value.to_string()),
+        Expression::NumericLiteral(key) => Some(number_text(key.value)),
         _ => None,
     }
 }

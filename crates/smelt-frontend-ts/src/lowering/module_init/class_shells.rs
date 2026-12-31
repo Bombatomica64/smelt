@@ -55,8 +55,13 @@ impl ModuleBuilder<'_> {
                 wanted.insert(base.name.to_string());
             }
         }
+        let mut waiting = HashSet::new();
         for (name, class) in classes {
             if !wanted.contains(name) || self.classes.contains(name) {
+                continue;
+            }
+            if self.waits_for_its_base(class, &waiting) {
+                waiting.insert(name);
                 continue;
             }
             if self.has_computed_base(class) {
@@ -68,6 +73,48 @@ impl ModuleBuilder<'_> {
                 this.class_declaration_named(class, Some(name), None)
             });
             errors.extend(declared.err());
+        }
+    }
+
+    /// Whether `class` extends what a call makes for a `const`, and that call is not
+    /// lowered yet, or one of `waiting`, which do.
+    fn waits_for_its_base(&self, class: &Class<'_>, waiting: &HashSet<&str>) -> bool {
+        let extends_one = (class.heritage.as_ref()).is_some_and(|heritage| {
+            matches!(heritage.expression.without_parentheses(), Expression::Identifier(base)
+                if waiting.contains(base.name.as_str()))
+        });
+        let place = (class.span.start, class.span.end);
+        extends_one
+            || (self.ctx.class_copies.made_base(&self.module_key, place)).is_some()
+                && self.heritage_statics_owner(class).is_none()
+    }
+
+    /// Declares the classes that `function` of `program`, a copy for them
+    /// (`crate::class_copies`), names and that are not declared yet: one that extends
+    /// what another copy makes can be only when that copy is lowered.
+    pub(super) fn declare_given_classes(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        program: &Program<'_>,
+    ) {
+        let Some(id) = &function.id else {
+            return;
+        };
+        let given = (self.ctx.class_copies)
+            .given_to(&self.module_key, id.name.as_str())
+            .to_vec();
+        for (class, local) in given {
+            if self.classes.contains(&local) {
+                continue;
+            }
+            if class.module == self.module_key {
+                // The class's own lowering reports what is wrong with it.
+                let names = BTreeSet::from([class.name]);
+                self.declare_class_shells(program, &names, &mut Vec::new());
+            } else {
+                super::super::declare_given_class(&class, self.ctx, self.ts_facts, self.trust);
+                self.bind_declaration(&class, &local);
+            }
         }
     }
 
@@ -219,7 +266,23 @@ impl ModuleBuilder<'_> {
             })
             .chain(shell.constructor)
             .chain(shell.methods.iter().copied())
-            .chain(shell.static_methods.iter().copied())
+            .chain(shell.static_methods.iter().copied());
+        // The frame of the class, where it has one (`decls::evaluation_statics`).
+        let frame = (self.ctx.evaluation_statics.get(&shell.name))
+            .and_then(|statics| self.classes.item(&statics.frame_text));
+        let frame_class = frame.and_then(|frame| match self.item_ref(frame) {
+            Item::Class(class) => Some(class),
+            _ => None,
+        });
+        let frame_members = frame_class.into_iter().flat_map(|class| {
+            let methods = class.methods.iter().copied();
+            class.constructor.into_iter().chain(methods)
+        });
+        let global = (self.ctx.module_class_frames.get(&shell.name)).map(|(global, _)| *global);
+        let members = members
+            .chain(frame_members)
+            .chain(global)
+            .chain(frame)
             .collect::<Vec<_>>();
         for member in members {
             if let Some(member_name) = self.member_item_name(member) {
@@ -246,6 +309,7 @@ impl ModuleBuilder<'_> {
         match self.item_ref(item) {
             Item::Function(function) => Some(self.symbol_text(function.name)),
             Item::MutableGlobal(global) => Some(self.symbol_text(global.name)),
+            Item::Class(class) => Some(self.symbol_text(class.name)),
             _ => None,
         }
     }

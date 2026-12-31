@@ -26,6 +26,9 @@ pub(in crate::lowering) struct SlotConstructor {
     pub(in crate::lowering) name: Option<Symbol>,
     /// The class's `length`.
     pub(in crate::lowering) length: Option<usize>,
+    /// The class, where this function is its value: every such function is then
+    /// one value, which the class read as an object equals.
+    pub(in crate::lowering) item: Option<smelt_hir::ItemId>,
 }
 
 impl ModuleBuilder<'_> {
@@ -211,7 +214,7 @@ impl ModuleBuilder<'_> {
                 body: inner,
                 name: constructor.name,
                 length: constructor.length.map(FunctionLength::Declared),
-                function_item: None,
+                function_item: constructor.item,
                 this_binding: smelt_hir::ClosureThis::Constructor,
                 span,
             }),

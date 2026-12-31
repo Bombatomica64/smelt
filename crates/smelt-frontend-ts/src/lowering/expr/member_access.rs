@@ -2325,8 +2325,8 @@ impl ModuleBuilder<'_> {
     ///
     /// `KEY` is resolved by the same folding the class-member DECLARATION side
     /// uses (`resolve_static_computed_key_name_expr`), so a const-bound unique
-    /// symbol, a well-known `Symbol.<name>` and a `Symbol.for(..)` registry
-    /// symbol all name the member they declared. Answering `None` leaves the
+    /// symbol, a well-known `Symbol.<name>`, a `Symbol.for(..)` registry
+    /// symbol, a text and a number all name the member they declared. Answering `None` leaves the
     /// ordinary index lowering in charge, which is what every other key gets.
     ///
     /// The member must actually exist on the receiver's type: a folded key that
@@ -2357,25 +2357,36 @@ impl ModuleBuilder<'_> {
         ) {
             return Ok(None);
         }
-        // SYMBOL keys only. A string or numeric key resolves through the
-        // ordinary index lowering, and it has to: a class with an index
-        // signature (`[key: string]: T`) answers `class_field_type` for every
-        // name, so folding `bag["a"]` into a named field read would take a
-        // keyed-store read and turn it into a member that does not exist. A
-        // symbol is never an index-signature key, so it is unambiguous -- and it
-        // is the case that had no other path.
-        let Some((name, true)) = self.resolve_static_computed_key_name_expr(&member.expression)
+        let Some((name, is_symbol)) =
+            self.resolve_static_computed_key_name_expr(&member.expression)
         else {
             return Ok(None);
         };
-        let field = self.intern_symbol_key(&name);
+        let access_receiver_ty = self.optional_receiver_inner_type(receiver_ty);
+        // A symbol is never the key of an index signature. A text or a number
+        // may be one of its keys, so the member must be declared by its name;
+        // a function is left to the lookup that gives a method its receiver.
+        let (field, field_ty) = if is_symbol {
+            let field = self.intern_symbol_key(&name);
+            let Ok(field_ty) = self.class_field_type(access_receiver_ty, field) else {
+                return Ok(None);
+            };
+            (field, field_ty)
+        } else {
+            // `value["#hidden"]` reads the property of that text, never the
+            // private field `#hidden`.
+            if name.starts_with('#') {
+                return Ok(None);
+            }
+            let field = self.intern_source_name(&name);
+            let Some(field_ty) = self.declared_data_member_type(access_receiver_ty, field)? else {
+                return Ok(None);
+            };
+            (field, field_ty)
+        };
         if self.keyed_receiver(receiver, Some(field), body)? != receiver {
             return Ok(None);
         }
-        let access_receiver_ty = self.optional_receiver_inner_type(receiver_ty);
-        let Ok(field_ty) = self.class_field_type(access_receiver_ty, field) else {
-            return Ok(None);
-        };
         let span = self.span(member.span.start, member.span.end);
         let optional_access = self.tests_object(member, body)
             || matches!(
@@ -2395,6 +2406,21 @@ impl ModuleBuilder<'_> {
             ty: field_ty,
             span,
         })))
+    }
+
+    /// The type of the member `field` of `receiver_ty` where the type declares
+    /// it by that name and it is no function.
+    fn declared_data_member_type(
+        &mut self,
+        receiver_ty: smelt_hir::TypeId,
+        field: smelt_hir::Symbol,
+    ) -> Result<Option<smelt_hir::TypeId>, SmeltError> {
+        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(receiver_ty).cloned()
+        else {
+            return Ok(None);
+        };
+        let declared = self.declared_class_member_type(receiver_ty, name, &args, field)?;
+        Ok(declared.filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Function(_)))))
     }
 
     /// The class-typed value under a type assertion to an erased type, or

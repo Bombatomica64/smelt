@@ -47,7 +47,10 @@ impl ModuleBuilder<'_> {
             if self.names_class_in_time(binding.name.as_str()) {
                 continue;
             }
-            if self.chooses_class(written) {
+            let is_made = (self.ctx.class_copies)
+                .kept(&self.module_key, binding.span.start)
+                .is_some();
+            if !is_made && self.chooses_class(written) {
                 return Err(
                     self.class_choice_outside_module_body(binding.name.as_str(), declarator.span)
                 );

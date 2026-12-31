@@ -11,6 +11,47 @@ use oxc::syntax::operator::{AssignmentOperator, BinaryOperator, UnaryOperator};
 use smelt_hir::{AsyncOp, BinOp, Body, Expr, ExprKind, Literal, Stmt, Type, UnaryOp};
 
 impl ModuleBuilder<'_> {
+    /// What a constructor whose instance is `this_local` answers with `return given`: the
+    /// instance where that is nothing.
+    fn constructor_answer(
+        &self,
+        given: Option<smelt_hir::ExprId>,
+        this_local: smelt_hir::LocalId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let own_ty = Self::local_ty(body, this_local);
+        let own = body.push_expr(Expr {
+            kind: ExprKind::Local(this_local),
+            ty: own_ty,
+            span,
+        });
+        let Some(optional) = given else {
+            return own;
+        };
+        let ty = match self.ctx.krate.types.get(Self::expr_ty(body, optional)) {
+            Some(Type::Optional(inner, _)) => *inner,
+            Some(Type::Unknown) => Self::expr_ty(body, optional),
+            _ => return optional,
+        };
+        let answer = body.push_expr(Expr {
+            kind: ExprKind::OptionalCoalesce {
+                optional,
+                fallback: own,
+            },
+            ty,
+            span,
+        });
+        if self.ctx.krate.types.get(ty) != Some(&Type::Unknown) {
+            return answer;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: answer },
+            ty: own_ty,
+            span,
+        })
+    }
+
     /// Type hint for the value of a `return` statement in the current function.
     ///
     /// For a synchronous function this is simply the declared return type. For
@@ -272,15 +313,11 @@ impl ModuleBuilder<'_> {
                     }
                     given => given,
                 };
-                // A bare `return;` in a constructor still answers the instance.
-                let answer = match (returned, self.fn_ctx.constructor_this) {
-                    (None, Some(this_local)) => Some(body.push_expr(Expr {
-                        kind: ExprKind::Local(this_local),
-                        ty: Self::local_ty(body, this_local),
-                        span: self.span(return_stmt.span.start, return_stmt.span.end),
-                    })),
-                    (given, _) => given,
-                };
+                let mut answer = returned;
+                if let Some(this_local) = self.fn_ctx.constructor_this {
+                    let span = self.span(return_stmt.span.start, return_stmt.span.end);
+                    answer = Some(self.constructor_answer(answer, this_local, span, body));
+                }
                 if self.fn_ctx.verifies_assertion_plan {
                     self.verify_planned_assertions(return_stmt.span, body);
                 }

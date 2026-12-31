@@ -952,7 +952,9 @@ impl ModuleBuilder<'_> {
         // is what the body reads, so the use converts it to the hint. So are
         // fixed parameters where the hint has a rest list (`function (x) { .. }`
         // at `(...args: number[]) => number`), unless the list and they are all
-        // untyped: the slot passes any arguments on by position.
+        // untyped: the slot passes any arguments on by position. And so is a
+        // parameter with a type where the hint's is untyped
+        // (`function (of: Person) { .. }` at `(of: any) => void`).
         let is_untyped =
             |ty: smelt_hir::TypeId| matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown));
         let is_untyped_list = |list: &smelt_hir::TypeId| matches!(self.ctx.krate.types.get(*list), Some(&Type::List(item)) if is_untyped(item));
@@ -970,6 +972,9 @@ impl ModuleBuilder<'_> {
                     && rest_index.is_none_or(|index| {
                         let own = params.get(index).map(|param| param.ty);
                         hinted.rest == rest_index && hinted.params.get(index).copied() == own
+                    })
+                    && !params.iter().zip(&hinted.params).any(|(own, at)| {
+                        self.type_holds_erased_part(*at) && !self.type_holds_erased_part(own.ty)
                     }) =>
             {
                 ty

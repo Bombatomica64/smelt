@@ -130,6 +130,7 @@ mod catch_region;
 mod cfg_queries;
 mod claimed_answer;
 mod class_getter_slot;
+mod class_items;
 mod class_keyed_read;
 mod class_keyed_write;
 pub(crate) mod class_receivers;
@@ -395,6 +396,8 @@ pub(crate) struct EmitContext {
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`
     /// entry is for; computed on first ask.
     pub(crate) constructs_like: std::cell::OnceCell<bool>,
+    /// See [`class_items`].
+    class_constructors: std::cell::OnceCell<class_items::ClassConstructors>,
     /// The closure each function-typed slot provably holds, computed on first
     /// ask ([`slot_function_names`]).
     slot_functions: std::cell::OnceCell<slot_function_names::SlotFunctions>,
@@ -817,6 +820,7 @@ impl EmitContext {
             initializes_again: std::cell::OnceCell::new(),
             record_storages: std::cell::OnceCell::new(),
             constructs_like: ::std::cell::OnceCell::new(),
+            class_constructors: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
             shared_locals: ::std::cell::OnceCell::new(),

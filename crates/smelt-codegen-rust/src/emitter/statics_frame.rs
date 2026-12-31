@@ -25,6 +25,8 @@
 //! another evaluation's class, though both are the same Rust struct. It also
 //! carries that class value, as what `x.constructor` answers.
 
+use std::collections::HashSet;
+
 use smelt_hir::{Symbol, Type};
 use smelt_mir::{Mir, MirClass};
 use smelt_stdlib::runtime_symbols::markers::{
@@ -187,15 +189,12 @@ impl FunctionEmitter<'_> {
         // An inherited static is an own property of the subclass only once
         // the subclass has written it (`decls::evaluation_statics`); until
         // then `for...in` reaches it through the prototype chain.
-        for (descriptor, own_flag) in self.inherited_static_descriptors(frame_class) {
-            let key = self.symbol_source_name(descriptor.name)?;
-            let own = match own_flag {
-                Some(flag) => format!(
-                    "smelt_struct_value.0.borrow().{}",
-                    self.context.names().field_text(self.mir, flag)
-                ),
-                None => "false".to_owned(),
-            };
+        for slot in crate::classes::inherited_static_slots(self.mir, frame_class) {
+            let key = self.symbol_source_name(slot.name)?;
+            let own = format!(
+                "smelt_struct_value.0.borrow().{}",
+                self.context.names().field_text(self.mir, slot.own)
+            );
             fields.push(format!("SmeltUnknown::Array(vec![SmeltUnknown::String({key:?}.into()), SmeltUnknown::Bool({own})].into())"));
         }
         let field_list = fields.join(", ");
@@ -279,32 +278,18 @@ impl FunctionEmitter<'_> {
                 value.delimited()
             ));
         }
-        for (descriptor, _) in self.inherited_static_descriptors(frame_class) {
-            let (Some(getter), Some(setter)) = (
-                descriptor.getter.and_then(|id| self.function_by_id(id)),
-                descriptor.setter.and_then(|id| self.function_by_id(id)),
-            ) else {
-                continue;
-            };
-            let (
-                smelt_mir::HirOrigin::ClassMethod {
-                    method: get_method, ..
-                },
-                smelt_mir::HirOrigin::ClassMethod {
-                    method: set_method, ..
-                },
-            ) = (getter.origin, setter.origin)
-            else {
-                continue;
-            };
+        for descriptor in self.static_accessors(frame_class) {
             let key = self.symbol_source_name(descriptor.name)?.to_owned();
-            let get_name = self.method_rust_name(get_method)?;
-            let set_name = self.method_rust_name(set_method)?;
-            let read = self.erase_rendered(
-                &RustExpr::chain(format!("smelt_frame.{get_name}()")),
-                descriptor.read_ty,
-            )?;
-            get_arms.push_str(&format!("{key:?} => {}, ", read.delimited()));
+            if let Some(get_name) = self.accessor_method(descriptor.getter)? {
+                let read = self.erase_rendered(
+                    &RustExpr::chain(format!("smelt_frame.{get_name}()")),
+                    descriptor.read_ty,
+                )?;
+                get_arms.push_str(&format!("{key:?} => {}, ", read.delimited()));
+            }
+            let Some(set_name) = self.accessor_method(descriptor.setter)? else {
+                continue;
+            };
             let write_ty = descriptor.write_ty.unwrap_or(descriptor.read_ty);
             let value = self.extract_rendered(
                 &RustExpr::path("smelt_static_value"),
@@ -316,7 +301,7 @@ impl FunctionEmitter<'_> {
                 value.delimited()
             ));
         }
-        if get_arms.is_empty() {
+        if get_arms.is_empty() && set_arms.is_empty() {
             return Ok(String::new());
         }
         let key_text = "let smelt_static_key = match smelt_args.first() { Some(SmeltUnknown::String(smelt_key)) => smelt_key.to_string(), _ => return Ok(SmeltUnknown::Undefined) };";
@@ -328,25 +313,38 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// The accessor descriptors of a subclass frame's inherited statics, each
-    /// with the hidden field recording whether the subclass has written its
-    /// own value (`crate::classes::inherited_static_slots`).
-    fn inherited_static_descriptors<'class>(
+    /// The statics of the frame `frame_class` that a getter or a setter answers: its
+    /// own, those it inherits as a value (`crate::classes::inherited_static_slots`),
+    /// and those of the frames it extends that it does not have itself.
+    fn static_accessors(&self, frame_class: &MirClass) -> Vec<&smelt_mir::MirDescriptor> {
+        let mut known = HashSet::new();
+        let mut accessors = Vec::new();
+        let mut next = crate::classes::find_class(self.mir, frame_class.name);
+        while let Some(class) = next {
+            accessors.extend(
+                (class.descriptors.iter()).filter(|descriptor| !known.contains(&descriptor.name)),
+            );
+            known.extend(class.descriptors.iter().map(|descriptor| descriptor.name));
+            known.extend(class.fields.iter().map(|field| field.name));
+            next = (class.base).and_then(|base| crate::classes::find_class(self.mir, base));
+        }
+        accessors
+    }
+
+    /// The Rust name of the method an accessor half is.
+    fn accessor_method(
         &self,
-        frame_class: &'class MirClass,
-    ) -> Vec<(&'class smelt_mir::MirDescriptor, Option<Symbol>)> {
-        let slots = crate::classes::inherited_static_slots(self.mir, frame_class);
-        frame_class
-            .descriptors
-            .iter()
-            .map(|descriptor| {
-                let own = slots
-                    .iter()
-                    .find(|slot| slot.name == descriptor.name)
-                    .map(|slot| slot.own);
-                (descriptor, own)
-            })
-            .collect()
+        half: Option<smelt_mir::FuncId>,
+    ) -> Result<Option<String>, EmitError> {
+        match half
+            .and_then(|id| self.function_by_id(id))
+            .map(|function| function.origin)
+        {
+            Some(smelt_mir::HirOrigin::ClassMethod { method, .. }) => {
+                self.method_rust_name(method).map(Some)
+            }
+            _ => Ok(None),
+        }
     }
 
     /// The erased constructor of per-evaluation class `owner` for the frame
@@ -455,12 +453,16 @@ impl FunctionEmitter<'_> {
 /// The entries an erased instance of `class` carries for the statics frames it
 /// was constructed by, as `(key, value)` texts read off `self`: the identity of
 /// each, which `instanceof` compares, and the class value of its own, which
-/// `constructor` answers. Empty for a class evaluated once.
+/// `constructor` answers. Empty for a class evaluated once, and for a frame: it is
+/// a class itself, whose identity is its own though it holds its base's frame.
 pub(crate) fn owner_frame_entries(
     mir: &Mir,
     context: &EmitContext,
     class: &MirClass,
 ) -> Vec<(String, String)> {
+    if class.statics_of.is_some() {
+        return Vec::new();
+    }
     let base = if context.is_reference_class(class.name) {
         "self.0.borrow()"
     } else {
