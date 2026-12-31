@@ -270,15 +270,14 @@ impl ModuleBuilder<'_> {
         // The frame of the class, where it has one (`decls::evaluation_statics`).
         let frame = (self.ctx.evaluation_statics.get(&shell.name))
             .and_then(|statics| self.classes.item(&statics.frame_text));
-        let frame_members = frame
-            .into_iter()
-            .flat_map(|frame| match self.item_ref(frame) {
-                Item::Class(frame) => frame
-                    .constructor
-                    .into_iter()
-                    .chain(frame.methods.iter().copied()),
-                _ => None.into_iter().chain([].iter().copied()),
-            });
+        let frame_class = frame.and_then(|frame| match self.item_ref(frame) {
+            Item::Class(class) => Some(class),
+            _ => None,
+        });
+        let frame_members = frame_class.into_iter().flat_map(|class| {
+            let methods = class.methods.iter().copied();
+            class.constructor.into_iter().chain(methods)
+        });
         let global = (self.ctx.module_class_frames.get(&shell.name)).map(|(global, _)| *global);
         let members = members
             .chain(frame_members)

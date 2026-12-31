@@ -78,6 +78,21 @@ fn a_constant_holds_the_class_a_call_makes() -> TestResult {
     )
 }
 
+/// Behaviour: the name of a class expression is bound inside the class only: a
+/// `const` or type of that name around it keeps its own meaning. A made class
+/// fills a slot of a constructor type in a list, a tuple and beside a spread.
+///
+/// Type preservation: a function constructs the class the `const` holds.
+#[test]
+fn a_constant_has_the_name_of_its_class() -> TestResult {
+    let program = verified_program("constants_named_as_their_class", &[])?;
+    let area = generated_fn(&program, "area")?;
+    ensure(
+        area.contains("SMELT_GLOBAL_BOX") && !area.contains("SmeltUnknown"),
+        format!("`area` does not construct the class `Box` holds in:\n{area}"),
+    )
+}
+
 /// Behaviour: the class made of a generic class is as generic as that one.
 ///
 /// Type preservation: its fields have the types of the arguments, so that a function

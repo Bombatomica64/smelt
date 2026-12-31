@@ -15,7 +15,7 @@ class Entry {
   constructor(public name: string, again: boolean) {
     const before = last;
     last = this;
-    if (again) return before as Entry;
+    if (again && before) return before;
   }
 }
 console.log(new Entry("a", true).name, new Entry("b", true).name, new Entry("c", false).name);

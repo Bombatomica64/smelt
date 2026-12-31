@@ -9,9 +9,9 @@ class Point { constructor(public x: number, public y: string = "z") {} }
 class Empty { q = 1; }
 const MadePoint = plain(Point);
 const MadeEmpty = plain(Empty);
-console.log(new MadePoint(1).x, new MadePoint(1, "q").y, new MadePoint(1).y, new MadeEmpty(1, 2).q);
+console.log(new MadePoint(1).x, new MadePoint(1, "q").y, new MadePoint(1).y, new (MadeEmpty as Made as new (...args: any[]) => Empty)(1, 2).q);
 
 class Direct extends Empty {
-  constructor(...args: string[]) { super(...([noted("ran"), ...args] as [])); }
+  constructor(...args: string[]) { super(...([noted("ran"), ...args] as unknown as [])); }
 }
 console.log(new Direct("a").q, log.join());

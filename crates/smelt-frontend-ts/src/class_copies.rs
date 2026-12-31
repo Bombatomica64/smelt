@@ -999,18 +999,17 @@ impl<'p> Search<'_, 'p> {
             else {
                 continue;
             };
-            let after = match copy.filter(|copy| !self.open.contains(copy)) {
-                Some(finished) => self.copies.get(finished)?.standing.after,
-                None => {
-                    let unit = self.unit(maker.0).filter(|unit| unit.key == *module)?;
-                    let (name, _) = unit.name_of(*unit.classes.get(class)?)?;
-                    standing.names.insert(*index, name.to_owned());
-                    beside.push((name, *class));
-                    Some(After {
-                        class: *class,
-                        within: copy.map_or(0, ordinal),
-                    })
-                }
+            let after = if let Some(finished) = copy.filter(|copy| !self.open.contains(copy)) {
+                self.copies.get(finished)?.standing.after
+            } else {
+                let unit = self.unit(maker.0).filter(|unit| unit.key == *module)?;
+                let (name, _) = unit.name_of(*unit.classes.get(class)?)?;
+                standing.names.insert(*index, name.to_owned());
+                beside.push((name, *class));
+                Some(After {
+                    class: *class,
+                    within: copy.map_or(0, ordinal),
+                })
             };
             if let Some(after) = after
                 && (standing.after).is_none_or(|last| last.class < after.class)
@@ -1370,6 +1369,7 @@ impl<'p> Search<'_, 'p> {
                 generic: copy.generic.clone(),
             });
         }
+        #[expect(clippy::iter_over_hash_type, reason = "keyed inserts, one per maker")]
         for (maker, making) in &self.makers {
             if !making.is_read
                 && let Some(function) = self.function(*maker)
@@ -1908,7 +1908,7 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
         {
             let class = TSTypeQueryExprName::new_identifier_reference(
                 name.span,
-                &*self.allocator.alloc_str(class),
+                self.allocator.alloc_str(class),
                 &self.builder,
             );
             *ty = TSType::new_ts_type_query(reference.span, class, None, &self.builder);

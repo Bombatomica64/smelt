@@ -89,7 +89,7 @@ fn declared_function<'a>(
 
 /// The function that `declaration`, a `const` of one name, holds, as a declaration
 /// of that name; the initializer is taken out of it.
-pub(crate) fn function_of_const<'a>(
+pub fn function_of_const<'a>(
     declaration: &mut VariableDeclaration<'a>,
     builder: &AstBuilder<'a>,
     allocator: &'a Allocator,

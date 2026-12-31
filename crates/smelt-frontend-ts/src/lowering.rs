@@ -958,7 +958,7 @@ pub fn predeclare_program_types(
 
 /// Parse the module at `path`. Nothing of it is changed, except that a statement
 /// that gives a prototype several members is one per member.
-pub(crate) fn parse_as_written<'a>(
+pub fn parse_as_written<'a>(
     allocator: &'a Allocator,
     source: &'a str,
     path: &str,
@@ -1056,10 +1056,10 @@ pub fn declare_early_bindings(
     options: FrontendOptions<'_>,
 ) -> Result<(), Vec<SmeltError>> {
     let key = ctx.module_key(path);
-    match ctx.early_declarations.get(&key).cloned() {
-        Some(early) => declare_early(&early, (source, path), file_id, ctx, options),
-        None => Ok(()),
-    }
+    let Some(early) = ctx.early_declarations.get(&key).cloned() else {
+        return Ok(());
+    };
+    declare_early(&early, (source, path), file_id, ctx, options)
 }
 
 /// Declares the class `class` for the copy of a function in another module that is

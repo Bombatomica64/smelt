@@ -30,13 +30,12 @@ impl ModuleBuilder<'_> {
     pub(super) fn anonymous_class_name(
         class: &oxc::ast::ast::Class<'_>,
     ) -> smelt_hir::SynthesizedName {
-        let mut name = format!("__smelt_anon_class_{}", class.span.start);
+        let start = class.span.start;
         // A copy (`crate::class_copies`) ends later than its body.
-        let copy = class.span.end.saturating_sub(class.body.span.end);
-        if copy > 0 {
-            name.push_str(&format!("_{copy}"));
-        }
-        smelt_hir::SynthesizedName::new(name)
+        smelt_hir::SynthesizedName::new(match class.span.end.saturating_sub(class.body.span.end) {
+            0 => format!("__smelt_anon_class_{start}"),
+            copy => format!("__smelt_anon_class_{start}_{copy}"),
+        })
     }
 
     /// Give a named class EXPRESSION its own type symbol when its name is a
@@ -1404,7 +1403,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// What `lower` makes of the class expression `class`. Its name is bound
-    /// inside the class only: a class around it of that name keeps it.
+    /// inside the class only: around it the name is what it was.
     pub(in crate::lowering) fn with_class_name_inside<T>(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
@@ -1415,9 +1414,7 @@ impl ModuleBuilder<'_> {
         };
         let outer = self.classes.outer_class(id.name.as_str());
         let lowered = lower(self);
-        if outer.is_class() {
-            self.classes.restore_name(id.name.as_str(), outer);
-        }
+        self.classes.restore_name(id.name.as_str(), outer);
         lowered
     }
 

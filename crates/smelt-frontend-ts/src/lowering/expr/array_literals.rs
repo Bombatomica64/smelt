@@ -556,6 +556,7 @@ impl ModuleBuilder<'_> {
             }
             _ => self.array_element(element, body)?,
         };
+        let value = self.protocol_value_at_slot(value, type_hint, body)?;
         let value = self.value_at_slot(value, type_hint, body);
         self.class_at_object_slot(value, type_hint, body);
         Ok(value)

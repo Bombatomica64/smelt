@@ -21,12 +21,11 @@ function stack(B: Constructor<First>, n: number): Constructor<First> {
 }
 export const made = new (stack(First, 3))().v;
 "))?;
-    let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
     ensure!(
-        messages
+        errors
             .iter()
-            .any(|message| message.contains("(`stack` -> its class -> `stack`)")),
-        "the cycle is not named: {messages:?}"
+            .any(|error| error.message.contains("(`stack` -> its class -> `stack`)")),
+        "the cycle is not named: {errors:?}"
     );
     Ok(())
 }

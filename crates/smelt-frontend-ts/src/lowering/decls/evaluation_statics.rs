@@ -286,10 +286,10 @@ impl ModuleBuilder<'_> {
             .get(class_name)
             .unwrap_or(class_text)
             .to_owned();
-        let (frame, frame_ty) = match (self.ctx.reserved_frames).get(&self.made_at(class)) {
-            Some(reserved) => *reserved,
-            None => self.statics_type(&owner_text),
-        };
+        let reserved = (self.ctx.reserved_frames)
+            .get(&self.made_at(class))
+            .copied();
+        let (frame, frame_ty) = reserved.unwrap_or_else(|| self.statics_type(&owner_text));
         let frame_text = (self.ctx.krate.symbols.get(frame))
             .unwrap_or_default()
             .to_owned();

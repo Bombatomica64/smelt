@@ -313,13 +313,11 @@ impl ModuleBuilder<'_> {
                     }
                     given => given,
                 };
-                let answer = match self.fn_ctx.constructor_this {
-                    Some(this_local) => {
-                        let span = self.span(return_stmt.span.start, return_stmt.span.end);
-                        Some(self.constructor_answer(returned, this_local, span, body))
-                    }
-                    None => returned,
-                };
+                let mut answer = returned;
+                if let Some(this_local) = self.fn_ctx.constructor_this {
+                    let span = self.span(return_stmt.span.start, return_stmt.span.end);
+                    answer = Some(self.constructor_answer(answer, this_local, span, body));
+                }
                 if self.fn_ctx.verifies_assertion_plan {
                     self.verify_planned_assertions(return_stmt.span, body);
                 }

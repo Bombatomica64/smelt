@@ -60,7 +60,7 @@ pub struct ReplacedClasses {
 
 /// The class decorators of a module whose answer is known, by where each starts.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct KnownAnswers {
+pub struct KnownAnswers {
     /// Those whose answer takes the place of the class, and whether each can answer
     /// nothing, which leaves the class.
     pub(crate) other: HashMap<u32, bool>,
@@ -111,7 +111,7 @@ impl ReplacedClasses {
                     let Some(function) = functions.called(path, &decorator.expression) else {
                         return false;
                     };
-                    if function.answers_the_first {
+                    if function.is_the_first {
                         known.same.insert(start);
                     } else {
                         known.other.insert(start, !is_class);
@@ -234,7 +234,7 @@ struct Answers {
     /// Its first parameter.
     first: Option<String>,
     /// Whether it answers nothing but that, or nothing at all.
-    answers_the_first: bool,
+    is_the_first: bool,
     /// How many times it answers.
     count: usize,
     /// The function it writes as its one answer.
@@ -249,7 +249,7 @@ impl Answers {
             .and_then(|first| first.pattern.get_identifier_name());
         Self {
             end,
-            answers_the_first: is_plain && first.is_some(),
+            is_the_first: is_plain && first.is_some(),
             first: first.map(|name| name.to_string()),
             count: 0,
             only_function: None,
@@ -260,7 +260,7 @@ impl Answers {
     fn add(&mut self, answer: &Expression<'_>) {
         self.count = self.count.saturating_add(1);
         let answer = answer.get_inner_expression();
-        self.answers_the_first &= matches!(answer, Expression::Identifier(name)
+        self.is_the_first &= matches!(answer, Expression::Identifier(name)
             if self.first.as_deref() == Some(name.name.as_str()));
         self.only_function = (self.count == 1 && answer.is_function()).then(|| answer.span().start);
     }
@@ -281,7 +281,7 @@ impl FoundFunctions {
     /// Marks the parameter `name` as one that can hold something else.
     fn changed(&mut self, name: &str) {
         for function in &mut self.around {
-            function.answers_the_first &= function.first.as_deref() != Some(name);
+            function.is_the_first &= function.first.as_deref() != Some(name);
         }
         self.unsteady.insert(name.to_owned());
     }
@@ -325,8 +325,7 @@ impl<'a> Visit<'a> for FoundFunctions {
                     self.changed(&name.name);
                 } else if let Some(function) = self.around.last_mut() {
                     // It hides a parameter of that name.
-                    function.answers_the_first &=
-                        function.first.as_deref() != Some(name.name.as_str());
+                    function.is_the_first &= function.first.as_deref() != Some(name.name.as_str());
                 }
             }
         }
@@ -394,7 +393,7 @@ fn can_begin_later(element: &ClassElement<'_>) -> bool {
 
 /// Writes the classes of `program` that one of the decorators `replaced` takes the
 /// place of; see the module docs. `initializers` says whether a decorator can add one.
-pub(crate) fn rewrite<'a>(
+pub fn rewrite<'a>(
     program: &mut Program<'a>,
     replaced: &HashMap<u32, bool>,
     initializers: AddInitializer,
@@ -622,10 +621,8 @@ impl<'a> Writer<'_, 'a> {
         self.name_this(name).visit_expression(&mut value);
         let read = match key {
             PropertyKey::PrivateIdentifier(id) => format!("$own.#{}", id.name),
-            _ => match key.static_name() {
-                Some(key) => format!("$own[{key:?}]"),
-                None => "$own".to_owned(),
-            },
+            _ => (key.static_name())
+                .map_or_else(|| "$own".to_owned(), |key| format!("$own[{key:?}]")),
         };
         let mut parsed = parse(&format!("{read} = $value;"), self.allocator);
         Filling {
