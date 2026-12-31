@@ -166,13 +166,23 @@ fn prepare_in(
         })
         .collect();
     // The path the checker knows a module by is the one it was read at.
-    let answers_nothing = |path: &str, start, end| {
-        shown
-            .get(path)
-            .and_then(|read_at| facts?.type_at(read_at, start, end))
-            .is_some_and(TsType::is_nothing)
+    let read: Vec<_> = (sources.iter())
+        .filter(|source| source.lang.is_typescript())
+        .filter_map(|source| {
+            let path = shown.get(&path_text(&source.canonical))?;
+            Some((path.as_str(), source.source.as_str()))
+        })
+        .collect();
+    let replaced = smelt_frontend_ts::ReplacedClasses::find(&read, facts);
+    let is_called_in_place = |path: &str, start, end| {
+        shown.get(path).is_some_and(|read_at| {
+            replaced.has(read_at, start)
+                || facts
+                    .and_then(|checked| checked.type_at(read_at, start, end))
+                    .is_some_and(TsType::is_nothing)
+        })
     };
-    let detected = detect_specialization_modules(&detection_inputs(sources), &answers_nothing);
+    let detected = detect_specialization_modules(&detection_inputs(sources), &is_called_in_place);
     let guessed = detected
         .iter()
         .filter(|detection| detection.language == HostLanguage::Python)

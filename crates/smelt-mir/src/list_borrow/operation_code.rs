@@ -29,6 +29,8 @@ pub(crate) enum Runs<'v> {
     Calls(Vec<&'v Operand>),
     /// The getters that one of these objects stores as a property of its own.
     OwnGetters(Vec<&'v Operand>),
+    /// The same, only where a literal that spreads these objects reads them.
+    Spreads(&'v [Operand]),
     /// Any getter or setter that one of these objects has.
     Accessors(Vec<&'v Operand>),
     /// A getter of this member of the value.
@@ -126,7 +128,7 @@ impl<'v> Runs<'v> {
             | Rvalue::StructuredClone { operand: value, .. }
             | Rvalue::DictUpdate { other: value, .. }
             | Rvalue::JsonStringify { value, .. } => Self::OwnGetters([value].into()),
-            Rvalue::RecordSpread { sources, .. } => Self::OwnGetters(sources.iter().collect()),
+            Rvalue::RecordSpread { sources, .. } => Self::Spreads(sources),
             Rvalue::UrlSearchParamsNew { init } | Rvalue::HeadersNew { init } => {
                 Self::OwnGetters(init.iter().collect())
             }

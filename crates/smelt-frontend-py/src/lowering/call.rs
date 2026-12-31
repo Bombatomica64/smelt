@@ -42,6 +42,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.member_value_method(call, body, type_hint)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.union_container_call(call, body, type_hint)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.value_of_call(call, body)? {
             return Ok(expr);
         }

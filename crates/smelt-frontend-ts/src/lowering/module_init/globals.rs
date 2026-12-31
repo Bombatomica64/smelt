@@ -88,6 +88,11 @@ impl ModuleBuilder<'_> {
                     .mark_global_object_alias(binding.name.as_str().to_owned());
                 continue;
             }
+            // The class a call makes has its type before the call is lowered.
+            if let Some(ty) = self.kept_class_type(&binding.name, binding.span.start) {
+                self.module_globals.insert(binding.name.to_string(), ty);
+                continue;
+            }
             let folds = declarator
                 .init
                 .as_ref()

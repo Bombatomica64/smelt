@@ -358,6 +358,43 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
+    /// The `Map` or `Set` `collection` as the callback declares what it is handed: a
+    /// parameter annotated `unknown` or `any` takes an entry whatever it holds, also
+    /// one stored through a wider view that the collection's own type does not have.
+    fn collection_at_callback_types(
+        &mut self,
+        collection: smelt_hir::ExprId,
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let mut untyped = [None, None];
+        for (declared, param) in untyped.iter_mut().zip(&arrow.params.items) {
+            if let Some(annotation) = &param.type_annotation {
+                let ty = self.ts_type_to_hir(&annotation.type_annotation)?;
+                *declared = (self.ctx.krate.types.get(ty) == Some(&Type::Unknown)).then_some(ty);
+            }
+        }
+        let [value, key] = untyped;
+        let own = Self::expr_ty(body, collection);
+        let seen = match self.ctx.krate.types.get(own) {
+            Some(Type::Set(member)) => Type::Set(value.or(key).unwrap_or(*member)),
+            Some(Type::JsMap(own_key, held)) => {
+                Type::JsMap(key.unwrap_or(*own_key), value.unwrap_or(*held))
+            }
+            _ => return Ok(collection),
+        };
+        let ty = self.ctx.krate.types.intern(seen);
+        if ty == own {
+            return Ok(collection);
+        }
+        let span = self.span(arrow.span.start, arrow.span.end);
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: collection },
+            ty,
+            span,
+        }))
+    }
+
     /// Lower side-effecting `array.forEach((item) => { ... })` as a normal loop.
     pub(in crate::lowering) fn for_each_statement(
         &mut self,
@@ -407,8 +444,9 @@ impl ModuleBuilder<'_> {
         {
             return Ok(false);
         }
-        if let Some(entry) = self.walked_entry_types(iter_ty) {
-            self.collection_for_each(call, arrow, iter, entry, body, block)?;
+        let collection = self.collection_at_callback_types(iter, arrow, body)?;
+        if let Some(entry) = self.walked_entry_types(Self::expr_ty(body, collection)) {
+            self.collection_for_each(call, arrow, collection, entry, body, block)?;
             return Ok(true);
         }
         // `FormData` is the one keyed collection with no position to read at:

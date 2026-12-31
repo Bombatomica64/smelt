@@ -199,7 +199,10 @@ impl ModuleBuilder<'_> {
         }
         // A binding of the function a per-evaluation class was declared in,
         // which lives in that evaluation's frame (`FrameAlias`).
-        if let Some(alias) = self.scope.alias(name) {
+        // A body that is not lowered inside that function cannot reach it.
+        if let Some(alias) = self.scope.alias(name)
+            && body.local_at(alias.base).is_some()
+        {
             return Ok(Self::frame_alias_expr(alias, self.span(start, end), body));
         }
         // `this` in a static method is the class it was called on
@@ -527,6 +530,10 @@ impl ModuleBuilder<'_> {
             // The local itself is still read at the type it is held at.
             if let Some(read) = body.expr_at_mut(local_expr) {
                 read.ty = base_ty;
+            }
+            if self.is_cast_view(local, body) {
+                let span = self.span(start, end);
+                return Ok(body.push_written_cast(local_expr, ty, span));
             }
             if self
                 .assertion_view(local, body)

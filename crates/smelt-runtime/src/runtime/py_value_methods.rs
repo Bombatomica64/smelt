@@ -442,6 +442,15 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyMapping<K
     fn entry_count(&self) -> usize { self.borrow().len() }
     fn remove_all(&self) { self.borrow_mut().clear(); }
 }
+//~ Through its own operations, which count the changes a loop asks for.
+impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyMapping<K, V> for SmeltPyOrderedDict<K, V> {
+    fn read(&self, key: &K) -> Option<V> { self.get(key) }
+    fn put(&self, key: K, value: V) { self.set(key, value); }
+    fn take(&self, key: &K) -> Option<V> { self.change(|store| store.shift_remove(key)) }
+    fn entries(&self) -> Vec<(K, V)> { self.items().into_vec() }
+    fn entry_count(&self) -> usize { self.store.borrow().len() }
+    fn remove_all(&self) { self.clear(); }
+}
 // @smelt:end
 
 /// The entries that `dict.update(source)` puts in.
@@ -772,7 +781,43 @@ fn smelt_py_deque_method<T: SmeltPyTyped + PartialEq>(deque: &SmeltPyDeque<T>, c
 }
 // @smelt:end
 
+// @smelt:if py_collections
+fn smelt_py_ordered_method<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped>(dict: &SmeltPyOrderedDict<K, V>, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+    match call.method {
+        // @smelt:if iterator_result
+        "__iter__" => Ok(Some(smelt_py_ordered_steps(dict).into_py_value())),
+        // @smelt:end
+        "popitem" => {
+            call.takes_named(&[("last", true)], 0, 1)?;
+            let (key, value) = dict.popitem(call.at(0, "last").is_none_or(SmeltPyValue::truthy))?;
+            Ok(Some(smelt_py_tuple_value(vec![key.into_py_value(), value.into_py_value()])))
+        }
+        "move_to_end" => {
+            call.takes_named(&[("key", false), ("last", true)], 0, 2)?;
+            let Some(key) = call.at(0, "key") else { return Ok(None) };
+            let last = call.at(1, "last").is_none_or(SmeltPyValue::truthy);
+            if key.as_key::<K>("a dict key").is_some_and(|key| dict.move_present(&key, last)) { Ok(Some(SmeltPyValue::None)) } else { Err(smelt_py_key_error(key)) }
+        }
+        _ => smelt_py_dict_method(dict, call, |_| None, || dict.copy().into_py_value()),
+    }
+}
+// @smelt:end
+
 // @smelt:if py_collections & iterator_result
+/// The keys of an `OrderedDict`, one after the other, which raises once the dict
+/// was changed. A loop that was given the last key is over, whatever changed since.
+fn smelt_py_ordered_steps<K: SmeltPyTyped, V: SmeltPyTyped>(dict: &SmeltPyOrderedDict<K, V>) -> SmeltGenerator<K, (), ()> {
+    let (dict, start, mut next, mut is_over) = (dict.clone(), dict.store.borrow().changes, 0_usize, false);
+    SmeltGenerator::new(move |_command| {
+        let store = dict.store.borrow();
+        if is_over { return Ok(SmeltGeneratorResult::Complete(())); }
+        if store.changes != start { return Err(smelt_py_runtime_error("OrderedDict mutated during iteration")); }
+        next += 1;
+        is_over = next >= store.len();
+        Ok(store.get_index(next - 1).map_or(SmeltGeneratorResult::Complete(()), |(key, _)| SmeltGeneratorResult::Yielded(key.clone())))
+    })
+}
+
 /// The items of a deque, one after the other, which raises once the deque was
 /// changed.
 fn smelt_py_deque_steps<T: SmeltPyTyped>(deque: &SmeltPyDeque<T>) -> SmeltGenerator<T, (), ()> {
@@ -911,28 +956,27 @@ fn smelt_py_iterate(value: &SmeltPyValue) -> Result<SmeltGenerator<SmeltPyValue,
             smelt_py_call_method(&held, "__getitem__", &[index], &[]).map(SmeltGeneratorResult::Yielded)
         }));
     }
-    if let SmeltPyValue::Object(object) = value && let Some(iterator) = object.object_method(&SmeltPyArguments::bare(value, "__iter__"))? {
+    let view = value.stored_as::<SmeltPyDictView>();
+    let walked = view.as_ref().map_or(value, |view| &view.0.dict).clone();
+    //~ What a view shows of a key: the value is the one the key has at this step.
+    let shown = move |item: SmeltPyValue| {
+        let Some(view) = view.as_ref().filter(|view| !matches!(view.0.viewed, SmeltPyViewed::Keys)) else { return Ok(SmeltGeneratorResult::Yielded(item)) };
+        let value = smelt_py_call_method(&view.0.dict, "__getitem__", ::std::slice::from_ref(&item), &[]).map_err(|_error| smelt_py_runtime_error("dictionary keys changed during iteration"))?;
+        Ok(SmeltGeneratorResult::Yielded(view.shown(item, || value)))
+    };
+    if let SmeltPyValue::Object(object) = &walked && let Some(iterator) = object.object_method(&SmeltPyArguments::bare(&walked, "__iter__"))? {
         return Ok(SmeltGenerator::new(move |_command| match smelt_py_call_method(&iterator, "__next__", &[], &[]) {
-            Ok(item) => Ok(SmeltGeneratorResult::Yielded(item)),
+            Ok(item) => shown(item),
             Err(error) if SmeltPyException::from_error(&*error).caught_by(&["StopIteration"], false) => Ok(SmeltGeneratorResult::Complete(())),
             Err(error) => Err(error),
         }));
     }
-    let view = value.stored_as::<SmeltPyDictView>();
-    let walked = view.as_ref().map_or(value, |view| &view.0.dict);
-    let items = smelt_py_iterated(walked)?;
-    let is_ordered = walked.type_name() == "OrderedDict";
+    let items = smelt_py_iterated(&walked)?;
     let changing = match walked.parts() { Some(SmeltPyParts::Set(_)) => Some("Set"), Some(SmeltPyParts::Dict(_)) => Some("dictionary"), _ => None };
     Ok(SmeltGenerator::new(move |_command| {
-        //~ A loop that gave the last entry of an `OrderedDict` is over.
-        if is_ordered && next >= items.len() { return Ok(SmeltGeneratorResult::Complete(())); }
-        if let Some(kind) = changing && smelt_py_len(&held)? != SmeltPyInt::from(items.len()) { return Err(smelt_py_runtime_error(&if is_ordered { "OrderedDict mutated during iteration".to_owned() } else { format!("{kind} changed size during iteration") })); }
+        if let Some(kind) = changing && smelt_py_len(&held)? != SmeltPyInt::from(items.len()) { return Err(smelt_py_runtime_error(&format!("{kind} changed size during iteration"))); }
         next += 1;
-        let Some(item) = items.get(next - 1).cloned() else { return Ok(SmeltGeneratorResult::Complete(())) };
-        let Some(view) = view.as_ref().filter(|view| !matches!(view.0.viewed, SmeltPyViewed::Keys)) else { return Ok(SmeltGeneratorResult::Yielded(item)) };
-        //~ The value the key has at this step.
-        let value = smelt_py_call_method(&view.0.dict, "__getitem__", ::std::slice::from_ref(&item), &[]).map_err(|_error| smelt_py_runtime_error("dictionary keys changed during iteration"))?;
-        Ok(SmeltGeneratorResult::Yielded(view.shown(item, || value)))
+        items.get(next - 1).cloned().map_or(Ok(SmeltGeneratorResult::Complete(())), &shown)
     }))
 }
 // @smelt:end

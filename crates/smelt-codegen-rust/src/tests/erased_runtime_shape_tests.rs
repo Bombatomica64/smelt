@@ -42,7 +42,9 @@ export async function run(): Promise<void> {
     // parameters, which the zero-parameter adapter cannot.
     let registered = &source[registration..];
     assert!(
-        registered.contains("SmeltUnknown::Function("),
+        registered.lines().next().is_some_and(
+            |line| line.contains("smelt_erase_callable(") && line.contains("smelt_given1")
+        ),
         "the adapter must register an erased function: {registered}"
     );
 }

@@ -149,7 +149,7 @@ impl ModuleBuilder<'_> {
         };
         let ty = self.intern_type(container);
         self.abstract_containers.insert(ty);
-        Ok(Some(ty))
+        Ok(Some(self.reaching_type(annotation).unwrap_or(ty)))
     }
 
     /// The type of a variable annotated `annotation`, which lowers to
@@ -408,7 +408,8 @@ impl ModuleBuilder<'_> {
     /// subclass of the one written.
     fn is_open_annotation(&self, annotation: &Expr) -> bool {
         ruff_python_ast::helpers::any_over_expr(annotation, |part| {
-            self.abstract_collection_of(part).is_some()
+            // Values of several types reach a place that has their union.
+            (self.abstract_collection_of(part).is_some() && self.resolved_types.slot_types_at(part.start()).len() < 2)
                 || matches!(part, Expr::Subscript(subscript) if expr_type_name(&subscript.value).is_some_and(|name| self.is_generic_class(name)))
         })
     }
@@ -507,6 +508,10 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let name = self.function_instance(function, &solution)?;
+        // The copy that this call asks for is the function it names.
+        if name == function.name.as_str() {
+            return Ok(None);
+        }
         let mut rewritten = call.clone();
         rewritten.func = Box::new(name_expr(&name, call.func.range()));
         let dropped = |param: Option<&str>| param.is_some_and(|known| solution.classes.contains_key(known));

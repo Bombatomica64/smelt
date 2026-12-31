@@ -291,6 +291,9 @@ impl ModuleBuilder<'_> {
                     .generator
                     .then(|| this.initialize_generator_yield_accumulator(function, &mut body));
                 this.fn_ctx.generator = generator_yields;
+                if let Err(error) = this.predeclare_body(&function_body.statements, &mut body) {
+                    errors.push(error);
+                }
                 for statement in crate::lowering::hoisting::hoisted_statements(&function_body.statements) {
                     if let Err(error) = this.statement(statement, &mut body) {
                         errors.push(error);

@@ -11,7 +11,7 @@
 const DYNAMIC_METHODS: &[&str] = &[
     "__getitem__", "__setitem__", "__delitem__", "__next__", "add", "append", "appendleft", "capitalize", "clear", "copy", "count", "difference", "difference_update", "discard", "endswith", "extend",
     "extendleft", "find", "get", "index", "insert", "intersection", "intersection_update", "isalnum", "isalpha", "isdecimal", "isdigit", "isdisjoint", "isspace", "issubset", "issuperset",
-    "items", "join", "keys", "lower", "lstrip", "partition", "pop", "popitem", "popleft", "remove", "removeprefix", "removesuffix", "replace", "reverse", "rfind",
+    "items", "join", "keys", "lower", "lstrip", "move_to_end", "partition", "pop", "popitem", "popleft", "remove", "removeprefix", "removesuffix", "replace", "reverse", "rfind",
     "rindex", "rotate", "rpartition", "rsplit", "rstrip", "setdefault", "sort", "split", "splitlines", "startswith", "strip", "swapcase", "symmetric_difference", "symmetric_difference_update", "title",
     "union", "update", "upper", "values", "zfill",
 ];
@@ -159,7 +159,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// `value`, as the generator of its items where only one says what they are: it has
-    /// no static type, or its class writes an `__iter__` that is or answers one.
+    /// no static type, it is one of several iterables, or its class writes an
+    /// `__iter__` that is or answers one.
     fn stepped(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let yield_ty = Self::expr_ty(body, value);
         if let Some(steps) = self.library_special_method(value, "__iter__", body)? {
@@ -167,6 +168,15 @@ impl ModuleBuilder<'_> {
         }
         if self.iterator_method(yield_ty).is_some_and(|iterator| matches!(self.ctx.krate.types.get(iterator), Some(Type::Generator { .. }))) {
             return self.protocol_method_expr(ProtocolMethodCall { receiver: value, method: "__iter__".to_owned(), args: Vec::new() }, body);
+        }
+        if matches!(self.ctx.krate.types.get(yield_ty), Some(Type::Union(_))) {
+            if let Some(listed) = self.live_list(value, body) {
+                return Ok(listed);
+            }
+            let span = Self::expr_span(body, value);
+            // The caller reports one that is no iterable.
+            let steps = self.union_steps(value, TextRange::new(span.start.into(), span.end.into()), body);
+            return Ok(steps.ok().flatten().unwrap_or(value));
         }
         if !self.is_python_value(yield_ty) {
             return Ok(value);

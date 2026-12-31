@@ -79,7 +79,7 @@ use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Symbol, Type, TypeId, TypeParamDef};
 
 use crate::lowering::ModuleBuilder;
-use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
+use crate::lowering::js_text::{has_lone_surrogate, js_str_text, number_text};
 
 /// What an annotation lowering does with an indexed access over a type
 /// parameter (`T[K]`).
@@ -254,16 +254,12 @@ impl ModuleBuilder<'_> {
                 Argument::StringLiteral(literal) if !has_lone_surrogate(literal.value) => {
                     Some(js_str_text(literal.value).into_owned())
                 }
-                Argument::NumericLiteral(literal) => {
-                    Some(Self::numeric_property_key_name(literal.value))
-                }
+                Argument::NumericLiteral(literal) => Some(number_text(literal.value)),
                 Argument::UnaryExpression(unary)
                     if unary.operator == UnaryOperator::UnaryNegation =>
                 {
                     match &unary.argument {
-                        Expression::NumericLiteral(literal) => {
-                            Some(Self::numeric_property_key_name(-literal.value))
-                        }
+                        Expression::NumericLiteral(literal) => Some(number_text(-literal.value)),
                         _ => None,
                     }
                 }

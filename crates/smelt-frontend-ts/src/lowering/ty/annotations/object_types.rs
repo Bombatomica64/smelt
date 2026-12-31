@@ -23,7 +23,7 @@ impl ModuleBuilder<'_> {
         let TSTypeName::IdentifierReference(name) = &reference.type_name else {
             return false;
         };
-        let symbol = self.intern_type_name(name.name.as_str());
+        let symbol = self.resolve_type_reference_symbol(name.name.as_str());
         self.types.is_callable_object_alias(symbol)
     }
 

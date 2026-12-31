@@ -58,13 +58,8 @@ fn lowering_errors(source: &str, ctx: &mut HirCtx) -> Result<Vec<SmeltError>, St
     }
 }
 
-/// Lower `files` (path, source), dependencies first, with the TypeScript
-/// checker's facts for them, as the transpiler does: which overload a call
-/// resolves to is the checker's answer.
-fn lower_checked(
-    files: &[(&str, &str)],
-    ctx: &mut HirCtx,
-) -> Result<Result<Vec<ModuleId>, Vec<SmeltError>>, String> {
+/// What the TypeScript checker says of `files` (path, source).
+fn checker_facts(files: &[(&str, &str)]) -> Result<smelt_ts_types::TsTypeFacts, String> {
     let inputs = files
         .iter()
         .map(|(path, source)| {
@@ -75,7 +70,17 @@ fn lower_checked(
                 .located_at(location.display().to_string()))
         })
         .collect::<Result<_, String>>()?;
-    let facts = smelt_ts_types::analyze(inputs).map_err(|error| error.to_string())?;
+    smelt_ts_types::analyze(inputs).map_err(|error| error.to_string())
+}
+
+/// Lower `files` (path, source), dependencies first, with the TypeScript
+/// checker's facts for them, as the transpiler does: which overload a call
+/// resolves to is the checker's answer.
+fn lower_checked(
+    files: &[(&str, &str)],
+    ctx: &mut HirCtx,
+) -> Result<Result<Vec<ModuleId>, Vec<SmeltError>>, String> {
+    let facts = checker_facts(files)?;
     Ok(files
         .iter()
         .map(|(path, source)| {
@@ -468,6 +473,7 @@ mod asserted_callback_name_tests;
 mod bigint_tests;
 mod callee_type_param_tests;
 mod category_tests;
+mod class_copies_tests;
 mod class_module_tests;
 mod closed_prototype_tests;
 mod closure_argument_hint_tests;
@@ -505,6 +511,7 @@ mod promise_resolution_tests;
 mod receiver_reuse_tests;
 mod record_intersection_tests;
 mod recursive_alias_tests;
+mod replaced_classes_tests;
 mod source_facts_tests;
 mod specialization_tests;
 mod this_receiver_tests;

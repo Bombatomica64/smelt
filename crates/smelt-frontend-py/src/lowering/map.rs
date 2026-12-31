@@ -125,7 +125,10 @@ impl ModuleBuilder<'_> {
         }
         let operand_ty = Self::expr_ty(body, operand);
         if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::Union(_))) {
-            return self.union_member_dispatch(operand, span, body, |this, member, inner| this.len_of(member, span, inner));
+            return self.union_member_dispatch(operand, span, body, |this, member, inner| {
+                let items = this.items_view(member, None, inner);
+                this.len_of(items, span, inner)
+            });
         }
         if self.is_python_value(operand_ty) {
             // What it holds when it runs answers, by a method the program may

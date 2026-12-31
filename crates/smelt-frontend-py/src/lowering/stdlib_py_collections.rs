@@ -284,6 +284,22 @@ impl ModuleBuilder<'_> {
             _ => None,
         };
         let lowered = self.expression_with_hint(mapping, body, hint)?;
+        self.pairs_of_mapping(lowered, (key, value), span, body)
+    }
+
+    /// The pairs `mapping` holds, as [`Self::py_collection_pairs_list`], and those
+    /// that `call` passes by name.
+    fn given_pairs(&mut self, call: &ruff_python_ast::ExprCall, mapping: Option<&Expr>, (key, value): (Option<TypeId>, Option<TypeId>), body: &mut Body) -> Result<Option<(smelt_hir::ExprId, TypeId, TypeId)>, SmeltError> {
+        if call.arguments.keywords.is_empty() {
+            return mapping.map(|given| self.py_collection_pairs_list(given, key, value, body)).transpose();
+        }
+        let hint = key.zip(value).map(|(key_ty, value_ty)| self.intern_type(Type::Dict(key_ty, value_ty)));
+        let entries = self.dict_of_keywords(mapping, call, hint, body)?;
+        self.pairs_of_mapping(entries, (key, value), self.span(call.range()), body).map(Some)
+    }
+
+    /// The pairs of the mapping `lowered`, at the types `key` and `value` where the context gives them.
+    fn pairs_of_mapping(&mut self, lowered: smelt_hir::ExprId, (key, value): (Option<TypeId>, Option<TypeId>), span: Span, body: &mut Body) -> Result<(smelt_hir::ExprId, TypeId, TypeId), SmeltError> {
         let lowered_ty = Self::expr_ty(body, lowered);
         let pairs = match self.ctx.krate.types.get(lowered_ty).cloned() {
             Some(Type::Dict(dict_key, dict_value)) => {
@@ -430,17 +446,20 @@ impl ModuleBuilder<'_> {
                 }))
             }
             PyCollectionClass::Counter => {
-                if !call.arguments.keywords.is_empty() || args.len() > 1 {
+                if args.len() > 1 || (!args.is_empty() && !call.arguments.keywords.is_empty()) {
                     return Err(SmeltError::unsupported(span, "Counter() takes one iterable or mapping"));
                 }
                 let hinted_key = expected.as_ref().map(|container| container.first);
+                let int_ty = self.intern_type(Type::PyInt);
                 let (ctor, operand, key) = match args.first() {
+                    None if let Some((pairs, counted, _)) = self.given_pairs(call, None, (hinted_key, Some(int_ty)), body)? => {
+                        (smelt_hir::PyCollectionCtor::CounterFromCounts, pairs, counted)
+                    }
                     None => {
                         let declared = hinted_key.ok_or_else(annotate)?;
                         (smelt_hir::PyCollectionCtor::Counter, self.py_collection_empty_list(declared, span, body), declared)
                     }
                     Some(source @ Expr::Dict(_)) => {
-                        let int_ty = self.intern_type(Type::PyInt);
                         let (pairs, counted, _) = self.py_collection_pairs_list(source, hinted_key, Some(int_ty), body)?;
                         (smelt_hir::PyCollectionCtor::CounterFromCounts, pairs, counted)
                     }
@@ -453,7 +472,7 @@ impl ModuleBuilder<'_> {
                 Ok(body.push_expr(HirExpr { kind: ExprKind::PyCollectionNew { ctor, args: vec![operand] }, ty, span }))
             }
             PyCollectionClass::DefaultDict => {
-                if !call.arguments.keywords.is_empty() || args.is_empty() || args.len() > 2 {
+                if args.is_empty() || args.len() > 2 {
                     return Err(SmeltError::unsupported(
                         span,
                         "defaultdict() takes a default factory and an optional mapping",
@@ -461,12 +480,11 @@ impl ModuleBuilder<'_> {
                 }
                 let expected_value = expected.as_ref().map(|container| container.value);
                 let (factory, factory_repr, value) = self.default_factory(&args[0], expected_value, body)?;
-                let (pairs, key) = if let Some(mapping) = args.get(1) {
-                    let hinted_key = expected.as_ref().map(|container| container.first);
-                    let (pairs, mapped_key, _) = self.py_collection_pairs_list(mapping, hinted_key, Some(value), body)?;
+                let hinted_key = expected.as_ref().map(|container| container.first);
+                let (pairs, key) = if let Some((pairs, mapped_key, _)) = self.given_pairs(call, args.get(1), (hinted_key, Some(value)), body)? {
                     (pairs, mapped_key)
                 } else {
-                    let key = expected.as_ref().map(|container| container.first).ok_or_else(annotate)?;
+                    let key = hinted_key.ok_or_else(annotate)?;
                     let entry = self.intern_type(Type::Tuple(vec![key, value]));
                     (self.py_collection_empty_list(entry, span, body), key)
                 };
@@ -480,13 +498,13 @@ impl ModuleBuilder<'_> {
                 }))
             }
             PyCollectionClass::OrderedDict => {
-                if !call.arguments.keywords.is_empty() || args.len() > 1 {
+                if args.len() > 1 {
                     return Err(SmeltError::unsupported(span, "OrderedDict() takes one mapping or list of pairs"));
                 }
                 let hinted_key = expected.as_ref().map(|container| container.first);
                 let hinted_value = expected.as_ref().map(|container| container.value);
-                let (pairs, key, value) = if let Some(mapping) = args.first() {
-                    self.py_collection_pairs_list(mapping, hinted_key, hinted_value, body)?
+                let (pairs, key, value) = if let Some(given) = self.given_pairs(call, args.first(), (hinted_key, hinted_value), body)? {
+                    given
                 } else {
                     let (Some(key), Some(value)) = (hinted_key, hinted_value) else {
                         return Err(annotate());
@@ -758,7 +776,7 @@ impl ModuleBuilder<'_> {
                     None => (Method::MappingPop, vec![key], value),
                 }
             }
-            (PyCollectionClass::DefaultDict | PyCollectionClass::OrderedDict, "setdefault", 2) => {
+            (PyCollectionClass::Counter | PyCollectionClass::DefaultDict | PyCollectionClass::OrderedDict, "setdefault", 2) => {
                 let key = self.py_collection_operand(&args[0], first, "the key", body)?;
                 let default = self.py_collection_operand(&args[1], value, "the default", body)?;
                 (Method::SetDefault, vec![key, default], value)
@@ -915,7 +933,7 @@ impl ModuleBuilder<'_> {
         let (_, operand) = self.py_collection_index_operand(&container, &sub.slice, body)?;
         let index = Self::py_collection_temporary(operand, span, body, block);
         let current = Self::py_collection_subscript_read_lowered(&container, receiver, index, span, body);
-        let rhs = self.expression(&aug.value, body)?;
+        let rhs = self.updating_value(&aug.value, container.value, body)?;
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
         })?;
@@ -967,8 +985,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// `del container[key]` as a statement. Answers whether `sub` subscripted
-    /// a container. A deque position is refused: `CPython` supports it, but
-    /// a keyed delete is what the mappings and `Counter` are used for.
+    /// a container.
     fn py_collection_delete(
         &mut self,
         sub: &ruff_python_ast::ExprSubscript,
@@ -982,15 +999,12 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let span = self.span(sub.range);
-        if container.class == PyCollectionClass::Deque {
-            return Err(SmeltError::unsupported(span, "`del d[i]` on a deque is not supported; use `d.remove(x)`"));
-        }
         let receiver = self.expression(&sub.value, body)?;
         let (_, key) = self.py_collection_index_operand(&container, &sub.slice, body)?;
-        let method = if container.class == PyCollectionClass::Counter {
-            smelt_hir::PyCollectionMethod::CounterDelete
-        } else {
-            smelt_hir::PyCollectionMethod::MappingDelete
+        let method = match container.class {
+            PyCollectionClass::Deque => smelt_hir::PyCollectionMethod::DeleteIndex,
+            PyCollectionClass::Counter => smelt_hir::PyCollectionMethod::CounterDelete,
+            _ => smelt_hir::PyCollectionMethod::MappingDelete,
         };
         let none_ty = self.intern_type(Type::UNDEFINED);
         let delete = Self::py_collection_op(method, receiver, vec![key], none_ty, span, body);
@@ -1198,11 +1212,28 @@ impl ModuleBuilder<'_> {
         Self::block_result(Some(block), answer, body).map(Some)
     }
 
-    /// `dict(container)` of a `defaultdict` or `OrderedDict`: a plain dict of
-    /// its entries.
+    /// The operands of `left == right` where they are dictionaries of two classes:
+    /// the plain dicts of their entries, whose order does not count. Any other
+    /// operands as they are.
+    fn mappings_compared(&mut self, op: CmpOp, (left, right): AskedPair, body: &mut Body) -> AskedPair {
+        let types = [left, right].map(|side| Self::expr_ty(body, side));
+        let classes = types.map(|ty| self.py_collection_of(ty).map(|container| container.class));
+        let is_mapping = |this: &Self, at: usize| classes[at].map_or_else(|| matches!(this.ctx.krate.types.get(types[at]), Some(Type::Dict(..))), |class| class != PyCollectionClass::Deque);
+        if !matches!(op, CmpOp::Eq | CmpOp::NotEq) || classes[0] == classes[1] || !is_mapping(self, 0) || !is_mapping(self, 1) {
+            return (left, right);
+        }
+        let mut entries = |value| {
+            let span = Self::expr_span(body, value);
+            self.py_collection_to_dict(value, span, body).unwrap_or(value)
+        };
+        (entries(left), entries(right))
+    }
+
+    /// `dict(container)` of a `Counter`, `defaultdict` or `OrderedDict`: a plain
+    /// dict of its entries.
     fn py_collection_to_dict(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
         let container = self.py_collection_of(Self::expr_ty(body, value))?;
-        if !container.class.is_mapping() {
+        if container.class == PyCollectionClass::Deque {
             return None;
         }
         // The pairs, collected by the dict conversion every other pair list

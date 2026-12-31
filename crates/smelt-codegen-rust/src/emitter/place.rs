@@ -484,6 +484,9 @@ impl<'mir> FunctionEmitter<'mir> {
         field: Symbol,
     ) -> Option<(Symbol, usize)> {
         let class = crate::classes::find_class(self.mir, class_name)?;
+        let shadows = |candidate: &MirField| {
+            candidate.name == field && candidate.visibility != smelt_hir::Visibility::Hidden
+        };
         if let Some((index, descriptor)) = class
             .descriptors
             .iter()
@@ -505,9 +508,6 @@ impl<'mir> FunctionEmitter<'mir> {
             // those are the BASE's properties, reached through the frame's
             // inherited-static accessor (`decls::evaluation_statics`), so only
             // the frame's own fields shadow its accessors.
-            let shadows = |candidate: &MirField| {
-                candidate.name == field && candidate.visibility != smelt_hir::Visibility::Hidden
-            };
             let instance_storage_shadows = !descriptor.data_descriptor
                 && if class.statics_of.is_some() {
                     class.fields.iter().any(shadows)
@@ -516,6 +516,10 @@ impl<'mir> FunctionEmitter<'mir> {
                 };
             // The field is the nearest property then, whatever a base declares.
             return (!instance_storage_shadows).then_some((class.name, index));
+        }
+        // A field the class declares hides the accessor of a base.
+        if class.fields.iter().any(shadows) {
+            return None;
         }
         // The bases in order (the base chain under single inheritance). A
         // base no interned type names is not searched, as when the search
@@ -2333,7 +2337,7 @@ impl FunctionEmitter<'_> {
                     .mir
                     .types
                     .get(self.operand_ty(index)?)
-                    .is_some_and(Type::is_text)
+                    .is_some_and(|key| key.is_text() || matches!(key, Type::Float | Type::Int))
                     && self.context.demand().has(Need::Unknown) =>
             {
                 let base_text = self.erase(&Operand::Copy(Place::Local(base)))?;

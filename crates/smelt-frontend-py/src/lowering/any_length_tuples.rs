@@ -121,6 +121,14 @@ impl ModuleBuilder<'_> {
             return Ok(given);
         }
         let whole = self.whole_tuple(given, body);
+        // A range where only a list of its numbers is taken.
+        let whole_ty = Self::expr_ty(body, whole);
+        if self.is_range(whole_ty) && !self.is_value_of(whole_ty, slot) {
+            let numbers = self.viewed_type(whole_ty);
+            if self.is_value_of(numbers, slot) {
+                return Ok(self.items_view(whole, None, body));
+            }
+        }
         if let Some(declared) = self.declared_frozen_set(slot)
             && self.frozen_members(Self::expr_ty(body, whole)).is_some()
         {
@@ -135,12 +143,18 @@ impl ModuleBuilder<'_> {
         if held == Some(item) || is_arm {
             return Ok(whole);
         }
-        // Each of several tuples: `path` in `for path in [(1,), (1, 2)]`.
-        if let Some(Type::Union(members)) = self.ctx.krate.types.get(given_ty)
-            && !members.is_empty()
-            && members.iter().all(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::Tuple(_))) || self.any_length_item(*member).is_some())
-        {
-            return self.union_member_dispatch(whole, Self::expr_span(body, whole), body, |this, member, inner| this.tuple_at_slot(member, slot, inner));
+        // The one of several values that is a tuple: `path` in
+        // `for path in [(1,), (1, 2)]`, `xs` in `for xs in ([1], (1, 2))`.
+        if let Some(Type::Union(members)) = self.ctx.krate.types.get(given_ty).cloned() {
+            let (tuples, others): (Vec<_>, Vec<_>) = members.into_iter().partition(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::Tuple(_))) || self.any_length_item(*member).is_some());
+            if tuples.is_empty() || !others.iter().all(|other| self.is_value_of(*other, slot)) {
+                return Ok(whole);
+            }
+            let span = Self::expr_span(body, whole);
+            return self.union_member_dispatch(whole, span, body, |this, member, inner| {
+                let put = this.tuple_at_slot(member, slot, inner)?;
+                Ok(if others.is_empty() || Self::expr_ty(inner, put) == slot { put } else { inner.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: put }, ty: slot, span }) })
+            });
         }
         let list = self.intern_type(Type::List(item));
         let own_items = if held.is_some() { Some(self.items_view(whole, None, body)) } else { self.items_of_tuple(whole, item, body)? };

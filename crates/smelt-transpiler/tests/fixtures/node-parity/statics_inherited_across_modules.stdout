@@ -1,0 +1,8 @@
+ab4 5 3 2 0 2
+Named:named root 2 Named:named root 2 Shape:root 2 Root:root 0
+5 0 named root 5 named root 5 root 0
+3 6 true false 6
+1 root 10 Shape
+2 named root 10 Named
+3 named root 10 10 [ 'unit' ]
+9 10 10

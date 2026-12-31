@@ -94,37 +94,38 @@ pub(super) fn vec_list_locals(
         .iter()
         .copied()
         .filter(|local| is_plain_list_local(mir, function, *local))
-        .filter(|local| !(has_strays && may_hold_a_stray(function, *local)))
         .collect();
     if candidates.is_empty() {
         return candidates;
     }
+    let uses = ListUses::of(function, &candidates);
+    candidates.retain(|local| {
+        uses.of_local(*local)
+            .is_some_and(|list| list.is_spelled_as_vec() && !(has_strays && list.may_hold_a_stray))
+    });
     // A transfer between two locals is only spelled as a bare move when both
     // are `Vec`s, so dropping one can disqualify another: shrink to a fixed
     // point.
     loop {
-        let rejected: HashSet<LocalId> = candidates
+        let kept: HashSet<LocalId> = candidates
             .iter()
             .copied()
             .filter(|local| {
-                let reads = read_tally(function, *local);
-                // A local read only by hand-offs gains nothing from a `Vec`:
-                // its value would be built as a shared list, unwrapped, and
-                // wrapped again where it leaves.
-                let worth_a_vec =
-                    reads.native > 0 || moves_into_candidate(function, *local, &candidates);
-                !every_definition_is_supported(function, *local, &candidates)
-                    || !reads.is_spelled_as_vec()
-                    || !worth_a_vec
+                uses.of_local(*local).is_some_and(|list| {
+                    // A local read only by hand-offs gains nothing from a `Vec`:
+                    // its value would be built as a shared list, unwrapped, and
+                    // wrapped again where it leaves. One that is moved whole into
+                    // another candidate (lowering's chain of temporaries) travels on.
+                    let is_worth_a_vec = list.native > 0
+                        || list.moved_into.iter().any(|dest| candidates.contains(dest));
+                    is_worth_a_vec && list.moved_from.iter().all(|it| candidates.contains(it))
+                })
             })
             .collect();
-        if rejected.is_empty() {
+        if kept.len() == candidates.len() {
             return candidates;
         }
-        candidates.retain(|local| !rejected.contains(local));
-        if candidates.is_empty() {
-            return candidates;
-        }
+        candidates = kept;
     }
 }
 
@@ -149,16 +150,6 @@ pub(crate) fn by_function(mir: &Mir, has_strays: bool) -> HashMap<FuncId, HashSe
             (!lowered.is_empty()).then_some((id, lowered))
         })
         .collect()
-}
-
-/// Whether `local` is given the items of another list, or a list that a call
-/// answers.
-fn may_hold_a_stray(function: &MirFunction, local: LocalId) -> bool {
-    function.blocks.iter().any(|block| {
-        block.statements.iter().any(|statement| {
-            matches!(statement, Statement::Assign { dest, value } | Statement::AssignPlace { place: Place::Local(dest), value } if *dest == local && super::wide_operation::copies_items(value))
-        }) || matches!(&block.terminator, Some(Terminator::Call { dest, .. }) if *dest == local)
-    })
 }
 
 /// Whether `local` is an ordinary definitely-assigned, non-parameter local of
@@ -186,79 +177,9 @@ fn is_list_ty(mir: &Mir, ty: TypeId) -> bool {
     matches!(mir.types.get(ty), Some(Type::List(_)))
 }
 
-/// Whether every write of `local` is a list literal or a move from another
-/// candidate.
-fn every_definition_is_supported(
-    function: &MirFunction,
-    local: LocalId,
-    candidates: &HashSet<LocalId>,
-) -> bool {
-    for block in &function.blocks {
-        for statement in &block.statements {
-            let (dest, value) = match statement {
-                Statement::Assign { dest, value }
-                | Statement::AssignPlace {
-                    place: Place::Local(dest),
-                    value,
-                } => (*dest, value),
-                Statement::DictEntryUpdate { current, .. } if *current == local => return false,
-                Statement::AssignPlace { .. }
-                | Statement::DictEntryUpdate { .. }
-                | Statement::StorageLive(_) => continue,
-            };
-            if dest == local && !is_supported_definition(function, local, value, candidates) {
-                return false;
-            }
-        }
-        match &block.terminator {
-            // A statically resolved call with no unwind edge binds its result
-            // in one plain statement. The MIR verdict already says the callee
-            // hands back a list nothing else holds (its summary's
-            // `returns_fresh_list`), so the binding takes its elements.
-            Some(Terminator::Call {
-                callee: Callee::Static(_, _),
-                dest,
-                unwind: None,
-                ..
-            }) if *dest == local => {}
-            Some(Terminator::Call { dest, .. } | Terminator::Await { dest, .. })
-                if *dest == local =>
-            {
-                return false;
-            }
-            _ => {}
-        }
-    }
-    true
-}
-
-/// Whether `value` is a definition the emitter spells as a `Vec`.
-///
-/// A list literal and a move from another candidate are spelled directly;
-/// every other operation that mints a fresh list is rendered as for a shared
-/// list and its elements taken (`Into::<Vec<_>>::into`), which is free for
-/// the bare `Vec` most of them build and unwraps the uniquely held buffer of
-/// the rest.
-///
-/// A move passes the `Vec` itself, so both locals must hold the same list
-/// type; a move that converts the elements (`string[]` into `unknown[]`) is
-/// not a bare move.
-fn is_supported_definition(
-    function: &MirFunction,
-    local: LocalId,
-    value: &Rvalue,
-    candidates: &HashSet<LocalId>,
-) -> bool {
-    if let Rvalue::Use(Operand::Move(Place::Local(source))) = value {
-        candidates.contains(source) && local_ty(function, *source) == local_ty(function, local)
-    } else {
-        smelt_mir::rvalue_mints_fresh_list(value)
-    }
-}
-
-/// The reads of one local, sorted by how the emitter spells them.
-#[derive(Debug, Clone, Copy, Default)]
-struct ReadTally {
+/// What a body does with one of its lists.
+#[derive(Debug, Default)]
+struct ListUse {
     /// Every read of the local.
     total: usize,
     /// Reads a `Vec` answers in place: an element read or write, a `push`, a
@@ -266,79 +187,257 @@ struct ReadTally {
     native: usize,
     /// Moves that hand the buffer out.
     hand_offs: usize,
+    /// Whether some write gives it a value the emitter does not spell as a `Vec`.
+    is_given_another_value: bool,
+    /// The locals of its type that are moved whole into it.
+    moved_from: Vec<LocalId>,
+    /// The other locals it is moved whole into.
+    moved_into: Vec<LocalId>,
+    /// Whether it is given the items of another list, or a list that a call
+    /// answers.
+    may_hold_a_stray: bool,
 }
 
-impl ReadTally {
+impl ListUse {
     /// Whether every read sits in a position the emitter spells against a
-    /// `Vec`.
-    const fn is_spelled_as_vec(self) -> bool {
-        self.total == self.native.saturating_add(self.hand_offs)
-    }
-
-    /// Adds another tally of the same local.
-    const fn add(self, other: Self) -> Self {
-        Self {
-            total: self.total.saturating_add(other.total),
-            native: self.native.saturating_add(other.native),
-            hand_offs: self.hand_offs.saturating_add(other.hand_offs),
-        }
+    /// `Vec`, and so does every write, if the lists moved into it are `Vec`s.
+    const fn is_spelled_as_vec(&self) -> bool {
+        self.total == self.native.saturating_add(self.hand_offs) && !self.is_given_another_value
     }
 }
 
-/// The reads of `local`, sorted by how the emitter spells them.
+/// The uses of some lists of a body, found in one walk: a walk for each list
+/// makes a long function slow to emit.
 ///
 /// Counts every read and the supported ones through the same walk, so an
 /// rvalue or terminator shape this module has not considered can only lower
 /// the supported tally, never pass unnoticed.
-fn read_tally(function: &MirFunction, local: LocalId) -> ReadTally {
-    let mut tally = ReadTally::default();
-    let count_operand = |counts: &mut ReadTally, operand: &Operand| {
-        counts.total = counts
-            .total
-            .saturating_add(usize::from(operand.reads_local(local)));
-        counts.native = counts
-            .native
-            .saturating_add(usize::from(is_element_read(operand, local)));
-    };
-    // Calling an element (`handlers[0]()`) also passes the list as `this`, which
-    // is the shared array: a second read, in no supported position.
-    let count_receiver = |counts: &mut ReadTally, callee: Option<&Operand>| {
-        let read = callee.is_some_and(|operand| is_element_read(operand, local));
-        counts.total = counts.total.saturating_add(usize::from(read));
-    };
-    for block in &function.blocks {
-        for statement in &block.statements {
-            statement.reads(|read| match read {
-                Read::Base(base) => {
-                    tally.total = tally.total.saturating_add(usize::from(base == local));
-                }
-                Read::Operand(operand) => count_operand(&mut tally, operand),
-            });
-            tally = tally.add(supported_statement_reads(statement, local));
-            if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } =
-                statement
-            {
-                count_receiver(&mut tally, called_value(value));
+struct ListUses<'mir> {
+    /// The body.
+    function: &'mir MirFunction,
+    /// The use of each list asked for.
+    lists: HashMap<LocalId, ListUse>,
+}
+
+impl<'mir> ListUses<'mir> {
+    /// The uses of `lists` in `function`.
+    fn of(function: &'mir MirFunction, lists: &HashSet<LocalId>) -> Self {
+        let unused = lists.iter().map(|it| (*it, ListUse::default()));
+        let mut uses = Self {
+            function,
+            lists: unused.collect(),
+        };
+        for block in &function.blocks {
+            for statement in &block.statements {
+                uses.add_statement(statement);
+            }
+            if let Some(terminator) = &block.terminator {
+                uses.add_terminator(terminator);
             }
         }
-        if let Some(terminator) = &block.terminator {
-            terminator.reads(|operand| count_operand(&mut tally, operand));
-            if let Terminator::Call { callee, .. } = terminator {
-                let called = match callee {
-                    Callee::Indirect(operand) => Some(operand),
-                    Callee::Op(value, _) => called_value(value),
-                    Callee::Static(..) | Callee::Builtin(_) | Callee::BaseInit(_) => None,
-                };
-                count_receiver(&mut tally, called);
-            }
-            if let Terminator::Return(operand) = terminator {
-                tally.hand_offs = tally
-                    .hand_offs
-                    .saturating_add(usize::from(is_hand_off(operand, local)));
-            }
+        uses
+    }
+
+    /// The use of `local`, one of the lists asked for.
+    fn of_local(&self, local: LocalId) -> Option<&ListUse> {
+        self.lists.get(&local)
+    }
+
+    /// Notes something about `local`, if it is one of the lists asked for.
+    fn note(&mut self, local: LocalId, add: impl FnOnce(&mut ListUse)) {
+        if let Some(list) = self.lists.get_mut(&local) {
+            add(list);
         }
     }
-    tally
+
+    /// Counts a read of `local`, of any kind.
+    fn add_read(&mut self, local: LocalId) {
+        self.note(local, |it| it.total = it.total.saturating_add(1));
+    }
+
+    /// Counts a read of `local` that a `Vec` answers in place.
+    fn add_native(&mut self, local: LocalId) {
+        self.note(local, |it| it.native = it.native.saturating_add(1));
+    }
+
+    /// Counts `operand`, which is read: once for each local it reads, however
+    /// often it names it.
+    fn add_operand(&mut self, operand: &Operand) {
+        let mut read = Vec::new();
+        operand.read_locals(&mut |local| {
+            if !read.contains(&local) {
+                read.push(local);
+            }
+        });
+        for local in read {
+            self.add_read(local);
+        }
+        if let Some(list) = element_read(operand) {
+            self.add_native(list);
+        }
+    }
+
+    /// Calling an element (`handlers[0]()`) also passes the list as `this`, which
+    /// is the shared array: a second read, in no supported position.
+    fn add_called(&mut self, callee: Option<&Operand>) {
+        if let Some(list) = callee.and_then(element_read) {
+            self.add_read(list);
+        }
+    }
+
+    /// Counts `operand` as a hand-off, if it moves a local whole.
+    fn add_hand_off(&mut self, operand: &Operand) {
+        if let Operand::Move(Place::Local(local)) = operand {
+            self.note(*local, |it| it.hand_offs = it.hand_offs.saturating_add(1));
+        }
+    }
+
+    /// Adds what `statement` does.
+    fn add_statement(&mut self, statement: &Statement) {
+        statement.reads(|read| match read {
+            Read::Base(base) => self.add_read(base),
+            Read::Operand(operand) => self.add_operand(operand),
+        });
+        match statement {
+            Statement::Assign { dest, value }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                value,
+            } => {
+                self.add_supported_reads(value);
+                self.add_called(called_value(value));
+                self.add_definition(*dest, value);
+            }
+            Statement::AssignPlace { place, value } => {
+                // `xs[i] = v` grows and writes the `Vec` in place; the base is the
+                // one read of the list the place itself makes. A field write through
+                // the list and a write into a global are not spelled against a `Vec`.
+                if let Place::Index { base, index, .. } = place {
+                    if !index.reads_local(*base) {
+                        self.add_native(*base);
+                    }
+                    if let Rvalue::Use(operand) = value {
+                        self.add_hand_off(operand);
+                    }
+                }
+                self.add_called(called_value(value));
+            }
+            Statement::DictEntryUpdate { current, .. } => {
+                self.note(*current, |it| it.is_given_another_value = true);
+            }
+            Statement::StorageLive(_) => {}
+        }
+    }
+
+    /// Counts the operands of `value`, given to a local, that read the whole of a
+    /// list in a supported position: a `push` or length receiver (native), or a
+    /// hand-off. Element reads are counted wherever they sit
+    /// ([`Self::add_operand`]).
+    fn add_supported_reads(&mut self, value: &Rvalue) {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "a whitelist: every rvalue not listed reads the list in an unsupported position"
+        )]
+        match value {
+            Rvalue::ListPush { list, item } => {
+                self.add_receiver(list);
+                self.add_hand_off(item);
+            }
+            Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } => self.add_receiver(operand),
+            // `xs[i]` as an `Option`: `Vec::get` in place.
+            Rvalue::OptionalIndex {
+                receiver, index, ..
+            } if !receiver.local().is_some_and(|it| index.reads_local(it)) => {
+                self.add_receiver(receiver);
+            }
+            Rvalue::Use(operand) => self.add_hand_off(operand),
+            Rvalue::List(items) | Rvalue::Tuple(items) => {
+                for item in items {
+                    self.add_hand_off(item);
+                }
+            }
+            Rvalue::Struct { fields, .. } => {
+                for (_, field) in fields {
+                    self.add_hand_off(field);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Counts `receiver`, whose list an operation reads or writes in place.
+    fn add_receiver(&mut self, receiver: &Operand) {
+        if let Some(list) = receiver.local() {
+            self.add_native(list);
+        }
+    }
+
+    /// Adds that `dest` is given `value`.
+    ///
+    /// A list literal and a move from another candidate are spelled directly;
+    /// every other operation that mints a fresh list is rendered as for a shared
+    /// list and its elements taken (`Into::<Vec<_>>::into`), which is free for
+    /// the bare `Vec` most of them build and unwraps the uniquely held buffer of
+    /// the rest.
+    ///
+    /// A move passes the `Vec` itself, so both locals must hold the same list
+    /// type; a move that converts the elements (`string[]` into `unknown[]`) is
+    /// not a bare move.
+    fn add_definition(&mut self, dest: LocalId, value: &Rvalue) {
+        let source = if let Rvalue::Use(Operand::Move(Place::Local(moved))) = value {
+            Some(*moved)
+        } else {
+            None
+        };
+        let is_bare_move =
+            source.is_some_and(|it| local_ty(self.function, it) == local_ty(self.function, dest));
+        self.note(dest, |it| {
+            it.may_hold_a_stray |= super::wide_operation::copies_items(value);
+            if is_bare_move {
+                it.moved_from.extend(source);
+            } else {
+                it.is_given_another_value |=
+                    source.is_some() || !smelt_mir::rvalue_mints_fresh_list(value);
+            }
+        });
+        if let Some(list) = source.filter(|it| *it != dest) {
+            self.note(list, |it| it.moved_into.push(dest));
+        }
+    }
+
+    /// Adds what `terminator` does.
+    fn add_terminator(&mut self, terminator: &Terminator) {
+        terminator.reads(|operand| self.add_operand(operand));
+        if let Terminator::Return(operand) = terminator {
+            self.add_hand_off(operand);
+        }
+        if let Terminator::Call { callee, .. } = terminator {
+            self.add_called(match callee {
+                Callee::Indirect(operand) => Some(operand),
+                Callee::Op(value, _) => called_value(value),
+                Callee::Static(..) | Callee::Builtin(_) | Callee::BaseInit(_) => None,
+            });
+        }
+        if let Terminator::Call { dest, .. } | Terminator::Await { dest, .. } = terminator {
+            // A statically resolved call with no unwind edge binds its result
+            // in one plain statement. The MIR verdict already says the callee
+            // hands back a list nothing else holds (its summary's
+            // `returns_fresh_list`), so the binding takes its elements.
+            let is_plain_answer = matches!(
+                terminator,
+                Terminator::Call {
+                    callee: Callee::Static(..),
+                    unwind: None,
+                    ..
+                }
+            );
+            let is_call = matches!(terminator, Terminator::Call { .. });
+            self.note(*dest, |it| {
+                it.is_given_another_value |= !is_plain_answer;
+                it.may_hold_a_stray |= is_call;
+            });
+        }
+    }
 }
 
 /// The function value `value` calls, for a call of one.
@@ -350,127 +449,16 @@ fn called_value(value: &Rvalue) -> Option<&Operand> {
     }
 }
 
-/// Whether `local` is moved whole into another candidate (lowering's chain
-/// of temporaries): the `Vec` then travels on, so the move is worth keeping
-/// even when `local` itself is never read in place.
-fn moves_into_candidate(
-    function: &MirFunction,
-    local: LocalId,
-    candidates: &HashSet<LocalId>,
-) -> bool {
-    function
-        .blocks
-        .iter()
-        .flat_map(|block| &block.statements)
-        .any(|statement| {
-            matches!(
-                statement,
-                Statement::Assign {
-                    dest,
-                    value: Rvalue::Use(Operand::Move(Place::Local(source))),
-                } | Statement::AssignPlace {
-                    place: Place::Local(dest),
-                    value: Rvalue::Use(Operand::Move(Place::Local(source))),
-                } if *source == local && *dest != local && candidates.contains(dest)
-            )
-        })
-}
-
-/// The operands of `statement` that read the whole of `local` in a supported
-/// position: a `push` or length receiver or an element write's base
-/// (native), or a hand-off. Element reads are counted by the caller,
-/// wherever they sit; `total` is left to the caller too.
-fn supported_statement_reads(statement: &Statement, local: LocalId) -> ReadTally {
-    let value = match statement {
-        Statement::Assign { value, .. }
-        | Statement::AssignPlace {
-            place: Place::Local(_),
-            value,
-        } => value,
-        // `xs[i] = v` grows and writes the `Vec` in place; the base is the
-        // one read of `local` the place itself makes.
-        Statement::AssignPlace {
-            place: Place::Index { base, index, .. },
-            value,
-        } => {
-            return ReadTally {
-                total: 0,
-                native: usize::from(*base == local && !index.reads_local(local)),
-                hand_offs: value_hand_offs(value, local),
-            };
-        }
-        // A field write through the list, a write into a global and a fused
-        // dict update are not spelled against a `Vec`.
-        Statement::AssignPlace { .. }
-        | Statement::DictEntryUpdate { .. }
-        | Statement::StorageLive(_) => return ReadTally::default(),
-    };
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "a whitelist: every rvalue not listed reads the local in an unsupported position"
-    )]
-    let (receivers, handed_off): (Vec<&Operand>, Vec<&Operand>) = match value {
-        Rvalue::ListPush { list, item } => (vec![list], vec![item]),
-        Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } => (vec![operand], Vec::new()),
-        // `xs[i]` as an `Option`: `Vec::get` in place.
-        Rvalue::OptionalIndex {
-            receiver, index, ..
-        } if !index.reads_local(local) => (vec![receiver], Vec::new()),
-        Rvalue::Use(operand) => (Vec::new(), vec![operand]),
-        Rvalue::List(items) | Rvalue::Tuple(items) => (Vec::new(), items.iter().collect()),
-        Rvalue::Struct { fields, .. } => {
-            (Vec::new(), fields.iter().map(|(_, field)| field).collect())
-        }
-        _ => (Vec::new(), Vec::new()),
-    };
-    let receiver_reads = receivers
-        .into_iter()
-        .filter(|operand| {
-            matches!(
-                operand,
-                Operand::Copy(Place::Local(named)) | Operand::Move(Place::Local(named))
-                    if *named == local
-            )
-        })
-        .count();
-    let hand_offs = handed_off
-        .into_iter()
-        .filter(|operand| is_hand_off(operand, local))
-        .count();
-    ReadTally {
-        total: 0,
-        native: receiver_reads,
-        hand_offs,
-    }
-}
-
-/// How many operands of a value stored into another list's element move
-/// `local`: `out[i] = cur` hands `cur` off.
-fn value_hand_offs(value: &Rvalue, local: LocalId) -> usize {
-    if let Rvalue::Use(operand) = value {
-        usize::from(is_hand_off(operand, local))
-    } else {
-        0
-    }
-}
-
-/// Whether `operand` moves `local` itself: a hand-off of its buffer.
-fn is_hand_off(operand: &Operand, local: LocalId) -> bool {
-    matches!(operand, Operand::Move(Place::Local(named)) if *named == local)
-}
-
-/// Whether `operand` reads one element of `local` (`xs[i]`) and nothing else
-/// of it: an index that itself reads the list would need a second spelling.
+/// The list that `operand` reads one element of (`xs[i]`) and nothing else: an
+/// index that itself reads the list would need a second spelling.
 ///
 /// Every operand read of a `Place::Index` renders through
 /// `FunctionEmitter::place_expr`, whose list arms read the base through
 /// [`super::list_read_expr`], so this is supported in any position.
-fn is_element_read(operand: &Operand, local: LocalId) -> bool {
-    match operand {
-        Operand::Copy(Place::Index { base, index, .. })
-        | Operand::Move(Place::Index { base, index, .. }) => {
-            *base == local && !index.reads_local(local)
-        }
-        Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
+fn element_read(operand: &Operand) -> Option<LocalId> {
+    if let Place::Index { base, index, .. } = operand.place()? {
+        (!index.reads_local(*base)).then_some(*base)
+    } else {
+        None
     }
 }

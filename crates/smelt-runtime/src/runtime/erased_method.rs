@@ -664,6 +664,44 @@ fn smelt_record_source(expected: &str, value: &SmeltUnknown, members: &[&str]) -
 }
 // @smelt:item-end
 
+// @smelt:item SmeltSharedErasure when shared_erasure
+/// The erased form a container of values of this type shows, which is the value itself.
+//~
+//~ Asked of what a container holds, when an untyped container becomes a view of
+//~ the typed one. Every value with an `IntoSmeltUnknown` has it. A function has
+//~ none, since the erased form is written where the signature is known: the
+//~ program writes this one for each function type that converts back, and for
+//~ the containers of them (`emitter::emit_linked_function_impls`).
+pub trait SmeltSharedErasure: Sized { fn smelt_shared_erasure(self) -> SmeltUnknown; }
+impl<T: SmeltFromUnknown + IntoSmeltUnknown> SmeltSharedErasure for T { fn smelt_shared_erasure(self) -> SmeltUnknown { self.smelt_into_shared_unknown() } }
+/// Whether `typed`, the erased form of what `value` was converted to, is `value` itself
+/// and not another object that says the same.
+fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
+    match (value, typed) {
+        (SmeltUnknown::Object(object), _) => /*@if linked_stores*/object.store.is_live() || object.store.origin().is_some() || /*@end*/object.contains_key(SMELT_LIVE_HOOK),
+        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => array.live_view().is_some() || ::std::rc::Rc::ptr_eq(&array.values, &list.values),
+        _ => true,
+    }
+}
+// @smelt:if fits_entries
+/// Whether `typed`, the erased form of what `value` was converted to, is what `value` is.
+/// Where typed code `reads` it, the text of a number or a boolean will do, which prints the
+/// same, and `false` for `null`, which a condition takes the same way.
+//~ An object says so itself: its conversion throws, or it is the typed one's view.
+//~ A list with a converted element would be another list, and a typed write to it be lost.
+fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> bool {
+    match (value, typed) {
+        (SmeltUnknown::Number(_) | SmeltUnknown::Bool(_), SmeltUnknown::String(_)) | (SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,
+        //~ An absent `V` erases as `undefined`, whichever absent value its type has.
+        (SmeltUnknown::Null, SmeltUnknown::Undefined) => true,
+        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held, false)) },
+        (SmeltUnknown::Object(_) | SmeltUnknown::Function(_), _) => matches!(typed, SmeltUnknown::Object(_) | SmeltUnknown::Function(_)),
+        _ => smelt_live_same_content(value, typed, 0),
+    }
+}
+// @smelt:end
+// @smelt:item-end
+
 // @smelt:item smelt_adopt_containers when unknown & argument_aliases
 thread_local! {
     //~ The method and argument number whose containers are being adopted, and
@@ -696,15 +734,6 @@ fn smelt_adopt_containers(method: &'static str, argument: usize, copies: bool) -
 /// A container the typed one cannot stand for: the method would write a copy
 /// of it, so the call throws, unless `copies` says a copy does.
 fn smelt_refuse_copied_argument() { if let Some((method, argument, false)) = SMELT_ADOPTS.with(::std::cell::Cell::get) { smelt_throw_builtin_error("TypeError", format!("{method}: argument {argument} holds a value its type does not declare")) } }
-/// The erased form a container of values of this type shows, which is the value itself.
-//~
-//~ Asked of what a container holds, when an untyped container becomes a view of
-//~ the typed one. Every value with an `IntoSmeltUnknown` has it. A function has
-//~ none, since the erased form is written where the signature is known: the
-//~ program writes this one for each function type that converts back, and for
-//~ the containers of them (`emitter::emit_linked_function_impls`).
-pub trait SmeltSharedErasure: Sized { fn smelt_shared_erasure(self) -> SmeltUnknown; }
-impl<T: SmeltFromUnknown + IntoSmeltUnknown> SmeltSharedErasure for T { fn smelt_shared_erasure(self) -> SmeltUnknown { self.smelt_into_shared_unknown() } }
 /// Whether `typed`, the erased form of what `value` was converted to, says all `value` does.
 //~
 //~ A record, class instance or container that is a view already is the typed
@@ -716,31 +745,7 @@ fn smelt_adopts_whole(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
         _ => smelt_live_same_content(value, typed, 0),
     }
 }
-/// Whether `typed`, the erased form of what `value` was converted to, is `value` itself
-/// and not another object that says the same.
-fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
-    match (value, typed) {
-        (SmeltUnknown::Object(object), _) => object.store.is_live() || object.store.origin().is_some() || object.contains_key(SMELT_LIVE_HOOK),
-        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => array.live_view().is_some() || ::std::rc::Rc::ptr_eq(&array.values, &list.values),
-        _ => true,
-    }
-}
 // @smelt:if mixed_entries
-/// Whether `typed`, the erased form of what `value` was converted to, is what `value` is.
-/// Where typed code `reads` it, the text of a number or a boolean will do, which prints the
-/// same, and `false` for `null`, which a condition takes the same way.
-//~ An object says so itself: its conversion throws, or it is the typed one's view.
-//~ A list with a converted element would be another list, and a typed write to it be lost.
-fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> bool {
-    match (value, typed) {
-        (SmeltUnknown::Number(_) | SmeltUnknown::Bool(_), SmeltUnknown::String(_)) | (SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,
-        //~ An absent `V` erases as `undefined`, whichever absent value its type has.
-        (SmeltUnknown::Null, SmeltUnknown::Undefined) => true,
-        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held, false)) },
-        (SmeltUnknown::Object(_) | SmeltUnknown::Function(_), _) => matches!(typed, SmeltUnknown::Object(_) | SmeltUnknown::Function(_)),
-        _ => smelt_live_same_content(value, typed, 0),
-    }
-}
 /// `value`, an entry of an untyped object, as the dictionary of `V`s that sees the object
 /// reads it by `convert`: a `TypeError` where it is none. `undefined` is converted: a list
 /// of every value has a place for it (`smelt_entry_seen` is the read of one key).

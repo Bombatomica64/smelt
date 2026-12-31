@@ -56,6 +56,17 @@ impl ModuleBuilder<'_> {
         self.intern_type_name(qualified_name)
     }
 
+    /// Let `name_text` name the type `item` for the whole module.
+    ///
+    /// One declared in a body or a block is named only there, by the symbol
+    /// [`Self::resolve_type_reference_symbol`] answers: bound here it outlived its
+    /// block, and hid a value of the module with the same name.
+    fn name_type_item(&mut self, name_text: String, item: smelt_hir::ItemId) {
+        if !self.classes.in_body() {
+            self.items.insert(name_text, item);
+        }
+    }
+
     /// Lower a TypeScript type alias declaration to HIR.
     ///
     /// An alias whose right-hand side is a *callable object* — a call signature
@@ -101,7 +112,7 @@ impl ModuleBuilder<'_> {
                 members,
                 span,
             );
-            self.items.insert(name_text, item);
+            self.name_type_item(name_text, item);
             return Ok(item);
         }
         // An alias of a plain object type (`type R = { a: string; b?: number }`)
@@ -140,7 +151,7 @@ impl ModuleBuilder<'_> {
                 members,
                 span,
             );
-            self.items.insert(name_text, item);
+            self.name_type_item(name_text, item);
             return Ok(item);
         }
         let result = self.ts_type_to_hir(&alias.type_annotation);
@@ -235,7 +246,7 @@ impl ModuleBuilder<'_> {
                 span: self.span(alias.span.start, alias.span.end),
                 decode_facts,
             }));
-        self.items.insert(name_text, item);
+        self.name_type_item(name_text, item);
         Ok(item)
     }
 
@@ -523,7 +534,7 @@ impl ModuleBuilder<'_> {
             members,
             span,
         );
-        self.items.insert(name_text, item);
+        self.name_type_item(name_text, item);
         item
     }
 

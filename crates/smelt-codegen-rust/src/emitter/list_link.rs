@@ -11,8 +11,7 @@ use crate::rust::RustExpr;
 /// (`crate::stray_storage`), and those of a container an erased call hands a
 /// method.
 ///
-/// Where such a call makes an untyped container a view of the typed one
-/// (`Need::ArgumentAliases`), each also gets the erased form the view shows.
+/// Where an untyped container is a view of the typed one, each also gets the erased form the view shows.
 pub(crate) fn emit_linked_function_impls(
     mir: &Mir,
     context: &EmitContext,
@@ -54,7 +53,7 @@ pub(crate) fn emit_linked_function_impls(
             extracted = extracted.delimited(),
         ));
     }
-    if context.demand().has(Need::ArgumentAliases) {
+    if crate::runtime_prelude::flag(context, "shared_erasure") == Some(true) {
         let linked = context.linked_functions();
         let mut erased = HashSet::new();
         let held = held_types(mir);

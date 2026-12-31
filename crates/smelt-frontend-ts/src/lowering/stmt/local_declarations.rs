@@ -59,8 +59,8 @@ impl ModuleBuilder<'_> {
     /// binding visible lets the existing capture walk identify this case
     /// without assigning premature types to unrelated factory results.
     ///
-    /// A function held by a `const` names that same function for good, which its
-    /// own declaration path binds. One held by a `let` names the binding, which
+    /// A function or class held by a `const` names that same value for good, which
+    /// its own declaration path binds. One held by a `let` names the binding, which
     /// may hold another function by the time it is called.
     pub(in crate::lowering) fn initializer_needs_deferred_self_binding(
         &mut self,
@@ -71,7 +71,9 @@ impl ModuleBuilder<'_> {
         let names_its_value = is_const
             && matches!(
                 initializer,
-                Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+                Expression::ArrowFunctionExpression(_)
+                    | Expression::FunctionExpression(_)
+                    | Expression::ClassExpression(_)
             );
         !names_its_value && self.initializer_captures_own_binding(initializer, name)
     }
@@ -116,7 +118,7 @@ impl ModuleBuilder<'_> {
     /// This pass reserves the local; declaration lowering later fills in the
     /// runtime value, and the earlier closure captures it through the ordinary
     /// shared-cell capture path.
-    pub(in crate::lowering) fn predeclare_forward_referenced_locals(
+    fn predeclare_forward_referenced_locals(
         &mut self,
         statements: &[Statement<'_>],
         body: &mut Body,
@@ -144,7 +146,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        self.declare_body_classes_ahead(statements.clone());
+        self.declare_body_types_ahead(statements.clone());
         self.reserve_block_functions(statements.clone(), body, block)?;
         self.predeclare_forward_referenced_locals_where(
             statements,
@@ -287,7 +289,7 @@ impl ModuleBuilder<'_> {
                     // already routed there by their own declaration paths
                     // (`local_arrow_callback_declaration` assigns a block-entry
                     // arrow binding rather than redeclaring it).
-                    self.reserve_forward_local(binding.name.as_str().to_owned());
+                    self.reserve_forward_local(local);
                 }
             }
         }
@@ -402,12 +404,23 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Bind what the statements of a function or closure body name before its
+    /// declaration: types, functions, then `const` and `let` bindings.
+    pub(in crate::lowering) fn predeclare_body(
+        &mut self,
+        statements: &[Statement<'_>],
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        self.predeclare_local_function_declarations(statements, body)?;
+        self.predeclare_forward_referenced_locals(statements, body)
+    }
+
     /// Predeclare nested function declarations before source-order statement lowering.
     ///
     /// JavaScript hoists `function name(...) {}` declarations within a function
     /// body. Reserving callable locals here lets earlier sibling functions call
     /// declarations that appear later in the same block.
-    pub(in crate::lowering) fn predeclare_local_function_declarations(
+    fn predeclare_local_function_declarations(
         &mut self,
         statements: &[Statement<'_>],
         body: &mut Body,
@@ -416,7 +429,7 @@ impl ModuleBuilder<'_> {
         // `new`/`instanceof`/`Foo.prototype.x = …` in this block are synthesized
         // into classes here, before the binding is treated as a function value.
         self.synthesize_const_constructor_functions(statements)?;
-        self.declare_body_classes_ahead(statements);
+        self.declare_body_types_ahead(statements);
         // Which sibling functions the block constructs, in one scoped walk of
         // the block for all of them.
         let sibling_names: HashSet<&str> = statements
@@ -801,15 +814,14 @@ impl ModuleBuilder<'_> {
             // Both shapes assign into a local reserved before this statement
             // list was lowered: an initializer that mentions its own binding,
             // and a binding a closure in an earlier statement already reads.
-            let reserved_forward_local =
-                if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
-                    self.take_forward_local_reservation(binding.name.as_str())
-                } else {
-                    false
-                };
             let deferred_self_local = if let BindingPattern::BindingIdentifier(binding) =
                 &declarator.id
-                && (reserved_forward_local
+                && let Some(local) = self.local_reserved_at(
+                    binding.name.as_str(),
+                    self.span(binding.span.start, binding.span.end),
+                    body,
+                )
+                && (self.take_forward_local_reservation(local)
                     || declarator.init.as_ref().is_some_and(|initializer| {
                         self.initializer_needs_deferred_self_binding(
                             initializer,
@@ -817,7 +829,7 @@ impl ModuleBuilder<'_> {
                             decl.kind == oxc::ast::ast::VariableDeclarationKind::Const,
                         )
                     })) {
-                self.local_arrow_existing_body_local(binding.name.as_str(), body)
+                Some(local)
             } else {
                 None
             };
@@ -866,16 +878,28 @@ impl ModuleBuilder<'_> {
                 (lower_init(self), Vec::new())
             };
             let value = value_result?;
+            let is_const = decl.kind == oxc::ast::ast::VariableDeclarationKind::Const;
+            let held = value
+                .filter(|_| {
+                    is_const && matches!(declarator.id, BindingPattern::BindingIdentifier(_))
+                })
+                .and_then(|value| self.primitive_cast(value, body));
             // Declared as what it claims to be, a claim is one as without the annotation.
+            // So is a cast.
             let annotated_ty = annotated_ty.filter(|declared| {
                 value.is_none_or(|value| {
-                    self.claimed_answer(value, body).is_none()
+                    (self.claimed_answer(value, body).is_none() && held.is_none())
                         || Self::expr_ty(body, value) != *declared
                 })
             });
-            let annotated_ty =
-                self.presence_widened_binding_type(declarator, annotated_ty, value, body);
-            let annotated_ty = self.absent_read_widened_binding_type(annotated_ty, value, body);
+            let held = held.filter(|_| annotated_ty.is_none());
+            let annotated_ty = if held.is_none() {
+                let widened =
+                    self.presence_widened_binding_type(declarator, annotated_ty, value, body);
+                self.absent_read_widened_binding_type(widened, value, body)
+            } else {
+                None
+            };
             let value =
                 value.map(|value| self.keyed_read_into_optional_slot(value, annotated_ty, body));
             let value = value
@@ -885,7 +909,13 @@ impl ModuleBuilder<'_> {
                     .unwrap_or(value)
             });
             let value = value.map(|value| {
-                if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
+                if let (Some(held), BindingPattern::BindingIdentifier(binding)) =
+                    (held, &declarator.id)
+                {
+                    let declared = self.span(binding.span.start, binding.span.end);
+                    self.note_cast_view(declared, Self::expr_ty(body, value));
+                    held
+                } else if is_const {
                     self.collection_iterated_once(declarator, value, body)
                 } else {
                     value

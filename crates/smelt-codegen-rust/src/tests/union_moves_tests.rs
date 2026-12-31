@@ -132,10 +132,18 @@ const COMPARED: &[&str] = &[
 /// Places a value gets to only by an erased copy: no arm says how to convert it, and
 /// neither the types nor another operation of the program ask for the runtime.
 const BY_VALUE: &[&str] = &[
-    // Into a dictionary of a function and of the module, given to a method.
+    // Given to a method.
+    "class A:\n    def go(self, k: Sequence[int | str]) -> int:\n        return len(k)\n\nclass B:\n    def go(self, k: Sequence[int | str]) -> int:\n        return 2\n\ndef f(o: A | B, x: list[int] | list[str]) -> None:\n    print(o.go(x))\n\nf(A(), [1])\nf(B(), ['a'])",
+    // The values of a dictionary that is copied.
+    "def f(x: dict[str, tuple[int, ...] | tuple[str, int]]) -> None:\n    y: dict[str, tuple[int | str, ...]] = {**x}\n    print(len(y))\n\nf({})",
+];
+
+/// Places of an abstract collection, which hold the list they are given: none is
+/// copied, erased or not.
+const KEPT: &[&str] = &[
+    // Into a dictionary of a function and of the module.
     "def f(x: list[int] | list[str], ys: dict[str, Sequence[int | str]]) -> None:\n    ys['a'] = x\n    print(len(ys))\n\nf([1], {})",
     "ys: dict[str, Sequence[int | str]] = {}\n\ndef f(x: list[int] | list[str]) -> None:\n    ys['a'] = x\n    print(len(ys))\n\nf([1])",
-    "class A:\n    def go(self, k: Sequence[int | str]) -> int:\n        return len(k)\n\nclass B:\n    def go(self, k: Sequence[int | str]) -> int:\n        return 2\n\ndef f(o: A | B, x: list[int] | list[str]) -> None:\n    print(o.go(x))\n\nf(A(), [1])\nf(B(), ['a'])",
     // The values of a dictionary that is copied.
     "def f(x: dict[str, list[int] | list[str]]) -> None:\n    y: dict[str, Sequence[int | str]] = {**x}\n    print(len(y))\n\nf({'a': [1]})",
 ];
@@ -150,14 +158,21 @@ fn a_value_told_by_its_erased_copy_brings_the_runtime() {
     }
 }
 
-/// Two classes below one arm go to the union of the two as themselves.
+/// Places where a test for several classes tells which arm of the union a value is.
+const TOLD_BY_CLASS: &[&str] = &[
+    // Into a dictionary of a function and of the module.
+    "def f(x: Animal | int, ys: dict[str, Dog | Cat]) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'), {})",
+    "ys: dict[str, Dog | Cat] = {}\n\ndef f(x: Animal | int) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'))",
+];
+
 #[test]
-fn classes_below_an_arm_are_told_apart_typed() {
-    let program = "def f(x: Animal | int, ys: dict[str, Dog | Cat]) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'), {})";
-    let mir = lowered(Source::Py, &format!("{DECLARED}{program}\n"));
-    assert!(!carries_the_runtime(&mir), "{program}");
-    let emitted = emit_source(&mir);
-    assert!(emitted.is_ok(), "{emitted:?}");
+fn a_value_told_by_its_class_or_kept_by_its_place_brings_no_runtime() {
+    for place in TOLD_BY_CLASS.iter().chain(KEPT) {
+        let mir = lowered(Source::Py, &format!("{DECLARED}{place}\n"));
+        assert!(!carries_the_runtime(&mir), "{place}");
+        let emitted = emit_source(&mir);
+        assert!(emitted.is_ok(), "{emitted:?}\n{place}");
+    }
 }
 
 /// The program that puts a pair of types in a place.

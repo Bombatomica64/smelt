@@ -45,7 +45,8 @@ return _smelt_tmp_5;
     );
 }
 
-/// A replacer whose result is dynamic is converted with JavaScript `ToString`.
+/// A replacer whose result is dynamic is converted with JavaScript `ToString`, and an
+/// entry of `undefined` throws, whatever the table is cast to.
 #[test]
 fn coerces_non_string_regex_replace_callback_result() {
     let source = source_for(
@@ -61,8 +62,9 @@ export function replaceAll(str: string, table: unknown): string {
         r#"fn replace_all(str: JsString, table: SmeltUnknown) -> JsString {
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("[&<>\"']", "g");
 let _smelt_tmp_3 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
-let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = smelt_untyped_entries(smelt_not_null(table.clone(), "object").into_smelt_unknown());
-smelt_record_property(&_smelt_tmp_2, &closure_arg_0)
+let _smelt_tmp_2: SmeltUnknown = smelt_present_erased(table.clone(), "Cannot read properties of undefined");
+let _smelt_tmp_3: SmeltRecord<JsString, SmeltUnknown> = smelt_untyped_entries(smelt_not_null(_smelt_tmp_2, "object").into_smelt_unknown());
+smelt_record_property(&_smelt_tmp_3, &closure_arg_0)
 });
 let _smelt_tmp_4: JsString = _smelt_tmp_2.replace_with(&str, |smelt_match: &SmeltMatch| smelt_erased_to_js_string(&((_smelt_tmp_3)(smelt_match.group_owned(0).unwrap_or_default()))));
 return _smelt_tmp_4;
