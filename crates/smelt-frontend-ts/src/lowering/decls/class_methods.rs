@@ -343,7 +343,8 @@ impl ModuleBuilder<'_> {
                 .transpose()?
                 .or_else(|| {
                     param.initializer.as_ref().and_then(|initializer| {
-                        self.infer_module_global_initializer_type(initializer).ok()
+                        self.declared_initializer_type(initializer, param.pattern.span())
+                            .ok()
                     })
                 })
                 .or_else(|| self.contextual_parameter_type(param))
