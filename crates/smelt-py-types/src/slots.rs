@@ -25,6 +25,11 @@
 //! methods put there. Whoever has the container can put one in, so its items are
 //! one place with those of every place it goes to and comes from.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate reads these items, and `pub` ones would be unreachable"
+)]
+
 mod collector;
 mod reader;
 mod spelling;

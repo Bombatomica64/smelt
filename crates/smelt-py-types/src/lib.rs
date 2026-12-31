@@ -57,7 +57,7 @@ use std::collections::HashMap;
 
 mod check;
 pub(crate) mod db;
-pub(crate) mod slots;
+mod slots;
 
 pub use check::{
     CheckDiagnostic, CheckSeverity, CheckSource, check_sources, resolve_program_types,
