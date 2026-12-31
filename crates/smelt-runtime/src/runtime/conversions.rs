@@ -405,6 +405,7 @@ impl SmeltFromUnknown for SmeltUnknown {
 /// one that no check stopped on its way here throws.
 //~ `JSON.parse(text)` or an `as any` may hold `null` at any type
 //~ (`docs/null-and-undefined.md`). Python's `None` keeps the conversion it has.
+#[inline]
 fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown {
     let value = value.into_smelt_unknown();
     // @smelt:if !python
@@ -414,6 +415,7 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
 }
 
 /// [`smelt_not_null`] of a value that is only looked at.
+#[inline]
 fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
     // @smelt:if !python
     smelt_refuse_null(value, expected);
@@ -423,8 +425,14 @@ fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a Smelt
 
 // @smelt:if !python
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
+#[inline]
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
-    if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
+    if matches!(value, SmeltUnknown::Null) { smelt_refused_null(expected) }
+}
+
+#[cold]
+fn smelt_refused_null(expected: &str) -> ! {
+    smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null"))
 }
 // @smelt:end
 
