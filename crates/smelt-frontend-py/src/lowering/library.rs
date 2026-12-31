@@ -393,7 +393,7 @@ impl ModuleBuilder<'_> {
             Expr::BytesLiteral(_) => return Some(self.library_class_type(smelt_stdlib::PyLibraryClass::Bytes.row())),
             // The JSON encoder accepts heterogeneous inputs, but its result
             // is always text, including when a method is chained directly.
-            Expr::Call(call) if self.stdlib_call_rule(call) == Some(smelt_stdlib::RuleId::PyJsonDumps) => {
+            Expr::Call(call) if self.stdlib_call_rule(call) == Some(RuleId::PyJsonDumps) => {
                 return Some(self.intern_type(Type::PyStr));
             }
             Expr::Call(call) => {
