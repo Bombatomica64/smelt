@@ -50,11 +50,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// A value of type `source` as the answer of an operation whose result goes
-    /// to a `slot`: present there, or not used where the slot holds nothing of a
-    /// type parameter. What is absent already in the container is absent in the
+    /// to a `slot`: present there, or not used where nothing is asked about the
+    /// slot. What is absent already in the container is absent in the
     /// answer.
     fn answer(&self, source: TypeId, slot: TypeId) -> Moves {
-        if self.is_generic(slot) {
+        if self.is_asked_about(slot) {
             vec![(self.present(source), self.present(slot))]
         } else {
             Moves::new()
@@ -158,6 +158,22 @@ impl FunctionEmitter<'_> {
                 key: Some(by),
                 ..
             } => self.ordered_by(ty(list)?, by, 1, slot)?,
+
+            // By the rule of its items' own type, which no type parameter has.
+            Rvalue::ListSort {
+                list,
+                comparator: None,
+                key: None,
+                ..
+            }
+            | Rvalue::ListSorted {
+                list, key: None, ..
+            } if is_python => {
+                let own = ty(list)?;
+                self.item_of(own)
+                    .filter(|item| !self.is_generic(*item))
+                    .map(|_| self.answer(own, slot))
+            }
 
             Rvalue::ListIterator { op, list } => {
                 match (op, self.item_of(ty(list)?), self.mir.types.get(slot)) {
@@ -324,7 +340,7 @@ impl FunctionEmitter<'_> {
             | ListCallbackOp::Some
             | ListCallbackOp::Every => {
                 // Whether a value of a type parameter is truthy is asked of it.
-                if self.is_generic(returned) {
+                if self.is_generic(returned) || !self.truth(returned)?.is_typed() {
                     return Ok(None);
                 }
                 let answered = if op == ListCallbackOp::Filter {
@@ -388,6 +404,15 @@ impl FunctionEmitter<'_> {
                 .entry_of(ty(dict)?)
                 .map(|(own, _)| Ok::<_, EmitError>(vec![(ty(key)?, own)]))
                 .transpose()?,
+            // Its answer is the dictionary, of the one type.
+            Rvalue::DictSet {
+                dict,
+                key,
+                value: put,
+            } => match self.entry_of(ty(dict)?) {
+                Some((own, held)) => Some(vec![(ty(key)?, own), (ty(put)?, held)]),
+                None => None,
+            },
             Rvalue::DictGet { dict, key, default } | Rvalue::DictPop { dict, key, default } => {
                 match self.entry_of(ty(dict)?) {
                     Some((own, held)) => {
@@ -449,6 +474,10 @@ impl FunctionEmitter<'_> {
 
     /// The values that `conversion` of a `source` to a `target` converts one by
     /// one; `None` for one that is no copy or view of a container's parts.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "any other conversion is no copy of parts"
+    )]
     pub(super) fn parts_moved(
         &self,
         conversion: &Conversion,
@@ -456,31 +485,46 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<Moves>, EmitError> {
-        Ok(
-            if matches!(conversion, Conversion::Container(ContainerStep::Tuple)) {
-                match (self.mir.types.get(source), self.mir.types.get(target)) {
-                    (Some(Type::Tuple(held)), Some(Type::Tuple(wanted))) => {
-                        Some(held.iter().copied().zip(wanted.iter().copied()).collect())
-                    }
-                    _ => None,
+        let Conversion::Container(step) = conversion else {
+            return Ok(match conversion {
+                Conversion::Record(RecordStep::DictView) => self.dict_view_moves(source, target),
+                Conversion::Record(RecordStep::OfEntries) => {
+                    self.record_of_entries_moves(source, target)?
                 }
-            } else if matches!(
-                conversion,
-                Conversion::Container(ContainerStep::DictEntries)
-            ) {
-                self.entries_moved(source, target, scope)?
-            } else if matches!(conversion, Conversion::Record(RecordStep::DictView)) {
-                self.dict_view_moves(source, target)
-            } else if matches!(conversion, Conversion::Record(RecordStep::OfEntries)) {
-                self.record_of_entries_moves(source, target)?
-            } else {
-                None
-            },
-        )
+                _ => None,
+            });
+        };
+        let types = &self.mir.types;
+        let (Some(from), Some(to)) = (types.get(source), types.get(target)) else {
+            return Ok(None);
+        };
+        Ok(match (step, from, to) {
+            (ContainerStep::Tuple, Type::Tuple(held), Type::Tuple(wanted)) => {
+                Some(held.iter().copied().zip(wanted.iter().copied()).collect())
+            }
+            (ContainerStep::Set, Type::Set(held), Type::Set(wanted)) => {
+                Some(vec![(*held, *wanted)])
+            }
+            (ContainerStep::TupleToList, Type::Tuple(held), Type::List(item)) => {
+                Some(held.iter().map(|part| (*part, *item)).collect())
+            }
+            // A list that is too short gives the default of its items.
+            (ContainerStep::ListToTuple, Type::List(item), Type::Tuple(wanted))
+                if crate::stdlib::is_python(self.mir) && self.default_is_typed(*item) =>
+            {
+                Some(wanted.iter().map(|part| (*item, *part)).collect())
+            }
+            // Under the positions, which are numbers.
+            (ContainerStep::ListToDict, Type::List(item), Type::Dict(key, held)) => {
+                Some(vec![(self.type_id(Type::Int)?, *key), (*item, *held)])
+            }
+            (ContainerStep::DictEntries, ..) => self.entries_moved(source, target, scope)?,
+            _ => None,
+        })
     }
 
-    /// The values of the dictionary `source` as those of the dictionary `target`,
-    /// each under its own key.
+    /// The keys and the values of the dictionary `source` as those of the dictionary
+    /// `target`.
     fn entries_moved(
         &self,
         source: TypeId,
@@ -491,8 +535,10 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let is_plain = own == key && self.kept_entry_at(own, held, item, scope)?.is_none();
-        Ok(is_plain.then(|| vec![(held, item)]))
+        // JavaScript writes the text of a key of another type.
+        let is_plain = (own == key || self.function.language == smelt_hir::Language::Python)
+            && self.kept_entry_at(own, held, item, scope)?.is_none();
+        Ok(is_plain.then(|| vec![(own, key), (held, item)]))
     }
 
     /// The dictionaries `sources` merged into one of type `own`, which goes to a
@@ -538,7 +584,8 @@ impl FunctionEmitter<'_> {
             _ => None,
         };
         Ok(match value {
-            Rvalue::Set(items) => member_of(slot)
+            Rvalue::Set(items) => self
+                .element_of(slot)
                 .map(|member| {
                     items
                         .iter()

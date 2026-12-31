@@ -109,7 +109,7 @@ impl FunctionEmitter<'_> {
                     self.carrier_format(
                         self.carrier()?,
                         format_args!(
-                            "({erased_item}).same_js_key(&smelt_needle)",
+                            "({erased_item}).same_key(&smelt_needle)",
                             erased_item = erased_item.delimited()
                         ),
                     )
@@ -184,7 +184,7 @@ impl FunctionEmitter<'_> {
             let injected =
                 self.rendered_at_type(needle, needle_ty, item_ty, &self.render_scope())?;
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_needle = {injected}; {list_text}.iter().any(|smelt_item| smelt_item.same_js_key(&smelt_needle)) }}", injected = injected.delimited(), list_text = list_text.tight()
+                "{{ let smelt_needle = {injected}; {list_text}.iter().any(|smelt_item| smelt_item.same_key(&smelt_needle)) }}", injected = injected.delimited(), list_text = list_text.tight()
             )))));
         }
         // A record handed in as another record type its object is seen at, or an
@@ -204,7 +204,7 @@ impl FunctionEmitter<'_> {
             let erased_item =
                 self.erase_rendered(&RustExpr::path("smelt_item").cloned_value(), item_ty)?;
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_needle = {erased_needle}; {list_text}.iter().any(|smelt_item| ({erased_item}).same_js_key(&smelt_needle)) }}", erased_needle = erased_needle.delimited(), erased_item = erased_item.delimited(), list_text = list_text.tight()
+                "{{ let smelt_needle = {erased_needle}; {list_text}.iter().any(|smelt_item| ({erased_item}).same_key(&smelt_needle)) }}", erased_needle = erased_needle.delimited(), erased_item = erased_item.delimited(), list_text = list_text.tight()
             )))));
         }
         Ok(None)

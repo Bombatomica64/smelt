@@ -12,14 +12,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use smelt_mir::{Callee, Operand, Place, Rvalue, Statement, Terminator};
 
-use super::typed_operations::{PYTHON, PYTHON_PROGRAMS, TYPESCRIPT, TYPESCRIPT_PROGRAMS};
+use super::typed_operations::{
+    PYTHON, PYTHON_PROGRAMS, PYTHON_UNIONS, TYPESCRIPT, TYPESCRIPT_PROGRAMS,
+};
 use super::*;
 use crate::emitter::plan::PlannedContext;
 use crate::{SettledProgram, emit_source};
 
 /// The languages a program here is written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Source {
+pub(super) enum Source {
     /// TypeScript.
     Ts,
     /// Python.
@@ -545,6 +547,56 @@ print(shown(Below('a', 'b')))
         Source::Ts,
         "export function f<T>(items: T[]): T | undefined { return items.length > 0 ? items[0] : undefined; }\nconsole.log(f([1]) === undefined);\n",
     ),
+    // A union: made of an arm, narrowed to one, compared by the rules of its arms, and
+    // compared where two arms may hold one object.
+    (
+        Source::Py,
+        r"
+class Animal:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+class Dog(Animal):
+    pass
+
+
+class Stone:
+    pass
+
+
+def same(one: Animal | Dog | Stone | int, other: Animal | Dog | Stone | int) -> bool:
+    return one == other
+
+
+def name(held: Animal | Stone | int) -> str:
+    if isinstance(held, Animal):
+        return held.name
+    return 'none'
+
+
+dog = Dog('a')
+dog.name = 'b'
+print(same(dog, dog), same(dog, Stone()), same(1, dog), name(dog), name(3))
+",
+    ),
+    // A generator, whose body raises an exception.
+    (
+        Source::Py,
+        r"
+from collections.abc import Iterator
+
+
+def up_to(end: int) -> Iterator[int]:
+    if end < 0:
+        raise ValueError('below zero')
+    for number in range(end):
+        yield number
+
+
+print(list(up_to(3)))
+",
+    ),
 ];
 
 /// The operations the pass lets pass, each with the positions of the operands that
@@ -697,10 +749,234 @@ const ERASED: &[(Source, &str)] = &[
         Source::Ts,
         "class Sub { v: string = 'a'; }\nclass Box<T> { v: T; constructor(v: T) { this.v = v; } take(v: T): T { return v; } }\nclass Text extends Box<string> { take(v?: string): string { return v ?? this.v; } }\nexport function f<T>(box: Box<T>, v: T): T { return box.take(v); }\nconsole.log(f(new Text('a'), 'b'));\n",
     ),
+    // Only the class of an arm knows what its `__eq__` answers for another arm.
+    (
+        Source::Py,
+        r"
+class Any:
+    def __eq__(self, other: object) -> bool:
+        return True
+
+
+class Stone:
+    pass
+
+
+def same(one: Any | Stone, other: Any | Stone) -> bool:
+    return one == other
+
+
+print(same(Stone(), Any()))
+",
+    ),
+    // So does only the class of a part of an arm.
+    (
+        Source::Py,
+        r"
+class Metre:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Foot)
+
+
+class Foot:
+    pass
+
+
+def same(one: list[Metre] | list[Foot], other: list[Metre] | list[Foot]) -> bool:
+    return one == other
+
+
+print(same([Metre()], [Foot()]))
+",
+    ),
+    (
+        Source::Py,
+        r"
+class Metre:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Foot)
+
+
+class Foot:
+    pass
+
+
+def same(
+    one: list[Metre | None] | list[Foot | None],
+    other: list[Metre | None] | list[Foot | None],
+) -> bool:
+    return one == other
+
+
+print(same([Metre()], [Foot()]))
+",
+    ),
+    (
+        Source::Py,
+        r"
+from typing import NamedTuple
+
+
+class Metre:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Foot)
+
+
+class Foot:
+    pass
+
+
+class Tall(NamedTuple):
+    height: Metre
+
+
+class Wide(NamedTuple):
+    width: Foot
+
+
+def same(one: Tall | Wide, other: Tall | Wide) -> bool:
+    return one == other
+
+
+print(same(Tall(Metre()), Wide(Foot())))
+",
+    ),
+    // Nothing prints a tuple of so many items.
+    (
+        Source::Py,
+        r"
+def show(value: tuple[int, int, int, int, int, int, int] | int) -> None:
+    print(value)
+
+
+show((1, 2, 3, 4, 5, 6, 7))
+",
+    ),
+    // A generic class has no rule by which it is a key, and so has nothing that holds one.
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+box = Box(1)
+print(box in {box})
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+held: dict[Box[int], int] = {Box(1): 2}
+print(len(held))
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+box = Box(1)
+held: set[Box[int] | None] = {box, None}
+print(None in held)
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+box = Box(1)
+print((box, 1) in {(box, 1)})
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+row: tuple[Box[int], ...] = (Box(1), Box(2))
+print(row in {row})
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+@dataclass(frozen=True)
+class Job:
+    place: Box[int]
+
+
+job = Job(Box(1))
+print(job in {job})
+",
+    ),
+    (
+        Source::Py,
+        r"
+from dataclasses import dataclass
+
+
+class Box[T]:
+    def __init__(self, item: T) -> None:
+        self.item = item
+
+
+class Job:
+    pass
+
+
+@dataclass(frozen=True)
+class Placed(Job):
+    place: Box[int]
+
+
+held: set[Job] = {Placed(Box(1)), Job()}
+print(len(held))
+",
+    ),
 ];
 
 /// The optimized MIR of `program`.
-fn lowered(language: Source, program: &str) -> Mir {
+pub(super) fn lowered(language: Source, program: &str) -> Mir {
     let krate = match language {
         Source::Ts => {
             let mut ctx = HirCtx::new();
@@ -723,7 +999,7 @@ fn lowered(language: Source, program: &str) -> Mir {
 }
 
 /// Whether `mir` is planned to carry the erased runtime.
-fn carries_the_runtime(mir: &Mir) -> bool {
+pub(super) fn carries_the_runtime(mir: &Mir) -> bool {
     let Ok(settled) = SettledProgram::of(mir) else {
         panic!("settling failed");
     };
@@ -827,8 +1103,8 @@ fn a_typed_use_of_a_type_parameter_needs_no_erased_runtime() {
     let whole = TYPESCRIPT_PROGRAMS
         .iter()
         .map(|program| (Source::Ts, (*program).to_owned()))
-        .chain(PYTHON_PROGRAMS.iter().map(|program| {
-            let imports = "from typing import Callable, Iterator\n\n\n";
+        .chain(PYTHON_PROGRAMS.iter().chain(PYTHON_UNIONS).map(|program| {
+            let imports = "import json\nfrom typing import Callable, Iterator\n\n\n";
             (Source::Py, format!("{imports}{program}\n"))
         }));
     for (language, program) in own.chain(typescript).chain(python).chain(whole) {

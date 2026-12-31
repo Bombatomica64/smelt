@@ -724,7 +724,7 @@ fn smelt_inspect_prim_set_with<T: SmeltInspect>(set: &SmeltPrimSet<T>, ctx: &mut
 
 // @smelt:item smelt_inspect_map_instance when container_classes
 /// The instance of a class extending `Map`, whose contents are `map`.
-fn smelt_inspect_map_instance<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, instance: &SmeltInspectedInstance<'_>, ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
+fn smelt_inspect_map_instance<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, instance: &SmeltInspectedInstance<'_>, ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
     /*@if live_containers*/if let Some(seen) = map.seen_dict() { let mut held = seen.entries.iter().collect::<SmeltJsMap<_, _>>(); held.id = map.id; return smelt_inspect_map_instance(&held, instance, ctx, depth, identity, &SmeltUnknown::smelt_inspect, &SmeltUnknown::smelt_inspect); } /*@end*/
     let pairs = map.iter().collect::<Vec<_>>();
     let drawn = pairs.iter().map(|(key, value)| (SmeltInspectWith { value: key, inspect: inspect_key }, SmeltInspectWith { value, inspect: inspect_value })).collect::<Vec<_>>();
@@ -888,13 +888,13 @@ impl<F: ?Sized> SmeltInspect for ::std::rc::Rc<F> {
 
 // @smelt:item impl_SmeltInspect_for_erased_containers when unknown
 
-impl<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspect + Clone> SmeltInspect for SmeltJsMap<K, V> {
+impl<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone> SmeltInspect for SmeltJsMap<K, V> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_map_with(self, ctx, depth, &K::smelt_inspect, &V::smelt_inspect) }
 }
 
 /// A `Map`, each key and value drawn by `inspect_key`/`inspect_value`; one that is of
 /// another type is drawn as what it is.
-fn smelt_inspect_map_with<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, ctx: &mut SmeltInspectContext, depth: usize, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
+fn smelt_inspect_map_with<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, ctx: &mut SmeltInspectContext, depth: usize, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
     /*@if live_containers*/if let Some(seen) = map.seen_dict() { let mut held = seen.entries.iter().collect::<SmeltJsMap<_, _>>(); held.id = map.id; return smelt_inspect_map_with(&held, ctx, depth, &SmeltUnknown::smelt_inspect, &SmeltUnknown::smelt_inspect); } /*@end*/
     let pairs = map.iter().collect::<Vec<_>>();
     let drawn = pairs.iter().map(|(key, value)| (SmeltInspectWith { value: key, inspect: inspect_key }, SmeltInspectWith { value, inspect: inspect_value })).collect::<Vec<_>>();

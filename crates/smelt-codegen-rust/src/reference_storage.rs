@@ -647,48 +647,32 @@ pub(crate) fn emit_reference_record_storage(
         },
     );
 
-    // A class keying a `Map` or held in a `Set` is found by identity there
-    // (`classify::identity_keyed_classes`): the key equality is the identity
-    // `PartialEq` above, and the hash is the cell's address, which every
-    // handle equal under it shares (a widened handle compares through its
-    // view's cell, so it keeps the linear scan).
-    let is_member = context.is_keyed_class(*declared_name);
-    if needs_unknown && is_member {
-        writer.block(
-            format!("impl{impl_generics} SmeltJsKeyEq for {name}{type_args}"),
-            |impl_writer| {
-                impl_writer.line(
-                    "fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }",
-                );
-                let hash = crate::class_keys::key_hash_method(context);
-                impl_writer.line(format!(
-                    "fn js_key_hash(&self) -> Option<u64> {{ self.{hash}() }}"
-                ));
-            },
-        );
-    } else if needs_unknown
-        && crate::classify::identity_keyed_classes(mir).contains(declared_name)
-        && contents.is_none()
-    {
-        let hash = if context.is_widened_class(*declared_name) {
-            "None"
-        } else if wrapped_view {
-            "Some(smelt_js_hash_one(&(self.smelt_identity() as usize)))"
-        } else if closed_view {
-            "Some(smelt_js_hash_one(&self.0.smelt_address()))"
-        } else if function_token {
-            // Two records built from one object are equal, so they hash as it.
-            "Some(smelt_js_hash_one(&self.0.borrow()._smelt_function.key().unwrap_or(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
-        } else {
-            "Some(smelt_js_hash_one(&(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)))"
-        };
-        writer.block(
-            format!("impl{impl_generics} SmeltJsKeyEq for {name}{type_args}"),
-            |impl_writer| {
-                impl_writer.line("fn same_js_key(&self, other: &Self) -> bool { self == other }");
-                impl_writer.line(format!("fn js_key_hash(&self) -> Option<u64> {{ {hash} }}"));
-            },
-        );
+    // The address of the object, which two equal handles share. Not where one
+    // object stands in for another.
+    let address = if context.strays().stands_in(*declared_name) {
+        None
+    } else if wrapped_view {
+        Some("self.smelt_identity() as usize")
+    } else if closed_view {
+        Some("self.0.smelt_address()")
+    } else if function_token {
+        // Two records built from one function are equal, so they hash as it.
+        Some(
+            "self.0.borrow()._smelt_function.key().unwrap_or(::std::rc::Rc::as_ptr(&self.0) as *const () as usize)",
+        )
+    } else {
+        Some("::std::rc::Rc::as_ptr(&self.0) as *const () as usize")
+    };
+    if let Some(key) = crate::class_keys::class_key_impl(
+        mir,
+        context,
+        *declared_name,
+        address,
+        impl_generics,
+        &format!("{name}{type_args}"),
+        needs_unknown,
+    )? {
+        writer.line(key.trim_end());
     }
 
     // `Default` wraps a defaulted inner record in a fresh cell.
@@ -798,7 +782,7 @@ pub(crate) fn emit_reference_record_storage(
                         "fn into_smelt_unknown(self) -> SmeltUnknown {{ {}.into_smelt_unknown_as_concrete() }}",
                         crate::structural_views::cases::held_by(mir, context, *declared_name, &RustExpr::bound("self")).tight()
                     ));
-                    write_member_identity(impl_writer, mir, context, *declared_name);
+                    write_integrity_id(impl_writer, context, *declared_name);
                 },
             );
             writer.block(
@@ -826,7 +810,7 @@ pub(crate) fn emit_reference_record_storage(
                         }
                         fn_writer.line(live_view);
                     });
-                    write_member_identity(impl_writer, mir, context, *declared_name);
+                    write_integrity_id(impl_writer, context, *declared_name);
                     // `JSON.stringify` of the record writes its fields from
                     // its cell while its shape is closed (`crate::json_typed`).
                     if impl_generics.is_empty()
@@ -1034,20 +1018,9 @@ fn emit_reference_inner_fields(
     }
 }
 
-/// Writes how an instance compares and hashes as a member of a `Set`: by the
-/// object it is.
-///
-/// The trait's own methods answer the same through an erased object built for
-/// each instance compared. A widened class keeps them: the object is its
-/// view's. So does a class compared by contents. A Python class that is a key
-/// has the ones of its `__eq__` and `__hash__` (`crate::class_keys`).
-fn write_member_identity(
-    writer: &mut CodeWriter,
-    mir: &Mir,
-    context: &EmitContext,
-    class: smelt_hir::Symbol,
-) {
-    // Its own object names a handle that shows no other one.
+/// Writes the object an instance is to the integrity table: its own object names
+/// a handle that shows no other one.
+fn write_integrity_id(writer: &mut CodeWriter, context: &EmitContext, class: smelt_hir::Symbol) {
     if context
         .demand()
         .has(crate::runtime_demand::Need::ObjectIntegrity)
@@ -1058,21 +1031,6 @@ fn write_member_identity(
             crate::function_identity::reference_object_id(context, class, "self")
         ));
     }
-    if context.is_widened_class(class)
-        || !crate::classify::identity_keyed_classes(mir).contains(&class)
-        || context.is_keyed_class(class)
-        || crate::dataclass_equality::may_compare_contents(mir, context, class)
-    {
-        return;
-    }
-    let own = crate::function_identity::reference_object_id(context, class, "self");
-    let others = crate::function_identity::reference_object_id(context, class, "other");
-    writer.line(format!(
-        "fn smelt_same_member(&self, other: &Self) -> bool {{ let (smelt_own, smelt_other) = ({own}, {others}); smelt_own == smelt_other }}"
-    ));
-    writer.line(format!(
-        "fn smelt_member_hash_key(&self) -> Option<u64> {{ Some(smelt_object_member_hash_key({own})) }}"
-    ));
 }
 
 /// Emit `IntoSmeltUnknown` for a reference class by borrowing the shared cell.
@@ -1102,7 +1060,6 @@ fn emit_reference_class_into_smelt_unknown_impl(
     scoped_type_params: &HashSet<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
     let strays = context.strays().stores_any(class);
-    let member_methods = crate::class_keys::member_methods(mir, context, class)?;
     let has_own_methods = classes::find_class(mir, class)
         .is_some_and(|item| class_proto::class_has_own_methods(mir, item));
     // A polymorphic handle may hold an instance of a subclass, which erases as
@@ -1116,14 +1073,11 @@ fn emit_reference_class_into_smelt_unknown_impl(
         writer.block(
             format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
             |impl_writer| {
-                if let Some(methods) = &member_methods {
-                    impl_writer.line(methods.clone());
-                }
                 impl_writer.line(format!(
                         "fn into_smelt_unknown(self) -> SmeltUnknown {{ {}.into_smelt_unknown_as_concrete() }}",
                         crate::structural_views::cases::held_by(mir, context, class, &RustExpr::bound("self")).tight()
                     ));
-                write_member_identity(impl_writer, mir, context, class);
+                write_integrity_id(impl_writer, context, class);
             },
         );
         (
@@ -1163,15 +1117,11 @@ fn emit_reference_class_into_smelt_unknown_impl(
         Some(class),
         fields,
     )?;
-    let is_inherent = polymorphic || view_accessors.is_some();
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
     // `smelt-unknown-report` counts its body as a boundary, not as erasure.
     writer.block(
         impl_header,
         |impl_writer| {
-            if let Some(methods) = member_methods.as_ref().filter(|_| !is_inherent) {
-                impl_writer.line(methods.clone());
-            }
             impl_writer.block(fn_header, |fn_writer| {
                 // A placeholder erases as the object it views
                 // (`crate::class_widening`).
@@ -1419,7 +1369,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 fn_writer.line("smelt_finish_reference_view(__smelt_id, __smelt_view, __smelt_entries)");
             });
             if !polymorphic && view_accessors.is_none() {
-                write_member_identity(impl_writer, mir, context, class);
+                write_integrity_id(impl_writer, context, class);
             }
         },
     );

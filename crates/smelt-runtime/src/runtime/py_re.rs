@@ -428,8 +428,8 @@ impl ::std::fmt::Debug for SmeltPyPattern { fn fmt(&self, formatter: &mut ::std:
 impl ::std::fmt::Display for SmeltPyMatch { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) } }
 impl ::std::fmt::Debug for SmeltPyMatch { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) } }
 // @smelt:if js_keyed
-impl SmeltJsKeyEq for SmeltPyPattern { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
-impl SmeltJsKeyEq for SmeltPyMatch { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for SmeltPyPattern { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for SmeltPyMatch { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:end
 //~ What a variable holds before its first store.
 impl Default for SmeltPyPattern { fn default() -> Self { Self(::std::rc::Rc::new(SmeltPyPatternState { source: String::new(), given: 0, text: SmeltPyPatternText::default(), programs: ::std::cell::RefCell::default() })) } }

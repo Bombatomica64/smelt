@@ -1,7 +1,7 @@
 //! Runtime execution tests for JavaScript `Map` lookup, ordering, and aliasing.
 //!
 //! `SmeltJsMap` keeps its entries in an insertion-ordered `Vec` and finds a key
-//! through a hash index (`SmeltJsKeyEq::js_key_hash`) instead of scanning. Those
+//! through a hash index (`SmeltKey::key_hash`) instead of scanning. Those
 //! two halves have to agree, and the ways they can disagree are invisible to the
 //! `compile_corpus` tier (which only proves the emitted Rust type-checks) and to
 //! the string-golden tests (which only prove a shape was emitted):
@@ -239,14 +239,14 @@ fn map_object_keys_compare_by_reference_identity() {
     // An object key is the object, not its shape: two structurally identical
     // literals are two distinct keys, and only the very binding that was set finds
     // its entry. The hash therefore has to be taken over the stable object `id`
-    // (what `same_js_key` compares) rather than the contents — a structural hash
+    // (what `same_key` compares) rather than the contents — a structural hash
     // would bucket two distinct keys together needlessly and, worse, would move a
     // key out of its bucket the moment the object it names were mutated after
     // being set, which the mutation case below is what pins down.
     //
     // The keys here are object literals (`SmeltRecord`). A `SmeltList`-typed key
     // (an array) or a class instance does not compile at all — neither has a
-    // `SmeltJsKeyEq` impl — which predates the index and is a separate gap.
+    // `SmeltKey` impl — which predates the index and is a separate gap.
     let source = r#"
 import { test, expect } from "vitest";
 test("structurally equal object keys are distinct keys", () => {

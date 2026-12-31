@@ -268,6 +268,13 @@ impl ProgramClasses {
         self.dataclass_fields(class).into_iter().filter(|field| field.is_hashed).map(|field| field.name).collect()
     }
 
+    /// Whether the `__eq__` of `class` is the one `@dataclass` makes, which hides
+    /// one that is written above it.
+    fn compares_by_fields(&self, class: &str) -> bool {
+        let own = self.hierarchy().mro(class).iter().find_map(|above| self.sketches.get(above)?.own_equality());
+        matches!(own, Some(OwnEquality::Fields))
+    }
+
     /// The classes `class` is related to, itself included.
     fn equality_relatives(&self, class: &str) -> std::collections::BTreeSet<String> {
         let mut found = std::collections::BTreeSet::new();
@@ -448,7 +455,7 @@ impl ModuleBuilder<'_> {
     fn equality_protocol(&self, class_name: &str, class_ty: TypeId) -> Option<ClassProtocol> {
         self.program_classes.equality_family(class_name)?;
         let method = [EQUALS.to_owned(), Self::equals_of_class(class_name)].iter().find_map(|name| self.class_method_dispatch(class_ty, name))?.item;
-        let written = self.class_method_dispatch(class_ty, "__eq__").map(|found| found.item);
+        let written = self.class_method_dispatch(class_ty, "__eq__").filter(|_| !self.program_classes.compares_by_fields(class_name)).map(|found| found.item);
         Some(ClassProtocol::Eq { method, written })
     }
 
