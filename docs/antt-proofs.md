@@ -292,9 +292,12 @@ The proofs do not show that the Rust is correct. Trusted are:
   of a class that is not below it, a named tuple or an `IntEnum` included. A mistake there is a **wrong value**;
 - for `Crossed`: that the type of a value that is handed on is the type of the place it was stored in (`stored_type`),
   that the parts of a type are its arguments, its children and the fields of its record, and that
-  `for_each_value_flow_into_parts` names every place a value goes to. A value that goes from a union to one of its own arms, or back, is not taken apart
-  (`is_arm_of`), so no list is taken out of it. A function is not proved: its parameters cross the other way
-  (`Crossing::turned`), which `tests/list_crossing_tests.rs` pins;
+  `for_each_value_flow_into_parts` names every place a value goes to. A value that goes from a union to one of its own
+  arms, or back, is not taken apart (`is_arm_of`), so no list is taken out of it. Nor is one where the
+  two types are the same once a type parameter of either stands for what the other has in its place
+  (`is_an_instance_of`): what a body does with those is asked of each body (`elements_of_type_parameters`). A function is
+  not proved: its parameters cross the other way (`Crossing::turned`), and the array of a rest parameter is new at each
+  call, so only its items cross, both of which `tests/list_crossing_tests.rs` pins;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.

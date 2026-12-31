@@ -229,7 +229,16 @@ fn lists_of_one_kind_are_not_linked() {
     let erased = "export function cut(value: unknown): void { if (Array.isArray(value)) value.splice(0, 1); }\n";
     // A record with an erased part goes to a slot of its own type, or of one that may be absent.
     let same = "interface Row { value: unknown; nums: number[] }\nfunction last(rows: Row[]): Row | undefined { return rows[rows.length - 1]; }\nexport function grow(row: Row): void { const found = last([row]); if (found) found.nums.push(1); }\n";
+    // A type parameter stands for the type of the list it is given.
+    let generic = "interface Item { name: string }\nfunction sum<T>(items: T[], size: (item: T, all: T[]) => number): number { let all = 0; for (const item of items) all += size(item, items); return all; }\nexport function total(items: Item[]): number { return sum(items, (item, every) => item.name.length + every.length); }\n";
     assert!(!is_linked(typed));
     assert!(!is_linked(same));
+    assert!(!is_linked(generic));
+    // Also where that is a list of erased items, beside typed lists.
+    let of_unknown = "function first<T>(items: T[]): T | undefined { return items[0]; }\nexport function read(value: unknown[], nums: number[]): unknown { nums.push(1); return first(value); }\n";
+    assert!(!is_linked(of_unknown));
+    // The array of a rest parameter is new at each call.
+    let rest = "function run(f: (...args: unknown[]) => unknown): unknown { return f(1, 2); }\nconst sizes: number[] = [1];\nexport function add(): unknown { return run((a: unknown) => { sizes.push(2); return a; }); }\n";
+    assert!(!is_linked(rest));
     assert!(!is_linked(erased));
 }

@@ -446,8 +446,14 @@ impl Crossings<'_> {
         }
         match self.mir.types.get(ty) {
             Some(Type::Function(function)) => {
-                for param in &function.params {
-                    self.visit(*param, way.turned());
+                for (index, param) in function.params.iter().enumerate() {
+                    // The array of a rest parameter is new at each call, so nobody
+                    // else holds it: only its items cross.
+                    let items = match self.mir.types.get(*param) {
+                        Some(Type::List(item)) if function.rest == Some(index) => *item,
+                        _ => *param,
+                    };
+                    self.visit(items, way.turned());
                 }
                 self.visit(function.return_ty, way);
             }
