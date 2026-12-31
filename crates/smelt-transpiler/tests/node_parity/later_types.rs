@@ -35,7 +35,7 @@ fn later_classes() -> TestResult {
 fn later_aliases() -> TestResult {
     let program = verified_program("later_aliases", &[])?;
     ensure(
-        program.contains("    unit: JsString,") && !program.contains("    unit: SmeltUnknown,"),
+        program.contains("    unit: Unit,") && !program.contains("    unit: SmeltUnknown,"),
         format!("a struct with an unknown field is left:\n{program}"),
     )
 }

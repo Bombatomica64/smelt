@@ -75,7 +75,14 @@ impl FunctionEmitter<'_> {
     /// `str` or library class that does, or a tuple of them, no float.
     pub(super) fn is_totally_ordered(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
+            Some(
+                Type::Bool
+                | Type::Int
+                | Type::PyInt
+                | Type::String
+                | Type::PyStr
+                | Type::Variants(_),
+            ) => true,
             Some(Type::Tuple(items)) => items.iter().all(|item| self.is_totally_ordered(*item)),
             Some(Type::Class { .. }) => {
                 self.is_ordered_library_class(ty)
@@ -193,7 +200,14 @@ impl FunctionEmitter<'_> {
     /// descending sort keeps them.
     pub(super) fn list_sort_by_reversed(&self, element_ty: TypeId) -> Result<String, EmitError> {
         let totally_ordered = match self.mir.types.get(element_ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
+            Some(
+                Type::Bool
+                | Type::Int
+                | Type::PyInt
+                | Type::String
+                | Type::PyStr
+                | Type::Variants(_),
+            ) => true,
             Some(Type::Tuple(_) | Type::Class { .. }) => self.is_totally_ordered(element_ty),
             _ => false,
         };

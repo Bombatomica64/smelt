@@ -225,7 +225,7 @@ impl FunctionEmitter<'_> {
 
     /// The one arm of `members` that takes a value of `source` by what it is:
     /// an `async` function, a value of an arm that is a union itself, an
-    /// integer, or an object that enters as itself.
+    /// integer, an enum of string literals, or an object that enters as itself.
     fn arm_by_kind(&self, source: TypeId, members: &[TypeId]) -> Result<Option<usize>, EmitError> {
         let types = &self.mir.types;
         let only = |fits: &dyn Fn(TypeId) -> bool| {
@@ -262,6 +262,12 @@ impl FunctionEmitter<'_> {
         // An integer (`Date.now()`, a `length`) is a JavaScript number.
         if matches!(types.get(source), Some(Type::Int | Type::FixedInt(_)))
             && let Some(index) = only(&|member| matches!(types.get(member), Some(Type::Float)))
+        {
+            return Ok(Some(index));
+        }
+        // An enum of string literals is a text.
+        if matches!(types.get(source), Some(Type::Variants(_)))
+            && let Some(index) = only(&|member| types.get(member).is_some_and(Type::is_text))
         {
             return Ok(Some(index));
         }

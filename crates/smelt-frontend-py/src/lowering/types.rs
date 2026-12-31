@@ -481,7 +481,7 @@ impl ModuleBuilder<'_> {
         self.function_type_params = enclosing;
         if let Ok(ty) = aliased {
             let mut texts = self.stated_texts(value);
-            if let Some(union) = &mut texts {
+            if let Some(union) = &mut texts.own {
                 union.name.get_or_insert_with(|| name.clone());
             }
             self.type_aliases.insert(name, TypeAliasDef { ty, params, texts });

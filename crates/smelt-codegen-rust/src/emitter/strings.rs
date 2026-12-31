@@ -2278,7 +2278,7 @@ impl FunctionEmitter<'_> {
                 "smelt_item.to_string_lossy()".to_owned()
             }
             Some(Type::String | Type::PyStr) => "smelt_item.clone()".to_owned(),
-            Some(Type::Bool) => "smelt_item.to_string()".to_owned(),
+            Some(Type::Bool | Type::Variants(_)) => "smelt_item.to_string()".to_owned(),
             Some(Type::Int | Type::FixedInt(_)) => {
                 format!("{number_to_string}(*smelt_item as f64)")
             }

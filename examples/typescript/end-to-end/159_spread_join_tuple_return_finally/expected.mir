@@ -191,7 +191,7 @@ async fn main (FuncId(9)) -> None throws
   bb1:
     %4 = call fn0() -> bb2
   bb2:
-    %5 = call @console_log_format(move %3, move %4) -> bb3
+    %5 = call @console_log(move %3, move %4) -> bb3
   bb3:
     %6 = call fn1("json") -> bb4
   bb4:

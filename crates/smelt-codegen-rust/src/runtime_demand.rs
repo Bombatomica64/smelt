@@ -1624,7 +1624,7 @@ impl RuntimeDemand {
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);
         }
-        let counted = crate::emitter::counted_calls::CountedCalls::of(mir);
+        let counted = crate::emitter::counted_calls::CountedCalls::of(mir, views);
         if counted.omits_some() {
             demand.add(Need::CountedCalls);
             // A method in a slot is kept whole as an erased function.
