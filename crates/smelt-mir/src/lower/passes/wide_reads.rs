@@ -1635,7 +1635,11 @@ impl Uses<'_> {
             Place::Field { base, field } => {
                 let object = self.local_type(*base)?;
                 let (types, symbols) = (&self.mir.types, &self.mir.symbols);
-                if super::erased_reads::is_error_text(types, symbols, object, *field) {
+                let is_declared = matches!(types.get(object), Some(Type::Class { name, .. })
+                    if self.mir.has_class(*name));
+                if !is_declared
+                    && super::erased_reads::is_error_text(types, symbols, object, *field)
+                {
                     return types.lookup(&Type::String);
                 }
                 let (ty, binding) = self.field_type(object, |own| own == *field)?;

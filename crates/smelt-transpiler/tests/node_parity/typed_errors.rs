@@ -36,3 +36,11 @@ fn error_unions() -> TestResult {
 fn asserted_errors() -> TestResult {
     verified_program("asserted_errors", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a class of the program named as one of the language keeps
+/// its own properties, an error is present in both layers of an optional, and a closure
+/// over a borrowed list compiles where a name is read off an error.
+#[test]
+fn errors_of_their_own_name() -> TestResult {
+    verified_program("errors_of_their_own_name", &[]).map(drop)
+}
