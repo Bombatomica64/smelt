@@ -146,9 +146,10 @@ For a `Map`, of the first 512:
 | Left out | Failing seeds | First |
 | --- | --- | --- |
 | `ListWrites::and_maps`: every write | 83 | 14 |
-| the same: a write by a call | 3 | 377 |
+| the same: a write by a call | 2 | 377 |
 | the same: a write by any other statement | 32 | 14 |
 | `give_back_before` and `give_back_after` of a value | 8 | 74 |
+| the end after `c ? a : b` whose branches use the value last, and `check_given_back` | 1 | 391 |
 
 The unit test `a_value_used_after_its_map_is_written_is_copied` has each way to write a `Map` in turn, a call among them.
 
@@ -158,6 +159,10 @@ A guard borrows the list for as long as the variable holds it, which can be long
 list until the variable is assigned again or the function ends, it stays. Otherwise the generated code writes `drop(item)`
 after the last use (`sharing/views.rs`, by the rule of `loan.rs`, which `Loan` proves). That needs a statement, a call or
 a jump to stand there, and every way there to hold the guard:
+
+The emitter may write some statements as one. Where a choice becomes `let text = if c { .. } else { .. }`, the guard is given
+back after it. For any other, `check_given_back` finds the end that was not written, and the body is written again with
+copies. Every body goes through it (`emit_blocks`).
 
 - a `return`, a `break` or a `continue` leaves by its own way, and the guard is given back on each;
 - a throw that the same function catches has no such place. The guard counts as used in the handler too. If that handler, or what
