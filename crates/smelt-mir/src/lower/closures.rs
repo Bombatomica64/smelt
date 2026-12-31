@@ -439,8 +439,7 @@ fn mark_local_escaping_closures(
 /// Generates [`closure_carrying_operands`] over every op-table variant.
 macro_rules! define_closure_carrying_operands {
     ($(
-        $(#[$meta:meta])*
-        $name:ident $({ $($(#[$field_meta:meta])* $field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
