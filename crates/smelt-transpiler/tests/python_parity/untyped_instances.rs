@@ -81,3 +81,10 @@ fn described_functions_stay_generic() -> TestResult {
 fn generic_functions_as_values() -> TestResult {
     verified_program("generic_functions_as_values").map(drop)
 }
+
+/// Behaviour, against `CPython`: a generic function stored in a variable, a container, a
+/// field or a parameter of type `Any` hands an `int` on as an `int`.
+#[test]
+fn generic_functions_held_at_any() -> TestResult {
+    verified_program("generic_functions_held_at_any").map(drop)
+}

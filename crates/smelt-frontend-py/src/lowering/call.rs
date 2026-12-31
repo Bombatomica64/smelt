@@ -2009,7 +2009,7 @@ impl ModuleBuilder<'_> {
                         continue;
                     };
                     let expected = self.instantiate(param, instantiation);
-                    let received = ready.and_then(|_| self.callable_type(expected)).map(|function| function.params.clone());
+                    let received = ready.and_then(|_| self.received_at(item, expected));
                     let closure = self.function_item_closure(item, arg, received.as_deref(), body)?;
                     args[index] = Some(closure);
                     if ready.is_none() {
