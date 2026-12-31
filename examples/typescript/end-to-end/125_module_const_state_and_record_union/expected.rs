@@ -6489,9 +6489,10 @@ fn main() {
     let mut _smelt_tmp_22: bool;
     let mut _smelt_tmp_23: SmeltList<JsString>;
     let mut _smelt_tmp_24: SmeltList<JsString>;
-    let mut _smelt_tmp_25: f64;
-    let mut _smelt_tmp_26: Option<SmeltUnion9>;
-    let mut _smelt_tmp_27: bool;
+    let mut _smelt_tmp_25: JsString;
+    let mut _smelt_tmp_26: f64;
+    let mut _smelt_tmp_27: Option<SmeltUnion9>;
+    let mut _smelt_tmp_28: bool;
     let results: SmeltRecord<JsString, SmeltUnion9> = SmeltRecord::from([]);
     let _smelt_tmp_8: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("name").clone(), smelt_text!("hey").clone()]; smelt_list_items });
     let _smelt_tmp_9: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("name").clone(), smelt_text!("ho").clone()]; smelt_list_items });
@@ -6521,12 +6522,13 @@ fn main() {
     } else {
     }
     _smelt_tmp_24 = Into::<SmeltList<_>>::into(match results.get(&(name.clone().unwrap_or(JsString::new()))).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'push')")) { SmeltUnion9::M1(value) => value, SmeltUnion9::M0(_) => smelt_throw_union_arm("array", "string") });
-    _smelt_tmp_25 = { let smelt_push_item = value.expect("optional value was absent after narrowing"); _smelt_tmp_24.borrow_mut().push(smelt_push_item); _smelt_tmp_24.len() as f64 };
+    _smelt_tmp_25 = value.unwrap_or_else(|| JsString::new());
+    _smelt_tmp_26 = { let smelt_push_item = _smelt_tmp_25; _smelt_tmp_24.borrow_mut().push(smelt_push_item); _smelt_tmp_24.len() as f64 };
     results.insert(name.map_or(JsString::new(), |smelt_value| smelt_value), SmeltUnion9::M1(_smelt_tmp_24));
     } else {
-    _smelt_tmp_26 = results.get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value));
-    _smelt_tmp_27 = _smelt_tmp_26.is_none();
-    if _smelt_tmp_27 {
+    _smelt_tmp_27 = results.get(&name.clone().map_or(JsString::new(), |smelt_value| smelt_value));
+    _smelt_tmp_28 = _smelt_tmp_27.is_none();
+    if _smelt_tmp_28 {
     __smelt_logical_value_6 = value;
     results.insert(name.map_or(JsString::new(), |smelt_value| smelt_value), __smelt_logical_value_6.map(|smelt_value| SmeltUnion9::M0(smelt_value)).expect("optional value was absent after narrowing"));
     } else {
