@@ -492,7 +492,7 @@ fn the_bound_of_a_conflict_is_never_more_than_an_answer() -> Result<(), String> 
     for number in 0..3000_usize {
         let mut clauses = Vec::new();
         for _ in 0..8_usize + random.below(12) {
-            let literal = |random: &mut Numbers| (random.below(CHOICES), random.below(3) > 0);
+            let literal = |from: &mut Numbers| (from.below(CHOICES), from.below(3) > 0);
             clauses.push(
                 (0..2 + random.below(2))
                     .map(|_| literal(&mut random))
@@ -525,17 +525,17 @@ fn the_bound_of_a_conflict_is_never_more_than_an_answer() -> Result<(), String> 
             certify: false,
         };
         let found = cheapest(&problem, Method::BranchAndBound, reach);
-        if found.as_ref().map(|found| found.cost) != least {
+        if found.as_ref().map(|known| known.cost) != least {
             return Err(format!("problem {number}: {found:?} instead of {least:?}"));
         }
-        if let Some(found) = found {
-            if found.bound > found.cost {
+        if let Some(answer) = found {
+            if answer.bound > answer.cost {
                 return Err(format!(
-                    "problem {number}: the bound is too high: {found:?}"
+                    "problem {number}: the bound is too high: {answer:?}"
                 ));
             }
-            looked += found.looked;
-            bounds += found.bound;
+            looked += answer.looked;
+            bounds += answer.bound;
         }
     }
     if (looked, bounds) == (39_438, 3669) {

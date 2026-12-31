@@ -346,7 +346,7 @@ impl<'a> State<'a> {
                     let least = due.iter().map(|blamed| self.price(*blamed)).min();
                     total = total.saturating_add(least.unwrap_or_default());
                     dues.push(due);
-                    if enough.is_some_and(|enough| total >= enough) {
+                    if enough.is_some_and(|limit| total >= limit) {
                         self.undo(length);
                         return None;
                     }
