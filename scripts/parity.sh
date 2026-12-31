@@ -7,12 +7,14 @@
 #   suite    node_parity_tests, python_parity_tests or import_binding_tests
 #   changed  what did my edit change? Generates the program of every test of the three
 #            suites and looks it up among those that passed, on main or on this
-#            machine. Then runs the tests whose program is not there. Of more than
-#            SMELT_PARITY_SAMPLE (24) it runs that many, spread over the list, and
-#            exits with status 3: the rest is not checked. Run it again for the next
+#            machine. Of the tests whose program is not there it runs the fewest that
+#            together have every piece of generated code no passed program had
+#            (scripts/parity_pick.py). If those pass, it runs every other test whose
+#            program holds an edited item of the runtime, which can be over a thousand:
+#            run the tests of what you edited by name first, as in the first form.
+#            SMELT_PARITY_SAMPLE is the most tests to run, if set. It exits with status 3
+#            when tests are left out: those are not checked. Run it again for the next
 #            ones, or with --all for all of them. --list only prints the tests.
-#            An edit to a runtime file changes every program that includes it: run the
-#            tests of what you edited by name first, as in the first form.
 #
 # The suites build from `smelt-parity-tests`, which does not depend on the compiler,
 # so an edit to it rebuilds `smelt` alone. `cargo test -p smelt-transpiler`, which
@@ -61,6 +63,8 @@ known_on_main() {
     if [ ! -f "$dir/$sha.txt" ]; then
       gh run download "$run" -p 'parity-keys-*' -D "$dir/$sha" >&2 || return 0
       python3 scripts/parity_manifest.py merge --out "$dir/$sha.txt" "$dir/$sha"/*/*.txt >&2
+      # Runs from before there were pieces have none.
+      find "$dir/$sha" -name '*.pieces' -exec sort -u -o "$dir/$sha.pieces" {} +
     fi
     echo "$dir/$sha.txt"
     return
@@ -73,31 +77,48 @@ if [ -z "${SMELT_PARITY_MANIFEST_READ:-}" ]; then
 fi
 export SMELT_PARITY_MANIFEST_READ
 log=$(mktemp)
-trap 'rm -f "$log" "$log.err"' EXIT
+trap 'rm -f "$log" "$log.err" "$log.new" "$log.pick"' EXIT
 # Apart, since a message in the middle of a result line hides that result.
-SMELT_PARITY_KNOWN_ONLY=1 run_tests >"$log" 2>"$log.err" || true
+SMELT_PARITY_KNOWN_ONLY=1 SMELT_PARITY_NEW_PIECES=$log.new run_tests >"$log" 2>"$log.err" || true
 total() { grep '^test result:' "$log" | grep -o "[0-9]* $1;" | awk '{ sum += $1 } END { print sum + 0 }'; }
-mapfile -t changed < <(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log" | sort)
+touch "$log.new"
+# A test may fail for another reason than its program, such as an error of its own.
+mapfile -t failed < <(sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$log" | sort)
+mapfile -t changed < <({ printf '%s\n' "${failed[@]}"; cut -d ' ' -f 1 "$log.new"; } | sed '/^$/d' | sort -u)
 count=${#changed[@]}
-if [ "$(grep -c '^test result:' "$log")" -ne "${#suites[@]}" ] || [ "$(total failed)" -ne "$count" ]; then
+if [ "$(grep -c '^test result:' "$log")" -ne "${#suites[@]}" ] || [ "$(total failed)" -ne "${#failed[@]}" ]; then
   cat "$log.err" "$log" >&2
   exit 1
 fi
 # The harness's own unit tests read manifests too; only this one's message is news.
 grep -F "[parity-cache] manifest $SMELT_PARITY_MANIFEST_READ " "$log.err" | sort -u >&2 || true
-echo "$count tests with a program not known to pass; $(total passed) tests with none"
+echo "looked at ${suites[*]}; no other suite, such as typescript_specialization_parity"
+echo "$count tests with a program not known to pass; $(($(total passed) + ${#failed[@]} - count)) tests with none"
 [ "$count" -gt 0 ] || exit 0
 if [ "${2:-}" = --list ]; then
   printf '%s\n' "${changed[@]}"
   exit
 fi
 
-sample=${SMELT_PARITY_SAMPLE:-24}
-if [ "${2:-}" = --all ] || [ "$count" -lt "$sample" ]; then sample=$count; fi
-picked=()
-for ((i = 0; i < sample; i++)); do picked+=("${changed[i * count / sample]}"); done
+picked=("${changed[@]}") after=()
+if [ "${2:-}" != --all ]; then
+  python3 scripts/parity_pick.py "$log.new" >"$log.pick"
+  mapfile -t picked < <({ printf '%s\n' "${failed[@]}"; sed '/^$/,$d' "$log.pick"; } | sed '/^$/d' | awk '!seen[$0]++')
+  mapfile -t after < <(sed '1,/^$/d' "$log.pick" | grep -vxFf <(printf '%s\n' "${picked[@]}") || true)
+  # Every piece passed somewhere already: the first of the changed ones.
+  if [ "${#picked[@]}" -eq 0 ]; then picked=("${changed[@]:0:24}"); fi
+  most=${SMELT_PARITY_SAMPLE:-$count}
+  picked=("${picked[@]:0:most}")
+  after=("${after[@]:0:most-${#picked[@]}}")
+fi
+sample=$((${#picked[@]} + ${#after[@]}))
 status=0
 run_tests --exact "${picked[@]}" || status=$?
+if [ "${#after[@]}" -gt 0 ]; then
+  [ "$status" -eq 0 ] || { echo "stopped: ${#after[@]} more tests hold a runtime item you edited" >&2; exit "$status"; }
+  echo "the runtime changed: ${#after[@]} more tests hold an edited item of it"
+  run_tests --exact "${after[@]}" || status=$?
+fi
 if [ "$sample" -lt "$count" ]; then
   echo "NOT A FULL PASS: $((count - sample)) changed tests not run; run again for more, or with --all" >&2
   [ "$status" -ne 0 ] || status=3
