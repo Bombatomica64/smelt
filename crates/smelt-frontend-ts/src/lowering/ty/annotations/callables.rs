@@ -107,7 +107,7 @@ impl ModuleBuilder<'_> {
         let _ = &function.this_param;
         if self
             .hoisted_return_signatures
-            .contains(&function.span.start)
+            .contains_key(&function.span.start)
         {
             // Its type parameters are its declaration's
             // (`push_hoisted_return_type_params`).
@@ -165,10 +165,10 @@ impl ModuleBuilder<'_> {
         params: &oxc::ast::ast::FormalParameters<'_>,
         return_type: &oxc::ast::ast::TSTypeAnnotation<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        self.push_closure_type_parameter_scope(type_parameters)?;
+        let own = self.push_closure_type_parameter_scope(type_parameters)?;
         let result = self.callable_parts_to_hir(params, return_type);
         self.pop_type_parameter_scope();
-        result
+        Ok(self.listing_own_params(result?, &own))
     }
 
     /// Take the type parameters of a generic function type the declaration
@@ -206,7 +206,8 @@ impl ModuleBuilder<'_> {
         };
         let hoisted = self.push_function_type_parameter_scope(Some(type_parameters), signature)?;
         self.types.merge_param_scope_into_enclosing();
-        self.hoisted_return_signatures.insert(function.span.start);
+        self.hoisted_return_signatures
+            .insert(function.span.start, None);
         Ok(hoisted)
     }
 
@@ -214,15 +215,9 @@ impl ModuleBuilder<'_> {
     /// generic function type (`type IdentityFunction = <T>(x: T) => T;`,
     /// `identity(): IdentityFunction`), declared here or in another module.
     ///
-    /// The alias's lowered function type mentions the parameters its own
-    /// signature declared, and no scope of the declaration holds them: left
-    /// so, they leak into every call's type as a `T` nothing binds. They are
-    /// taken as the declaration's own, keeping the alias's identity for them
-    /// (the alias declares them; each declaration returning it adopts them, as
-    /// `identity<T>(): (x: T) => T` would), and put in its scope under a key
-    /// no source spells, so a closure it returns can be instantiated at them.
-    /// A constrained parameter of the alias already resolved to its
-    /// constraint, so each one taken is unconstrained.
+    /// The declaration has parameters for those the alias's signature lists, as
+    /// `identity<T>(): (x: T) => T` would, in its scope, so a closure it returns
+    /// can be instantiated at them; the annotation is the signature at them.
     fn push_hoisted_named_return_type_params(
         &mut self,
         annotation: &TSType<'_>,
@@ -262,36 +257,16 @@ impl ModuleBuilder<'_> {
         else {
             return Ok(Vec::new());
         };
-        if !matches!(self.ctx.krate.types.get(lowered), Some(Type::Function(_))) {
+        let Some(Type::Function(signature)) = self.ctx.krate.types.get(lowered).cloned() else {
             return Ok(Vec::new());
-        }
-        let mut mentioned = Vec::new();
-        self.collect_type_params(lowered, &mut mentioned);
+        };
         let span = self.span(reference.span.start, reference.span.end);
         let mut hoisted = Vec::new();
-        for hoisted_name in mentioned {
-            let param = self
-                .ctx
-                .krate
-                .types
-                .intern(Type::TypeParam { name: hoisted_name });
-            if self.types.any_scope_holds(param)
-                || hoisted
-                    .iter()
-                    .any(|def: &smelt_hir::TypeParamDef| def.name == hoisted_name)
-            {
-                continue;
-            }
-            self.types
-                .rebind_innermost(&format!("\u{1f}hoisted:{}", hoisted_name.0), param);
-            hoisted.push(smelt_hir::TypeParamDef {
-                name: hoisted_name,
-                constraint: None,
-                default: None,
-                span,
-                implicit_param: None,
-                callable_view: None,
-            });
+        let opened = self.context_in_body(signature, span, &mut hoisted);
+        if !hoisted.is_empty() {
+            let opened = self.ctx.krate.types.intern(Type::Function(opened));
+            self.hoisted_return_signatures
+                .insert(reference.span.start, Some(opened));
         }
         Ok(hoisted)
     }

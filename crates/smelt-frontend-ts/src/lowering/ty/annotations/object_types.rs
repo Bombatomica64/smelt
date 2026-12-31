@@ -170,8 +170,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .find(|member| matches!(member, TSSignature::TSCallSignatureDeclaration(_)))
         {
-            let _type_params =
-                self.push_type_parameter_scope(signature.type_parameters.as_deref())?;
+            let own = self.push_type_parameter_scope(signature.type_parameters.as_deref())?;
             let result = (|| {
                 let return_ty = signature
                     .return_type
@@ -226,13 +225,12 @@ impl ModuleBuilder<'_> {
                 })))
             })();
             self.pop_type_parameter_scope();
-            return result;
+            return Ok(self.listing_own_params(result?, &own));
         }
         if let [TSSignature::TSConstructSignatureDeclaration(signature)] =
             literal.members.as_slice()
         {
-            let _type_params =
-                self.push_type_parameter_scope(signature.type_parameters.as_deref())?;
+            let own = self.push_type_parameter_scope(signature.type_parameters.as_deref())?;
             let result = (|| {
                 let return_ty = signature
                     .return_type
@@ -274,7 +272,7 @@ impl ModuleBuilder<'_> {
                 })))
             })();
             self.pop_type_parameter_scope();
-            return result;
+            return Ok(self.listing_own_params(result?, &own));
         }
         // A literal with a method is a struct with function fields, never a
         // dictionary (see `decls::anonymous_record`).

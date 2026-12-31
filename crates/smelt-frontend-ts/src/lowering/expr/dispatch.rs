@@ -208,6 +208,7 @@ impl ModuleBuilder<'_> {
                 )? {
                     return Ok(expr);
                 }
+                self.expected_of_name = type_hint.map(|hint| (ident.span.start, hint));
                 self.identifier_expression(
                     ident.name.as_str(),
                     ident.span.start,

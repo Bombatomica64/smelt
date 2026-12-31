@@ -87,6 +87,9 @@ pub mod strong_components;
 mod symbol;
 /// HIR type system and type interning.
 mod ty;
+
+/// The type parameters a signature declares for itself.
+pub mod own_params;
 /// The type arguments one use of a generic item takes.
 mod type_args;
 /// Shared type normalization helpers.
