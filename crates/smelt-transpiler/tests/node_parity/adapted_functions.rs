@@ -187,3 +187,13 @@ fn functions_there_and_back() -> TestResult {
         format!("a conversion of a function is written out:\n{program}"),
     )
 }
+
+/// Rule: a function type that answers `void` takes a function that answers anything, and
+/// a call that is read gives what the function returned. It printed `undefined`.
+///
+/// Behaviour, against Node: calls of constants, parameters, methods and list items at such
+/// a type, and of functions that hand such an answer on.
+#[test]
+fn answers_of_void_functions() -> TestResult {
+    verify_node_parity("answers_of_void_functions")
+}

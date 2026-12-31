@@ -3,6 +3,7 @@
 
 use crate::RestParam;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::iterator_shape::returned_expression_spans;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
@@ -525,7 +526,9 @@ impl ModuleBuilder<'_> {
             _ => None,
         };
         let return_ty = if let Some(return_type) = &function.return_type {
-            self.ts_type_to_hir(&return_type.type_annotation)?
+            self.body_answer_type(&return_type.type_annotation, || {
+                returned_expression_spans(function)
+            })?
         } else if let Some(answered) = body_answered_return {
             answered
         } else if let Some((_, function_ty)) = &hint_function

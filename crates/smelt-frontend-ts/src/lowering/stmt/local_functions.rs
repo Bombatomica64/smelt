@@ -6,6 +6,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::RestParam;
 use crate::lowering::arguments_forwarding::ARGUMENTS_NAME;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::iterator_shape::arrow_returned_spans;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
@@ -59,7 +60,11 @@ impl ModuleBuilder<'_> {
             let return_ty = arrow
                 .return_type
                 .as_ref()
-                .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                .map(|annotation| {
+                    self.body_answer_type(&annotation.type_annotation, || {
+                        arrow_returned_spans(arrow)
+                    })
+                })
                 .transpose()?;
             // The binding's annotation is the type every reader of the binding
             // sees, `unknown` included: TypeScript infers a call through
@@ -745,7 +750,9 @@ impl ModuleBuilder<'_> {
         let return_ty = arrow
             .return_type
             .as_ref()
-            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+            .map(|annotation| {
+                self.body_answer_type(&annotation.type_annotation, || arrow_returned_spans(arrow))
+            })
             .transpose()?
             .or_else(|| {
                 contextual_function

@@ -4,6 +4,7 @@
 
 use super::super::support::{arrow_block_statements, statement_terminates};
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::iterator_shape::arrow_returned_spans;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::record_reads::source_span;
@@ -1465,7 +1466,11 @@ impl ModuleBuilder<'_> {
             let explicit_return_ty = arrow
                 .return_type
                 .as_ref()
-                .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                .map(|annotation| {
+                    self.body_answer_type(&annotation.type_annotation, || {
+                        arrow_returned_spans(arrow)
+                    })
+                })
                 .transpose()?;
             let contextual_return =
                 self.closure_contextual_return(contextual_function.as_ref(), arrow.r#async);

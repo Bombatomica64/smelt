@@ -1106,6 +1106,12 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
+        // `() => h()` answers what `h` does.
+        if facts.reads_void_results()
+            && matches!(facts.types.get(return_type)?.kind, TsTypeKind::Void)
+        {
+            return Some(self.erase(ErasureReason::SourceUnknown));
+        }
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self
             .respell_and_lower_spelling(facts, return_type, start, end, records)
@@ -3694,7 +3700,16 @@ impl Respeller<'_, '_> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        let result = self.respell(signature.return_type, depth)?;
+        // As the annotation is lowered (`ModuleBuilder::answered_type`).
+        let is_void = matches!(
+            self.facts.types.get(signature.return_type)?.kind,
+            TsTypeKind::Void
+        );
+        let result = if is_void && self.facts.reads_void_results() {
+            "unknown".to_owned()
+        } else {
+            self.respell(signature.return_type, depth)?
+        };
         Some(format!("({prefix}({}) => {result})", parameters.join(", ")))
     }
 }

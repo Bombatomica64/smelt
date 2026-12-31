@@ -4,6 +4,7 @@
 
 use crate::SmeltError;
 use crate::context::QualifiedExport;
+use crate::lowering::checker_types::iterator_shape::returned_expression_spans;
 use crate::lowering::resolve::TypeBinding;
 use crate::lowering::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
 use oxc::ast::ast::TSTypeName;
@@ -75,7 +76,8 @@ impl ModuleBuilder<'_> {
                 next_ty,
             }));
         }
-        let annotated = self.ts_type_to_hir(annotation)?;
+        let annotated =
+            self.body_answer_type(annotation, || returned_expression_spans(function))?;
         Ok(self.open_step_return_type(function, annotation, annotated))
     }
 

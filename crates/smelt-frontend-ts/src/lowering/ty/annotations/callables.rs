@@ -317,7 +317,7 @@ impl ModuleBuilder<'_> {
             } else {
                 None
             };
-            let return_ty = self.ts_type_to_hir(&return_type.type_annotation)?;
+            let return_ty = self.answered_type(&return_type.type_annotation)?;
             let mutable_params =
                 self.mutable_params_from_returned_tuple_state(&lowered_params, return_ty);
             let required_params = Some(Self::formal_parameters_required_count(params));
@@ -328,6 +328,39 @@ impl ModuleBuilder<'_> {
                 ..FunctionType::new(lowered_params, return_ty)
             })))
         }
+    }
+
+    /// The type of what a function answers whose return is annotated `annotation`, where
+    /// `returned` gives the expressions its body returns: `return h()` of an `h` that
+    /// answers `void` hands on what it answers.
+    pub(in crate::lowering) fn body_answer_type(
+        &mut self,
+        annotation: &TSType<'_>,
+        returned: impl FnOnce() -> Vec<(u32, u32)>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        if matches!(annotation, TSType::TSVoidKeyword(_)) && !returned().is_empty() {
+            self.answered_type(annotation)
+        } else {
+            self.ts_type_to_hir(annotation)
+        }
+    }
+
+    /// The type of what a function type, or a method of an object type, annotated
+    /// `annotation` answers. One that answers `void` takes a function that answers
+    /// anything, which is what a call gives where the program reads it
+    /// (`TsTypeFacts::reads_void_results`).
+    pub(in crate::lowering) fn answered_type(
+        &mut self,
+        annotation: &TSType<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        if matches!(annotation, TSType::TSVoidKeyword(_))
+            && self
+                .ts_facts
+                .is_some_and(smelt_ts_model::TsTypeFacts::reads_void_results)
+        {
+            return Ok(self.erase(smelt_hir::erasure::ErasureReason::SourceUnknown));
+        }
+        self.ts_type_to_hir(annotation)
     }
 
     /// How many of the parameters before a rest a call may not omit: those up

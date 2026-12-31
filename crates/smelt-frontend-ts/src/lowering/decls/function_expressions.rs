@@ -5,6 +5,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::iterator_shape::returned_expression_spans;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
@@ -593,7 +594,11 @@ impl ModuleBuilder<'_> {
             params.len() - 1
         });
         let return_ty = match &function.return_type {
-            Some(annotation) => self.ts_type_to_hir(&annotation.type_annotation).ok(),
+            Some(annotation) => self
+                .body_answer_type(&annotation.type_annotation, || {
+                    returned_expression_spans(function)
+                })
+                .ok(),
             None => self.checker_function_return_type(function.span.start, function.span.end),
         }
         .unwrap_or(unknown);
@@ -656,7 +661,12 @@ impl ModuleBuilder<'_> {
         let return_ty = function
             .return_type
             .as_ref()
-            .and_then(|annotation| self.ts_type_to_hir(&annotation.type_annotation).ok())
+            .and_then(|annotation| {
+                self.body_answer_type(&annotation.type_annotation, || {
+                    returned_expression_spans(function)
+                })
+                .ok()
+            })
             .or_else(|| hinted.as_ref().map(|function_ty| function_ty.return_ty))
             .unwrap_or(unknown);
         let name = self.intern_exact_source_name(name_text);
