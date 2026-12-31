@@ -44,21 +44,11 @@ pub(super) enum BigIntRule {
 /// What a match over the erased carrier reads out of the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TagReading {
-    /// Whether it is truthy.
-    Truth,
     /// Its text.
     Text,
-    /// Its JavaScript number.
-    Number,
     /// The number it is as the key of an element.
     Key,
-    /// The whole part of its JavaScript number.
-    Integer,
 }
-
-/// What a `bigint` gives where a number is needed: the `TypeError` of a value of
-/// the wrong type.
-const NO_NUMBER: &str = "smelt_bigint_type_error(\"Cannot convert a BigInt value to a number\")";
 
 impl FunctionEmitter<'_> {
     /// Whether `ty` is the JavaScript `bigint` type.
@@ -84,56 +74,30 @@ impl FunctionEmitter<'_> {
     /// only some crates have: a JavaScript `bigint` and a Python value of no
     /// static type. Each answers the match's `reading` of its own value.
     pub(super) fn optional_tag_arms(&self, reading: TagReading) -> String {
-        self.tag_arms(reading, "", "")
-    }
-
-    /// [`Self::optional_tag_arms`] of a match over an `Option` of the carrier.
-    pub(super) fn present_tag_arms(&self, reading: TagReading) -> String {
-        self.tag_arms(reading, "Some(", ")")
-    }
-
-    /// The arms of [`Self::optional_tag_arms`], each pattern between `open`
-    /// and `close`.
-    fn tag_arms(&self, reading: TagReading, open: &str, close: &str) -> String {
         let (bigint, python) = match reading {
-            TagReading::Truth => (
-                "value.sign() != ::num_bigint::Sign::NoSign",
-                "value.truthy()",
+            TagReading::Text => ("smelt_value.to_string()", "smelt_value.to_string()"),
+            TagReading::Key => (
+                "smelt_bigint_to_number(&smelt_value)",
+                "smelt_value.to_js_number()",
             ),
-            TagReading::Text => ("value.to_string()", "value.to_string()"),
-            TagReading::Number => (NO_NUMBER, "value.to_js_number()"),
-            TagReading::Key => ("smelt_bigint_to_number(&value)", "value.to_js_number()"),
-            TagReading::Integer => (NO_NUMBER, "value.to_js_number() as i64"),
         };
-        let mut arms = self.bigint_unknown_arm(&format!(
-            "{open}SmeltUnknown::BigInt({}){close} => {bigint},",
-            if bigint == NO_NUMBER { "_" } else { "value" }
-        ));
+        let mut arms =
+            self.bigint_unknown_arm(&format!("SmeltUnknown::BigInt(smelt_value) => {bigint},"));
         if self.context.demand().has(Need::PyValue) {
-            arms.push_str(&format!(
-                "{open}SmeltUnknown::Python(value){close} => {python}, "
-            ));
+            arms.push_str(&format!("SmeltUnknown::Python(smelt_value) => {python}, "));
         }
         arms
     }
 
     /// The arm of a match over the erased carrier for a `String`, `Number` or
-    /// `Boolean` object, which reads as the primitive it holds; nothing in a
-    /// program without one. It stands before the arm of every other object.
-    /// (Such an object is truthy like any other.)
-    pub(super) fn boxed_primitive_arm(&self, reading: TagReading) -> String {
-        let read = match reading {
-            TagReading::Text => "smelt_erased_to_js_string(&smelt_primitive).to_string()",
-            TagReading::Number | TagReading::Key => "smelt_unknown_to_number(&smelt_primitive)",
-            TagReading::Integer => "smelt_unknown_to_number(&smelt_primitive) as i64",
-            TagReading::Truth => return String::new(),
-        };
+    /// `Boolean` object as the key of an element, which reads as the primitive it
+    /// holds; nothing in a program without one. It stands before the arm of every
+    /// other object.
+    pub(super) fn boxed_key_arm(&self) -> &'static str {
         if self.context.demand().has(Need::BoxedPrimitives) {
-            format!(
-                "SmeltUnknown::Object(smelt_object) if let Some(smelt_primitive) = smelt_boxed_primitive(&smelt_object) => {read}, "
-            )
+            "SmeltUnknown::Object(smelt_object) if let Some(smelt_primitive) = smelt_boxed_primitive(&smelt_object) => smelt_unknown_to_number(&smelt_primitive), "
         } else {
-            String::new()
+            ""
         }
     }
 

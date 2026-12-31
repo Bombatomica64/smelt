@@ -207,7 +207,7 @@ console.log(first({ a: [1] }, 'a'));
     let erased_first = emitted_function_body(&erased, "fn first(");
     assert!(!erased_first.contains(": bool = true;"), "{erased_first}");
     assert!(
-        erased_first.contains("SmeltUnknown::Null | SmeltUnknown::Undefined => false"),
+        erased_first.contains("smelt_erased_truthy(&shape)"),
         "an erased value keeps its runtime truthiness test: {erased_first}"
     );
 }
