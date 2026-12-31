@@ -243,7 +243,32 @@ class Shelf {
   private remove(key: string): void { this.items.delete(key); }
 }
 
+// `last` still refers to the value after a call looked at it.
+function lookedAtBetween(items: Map<string, Item>, key: string): string {
+  let last: Item = items.get('a')!;
+  const found = items.get(key);
+  if (found === undefined) return 'none';
+  items.delete(key);
+  last = found;
+  const text = show(found);
+  return text + show(last);
+}
+
+// The call that looks at the value also writes a list.
+function noted(notes: string[], item: Item): void { notes.push(show(item)); }
+function notedOf<T extends string | undefined>(notes: T[], item: Item, note: T): void { notes.push(note); console.log(show(item)); }
+function notedValue(items: Map<string, Item>, key: string): string {
+  const notes: string[] = [];
+  const found = items.get(key);
+  if (found === undefined) return 'none';
+  noted(notes, found);
+  notedOf(notes, found, 'n');
+  items.delete(key);
+  return notes.join() + items.size;
+}
+
 for (const key of ['b', 'x']) {
+  console.log(lookedAtBetween(stock(), key), notedValue(stock(), key));
   console.log(present(stock(), key), truthy(stock(), key), chained(stock(), key), asserted(stock(), key));
   const items = stock();
   console.log(writtenAfter(items, key), show(items.get(key)!), items.size);

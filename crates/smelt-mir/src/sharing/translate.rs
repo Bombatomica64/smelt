@@ -1111,10 +1111,14 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             let same = arg
                 .and_then(|read| Some((read, read.place()?)))
                 .filter(|(_, place)| {
-                    let ty = place_ty(self.source.mir, self.body, place);
-                    ty.into_iter().chain(self.found_at(place)).any(|it| {
-                        !is_plain(self.source.mir, it) && self.takes_type(callee, index, it)
-                    })
+                    let ty = place_ty(self.source.mir, self.body, place)
+                        .filter(|it| self.takes_type(callee, index, *it));
+                    // A type parameter takes what the variable holds, there or not.
+                    let found = self
+                        .found_at(place)
+                        .filter(|it| self.parameter_type(callee, index) == Some(*it));
+                    ty.or(found)
+                        .is_some_and(|it| !is_plain(self.source.mir, it))
                 });
             let direct = same.and_then(|(_, place)| Some((place, self.part_at(place)?)));
             if let (Some((place, _)), Some(read)) = (&direct, arg) {
@@ -1158,20 +1162,24 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         });
     }
 
+    /// The type `callee` declares for its parameter `index`.
+    fn parameter_type(&self, callee: FuncId, index: usize) -> Option<TypeId> {
+        let function = self.source.mir.function(callee)?;
+        let parameter = function.params.get(index)?;
+        Some(function.as_mir_body().local_decl(*parameter)?.ty)
+    }
+
     /// Whether the parameter of `callee` at `index` holds a value of the type
     /// `given` as it is: they are one type, once the type parameters of `callee`
     /// are what the call makes them. A union given for a bare type parameter is
     /// erased on the way.
     fn takes_type(&self, callee: FuncId, index: usize, given: TypeId) -> bool {
         let mir = self.source.mir;
-        let Some(function) = mir.function(callee) else {
+        let (Some(function), Some(wanted)) =
+            (mir.function(callee), self.parameter_type(callee, index))
+        else {
             return false;
         };
-        let taken = function.params.get(index);
-        let Some(parameter) = taken.and_then(|own| function.as_mir_body().local_decl(*own)) else {
-            return false;
-        };
-        let wanted = parameter.ty;
         if wanted == given {
             return true;
         }

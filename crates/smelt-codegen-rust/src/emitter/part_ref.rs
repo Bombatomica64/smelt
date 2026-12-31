@@ -95,7 +95,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether the variable of `local` is a binding that holds a value of its type.
-    fn is_plain_binding(&self, local: LocalId) -> Result<bool, EmitError> {
+    pub(super) fn is_plain_binding(&self, local: LocalId) -> Result<bool, EmitError> {
         Ok(self.is_stored_whole(local)?
             && self.union_projection(local).is_none()
             && !self.is_named_field(local))

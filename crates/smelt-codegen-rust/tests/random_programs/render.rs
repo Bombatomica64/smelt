@@ -251,6 +251,15 @@ impl Effects {
     }
 }
 
+/// Why a variable is known to hold a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Presence {
+    /// Its type has no `undefined`.
+    Declared,
+    /// By a test for `undefined`.
+    Tested,
+}
+
 /// A variable in scope.
 #[derive(Debug, Clone)]
 struct Var {
@@ -275,8 +284,8 @@ struct Var {
     closure_written: bool,
     /// Whether it is a `let` read at a narrowed type.
     narrowed: bool,
-    /// Whether it is there only by a test for `undefined`.
-    tested: bool,
+    /// Why it is known to hold a value.
+    presence: Presence,
     /// For a closure, what calling it can do.
     effects: Effects,
 }
@@ -403,6 +412,24 @@ fn choose<T>(candidates: &[T], pick: Pick) -> Option<&T> {
 /// A constant of `pool`.
 fn constant<'pool>(pool: &[&'pool str], pick: Pick) -> &'pool str {
     choose(pool, pick).copied().unwrap_or_default()
+}
+
+/// The statement that writes `map`, the one of `looked`: in place, by a function
+/// that is given it, by a callback or by a closure.
+fn map_write(map: &str, looked: &Looked, how: Pick) -> String {
+    let key = looked_key(looked);
+    let write = match (how / 5) % 3 {
+        0 => format!("{map}.delete({key})"),
+        1 => format!("{map}.clear()"),
+        // A value that is there, since an empty `Map` has none to give.
+        _ => format!("for (const other of [...{map}.values()]) {{ {map}.set({key}, other); }}"),
+    };
+    match how % 5 {
+        0 | 1 => format!("cutKey({map}, {key});"),
+        2 => format!("[1].forEach(() => {{ {write}; }});"),
+        3 => format!("(() => {{ {write}; }})();"),
+        _ => format!("{write};"),
+    }
 }
 
 /// The key that `looked` looks up: one with no value once in eight.
@@ -615,7 +642,7 @@ impl Renderer {
             writers,
             closure_written: false,
             narrowed: false,
-            tested: false,
+            presence: Presence::Declared,
             effects,
             arms: if ty == Ty::Shape { self.every_arm() } else { 0 },
             about: None,
@@ -1257,7 +1284,11 @@ impl Renderer {
     /// Reads no field of a union value from here on in this function, and no value that
     /// a test showed to be there: the checker narrows nothing where no way leads.
     fn forget_arms(&mut self) {
-        for var in self.vars.iter_mut().filter(|var| var.tested) {
+        for var in self
+            .vars
+            .iter_mut()
+            .filter(|var| var.presence == Presence::Tested)
+        {
             var.ty = Ty::Hidden;
         }
         for var in self.vars.iter_mut().filter(|var| var.ty == Ty::Shape) {
@@ -1595,10 +1626,7 @@ impl Renderer {
                 let test = renderer.cond(test);
                 renderer.line(&format!("let {other} = new Map<string, {annotation}>();"));
                 renderer.line(&format!("if ({test}) {{ {other} = {map}; }}"));
-                (
-                    renderer.map_write(&other, looked, *how),
-                    usize::from(*after),
-                )
+                (map_write(&other, looked, *how), usize::from(*after))
             });
             let key = looked_key(looked);
             let name = renderer.fresh("e");
@@ -1611,7 +1639,7 @@ impl Renderer {
             renderer.line(&format!("if ({test}) {{"));
             renderer.scope(|renderer| {
                 renderer.declare(&name, elem.ty(), Writers::Nobody, Effects::default());
-                renderer.latest(|var| var.tested = true);
+                renderer.latest(|var| var.presence = Presence::Tested);
                 let after = write.as_ref().map_or(0, |(_, after)| *after);
                 let (before, rest) = body.split_at(after.min(body.len()));
                 if renderer.statements(before) {
@@ -1623,7 +1651,7 @@ impl Renderer {
                 let left = renderer.statements(rest);
                 if !left {
                     renderer.print(&name, elem.ty());
-                    let write = renderer.map_write(&map, looked, looked.how);
+                    let write = map_write(&map, looked, looked.how);
                     renderer.line(&write);
                 }
                 left
@@ -1634,24 +1662,6 @@ impl Renderer {
         });
         self.line("}");
         left
-    }
-
-    /// The statement that writes `map`, the one of `looked`: in place, by a function
-    /// that is given it, by a callback or by a closure.
-    fn map_write(&self, map: &str, looked: &Looked, how: Pick) -> String {
-        let key = looked_key(looked);
-        let write = match (how / 5) % 3 {
-            0 => format!("{map}.delete({key})"),
-            1 => format!("{map}.clear()"),
-            // A value that is there, since an empty `Map` has none to give.
-            _ => format!("for (const other of [...{map}.values()]) {{ {map}.set({key}, other); }}"),
-        };
-        match how % 5 {
-            0 | 1 => format!("cutKey({map}, {key});"),
-            2 => format!("[1].forEach(() => {{ {write}; }});"),
-            3 => format!("(() => {{ {write}; }})();"),
-            _ => format!("{write};"),
-        }
     }
 
     /// Gives `list` a second name where `test` holds, and answers the statement
@@ -1965,7 +1975,7 @@ impl Renderer {
                 ty: Ty::Num,
                 writers: Writers::Nobody,
                 narrowed: var.writers != Writers::Nobody,
-                tested: true,
+                presence: Presence::Tested,
                 ..var.clone()
             };
         }

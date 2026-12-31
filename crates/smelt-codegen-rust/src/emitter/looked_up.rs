@@ -182,24 +182,34 @@ impl FunctionEmitter<'_> {
         Ok(true)
     }
 
-    /// The value that the view `arg` has, for a parameter of type `target` that takes
-    /// it by reference. `None` for any other argument.
-    pub(super) fn looked_up_argument(
+    /// The argument `arg`, a local that may hold nothing, for the parameter `param` of
+    /// `function`, which takes the value, of type `target`, by reference: the value
+    /// where the local has it. The call only looks at it (`sharing`), so a reference to
+    /// it may be used afterwards. `None` for any other argument or parameter.
+    pub(super) fn present_argument(
         &self,
+        (function, param): (&MirFunction, Option<LocalId>),
         arg: &Operand,
         target: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Some(local) = arg.local().filter(|it| self.is_looked_up(*it)) else {
+        let Some(local) = arg.local() else {
             return Ok(None);
         };
         let Some(Type::Optional(held, _)) = self.mir.types.get(self.local_decl(local)?.ty) else {
             return Ok(None);
         };
-        if *held != target {
+        if *held != target || !param.is_some_and(|it| self.lends_parameter(function, it)) {
             return Ok(None);
         }
+        let borrowed = if self.is_looked_up(local) {
+            ".as_deref()"
+        } else if self.is_plain_binding(local)? && !self.is_element_view(local) {
+            ".as_ref()"
+        } else {
+            return Ok(None);
+        };
         let holder = self.local_value(local)?;
-        let value = holder.postfix(format!(".as_deref(){PRESENT_AFTER_NARROWING}"));
+        let value = holder.postfix(format!("{borrowed}{PRESENT_AFTER_NARROWING}"));
         Ok(Some(RustExpr::reference(value.into_string())))
     }
 
