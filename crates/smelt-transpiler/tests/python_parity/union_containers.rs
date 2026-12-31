@@ -1,6 +1,6 @@
 //! Values that are one of several containers, and containers of two classes beside each
 //! other.
-use crate::common::TestResult;
+use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
 /// Behaviour, against `CPython`: the operations every iterable has, on a value that is
@@ -44,4 +44,15 @@ fn operators_of_collections() -> TestResult {
 #[test]
 fn operators_of_one_of_several_containers() -> TestResult {
     verified_program("union_of_operands").map(drop)
+}
+
+/// Behaviour, against `CPython`, and the generated types: a container of `Any` beside
+/// one of another type. The items compare themselves, so the program needs no erased
+/// runtime.
+#[test]
+fn containers_compared_with_any_items() -> TestResult {
+    ensure(
+        !verified_program("containers_compared_with_any_items")?.contains("SmeltUnknown"),
+        "a value of type `Any` compares without the erased runtime",
+    )
 }
