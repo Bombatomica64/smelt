@@ -132,12 +132,14 @@ fn leaves(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
 
 /// The sort of value a scalar of type `ty` is.
 fn scalar_sort(types: &TypeInterner, ty: TypeId) -> Option<Type> {
-    Some(match types.get(ty)? {
-        Type::Float | Type::Int | Type::FixedInt(_) => Type::Float,
-        Type::String | Type::Variants(_) => Type::String,
-        own @ (Type::Bool | Type::BigInt | Type::Symbol) => own.clone(),
-        _ => return None,
-    })
+    let own = types.get(ty)?;
+    if matches!(own, Type::Float | Type::Int | Type::FixedInt(_)) {
+        return Some(Type::Float);
+    }
+    if matches!(own, Type::String | Type::Variants(_)) {
+        return Some(Type::String);
+    }
+    matches!(own, Type::Bool | Type::BigInt | Type::Symbol).then(|| own.clone())
 }
 
 /// Whether a value of `mir` can be taken at a type that is not its own: one is of no

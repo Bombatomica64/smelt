@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::common::{TestResult, ensure, ensure_eq, generated_fn};
-use crate::{verified_program, verify_decided_difference};
+use crate::{decided_difference_program, verified_program, verify_decided_difference};
 
 /// What every type parameter of these fixtures is bounded by.
 const BOUNDS: &str = ": Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
@@ -620,6 +620,209 @@ fn a_missing_answer_and_an_unassigned_variable_are_undefined() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a tested answer is `undefined` for an element past
+/// the end of a list whatever way the function reaches the call: a variable that
+/// holds one of several, an object, a list, a parameter, a method.
+///
+/// Type preservation: where every function the call may reach answers a value,
+/// the body keeps its types.
+#[test]
+fn a_missing_answer_is_undefined_whatever_function_the_call_finds() -> TestResult {
+    let program = verified_program("missing_answers_of_any_function", &[])?;
+    for name in ["present", "narrowed"] {
+        ensure(
+            program.lines().any(|line| {
+                line.contains(&format!("fn {name}_at_")) && line.contains("SmeltList<f64>")
+            }),
+            format!("`{name}` has no body at typed lists in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a tested answer is `undefined` for an element that is not
+/// there whatever expression hands it on: a choice, `&&`, an assignment, a field or an
+/// item of something made on the way.
+#[test]
+fn a_missing_answer_is_undefined_whatever_expression_hands_it_on() -> TestResult {
+    verified_program("missing_answers_of_every_expression", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: so it is where the answer is awaited, yielded by a
+/// generator, or read from a field of a record or of a class.
+#[test]
+fn a_missing_answer_is_undefined_awaited_and_yielded() -> TestResult {
+    verified_program("missing_answers_awaited_and_yielded", &[])?;
+    Ok(())
+}
+
+/// Behaviour that differs from Node on purpose (the decision of 24 December in
+/// `docs/null-and-undefined.md`): a function that returns `xs.find(f)!` or
+/// `xs.pop()!` throws a `TypeError` where there is none, also at a test of its
+/// answer. JavaScript hands `undefined` on.
+#[test]
+fn an_asserted_answer_that_is_missing_throws() -> TestResult {
+    verify_decided_difference("asserted_answers_are_missing")
+}
+
+/// Behaviour that differs from Node on purpose (the same decision): an item a
+/// pattern takes past the end of a list is the element type's default where a
+/// value is required, as `xs[i]` is. Tested or printed it is `undefined`.
+///
+/// Type preservation: the item keeps its type, whatever kind of key names it.
+#[test]
+fn a_destructured_item_past_the_end_is_what_an_indexed_one_is() -> TestResult {
+    let program = decided_difference_program("destructured_items_past_the_end")?;
+    for name in ["list", "keyed"] {
+        ensure(
+            generated_fn(&program, name)?.contains("let it: Option<SmeltList<f64>>"),
+            format!("`{name}` does not hold a typed item that may be absent in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a number is a key of an object pattern (`{ 0: x }`)
+/// for a list, a tuple, a dictionary, a string and a type that declares it, with
+/// a default, beside a rest element, in a parameter and in an assignment.
+///
+/// Type preservation: the items a function reads so keep their types.
+#[test]
+fn a_number_is_a_key_of_a_pattern() -> TestResult {
+    let program = verified_program("numeric_pattern_keys", &[])?;
+    let inner = generated_fn(&program, "inner")?;
+    ensure(
+        !inner.contains("SmeltUnknown"),
+        format!("`inner` erases an item in:\n{inner}"),
+    )
+}
+
+/// Behaviour, against Node: an options record is read, tested and called.
+///
+/// Type preservation: a record that only has functions which give a `T`, and
+/// fields that name none, has no `T` in it that could be missing. So the
+/// functions that read it keep their type parameter. So does one whose closure
+/// only captures what may hold a missing `T`, and a `T | undefined` is asked
+/// whether it is there without a copy.
+#[test]
+fn options_that_hold_no_value_of_a_parameter_keep_it() -> TestResult {
+    let program = verified_program("options_of_a_kept_parameter", &[])?;
+    for name in ["start", "named", "reader"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            !body.contains("SmeltUnknown>") && !body.contains("&SmeltUnknown"),
+            format!("`{name}` erases its parameter in:\n{body}"),
+        )?;
+    }
+    ensure(
+        program.contains("fn lazily<T"),
+        format!("`lazily` erases its parameter in:\n{program}"),
+    )?;
+    let keyed = generated_fn(&program, "keyed")?;
+    ensure(
+        keyed.contains("made.smelt_is_undefined_tag()"),
+        format!("`keyed` copies the key to ask whether it is there in:\n{keyed}"),
+    )
+}
+
+/// Behaviour, against Node: a function made in a generic body is called with an
+/// element past the end of a list, by the body or by a function it is given to,
+/// and tells that it is not there. Wherever it was put in between: a variable, a
+/// record, a list, an object literal, another function.
+#[test]
+fn a_function_made_here_is_called_with_a_missing_element() -> TestResult {
+    verified_program("functions_called_with_a_missing_element", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: an element past the end of a `U[]` is `undefined` in a
+/// value of another parameter it can become: by a bound (`U extends T`, two of
+/// them, a guard), through an erased variable, by a function it is given to.
+#[test]
+fn a_missing_element_becomes_one_of_another_parameter() -> TestResult {
+    verified_program("missing_elements_of_related_parameters", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: a function that erases its type parameter takes a record
+/// literal, whose type the checker names for it, and leaves a missing element there.
+#[test]
+fn a_literal_is_built_for_an_erased_parameter() -> TestResult {
+    verified_program("literals_for_an_erased_parameter", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: a test finds a missing element only where one was put
+/// in the variable before: around a loop, through a `catch`, a closure, a caller,
+/// a default, a record that an earlier call filled.
+///
+/// Type preservation: a function whose tests all come first keeps its parameter.
+#[test]
+fn a_test_before_a_missing_element_finds_the_argument() -> TestResult {
+    let program = verified_program("tests_before_a_missing_element", &[])?;
+    ensure(
+        program.contains("fn fold_later<T: ") && program.contains(" U: "),
+        format!("`fold_later` is not generic in both in:\n{program}"),
+    )?;
+    ensure(
+        program.contains("fn with_later<R: "),
+        format!("`with_later` is not generic in:\n{program}"),
+    )?;
+    // An earlier call may have put one in the list `given` is.
+    ensure(
+        !program.contains("fn told_first<T: "),
+        format!("`told_first` is generic in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a missing element put in a list through a new
+/// container that holds it is found in the list.
+#[test]
+fn a_new_container_shares_the_lists_in_it() -> TestResult {
+    verified_program("missing_elements_through_new_containers", &[])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: a new list has the items of the one it was made from, and
+/// nothing else of it: items that are lists or records at the call, that a bound or a
+/// cast says are, a second name for the new list, a wider element type.
+///
+/// Type preservation: copying a list needs no erased value.
+#[test]
+fn a_new_list_shares_only_its_items() -> TestResult {
+    let program = verified_program("new_lists_share_their_items", &[])?;
+    ensure(
+        program.contains("fn both<E: "),
+        format!("`both` is not generic in:\n{program}"),
+    )?;
+    // What a cast finds in an item of the one list may be missing in the other.
+    ensure(
+        !program.contains(
+            "fn casted<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, U",
+        ) && !program.contains("fn by_call<")
+            && !program.contains("fn as_itself<"),
+        format!("an item seen through a cast is typed in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a function made in a called function has what that
+/// function was given: a missing element it is called with is found there. So is one
+/// given as it is read, and one given to a function kept in a list or a record.
+#[test]
+fn a_function_made_in_a_call_is_called_with_a_missing_element() -> TestResult {
+    verified_program("functions_a_called_function_made", &["sinks.ts"])?;
+    Ok(())
+}
+
+/// Behaviour, against Node: an element past the end of a `T[]` is `undefined`
+/// where any value is taken: a variable, an item, an argument.
+#[test]
+fn a_missing_element_is_undefined_in_an_erased_place() -> TestResult {
+    verified_program("missing_elements_in_erased_places", &[])?;
+    Ok(())
+}
+
 /// Behaviour, against Node: a value of a type parameter is a key, an index, a
 /// separator, and an object whose keys, values and properties are read.
 ///
@@ -634,6 +837,76 @@ fn a_value_of_a_kept_parameter_is_read_with() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// Behaviour, against Node: a function given as a value puts an item, or a missing one,
+/// in a list it is called with, which is the caller's own.
+///
+/// Type preservation: `folded` keeps its parameter, though the function it calls takes
+/// an argument of no type beside one.
+#[test]
+fn a_function_given_as_a_value_fills_the_lists_it_is_called_with() -> TestResult {
+    let program = verified_program("lists_an_unknown_function_fills", &[])?;
+    ensure(
+        program.contains("fn folded<T: "),
+        format!("`folded` is not generic in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: code that reads an element of a type parameter and tests it
+/// is told whether there is one, whatever the parameter is, in a class or a function.
+///
+/// Type preservation: the class stays generic and holds the element as `Option<T>`, as a
+/// hand port would. Nothing of it is untyped.
+#[test]
+fn a_tested_element_of_a_type_parameter_is_an_option() -> TestResult {
+    let program = verified_program("tested_element_of_a_type_parameter", &[])?;
+    for expected in [
+        "let found: Option<T>",
+        "fn count<T: ",
+        "fn asked_again<T: ",
+        "fn find_in<T: ",
+        "fn handed<T: ",
+    ] {
+        ensure(
+            program.contains(expected),
+            format!("`{expected}` is not in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a closure hands the list it is given to a function that fills
+/// it, and says whether its item is there, for each way the filler and the closure may be
+/// made and called. A callback that answers a record is called at an erased parameter.
+///
+/// Types: `watched` keeps its parameter. Only its caller calls the closure it answers, and
+/// the filler is the caller's too, so what comes back out of the list is as well.
+#[test]
+fn a_list_lent_through_a_closure_costs_no_parameter() -> TestResult {
+    let program = verified_program("a_list_lent_through_a_closure", &[])?;
+    for (name, is_generic) in [
+        ("watched", true),
+        ("watched_here", false),
+        ("each_here", false),
+        ("left_here", false),
+        ("watched_own", false),
+        ("watched_made", false),
+        ("watched_by", false),
+    ] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")) == is_generic,
+            format!("`{name}` is generic, or is not, where it was the other way:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: an instance seen at `unknown` answers a method by the name the
+/// source gives it, `itemCount`, on the object it is and not on the view's empty cell.
+#[test]
+fn a_widened_instance_answers_a_camel_case_method() -> TestResult {
+    verified_program("camel_case_method_of_a_widened_class", &[]).map(|_| ())
 }
 
 /// Rule: `structuredClone` of an instance of a generic record or class copies each field

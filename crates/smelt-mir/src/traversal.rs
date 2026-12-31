@@ -893,9 +893,9 @@ impl crate::Mir {
                 continue;
             }
             // A call states them as the source names them until it is aligned.
-            let stated = stated.for_params(&function.type_params, &self.types, &self.symbols);
+            let aligned = stated.for_params(&function.type_params, &self.types, &self.symbols);
             for (param, bound) in bounds {
-                if let Some(TypeArgumentValue::Resolved(ty)) = stated.of(param)
+                if let Some(TypeArgumentValue::Resolved(ty)) = aligned.of(param)
                     && let Some(class) = named(ty)
                     && self.classes.iter().any(|declared| declared.name == class)
                 {

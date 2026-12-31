@@ -46,10 +46,10 @@ fn one_signature_is_one_type() -> TestResult {
         program.contains("= pairs(closure_arg_0, closure_arg_1.clone());"),
         format!("a function is given something else than its closure is in:\n{program}"),
     )?;
-    let program = verified_program("own_results", &[])?;
+    let results = verified_program("own_results", &[])?;
     ensure(
-        !program.contains("smelt_origin()"),
-        format!("a record is rebuilt from a value of any type in:\n{program}"),
+        !results.contains("smelt_origin()"),
+        format!("a record is rebuilt from a value of any type in:\n{results}"),
     )
 }
 
