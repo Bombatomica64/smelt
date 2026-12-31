@@ -742,7 +742,7 @@ fn slot_methods(
                 // An abstract one is no function's.
                 identity.map_or_else(
                     || "SmeltFunctionIdentity::default()".to_owned(),
-                    crate::rust::RustExpr::into_string,
+                    RustExpr::into_string,
                 ),
             ))
         })
