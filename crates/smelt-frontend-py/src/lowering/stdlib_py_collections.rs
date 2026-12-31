@@ -758,7 +758,7 @@ impl ModuleBuilder<'_> {
                     None => (Method::MappingPop, vec![key], value),
                 }
             }
-            (PyCollectionClass::DefaultDict | PyCollectionClass::OrderedDict, "setdefault", 2) => {
+            (PyCollectionClass::Counter | PyCollectionClass::DefaultDict | PyCollectionClass::OrderedDict, "setdefault", 2) => {
                 let key = self.py_collection_operand(&args[0], first, "the key", body)?;
                 let default = self.py_collection_operand(&args[1], value, "the default", body)?;
                 (Method::SetDefault, vec![key, default], value)
@@ -967,8 +967,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// `del container[key]` as a statement. Answers whether `sub` subscripted
-    /// a container. A deque position is refused: `CPython` supports it, but
-    /// a keyed delete is what the mappings and `Counter` are used for.
+    /// a container.
     fn py_collection_delete(
         &mut self,
         sub: &ruff_python_ast::ExprSubscript,
@@ -982,15 +981,12 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let span = self.span(sub.range);
-        if container.class == PyCollectionClass::Deque {
-            return Err(SmeltError::unsupported(span, "`del d[i]` on a deque is not supported; use `d.remove(x)`"));
-        }
         let receiver = self.expression(&sub.value, body)?;
         let (_, key) = self.py_collection_index_operand(&container, &sub.slice, body)?;
-        let method = if container.class == PyCollectionClass::Counter {
-            smelt_hir::PyCollectionMethod::CounterDelete
-        } else {
-            smelt_hir::PyCollectionMethod::MappingDelete
+        let method = match container.class {
+            PyCollectionClass::Deque => smelt_hir::PyCollectionMethod::DeleteIndex,
+            PyCollectionClass::Counter => smelt_hir::PyCollectionMethod::CounterDelete,
+            _ => smelt_hir::PyCollectionMethod::MappingDelete,
         };
         let none_ty = self.intern_type(Type::UNDEFINED);
         let delete = Self::py_collection_op(method, receiver, vec![key], none_ty, span, body);
@@ -1198,11 +1194,31 @@ impl ModuleBuilder<'_> {
         Self::block_result(Some(block), answer, body).map(Some)
     }
 
-    /// `dict(container)` of a `defaultdict` or `OrderedDict`: a plain dict of
-    /// its entries.
+    /// The operands of `left == right` where they are dictionaries of two classes:
+    /// the plain dicts of their entries, whose order does not count. Any other
+    /// operands as they are.
+    fn mappings_compared(&mut self, op: CmpOp, (left, right): AskedPair, body: &mut Body) -> AskedPair {
+        let types = [left, right].map(|side| Self::expr_ty(body, side));
+        let classes = types.map(|ty| self.py_collection_of(ty).map(|container| container.class));
+        let is_mapping = |this: &Self, at: usize| match classes[at] {
+            Some(class) => class != PyCollectionClass::Deque,
+            None => matches!(this.ctx.krate.types.get(types[at]), Some(Type::Dict(..))),
+        };
+        if !matches!(op, CmpOp::Eq | CmpOp::NotEq) || classes[0] == classes[1] || !is_mapping(self, 0) || !is_mapping(self, 1) {
+            return (left, right);
+        }
+        let mut entries = |value| {
+            let span = Self::expr_span(body, value);
+            self.py_collection_to_dict(value, span, body).unwrap_or(value)
+        };
+        (entries(left), entries(right))
+    }
+
+    /// `dict(container)` of a `Counter`, `defaultdict` or `OrderedDict`: a plain
+    /// dict of its entries.
     fn py_collection_to_dict(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
         let container = self.py_collection_of(Self::expr_ty(body, value))?;
-        if !container.class.is_mapping() {
+        if container.class == PyCollectionClass::Deque {
             return None;
         }
         // The pairs, collected by the dict conversion every other pair list

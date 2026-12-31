@@ -241,6 +241,7 @@ impl FunctionEmitter<'_> {
             | PyCollectionMethod::Rotate
             | PyCollectionMethod::Clear
             | PyCollectionMethod::SetIndex
+            | PyCollectionMethod::DeleteIndex
             | PyCollectionMethod::Remove
             | PyCollectionMethod::Reverse
             | PyCollectionMethod::Set

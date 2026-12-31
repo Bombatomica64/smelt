@@ -531,15 +531,24 @@ impl ModuleBuilder<'_> {
             let reversed = body.push_expr(HirExpr { kind, ty, span });
             return Ok(Some(self.for_iterable(reversed, body)));
         }
-        // A `str` reverses its characters, a tuple its items.
-        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, list)), Some(Type::PyStr | Type::Tuple(_))) {
+        // A `str` reverses its characters, a dictionary its keys. A set has no order.
+        let ty = Self::expr_ty(body, list);
+        let members = match self.ctx.krate.types.get(ty) {
+            Some(Type::Union(members)) => members.clone(),
+            _ => vec![ty],
+        };
+        let has_order = !members.into_iter().any(|member| {
+            let read = self.viewed_type(member);
+            matches!(self.ctx.krate.types.get(read), Some(Type::Set(_)))
+        });
+        if has_order {
             list = self.iterable_as_list(list, body);
         }
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
-                "reversed() argument must be a list or a string",
+                "reversed() takes a sequence or a dictionary",
             ));
         }
         Ok(Some(body.push_expr(HirExpr {

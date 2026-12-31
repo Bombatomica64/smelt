@@ -1,5 +1,6 @@
-// Storing an attribute of a value that is one of several classes:
-// `v.limit = v.limit + 10` with `v: C | D`.
+// Storing an attribute or an item of a value that is one of several types:
+// `v.limit = v.limit + 10` with `v: C | D`, `m[k] = 1` with
+// `m: dict[str, int] | Counter[str]`.
 // Included into lowering.rs via include!, so this file uses plain comments.
 //
 // Each class keeps the attribute its own way (a field, one that may be absent,
@@ -18,19 +19,21 @@ fn name_at(name: &str, range: TextRange) -> Expr {
 }
 
 impl ModuleBuilder<'_> {
-    /// Lower the assignment `stmt` when its `target` is an attribute of a
-    /// union, or `None`.
-    fn union_attribute_store(&mut self, stmt: &Stmt, target: &Expr, body: &mut Body, block: smelt_hir::BlockId) -> Option<Result<(), SmeltError>> {
-        let Expr::Attribute(attribute) = target else {
-            return None;
+    /// Lower the assignment `stmt` when its `target` is an attribute or an item of
+    /// a union, or `None`.
+    fn union_store(&mut self, stmt: &Stmt, target: &Expr, body: &mut Body, block: smelt_hir::BlockId) -> Option<Result<(), SmeltError>> {
+        let written = match target {
+            Expr::Attribute(attribute) => &attribute.value,
+            Expr::Subscript(sub) if self.static_receiver_type(&sub.value, body).is_some_and(|ty| self.is_one_of_containers(ty)) => &sub.value,
+            _ => return None,
         };
         // A receiver that does not lower is reported by the ordinary store.
-        let receiver = self.expression(&attribute.value, body).ok()?;
+        let receiver = self.expression(written, body).ok()?;
         match self.ctx.krate.types.get(Self::expr_ty(body, receiver)) {
             Some(Type::Union(members)) => {
                 let every = members.clone();
-                let classes = self.held_members(receiver, every, body);
-                Some(self.store_on_union_member((stmt, attribute), (receiver, &classes), body, block))
+                let held = self.held_members(receiver, every, body);
+                Some(self.store_on_union_member((stmt, target), (receiver, &held), body, block))
             }
             _ => None,
         }
@@ -50,27 +53,30 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The type every one of `members` keeps the attribute `field` at.
-    fn common_attribute_type(&mut self, members: &[TypeId], field: Symbol) -> Option<TypeId> {
-        let mut types = members.iter().map(|member| self.field_type(*member, field).ok());
+    /// The type every one of `members` keeps what `target` names at.
+    fn common_stored_type(&mut self, members: &[TypeId], target: &Expr) -> Option<TypeId> {
+        let field = target.as_attribute_expr().map(|attribute| self.intern_name(attribute.attr.as_str()));
+        let mut types = members.iter().map(|&member| match field {
+            Some(name) => self.field_type(member, name).ok(),
+            None => self.stored_item_type(member),
+        });
         let first = types.next()??;
         types.all(|found| found == Some(first)).then_some(first)
     }
 
-    /// Lower the assignment `stmt` to `attribute` of `receiver`, which holds one
+    /// Lower the assignment `stmt` to `target`, a place in `receiver`, which holds one
     /// of `members`, as a store on the member it holds.
     fn store_on_union_member(
         &mut self,
-        (stmt, attribute): (&Stmt, &ruff_python_ast::ExprAttribute),
+        (stmt, target): (&Stmt, &Expr),
         (receiver, members): (smelt_hir::ExprId, &[TypeId]),
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let span = self.span(attribute.range);
+        let span = self.span(target.range());
         let mut written = stmt.clone();
-        let field = self.intern_name(attribute.attr.as_str());
-        let common = self.common_attribute_type(members, field);
-        let is_path = matches!(attribute.value.as_ref(), Expr::Name(_) | Expr::Attribute(_));
+        let common = self.common_stored_type(members, target);
+        let is_path = matches!(target, Expr::Attribute(ruff_python_ast::ExprAttribute { value, .. }) | Expr::Subscript(ruff_python_ast::ExprSubscript { value, .. }) if matches!(value.as_ref(), Expr::Name(_) | Expr::Attribute(_)));
         // The value comes before the receiver. One the members keep at
         // different types is lowered for each, which reads a plain receiver no
         // earlier than it would.
@@ -88,18 +94,23 @@ impl ModuleBuilder<'_> {
             Stmt::AugAssign(update) => Some(update.target.as_mut()),
             _ => None,
         };
-        if let Some(Expr::Attribute(stored)) = place {
-            *stored.value = name_at(UNION_MEMBER, stored.value.range());
+        if let Some(Expr::Attribute(ruff_python_ast::ExprAttribute { value, .. }) | Expr::Subscript(ruff_python_ast::ExprSubscript { value, .. })) = place {
+            **value = name_at(UNION_MEMBER, value.range());
         }
         names.push((UNION_MEMBER, self.scope.locals.remove(UNION_MEMBER)));
         let result = self.on_each_member((receiver, members), body, block, |this, inner, branch| this.statement_in_block(&written, inner, branch));
         for (name, outer) in names {
-            match outer {
-                Some(local) => self.scope.locals.insert(name.to_owned(), local),
-                None => self.scope.locals.remove(name),
-            };
+            self.restore_local(name, outer);
         }
         result
+    }
+
+    /// Bind `name` to the local it named before, or to none.
+    fn restore_local(&mut self, name: &str, outer: Option<smelt_hir::LocalId>) {
+        match outer {
+            Some(local) => self.scope.locals.insert(name.to_owned(), local),
+            None => self.scope.locals.remove(name),
+        };
     }
 
     /// Find which of `members` the union `value` holds, and run what `lower`

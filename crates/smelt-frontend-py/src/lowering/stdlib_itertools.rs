@@ -480,20 +480,7 @@ impl ModuleBuilder<'_> {
     fn iter_of(&mut self, iterable: &Expr, range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let given = self.expression(iterable, body)?;
         let value = self.stepped(given, body)?;
-        let ty = Self::expr_ty(body, value);
-        // The steps of a loop over it, where it is a container that loops walk.
-        let steps = self.walked_iterable(value, body);
-        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, steps)), Some(Type::Generator { .. })) {
-            return Ok(steps);
-        }
-        if self.iterator_method(ty).is_some() {
-            return self.protocol_method_expr(ProtocolMethodCall { receiver: value, method: "__iter__".to_owned(), args: Vec::new() }, body);
-        }
-        let Some(item) = self.itertools_item_ty(ty) else {
-            return Err(SmeltError::unsupported(self.span(iterable.range()), "iter() takes an iterable whose items have one type"));
-        };
-        let params = [TemplateParam { name: "__smelt_items".to_owned(), value }];
-        self.generator_template("for __smelt_item in __smelt_items:\n    yield __smelt_item\n", &params, item, range, body, |_, _| Ok(()))
+        self.steps_of(value, range, body)?.ok_or_else(|| SmeltError::unsupported(self.span(iterable.range()), "iter() takes an iterable whose items have one type"))
     }
 
     /// `chain(*iterables)`: each iterable in turn, the items of all at one type.

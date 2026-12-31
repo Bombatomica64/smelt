@@ -1,0 +1,19 @@
+3 5 [3, 4, 5] 1 1 [5, 4, 3]
+raised list index out of range
+3 5 [3, 4, 5] 1 1 [5, 4, 3]
+raised tuple index out of range
+3 5 [3, 4, 5] 1 1 [5, 4, 3]
+raised range object index out of range
+3 5 [3, 4, 5] 1 1 [5, 4, 3]
+raised deque index out of range
+[4, 5] [5, 4, 3] 1
+(4, 5) (5, 4, 3) 1
+range(4, 6) range(5, 2, -1) 1
+bc cba 1
+[5, 5, 6] 1 [5, 5, 6]
+deque([6, 6, 6]) 1 deque([6, 6, 6])
+[5, 5, 6]
+['new'] new False
+{1: 'old', 0: 'new'} new True
+deque([1, 2]) [2, 1] [2, 1] [2, 1, 0]
+raised deque index out of range

@@ -1218,17 +1218,25 @@ may_throw: function.may_throw,
         // a generator object is collected (`drained_iterable`); a
         // `collections` mapping converts to its entries.
         let drained = if arg.is_generator_expr() { self.drained_iterable(arg, body)? } else { self.expression(arg, body)? };
+        self.dict_of(drained, span, body).map(Some)
+    }
+
+    /// `dict(drained)`, of the member it holds where that is a union.
+    fn dict_of(&mut self, drained: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, drained)), Some(Type::Union(_))) {
+            return self.union_member_dispatch(drained, span, body, |this, member, inner| this.dict_of(member, span, inner));
+        }
         if self.is_python_value(Self::expr_ty(body, drained)) {
-            return self.dict_of_dynamic(drained, span, body).map(Some);
+            return self.dict_of_dynamic(drained, span, body);
         }
         if let Some(entries) = self.py_collection_to_dict(drained, span, body) {
-            return Ok(Some(entries));
+            return Ok(entries);
         }
         let source = self.generator_as_list(drained, body).unwrap_or(drained);
         let source_ty = Self::expr_ty(body, source);
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::Dict(_, _)) => (ExprKind::DictCopy { dict: source }, source_ty),
-            Some(&Type::List(item_ty)) if self.is_python_value(item_ty) => return self.dict_of_dynamic(source, span, body).map(Some),
+            Some(&Type::List(item_ty)) if self.is_python_value(item_ty) => return self.dict_of_dynamic(source, span, body),
             Some(Type::List(item_ty)) => {
                 let Some(Type::Tuple(items)) = self.ctx.krate.types.get(*item_ty) else {
                     return Err(SmeltError::unsupported(
@@ -1254,7 +1262,7 @@ may_throw: function.may_throw,
                 ));
             }
         };
-        Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
+        Ok(body.push_expr(HirExpr { kind, ty, span }))
     }
 
     /// Lower `tuple(value)`: a tuple of a written length where the slot

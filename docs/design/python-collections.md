@@ -48,7 +48,7 @@ and the like build a new store.
 * a container built without element types from its context (`q = deque()`): annotate the target;
 * a container annotation without type arguments (`x: deque = ...`);
 * `collections.namedtuple(...)`, whose fields have no types: declare a `typing.NamedTuple` class;
-* a `defaultdict` factory that can raise, a deque slice, `del d[i]` on a deque, a named tuple
+* a `defaultdict` factory that can raise, a deque slice (a `TypeError` in `CPython`), a named tuple
   indexed by a non-constant position (its positions have different types).
 
 A `defaultdict` whose factory is a lambda or a function prints `<function <lambda>>` /

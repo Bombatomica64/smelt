@@ -600,6 +600,7 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::Clear
             | PyCollectionMethod::Len
             | PyCollectionMethod::GetIndex
+            | PyCollectionMethod::DeleteIndex
             | PyCollectionMethod::Reverse
             | PyCollectionMethod::Copy
             | PyCollectionMethod::MaxLen

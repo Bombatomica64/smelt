@@ -1,0 +1,48 @@
+[3, 4] [3, 4] 2 True True
+7 7 7 4 3 [3, 4]
+[3, 4] (3, 4) {3, 4} [3, 4, 0] ['3', '4'] [(3, 3), (4, 4)]
+[4, 5] True [0, 1] 3
+True False True
+(3, 4) (3, 4) 2 True False
+7 7 7 4 3 [3, 4]
+[3, 4] (3, 4) {3, 4} [3, 4, 0] ['3', '4'] [(3, 3), (4, 4)]
+[4, 5] True [0, 1] 3
+True False True
+{3, 4} {3, 4} 2 True False
+7 7 7 4 3 [3, 4]
+[3, 4] (3, 4) {3, 4} [3, 4, 0] ['3', '4'] [(3, 3), (4, 4)]
+[4, 5] True [0, 1] 3
+True False True
+frozenset({3, 4}) frozenset({3, 4}) 2 True False
+7 7 7 4 3 [3, 4]
+[3, 4] (3, 4) {3, 4} [3, 4, 0] ['3', '4'] [(3, 3), (4, 4)]
+[4, 5] True [0, 1] 3
+True False True
+range(3, 5) range(3, 5) 2 True False
+7 7 7 4 3 [3, 4]
+[3, 4] (3, 4) {3, 4} [3, 4, 0] ['3', '4'] [(3, 3), (4, 4)]
+[4, 5] True [0, 1] 3
+True False True
+dict_keys([3, 4]) dict_keys([3, 4]) 2 True False
+7 7 7 4 3 [3, 4]
+[3, 4] (3, 4) {3, 4} [3, 4, 0] ['3', '4'] [(3, 3), (4, 4)]
+[4, 5] True [0, 1] 3
+True False True
+deque([3, 4]) deque([3, 4]) 2 True False
+7 7 7 4 3 [3, 4]
+[3, 4] (3, 4) {3, 4} [3, 4, 0] ['3', '4'] [(3, 3), (4, 4)]
+[4, 5] True [0, 1] 3
+True False True
+{3: 'a', 4: 'b'} {3: 'a', 4: 'b'} 2 True False
+7 7 7 4 3 [3, 4]
+[3, 4] (3, 4) {3, 4} [3, 4, 0] ['3', '4'] [(3, 3), (4, 4)]
+[4, 5] True [0, 1] 3
+True False True
+[3, 3, 4] [(1, 2), range(0, 3), {4}]
+[1, 7]
+raised dictionary changed size during iteration
+dict_keys([1, 2, 3])
+raised deque mutated during iteration
+deque([1, 2, 2, 3, 2])
+[0]
+dict_keys([1, 2, 3, 50]) 4

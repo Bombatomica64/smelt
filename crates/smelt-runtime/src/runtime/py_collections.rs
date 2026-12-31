@@ -163,6 +163,12 @@ impl<T: Clone> SmeltPyDeque<T> {
         store.items[at] = item;
         Ok(())
     }
+    //~ `del d[i]`.
+    fn delete_at(&self, index: i64) -> Result<(), Box<dyn ::std::error::Error>> {
+        let at = smelt_py_collection_position(index, self.store.borrow().items.len()).ok_or_else(|| smelt_py_index_error("deque index out of range"))?;
+        self.delete(at);
+        Ok(())
+    }
     //~ `d.reverse()`, in place.
     fn reverse(&self) { self.store.borrow_mut().items.make_contiguous().reverse(); }
     //~ `d.copy()`: a new deque with the same items and bound.
@@ -231,6 +237,12 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyDeque<T> {
     }
 }
 
+// @smelt:if js_keyed
+//~ One member of a union is another when it is that object, and it has no hash.
+#[allow(dead_code, reason = "only a union that is searched for or used as a key asks")]
+impl<T> SmeltPyDeque<T> { fn smelt_same_member(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn smelt_member_hash_key(&self) -> Option<u64> { None } /*@if py_unhashable*/fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.deque", "collections.deque"]) } /*@end*/}
+// @smelt:end
+
 // @smelt:item-end
 
 // @smelt:item SmeltPyCounter when py_collections & dep_indexmap
@@ -251,6 +263,8 @@ impl<K: Clone + Eq + ::std::hash::Hash> PartialEq for SmeltPyCounter<K> { fn eq(
 
 #[allow(dead_code)]
 impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
+    //~ `c.setdefault(k, n)`.
+    fn setdefault(&self, key: K, count: SmeltPyInt) -> SmeltPyInt { self.store.borrow_mut().entry(key).or_insert(count).clone() }
     //~ A counter over `counts` as they are.
     fn from_map(counts: ::indexmap::IndexMap<K, SmeltPyInt>) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(counts)) } }
     //~ `Counter(iterable)`: each item counted once, keys in first-seen order.
@@ -406,6 +420,12 @@ impl<K: SmeltPyRepr + Clone + Eq + ::std::hash::Hash> SmeltPyRepr for SmeltPyCou
     }
 }
 
+// @smelt:if js_keyed
+//~ One member of a union is another when it is that object, and it has no hash.
+#[allow(dead_code, reason = "only a union that is searched for or used as a key asks")]
+impl<K> SmeltPyCounter<K> { fn smelt_same_member(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn smelt_member_hash_key(&self) -> Option<u64> { None } /*@if py_unhashable*/fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.Counter", "Counter"]) } /*@end*/}
+// @smelt:end
+
 // @smelt:item-end
 
 // @smelt:item SmeltPyDefaultDict when py_collections & dep_indexmap
@@ -513,6 +533,12 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyDefaultDict<K, V> {
         format!("defaultdict({}, {{{entries}}})", self.factory_repr)
     }
 }
+
+// @smelt:if js_keyed
+//~ One member of a union is another when it is that object, and it has no hash.
+#[allow(dead_code, reason = "only a union that is searched for or used as a key asks")]
+impl<K, V> SmeltPyDefaultDict<K, V> { fn smelt_same_member(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn smelt_member_hash_key(&self) -> Option<u64> { None } /*@if py_unhashable*/fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.defaultdict", "collections.defaultdict"]) } /*@end*/}
+// @smelt:end
 
 // @smelt:item-end
 
@@ -647,6 +673,12 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyOrderedDict<K, V> {
         format!("OrderedDict({{{}}})", store.iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", "))
     }
 }
+
+// @smelt:if js_keyed
+//~ One member of a union is another when it is that object, and it has no hash.
+#[allow(dead_code, reason = "only a union that is searched for or used as a key asks")]
+impl<K, V> SmeltPyOrderedDict<K, V> { fn smelt_same_member(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn smelt_member_hash_key(&self) -> Option<u64> { None } /*@if py_unhashable*/fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.OrderedDict", "collections.OrderedDict"]) } /*@end*/}
+// @smelt:end
 
 // @smelt:item-end
 

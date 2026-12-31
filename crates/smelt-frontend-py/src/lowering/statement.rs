@@ -138,7 +138,7 @@ impl ModuleBuilder<'_> {
                 if let Some(result) = self.class_variable_assign(target_expr, &s.value, body, block) {
                     return result;
                 }
-                if let Some(result) = self.union_attribute_store(stmt, target_expr, body, block) {
+                if let Some(result) = self.union_store(stmt, target_expr, body, block) {
                     return result;
                 }
                 if self.py_collection_subscript_assign(target_expr, &s.value, body, block)? {
@@ -159,7 +159,7 @@ impl ModuleBuilder<'_> {
             Stmt::AugAssign(aug) => self
                 .module_variable_aug_assign(aug, body, block)
                 .or_else(|| self.class_variable_aug_assign(aug, body, block))
-                .or_else(|| self.union_attribute_store(stmt, &aug.target, body, block))
+                .or_else(|| self.union_store(stmt, &aug.target, body, block))
                 .unwrap_or_else(|| self.aug_assign(aug, body, block)),
 
             Stmt::Global(global) => self.global_statement(global),
@@ -411,7 +411,7 @@ impl ModuleBuilder<'_> {
                     "only `del dict[key]` deletion is supported",
                 ));
             };
-            if self.item_method_delete(sub, body, block)? || self.py_collection_delete(sub, body, block)? {
+            if self.item_method_delete(sub, body, block)? || self.union_container_delete(sub, body, block)? || self.py_collection_delete(sub, body, block)? {
                 continue;
             }
             if let Expr::Slice(slice) = sub.slice.as_ref() {

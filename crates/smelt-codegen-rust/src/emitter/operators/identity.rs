@@ -10,6 +10,7 @@
 //! generated code makes do not change the answer.
 
 use smelt_hir::{Symbol, Type, TypeId};
+use smelt_stdlib::StdlibClass;
 
 use super::super::FunctionEmitter;
 use crate::EmitError;
@@ -25,6 +26,9 @@ pub(in crate::emitter) enum Identity {
     /// The object id one of its fields holds: a dictionary, a map, a set, a
     /// regular expression or a match.
     IdField,
+    /// The address of the store its handles share: a mutable container of
+    /// Python's `collections`.
+    Store,
     /// The address of the iterator a generator adapts, or its own.
     Generator,
     /// The address of the cell a handle that may be a view has its root in.
@@ -44,7 +48,7 @@ impl Identity {
     /// Whether it is read from the value itself, and not from its erased form.
     pub(in crate::emitter) const fn is_typed(&self) -> bool {
         match self {
-            Self::ObjectId | Self::IdField | Self::Cell(_) => true,
+            Self::ObjectId | Self::IdField | Self::Store | Self::Cell(_) => true,
             Self::Generator
             | Self::ViewRoot
             | Self::ErasedRecord(_)
@@ -126,9 +130,25 @@ impl FunctionEmitter<'_> {
             .stdlib_class_of_symbol(class)
             .ok()
             .flatten()
-            .is_some_and(smelt_stdlib::StdlibClass::erases_through_adapter)
+            .is_some_and(StdlibClass::erases_through_adapter)
         {
             return Some(Identity::ObjectId);
+        }
+        if self
+            .stdlib_class_of_symbol(class)
+            .ok()
+            .flatten()
+            .is_some_and(|known| {
+                matches!(
+                    known,
+                    StdlibClass::PyDeque
+                        | StdlibClass::PyCounter
+                        | StdlibClass::PyDefaultDict
+                        | StdlibClass::PyOrderedDict
+                )
+            })
+        {
+            return Some(Identity::Store);
         }
         // A widened handle may be a placeholder over a view
         // (`crate::class_widening`).
@@ -218,6 +238,10 @@ impl FunctionEmitter<'_> {
         Ok(match identity {
             Identity::ObjectId => value.postfix(".id()"),
             Identity::IdField => value.postfix(".id"),
+            Identity::Store => RustExpr::atom(format!(
+                "::std::rc::Rc::as_ptr(&{}).addr()",
+                value.postfix(".store").delimited()
+            )),
             Identity::Generator => value.postfix(".identity()"),
             Identity::ViewRoot => RustExpr::atom(format!(
                 "(({}).smelt_identity() as usize)",
