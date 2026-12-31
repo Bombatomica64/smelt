@@ -768,6 +768,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(key, _)) => of("dict", *key),
             Some(Type::Tuple(_)) => "tuple".to_owned(),
             Some(Type::Class { args, .. }) if self.any_length_item(ty).is_some() => format!("tuple_{}", args.first().map_or_else(String::new, |item| self.type_word(*item))),
+            Some(Type::Class { .. }) if self.is_range(ty) => "range".to_owned(),
             Some(Type::Class { args, .. }) if self.frozen_members(ty).is_some() => format!("frozen_{}", args.first().map_or_else(String::new, |members| self.type_word(*members))),
             Some(Type::Optional(inner, _)) => of("optional", *inner),
             Some(Type::Generator { yield_ty, .. }) => of("generator", *yield_ty),

@@ -1337,6 +1337,21 @@ pub(crate) fn builds_shared(program: &str, name: &str) -> bool {
         || program.contains(&format!("RefCell::new({name}Inner {{"))
 }
 
+/// Checks that `program` has each of `declared`, the start of a declaration or a field,
+/// in a `Cell` of its own or not.
+pub(crate) fn ensure_declared(program: &str, declared: &[&str]) -> TestResult {
+    for line in declared {
+        ensure(
+            program
+                .lines()
+                .map(|own| own.trim_start().replacen(": ::std::cell::Cell<", ": ", 1))
+                .any(|own| own.starts_with(line)),
+            format!("no `{line}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Fails the test when `condition` is false.
 pub(crate) fn ensure(condition: bool, message: impl Into<String>) -> TestResult {
     if condition {

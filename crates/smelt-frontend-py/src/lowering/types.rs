@@ -322,7 +322,7 @@ impl ModuleBuilder<'_> {
                 self.bitor_annotation(annotation)
             } else if b.op == Operator::MatMult
                 && let Expr::Name(param) = b.left.as_ref()
-                && self.function_type_params.iter().any(|known| *known == param.id.as_str())
+                && self.function_type_params.names.iter().any(|known| *known == param.id.as_str())
             {
                 // `ty` spells a type parameter with its owner: `T@Tree`.
                 self.name_annotation(param.id.as_str(), param.range)
@@ -476,7 +476,7 @@ impl ModuleBuilder<'_> {
         self.collect_alias_params(value, &mut param_names);
         let params = param_names.iter().map(|param| self.intern_name(param)).collect();
         // The alias's parameters are its own while its right-hand side lowers.
-        let enclosing = std::mem::replace(&mut self.function_type_params, param_names);
+        let enclosing = std::mem::replace(&mut self.function_type_params, ScopedParams::of(param_names));
         let aliased = self.annotation_to_hir(value);
         self.function_type_params = enclosing;
         if let Ok(ty) = aliased {
@@ -653,8 +653,11 @@ impl ModuleBuilder<'_> {
     /// Lower a bare name in annotation position (e.g. `int`, `str`, `MyClass`).
     fn name_annotation(&mut self, name: &str, range: TextRange) -> Result<TypeId, SmeltError> {
         let span = self.span(range);
+        if self.function_type_params.erased.iter().any(|param| param == name) {
+            return Ok(self.python_value(smelt_hir::ErasureReason::EndlessInstances, span, name));
+        }
         // A type parameter of the function being lowered.
-        if self.function_type_params.iter().any(|param| param == name) {
+        if self.function_type_params.names.iter().any(|param| param == name) {
             let symbol = self.intern_name(name);
             return Ok(self.intern_type(Type::TypeParam { name: symbol }));
         }
@@ -693,6 +696,7 @@ impl ModuleBuilder<'_> {
             "Any" if !self.items.contains_key(name) => {
                 Ok(self.python_value(smelt_hir::ErasureReason::ExplicitAny, span, name))
             }
+            "range" if !self.program_binds_name(name) => Ok(self.range_type()),
             "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
             // Without its arguments a container is one of any values.
             "list" | "List" | "dict" | "Dict" | "set" | "Set" | "frozenset" | "FrozenSet" | "tuple" | "Tuple" if !self.items.contains_key(name) => {

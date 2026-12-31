@@ -1,0 +1,5 @@
+K 3 2
+Level(key='k', value=2, below=Level(key='j', value=[3, 4], below=None, notes=[]), notes=[])
+True False
+True
+NOTE 4

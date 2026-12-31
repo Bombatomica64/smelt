@@ -47,6 +47,11 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
     )?;
+    generated_sources(&project)
+}
+
+/// The text of every module generated in `project`.
+fn generated_sources(project: &TempProject) -> TestResult<String> {
     Ok(fs::read_dir(project.path().join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
         .collect::<Result<Vec<_>, _>>()?
@@ -57,6 +62,11 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
 /// `<name>.stdout` holds the generated program's output and `<name>.node.stdout`
 /// Node's, so the lines in which they differ are the whole difference.
 fn verify_decided_difference(name: &str) -> TestResult {
+    decided_difference_program(name).map(drop)
+}
+
+/// [`verify_decided_difference`], for the text of the generated program.
+fn decided_difference_program(name: &str) -> TestResult<String> {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let node = fs::read_to_string(fixtures.join(format!("{name}.node.stdout")))?;
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
@@ -71,7 +81,8 @@ fn verify_decided_difference(name: &str) -> TestResult {
         name,
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
-    )
+    )?;
+    generated_sources(&project)
 }
 
 /// Build fixture `name` in the time zones `zones`: one `smelt build`, then for
@@ -2303,6 +2314,15 @@ fn cell_fields() -> TestResult {
 #[test]
 fn cell_fields_in_a_hierarchy() -> TestResult {
     verify_node_parity("cell_fields_in_a_hierarchy")
+}
+
+/// The same written through a wider type of the object, which may leave a value of
+/// another type there: a wider instance of a generic class, a union, an interface and
+/// a base class. Every read that takes any value finds it, also where the field is not
+/// generic, and one written at the field's own type replaces it.
+#[test]
+fn cell_fields_written_wider() -> TestResult {
+    verify_node_parity("cell_fields_written_wider")
 }
 
 /// A typed list at an `unknown[]` slot is the same array there: index

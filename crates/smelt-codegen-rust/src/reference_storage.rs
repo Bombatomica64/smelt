@@ -566,6 +566,11 @@ pub(crate) fn emit_reference_record_storage(
                     context,
                     *declared_name,
                 )?,
+                subclasses: crate::class_widening::overrides::subclasses(
+                    mir,
+                    context,
+                    *declared_name,
+                )?,
             },
             &widened_fields,
         ));
@@ -614,18 +619,12 @@ pub(crate) fn emit_reference_record_storage(
             &record_param_idents,
         )
     } else {
-        let rust_type = |field: &smelt_mir::MirField| {
-            FunctionEmitter::rust_type_with_scoped_type_params(
-                mir,
-                context,
-                field.ty,
-                &TypeSubstitution::lexical(&scoped_type_params),
-            )
-        };
-        let compared_types = fields
-            .iter()
-            .map(rust_type)
-            .collect::<Result<Vec<_>, _>>()?;
+        let compared_types = crate::dataclass_equality::types_that_must_compare(
+            mir,
+            context,
+            (*declared_name, type_param_names),
+            fields,
+        )?;
         trait_where_clause_for_field_types(&compared_types, "PartialEq")
     };
     writer.block(

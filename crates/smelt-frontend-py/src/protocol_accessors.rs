@@ -112,6 +112,7 @@ pub(crate) fn ask_methods_of_protocols(krate: &mut Crate, methods: &HashSet<Symb
                 }
                 signatures.push(MethodSig {
                     name,
+                    type_params: Vec::new(),
                     params: param
                         .map(|given| ParamSig {
                             name: value_name,

@@ -55,6 +55,17 @@ pub struct TsType {
     pub alias: Option<TsAlias>,
 }
 
+impl TsType {
+    /// Whether a call that answers this type answers no value.
+    #[must_use]
+    pub const fn is_nothing(&self) -> bool {
+        matches!(
+            self.kind,
+            TsTypeKind::Void | TsTypeKind::Undefined | TsTypeKind::Never
+        )
+    }
+}
+
 /// A type alias reference: the alias symbol and its type arguments.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TsAlias {

@@ -1,0 +1,25 @@
+generic string x number 1 boolean true
+{"label":"h","count":1,"open":true,"value":"x"} label,count,open,value
+generic number 5 number 1 boolean true
+{"label":"h","count":1,"open":true,"value":5} label,count,open,value
+6
+text added string 5y number 1 boolean true
+{"label":"h","count":1,"open":true,"value":"5y"} label,count,open,value
+own type number 1 number 4 boolean false
+{"label":"h","count":4,"open":false,"value":1} label,count,open,value
+5 4
+not generic string many object null string many object null
+{"label":"s","count":"many","open":null} label,count,open
+not generic number 8 boolean false number 8 boolean false
+{"label":"s","count":8,"open":false} label,count,open
+9 closed
+own type number 4 boolean false number 4 boolean false
+{"label":"s","count":4,"open":false} label,count,open
+text added string 4! boolean false string 4! boolean false
+{"label":"s","count":"4!","open":false} label,count,open
+subclass string base string few boolean true
+{"label":"h","count":"few","open":true,"value":"base","size":"large"} label,count,open,value,size
+string large string few
+subclass number 6 number 9 boolean true
+{"label":"h","count":9,"open":true,"value":6,"size":8} label,count,open,value,size
+23

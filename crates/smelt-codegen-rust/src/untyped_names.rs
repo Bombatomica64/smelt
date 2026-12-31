@@ -45,8 +45,8 @@ use std::rc::Rc;
 use indexmap::{IndexMap, map::Entry};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, BodyOwner, Callee, ClosureId, Constant, FuncId, GlobalProjection, HirOrigin,
-    LocalId, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
+    BodyOwner, Callee, ClosureId, Constant, FuncId, GlobalProjection, HirOrigin, LocalId, Mir,
+    MirBody, Operand, Place, Rvalue, Statement, Terminator,
     stray_properties::{OpenKeys, mentions_param},
 };
 
@@ -116,7 +116,7 @@ fn written_properties(mir: &Mir) -> Properties {
 fn of(mir: &Mir) -> HashSet<Symbol> {
     let mut names = Names::of(mir);
     names.classes();
-    let owners = closure_owners(mir);
+    let owners = mir.closure_owners();
     for body in mir.bodies() {
         let owner = match body.owner {
             BodyOwner::Function(id) => Some(id),
@@ -159,34 +159,6 @@ fn arms(mir: &Mir, ty: TypeId) -> Vec<&Type> {
             Some(kind @ (Type::Optional(..) | Type::Union(_))) => pending.extend(kind.children()),
             Some(kind) => found.push(kind),
             None => {}
-        }
-    }
-    found
-}
-
-/// The function each closure is written in, at any depth.
-fn closure_owners(mir: &Mir) -> HashMap<ClosureId, FuncId> {
-    let made = |body: MirBody<'_>| {
-        body.blocks
-            .iter()
-            .flat_map(BasicBlock::values)
-            .filter_map(|value| {
-                let Rvalue::Closure { id, .. } = value else {
-                    return None;
-                };
-                Some(*id)
-            })
-            .collect::<Vec<_>>()
-    };
-    let mut found = HashMap::new();
-    for function in &mir.functions {
-        let mut pending = made(function.as_mir_body());
-        while let Some(id) = pending.pop() {
-            if found.insert(id, function.id).is_none()
-                && let Some(closure) = mir.closure(id)
-            {
-                pending.extend(made(closure.as_mir_body()));
-            }
         }
     }
     found

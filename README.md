@@ -112,13 +112,13 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9367 | 196 | 57 | 0.6% |
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14861 | 645 | 6039 | 28.0% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14865 | 643 | 6047 | 28.1% |
 |  | reads | 403 | 72 | 962 | 66.9% |
-|  | calls | 2359 | 101 | 1011 | 29.1% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 15209 | 680 | 5869 | 27.0% |
+|  | calls | 2359 | 97 | 1015 | 29.2% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 15209 | 683 | 5868 | 27.0% |
 |  | reads | 323 | 42 | 758 | 67.5% |
 |  | calls | 2955 | 77 | 1601 | 34.6% |
-| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 14628 | 352 | 3328 | 18.2% |
+| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 14660 | 352 | 3296 | 18.0% |
 |  | reads | 2209 | 114 | 680 | 22.6% |
 |  | calls | 2111 | 21 | 1451 | 40.5% |
 <!-- results:typedness:end -->
@@ -144,9 +144,9 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160393 | 7726 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3493 | 31583 | 10838 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2874 | 43201 | 11456 | blocking, may only fall |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 3196 | 34902 | 5880 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3563 | 12973 | 10563 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2943 | 15167 | 11190 | blocking, may only fall |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 3261 | 16738 | 5943 | blocking, may only fall |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`
@@ -387,28 +387,30 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 83.69% |
-| Lines | 87.90% |
-| Regions | 81.81% |
-| Branches | 79.63% |
+| Functions | 83.71% |
+| Lines | 87.91% |
+| Regions | 81.82% |
+| Branches | 79.64% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.71% | 92.19% | 83.77% |
-| `smelt-frontend-py` | 94.11% | 91.01% | 82.19% |
-| `smelt-frontend-ts` | 95.18% | 90.88% | 80.94% |
+| `smelt-codegen-rust` | 94.72% | 92.20% | 83.78% |
+| `smelt-frontend-py` | 94.11% | 91.01% | 82.20% |
+| `smelt-frontend-ts` | 95.17% | 90.88% | 80.93% |
 | `smelt-hir` | 92.11% | 87.50% | 79.76% |
-| `smelt-mir` | 96.53% | 95.51% | 86.31% |
+| `smelt-mir` | 96.51% | 95.51% | 86.32% |
 | `smelt-py-types` | 89.91% | 96.53% | 89.68% |
-| `smelt-runtime` | 28.78% | 34.58% | 41.14% |
-| `smelt-specialize` | 72.73% | 80.16% | 61.78% |
+| `smelt-runtime` | 28.80% | 34.58% | 41.14% |
+| `smelt-specialize` | 73.13% | 80.29% | 61.78% |
 | `smelt-stdlib` | 83.96% | 83.11% | 94.76% |
 | `smelt-transpiler` | 85.59% | 83.27% | 73.63% |
 | `smelt-ts-model` | 97.01% | 95.44% | 84.62% |
 | `smelt-ts-types` | 95.19% | 95.98% | 91.51% |
 <!-- COVERAGE:END -->
+
+
 
 
 

@@ -24,6 +24,8 @@ const REVIEWED: &[(&str, &str)] = &[
     ("weak_receiver.rs", "&*smelt_capture_{name}.borrow());"),
     ("class_polymorphism.rs", "&*{guard}))"),
     ("class_widening.rs", "&*smelt_source))"),
+    // The cell in the `Rc` of a handle, whose traits share a method name.
+    ("class_widening.rs", "&*self.source.0)"),
     ("reference_storage.rs", "&*self.0.borrow(), formatter)"),
     ("record_cell.rs", "&*self.{REST}.borrow(), formatter) }} }}"),
     ("console_inspect_prelude.rs", "&*{read}.value()"),

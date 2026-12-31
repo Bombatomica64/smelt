@@ -373,6 +373,9 @@ pub struct RecordReadFacts {
     /// The declarations of the `number` locals given an asserted read: a missing
     /// one is the number hole.
     pub hole_locals: HashSet<SourceSpan>,
+    /// Declaration spans of the locals a pattern gives an item of a list, which
+    /// may not be there and which nothing asserts.
+    pub item_locals: HashSet<SourceSpan>,
     /// The declarations of the assertion views (`const view = erased as T`),
     /// with the asserted type; see `lowering::assertion_views`.
     pub assertion_views: HashMap<SourceSpan, TypeId>,
