@@ -1,7 +1,7 @@
 //! What a value typed `Any` answers when it holds an instance or a function of the
 //! program: its attributes, by name or by a text, and its calls, whatever they pass.
 
-use crate::common::TestResult;
+use crate::common::{TestResult, ensure};
 use crate::{verified_difference, verified_program};
 
 /// Behaviour, against `CPython`: fields, properties, class attributes and those of a
@@ -59,4 +59,18 @@ fn callables_that_take_anything() -> TestResult {
 #[test]
 fn decorators_that_take_anything() -> TestResult {
     verified_program("decorators_that_take_anything").map(drop)
+}
+
+/// Behaviour, against `CPython`, and the generated types: a generic function that makes
+/// a lambda or a wrapper stays generic in a program that notes its functions.
+#[test]
+fn described_functions_stay_generic() -> TestResult {
+    let source = verified_program("described_functions_stay_generic")?;
+    for generic in ["fn lifted<T: ", "fn loud_int_optional_int<R: "] {
+        ensure(
+            source.contains(generic),
+            "a function that is described keeps its type parameters",
+        )?;
+    }
+    Ok(())
 }
