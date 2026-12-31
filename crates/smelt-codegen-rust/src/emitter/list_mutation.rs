@@ -662,8 +662,7 @@ impl FunctionEmitter<'_> {
         // A Python sort with a key or over partially ordered items (floats)
         // runs `CPython`'s algorithm, so a NaN lands where `CPython` puts it.
         if key.is_some()
-            || (!is_js
-                && crate::runtime_demand::py_order_is_partial(&self.mir.types, element_ty))
+            || (!is_js && crate::runtime_demand::py_order_is_partial(&self.mir.types, element_ty))
         {
             if let Some(key_operand) = key
                 && !list_text.is_plain_vec()

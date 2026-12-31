@@ -246,7 +246,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether `value` changes a container in place and answers that container,
     /// only so that a call can follow it (`set.add(a).add(b)`).
-    const fn answers_receiver(value: &Rvalue) -> bool {
+    pub(super) const fn answers_receiver(value: &Rvalue) -> bool {
         matches!(
             value,
             Rvalue::DictSet { .. }

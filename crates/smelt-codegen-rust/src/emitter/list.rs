@@ -1299,7 +1299,8 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("array fill receiver must be a list"));
         };
-        if self.operand_ty(value)? != *item_ty || !self.answers_target_or_nothing(dest_ty, list_ty) {
+        if self.operand_ty(value)? != *item_ty || !self.answers_target_or_nothing(dest_ty, list_ty)
+        {
             return Err(EmitError::new(
                 "array fill value and destination must match the list type",
             ));

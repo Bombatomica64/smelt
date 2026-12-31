@@ -457,7 +457,7 @@ impl FunctionEmitter<'_> {
                 }
                 // A second handle would be made for nothing, and live until the end
                 // of the function.
-                if self.is_discarded_receiver(*dest)? {
+                if Self::answers_receiver(value) && self.is_discarded_receiver(*dest)? {
                     let change = self.discarded_receiver_statement(value, local.ty)?;
                     out.push_str(&format!("    {};\n", change.delimited()));
                     return Ok(());
