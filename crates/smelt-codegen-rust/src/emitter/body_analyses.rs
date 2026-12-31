@@ -14,6 +14,8 @@ use smelt_mir::sharing::Facts;
 use smelt_mir::written_parameters::WrittenParameters;
 use smelt_mir::{BodyKey, FuncId, LocalId, Mir, ReadOnlyArguments};
 
+use crate::missing_elements::MissingElements;
+
 /// The analyses of one program; see the module docs.
 #[derive(Default)]
 pub(super) struct BodyAnalyses {
@@ -30,6 +32,8 @@ pub(super) struct BodyAnalyses {
     /// given back where it must be. Only rendering finds that out, so the
     /// program is written again with them (`crate::crate_builder::emit_root`).
     copied_elements: RefCell<HashSet<BodyKey>>,
+    /// Which functions may hold a missing element.
+    missing_elements: OnceCell<MissingElements>,
     /// Which parameters each function writes into.
     written_parameters: OnceCell<WrittenParameters>,
 }
@@ -107,5 +111,11 @@ impl BodyAnalyses {
     pub(super) fn asserted_optionals(&self, mir: &Mir) -> &AssertedOptionals {
         self.asserted_optionals
             .get_or_init(|| AssertedOptionals::compute(mir))
+    }
+
+    /// See [`crate::missing_elements`].
+    pub(super) fn missing_elements(&self, mir: &Mir) -> &MissingElements {
+        self.missing_elements
+            .get_or_init(|| MissingElements::of(mir, self.asserted_optionals(mir)))
     }
 }

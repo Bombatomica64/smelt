@@ -258,11 +258,10 @@ impl ModuleBuilder<'_> {
         } else {
             return_ty
         };
+        let of_body = checked && instance.is_some();
+        let type_args = self.call_type_args(callee.item, call, of_body, (&args, body));
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(
-                callee.item,
-                self.call_type_args(callee.item, call, checked && instance.is_some()),
-            ),
+            kind: ExprKind::Item(callee.item, type_args),
             ty: self.ctx.krate.types.intern(Type::Function(function_ty)),
             span: self.span(named_at.start, named_at.end),
         });
