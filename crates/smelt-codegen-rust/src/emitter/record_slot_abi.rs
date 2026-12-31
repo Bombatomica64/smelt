@@ -87,17 +87,18 @@ impl BridgedSlot {
 }
 
 impl FunctionEmitter<'_> {
-    /// What makes `smelt_slot_adapted` the JavaScript function `value`, of the
-    /// type `from_ty`, that it wraps: the statement before the adapter and those
-    /// after it. Both are empty where the function has no identity to hand on.
-    fn slot_identity_link(
+    /// `smelt_slot_adapted`, an adapter of the function `value` of type `from_ty`,
+    /// as the JavaScript function it wraps: the statement before the adapter and
+    /// the answer. The function may have no identity to hand on.
+    fn slot_of_same_function(
         &self,
         value: &RustExpr,
         from_ty: TypeId,
         from_env: &TypeSubstitution<'_>,
     ) -> Result<(&'static str, String), EmitError> {
+        const ADAPTED: &str = "smelt_slot_adapted";
         let Some(Type::Function(from)) = self.mir.types.get(from_ty) else {
-            return Ok(("", String::new()));
+            return Ok(("", ADAPTED.to_owned()));
         };
         if !self.context.demand().has(Need::FunctionIdentity)
             || value.is_borrowed_callback()
@@ -106,15 +107,11 @@ impl FunctionEmitter<'_> {
                 Representation::Callable(_)
             )
         {
-            return Ok(("", String::new()));
+            return Ok(("", ADAPTED.to_owned()));
         }
         Ok((
-            "let smelt_identity_source = smelt_slot_callback.clone(); ",
-            self.same_function_link(
-                "smelt_slot_adapted",
-                "smelt_identity_source",
-                signature_length(from),
-            ),
+            "let smelt_slot_source = smelt_slot_callback.clone(); ",
+            self.same_function("smelt_slot_source", signature_length(from), ADAPTED),
         ))
     }
 
@@ -566,12 +563,10 @@ impl FunctionEmitter<'_> {
         };
         // The adapter is the SAME JavaScript function: `===` and its `length`
         // read the source's through it.
-        let (identity_source, identity_link) =
-            self.slot_identity_link(value_text, from_ty, from_env)?;
+        let (identity_source, same) = self.slot_of_same_function(value_text, from_ty, from_env)?;
         Ok(RustExpr::atom(format!(
             "{{ let smelt_slot_callback = {value_text}; {identity_source}let smelt_slot_adapted: {slot_text} = \
-             ::std::rc::Rc::new(move |{param_decls}| {returned});{identity_link} \
-             smelt_slot_adapted }}",
+             ::std::rc::Rc::new(move |{param_decls}| {returned}); {same} }}",
             value_text = value_text.delimited(),
             returned = returned.delimited()
         )))
@@ -796,12 +791,10 @@ impl FunctionEmitter<'_> {
         // The re-packed callable is the SAME JavaScript function (`===`, its
         // `prototype`), as for every other function-shape adapter: it shares
         // the source's identity when the source is a shared callable.
-        let (identity_source, identity_link) =
-            self.slot_identity_link(value_text, from_ty, from_env)?;
+        let (identity_source, same) = self.slot_of_same_function(value_text, from_ty, from_env)?;
         Ok(Some(RustExpr::atom(format!(
             "{{ let smelt_slot_callback = {value_text}; {identity_source}let smelt_slot_adapted: {slot_text} = \
-             ::std::rc::Rc::new(move |{param_decls}| {returned});{identity_link} \
-             smelt_slot_adapted }}",
+             ::std::rc::Rc::new(move |{param_decls}| {returned}); {same} }}",
             value_text = value_text.delimited(),
             returned = returned.delimited()
         ))))

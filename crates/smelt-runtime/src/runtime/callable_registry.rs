@@ -646,6 +646,42 @@ fn smelt_erase_callable<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, length:
 }
 // @smelt:item-end
 
+// @smelt:item smelt_same_function when function_identity & same_function
+/// `derived`, a callable made over the function `identity` names, as that function.
+#[allow(dead_code)]
+fn smelt_same_function<D: ?Sized + 'static>(identity: SmeltFunctionIdentity, derived: ::std::rc::Rc<D>) -> ::std::rc::Rc<D> { smelt_link_function_identity_key(&derived, identity); derived }
+// @smelt:item-end
+
+// @smelt:item smelt_same_function_of when function_identity & same_function_of
+/// [`smelt_same_function`], recording `length` unless the function has one.
+#[allow(dead_code)]
+fn smelt_same_function_of<D: ?Sized + 'static>(identity: SmeltFunctionIdentity, length: f64, derived: ::std::rc::Rc<D>) -> ::std::rc::Rc<D> {
+    if identity.0.length.get().is_none() { identity.0.length.set(Some(length)); }
+    smelt_link_function_identity_key(&derived, identity);
+    derived
+}
+// @smelt:item-end
+
+// @smelt:item smelt_narrowed_function when unknown & narrowed_function
+/// `derived`, which passes on fewer arguments than `whole` takes, as that function:
+/// an erased call of it reaches `whole` with every argument.
+#[allow(dead_code)]
+fn smelt_narrowed_function<D: ?Sized + 'static>(whole: SmeltUnknown, derived: ::std::rc::Rc<D>) -> ::std::rc::Rc<D> { smelt_register_narrowed_callable(&derived, whole); derived }
+// @smelt:item-end
+
+// @smelt:item smelt_erased_function_of when unknown & erased_function_of
+/// The typed `function` as an erased callable, one JavaScript function with it: the
+/// whole function it was narrowed from, else `adapter` over it.
+#[allow(dead_code)]
+fn smelt_erased_function_of<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, length: f64, adapter: fn(::std::rc::Rc<F>) -> SmeltDynCallable) -> SmeltDynCallable {
+    let identity = smelt_canonical_function_identity(&function);
+    let erased = if let Some(SmeltUnknown::Function(whole)) = smelt_lookup_callable_object(&function) { whole } else { adapter(function) };
+    smelt_link_function_identity_key(&erased, identity);
+    smelt_register_function_length_once(&erased, length);
+    erased
+}
+// @smelt:item-end
+
 //~ Arrow-valued class fields lowered as methods (decision F of
 //~ `docs/design/decisions-2026-12.md`); only a program with one pays for this
 //~ (`own_methods`).

@@ -13,8 +13,6 @@ use crate::generic_bindings::{
 
 /// The binding of an adapter that holds the function it calls.
 const HELD_FUNCTION: &str = "_smelt_adapted_callback";
-/// The binding of the function an adapter is tied to.
-const TIED_FUNCTION: &str = "smelt_identity_source";
 
 /// Where an adapter is written.
 struct AdapterSite<'a> {
@@ -721,23 +719,20 @@ impl FunctionEmitter<'_> {
             Some(slot) => format!("{handle} as {slot}"),
             None => handle,
         };
-        let shared = format!("let {TIED_FUNCTION} = {HELD_FUNCTION}.clone(); ");
         let text = match tie {
             Tie::None if before.is_empty() => return Ok(RustExpr::loose(typed)),
             Tie::None => format!("{{ {before}{typed} }}"),
             Tie::SameFunction => {
-                let link = self.same_function_link("smelt_adapted", TIED_FUNCTION, site.length);
-                format!("{{ {before}{shared}let smelt_adapted = {typed};{link} smelt_adapted }}")
+                let adapted = self.same_function(HELD_FUNCTION, site.length, &typed);
+                format!("{{ {before}{adapted} }}")
             }
             // A typed call passes what the slot's type has. The function is the
             // same one all the same, so an erased call of the adapter reaches
             // it with every argument (`smelt_register_narrowed_callable`).
             Tie::Narrowed => {
-                let whole = self.erase_rendered(&RustExpr::path(TIED_FUNCTION), site.source)?;
-                format!(
-                    "{{ {before}{shared}let smelt_adapted = {typed}; smelt_register_narrowed_callable(&smelt_adapted, {}); smelt_adapted }}",
-                    whole.delimited()
-                )
+                let whole = self.erased_whole(site.source)?;
+                self.context.note_emitted_need(Need::NarrowedFunction);
+                format!("{{ {before}smelt_narrowed_function({whole}, {typed}) }}")
             }
             // Dynamic boundary: the wrapped function is a `SmeltErasedFunction`,
             // whose parameters and result were erased before it reached this
@@ -745,30 +740,28 @@ impl FunctionEmitter<'_> {
             // the slot's types are. `smelt-unknown-report` recognises the line
             // by `boundary::ERASED_CALLABLE_NARROWING`. Its length is a field
             // of the handle, which the adapter's own handle has not.
-            Tie::Erased | Tie::Counting => format!(
-                "{{ {before}{whole}let smelt_source_length = {HELD_FUNCTION}.length; let {TIED_FUNCTION} = {HELD_FUNCTION}{marker}{typed}; {narrowed}smelt_link_function_identity(&smelt_narrowed_callable, &{TIED_FUNCTION}); {register}(&smelt_narrowed_callable, smelt_source_length); smelt_narrowed_callable }}",
-                whole = if tie == Tie::Counting {
-                    format!(
-                        "let smelt_whole = {}; ",
-                        self.erase_rendered(
-                            &RustExpr::path(HELD_FUNCTION).cloned_value(),
-                            site.source
-                        )?
-                        .delimited()
-                    )
+            Tie::Erased | Tie::Counting => {
+                let adapted = if tie == Tie::Counting {
+                    let whole = self.erased_whole(site.source)?;
+                    self.context.note_emitted_need(Need::NarrowedFunction);
+                    format!("smelt_narrowed_function({whole}, {typed})")
                 } else {
-                    String::new()
-                },
-                narrowed = if tie == Tie::Counting {
-                    "smelt_register_narrowed_callable(&smelt_narrowed_callable, smelt_whole); "
-                } else {
-                    ""
-                },
-                marker = smelt_stdlib::runtime_symbols::boundary::ERASED_CALLABLE_NARROWING,
-                register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
-            ),
+                    typed
+                };
+                self.context.note_emitted_need(Need::SameFunctionOf);
+                format!(
+                    "{{ {before}{marker}{HELD_FUNCTION}.length, {adapted}) }}",
+                    marker = smelt_stdlib::runtime_symbols::boundary::ERASED_CALLABLE_NARROWING,
+                )
+            }
         };
         Ok(RustExpr::atom(text))
+    }
+
+    /// The function an adapter holds, of type `source`, as an erased value.
+    fn erased_whole(&self, source: TypeId) -> Result<String, EmitError> {
+        let held = RustExpr::path(HELD_FUNCTION).cloned_value();
+        Ok(self.erase_rendered(&held, source)?.delimited().to_owned())
     }
 
     /// What the adapter answers for `call`, the call of the wrapped function.
@@ -1139,28 +1132,28 @@ impl FunctionEmitter<'_> {
         }))
     }
 
-    /// The statements that make the callable `adapted` the JavaScript function
-    /// `source` that it wraps, for a program that has [`Need::FunctionIdentity`].
+    /// The callable `adapted` as the JavaScript function `source` that it wraps,
+    /// for a program that has [`Need::FunctionIdentity`]. `source` is looked at
+    /// before `adapted` is evaluated, which may move it.
     ///
     /// The two share one identity, so also `===`, own properties and the length
     /// recorded when the function was created (ECMA-262 fixes it then). A
     /// function records nothing when its type says its length, and that type is
     /// lost behind the adapter, so `length`, the one it implies, is recorded
     /// here unless there is one already.
-    pub(in crate::emitter) fn same_function_link(
+    pub(in crate::emitter) fn same_function(
         &self,
-        adapted: &str,
         source: &str,
         length: usize,
+        adapted: &str,
     ) -> String {
-        let link = format!(" smelt_link_function_identity(&{adapted}, &{source});");
+        let identity = format!("smelt_canonical_function_identity(&{source})");
         if !self.context.demand().has(Need::FunctionLengths) {
-            return link;
+            self.context.note_emitted_need(Need::SameFunction);
+            return format!("smelt_same_function({identity}, {adapted})");
         }
-        format!(
-            "{link} {register}(&{adapted}, {length}.0);",
-            register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE
-        )
+        self.context.note_emitted_need(Need::SameFunctionOf);
+        format!("smelt_same_function_of({identity}, {length}.0, {adapted})")
     }
 
     /// Render one erased argument at a callee parameter's declared type.
@@ -1541,40 +1534,27 @@ impl FunctionEmitter<'_> {
             Operand::Copy(place) | Operand::Move(place) if !self.is_function_parameter_place(place)?
         );
         if needs_owned_callback {
-            // Bind the callback as `smelt_callback` and reuse the shared erased
-            // forwarding closure builder. The bound name and call shapes match
-            // the original owned-callback code, so the emitted text is identical.
+            // The callback itself is one JavaScript function with its erased
+            // form (`===`), and records its length on it: an `Rc<dyn Fn>` cannot
+            // carry `Function.prototype.length`, and this is the last point that
+            // knows it (es-toolkit's `rest(func)` reads it off this adapter).
             let inner = self.erased_rest_forwarding_closure(source_ty)?;
-            return Ok(Some(RustExpr::atom(format!(
-                // Bind the source ONCE, then record which callable the adapter
-                // forwards to so JavaScript `===` can see through the wrapper
-                // (`smelt_same_erased_function`). Two erasures of one closure
-                // build two adapters; without this they compare unequal.
-                // Register the source arity alongside the identity link: an
-                // `Rc<dyn Fn>` cannot carry `Function.prototype.length`, so this is
-                // the last point that knows both the arity and the allocation it
-                // belongs to. es-toolkit `rest(func)` reads `func.length` off
-                // exactly this adapter.
-                // A callback built by an arity-NARROWING adapter
-                // (`function_shape_adapter`) already recorded the
-                // full-arity erased function it forwards to; that function, not
-                // a fresh wrapper limited to the narrowed parameters, is the
-                // value's erased form.
-                "{{ let smelt_source_fn = {function_text}; let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) {{ smelt_narrowed_fn }} else {{ {inner} }}; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); {register}(&smelt_erased_fn, {length}.0); {class_registration}smelt_erased_fn }}",
-                // A length recorded when the function was created is its
-                // own; the one its type implies stands in for none.
-                register = if self.context.demand().has(Need::FunctionLengths) {
-                    smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE
-                } else {
-                    smelt_stdlib::runtime_symbols::function_length::REGISTER
-                },
-                length = self.operand_function_length(operand)?,
-                class_registration = self
-                    .constructed_class_registration_expr(source.return_ty)
-                    .delimited(),
+            self.context.note_emitted_need(Need::ErasedFunctionOf);
+            let erased = format!(
+                "smelt_erased_function_of({function_text}, {length}.0, |smelt_callback| {inner})",
                 function_text = function_text.cloned_value().delimited(),
+                length = self.operand_function_length(operand)?,
                 inner = inner.delimited(),
-            ))));
+            );
+            let classes = self.constructed_class_registration_expr(source.return_ty);
+            return Ok(Some(if classes.delimited().is_empty() {
+                RustExpr::chain(erased)
+            } else {
+                RustExpr::atom(format!(
+                    "{{ let smelt_erased_fn = {erased}; {classes}smelt_erased_fn }}",
+                    classes = classes.delimited()
+                ))
+            }));
         }
         self.erased_callable(source, Held::Borrowed, &function_text)
             .map(Some)

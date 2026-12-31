@@ -153,6 +153,14 @@ declare_needs! {
     TypedCallable,
     /// A typed function made an untyped value (`smelt_erase_callable`).
     ErasedCallable,
+    /// An adapter as the function it wraps (`smelt_same_function`).
+    SameFunction,
+    /// The same, with that function's length (`smelt_same_function_of`).
+    SameFunctionOf,
+    /// An adapter that passes on fewer arguments (`smelt_narrowed_function`).
+    NarrowedFunction,
+    /// A typed function as an erased callable (`smelt_erased_function_of`).
+    ErasedFunctionOf,
     /// An untyped value read as an erased function (`smelt_callable_handle_read`).
     CallableHandleRead,
     /// A typed function made an erased one (`smelt_callable_handle_of`).
@@ -1506,6 +1514,10 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UntypedEntries,
     Need::TypedCallable,
     Need::ErasedCallable,
+    Need::SameFunction,
+    Need::SameFunctionOf,
+    Need::NarrowedFunction,
+    Need::ErasedFunctionOf,
     Need::CallableHandleRead,
     Need::CallableHandleOf,
     Need::DateFromParts,

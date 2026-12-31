@@ -892,7 +892,7 @@ impl FunctionEmitter<'_> {
                 self.slot_read_at_substituted_abi(RustExpr::bound("smelt_value"), from.0, field)?;
             let converted = self.rendered_at_type(&read, from.1, to.1, scope)?;
             let stored = self.slot_write_at_declared_abi(converted, to.0, field)?;
-            self.same_function(stored, from.1, to.1)
+            self.converted_same_function(stored, from.1, to.1)
         };
         Ok(format!(
             "(|smelt_value| {}, |smelt_value| {})",
@@ -904,7 +904,7 @@ impl FunctionEmitter<'_> {
     /// `converted`, the callable `smelt_value` of type `from` adapted to `to`,
     /// as the same JavaScript function (`seen.hit === own.hit`): both ends are
     /// slots of a record, so each is a shared callable or an absent one.
-    fn same_function(
+    fn converted_same_function(
         &self,
         converted: RustExpr,
         from: TypeId,
@@ -925,18 +925,15 @@ impl FunctionEmitter<'_> {
             Some(Type::Function(function)) => signature_length(function),
             _ => return Ok(converted),
         };
-        let link = if optional {
+        Ok(RustExpr::atom(if optional {
             format!(
-                "if let (Some(smelt_seen), Some(smelt_own)) = (&smelt_converted, &smelt_own_function) {{{link} }}",
-                link = self.same_function_link("*smelt_seen", "*smelt_own", length)
+                "{{ let smelt_own_function = smelt_value.clone(); {converted}.zip(smelt_own_function).map(|(smelt_seen, smelt_own)| {same}) }}",
+                converted = converted.tight(),
+                same = self.same_function("smelt_own", length, "smelt_seen")
             )
         } else {
-            self.same_function_link("smelt_converted", "smelt_own_function", length)
-        };
-        Ok(RustExpr::atom(format!(
-            "{{ let smelt_own_function = smelt_value.clone(); let smelt_converted = {}; {link} smelt_converted }}",
-            converted.delimited()
-        )))
+            self.same_function("smelt_value", length, converted.delimited())
+        }))
     }
 
     /// The conversions (`SmeltCodec`) of the type argument `ty`: its own, unless

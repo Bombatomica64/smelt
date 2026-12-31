@@ -35,15 +35,11 @@ export async function run(): Promise<void> {
         source.contains("fn smelt_register_narrowed_callable<"),
         "the prelude must define the narrowing registry: {source}"
     );
-    let registration = source
-        .find("smelt_register_narrowed_callable(&smelt_adapted, ")
-        .unwrap_or_else(|| panic!("the narrowing adapter must register its source: {source}"));
     // The registered value is the erased WIDE callable: it forwards both
     // parameters, which the zero-parameter adapter cannot.
-    let registered = &source[registration..];
     assert!(
-        registered.contains("SmeltUnknown::Function("),
-        "the adapter must register an erased function: {registered}"
+        source.contains("smelt_narrowed_function(smelt_erase_callable("),
+        "the narrowing adapter must register the erased function it wraps: {source}"
     );
 }
 
@@ -63,7 +59,7 @@ export function run(): void {
     );
 
     assert!(
-        !source.contains("smelt_register_narrowed_callable(&smelt_narrowed_callable"),
+        !source.contains("smelt_narrowed_function("),
         "an adapter that drops no parameter must not register: {source}"
     );
 }

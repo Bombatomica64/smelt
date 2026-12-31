@@ -902,7 +902,7 @@ pub mod boundary {
     pub const LIVE_MEMBER_CALL: &str = "smelt_live_member(";
     /// An erased `SmeltErasedFunction` narrowed to a typed callable slot,
     /// keeping the erased function's identity.
-    pub const ERASED_CALLABLE_NARROWING: &str = ".callback.clone(); let smelt_narrowed_callable = ";
+    pub const ERASED_CALLABLE_NARROWING: &str = "smelt_same_function_of(smelt_canonical_function_identity(&_smelt_adapted_callback.callback), ";
 }
 
 /// The `node:path` and `node:crypto` hash helpers (`runtime/host_module.rs`).

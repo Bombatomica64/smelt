@@ -32,7 +32,7 @@ fn adapted_rest_callbacks_in_containers() -> TestResult {
 fn adapted_narrowed_callback_called_erased() -> TestResult {
     let program = verified_program("adapted_narrowed_callback_called_erased", &[])?;
     ensure(
-        program.contains("smelt_register_narrowed_callable(&smelt_adapted"),
+        program.contains("smelt_narrowed_function(smelt_eras"),
         format!("the adapter names the whole function:\n{program}"),
     )
 }
