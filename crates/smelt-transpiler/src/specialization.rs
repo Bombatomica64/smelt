@@ -169,7 +169,7 @@ fn prepare_in(
     let answers_nothing = |path: &str, start, end| {
         shown
             .get(path)
-            .and_then(|path| facts?.type_at(path, start, end))
+            .and_then(|read_at| facts?.type_at(read_at, start, end))
             .is_some_and(TsType::is_nothing)
     };
     let detected = detect_specialization_modules(&detection_inputs(sources), &answers_nothing);

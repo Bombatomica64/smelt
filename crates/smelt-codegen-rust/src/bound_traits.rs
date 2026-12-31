@@ -214,8 +214,8 @@ impl BoundTraitPlan {
         let given = given_classes(mir);
         let mut traits = IndexMap::new();
         for (bound, bound_uses) in uses {
-            let given = given.get(&bound).map_or(&[][..], Vec::as_slice);
-            if let Some(mut planned) = plan_trait(mir, names, (bound, &bound_uses), given) {
+            let classes = given.get(&bound).map_or(&[][..], Vec::as_slice);
+            if let Some(mut planned) = plan_trait(mir, names, (bound, &bound_uses), classes) {
                 let base_name = format!("{}Like", names.type_name(bound)?);
                 names
                     .claim_generated_type(&base_name)
