@@ -120,7 +120,8 @@ def rendered(**changes):
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
              "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "receiver": [RECEIVER],
              "python_presence": check_proofs.load_cases("python_presence"),
-             "python_exits": check_proofs.load_cases("python_exits")}
+             "python_exits": check_proofs.load_cases("python_exits"),
+             "dict_base": check_proofs.load_cases("dict_base")}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 

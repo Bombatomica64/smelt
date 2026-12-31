@@ -11,6 +11,7 @@ pub mod Complete
 pub mod Copies
 pub mod Cycle
 pub mod Default
+pub mod DictBase
 pub mod Differ
 pub mod Exact
 pub mod Exits

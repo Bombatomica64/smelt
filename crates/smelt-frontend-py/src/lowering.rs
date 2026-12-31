@@ -1094,6 +1094,7 @@ include!("lowering/operator_methods.rs");
 include!("lowering/method_aliases.rs");
 // The orders of `@total_ordering`.
 include!("lowering/total_ordering.rs");
+include!("lowering/dict_subclasses.rs");
 // The methods that may answer `NotImplemented`.
 include!("lowering/declined_operators.rs");
 // `type(x) is type(y)` and `type(x) is C`.

@@ -37,7 +37,8 @@ impl ModuleBuilder<'_> {
         if method != "__contains__" && self.is_dynamic(receiver, body) {
             return true;
         }
-        if !self.program_classes.writes_method(method) {
+        // Inherited dictionary methods are synthesized after the program scan.
+        if !self.program_classes.writes_method(method) && self.ctx.krate.symbols.lookup_rendered(DICT_BASE, DICT_BASE).is_none() {
             return false;
         }
         let read = GivenArgument { name: String::new(), annotation: receiver.clone(), declared: None, value: receiver.clone(), is_rest: false };

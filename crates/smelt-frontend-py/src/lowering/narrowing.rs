@@ -982,6 +982,8 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Dict(..)), PyInstanceTarget::Dict)
                 | (Some(Type::Set(_)), PyInstanceTarget::Set)
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
+                (Some(&Type::Class { name, .. }), PyInstanceTarget::Dict)
+                    if self.ctx.krate.symbols.lookup_rendered(DICT_BASE, DICT_BASE).is_some_and(|base| self.class_extends(name, base)) => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Dict) if self.typed_dict_at(member).is_some() => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Tuple) if self.any_length_item(member).is_some() => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::FrozenSet) if self.frozen_members(member).is_some() => InstanceAnswer::Always,

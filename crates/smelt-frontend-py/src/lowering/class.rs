@@ -129,13 +129,15 @@ impl ModuleBuilder<'_> {
         module: &ModModule,
         hir_module: &mut Module,
     ) -> Result<(), SmeltError> {
+        let expanded = self.with_dict_methods(class)?;
+        let definition = expanded.as_ref().unwrap_or(class);
         let before = self.class_fields.get(class_name_str).cloned();
         // The class's own parameters are type parameters in its fields and
         // methods.
         let params = self.class_type_param_names(class);
         let enclosing = std::mem::replace(&mut self.function_type_params, params.clone());
         let enclosing_bounds = self.enter_bounds(&params, class.type_params.as_deref(), ParamBounds::new());
-        let result = self.lower_class_def(class, class_name_str, module, hir_module);
+        let result = self.lower_class_def(definition, class_name_str, module, hir_module);
         self.param_bounds = enclosing_bounds;
         self.function_type_params = enclosing;
         if result.is_err() {
@@ -200,7 +202,11 @@ impl ModuleBuilder<'_> {
         // An exception root's base is a builtin exception class, which is no
         // program class: what it contributes is synthesized on the root
         // (`exception_root_members`).
-        let base = declared_base.filter(|_| !self.is_exception_root(class_name_str));
+        let base = if self.inherits_dict(class) {
+            Some(self.intern_name(DICT_BASE))
+        } else {
+            declared_base.filter(|_| !self.is_exception_root(class_name_str))
+        };
         if is_protocol {
             return self.protocol_def(
                 class,

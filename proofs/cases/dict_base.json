@@ -1,0 +1,8 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "direct", "root": "dict", "depth": 1, "answer": true},
+    {"name": "inherited", "root": "dict", "depth": 2, "answer": true},
+    {"name": "unrelated", "root": "object", "depth": 1, "answer": false}
+  ]
+}

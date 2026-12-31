@@ -165,3 +165,40 @@ fn reflected_methods_of_subclasses() -> TestResult {
 fn getattr_with_properties() -> TestResult {
     verified_program("getattr_properties").map(drop)
 }
+
+/// Construction copies the mapping. Mutations stay local, and an instance
+/// keeps its class and dictionary ancestry across an object boundary.
+#[test]
+fn dictionary_subclasses() -> TestResult {
+    verified_program("dict_subclasses").map(drop)
+}
+
+/// Check the ancestry paths shared with the `DictBase` proof.
+#[test]
+fn dictionary_bases() -> TestResult {
+    use std::fmt::Write as _;
+
+    let document: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../proofs/cases/dict_base.json"))?;
+    let cases = document
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing classes")?;
+    let mut source = String::new();
+    let mut expected = String::new();
+    for (index, case) in cases.iter().enumerate() {
+        let mut parent = case["root"].as_str().ok_or("missing base")?.to_owned();
+        for level in 0..case["depth"].as_u64().ok_or("missing depth")? {
+            let name = format!("Child{index}_{level}");
+            writeln!(source, "class {name}({parent}):\n    pass")?;
+            parent = name;
+        }
+        writeln!(source, "print(isinstance({parent}(), dict))")?;
+        expected.push_str(if case["answer"] == true {
+            "True\n"
+        } else {
+            "False\n"
+        });
+    }
+    crate::verified_source("dictionary_bases", &source, &expected).map(drop)
+}
