@@ -1,7 +1,7 @@
 //! Classes that extend a class their function is given, or one evaluated less often
 //! than they are.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::{verified_program, verify_node_parity_with};
 
 /// Behaviour: a function that extends the class it is given makes, for each class,
@@ -63,4 +63,43 @@ fn each_evaluation_inherits_statics() -> TestResult {
 #[test]
 fn each_evaluation_inherits_statics_of_another_module() -> TestResult {
     verify_node_parity_with("statics_inherited_across_modules", &["base.ts"])
+}
+
+/// Behaviour: a `const` that holds the class a call makes is that class in every
+/// function, beside a type of the same name, and prints as it.
+///
+/// Type preservation: a function reads the field of its instances as a number.
+#[test]
+fn a_constant_holds_the_class_a_call_makes() -> TestResult {
+    let program = verified_program("classes_held_by_constants", &[])?;
+    ensure(
+        generated_fn(&program, "later")?.contains("-> f64"),
+        format!("`later` answers no number in:\n{program}"),
+    )
+}
+
+/// Behaviour: the class made of a generic class is as generic as that one.
+///
+/// Type preservation: its fields have the types of the arguments, so that a function
+/// of the base class reads a number from it.
+#[test]
+fn a_function_extends_a_generic_class() -> TestResult {
+    let program = verified_program("classes_made_from_generic_classes", &[])?;
+    ensure(
+        program.contains("first::<f64>(") || program.contains("number: f64"),
+        format!("the first of the pair is no number in:\n{program}"),
+    )
+}
+
+/// Behaviour: a function that answers the one that makes the class runs once, at its
+/// own call, and the class reads what it holds.
+#[test]
+fn an_answered_function_extends_the_class_it_is_given() -> TestResult {
+    verify_node_parity_with("classes_made_by_answered_functions", &[])
+}
+
+/// Behaviour: a class that extends the one a copy makes is given to the next copy.
+#[test]
+fn a_function_extends_a_class_made_by_it() -> TestResult {
+    verify_node_parity_with("classes_made_from_made_subclasses", &[])
 }

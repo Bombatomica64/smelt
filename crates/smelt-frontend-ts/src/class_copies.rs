@@ -36,11 +36,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use oxc::allocator::{Allocator, Box as ArenaBox, CloneIn as _, Vec as ArenaVec};
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    ArrowFunctionExpression, BindingIdentifier, BindingPattern, CallExpression, Class, Declaration,
-    ExportDeclaration, ExportDefaultDeclarationKind, ExportSpecifier, Expression, FormalParameters,
-    Function, FunctionBody, IdentifierReference, ImportOrExportKind, ModuleExportName, Program,
-    Statement, TSType, TSTypeAnnotation, TSTypeName, TSTypeParameterDeclaration,
-    TSTypeQueryExprName, VariableDeclaration, VariableDeclarator,
+    ArrowFunctionExpression, BindingIdentifier, BindingPattern, CallExpression, Class,
+    ClassElement, Declaration, ExportDeclaration, ExportDefaultDeclarationKind, ExportSpecifier,
+    Expression, FormalParameters, Function, FunctionBody, IdentifierReference, ImportOrExportKind,
+    ModuleExportName, Program, Statement, TSType, TSTypeAnnotation, TSTypeName,
+    TSTypeParameterDeclaration, TSTypeQueryExprName, VariableDeclaration, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{Visit, VisitMut, walk, walk_mut};
@@ -317,6 +317,16 @@ fn is_answered(body: &FunctionBody<'_>) -> bool {
         body.statements.last(),
         Some(Statement::ReturnStatement(_) | Statement::ThrowStatement(_))
     )
+}
+
+/// Whether `element` is left to the classes that extend its own.
+fn is_abstract(element: &ClassElement<'_>) -> bool {
+    match element {
+        ClassElement::MethodDefinition(method) => method.r#type.is_abstract(),
+        ClassElement::PropertyDefinition(field) => field.r#type.is_abstract(),
+        ClassElement::AccessorProperty(field) => field.r#type.is_abstract(),
+        _ => false,
+    }
 }
 
 /// What an import from `module` is from.
@@ -1910,6 +1920,9 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
     fn visit_class(&mut self, class: &mut Class<'a>) {
         walk_mut::walk_class(self, class);
         if let Some((copy, _)) = &self.copy {
+            // Where a decorator answers it, it takes the place of a class that code
+            // constructs. The checker refuses every other `new` of an abstract class.
+            class.r#abstract &= class.body.body.iter().any(is_abstract);
             if let Some(given) = copy.generic.get(&place(class)) {
                 self.take_over(class, given);
             }

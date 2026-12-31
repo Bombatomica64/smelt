@@ -151,6 +151,7 @@ mod regexp_in_a_union;
 mod regexp_patterns;
 mod regexp_state;
 mod repeated_container_arguments;
+mod replaced_classes;
 mod required_keys;
 mod returned_casts;
 mod returned_classes;
