@@ -143,17 +143,22 @@ fn function_answers(
 
 /// Where what `node` names is declared, in the module it is imported from; `node` itself
 /// where it is a function.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "no other expression names a declaration"
+)]
 fn declared_at(converter: &mut Converter<'_>, node: P<Node>) -> Option<P<Node>> {
     match node.kind() {
         Kind::ParenthesizedExpression => declared_at(converter, node.expression()?),
         Kind::ArrowFunction | Kind::FunctionExpression => Some(node),
         Kind::Identifier | Kind::PropertyAccessExpression => {
             let checker = converter.checker();
-            let symbol = checker.get_symbol_at_location_exported(node)?;
-            let symbol = if symbol.flags().intersects(SymbolFlags::Alias) {
-                checker.resolve_alias_exported(Some(symbol)).0?
+            let named = checker.get_symbol_at_location_exported(node)?;
+            let is_alias = named.flags().intersects(SymbolFlags::Alias);
+            let symbol = if is_alias {
+                checker.resolve_alias_exported(Some(named)).0?
             } else {
-                symbol
+                named
             };
             symbol.value_declaration()
         }
@@ -163,6 +168,10 @@ fn declared_at(converter: &mut Converter<'_>, node: P<Node>) -> Option<P<Node>> 
 
 /// The function that `declaration` declares for good: a function, a method of a class, or
 /// a constant that holds one and has no type of its own.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "any other declaration may hold another function"
+)]
 fn written_function(declaration: P<Node>) -> Option<P<Node>> {
     match declaration.kind() {
         Kind::ArrowFunction | Kind::FunctionExpression | Kind::FunctionDeclaration => {

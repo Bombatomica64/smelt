@@ -2005,7 +2005,7 @@ pub(crate) fn for_each_erased_crossing(
 fn is_an_instance_of(mir: &Mir, one: smelt_hir::TypeId, other: smelt_hir::TypeId) -> bool {
     let same = |left: &[smelt_hir::TypeId], right: &[smelt_hir::TypeId]| {
         let mut pairs = left.iter().zip(right);
-        pairs.all(|(left, right)| is_an_instance_of(mir, *left, *right))
+        pairs.all(|(part, its_other)| is_an_instance_of(mir, *part, *its_other))
     };
     one == other
         || match (mir.types.get(one), mir.types.get(other)) {

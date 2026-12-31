@@ -834,9 +834,8 @@ impl FunctionEmitter<'_> {
         // The conversion that the type has itself copies a list, so one that stays the
         // array it is read from is written out.
         let holds_link = self
-            .find_component(ty, |part| match part {
-                Type::List(item) => self.has_erased_array_link(*item).then_some(()),
-                _ => None,
+            .find_component(ty, |part| {
+                matches!(part, Type::List(item) if self.has_erased_array_link(*item)).then_some(())
             })
             .is_some();
         let erase = self

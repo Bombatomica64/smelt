@@ -327,8 +327,8 @@ pub(crate) fn object_equality(
 
 /// The named tuple that `class` is, or is below.
 pub(crate) fn named_tuple_of(mir: &Mir, class: Symbol) -> Option<&MirClass> {
-    let above = mir.class_mro(class);
-    let mut classes = above.iter().filter_map(|name| mir.class_named(*name));
+    let order = mir.class_mro(class);
+    let mut classes = order.iter().filter_map(|name| mir.class_named(*name));
     classes.find(|above| {
         let mut protocols = above.protocols.iter();
         protocols.any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyNamedTuple))
