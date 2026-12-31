@@ -88,3 +88,10 @@ fn generic_functions_as_values() -> TestResult {
 fn generic_functions_held_at_any() -> TestResult {
     verified_program("generic_functions_held_at_any").map(drop)
 }
+
+/// Behaviour, against `CPython`: a call of an `Any` that unpacks what it passes reads how
+/// the function binds it, also where no other call of the program does.
+#[test]
+fn untyped_call_with_unpacked_arguments() -> TestResult {
+    verified_program("untyped_call_with_unpacked_arguments").map(drop)
+}
