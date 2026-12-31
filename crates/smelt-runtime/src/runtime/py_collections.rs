@@ -48,6 +48,9 @@ impl<T> Clone for SmeltPyDeque<T> { fn clone(&self) -> Self { Self { store: ::st
 impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyDeque<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.store.borrow().items.fmt(formatter) } }
 impl<T> Default for SmeltPyDeque<T> { fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: ::std::collections::VecDeque::new(), maxlen: None, changes: 0 })) } } }
 impl<T: PartialEq> PartialEq for SmeltPyDeque<T> { fn eq(&self, other: &Self) -> bool { self.store.borrow().items == other.store.borrow().items } }
+// @smelt:if js_keyed
+impl<T> SmeltKey for SmeltPyDeque<T> { fn same_key(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.store).addr())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.deque", "collections.deque"]) } /*@end*/}
+// @smelt:end
 
 /// Python's index rule for a sequence of `len` items: a negative index counts
 /// from the end; `None` when the position is outside the sequence.
@@ -248,6 +251,9 @@ impl<K> Clone for SmeltPyCounter<K> { fn clone(&self) -> Self { Self { store: ::
 impl<K: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyCounter<K> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.store.borrow().fmt(formatter) } }
 impl<K> Default for SmeltPyCounter<K> { fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(::indexmap::IndexMap::new())) } } }
 impl<K: Clone + Eq + ::std::hash::Hash> PartialEq for SmeltPyCounter<K> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
+// @smelt:if js_keyed
+impl<K> SmeltKey for SmeltPyCounter<K> { fn same_key(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.store).addr())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.Counter", "Counter"]) } /*@end*/}
+// @smelt:end
 
 #[allow(dead_code)]
 impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
@@ -425,6 +431,9 @@ struct SmeltPyDefaultDict<K, V> {
 
 impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyDefaultDict<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.store.borrow().fmt(formatter) } }
 impl<K: Clone + Eq + ::std::hash::Hash, V: Clone + PartialEq> PartialEq for SmeltPyDefaultDict<K, V> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
+// @smelt:if js_keyed
+impl<K, V> SmeltKey for SmeltPyDefaultDict<K, V> { fn same_key(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.store).addr())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.defaultdict", "collections.defaultdict"]) } /*@end*/}
+// @smelt:end
 //~ The placeholder a generated struct's field holds before its constructor
 //~ assigns it: an empty map whose factory is the value type's default.
 impl<K, V: Default + 'static> Default for SmeltPyDefaultDict<K, V> {
@@ -528,6 +537,9 @@ impl<K, V> Clone for SmeltPyOrderedDict<K, V> { fn clone(&self) -> Self { Self {
 impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyOrderedDict<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.store.borrow().fmt(formatter) } }
 impl<K, V> Default for SmeltPyOrderedDict<K, V> { fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(::indexmap::IndexMap::new())) } } }
 impl<K: Clone + Eq + ::std::hash::Hash, V: Clone + PartialEq> PartialEq for SmeltPyOrderedDict<K, V> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
+// @smelt:if js_keyed
+impl<K, V> SmeltKey for SmeltPyOrderedDict<K, V> { fn same_key(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.store).addr())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.OrderedDict", "collections.OrderedDict"]) } /*@end*/}
+// @smelt:end
 
 #[allow(dead_code)]
 impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {

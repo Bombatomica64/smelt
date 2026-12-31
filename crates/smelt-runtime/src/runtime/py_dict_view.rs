@@ -182,6 +182,20 @@ impl<T: Clone + 'static> Default for SmeltPyView<T> { fn default() -> Self { Sel
 //~ `is`, and `==` of `d.values()`. Views that compare as sets are compared as sets.
 impl<T> PartialEq for SmeltPyView<T> { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.id, &other.id) } }
 impl<T> Eq for SmeltPyView<T> {}
+// @smelt:if js_keyed
+//~ A view of values is a key by which view it is. One of keys or of items compares
+//~ as a set does, so it has no hash.
+impl<T> SmeltKey for SmeltPyView<T> {
+    fn same_key(&self, other: &Self) -> bool { self == other }
+    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.id))) }
+    // @smelt:if py_unhashable_containers
+    fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> {
+        let name = self.shown.class_name();
+        if name.ends_with("_values") { Ok(self.key_hash()) } else { Err([name, name]) }
+    }
+    // @smelt:end
+}
+// @smelt:end
 impl<T: SmeltPyRepr + 'static> SmeltPyRepr for SmeltPyView<T> {
     fn py_repr(&self) -> String { format!("{}([{}])", self.shown.class_name(), self.now().iter().map(SmeltPyRepr::py_repr).collect::<Vec<_>>().join(", ")) }
 }

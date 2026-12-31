@@ -593,6 +593,21 @@ pub const PY_DICT_VALUES_CLASS_NAME: &str = "__SmeltPyDictValues";
 /// Reserved synthetic class name of `d.items()` (see [`StdlibClass::PyDictView`]).
 pub const PY_DICT_ITEMS_CLASS_NAME: &str = "__SmeltPyDictItems";
 
+/// Whether an instance of the Python library class `name` cannot be hashed.
+/// A frozen set can, and a view of values is the object it is.
+#[must_use]
+pub fn is_unhashable_py_class(name: &str) -> bool {
+    matches!(
+        name,
+        PY_DEQUE_CLASS_NAME
+            | PY_COUNTER_CLASS_NAME
+            | PY_DEFAULT_DICT_CLASS_NAME
+            | PY_ORDERED_DICT_CLASS_NAME
+            | PY_DICT_KEYS_CLASS_NAME
+            | PY_DICT_ITEMS_CLASS_NAME
+    )
+}
+
 /// `Array.prototype` methods that READ an array without mutating it.
 ///
 /// A regex match result (`exec` / `String.prototype.match`) IS a JavaScript

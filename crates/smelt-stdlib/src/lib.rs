@@ -39,8 +39,8 @@ pub use classes::{
     PY_TRACEBACK_CLASS_NAME, PY_TUPLE_CLASS_NAME, RegExpMember, StdlibClass,
     TYPED_ARRAY_CLASS_NAMES, host_class_has_member, host_class_parent, host_data_property,
     instance_of_rule, is_array_non_mutating_method, is_data_view_class, is_object_prototype_member,
-    is_typed_array_class_name, regexp_member, stdlib_class_instance_has_property,
-    subsystem_instance_marker, typescript_stdlib_class,
+    is_typed_array_class_name, is_unhashable_py_class, regexp_member,
+    stdlib_class_instance_has_property, subsystem_instance_marker, typescript_stdlib_class,
 };
 pub use deps::{BackendDependency, CrateRequirement};
 pub use erased_prototype_methods::{

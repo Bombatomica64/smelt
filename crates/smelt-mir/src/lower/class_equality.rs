@@ -195,7 +195,9 @@ impl LoweringCtx<'_> {
                 items.iter().any(|item| self.may_have_no_hash(*item, seen))
             }
             Some(Type::Class { name, args }) => {
-                args.iter().any(|item| self.may_have_no_hash(*item, seen))
+                let library = self.krate.symbols.get(*name);
+                library.is_some_and(smelt_stdlib::is_unhashable_py_class)
+                    || args.iter().any(|item| self.may_have_no_hash(*item, seen))
                     || self
                         .fields_of(*name)
                         .iter()

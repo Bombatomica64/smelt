@@ -93,3 +93,10 @@ fn containers_in_keys() -> TestResult {
 fn literals_and_numbers_as_keys() -> TestResult {
     verified_program("literals_and_numbers_as_keys").map(|_| ())
 }
+
+/// A view of values is a key, and a deque, a mapping and the other views have no
+/// hash, inside a tuple and beside another type as well.
+#[test]
+fn collections_and_views_as_keys() -> TestResult {
+    verified_program("collections_and_views_as_keys").map(|_| ())
+}

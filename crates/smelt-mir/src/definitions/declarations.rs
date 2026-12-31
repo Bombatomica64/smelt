@@ -451,7 +451,9 @@ fn protocol_methods(protocol: &MirClassProtocol) -> Vec<Option<FuncId>> {
         MirClassProtocol::Str { method } | MirClassProtocol::Repr { method } => vec![Some(*method)],
         MirClassProtocol::Eq { method, written } => vec![Some(*method), *written],
         MirClassProtocol::Hash { method } => vec![*method],
-        MirClassProtocol::ObjectRepr { .. } | MirClassProtocol::PyEnum { .. } => Vec::new(),
+        MirClassProtocol::ObjectRepr { .. }
+        | MirClassProtocol::PyEnum { .. }
+        | MirClassProtocol::PyNamedTuple => Vec::new(),
         MirClassProtocol::PyTypedDict { as_dict, dynamic } => {
             let mut found = vec![Some(*as_dict)];
             found.extend(dynamic.iter().flat_map(|own| own.all().map(Some)));

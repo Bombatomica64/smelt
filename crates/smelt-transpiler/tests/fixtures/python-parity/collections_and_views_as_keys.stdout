@@ -1,0 +1,7 @@
+True False False
+cannot use 'tuple' as a set element (unhashable type: 'dict_keys')
+cannot use 'dict_keys' as a dict key (unhashable type: 'dict_keys')
+cannot use 'tuple' as a set element (unhashable type: 'collections.deque')
+cannot use 'collections.Counter' as a dict key (unhashable type: 'Counter')
+cannot use 'tuple' as a set element (unhashable type: 'collections.defaultdict')
+cannot use 'tuple' as a dict key (unhashable type: 'collections.OrderedDict')

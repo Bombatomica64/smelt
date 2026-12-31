@@ -21,6 +21,7 @@ use std::collections::HashSet;
 
 use smelt_hir::{Language, Symbol, Type, TypeId};
 use smelt_mir::{FuncId, Mir, MirClassProtocol};
+use smelt_stdlib::StdlibClass;
 
 use crate::EmitError;
 use crate::class_polymorphism::concrete_classes;
@@ -47,7 +48,7 @@ impl Keyed {
     fn holds_a_container(&self, mir: &Mir) -> bool {
         self.types
             .iter()
-            .any(|ty| unhashable_builtin(mir, *ty).is_some())
+            .any(|ty| unhashable_builtin(mir, *ty).is_some() || is_unhashable_library(mir, *ty))
     }
 }
 
@@ -82,10 +83,11 @@ pub(crate) fn keyed(mir: &Mir) -> Keyed {
             Some(Type::Optional(inner, _)) => pending.push(*inner),
             Some(Type::Class { name, args }) => {
                 // The set that a frozen set is stored as is no key: its members
-                // are.
-                if stdlib_class_of_class_symbol(mir, *name)
-                    != Some(smelt_stdlib::StdlibClass::PyFrozenSet)
-                {
+                // are. What a view shows is no key either.
+                if !matches!(
+                    stdlib_class_of_class_symbol(mir, *name),
+                    Some(StdlibClass::PyFrozenSet | StdlibClass::PyDictView)
+                ) {
                     pending.extend(args);
                 }
                 let below = mir
@@ -155,7 +157,7 @@ fn python_key_is_typed(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> boo
             .iter()
             .all(|item| python_key_is_typed(mir, *item, seen)),
         Some(Type::Class { name, args }) if !mir.has_class(*name) => {
-            use smelt_stdlib::{PyLibraryClass as Library, StdlibClass};
+            use smelt_stdlib::PyLibraryClass as Library;
             match stdlib_class_of_class_symbol(mir, *name) {
                 Some(StdlibClass::PyException) => true,
                 Some(StdlibClass::PyLibrary(library)) => matches!(
@@ -173,6 +175,14 @@ fn python_key_is_typed(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> boo
                 }
                 // The set that holds its members is asked about by itself.
                 Some(StdlibClass::PyFrozenSet) => true,
+                // Each says itself whether it has a hash.
+                Some(
+                    StdlibClass::PyDictView
+                    | StdlibClass::PyDeque
+                    | StdlibClass::PyCounter
+                    | StdlibClass::PyDefaultDict
+                    | StdlibClass::PyOrderedDict,
+                ) => true,
                 _ => false,
             }
         }
@@ -231,6 +241,13 @@ fn unhashable_builtin(mir: &Mir, ty: TypeId) -> Option<&'static str> {
         Some(Type::Set(_)) => Some("set"),
         _ => None,
     }
+}
+
+/// Whether `ty` is a library class whose instances have no hash.
+fn is_unhashable_library(mir: &Mir, ty: TypeId) -> bool {
+    matches!(mir.types.get(ty), Some(Type::Class { name, .. })
+        if !mir.has_class(*name)
+            && mir.symbols.get(*name).is_some_and(smelt_stdlib::is_unhashable_py_class))
 }
 
 /// The `impl SmeltKey` of the reference class `class`, written `target`, or
