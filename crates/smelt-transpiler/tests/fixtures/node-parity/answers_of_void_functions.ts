@@ -54,3 +54,31 @@ console.log(pass(), passed(), new Runner().run(), callable());
 
 const later: () => Promise<void> = async () => {};
 later().then((value) => console.log(value));
+
+// Handed on as itself, to a place that takes an answer.
+const doubled: (n: number) => void = (n) => n * 2;
+console.log([1, 2].map(doubled), [3].map((n) => doubled(n)));
+const wide: (n: number) => unknown = doubled;
+console.log(wide(4));
+function twice<T>(run: () => T): T[] {
+  return [run(), run()];
+}
+console.log(twice(() => doubled(5)));
+
+// A method that an object or a class answers more with than its interface says.
+interface Goer {
+  run(): void;
+}
+class Real implements Goer {
+  run() {
+    return 8;
+  }
+}
+const runners: Goer[] = [{ run: () => 7 }, new Real()];
+console.log(runners.map((one) => one.run()));
+
+async function awaited(): Promise<void> {
+  const started: () => void = async () => 6;
+  console.log(await started(), await Promise.resolve(7).then(doubled));
+}
+void awaited();

@@ -134,8 +134,6 @@ const COMPARED: &[&str] = &[
 const BY_VALUE: &[&str] = &[
     // Given to a method.
     "class A:\n    def go(self, k: Sequence[int | str]) -> int:\n        return len(k)\n\nclass B:\n    def go(self, k: Sequence[int | str]) -> int:\n        return 2\n\ndef f(o: A | B, x: list[int] | list[str]) -> None:\n    print(o.go(x))\n\nf(A(), [1])\nf(B(), ['a'])",
-    // The values of a dictionary that is copied.
-    "def f(x: dict[str, tuple[int, ...] | tuple[str, int]]) -> None:\n    y: dict[str, tuple[int | str, ...]] = {**x}\n    print(len(y))\n\nf({})",
 ];
 
 /// Places of an abstract collection, which hold the list they are given: none is
@@ -158,16 +156,19 @@ fn a_value_told_by_its_erased_copy_brings_the_runtime() {
     }
 }
 
-/// Places where a test for several classes tells which arm of the union a value is.
-const TOLD_BY_CLASS: &[&str] = &[
+/// Places where a test for several classes, or the items of a tuple, tell which arm of the
+/// union a value is.
+const TOLD_BY_TYPE: &[&str] = &[
     // Into a dictionary of a function and of the module.
     "def f(x: Animal | int, ys: dict[str, Dog | Cat]) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'), {})",
     "ys: dict[str, Dog | Cat] = {}\n\ndef f(x: Animal | int) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'))",
+    // The values of a dictionary that is copied.
+    "def f(x: dict[str, tuple[int, ...] | tuple[str, int]]) -> None:\n    y: dict[str, tuple[int | str, ...]] = {**x}\n    print(len(y))\n\nf({})",
 ];
 
 #[test]
-fn a_value_told_by_its_class_or_kept_by_its_place_brings_no_runtime() {
-    for place in TOLD_BY_CLASS.iter().chain(KEPT) {
+fn a_value_told_by_its_type_or_kept_by_its_place_brings_no_runtime() {
+    for place in TOLD_BY_TYPE.iter().chain(KEPT) {
         let mir = lowered(Source::Py, &format!("{DECLARED}{place}\n"));
         assert!(!carries_the_runtime(&mir), "{place}");
         let emitted = emit_source(&mir);

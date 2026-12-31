@@ -1887,9 +1887,33 @@ fn a_void_answer_counts_where_it_is_read() -> Result<(), String> {
         ("console.log(f());", true),
         ("console.log(pass());", true),
         ("const kept = f();", true),
-        ("[1].map(() => f());", true),
+        ("[1].map(() => f());", false),
+        ("console.log([1].map(() => f()));", true),
         ("const other: () => unknown = () => { return f(); };", true),
         ("f() ?? 1;", true),
+        // Handed on as itself.
+        ("[1].map(f);", false),
+        ("console.log([1].map(f));", true),
+        ("Promise.resolve(1).then(f);", false),
+        ("const kept = Promise.resolve(1).then(f);", true),
+        ("const other: () => unknown = f;", true),
+        ("const other: () => void = f;", false),
+        ("const held: { run: () => unknown } = { run: f };", true),
+        ("const any: any = f;", true),
+        ("console.log([1].map(nothing));", false),
+        // A body that returns nothing, itself or through another.
+        (
+            "const log = (): void => nothing(); console.log(log());",
+            false,
+        ),
+        (
+            "const log = (): void => { return undefined; }; console.log(log());",
+            false,
+        ),
+        (
+            "const again = (): void => again(); console.log(again());",
+            false,
+        ),
     ] {
         let source = format!("{declared}{used}\n");
         assert_eq!(facts(&source)?.reads_void_results(), is_read, "{used}");
