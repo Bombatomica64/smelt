@@ -1,4 +1,4 @@
-//! Reads of a union place that a test narrowed, used where any arm will do.
+//! Reads of a place that a test narrowed, used where any arm will do.
 //!
 //! ```ts
 //! function f(o: { v: number | string }, k: { v: number }): string {
@@ -30,12 +30,16 @@
 //! wide as the reads it collects, if its own uses allow it ([`Carriers`]). So is a
 //! list or an object written around what a generic call answered
 //! (`console.log({ name: get(o, k) })`), whose items nobody gave a type: where each use
-//! of it takes any value, it holds what was answered. A write into it is no use of what
-//! it holds, and an entry read out of it (`o.name.length`) is one at the narrow type.
+//! of it takes any value, it holds what was answered. A write into it and its `length`
+//! are no use of what it holds, and an entry read out of it (`o.name.length`) is one at
+//! the narrow type.
 //!
 //! A use that needs the narrow type is not left to convert the wide value where
 //! it takes it. The check belongs to the read: there a `try` around the use
 //! catches it, and a record handed on stays the object it is.
+//!
+//! A variable that a closure writes is such a place, and what a test excluded may be
+//! an absence alone: `v = 2; clear(); show(v)`, where `clear` sets `v` to `undefined`.
 //!
 //! Only reads lowering marked as narrowed by flow analysis are looked at
 //! ([`smelt_hir::Body::push_flow_narrowing`]): `o.v as string` is what the source
@@ -266,9 +270,12 @@ fn wide_types(uses: &Uses<'_>, reads: &[(LocalId, TypeId)], whole: bool) -> Decl
             let held = uses.local_type(*local)?;
             let without = uses.present(*declared);
             let wide = if whole { *declared } else { without };
-            let is_narrow = uses.present(held) != without;
-            (is_narrow && (whole || (wide != *declared && uses.present(held) == held)))
-                .then_some((*local, wide))
+            let is_narrow = if whole {
+                held != *declared
+            } else {
+                wide != *declared && held != without && uses.present(held) == held
+            };
+            is_narrow.then_some((*local, wide))
         })
         .collect()
 }
@@ -323,7 +330,7 @@ fn taken_reads(mut uses: Uses<'_>, blocks: &[BasicBlock], answers: HashSet<Local
     for block in blocks {
         for statement in &block.statements {
             if !carriers.is_step(statement, &uses) {
-                uses.refuse_in_statement(statement, carriers.written_into(statement), &mut refused);
+                uses.refuse_in_statement(statement, carriers.no_use_of(statement), &mut refused);
             }
         }
         if let Some(terminator) = &block.terminator {
@@ -536,16 +543,24 @@ impl Carriers {
         )
     }
 
-    /// The literal of these that `statement` writes an entry of.
-    fn written_into(&self, statement: &Statement) -> Option<LocalId> {
-        let Statement::AssignPlace {
+    /// The literal of these that `statement` writes an entry of, or counts the entries of.
+    fn no_use_of(&self, statement: &Statement) -> Option<LocalId> {
+        let literal = if let Statement::AssignPlace {
             place: Place::Field { base, .. } | Place::Index { base, .. },
             ..
         } = statement
-        else {
+        {
+            *base
+        } else if let Statement::Assign {
+            value: Rvalue::Len { operand },
+            ..
+        } = statement
+        {
+            operand.local()?
+        } else {
             return None;
         };
-        self.literals.contains(base).then_some(*base)
+        self.literals.contains(&literal).then_some(literal)
     }
 
     /// Refuses the reads whose carrier is refused, and the carriers left with
@@ -1527,12 +1542,9 @@ impl Uses<'_> {
             .or_else(|| self.local_type(operand.local().filter(|_| self.is_held(operand))?));
         narrow.is_some_and(|ty| self.has_own_text(ty))
             || self.is_dynamic(operand)
-            || self.read(operand).is_some_and(|(_, declared)| {
-                matches!(
-                    self.mir.types.get(self.present(declared)),
-                    Some(Type::Union(arms)) if arms.iter().all(|arm| self.has_own_text(*arm))
-                )
-            })
+            || self
+                .read(operand)
+                .is_some_and(|(_, declared)| self.has_own_text(declared))
     }
 
     /// Whether `ty` is a primitive with a text that `+` gives it too.
@@ -1544,11 +1556,12 @@ impl Uses<'_> {
     }
 
     /// Whether the text of a value of `ty` is the same whatever type it is read
-    /// at: that of a primitive, or the joined texts of an array of them.
+    /// at: that of a primitive, or the joined texts of an array of them. A value of a
+    /// type parameter is asked for its text as one without a type is.
     fn has_own_text(&self, ty: TypeId) -> bool {
         let present = self.present(ty);
         match self.mir.types.get(present) {
-            Some(Type::Symbol) => true,
+            Some(Type::Symbol | Type::TypeParam { .. }) => true,
             Some(Type::List(item)) => self.has_own_text(*item),
             Some(Type::Tuple(items) | Type::Union(items)) => {
                 items.iter().all(|item| self.has_own_text(*item))

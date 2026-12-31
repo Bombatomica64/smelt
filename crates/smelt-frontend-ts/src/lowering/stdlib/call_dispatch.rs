@@ -212,6 +212,17 @@ impl<'builder> ModuleBuilder<'builder> {
         call: &oxc::ast::ast::CallExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.answered_call(call, body)?;
+        Ok(self.claimed_call(call, call.span, value, body))
+    }
+
+    /// [`Self::call_expression`], as the callee answers it: what lowers `call` by way of
+    /// another reading of the same call asks for this one.
+    pub(in crate::lowering) fn answered_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Some(installed) = self.installed_member_call(call, body) {
             return Ok(installed);
         }
@@ -232,7 +243,7 @@ impl<'builder> ModuleBuilder<'builder> {
         let span = self.span(call.span.start, call.span.end);
         if let Some(selected) =
             self.conditional_class_select(receiver, span, body, |this, body| {
-                this.call_expression(call, body)
+                this.answered_call(call, body)
             })?
         {
             return Ok(selected);
@@ -1170,7 +1181,7 @@ impl<'builder> ModuleBuilder<'builder> {
         };
         let arguments = call.arguments.clone_in(&arena);
         let synthetic = CallExpression::new(span, callee, no_type_args, arguments, false, &builder);
-        self.call_expression(&synthetic, body).map(Some)
+        self.answered_call(&synthetic, body).map(Some)
     }
 
     /// Lower `Array.prototype.<m>.call(receiver, ...args)` for a read-only `m`.
@@ -1276,7 +1287,7 @@ impl<'builder> ModuleBuilder<'builder> {
             false,
             &builder,
         );
-        self.call_expression(&synthetic, body).map(Some)
+        self.answered_call(&synthetic, body).map(Some)
     }
 
     /// Ordered builtin/stdlib call lowering handlers.

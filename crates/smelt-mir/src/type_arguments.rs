@@ -16,7 +16,7 @@
 //! with a reason for each one the source does not state, so every later reader
 //! can take the list as it is and the validator can check it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeArguments, TypeId, TypeInterner, TypeParamDef};
 
@@ -103,6 +103,27 @@ pub(crate) fn map_stated_types(blocks: &mut [BasicBlock], mut map: impl FnMut(Ty
 }
 
 impl Mir {
+    /// The types that the program names, with all that they are made of. A type that is
+    /// in the table and not here is one a pass only asked about.
+    #[must_use]
+    pub fn named_types(&mut self) -> HashSet<TypeId> {
+        let mut pending = Vec::new();
+        self.visit_types(&mut |ty| pending.push(ty));
+        self.map_type_arguments(|_, ty| {
+            pending.push(ty);
+            ty
+        });
+        let mut named = HashSet::new();
+        while let Some(ty) = pending.pop() {
+            if named.insert(ty)
+                && let Some(kind) = self.types.get(ty)
+            {
+                pending.extend(kind.children());
+            }
+        }
+        named
+    }
+
     /// Rewrite every type argument the program states, with access to the type
     /// table, where a type `map` adds is mentioned.
     pub fn map_type_arguments(&mut self, mut map: impl FnMut(&mut TypeInterner, TypeId) -> TypeId) {

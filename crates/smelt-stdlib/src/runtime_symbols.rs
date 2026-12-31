@@ -399,6 +399,9 @@ pub mod math {
     /// representable. `floor` is exact at those magnitudes and the fraction is
     /// then `0`, so the value passes through unchanged.
     pub const ROUND: &str = "smelt_math_round";
+    /// JavaScript `%` of two numbers: an integer remainder where both are whole,
+    /// `fmod` otherwise.
+    pub const REMAINDER: &str = "smelt_number_remainder";
 }
 
 /// Marker keys the runtime reads and writes on erased records.
@@ -816,6 +819,13 @@ pub mod boundary {
     /// The number conversion of an erased value, in a program where an object
     /// converts itself.
     pub const UNKNOWN_TO_NUMBER_CALL: &str = "smelt_unknown_to_number(";
+    /// The functions of `untyped_read.rs` in the runtime, by the prefix only they have:
+    /// an erased value read as a number, a text, a list or a dictionary.
+    pub const UNTYPED_READ: &str = "smelt_untyped_";
+    /// An erased value read as a truth value.
+    pub const ERASED_TRUTH_CALL: &str = "smelt_erased_truthy";
+    /// An erased value read as a function.
+    pub const ERASED_CALLABLE_CALL: &str = "smelt_erased_callable(";
     /// The last arm of a read at a claimed type, which throws for a value of another one.
     pub const REFUSE_CLAIM_CALL: &str = "smelt_refuse_claim(";
     /// A runtime tag narrowing.

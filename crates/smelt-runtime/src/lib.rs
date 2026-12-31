@@ -181,6 +181,7 @@ mod runtime {
     include!("runtime/py_re.rs");
     include!("runtime/py_tuple.rs");
     include!("runtime/py_frozen_set.rs");
+    include!("runtime/py_dict_view.rs");
     include!("runtime/py_value.rs");
     include!("runtime/py_value_ops.rs");
     include!("runtime/py_value_methods.rs");
@@ -210,6 +211,7 @@ mod runtime {
     include!("runtime/to_string_tag.rs");
     include!("runtime/typed_array.rs");
     include!("runtime/unknown.rs");
+    include!("runtime/untyped_read.rs");
     include!("runtime/uri.rs");
     include!("runtime/url.rs");
     include!("runtime/value.rs");

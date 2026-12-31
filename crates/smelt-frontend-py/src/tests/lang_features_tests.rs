@@ -376,15 +376,15 @@ def broken(n: int) -> int:
 /// to the variable it resolved to where the lambda was written: inside a
 /// comprehension whose variable shadows one of them, Python's closure still
 /// reads the enclosing variable, so the inline lowering is refused rather
-/// than reading the comprehension's. A use as a value (no call to type it)
-/// is refused too.
+/// than reading the comprehension's. A use as a value that nothing
+/// types is refused too, and one passed to a call is typed by it.
 #[test]
 fn lambda_template_refuses_shadowed_reads_and_value_uses() -> TestResult {
     let typed = py!(r#"
 def f() -> int:
     x = 2
     double = lambda v: v * x
-    return double(3)
+    return double(3) + sum(map(double, [1, 2]))
 "#);
     let mut typed_ctx = HirCtx::new();
     lower_module(typed, &mut typed_ctx)?;
@@ -402,7 +402,8 @@ def f() -> list[int]:
             py!(r#"
 def f() -> list[int]:
     inc = lambda v: v + 1
-    return list(map(inc, [1, 2]))
+    kept = inc
+    return [kept(1)]
 "#),
             "unannotated lambda",
         ),
