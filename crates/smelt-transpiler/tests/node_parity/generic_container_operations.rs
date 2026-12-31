@@ -87,8 +87,8 @@ const KEEPS_IDENTITY: &[(&str, &str)] = &[
     ("through", "into_linked_unknown_list"),
     ("nested", "into_live_smelt_unknown"),
     ("takes", "smelt_typed_array_list"),
-    ("reads", "smelt_typed_array_list"),
-    ("reads_rows", "smelt_typed_array_list"),
+    ("reads", "smelt_untyped_linked_list"),
+    ("reads_rows", "smelt_untyped_linked_list"),
     ("flat_map_each", "into_linked_unknown_list"),
     ("zip_with_all", "into_live_smelt_unknown"),
 ];

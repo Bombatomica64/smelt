@@ -715,69 +715,6 @@ impl FunctionEmitter<'_> {
     }
 }
 
-/// The closure name a container extraction binds its item conversion to. The
-/// value it reads can be the `smelt_item` of a walk over a list.
-pub(super) const SHARED_ITEM: &str = "smelt_to_item";
-
-/// An item conversion that a container extraction spells in several arms.
-///
-/// `List` extraction converts its items in seven arms (array, string, byte
-/// buffer, `arguments`, Map, Set, iterator) and a string-keyed `Dict` in
-/// three, so a nested container spelled inline costs `arms^depth` text: a
-/// record type nested eight levels deep (ts-pattern's `nesting` test) grew
-/// past 12 GB while rendering. A large conversion is therefore bound once as
-/// a closure, `let smelt_to_item = |value: SmeltUnknown| ..;`, and each arm calls
-/// it, which keeps the text linear in the depth. A small one stays inline,
-/// where it costs less than the binding and keeps the common output as it was.
-pub(super) struct SharedItemConversion {
-    /// The conversion of an erased `value` to the item type.
-    item: RustExpr,
-    /// Whether the conversion is bound once instead of spelled per arm.
-    bound: bool,
-}
-
-impl SharedItemConversion {
-    /// Above this many bytes an item conversion is bound once.
-    const INLINE_LIMIT: usize = 512;
-
-    /// Decide how `item` (a conversion reading the erased `value`) is spelled.
-    pub(super) fn new(item: RustExpr) -> Self {
-        let bound = item.as_str().len() > Self::INLINE_LIMIT;
-        Self { item, bound }
-    }
-
-    /// The `let` binding, when the conversion is bound once.
-    pub(super) fn binding(&self) -> Option<String> {
-        self.bound.then(|| {
-            format!(
-                "let {SHARED_ITEM} = |smelt_value: SmeltUnknown| {};",
-                self.item.delimited()
-            )
-        })
-    }
-
-    /// The text each arm spells for one item: the inline conversion, or a call
-    /// of the bound closure.
-    pub(super) fn use_text(&self) -> &str {
-        if self.bound {
-            "smelt_to_item(smelt_value)"
-        } else {
-            self.item.as_str()
-        }
-    }
-
-    /// `container`, preceded by the binding its arms call when there is one.
-    pub(super) fn wrap(&self, container: RustExpr) -> RustExpr {
-        match self.binding() {
-            Some(binding) => RustExpr::atom(format!(
-                "{{ {binding} {container} }}",
-                container = container.delimited()
-            )),
-            None => container,
-        }
-    }
-}
-
 /// What an untyped container becomes when a typed one is built from it while an
 /// argument of a method is converted (`smelt_adopt_containers`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -792,63 +729,13 @@ pub(in crate::emitter) enum ContainerAdoption {
     Refused,
 }
 
-/// Emits the ONE arm set that rebuilds a typed `SmeltList` from an erased value.
-///
-/// Every element type funnels through here, so the set of sources a lowering
-/// accepts does not depend on which element type it happens to carry. It used to:
-/// the `SmeltUnknown`-element and `String`-element forms iterated a source string
-/// into characters while the general form panicked on one, so the same JavaScript
-/// value converted fine in `groupBy`'s adapter and blew up in `map`'s. The arms
-/// mirror what JavaScript's iteration protocol accepts: nullish (an empty list by
-/// design, not as `Array.from` does), an array, a string (by character), a host byte
-/// buffer, an `arguments` object, a `Map`/`Set`, and finally any object exposing
-/// `Symbol.iterator`.
-///
-/// `item_text` converts one erased element bound to `value`; `None` means the
-/// element type IS `SmeltUnknown`, so elements pass through unconverted.
-/// `char_text` converts one `char` bound to `ch` for the string arm.
-///
-/// # Why the array arm aliases when `item_text` is `None`
-///
-/// A JavaScript array is a reference value, and `SmeltList<SmeltUnknown>` and
-/// `SmeltArray` model that identically: an `id` plus a *shared*
-/// `Rc<RefCell<Vec<SmeltUnknown>>>`. When no element conversion is needed the
-/// two representations are byte-identical, so extracting an erased array into a
-/// typed list is a re-wrap of the SAME array, not the construction of a new one.
-/// Rebuilding the element vector (`values.into_vec()` into a fresh `Rc`) kept
-/// the `id` but detached the storage, producing a half reference: a stale
-/// snapshot wearing the live array's identity. A write through the typed handle
-/// — `arr.push(x)` inside a callback that received the array being iterated —
-/// then went to a dead copy and was invisible through the erased value, even
-/// though JavaScript says both names denote one object.
-///
-/// It is also where the time went. Every crossing of an erased boundary paid an
-/// O(n) memcpy plus n `SmeltUnknown` clones and n drops; a library that routes
-/// each call through a runtime dispatcher (so the boundary is crossed once per
-/// callback invocation) turned an O(n) operation into O(n^2).
-///
-/// When `item_text` is `Some(..)` the elements genuinely have to be converted,
-/// so the typed list has a buffer of its own, linked to the array's
-/// (`crate::list_links`): a write through either is one write. Only an element
-/// no link carries is copied, keeping `values.id`.
-/// Every non-array arm builds a list that did not exist in the source program,
-/// so it mints a fresh identity through `SmeltList::new`.
-///
-/// `link` is how an erased array becomes the typed list's other view
-/// (`FunctionEmitter::erased_array_link`); without one it is copied.
-/// `adoption` says what the array becomes while the untyped container it is, or
-/// is in, is converted as the argument of a method. `placed` converts, for a
-/// list that stores a tuple, the element at `smelt_index` of an array
-/// ([`FunctionEmitter::placed_items`]).
-pub(super) fn erased_to_list_expr(
-    text: &RustExpr,
-    item_text: Option<&str>,
-    char_text: &RustExpr,
-    link: Option<&ErasedArrayLink>,
-    adoption: ContainerAdoption,
-    placed: Option<&str>,
-) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None, link, (adoption, placed))
+/// The closure that converts the item `smelt_value` of a list: by `item`, or by
+/// `placed`, which reads its place `smelt_index` too.
+fn item_closure(item: &str, placed: Option<String>) -> String {
+    match placed {
+        Some(at_index) => format!("|smelt_index, smelt_value| {{ {at_index} }}"),
+        None => format!("|_, smelt_value| {{ {item} }}"),
+    }
 }
 
 /// What linking an erased array to a typed list takes beside the item
@@ -866,90 +753,198 @@ impl ErasedArrayLink {
         &self,
         array: &str,
         item: &str,
-        placed: Option<&str>,
+        placed: Option<String>,
     ) -> String {
-        let (index, converted) = placed.map_or(("_", item), |at_index| ("smelt_index", at_index));
         format!(
-            "smelt_typed_array_list({array}, move |{index}, smelt_value| {{ {converted} }}, |smelt_value| {erase})",
+            "smelt_typed_array_list({array}, move {convert}, |smelt_value| {erase})",
+            convert = item_closure(item, placed),
             erase = self.erase.delimited()
         )
     }
 }
 
-/// [`erased_to_list_expr`] reading at most `limit` items of an iterator.
-///
-/// Only the iterator-protocol arm is bounded: it is the one source whose
-/// stepping is observable (a generator runs code between items, and an
-/// infinite one never ends), so it is stepped exactly `limit` times, as array
-/// destructuring steps it. Every other arm already holds its items, and the
-/// caller indexes only the first `limit`.
-pub(in crate::emitter) fn erased_to_bounded_list_expr(
-    text: &RustExpr,
-    item_text: Option<&str>,
-    char_text: &RustExpr,
-    limit: Option<usize>,
-    link: Option<&ErasedArrayLink>,
-    (adoption, placed): (ContainerAdoption, Option<&str>),
-) -> RustExpr {
-    // `text` is usually already an owned temporary (an operand render clones the local
-    // it reads), so take an owned copy rather than deep-copying it a second time.
-    let smelt_owned_text = text.cloned_value();
-    // Converts a `Vec<SmeltUnknown>`-producing expression into the element type,
-    // then wraps it in a list with a FRESH JS reference identity. Only the array
-    // arm has a source identity to carry over.
-    let convert = |elements: &str| match item_text {
-        None => format!("SmeltList::new({elements})"),
-        Some(item) => format!(
-            "SmeltList::new({elements}.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>())"
-        ),
-    };
-    let array_arm = match item_text {
-        // The aliasing re-wrap: same identity, same buffer, no copy.
-        None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
-        // The same array at another element type: the two are linked.
-        Some(item) if let Some(array_link) = link => {
-            array_link.list_expr("smelt_values", item, placed)
-        }
-        // A live view of a typed list of this element type is that list
-        // itself (`SmeltLiveList`); anything else is converted element-wise.
-        Some(item) => {
-            const SOURCE: &str = "let smelt_source = smelt_values.clone(); ";
-            let (source, built) = match adoption {
-                ContainerAdoption::None => ("", "smelt_list"),
-                ContainerAdoption::View => (SOURCE, "smelt_source.smelt_adopt_list(smelt_list)"),
-                ContainerAdoption::Refused => ("", "smelt_refuse_copied_argument(); smelt_list"),
-            };
-            let items = placed.map_or_else(
-                || format!("map(|smelt_value| {item})"),
-                |at_index| format!("enumerate().map(|(smelt_index, smelt_value)| {at_index})"),
-            );
-            format!(
-                "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ {source}let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().{items}.collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); {built} }} }}"
-            )
-        }
-    };
-    // A string iterates by code point; each `ch` is the `JsString` of one.
-    let string_arm = format!(
-        "SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| {char_text}).collect::<Vec<_>>())",
-        char_text = char_text.delimited()
-    );
-    let object_arm = convert(&limit.map_or_else(
-        || "smelt_object_items(&smelt_value, usize::MAX)".to_owned(),
-        |count| format!("smelt_object_items(&smelt_value, {count})"),
-    ));
-    RustExpr::atom(format!(
-        "{{ let smelt_src = {smelt_owned_text}.into_smelt_unknown(); \
-         match smelt_src {{ \
-         SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), \
-         SmeltUnknown::Array(smelt_values) => {array_arm}, \
-         SmeltUnknown::String(smelt_value) => {string_arm}, \
-         SmeltUnknown::Object(smelt_value) => {object_arm}, \
-         _ => smelt_throw_not_iterable(\"value\") }} }}",
-        smelt_owned_text = smelt_owned_text.tight()
-    ))
-}
-
 impl FunctionEmitter<'_> {
+    /// The call `call` of a function of `untyped_read.rs` in the runtime, which
+    /// the crate then carries (`need`).
+    pub(in crate::emitter) fn untyped_read(
+        &self,
+        need: Need,
+        call: std::fmt::Arguments<'_>,
+    ) -> Result<RustExpr, EmitError> {
+        self.context.note_emitted_need(need);
+        Ok(RustExpr::chain(self.carrier_format(self.carrier()?, call)).owned())
+    }
+
+    /// The erased `text` as a number, looked at where it is.
+    pub(super) fn read_number(&self, text: &RustExpr) -> Result<RustExpr, EmitError> {
+        self.untyped_read(
+            Need::UntypedNumber,
+            format_args!(
+                "smelt_untyped_number({})",
+                text.cloned_value().looked_at().delimited()
+            ),
+        )
+    }
+
+    /// Whether the erased `value` is truthy.
+    pub(in crate::emitter) fn untyped_truth(
+        &self,
+        value: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(RustExpr::chain(self.carrier_format(
+            self.carrier()?,
+            format_args!("smelt_erased_truthy({})", value.looked_at().delimited()),
+        )))
+    }
+
+    /// The erased `text` as a list of erased items, at most `limit` of an
+    /// iterator's: stepping one runs code of the program, and an endless one
+    /// never ends, so it is stepped as often as array destructuring steps it.
+    ///
+    /// # Why an array is not copied
+    ///
+    /// A JavaScript array is a reference value, and `SmeltList<SmeltUnknown>` and
+    /// `SmeltArray` are the same handle: an id and a shared buffer. A list with a
+    /// buffer of its own would be a stale copy under the live array's identity (a
+    /// push in a callback given the array being iterated would be lost), and a
+    /// library that crosses the boundary on each callback would turn a linear
+    /// walk into a quadratic one.
+    pub(in crate::emitter) fn read_items(
+        &self,
+        text: &RustExpr,
+        limit: Option<usize>,
+    ) -> Result<RustExpr, EmitError> {
+        let most = limit.map_or_else(|| "usize::MAX".to_owned(), |count| count.to_string());
+        self.untyped_read(
+            Need::UntypedItems,
+            format_args!(
+                "smelt_untyped_items({}.into_smelt_unknown(), {most})",
+                text.cloned_value().tight()
+            ),
+        )
+    }
+
+    /// The erased `text` as the list `target` of `item`s, from everything
+    /// JavaScript iterates (`smelt_untyped_list_with`).
+    ///
+    /// The items have to be converted, so the list has a buffer of its own. It is
+    /// linked to the array's where the program links lists
+    /// ([`Self::erased_array_link`]): a write through either is one write.
+    /// Otherwise it is a copy with the array's identity
+    /// ([`Self::container_adoption`] says what the array becomes).
+    pub(super) fn read_list(
+        &self,
+        text: &RustExpr,
+        target: TypeId,
+        item: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let holds_record = record_coercion::type_holds_generated_record(self.mir, item);
+        let item_text = match self.mir.types.get(item) {
+            Some(Type::String) => {
+                "<JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value)".to_owned()
+            }
+            Some(ty) if ty.is_text() => "if let SmeltUnknown::String(smelt_text) = smelt_value { smelt_text.to_string() } else { smelt_value.to_string() }".to_owned(),
+            _ => {
+                let read = self.extract_rendered(&RustExpr::bound("smelt_value"), item, scope)?;
+                if holds_record {
+                    format!("{{ smelt_conv_next_item(); {} }}", read.delimited())
+                } else {
+                    read.into_string()
+                }
+            }
+        };
+        let convert = item_closure(
+            &item_text,
+            self.placed_items(target, item, &item_text, scope)?,
+        );
+        let value = format!("{}.into_smelt_unknown()", text.cloned_value().tight());
+        let list = if let Some(link) = self.erased_array_link(item, scope)? {
+            self.untyped_read(
+                Need::UntypedList,
+                format_args!(
+                    "smelt_untyped_linked_list({value}, move {convert}, |smelt_value| {})",
+                    link.erase.delimited()
+                ),
+            )?
+        } else {
+            let function = match self.container_adoption(item) {
+                ContainerAdoption::None => "smelt_untyped_list",
+                ContainerAdoption::View => "smelt_untyped_adopted_list",
+                ContainerAdoption::Refused => "smelt_untyped_unviewed_list",
+            };
+            self.untyped_read(
+                Need::UntypedList,
+                format_args!("{function}({value}, {convert})"),
+            )?
+        };
+        Ok(if holds_record {
+            RustExpr::atom(format!(
+                "{{ let _smelt_conv_list = smelt_conv_enter_list(); {} }}",
+                list.delimited()
+            ))
+        } else {
+            list
+        })
+    }
+
+    /// The erased `text` as a string-keyed dictionary of `item`s.
+    ///
+    /// An object that shows a typed record, a class or a stored getter is read
+    /// and written through the dictionary, where the program has such objects.
+    /// Any other is the dictionary itself where the program shares them
+    /// (`smelt_as_dictionary`), else a copy with the object's identity.
+    pub(super) fn read_dictionary(
+        &self,
+        text: &RustExpr,
+        item: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let item_text = self.extract_rendered(&RustExpr::bound("smelt_value"), item, scope)?;
+        let is_shared = self.shares_dictionaries_of(item);
+        let mut object = match self.container_adoption(item) {
+            _ if is_shared => {
+                "|smelt_object, smelt_item| smelt_object.smelt_as_dictionary(smelt_item)"
+            }
+            ContainerAdoption::None => "smelt_converted_entries",
+            ContainerAdoption::View => "smelt_adopted_entries",
+            ContainerAdoption::Refused => "smelt_unviewed_entries",
+        }
+        .to_owned();
+        let value = format!("{}.into_smelt_unknown()", text.tight());
+        let convert = format!("|smelt_value: SmeltUnknown| {}", item_text.delimited());
+        let admitting = crate::stray_storage::admitting_text(self.mir, self.context, item);
+        // `smelt_as_dictionary` looks for a shown record itself.
+        let finds_views =
+            is_shared && admitting.is_empty() && !self.context.demand().has(Need::ClassValue);
+        let shows_objects = crate::runtime_prelude::flag(self.context, "live_views") == Some(true);
+        let erased = (shows_objects && !finds_views)
+            .then(|| self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), item));
+        let Some(Ok(erased_item)) = erased else {
+            return self.untyped_read(
+                Need::UntypedDictionary,
+                format_args!("smelt_untyped_dictionary({value}, {convert}, {object})"),
+            );
+        };
+        let erase = format!("|smelt_typed| {}", erased_item.delimited());
+        // Asked after the view of a typed value, in either order the same: that
+        // one needs a live store, and this one refuses an object with one.
+        if !is_shared
+            && let Some(view) =
+                self.accessor_view_text("smelt_object", "smelt_item.clone()", item)?
+        {
+            object = format!(
+                "|smelt_object, smelt_item| match {view} {{ Some(smelt_view) => smelt_view, None => {object}(smelt_object, smelt_item) }}"
+            );
+        }
+        self.untyped_read(
+            Need::UntypedDictionary,
+            format_args!(
+                "smelt_untyped_viewed_dictionary({value}, move {convert}, {erase}, |smelt_view| smelt_view{admitting}, {object})"
+            ),
+        )
+    }
+
     /// Extraction at an optional type.
     ///
     /// `absence` is the optional's own absent value: an erased value holding
@@ -1139,7 +1134,7 @@ impl FunctionEmitter<'_> {
             // it throws, so the adapter answers a callable that does.
             let default_callback = "SmeltErasedFunction { callback: ::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| smelt_value_not_callable()), length: 0.0, object: None }";
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_value = {smelt_owned_text}; let smelt_function = match &smelt_value {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function.clone()), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_erased_callback: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| (smelt_function)(smelt_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))); smelt_link_function_identity_key(&smelt_erased_callback, smelt_origin_identity); SmeltErasedFunction {{ callback: smelt_erased_callback, length: smelt_function_length_or(&smelt_value, {length}.0), object: match smelt_value {{ SmeltUnknown::Object(smelt_object) => Some(smelt_object), _ => None }} }} }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
+                "{{ let smelt_value = {smelt_owned_text}; let smelt_function = smelt_erased_callable(&smelt_value); if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_erased_callback: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| (smelt_function)(smelt_args).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))); smelt_link_function_identity_key(&smelt_erased_callback, smelt_origin_identity); SmeltErasedFunction {{ callback: smelt_erased_callback, length: smelt_function_length_or(&smelt_value, {length}.0), object: match smelt_value {{ SmeltUnknown::Object(smelt_object) => Some(smelt_object), _ => None }} }} }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
             ))));
         }
         // The callback slot and its return type render in `scope`, the
@@ -1228,14 +1223,7 @@ impl FunctionEmitter<'_> {
             .collect::<Vec<_>>()
             .join(", ");
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_source_value = {smelt_owned_text}; let smelt_function = match &smelt_source_value {{ SmeltUnknown::Function(smelt_function) => Some(smelt_function.clone()), SmeltUnknown::Object(smelt_object) => match smelt_object.get(\"{SMELT_CALL}\") {{ Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }}, _ => None }}; if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: {target_text} = if let Some(smelt_original) = smelt_restore_function_origin::<{target_text}>(&smelt_function) {{ if matches!(smelt_source_value, SmeltUnknown::Object(_)) {{ ::std::rc::Rc::new(move |{params}| (smelt_original)({forwarded_args})) }} else {{ smelt_original }} }} else {{ let smelt_adapter: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let smelt_result = {call_text}; {return_text} }}); if matches!(smelt_source_value, SmeltUnknown::Function(_)) {{ smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); }} smelt_adapter }}; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
-        ))))
-    }
-
-    /// Extraction at an integer.
-    pub(super) fn extract_int(&self, smelt_owned_text: &RustExpr) -> Result<RustExpr, EmitError> {
-        Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "match {looked_at} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => *smelt_value as i64, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value as i64, _ => 0_i64 }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value) as i64, SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1_i64 }} else {{ 0_i64 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => 0_i64 }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Integer), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Integer), looked_at = smelt_owned_text.looked_at().delimited()
+            "{{ let smelt_source_value = {smelt_owned_text}; let smelt_function = smelt_erased_callable(&smelt_source_value); if let Some(smelt_function) = smelt_function {{ let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: {target_text} = if let Some(smelt_original) = smelt_restore_function_origin::<{target_text}>(&smelt_function) {{ if matches!(smelt_source_value, SmeltUnknown::Object(_)) {{ ::std::rc::Rc::new(move |{params}| (smelt_original)({forwarded_args})) }} else {{ smelt_original }} }} else {{ let smelt_adapter: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let smelt_result = {call_text}; {return_text} }}); if matches!(smelt_source_value, SmeltUnknown::Function(_)) {{ smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); }} smelt_adapter }}; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback }} else {{ {default_callback} }} }}", smelt_owned_text = smelt_owned_text.delimited()
         ))))
     }
 
