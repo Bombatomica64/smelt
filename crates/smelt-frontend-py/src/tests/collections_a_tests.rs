@@ -177,6 +177,13 @@ values: list[int] = json.loads(text, None)
             .message
             .contains("exactly one text argument"),
         "expected json.loads arity diagnostic",
+    )?;
+    let missing_file = lower_errors("import json\njson.load()\n", &mut HirCtx::new())?;
+    ensure(
+        first_error(&missing_file)?
+            .message
+            .contains("exactly one file argument"),
+        "expected json.load arity diagnostic",
     )
 }
 

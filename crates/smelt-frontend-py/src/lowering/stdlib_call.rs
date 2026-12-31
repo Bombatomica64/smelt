@@ -211,7 +211,11 @@ impl ModuleBuilder<'_> {
             ([], [keyword]) if keyword.arg.as_ref().is_some_and(|arg| arg.as_str() == parameter) => &keyword.value,
             _ => return Err(SmeltError::unsupported(
                 self.span(call.range()),
-                format!("{name}() expects a single `{parameter}` argument"),
+                if file {
+                    "json.load() expects exactly one file argument"
+                } else {
+                    "json.loads() expects exactly one text argument (str or bytes)"
+                },
             )),
         };
         // Python declares that it answers `Any`.
