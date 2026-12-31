@@ -59,8 +59,8 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 
-use smelt_hir::{Symbol, Type, TypeId, TypeParamDef};
-use smelt_mir::{BasicBlock, Mir, MirClass, MirFunction, MirInterface, Rvalue};
+use smelt_hir::{Symbol, Type, TypeArgumentValue, TypeId, TypeParamDef};
+use smelt_mir::{BasicBlock, Callee, Mir, MirClass, MirFunction, MirInterface, Rvalue, Terminator};
 
 use crate::EmitError;
 use crate::classes::{effective_class_fields, effective_interface_fields};
@@ -211,9 +211,11 @@ impl BoundTraitPlan {
                 written.push(write.field);
             }
         }
+        let given = given_classes(mir);
         let mut traits = IndexMap::new();
         for (bound, bound_uses) in uses {
-            if let Some(mut planned) = plan_trait(mir, names, bound, &bound_uses) {
+            let classes = given.get(&bound).map_or(&[][..], Vec::as_slice);
+            if let Some(mut planned) = plan_trait(mir, names, (bound, &bound_uses), classes) {
                 let base_name = format!("{}Like", names.type_name(bound)?);
                 names
                     .claim_generated_type(&base_name)
@@ -437,8 +439,47 @@ enum BoundDecl<'mir> {
     Interface(&'mir MirInterface),
 }
 
+/// The classes that some call gives as the type argument of a parameter, by the
+/// bound of the parameter: each has the members of the bound, or the source would
+/// not type-check, whether it declares so or not.
+fn given_classes(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
+    let mut given: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
+    let calls = mir
+        .bodies()
+        .flat_map(|body| body.blocks)
+        .filter_map(|block| match &block.terminator {
+            Some(Terminator::Call {
+                callee: Callee::Static(callee, stated),
+                ..
+            }) => Some((mir.function(*callee)?, stated)),
+            _ => None,
+        });
+    for (function, stated) in calls {
+        for param in &function.type_params {
+            if let Some(bound) = constraint_bound(mir, param.constraint)
+                && let Some(TypeArgumentValue::Resolved(ty)) = stated.of(param.name)
+                && let Some(Type::Class { name, args }) = mir.types.get(ty)
+                && args.is_empty()
+                && crate::classes::find_class(mir, *name).is_some()
+            {
+                let classes = given.entry(bound).or_default();
+                if !classes.contains(name) {
+                    classes.push(*name);
+                }
+            }
+        }
+    }
+    given
+}
+
 /// Plan one bound's trait, or `None` when it cannot have one (module docs).
-fn plan_trait(mir: &Mir, names: &RustNames, bound: Symbol, uses: &BoundUses) -> Option<BoundTrait> {
+/// `given` are the classes calls give as a parameter with the bound.
+fn plan_trait(
+    mir: &Mir,
+    names: &RustNames,
+    (bound, uses): (Symbol, &BoundUses),
+    given: &[Symbol],
+) -> Option<BoundTrait> {
     let decl = if let Some(class) = crate::classes::find_class(mir, bound) {
         class
             .type_params
@@ -504,10 +545,19 @@ fn plan_trait(mir: &Mir, names: &RustNames, bound: Symbol, uses: &BoundUses) -> 
         return None;
     }
 
-    let candidates = match decl {
+    let mut candidates = match decl {
         BoundDecl::Class(_) => class_implementors(mir, bound),
         BoundDecl::Interface(_) => interface_implementors(mir, bound),
     };
+    // What holds a value as the bound, or writes to it, knows only the classes
+    // that declare it ([`upcast_flows`], [`is_written_in_place`]).
+    if !uses.is_upcast && uses.written.is_empty() {
+        for class in given {
+            if !candidates.iter().any(|(name, _)| name == class) {
+                candidates.push((*class, true));
+            }
+        }
+    }
     // One that cannot provide every member has no impl, be it the bound itself (a
     // protocol whose field is written): a call that gives it is found by
     // [`BoundTrait::implemented_by`].

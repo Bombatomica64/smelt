@@ -123,7 +123,7 @@ pub(super) enum Source<'input> {
 
 impl Source<'_> {
     /// Resolve what a build of it lowers.
-    fn run(&self) -> CliResult<ManifestLowering> {
+    fn run(&self) -> CliResult<ManifestLowering<'_>> {
         match self {
             Self::Manifest(config, path) => ManifestLowering::for_manifest(config, path),
             Self::File(name) => ManifestLowering::for_program(name),
@@ -132,7 +132,7 @@ impl Source<'_> {
 
     /// Resolve it to enumerate what is rejected, running no definition-time
     /// code the host cannot run.
-    fn scan(&self) -> CliResult<ManifestLowering> {
+    fn scan(&self) -> CliResult<ManifestLowering<'_>> {
         match self {
             Self::Manifest(config, path) => ManifestLowering::for_blocker_scan(config, path),
             Self::File(name) => ManifestLowering::for_file(name),

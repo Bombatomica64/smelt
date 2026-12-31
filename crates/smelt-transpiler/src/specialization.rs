@@ -18,6 +18,7 @@ use smelt_specialize::{
     SpecializationArtifactStore, SpecializationCacheKey, SpecializationManifest,
     detect_specialization_modules, platform_backend,
 };
+use smelt_ts_model::{TsType, TsTypeFacts};
 
 use crate::{
     config::Config,
@@ -86,6 +87,7 @@ pub(crate) fn prepare(
     config: &Config,
     manifest_path: &Path,
     sources: &[&ManifestSource],
+    facts: Option<&TsTypeFacts>,
 ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>> {
     // `exclusion_base` rather than a bare `parent().canonicalize()?`: the
     // parent of a manifest named with no directory component is `""`, which
@@ -108,6 +110,7 @@ pub(crate) fn prepare(
             fallback: oci_fallback(config),
         },
         sources,
+        facts,
     )
 }
 
@@ -116,6 +119,7 @@ pub(crate) fn prepare(
 pub(crate) fn prepare_file(
     entry: &Path,
     sources: &[&ManifestSource],
+    facts: Option<&TsTypeFacts>,
 ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>> {
     let mut project_root = exclusion_base(entry.parent().unwrap_or_else(|| Path::new(".")));
     while sources
@@ -141,6 +145,7 @@ pub(crate) fn prepare_file(
             fallback: None,
         },
         sources,
+        facts,
     )
 }
 
@@ -149,8 +154,25 @@ pub(crate) fn prepare_file(
 fn prepare_in(
     host: &Host,
     sources: &[&ManifestSource],
+    facts: Option<&TsTypeFacts>,
 ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>> {
-    let detected = detect_specialization_modules(&detection_inputs(sources));
+    let shown: BTreeMap<_, _> = sources
+        .iter()
+        .map(|source| {
+            (
+                path_text(&source.canonical),
+                source.path.display().to_string(),
+            )
+        })
+        .collect();
+    // The path the checker knows a module by is the one it was read at.
+    let answers_nothing = |path: &str, start, end| {
+        shown
+            .get(path)
+            .and_then(|read_at| facts?.type_at(read_at, start, end))
+            .is_some_and(TsType::is_nothing)
+    };
+    let detected = detect_specialization_modules(&detection_inputs(sources), &answers_nothing);
     let guessed = detected
         .iter()
         .filter(|detection| detection.language == HostLanguage::Python)

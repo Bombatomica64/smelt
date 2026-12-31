@@ -163,6 +163,35 @@ impl ModuleBuilder<'_> {
         stated
     }
 
+    /// What the checker says each of `type_params`, those of the callee, stands
+    /// for in the call at `span`, where it says so.
+    pub(in crate::lowering) fn checked_call_type_bindings(
+        &mut self,
+        type_params: &[smelt_hir::TypeParamDef],
+        span: oxc::span::Span,
+    ) -> HashMap<Symbol, TypeId> {
+        let Some(instantiation) = self
+            .ts_facts
+            .and_then(|facts| facts.instantiation(&self.path, span.start, span.end))
+            .filter(|instantiation| !instantiation.overload)
+        else {
+            return HashMap::new();
+        };
+        let mut bindings = HashMap::new();
+        for param in type_params {
+            let spelled = support::source_spelling(&self.ctx.krate, param.name);
+            let stated = (instantiation.arguments.iter())
+                .find(|(name, _)| Some(name.as_str()) == spelled)
+                .map(|(_, ty)| *ty);
+            if let Some(TypeArgumentValue::Resolved(ty)) =
+                stated.map(|ty| self.type_argument_value(ty))
+            {
+                bindings.insert(param.name, ty);
+            }
+        }
+        bindings
+    }
+
     /// The checker's type argument `id`, in this scope's terms. It names a
     /// type without the program holding a value of it, so a type nothing else
     /// spells is only mentioned.

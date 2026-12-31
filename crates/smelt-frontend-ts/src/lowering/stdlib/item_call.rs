@@ -661,6 +661,22 @@ impl ModuleBuilder<'_> {
             }) {
                 return None;
             }
+            // The struct is the one the checker resolved the call at: `Box<T>`
+            // is `Box<Person>`, also where `T` stands in a literal within it.
+            if matches!(arg, Argument::ObjectExpression(_))
+                && let Some(hint) = implementation_hint
+                && builder.mentions_type_params(hint, callee_type_params)
+            {
+                let resolved = builder.checked_call_type_bindings(callee_type_params, call.span);
+                // A function that calls itself with its own `T` in the type has
+                // one body, whose `T` that is.
+                if !resolved
+                    .values()
+                    .any(|ty| builder.mentions_type_params(*ty, callee_type_params))
+                {
+                    return Some(builder.substitute_type_params(hint, &resolved));
+                }
+            }
             if matches!(arg, Argument::RegExpLiteral(_)) {
                 selected_overload
                     .and_then(|signature| signature.params.get(index).copied())

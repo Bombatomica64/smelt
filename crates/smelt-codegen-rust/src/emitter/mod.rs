@@ -1343,6 +1343,7 @@ fn compute_owned_callback_params(
                         callback_is_compared_by_identity(holder)
                             || callback_reads_own_property(holder)
                             || callback_binds_its_arguments(holder)
+                            || holder.hands_to_a_function_value(mir)
                     })
                 || bound_targets.contains(param)
                 || identified.contains(param)
@@ -1390,19 +1391,7 @@ fn parameters_handed<'a>(
 ) -> Vec<(&'a MirFunction, LocalId)> {
     let mut found = Vec::new();
     for holder in callback_holders(mir, function, param) {
-        let closures = closure_definitions_in(holder.blocks);
-        let carries = |local: LocalId| {
-            local == holder.local
-                || closures
-                    .get(&local)
-                    .and_then(|id| mir.closures.get(id.index()))
-                    .is_some_and(|closure| {
-                        closure
-                            .captures
-                            .iter()
-                            .any(|capture| capture.source_local == holder.local)
-                    })
-        };
+        let carries = holder.carriers(mir);
         for block in holder.blocks {
             let Some(Terminator::Call {
                 callee: Callee::Static(callee_id, _),
@@ -1421,7 +1410,7 @@ fn parameters_handed<'a>(
             found.extend(
                 args.iter()
                     .zip(&callee.params)
-                    .filter(|(arg, _)| arg.local().is_some_and(carries))
+                    .filter(|(arg, _)| arg.local().is_some_and(&carries))
                     .map(|(_, slot)| (callee, *slot)),
             );
         }
@@ -1449,6 +1438,39 @@ struct CallbackHolder<'a> {
     blocks: &'a [BasicBlock],
     /// The parameter, or a closure's capture of it.
     local: LocalId,
+}
+
+impl CallbackHolder<'_> {
+    /// Which locals of the body carry the callback: the one that holds it, and
+    /// every closure that captures that one.
+    fn carriers(&self, mir: &Mir) -> impl Fn(LocalId) -> bool {
+        let closures = closure_definitions_in(self.blocks);
+        let held = self.local;
+        move |local| {
+            local == held
+                || closures
+                    .get(&local)
+                    .and_then(|id| mir.closures.get(id.index()))
+                    .is_some_and(|closure| {
+                        let mut captured = closure.captures.iter();
+                        captured.any(|capture| capture.source_local == held)
+                    })
+        }
+    }
+
+    /// Whether the body gives the callback, or a closure over it, to a function
+    /// value: `context.add(() => callback())`. A function type takes a function as
+    /// an owned handle, which may be kept, so the callback has to live as long.
+    fn hands_to_a_function_value(&self, mir: &Mir) -> bool {
+        let is_carrier = self.carriers(mir);
+        let given = |args: &[Operand]| args.iter().filter_map(Operand::local).any(&is_carrier);
+        self.blocks.iter().any(|block| {
+            matches!(&block.terminator, Some(Terminator::Call { callee: Callee::Indirect(_), args, .. })
+                if given(args))
+                || crate::function_identity::block_operations(block)
+                    .any(|value| matches!(value, Rvalue::ClosureCall { args, .. } if given(args)))
+        })
+    }
 }
 
 /// The bodies that hold the callback parameter `param` of `function`: its own,
