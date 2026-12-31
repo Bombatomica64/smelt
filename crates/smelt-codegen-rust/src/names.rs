@@ -403,7 +403,7 @@ fn escape(spelling: Spelling<'_>, space: NameSpace) -> String {
 /// parameter `f`. Parameters and locals start with a small letter.
 fn capitalize(name: &mut str) {
     let first = name.find(|letter| letter != '_');
-    if let Some(letter) = first.and_then(|first| name.get_mut(first..)?.get_mut(..1)) {
+    if let Some(letter) = first.and_then(|start| name.get_mut(start..)?.get_mut(..1)) {
         letter.make_ascii_uppercase();
     }
 }
