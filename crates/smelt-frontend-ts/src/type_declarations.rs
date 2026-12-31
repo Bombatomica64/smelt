@@ -33,7 +33,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use smelt_hir::{Class, Interface, Item, Symbol, TypeAlias};
+use smelt_hir::{Class, Interface, Item, Span, Symbol, TypeAlias};
 
 /// Which kind of type declaration an entry names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -261,6 +261,25 @@ impl TypeDeclarationIndex {
         .any(|kind| self.find(items, Which::Latest, kind, name).is_some())
     }
 
+    /// Whether `items` declares a class, interface or type alias named `name` at
+    /// another place than `at`: a declaration lowered before does not count as
+    /// another of itself.
+    pub(crate) fn declares_type_elsewhere(&self, items: &[Item], name: Symbol, at: Span) -> bool {
+        [
+            DeclarationKind::Class,
+            DeclarationKind::Interface,
+            DeclarationKind::TypeAlias,
+        ]
+        .into_iter()
+        .filter_map(|kind| items.get(self.find(items, Which::Latest, kind, name)?))
+        .any(|item| match item {
+            Item::Class(class) => class.span != at,
+            Item::Interface(interface) => interface.span != at,
+            Item::TypeAlias(alias) => alias.span != at,
+            _ => false,
+        })
+    }
+
     /// The latest interface named `name` in `items`.
     pub(crate) fn latest_interface<'items>(
         &self,
@@ -415,6 +434,13 @@ mod tests {
         assert!(index.declares_type_named(&items, Symbol(1)));
         assert!(index.declares_type_named(&items, Symbol(2)));
         assert!(!index.declares_type_named(&items, Symbol(3)));
+        let latest = index
+            .latest_class(&items, Symbol(1))
+            .map(|found| found.span);
+        let first = index.first_class(&items, Symbol(1)).map(|found| found.span);
+        let elsewhere = |at| index.declares_type_elsewhere(&items, Symbol(1), at);
+        assert_eq!(latest.map(elsewhere), Some(false));
+        assert_eq!(first.map(elsewhere), Some(true));
         assert_eq!(index.records_named(&items, Symbol(1)).len(), 2);
         assert_eq!(index.records_named(&items, Symbol(2)).len(), 1);
         assert!(index.records_named(&items, Symbol(3)).is_empty());

@@ -600,6 +600,34 @@ impl SmeltList<SmeltUnknown> {
 }
 // @smelt:item-end
 
+// @smelt:item into_seen_list when unknown & list_links & viewed_lists
+impl<S: SmeltFromUnknown + Clone + 'static> SmeltList<S> {
+    //~ This list, a property of an object seen through an interface at other
+    //~ type arguments: the same array, linked to it (`smelt_list_sync`). An item
+    //~ one side cannot hold reads there as its conversion, and stays what it is
+    //~ on the other until that place is written.
+    fn into_seen_list<D: SmeltFromUnknown + Clone + 'static>(self, erase: fn(&S) -> SmeltUnknown, erase_view: fn(&D) -> SmeltUnknown) -> SmeltList<D> {
+        let own: ::std::rc::Rc<dyn ::std::any::Any> = self.storage();
+        if let Ok(same) = own.downcast() { return SmeltList::with_storage(self.id(), same); }
+        let there = (move |_, value: S| Ok(D::smelt_from_unknown(erase(&value))), ::std::rc::Rc::new(move |taken: &mut [D], before: &[D], _: &::std::cell::RefCell<Vec<S>>, _: usize, _: usize| smelt_list_keep_foreign(taken, before, erase, erase_view)) as SmeltListSettled<S, D>, smelt_list_seen_step as SmeltListRun);
+        let back = (move |_, value: D| Ok(S::smelt_from_unknown(erase_view(&value))), ::std::rc::Rc::new(move |taken: &mut [S], before: &[S], _: &::std::cell::RefCell<Vec<D>>, _: usize, _: usize| smelt_list_keep_foreign(taken, before, erase_view, erase)) as SmeltListSettled<D, S>, smelt_list_seen_step as SmeltListRun);
+        match self.try_linked_view(there, back) { Ok(view) => view, Err(error) => smelt_list_throw(error) }
+    }
+}
+/// Run a step whose conversion may refuse a value.
+fn smelt_list_seen_step(step: &dyn Fn() -> SmeltListStep) -> SmeltListStep { smelt_list_typed_step(step) }
+/// Put back in `taken` each item of `before` that an `S` cannot hold and that the side
+/// of `S`s did not write.
+fn smelt_list_keep_foreign<S: SmeltFromUnknown, D: SmeltFromUnknown>(taken: &mut [D], before: &[D], erase: fn(&S) -> SmeltUnknown, erase_own: fn(&D) -> SmeltUnknown) {
+    let through = |value: SmeltUnknown| erase(&S::smelt_from_unknown(value));
+    let held = before.iter().map(erase_own).collect::<Vec<_>>();
+    if held.iter().all(|value| smelt_live_same_content(&through(value.clone()), value, 0)) { return; }
+    let mut slots = taken.iter().map(erase_own).collect::<Vec<_>>();
+    smelt_list_keep_slots(&mut slots, &held, &|_| None, &|_, value| through(value));
+    for (item, slot) in taken.iter_mut().zip(slots) { if !smelt_live_same_content(&erase_own(item), &slot, 0) { *item = D::smelt_from_unknown(slot); } }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_list_check when unknown & list_links & list_check
 /// The `TypeError` the next use of `list` would throw, answered instead, so the
 /// `try` that use stands in catches it.

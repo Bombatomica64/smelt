@@ -262,11 +262,7 @@ impl Case {
 /// Every case of the file gets the answer it states.
 #[test]
 fn the_prover_answers_the_shared_cases() -> Result<(), String> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/",
-        "../../proofs/cases/int32.json"
-    );
+    let path = "../../proofs/cases/int32.json";
     let source = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
     let file: Value = serde_json::from_str(&source).map_err(|error| error.to_string())?;
     let cases = field(&file, "cases")?.as_array().ok_or("no cases")?;

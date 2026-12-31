@@ -11,7 +11,10 @@
 //! ```
 //!
 //! A check of a local becomes the temporary of an earlier check of it that
-//! every way there goes through.
+//! every way there goes through. So does the conversion of an erased value to a
+//! primitive (`const s = x as string`, read twice as text): it only looks at the
+//! value. A conversion of a present value converts the local that was checked, so
+//! `s.indexOf(a) + s.indexOf(b)` checks once and converts once.
 //!
 //! Requirements. Behaviour: the local holds one value for as long as it is
 //! read (a parameter nothing assigns, or a local with one assignment, that no
@@ -21,6 +24,8 @@
 //! the function. Types: both temporaries have one type.
 
 use std::collections::{HashMap, HashSet};
+
+use smelt_hir::{TypeInterner, type_normalize::is_checked_at_once};
 
 use super::Pass;
 use super::proven_unwrap::rename_reads;
@@ -43,6 +48,7 @@ impl Pass for PresentOnce {
             .map(|(index, function)| {
                 repeated(
                     function.as_mir_body(),
+                    &mir.types,
                     shared.of_function(index).unwrap_or(&none),
                 )
             })
@@ -54,6 +60,7 @@ impl Pass for PresentOnce {
             .map(|(index, closure)| {
                 repeated(
                     closure.as_mir_body(),
+                    &mir.types,
                     shared.of_closure(index).unwrap_or(&none),
                 )
             })
@@ -78,29 +85,55 @@ struct Check {
     at: usize,
     /// The local that takes the present value.
     temp: LocalId,
+    /// Whether it throws for an absent value; one that does not only converts it.
+    throws: bool,
+    /// The temporary of the check it converts the value of.
+    through: Option<LocalId>,
 }
 
 /// The temporaries of the repeated checks of `body`, each with that of the check
 /// it repeats.
-fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, LocalId> {
+fn repeated(
+    body: MirBody<'_>,
+    types: &TypeInterner,
+    shared: &HashSet<LocalId>,
+) -> HashMap<LocalId, LocalId> {
     let view = body.view();
     let mut checks: HashMap<LocalId, Vec<Check>> = HashMap::new();
     for block in body.blocks {
+        // The present values of the block, each with the local it is the value of.
+        let mut present: HashMap<LocalId, LocalId> = HashMap::new();
         for (at, statement) in block.statements.iter().enumerate() {
-            if let Statement::Assign {
-                dest,
-                value: Rvalue::PresentValue { value, message },
-            } = statement
+            let Statement::Assign { dest, value } = statement else {
+                continue;
+            };
+            let (read, throws) = match value {
                 // A test for an object asks more than an earlier one for presence.
-                && message.searched.is_none()
-                && let Some(local) = value.local()
-            {
-                checks.entry(local).or_default().push(Check {
+                Rvalue::PresentValue { value, message } if message.searched.is_none() => {
+                    (value, true)
+                }
+                Rvalue::UnknownCast { value, target } if is_checked_at_once(types, *target) => {
+                    (value, false)
+                }
+                _ => continue,
+            };
+            let Some(local) = read.local() else {
+                continue;
+            };
+            let checked = present.get(&local).copied().filter(|_| !throws);
+            if throws {
+                present.insert(*dest, local);
+            }
+            checks
+                .entry(checked.unwrap_or(local))
+                .or_default()
+                .push(Check {
                     block: block.id,
                     at,
                     temp: *dest,
+                    throws,
+                    through: checked.map(|_| local),
                 });
-            }
         }
     }
     checks.retain(|local, found| found.len() > 1 && !shared.contains(local));
@@ -123,7 +156,11 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
         if !steady {
             continue;
         }
-        found.retain(|check| view.is_temp(check.temp) && once(check.temp, 1));
+        found.retain(|check| {
+            view.is_temp(check.temp)
+                && once(check.temp, 1)
+                && check.through.is_none_or(|temp| once(temp, 1))
+        });
         found.sort_by_key(|check| {
             let span = dominators.span(check.block.index());
             (span.map(|walk| walk.enter), check.at)
@@ -132,6 +169,7 @@ fn repeated(body: MirBody<'_>, shared: &HashSet<LocalId>) -> HashMap<LocalId, Lo
         for check in found {
             let earlier = first.iter().find(|earlier| {
                 same_type(body, earlier.temp, check.temp)
+                    && (earlier.throws || !check.throws)
                     && if earlier.block == check.block {
                         earlier.at < check.at
                     } else {
@@ -256,6 +294,41 @@ mod tests {
                 "let a = p!.a; try { a = JSON.parse('1').x; } catch { a = 1; } return a + p!.b;"
             ),
             1
+        );
+    }
+
+    /// A cast to a primitive, repeated, is one presence check and one conversion.
+    #[test]
+    fn a_repeated_cast_is_converted_once() {
+        let casts = |body: &str| {
+            let text = optimized(&format!(
+                "function f(p: unknown, c: boolean): number {{ {body} }}"
+            ));
+            (
+                text.matches(" = present ").count(),
+                text.matches(" = unknown_cast ").count(),
+            )
+        };
+        let (first, second) = ("(p as string).indexOf('a')", "(p as string).indexOf('b')");
+        assert_eq!(casts(&format!("return {first} + {second};")), (1, 1));
+        // Handing it on converts without the check; the later use still checks.
+        assert_eq!(
+            casts(&format!(
+                "const held: string[] = [p as string]; return held.length + {second};"
+            )),
+            (1, 1)
+        );
+        assert_eq!(
+            casts(&format!(
+                "let a = 0; if (c) {{ a = {first}; }} return a + {second};"
+            )),
+            (2, 2)
+        );
+        assert_eq!(
+            casts(&format!(
+                "const a = {first}; if (c) {{ p = 1; }} return a + {second};"
+            )),
+            (2, 2)
         );
     }
 }

@@ -395,7 +395,8 @@ impl FunctionEmitter<'_> {
             .find(|candidate| candidate.name == field)
     }
 
-    /// Returns the generated fields for a concrete class/interface storage type.
+    /// Returns the generated fields for a concrete class/interface storage type, in
+    /// the order JavaScript lists their keys in.
     pub(in crate::emitter) fn structural_record_fields(&self, ty: TypeId) -> Option<Vec<MirField>> {
         let Some(Type::Class { name, args }) = self.mir.types.get(ty) else {
             return None;
@@ -403,10 +404,12 @@ impl FunctionEmitter<'_> {
         // The struct that owns the symbol answers: a class over a same-named
         // interface, which merges into it (see `names::type_claim_order`).
         if let Some(class) = crate::classes::find_class(self.mir, *name) {
+            let mut fields = self.class_fields(class);
+            crate::classes::in_key_order(self.mir, &mut fields);
             return Some(self.substitute_record_field_type_params(
                 &class.type_params,
                 args,
-                self.class_fields(class),
+                fields,
             ));
         }
         let interface = self

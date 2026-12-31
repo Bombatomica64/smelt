@@ -1270,7 +1270,6 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
     // `extends` chain cubic). Not by its rendering: two symbols that render
     // alike are two fields, which the name plan renames apart
     // (`names::RustNames::field`), where keying by rendering merged them.
-    let _ = mir;
     let mut fields: Vec<MirField> = Vec::new();
     let mut slots: HashMap<Symbol, usize> = HashMap::new();
     for field in &interface.fields {
@@ -1284,7 +1283,20 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
             fields.push(field.clone());
         }
     }
+    in_key_order(mir, &mut fields);
     fields
+}
+
+/// Puts `fields` in the order JavaScript lists the keys of an object in: those
+/// that are an array index first, by number, then the others as declared.
+pub(crate) fn in_key_order(mir: &Mir, fields: &mut [MirField]) {
+    fields.sort_by_key(|field| {
+        mir.names
+            .get(field.name)
+            .or_else(|| mir.symbols.get(field.name))
+            .and_then(crate::json_typed::array_index_key)
+            .unwrap_or(u32::MAX)
+    });
 }
 
 /// The field `name` of [`effective_interface_fields`], without the others: a

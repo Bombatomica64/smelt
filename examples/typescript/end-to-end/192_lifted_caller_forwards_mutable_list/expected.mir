@@ -103,7 +103,7 @@ fn main (FuncId(3)) -> None
   bb2:
     %5 = ["b", "a"]
     %6 = closure ClosureId(1) []
-    %7 = call fn2<#6 = type 22>(move %5, move %6, 2.0) -> bb3
+    %7 = call fn2<#6 = type 16>(move %5, move %6, 2.0) -> bb3
   bb3:
     %8 = string_join move %7, ","
     %9 = call @console_log(move %8) -> bb4

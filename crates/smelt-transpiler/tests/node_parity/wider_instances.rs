@@ -39,6 +39,25 @@ fn an_override_runs_at_a_wider_type() -> TestResult {
     verify_node_parity("overridden_at_a_wider_instance")
 }
 
+/// Rule: so it does in a subclass that fixes the type, `class Count extends Holder<number>`.
+///
+/// Behaviour, against Node: a method with an answer, one a further subclass inherits, two
+/// such classes of different types, and a list of several classes.
+#[test]
+fn an_override_runs_in_a_class_of_one_type() -> TestResult {
+    verify_node_parity("overridden_in_a_class_of_one_type")
+}
+
+/// Rule: an object that is given a function in place of a method (`loud.set = ...`) calls
+/// that one; every other object of the program still runs the method on the view.
+///
+/// Behaviour, against Node: assigned by the object's own type and by the wider one, beside
+/// objects of the same class, and of the class above, that keep theirs.
+#[test]
+fn an_assigned_method_leaves_the_others_theirs() -> TestResult {
+    verify_node_parity("method_assigned_beside_an_override")
+}
+
 /// Rule: an inherited override takes the type arguments of the class that inherits it.
 #[test]
 fn an_inherited_override_takes_its_type_arguments() -> TestResult {
@@ -71,4 +90,19 @@ fn a_function_value_writes_a_narrower_object() -> TestResult {
 #[test]
 fn a_bound_method_writes_through_a_wider_type() -> TestResult {
     verify_node_parity("method_read_through_a_wider_instance")
+}
+
+/// Rule: an instance of a generic class is the object an interface shows, whichever type
+/// arguments it is held at.
+#[test]
+fn an_interface_shows_the_instance_itself() -> TestResult {
+    verify_node_parity("generic_class_seen_as_an_interface")
+}
+
+/// Rule: a getter or method of a generic class answers through an interface; one whose
+/// type names the class's parameter is asked in place only where the interface says
+/// `unknown`.
+#[test]
+fn an_interface_runs_the_code_of_a_generic_class() -> TestResult {
+    verify_node_parity("generic_class_code_seen_as_an_interface")
 }

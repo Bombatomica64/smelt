@@ -291,7 +291,7 @@ mod tests {
     /// runtime to exactly the crates generated code links.
     #[test]
     fn the_runtime_manifest_matches_the_generated_dependencies() {
-        let manifest_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../smelt-runtime/Cargo.toml");
+        let manifest_path = "../smelt-runtime/Cargo.toml";
         let Ok(text) = std::fs::read_to_string(manifest_path) else {
             panic!("smelt-runtime/Cargo.toml is readable")
         };

@@ -58,8 +58,10 @@ pub(super) fn is_ancestor(mir: &Mir, (held, wanted): RecordPair) -> bool {
     else {
         return false;
     };
-    is_viewable_class(mir, *name).is_some()
-        && is_viewable_class(mir, *seen).is_some()
+    let plain =
+        |class| is_viewable_class(mir, class).is_some_and(|found| found.type_params.is_empty());
+    plain(*name)
+        && plain(*seen)
         && is_viewable_shape(mir, *seen).is_none()
         && mir.class_derives_from(*name, *seen)
 }
