@@ -1534,7 +1534,9 @@ impl ModuleBuilder<'_> {
         }
         // The lists a sum is made of have the type of the sum: `[*steps, lambda x: x]`.
         let slot = self.container_hint(type_hint, |kind| matches!(kind, Type::List(_))).filter(|_| b.op == Operator::Add).map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0);
-        let hint_of = |operand: &Expr| slot.filter(|_| matches!(operand, Expr::List(_) | Expr::ListComp(_) | Expr::BinOp(_)));
+        // Items of no static type say nothing: each part keeps the type of its own.
+        let typed = slot.filter(|sum| !matches!(self.ctx.krate.types.get(*sum), Some(&Type::List(item)) if self.is_python_value(item)));
+        let hint_of = |operand: &Expr| typed.filter(|_| matches!(operand, Expr::List(_) | Expr::ListComp(_) | Expr::BinOp(_)));
         let left = self.expression_with_hint(&b.left, body, hint_of(&b.left))?;
         let right = self.expression_with_hint(&b.right, body, hint_of(&b.right))?;
         if let Some(answer) = self.library_operator(b.op, left, right, span, body)? {

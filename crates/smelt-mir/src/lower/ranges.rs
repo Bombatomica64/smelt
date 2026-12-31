@@ -30,6 +30,9 @@ pub(super) struct LoopRange {
     pub(super) item_ty: TypeId,
 }
 
+/// How a `range` is made, checked or not, and its start, stop and step.
+type WrittenRange = (PyCollectionCtor, [ExprId; 3]);
+
 impl LoweringCtx<'_> {
     /// The range a loop over `iter` walks, built at the cursor. `None` when `iter` is neither `range(...)` nor
     /// `reversed(range(...))`.
@@ -124,10 +127,7 @@ impl LoweringCtx<'_> {
     }
 
     /// How `object` is made and its bounds, where it is a call of `range`.
-    fn written_range(
-        &self,
-        object: ExprId,
-    ) -> Result<Option<(PyCollectionCtor, [ExprId; 3])>, LowerError> {
+    fn written_range(&self, object: ExprId) -> Result<Option<WrittenRange>, LowerError> {
         Ok(match &self.hir_expr(object)?.kind {
             ExprKind::PyCollectionNew { ctor, args } => <[ExprId; 3]>::try_from(args.as_slice())
                 .ok()

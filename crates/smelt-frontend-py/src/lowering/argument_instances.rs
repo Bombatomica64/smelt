@@ -162,11 +162,12 @@ impl ModuleBuilder<'_> {
     /// The value of the variable `name` annotated `annotation`, which lowers to
     /// `declared`, and the type the variable has ([`Self::open_variable_type`]).
     fn open_variable_value(&mut self, name: &str, (annotation, declared): (&Expr, TypeId), written: &Expr, body: &mut Body) -> Result<(smelt_hir::ExprId, TypeId), SmeltError> {
-        let mut slot = declared;
-        if self.scope.single_binding.contains(name) && self.is_open_annotation(annotation) {
+        let slot = if self.scope.single_binding.contains(name) && self.is_open_annotation(annotation) {
             let argument = GivenArgument { name: name.to_owned(), annotation: annotation.clone(), declared: Some(declared), value: written.clone(), is_rest: false };
-            slot = self.argument_type(&argument, body).and_then(|given| self.slot_for(declared, given)).unwrap_or(declared);
-        }
+            self.argument_type(&argument, body).and_then(|given| self.slot_for(declared, given)).unwrap_or(declared)
+        } else {
+            declared
+        };
         Ok((self.expression_with_hint(written, body, Some(slot))?, slot))
     }
 
