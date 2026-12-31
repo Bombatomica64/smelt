@@ -694,6 +694,7 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
 
 /// JavaScript `dividend % divisor`.
 #[inline]
+#[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::float_cmp, reason = "the exact round trip rejects every lossy cast")]
 fn smelt_number_remainder(dividend: f64, divisor: f64) -> f64 {
     let (whole, by) = (dividend as i64, divisor as i64);
     if dividend.is_sign_positive() && whole as f64 == dividend && whole != i64::MAX && by as f64 == divisor && by != 0 { return (whole % by) as f64; }
