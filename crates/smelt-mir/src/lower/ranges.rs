@@ -128,12 +128,11 @@ impl LoweringCtx<'_> {
 
     /// How `object` is made and its bounds, where it is a call of `range`.
     fn written_range(&self, object: ExprId) -> Result<Option<WrittenRange>, LowerError> {
-        Ok(match &self.hir_expr(object)?.kind {
-            ExprKind::PyCollectionNew { ctor, args } => <[ExprId; 3]>::try_from(args.as_slice())
-                .ok()
-                .map(|bounds| (*ctor, bounds)),
-            _ => None,
-        })
+        let ExprKind::PyCollectionNew { ctor, args } = &self.hir_expr(object)?.kind else {
+            return Ok(None);
+        };
+        let bounds = <[ExprId; 3]>::try_from(args.as_slice()).ok();
+        Ok(bounds.map(|three| (*ctor, three)))
     }
 
     /// The values of the bounds of a range.

@@ -177,14 +177,14 @@ impl SmeltPyRangeObject {
         Ok(self.number(&position))
     }
     //~ `r[start:stop:step]`: a range too.
-    fn slice(&self, start: Option<i64>, stop: Option<i64>, step: Option<i64>) -> Result<Self, Box<dyn ::std::error::Error>> {
-        let by = step.unwrap_or(1);
+    fn slice(&self, start: Option<i64>, end: Option<i64>, stride: Option<i64>) -> Result<Self, Box<dyn ::std::error::Error>> {
+        let by = stride.unwrap_or(1);
         if by == 0 { return Err(smelt_py_value_error("slice step cannot be zero")); }
         let count = self.count_all();
-        let (least, most) = if by < 0 { (SmeltPyInt::Small(-1), &count - &SmeltPyInt::Small(1)) } else { (SmeltPyInt::Small(0), count.clone()) };
-        let place = |bound: i64| { let given = SmeltPyInt::Small(bound); if bound < 0 { (&given + &count).max(least.clone()) } else { given.min(most.clone()) } };
-        let (first, last) = if by < 0 { (&most, &least) } else { (&least, &most) };
-        let (from, until) = (start.map_or_else(|| first.clone(), place), stop.map_or_else(|| last.clone(), place));
+        let (low, high) = if by < 0 { (SmeltPyInt::Small(-1), &count - &SmeltPyInt::Small(1)) } else { (SmeltPyInt::Small(0), count.clone()) };
+        let place = |bound: i64| { let given = SmeltPyInt::Small(bound); if bound < 0 { (&given + &count).max(low.clone()) } else { given.min(high.clone()) } };
+        let (head, tail) = if by < 0 { (&high, &low) } else { (&low, &high) };
+        let (from, until) = (start.map_or_else(|| head.clone(), place), end.map_or_else(|| tail.clone(), place));
         Ok(Self::of(self.number(&from), self.number(&until), &self.0[2] * &SmeltPyInt::Small(by)))
     }
     //~ Where `number` is, or `None`.

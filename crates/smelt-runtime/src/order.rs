@@ -70,7 +70,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltPyCounter"),
     Entry::Item("SmeltPyDefaultDict"),
     Entry::Item("SmeltPyOrderedDict"),
-    Entry::Item("smelt_py_collection_walks"),
+    Entry::Item("smelt_py_walked_mapping"),
     Entry::Item("SmeltPyCache"),
     Entry::Item("SmeltPyValue"),
     Entry::Item("SmeltPyArithmetic"),

@@ -643,7 +643,7 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyOrderedDict<K, V> {
 
 // @smelt:item-end
 
-// @smelt:item smelt_py_collection_walks when py_walk & py_collections & dep_indexmap
+// @smelt:item smelt_py_walked_mapping when py_walk & py_collections & dep_indexmap
 //~ The steps of a loop over a container of `collections`, by position: the mark a
 //~ loop takes at its start, where it goes from a position, and what it reads there.
 
