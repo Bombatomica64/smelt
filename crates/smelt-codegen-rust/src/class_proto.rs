@@ -1509,24 +1509,15 @@ pub(crate) fn static_receiver_path(
     context: &EmitContext,
     class: smelt_hir::Symbol,
 ) -> Result<String, EmitError> {
-    let rust_class = context.names().type_name(class)?.as_str().to_owned();
-    let erased_params: Vec<String> = crate::classes::find_class(mir, class)
-        .into_iter()
-        .flat_map(|found| &found.type_params)
-        .map(|param| {
-            crate::emitter::record_absence::listed_placeholder(
-                context,
-                class,
-                param.name,
-                "SmeltUnknown",
-            )
-        })
-        .collect();
-    Ok(if erased_params.is_empty() {
-        rust_class
-    } else {
-        format!("{rust_class}::<{}>", erased_params.join(", "))
-    })
+    let mut path = context.names().type_name(class)?.as_str().to_owned();
+    if let Some(found) = crate::classes::find_class(mir, class) {
+        let args = crate::classes::every_param_at(context, found, "SmeltUnknown");
+        if !args.is_empty() {
+            path.push_str("::");
+            path.push_str(&args);
+        }
+    }
+    Ok(path)
 }
 
 /// A class's static methods as `(property key, erased function)` entries of its

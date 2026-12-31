@@ -313,7 +313,7 @@ impl ModuleBuilder<'_> {
                 .krate
                 .symbols
                 .get(*name)
-                .is_some_and(|text| self.function_type_params.iter().any(|param| param == text)),
+                .is_some_and(|text| self.function_type_params.names.iter().any(|param| param == text)),
             _ => kind.children().any(|child| self.holds_free_type_param(child)),
         })
     }

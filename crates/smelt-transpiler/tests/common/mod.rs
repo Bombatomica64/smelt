@@ -1227,6 +1227,19 @@ pub(crate) fn generated_method<'program>(
         .ok_or_else(|| format!("no method `{name}` in the generated program").into())
 }
 
+/// Checks that `program` has each of `declared`, the start of a declaration or a field.
+pub(crate) fn ensure_declared(program: &str, declared: &[&str]) -> TestResult {
+    for line in declared {
+        ensure(
+            program
+                .lines()
+                .any(|own| own.trim_start().starts_with(line)),
+            format!("no `{line}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Fails the test when `condition` is false.
 pub(crate) fn ensure(condition: bool, message: impl Into<String>) -> TestResult {
     if condition {

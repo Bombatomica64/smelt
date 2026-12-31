@@ -149,7 +149,7 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The type parameters of the function whose signature and body are being
     /// lowered (its PEP 695 `[T]`, and the module `TypeVar`s its annotations
     /// name): inside it, such a name is a [`Type::TypeParam`].
-    function_type_params: Vec<String>,
+    function_type_params: ScopedParams,
     /// The bounds of the type parameters in scope, by name
     /// (`lowering/type_param_bounds.rs`).
     param_bounds: ParamBounds,
@@ -677,7 +677,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             items,
             exports: HashMap::new(),
             module_variables: HashMap::new(),
-            function_type_params: Vec::new(),
+            function_type_params: ScopedParams::default(),
             param_bounds: ParamBounds::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),

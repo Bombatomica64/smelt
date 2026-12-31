@@ -27,6 +27,7 @@ mod dict_views;
 mod dynamic_values;
 mod early_references;
 mod empty_displays;
+mod endless_instances;
 mod enum_member_text;
 mod environment;
 mod float_dict_keys;
