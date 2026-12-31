@@ -160,10 +160,6 @@ list until the variable is assigned again or the function ends, it stays. Otherw
 after the last use (`sharing/views.rs`, by the rule of `loan.rs`, which `Loan` proves). That needs a statement, a call or
 a jump to stand there, and every way there to hold the guard:
 
-The emitter may write some statements as one. Where a choice becomes `let text = if c { .. } else { .. }`, the guard is given
-back after it. For any other, `check_given_back` finds the end that was not written, and the body is written again with
-copies. Every body goes through it (`emit_blocks`).
-
 - a `return`, a `break` or a `continue` leaves by its own way, and the guard is given back on each;
 - a throw that the same function catches has no such place. The guard counts as used in the handler too. If that handler, or what
   follows it, writes the list, the local owns a copy: that choice is settled and the answer is looked for again;
@@ -171,6 +167,10 @@ copies. Every body goes through it (`emit_blocks`).
 - after a loop that fills a view, the view may not be there: the loop may not have run. A name that may refer to it can still
   be used (`let row = first; for (const one of items) row = one;`), and the view counts as used for as long. If the list is
   written then, the local owns a copy.
+
+The emitter may write some statements as one. Where a choice becomes `let text = if c { .. } else { .. }`, the guard is given
+back after it. For any other, `check_given_back` finds the end that was not written, and the body is written again with
+copies. Every body goes through it (`emit_blocks`).
 
 ## Two names for one element
 
