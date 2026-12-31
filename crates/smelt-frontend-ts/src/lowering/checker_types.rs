@@ -1058,34 +1058,6 @@ impl ModuleBuilder<'_> {
             .is_some_and(|ty| matches!(ty.kind, TsTypeKind::Any | TsTypeKind::Unknown))
     }
 
-    /// Whether the checker gives the expression at `start..end` a type that says what it
-    /// is, and that it is there: no `any`, `unknown`, type parameter or absence in it.
-    pub(in crate::lowering) fn checker_types_as_present(&self, start: u32, end: u32) -> bool {
-        let is_open = |kind: &TsTypeKind| {
-            matches!(
-                kind,
-                TsTypeKind::Any
-                    | TsTypeKind::Unknown
-                    | TsTypeKind::Undefined
-                    | TsTypeKind::Null
-                    | TsTypeKind::Void
-                    | TsTypeKind::TypeParameter { .. }
-                    | TsTypeKind::Deferred(_)
-            )
-        };
-        self.ts_facts.is_some_and(|facts| {
-            facts
-                .type_at(&self.path, start, end)
-                .is_some_and(|ty| match &ty.kind {
-                    TsTypeKind::Union { members, .. } => members.iter().all(|own| {
-                        let own = facts.types.get(*own);
-                        own.is_some_and(|arm| !is_open(&arm.kind))
-                    }),
-                    kind => !is_open(kind),
-                })
-        })
-    }
-
     /// The return type of the function the checker types the expression at
     /// `start..end` as (an unannotated arrow or function expression), lowered.
     ///

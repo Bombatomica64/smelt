@@ -148,20 +148,13 @@ impl Translation<'_, '_> {
     }
 
     /// The local that `value` takes the value out of, where it is there, and the
-    /// operand and the type: `value` is what a `Map` had for a key, or a check that
-    /// any local that may hold nothing holds something.
+    /// operand and the type: `value` is what a `Map` had for a key.
     fn present_of<'v>(&self, value: &'v Rvalue) -> Option<PresentRead<'v>> {
         let (Rvalue::Use(operand) | Rvalue::PresentValue { value: operand, .. }) = value else {
             return None;
         };
-        let local = operand.local()?;
-        let checked = || {
-            let ty = self.body.local_decl(local)?.ty;
-            let held = peel_optional(&self.source.mir.types, ty).0;
-            (held != ty && matches!(value, Rvalue::PresentValue { .. })).then_some(held)
-        };
-        let held = self.found_at(operand.place()?).or_else(checked)?;
-        Some((local, operand, held))
+        let place = operand.place()?;
+        Some((operand.local()?, operand, self.found_at(place)?))
     }
 
     /// The type of the value that a `Map` had for a key, where `place` holds that value

@@ -272,36 +272,32 @@ impl FunctionEmitter<'_> {
         let Some(present) = present_of(value) else {
             return Ok(None);
         };
-        let wanted = self.local_decl(dest)?.ty;
-        let mut held = self.local_decl(present.local)?.ty;
-        let mut reference = self.local_value(present.local)?;
-        let mut borrowed = if self.is_element_view(present.local) {
+        let Some(Type::Optional(held, absence)) =
+            self.mir.types.get(self.local_decl(present.local)?.ty)
+        else {
+            return Ok(None);
+        };
+        if self.local_decl(dest)?.ty != *held
+            || self
+                .absence_unwrapped(*held, *absence, &self.render_scope())?
+                .is_some()
+        {
+            return Ok(None);
+        }
+        let borrowed = if self.is_element_view(present.local) {
             ".as_deref()"
         } else {
             ".as_ref()"
         };
-        // `null` and `undefined` may each be a layer of its own.
-        while let Some(Type::Optional(inner, absence)) = self.mir.types.get(held)
-            && held != wanted
-        {
-            let unwrapped = self.absence_unwrapped(*inner, *absence, &self.render_scope())?;
-            if unwrapped.is_some() {
-                return Ok(None);
-            }
-            let ending = present.message.map_or_else(
-                || PRESENT_AFTER_NARROWING.to_owned(),
-                |message| {
-                    let text = message.of(*absence);
-                    format!(".unwrap_or_else(|| smelt_throw_absent({text:?}))")
-                },
-            );
-            reference = reference.postfix(format!("{borrowed}{ending}"));
-            held = *inner;
-            borrowed = ".as_ref()";
-        }
-        if held != wanted || wanted == self.local_decl(present.local)?.ty {
-            return Ok(None);
-        }
+        let ending = present.message.map_or_else(
+            || PRESENT_AFTER_NARROWING.to_owned(),
+            |message| {
+                let text = message.of(*absence);
+                format!(".unwrap_or_else(|| smelt_throw_absent({text:?}))")
+            },
+        );
+        let holder = self.local_value(present.local)?;
+        let reference = holder.postfix(format!("{borrowed}{ending}"));
         Ok(Some((
             present.local,
             RustExpr::reference(reference.into_string()),

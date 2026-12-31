@@ -12,12 +12,12 @@ type Entry<T> = Simplify<T>;
 
 declare const value: unknown;
 const entries = value as Entry<string>[];
-console.log(entries.length);
 "#,
     );
 
     assert!(
-        source.contains("let entries: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into(smelt_untyped_items("),
+        source.contains("entries = Into::<SmeltList<_>>::into(smelt_untyped_items(")
+            && source.contains("let entries: SmeltList<SmeltUnknown>;"),
         "a list of erased helper items is the erased array itself: {source}"
     );
     assert!(
