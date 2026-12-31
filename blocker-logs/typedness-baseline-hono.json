@@ -2,7 +2,7 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14592,
+      "concrete": 14628,
       "generic": 352,
       "erased": 3328
     },
@@ -948,7 +948,7 @@
     },
     "src/utils/body.test.ts": {
       "values": {
-        "concrete": 495,
+        "concrete": 531,
         "generic": 0,
         "erased": 223
       },
