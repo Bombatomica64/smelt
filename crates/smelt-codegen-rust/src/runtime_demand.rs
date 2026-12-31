@@ -385,6 +385,12 @@ declare_needs! {
     /// A Python value of no static type may be a member of an `IntEnum` or a `StrEnum`, which is
     /// also an `int` (`crate::int_enums`).
     PyIntEnum,
+    /// A Python value of no static type may be a named tuple of the program, which is
+    /// also a tuple.
+    PyNamedTuple,
+    /// `!=` of a named tuple or a member of an `IntEnum` whose class writes an `__eq__`,
+    /// which the `!=` of the builtin type does not ask.
+    PyBuiltinUnequal,
     /// Python's `hash()` of a number, a `str` and a tuple.
     PyHash,
     /// `hash()` of a value of no static type.
@@ -1360,7 +1366,8 @@ fn types_compared(mir: &Mir) -> impl Iterator<Item = Vec<smelt_hir::TypeId>> {
                 else {
                     return None;
                 };
-                let read = |operand| crate::generic_inspection::inspected_type(mir, locals, operand);
+                let read =
+                    |operand| crate::generic_inspection::inspected_type(mir, locals, operand);
                 Some((read(lhs)?, read(rhs)?))
             })
         })
@@ -1776,6 +1783,12 @@ impl RuntimeDemand {
         }
         if crate::int_enums::has_data_enum(mir) {
             demand.add(Need::PyIntEnum);
+        }
+        if crate::dataclass_equality::has_named_tuple(mir) {
+            demand.add(Need::PyNamedTuple);
+        }
+        if crate::dataclass_equality::writes_a_builtin_equality(mir) {
+            demand.add(Need::PyBuiltinUnequal);
         }
         // A union writes the text of the member it holds.
         let has_python_union = crate::stdlib::is_python(mir)

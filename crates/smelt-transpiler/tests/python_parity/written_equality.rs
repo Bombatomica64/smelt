@@ -104,6 +104,13 @@ fn a_written_eq_comes_before_the_builtin_one() -> TestResult {
     verified_program("written_equality_of_builtin_values").map(drop)
 }
 
+/// A named tuple and the plain tuple of its fields find each other in a list, a tuple, a
+/// set and a dictionary.
+#[test]
+fn named_tuples_among_plain_tuples() -> TestResult {
+    verified_program("named_tuples_among_plain_tuples").map(drop)
+}
+
 /// `hash()` gives the number `CPython` does, also where only running tells what
 /// the value is.
 #[test]

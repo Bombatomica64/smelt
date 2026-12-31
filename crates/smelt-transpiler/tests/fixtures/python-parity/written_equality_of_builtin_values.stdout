@@ -11,3 +11,13 @@ Tone.RED <Tone.BLUE: 2> Tone.BLUE 1 ['RED', 'BLUE']
 False True False False
 True True False True
 True True False
+True False False False False
+True False False
+True False True True False
+False True False
+False True True
+True True False
+False False
+True True True False True
+True 2 1 [1, 'a'] Point(x=1, name='a')
+1 True

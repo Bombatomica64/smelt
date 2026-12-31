@@ -501,6 +501,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_nested_exception" => Need::PyNestedException,
         "py_qualified_name" => Need::PyQualifiedName,
         "py_int_enum" => Need::PyIntEnum,
+        "py_named_tuple" => Need::PyNamedTuple,
+        "py_builtin_unequal" => Need::PyBuiltinUnequal,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "held_regexp" => Need::HeldRegexp,
         "global_regexp" => Need::GlobalRegexp,

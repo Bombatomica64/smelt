@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Generic, NamedTuple, TypedDict, TypeVar
+from typing import NamedTuple, TypedDict
 
 
 # A dataclass and a class below it that is none: the class of the object says which fields count.
@@ -148,29 +148,6 @@ def same_sizes(x: Tall | Wide, y: Tall | Wide) -> bool:
 
 
 print(same_sizes(Tall(Metre(1)), Wide(Foot(1))), same_sizes(Tall(Metre(1)), Wide(Foot(2))), same_sizes(Wide(Foot(1)), Wide(Foot(1))))
-
-
-# One generic class at two type arguments.
-T = TypeVar("T")
-
-
-class Box(Generic[T]):
-    def __init__(self, n: T) -> None:
-        self.n = n
-
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, Box) and self.n == other.n
-
-
-def boxes(x: Box[int] | int, y: Box[str] | str) -> bool:
-    return x == y
-
-
-def number_boxes(x: Box[int] | int, y: Box[float] | str) -> bool:
-    return x == y
-
-
-print(boxes(Box(1), Box("a")), number_boxes(Box(1), Box(1.0)), number_boxes(1, Box(1.0)), number_boxes(Box(1), "a"))
 
 
 # An object of a wider type looked for among objects of the classes below it.

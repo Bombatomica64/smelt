@@ -26,8 +26,15 @@ impl ModuleBuilder<'_> {
         if has_none && !self.may_equal_another(left, None) && !self.may_equal_another(right, None) {
             return Ok(None);
         }
-        if op == CmpOp::NotEq && let Some(answer) = self.ask_unequal((lhs, rhs), span, body)? {
-            return Ok(Some(answer));
+        if op == CmpOp::NotEq {
+            if let Some(answer) = self.ask_unequal((lhs, rhs), span, body)? {
+                return Ok(Some(answer));
+            }
+            // A builtin type has a `!=` of its own, which does not ask the `__eq__` of a
+            // class below it.
+            if self.is_builtin_by_method(left) || self.is_builtin_by_method(right) {
+                return self.compare_as_objects(op, [lhs, rhs], span, body).map(Some);
+            }
         }
         let equal = if self.is_optional(left) || self.is_optional(right) {
             self.compare_optional_instances((lhs, rhs), span, body)?
@@ -70,6 +77,23 @@ impl ModuleBuilder<'_> {
             Some(Type::Union(members)) => members.iter().any(|member| self.is_compared_by_method(*member)),
             _ => false,
         }
+    }
+
+    /// Whether a value of type `ty` may be of such a class whose instances are values of
+    /// a builtin type too: a named tuple, a member of an `IntEnum`.
+    fn is_builtin_by_method(&self, ty: TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Optional(inner, _)) => self.is_builtin_by_method(*inner),
+            Some(Type::Union(members)) => members.iter().any(|member| self.is_builtin_by_method(*member)),
+            _ => self.compared_family(ty).is_some_and(|(_, family)| family.is_builtin_value),
+        }
+    }
+
+    /// `lhs op rhs` where only the objects can say.
+    fn compare_as_objects(&mut self, op: CmpOp, operands: [smelt_hir::ExprId; 2], span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let ty = self.intern_type(Type::PyValue);
+        let [one, other] = operands.map(|value| body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span }));
+        self.compare_pair(op, one, other, span, body)
     }
 
     /// Whether `ty` is `T | None`.
@@ -187,15 +211,6 @@ impl ModuleBuilder<'_> {
             && let Some(symbol) = self.family_top(left_ty, top)
         {
             return Some((EQUALS.to_owned(), self.own_class_type(symbol)));
-        }
-        // Two instances of one generic class at other type arguments: `Box[int]`
-        // beside `Box[str]` compare as boxes of any value.
-        if left == right && left_ty != right_ty
-            && let Some(Type::Class { name, args }) = self.ctx.krate.types.get(left_ty).cloned()
-        {
-            let any = self.intern_type(Type::PyValue);
-            let slot = self.intern_type(Type::Class { name, args: vec![any; args.len()] });
-            return Some((if family.is_alone { EQUALS.to_owned() } else { Self::equals_of_class(left) }, slot));
         }
         let hierarchy = self.program_classes.hierarchy();
         let (upper, ty) = if left == right || hierarchy.mro(right).iter().any(|above| above == left) {

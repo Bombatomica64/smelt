@@ -112,3 +112,42 @@ def loose(x: Loose | int, y: str | float) -> bool:
 
 
 print(loose(Loose.ONE, "a"), loose(1, 1.0), loose(1, "a"))
+
+
+# The `!=` of a tuple and of a number compares what they hold, whatever `__eq__` says.
+def differ(x: Any, y: Any) -> bool:
+    return x != y
+
+
+def held_differ(x: Pair | int, y: tuple[int] | Pair) -> bool:
+    return x != y
+
+
+def maybe_differ(x: Pair | None, y: Pair | None) -> bool:
+    return x != y
+
+
+print(Pair(2) != Pair(4), Pair(2) != Pair(2), Pair(2) != (2,), Never(2) != (2,), Never(2) != Never(2))
+print(Level.LOW != Level.HIGH, Level.LOW != Level.LOW, Level.LOW != 1)
+print(differ(Pair(2), Pair(4)), differ(Pair(2), (2,)), differ(Pair(2), "a"), differ(Level.LOW, Level.HIGH), differ(Level.LOW, 1))
+print(differ(Tone.RED, Tone.BLUE), differ(Tone.RED, 1), Loose.ONE != Loose.TWO)
+print(held_differ(Pair(2), (2,)), held_differ(Pair(2), Pair(4)), held_differ(2, (2,)))
+print(maybe_differ(Pair(2), Pair(4)), maybe_differ(Pair(2), None), maybe_differ(None, None))
+print([Pair(2)] != [Pair(4)], (Level.LOW, 1) != (Level.HIGH, 1))
+
+
+# A named tuple of no static type is a tuple.
+class Point(NamedTuple):
+    x: int
+    name: str
+
+
+class Spot(NamedTuple):
+    y: int
+    label: str
+
+
+point: Any = Point(1, "a")
+print(same(point, (1, "a")), same((1, "a"), point), same(point, Spot(1, "a")), differ(point, (1, "a")), differ(point, (1, "b")))
+print(isinstance(point, tuple), len(point), point[0], list(point), point)
+print({(1, "a"): 1}[point], hash(point) == hash((1, "a")))
