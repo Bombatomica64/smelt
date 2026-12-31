@@ -1,0 +1,20 @@
+direct free free {"value":"free"} string
+again 2 3
+back 8
+union free free string
+chain true true true
+method free free free
+method 4 5
+closure full full
+subclass free {"value":"free"}
+optional d {"spare":"d","items":[]}
+optional undefined
+list 1,2,3 [1,2,3]
+whole list none {"value":"none"}
+held deep deep
+held deeper deeper
+listed null,null
+called closure
+called function value
+called optional
+setter setter {"held":"setter"}

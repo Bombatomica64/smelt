@@ -1,0 +1,711 @@
+//! What the program writes in the instances of its generic classes through another
+//! instantiation than their own.
+//!
+//! ```ts
+//! const narrow = new Holder<number>(1);
+//! const wide: Holder<unknown> = narrow;
+//! wide.value = "free";
+//! ```
+//!
+//! `narrow.value` is then a text. A write counts at the type of the handle it goes
+//! through ([`InstanceWrite::through`]); in a method (`this.value = value`) and in a
+//! generic function that type has type parameters, and the write counts at what each call
+//! makes of them. Where no call says it, it counts at every instance of the class.
+//!
+//! A handle that only ever held objects made at its own type, like the `this` of a
+//! constructor, shows no other instance: a write through it is of the type its object
+//! has.
+
+use std::collections::{HashMap, HashSet};
+
+use smelt_hir::record_views::counts_as_number;
+use smelt_hir::type_normalize::peel_optional;
+use smelt_hir::{Symbol, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
+
+use super::{
+    Property, PropertyKey, Record, Seen, changed_property, mentions_param, receiver_types, records,
+    seen_as, written_property,
+};
+use crate::int_bools::operand_ty;
+use crate::type_arguments::substitute_and_intern;
+use crate::{
+    BodyOwner, Callee, ClosureId, FuncId, HirOrigin, LocalId, Mir, MirBody, MirFunction, Operand,
+    Place, Rvalue, Statement, Terminator,
+};
+
+/// How deep a type argument may be nested before a write counts at every instance: a
+/// generic function that calls itself at `Holder<Holder<T>>` names ever more types.
+const MAX_NESTING: usize = 8;
+
+/// A property of a generic class that a write through another instantiation can leave
+/// without a value of its type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct InstanceWrite {
+    /// The class of those instances.
+    pub owner: Symbol,
+    /// The type of the instances whose property it is.
+    pub held: TypeId,
+    /// The name of that property.
+    pub property: Symbol,
+    /// The class of the handle that the program writes through, `owner` or one it
+    /// extends.
+    pub class: Symbol,
+    /// The type of that handle.
+    pub through: TypeId,
+    /// The property's type there.
+    pub wide: TypeId,
+}
+
+/// A write in one body, or what a call in it makes of another's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Write<'mir> {
+    /// The function whose body it is in, its closures' included.
+    function: FuncId,
+    /// The type of the handle, in the type parameters of that function.
+    through: TypeId,
+    /// The property.
+    key: PropertyKey<'mir>,
+    /// The parameter that is the handle, by its position, where one is.
+    param: Option<usize>,
+}
+
+/// The type each type parameter stands for.
+type Bindings = HashMap<Symbol, TypeId>;
+
+/// A class instance type: the class and its type arguments.
+struct Instance {
+    /// The class.
+    class: Symbol,
+    /// The type arguments.
+    args: Vec<TypeId>,
+}
+
+/// The instance that `ty` is the type of.
+fn instance(types: &TypeInterner, ty: TypeId) -> Option<Instance> {
+    let Some(Type::Class { name, args }) = types.get(ty) else {
+        return None;
+    };
+    Some(Instance {
+        class: *name,
+        args: args.clone(),
+    })
+}
+
+/// How many types are around the innermost one of `ty`.
+fn nesting(types: &TypeInterner, ty: TypeId) -> usize {
+    types
+        .get(ty)
+        .and_then(|found| found.children().map(|child| nesting(types, child)).max())
+        .map_or(0, |inner| inner.saturating_add(1))
+}
+
+/// Whether a value of type `wide` may be of a kind that the type `held` does not have. A
+/// container is one kind with another of its sort: its elements are converted, or refused,
+/// where the container is.
+fn leaves(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
+    if held == wide {
+        return false;
+    }
+    match (types.get(held), types.get(wide)) {
+        (Some(Type::Unknown) | None, _) | (_, None) => false,
+        (_, Some(Type::Union(arms))) => arms.iter().any(|arm| leaves(types, held, *arm)),
+        (Some(Type::Union(arms)), _) => arms.iter().all(|arm| leaves(types, *arm, wide)),
+        (Some(Type::Optional(stored, own)), Some(Type::Optional(seen, asked))) => {
+            own != asked || leaves(types, *stored, *seen)
+        }
+        (Some(Type::Optional(stored, _)), _) => leaves(types, *stored, wide),
+        (Some(stored), Some(seen)) => {
+            std::mem::discriminant(stored) != std::mem::discriminant(seen)
+                && !counts_as_number(types, wide, held)
+        }
+    }
+}
+
+/// The search of one program.
+struct Search<'mir, 'types> {
+    /// The program.
+    mir: &'mir Mir,
+    /// Its types, and those its calls give.
+    types: &'types mut TypeInterner,
+    /// The function each closure is made in.
+    makers: HashMap<ClosureId, FuncId>,
+    /// The [`built_locals`] of the bodies asked about.
+    built: HashMap<BodyOwner, HashSet<LocalId>>,
+}
+
+impl<'mir> Search<'mir, '_> {
+    /// The function whose type parameters the body `owner` names.
+    fn function_of(&self, owner: BodyOwner) -> Option<FuncId> {
+        match owner {
+            BodyOwner::Function(id) => Some(id),
+            BodyOwner::Closure(id) => self.makers.get(&id).copied(),
+        }
+    }
+
+    /// Whether the variable `local` of `body` is one of its [`built_locals`].
+    fn is_built(&mut self, body: MirBody<'_>, local: LocalId) -> bool {
+        self.built
+            .entry(body.owner)
+            .or_insert_with(|| built_locals(self.mir, body))
+            .contains(&local)
+    }
+
+    /// The generic class of the program that `ty` is an instance of.
+    fn generic(&self, ty: TypeId) -> bool {
+        instance(self.types, ty)
+            .is_some_and(|found| !found.args.is_empty() && self.mir.has_class(found.class))
+    }
+
+    /// `ty`, an instance type, as the instance of its ancestor `class` it is.
+    fn as_ancestor(&mut self, ty: TypeId, class: Symbol) -> Option<TypeId> {
+        let mut current = ty;
+        for _ in 0..=self.mir.classes.len() {
+            let own = instance(self.types, current)?;
+            if own.class == class {
+                return Some(current);
+            }
+            let declared = self.mir.classes.iter().find(|it| it.name == own.class)?;
+            let base = declared.base?;
+            let at = bindings(&declared.type_params, own.args);
+            let args = declared
+                .base_args
+                .iter()
+                .map(|arg| substitute_and_intern(self.types, *arg, &at))
+                .collect();
+            current = self.types.intern(Type::Class { name: base, args });
+        }
+        None
+    }
+
+    /// Every write the bodies of the program do themselves.
+    fn own_writes(&mut self) -> Vec<Write<'mir>> {
+        let mut found = Vec::new();
+        for body in self.mir.bodies() {
+            let Some(function) = self.function_of(body.owner) else {
+                continue;
+            };
+            for (base, ty, key) in body_writes(self.mir, body) {
+                let mut seen = receiver_types(self.types, ty);
+                seen.retain(|through| self.generic(*through));
+                if seen.is_empty() || base.is_some_and(|local| self.is_built(body, local)) {
+                    continue;
+                }
+                let param = base.and_then(|local| position(body, local));
+                found.extend(seen.into_iter().map(|through| Write {
+                    function,
+                    through,
+                    key,
+                    param,
+                }));
+            }
+        }
+        found
+    }
+
+    /// What the call `site` makes of the type parameters of `target`, a function it may
+    /// run: once for each type its receiver may have, for a method.
+    fn at_call(&mut self, site: &Site<'mir>, target: &MirFunction) -> Vec<Bindings> {
+        let stated: Bindings = target
+            .type_params
+            .iter()
+            .filter_map(|param| match site.stated.of(param.name) {
+                Some(TypeArgumentValue::Resolved(ty)) => Some((param.name, ty)),
+                _ => None,
+            })
+            .collect();
+        // A method takes the parameters of its class from the object it is called on.
+        let HirOrigin::ClassMethod { class, .. } = target.origin else {
+            return vec![stated];
+        };
+        let Some(receiver) = site.args.first().and_then(|given| given.ty) else {
+            return vec![stated];
+        };
+        receiver_types(self.types, receiver)
+            .into_iter()
+            .filter_map(|seen| {
+                let mut at = self.of_receiver(seen, class)?;
+                at.extend(&stated);
+                Some(at)
+            })
+            .collect()
+    }
+
+    /// The type parameters of `class`, a method of which a call on a value of type
+    /// `receiver` may run: those the type says. `None` if no such call runs it.
+    fn of_receiver(&mut self, receiver: TypeId, class: Symbol) -> Option<Bindings> {
+        let own = self.mir.classes.iter().find(|it| it.name == class)?;
+        if let Some(seen) = self.as_ancestor(receiver, class) {
+            return Some(bindings(&own.type_params, instance(self.types, seen)?.args));
+        }
+        // Through an interface or a type parameter, the object's own method takes the
+        // value, at the object's own type.
+        let shown = instance(self.types, receiver)?;
+        // A method that overrides the one the call names.
+        let args = own
+            .type_params
+            .iter()
+            .map(|param| self.types.intern(Type::TypeParam { name: param.name }))
+            .collect();
+        let itself = self.types.intern(Type::Class { name: class, args });
+        let base = self.as_ancestor(itself, shown.class)?;
+        let params = instance(self.types, base)?.args;
+        Some(
+            params
+                .into_iter()
+                .zip(shown.args)
+                .filter_map(|(param, given)| match self.types.get(param) {
+                    Some(Type::TypeParam { name }) => Some((*name, given)),
+                    _ => None,
+                })
+                .collect(),
+        )
+    }
+
+    /// What `write`, in a function that the call `site` may run, is there, `at` being
+    /// what the call makes of its type parameters. `None` where the handle only holds
+    /// objects made at the type it is written through.
+    fn from_call(
+        &mut self,
+        write: Write<'mir>,
+        site: &Site<'mir>,
+        at: &Bindings,
+    ) -> Option<Write<'mir>> {
+        let through = substitute_and_intern(self.types, write.through, at);
+        let handle = write
+            .param
+            .and_then(|index| site.args.get(index)?.local)
+            .filter(|local| {
+                site.body
+                    .local_decl(*local)
+                    .is_some_and(|decl| peel_optional(self.types, decl.ty).0 == through)
+            });
+        if handle.is_some_and(|local| self.is_built(site.body, local)) {
+            return None;
+        }
+        Some(Write {
+            function: self.function_of(site.body.owner)?,
+            through,
+            param: handle.and_then(|local| position(site.body, local)),
+            ..write
+        })
+    }
+
+    /// The types of the handles that the program writes through, with what it writes.
+    fn concrete_writes(&mut self) -> HashSet<(TypeId, PropertyKey<'mir>)> {
+        let mut found = HashSet::new();
+        let mut pending = self.own_writes();
+        if pending.is_empty() {
+            return found;
+        }
+        let calls = Calls::of(self.mir);
+        let mut seen: HashSet<Write<'mir>> = pending.iter().copied().collect();
+        while let Some(write) = pending.pop() {
+            if !mentions_param(self.types, write.through) {
+                found.insert((write.through, write.key));
+                continue;
+            }
+            let Some(target) = self.mir.function(write.function) else {
+                continue;
+            };
+            for site in calls.that_may_run(write.function, target) {
+                for at in self.at_call(site, target) {
+                    // A parameter that the call says nothing of.
+                    let unsaid = !names_only(self.types, write.through, &at);
+                    let Some(next) = self.from_call(write, site, &at) else {
+                        continue;
+                    };
+                    if unsaid || nesting(self.types, next.through) > MAX_NESTING {
+                        let every = self.instances_of(write.through);
+                        found.extend(every.into_iter().map(|through| (through, write.key)));
+                    } else if seen.insert(next) {
+                        pending.push(next);
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// Those of the types `instances` whose objects are instances of `class`.
+    fn objects_of(
+        &mut self,
+        instances: &[TypeId],
+        class: Symbol,
+        declared: &HashMap<Symbol, Record>,
+    ) -> Vec<Object> {
+        let mut found = Vec::new();
+        for held in instances.iter().copied() {
+            let is_one = instance(self.types, held)
+                .and_then(|own| declared.get(&own.class))
+                .is_some_and(|own| own.ancestry.contains(&class));
+            if is_one
+                && let Some(shown) = self.as_ancestor(held, class)
+                && let Some(Seen::Record(owner, stored)) = seen_as(self.types, declared, held)
+            {
+                found.push(Object {
+                    held,
+                    shown,
+                    owner,
+                    stored,
+                });
+            }
+        }
+        found
+    }
+
+    /// The types at known arguments of the class that `ty` is an instance of.
+    fn instances_of(&self, ty: TypeId) -> Vec<TypeId> {
+        let class = instance(self.types, ty).map(|found| found.class);
+        type_ids(self.types)
+            .filter(|other| {
+                instance(self.types, *other).map(|found| found.class) == class
+                    && !mentions_param(self.types, *other)
+            })
+            .collect()
+    }
+}
+
+/// What the objects of one instance type are to a class they are instances of.
+struct Object {
+    /// Their type.
+    held: TypeId,
+    /// The instance of that class they are.
+    shown: TypeId,
+    /// Their own class.
+    owner: Symbol,
+    /// The properties they store.
+    stored: Vec<Property>,
+}
+
+/// Every type of `types`.
+fn type_ids(types: &TypeInterner) -> impl Iterator<Item = TypeId> + use<> {
+    (0..u32::try_from(types.all().len()).unwrap_or(u32::MAX)).map(TypeId)
+}
+
+/// Whether every type parameter in `ty` is one that `at` says the type of.
+fn names_only(types: &TypeInterner, ty: TypeId, at: &Bindings) -> bool {
+    types.get(ty).is_none_or(|found| {
+        !matches!(found, Type::TypeParam { name } if !at.contains_key(name))
+            && found.children().all(|child| names_only(types, child, at))
+    })
+}
+
+/// The writes of `mir` in instances of generic classes through another instantiation,
+/// their types interned in `types`, which has those of `mir`.
+#[must_use]
+pub fn instance_writes(mir: &Mir, types: &mut TypeInterner) -> Vec<InstanceWrite> {
+    if mir.classes.iter().all(|class| class.type_params.is_empty()) {
+        return Vec::new();
+    }
+    let mut search = Search {
+        mir,
+        types,
+        makers: mir.closure_owners(),
+        built: HashMap::new(),
+    };
+    let writes = search.concrete_writes();
+    if writes.is_empty() {
+        return Vec::new();
+    }
+    let instances: Vec<TypeId> = type_ids(search.types)
+        .filter(|ty| {
+            instance(search.types, *ty).is_some_and(|found| mir.has_class(found.class))
+                && !mentions_param(search.types, *ty)
+        })
+        .collect();
+    let declared = records(mir, search.types);
+    let mut found = Vec::new();
+    let mut objects: HashMap<Symbol, Vec<Object>> = HashMap::new();
+    for (through, key) in writes {
+        let (Some(handle), Some(view)) = (
+            instance(search.types, through),
+            seen_as(search.types, &declared, through),
+        ) else {
+            continue;
+        };
+        let class = handle.class;
+        let held = objects
+            .entry(class)
+            .or_insert_with(|| search.objects_of(&instances, class, &declared));
+        for object in held.iter().filter(|object| object.shown != through) {
+            for own in object.stored.iter().filter(|own| own.is(key)) {
+                if let Some(wide) = view.property(own)
+                    && leaves(search.types, own.ty, wide)
+                {
+                    found.push(InstanceWrite {
+                        owner: object.owner,
+                        held: object.held,
+                        property: own.symbol,
+                        class,
+                        through,
+                        wide,
+                    });
+                }
+            }
+        }
+    }
+    found
+}
+
+/// `params` with the type each is given.
+fn bindings(params: &[smelt_hir::TypeParamDef], args: Vec<TypeId>) -> Bindings {
+    params.iter().map(|param| param.name).zip(args).collect()
+}
+
+/// The position of the parameter `local` of `body`, a function.
+fn position(body: MirBody<'_>, local: LocalId) -> Option<usize> {
+    matches!(body.owner, BodyOwner::Function(_))
+        .then(|| body.params.iter().position(|param| *param == local))
+        .flatten()
+}
+
+/// The object and the property of each write in `body`, with the variable that holds the
+/// object where one does.
+fn body_writes<'mir>(
+    mir: &'mir Mir,
+    body: MirBody<'mir>,
+) -> Vec<(Option<LocalId>, TypeId, PropertyKey<'mir>)> {
+    let mut found = Vec::new();
+    for block in body.blocks {
+        for statement in &block.statements {
+            if let Statement::AssignPlace {
+                place: place @ Place::Global { .. },
+                ..
+            } = statement
+            {
+                found.extend(
+                    PropertyKey::of_place(mir, body, place).map(|(ty, key)| (None, ty, key)),
+                );
+            } else if let Some((base, key)) = written_property(statement)
+                && let Some(decl) = body.local_decl(base)
+            {
+                found.push((Some(base), decl.ty, key));
+            }
+        }
+        if let Some(Terminator::Call {
+            callee: Callee::Op(value, _),
+            ..
+        }) = &block.terminator
+            && let Some((base, key)) = changed_property(value)
+            && let Some(decl) = body.local_decl(base)
+        {
+            found.push((Some(base), decl.ty, key));
+        }
+    }
+    found
+}
+
+/// The locals of `body` that only ever hold objects made at the local's own type.
+fn built_locals(mir: &Mir, body: MirBody<'_>) -> HashSet<LocalId> {
+    let mut made: HashSet<LocalId> = HashSet::new();
+    let mut copied: Vec<(LocalId, LocalId)> = Vec::new();
+    let mut other: HashSet<LocalId> = body.params.iter().copied().collect();
+    other.extend(body.captures.iter().filter_map(|it| it.target_local));
+    // A closure may give a variable it shares another object.
+    other.extend(
+        body.blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .flat_map(|it| {
+                let Some(Rvalue::Closure { captures, .. }) = it.value() else {
+                    return Vec::new();
+                };
+                captures.iter().filter_map(Operand::local).collect()
+            }),
+    );
+    let ty = |local: LocalId| Some(peel_optional(&mir.types, body.local_decl(local)?.ty).0);
+    for block in body.blocks {
+        for statement in &block.statements {
+            let Some(dest) = statement.assigned_local() else {
+                continue;
+            };
+            match statement.value() {
+                Some(Rvalue::Struct { .. }) => {
+                    made.insert(dest);
+                }
+                Some(Rvalue::Use(operand))
+                    if operand.local().is_some_and(|from| ty(from) == ty(dest)) =>
+                {
+                    copied.extend(operand.local().map(|from| (dest, from)));
+                    made.insert(dest);
+                }
+                Some(_) | None => {
+                    other.insert(dest);
+                }
+            }
+        }
+        let Some(Terminator::Call { callee, dest, .. }) = &block.terminator else {
+            other.extend(block.terminator.iter().flat_map(Terminator::defs));
+            continue;
+        };
+        let constructs = match callee {
+            Callee::Static(id, _) => mir
+                .function(*id)
+                .is_some_and(|target| matches!(target.origin, HirOrigin::ClassConstructor { .. })),
+            Callee::BaseInit(_) => true,
+            Callee::Indirect(_) | Callee::Builtin(_) | Callee::Op(..) => false,
+        };
+        if constructs { &mut made } else { &mut other }.insert(*dest);
+    }
+    made.retain(|local| !other.contains(local));
+    loop {
+        let before = made.len();
+        for (dest, from) in &copied {
+            if !made.contains(from) {
+                made.remove(dest);
+            }
+        }
+        if made.len() == before {
+            return made;
+        }
+    }
+}
+
+/// An argument of a call.
+#[derive(Debug, Clone, Copy)]
+struct Given {
+    /// The variable it is, where it is one.
+    local: Option<LocalId>,
+    /// Its type, where the program states it.
+    ty: Option<TypeId>,
+}
+
+/// One call of a function of the program.
+struct Site<'mir> {
+    /// The body it is in.
+    body: MirBody<'mir>,
+    /// What it states of the callee's type parameters.
+    stated: &'mir TypeArguments,
+    /// Its arguments, a method's receiver first.
+    args: Vec<Given>,
+}
+
+/// The calls of a program.
+#[derive(Default)]
+struct Calls<'mir> {
+    /// Those of each function that is no method.
+    functions: HashMap<FuncId, Vec<Site<'mir>>>,
+    /// Those of a method, by its name: which one runs depends on the object.
+    methods: HashMap<Symbol, Vec<Site<'mir>>>,
+    /// The setters of the program, by the property.
+    setters: Vec<(Symbol, Symbol)>,
+}
+
+impl<'mir> Calls<'mir> {
+    /// The calls of `mir`.
+    fn of(mir: &'mir Mir) -> Self {
+        let setters = mir.classes.iter().flat_map(|class| &class.descriptors);
+        let mut found = Self {
+            setters: setters
+                .filter(|it| !it.is_static)
+                .filter_map(|it| Some((it.name, method_name(mir.function(it.setter?)?)?)))
+                .collect(),
+            ..Self::default()
+        };
+        for body in mir.bodies() {
+            found.add_calls(mir, body);
+            found.add_setters(mir, body);
+        }
+        found
+    }
+
+    /// Adds the calls that `body` names a function or a method in.
+    fn add_calls(&mut self, mir: &'mir Mir, body: MirBody<'mir>) {
+        let given = |operand: &Operand| Given {
+            local: operand.local(),
+            ty: operand_ty(mir, body, operand),
+        };
+        let site = |stated, args| Site { body, stated, args };
+        for block in body.blocks {
+            let called = match &block.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Static(id, stated),
+                    args,
+                    ..
+                }) => {
+                    let made = site(stated, args.iter().map(given).collect());
+                    match mir.function(*id).and_then(method_name) {
+                        Some(name) => self.methods.entry(name).or_default().push(made),
+                        None => self.functions.entry(*id).or_default().push(made),
+                    }
+                    None
+                }
+                Some(Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    ..
+                }) => Some(value.as_ref()),
+                _ => None,
+            };
+            let values = block.statements.iter().filter_map(Statement::value);
+            for value in values.chain(called) {
+                if let Rvalue::OptionalMethod {
+                    receiver,
+                    method,
+                    args,
+                    ..
+                }
+                | Rvalue::UnionMethod {
+                    receiver,
+                    method,
+                    args,
+                    ..
+                } = value
+                {
+                    let all = std::iter::once(receiver).chain(args).map(given).collect();
+                    let made = site(&TypeArguments::SYNTHESIZED_USE, all);
+                    self.methods.entry(*method).or_default().push(made);
+                } else if let Rvalue::ClosureCall { callee, args } = value
+                    && let Operand::Copy(Place::Field { base, field })
+                    | Operand::Move(Place::Field { base, field }) = callee
+                {
+                    // A method that some class overrides is called as a property.
+                    let object = Operand::Copy(Place::Local(*base));
+                    let all = std::iter::once(&object).chain(args).map(given).collect();
+                    let made = site(&TypeArguments::SYNTHESIZED_USE, all);
+                    self.methods.entry(*field).or_default().push(made);
+                }
+            }
+        }
+    }
+
+    /// Adds the writes in `body` of a property that some class has a setter for.
+    fn add_setters(&mut self, mir: &'mir Mir, body: MirBody<'mir>) {
+        if self.setters.is_empty() {
+            return;
+        }
+        for (local, ty, key) in body_writes(mir, body) {
+            for (_, setter) in self
+                .setters
+                .iter()
+                .filter(|(name, _)| key.names(mir, *name))
+            {
+                self.methods.entry(*setter).or_default().push(Site {
+                    body,
+                    stated: &TypeArguments::SYNTHESIZED_USE,
+                    args: vec![Given {
+                        local,
+                        ty: Some(ty),
+                    }],
+                });
+            }
+        }
+    }
+
+    /// The calls that may run the function `id`, which is `target`.
+    fn that_may_run(&self, id: FuncId, target: &MirFunction) -> impl Iterator<Item = &Site<'mir>> {
+        method_name(target)
+            .map_or_else(|| self.functions.get(&id), |name| self.methods.get(&name))
+            .into_iter()
+            .flatten()
+    }
+}
+
+/// The name of `function`, a method of a class that an object has.
+const fn method_name(function: &MirFunction) -> Option<Symbol> {
+    match function.origin {
+        HirOrigin::ClassMethod { method, .. } => Some(method),
+        HirOrigin::Body(_)
+        | HirOrigin::ClassConstructor { .. }
+        | HirOrigin::ClassStaticMethod { .. } => None,
+    }
+}

@@ -1191,6 +1191,23 @@ impl FunctionEmitter<'_> {
             )
     }
 
+    /// Whether `null` is a value of the union of `members`, as Rust text; `None` when
+    /// it never is. A type parameter answers with its argument.
+    fn union_takes_null(&self, members: &[TypeId]) -> Result<Option<String>, EmitError> {
+        let mut parameters = Vec::new();
+        for &member in members {
+            if let Some(Type::TypeParam { name }) = self.mir.types.get(member) {
+                parameters.push(format!(
+                    "<{} as SmeltFromUnknown>::TAKES_NULL",
+                    self.union_type_param_name(*name)?
+                ));
+            } else if self.holds_null(member) {
+                return Ok(Some("true".to_owned()));
+            }
+        }
+        Ok((!parameters.is_empty()).then(|| parameters.join(" || ")))
+    }
+
     /// Build the body of a union's `from_smelt_unknown` reconstruction.
     ///
     /// Erased values (object-field reads, erased returns, nullish-coalescing
@@ -3480,6 +3497,11 @@ pub(crate) fn emit_union_definitions(
                 "    const LIST_ITEM_KIND: &'static str = {:?};\n",
                 emitter.js_type_name(type_id)
             ));
+        }
+        if context.demand().has(Need::Strays)
+            && let Some(takes_null) = emitter.union_takes_null(members)?
+        {
+            output.push_str(&format!("    const TAKES_NULL: bool = {takes_null};\n"));
         }
         output.push_str(
             "    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }\n",

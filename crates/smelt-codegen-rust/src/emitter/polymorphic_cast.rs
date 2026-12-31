@@ -481,7 +481,11 @@ impl FunctionEmitter<'_> {
             return Ok(String::new());
         };
         let method_name = self.method_rust_name(method)?;
+        let of_views = self
+            .method_impl_owner()
+            .is_some_and(|owner| self.runs_on_views(owner, self.function));
         let mut arms = String::new();
+        let mut view_arms = String::new();
         for found in self.overrides(given_count)? {
             let Override {
                 concrete,
@@ -515,12 +519,30 @@ impl FunctionEmitter<'_> {
             arms.push_str(&format!(
                 "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{concrete_type}Inner{generics}>>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n"
             ));
+            if of_views {
+                let answer_of_view = self.write_override_forward(
+                    forward,
+                    &format!("smelt_handle.{method_name}{absences}"),
+                )?;
+                view_arms.push_str(&format!(
+                    "        if let Some(smelt_handle) = smelt_own.downcast_ref::<{concrete_type}{generics}>() {{ return {answer_of_view}; }}\n"
+                ));
+            }
         }
         if arms.is_empty() {
             return Ok(String::new());
         }
+        // A view has its object as one of the object's own class.
+        let through_view = if of_views {
+            format!(
+                "    if let Some(smelt_view) = self.smelt_view() {{\n        let smelt_own = smelt_view.{}();\n{view_arms}    }}\n",
+                crate::class_widening::overrides::OWN_CLASS
+            )
+        } else {
+            String::new()
+        };
         Ok(format!(
-            "    {{\n        let smelt_any = self.0.clone().smelt_any();\n{arms}        let _ = smelt_any;\n    }}\n"
+            "{through_view}    {{\n        let smelt_any = self.0.clone().smelt_any();\n{arms}        let _ = smelt_any;\n    }}\n"
         ))
     }
 

@@ -170,7 +170,125 @@ record_sound n ty ds p e σ r =
     go true true false true x y z w e = absurd (grind_qf e)
     go true false c true x y z w e = absurd (grind_qf e)
 
+-- What a write through a handle leaves in the object behind it: `instance_writes` in
+-- crates/smelt-mir/src/stray_properties/instance_writes.rs, `find_in_instances` in stray_storage.rs. An object
+-- has the type it was built at, `leaves h t` says that a value of the property at the type `t` may be none of
+-- the kind it has at `h`, and `ws` are the places that the program writes through. The property of the objects built
+-- at `h` keeps such a value beside its field where `marked` says so.
+unfoldable pub marked :
+    (ℕ → ℕ → Bool) → (ℕ → ℕ) → (ℕ → Bool) → List Def → List ℕ → ℕ → Bool
+marked leaves ty s ds [] h = false
+marked leaves ty s ds (w ∷ ws) h =
+    (leaves h (ty w) && (viewed ty ds (ty w) && not (s w))) || marked leaves ty s ds ws h
+
+unfoldable pub keeps_beside :
+    ℕ → (ℕ → ℕ → Bool) → (ℕ → ℕ) → List Def → List ℕ → ℕ → Bool
+keeps_beside n leaves ty ds ws h =
+    marked leaves ty (λ k. built n ty ds k && closed ty (built n ty ds) ds) ds ws h
+
+-- the type of the object that each place holds; at first none does, which is no object of another type
+unfoldable pub hold : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ
+hold σ p v k = cond (eqb k p) v (σ k)
+
+pub data Hands (ty σ : ℕ → ℕ) (p : ℕ) : Source → ℕ → Type 0 where
+  new : Hands ty σ p made (ty p)
+  passed : {q : ℕ} → Hands ty σ p (copy q) (σ q)
+  any : (o : ℕ) → Hands ty σ p other o
+
+pub data Moves (ty : ℕ → ℕ) (ds : List Def) : (ℕ → ℕ) → Type 0 where
+  begin : Moves ty ds ty
+  step : {σ : ℕ → ℕ} {i : ℕ} {d : Def} {o : ℕ} → Moves ty ds σ → At 0 i ds d
+      → Hands ty σ d.0 d.1 o → Moves ty ds (hold σ d.0 o)
+
+hold_cases : (σ : ℕ → ℕ) (p v k : ℕ) (P : ℕ → ℕ → Type 0) → P p v → P k (σ k) → P k (hold σ p v k)
+unfolding hold
+hold_cases σ p v k P a b = go (eqb k p) refl
+  where
+    go : (c : Bool) → eqb k p ≡ c → P k (cond c v (σ k))
+    go true e = subst (λ x. P x v) (sym (same_place k p e)) a
+    go false e = b
+
+-- a place holds an object of its own type, or a conversion ends at its type
+strange : (ty : ℕ → ℕ) (ds : List Def) (σ : ℕ → ℕ) → Moves ty ds σ
+    → (k : ℕ) → eqb (σ k) (ty k) ≡ false → viewed ty ds (ty k) ≡ true
+unfolding converts
+strange ty ds σ begin k = λ h. absurd (grind_qf h)
+strange ty ds σ (step {σ = ρ} {i = i} {d = d} {o = o} r t g) k =
+    hold_cases ρ d.0 o k (λ x b. eqb b (ty x) ≡ false → viewed ty ds (ty x) ≡ true)
+      (given (strange ty ds ρ r) d.1 (found ty 0 i d ds t) o g) (strange ty ds ρ r k)
+  where
+    copied : ((q : ℕ) → eqb (ρ q) (ty q) ≡ false → viewed ty ds (ty q) ≡ true)
+        → (q : ℕ) → (converts ty d.0 (copy q) ≡ true → viewed ty ds (ty d.0) ≡ true)
+        → (c : Bool) → eqb (ty q) (ty d.0) ≡ c → eqb (ρ q) (ty d.0) ≡ false → viewed ty ds (ty d.0) ≡ true
+    copied known q f true c h =
+        let e = same_place (ty q) (ty d.0) c in
+        subst (λ x. viewed ty ds x ≡ true) e
+          (known q (subst (λ x. eqb (ρ q) x ≡ false) (sym e) h))
+    copied known q f false c h = f (grind_qf c)
+    given : ((q : ℕ) → eqb (ρ q) (ty q) ≡ false → viewed ty ds (ty q) ≡ true)
+        → (s : Source) → (converts ty d.0 s ≡ true → viewed ty ds (ty d.0) ≡ true)
+        → (b : ℕ) → Hands ty ρ d.0 s b → eqb b (ty d.0) ≡ false → viewed ty ds (ty d.0) ≡ true
+    given known made f b new h = absurd (grind_qf h)
+    given known (copy q) f b passed h = copied known q f (eqb (ty q) (ty d.0)) refl h
+    given known other f b (any o) h = f refl
+
+-- a place that only gets what is built here holds an object of its own type
+at_home : (ty : ℕ → ℕ) (s : ℕ → Bool) (ds : List Def) → closed ty s ds ≡ true
+    → (σ : ℕ → ℕ) → Moves ty ds σ → (k : ℕ) → s k ≡ true → σ k ≡ ty k
+unfolding keeps
+at_home ty s ds c σ begin k = λ h. refl
+at_home ty s ds c σ (step {σ = ρ} {i = i} {d = d} {o = o} r t g) k =
+    hold_cases ρ d.0 o k (λ x b. s x ≡ true → b ≡ ty x)
+      (λ h. given (at_home ty s ds c ρ r) d.1 o g (stands_at ty s 0 i d ds t c h))
+      (at_home ty s ds c ρ r k)
+  where
+    given : ((q : ℕ) → s q ≡ true → ρ q ≡ ty q)
+        → (a : Source) (b : ℕ) → Hands ty ρ d.0 a b → keeps ty s d.0 a ≡ true → b ≡ ty d.0
+    given known made b new e = refl
+    given known (copy q) b passed e =
+        let h = both (eqb (ty q) (ty d.0)) (s q) e in known q h.1 ∙ same_place (ty q) (ty d.0) h.0
+    given known other b (any o) e = absurd (grind_qf e)
+
+unmarked : (leaves : ℕ → ℕ → Bool) (ty : ℕ → ℕ) (s : ℕ → Bool) (ds : List Def) (h : ℕ)
+    (n i w : ℕ) (ws : List ℕ) → At n i ws w → marked leaves ty s ds ws h ≡ false
+    → (leaves h (ty w) && (viewed ty ds (ty w) && not (s w))) ≡ false
+unfolding marked
+unmarked leaves ty s ds h n i w [] t e = elim t [ ]
+unmarked leaves ty s ds h n i w (x ∷ ws) here e = grind_qf e
+unmarked leaves ty s ds h n i w (x ∷ ws) (there t) e =
+    unmarked leaves ty s ds h (suc n) i w ws t (grind_qf e)
+
+-- Where the property of the objects built at a type is not marked, every value that the program writes to it, through
+-- whatever handle, is of a kind it has there: its field holds the value.
+pub written_sound : (n : ℕ) (leaves : ℕ → ℕ → Bool) (ty : ℕ → ℕ) (ds : List Def) (ws : List ℕ)
+    → ((t : ℕ) → leaves t t ≡ false)
+    → (σ : ℕ → ℕ) → Moves ty ds σ → (i w : ℕ) → At 0 i ws w
+    → keeps_beside n leaves ty ds ws (σ w) ≡ false → leaves (σ w) (ty w) ≡ false
+unfolding keeps_beside
+written_sound n leaves ty ds ws alike σ r i w t e =
+    go (eqb (σ w) (ty w)) (built n ty ds w) (closed ty (built n ty ds) ds) refl refl refl
+      (unmarked leaves ty (λ k. built n ty ds k && closed ty (built n ty ds) ds) ds (σ w) 0 i w ws t e)
+  where
+    home : σ w ≡ ty w → leaves (σ w) (ty w) ≡ false
+    home e = subst (λ x. leaves x (ty w) ≡ false) (sym e) (alike (ty w))
+    go : (a b c : Bool) → eqb (σ w) (ty w) ≡ a → built n ty ds w ≡ b → closed ty (built n ty ds) ds ≡ c
+        → (leaves (σ w) (ty w) && (viewed ty ds (ty w) && not (built n ty ds w && closed ty (built n ty ds) ds))) ≡ false
+        → leaves (σ w) (ty w) ≡ false
+    go true b c x y z m = home (same_place (σ w) (ty w) x)
+    go false true true x y z m = home (at_home ty (built n ty ds) ds z σ r w y)
+    go false false c x y z m = grind_qf (m, strange ty ds σ r w x, y)
+    go false true false x y z m = grind_qf (m, strange ty ds σ r w x, z)
+
+-- The type 0 is `unknown`, whose property takes every value.
+unfoldable pub other_kind : ℕ → ℕ → Bool
+other_kind h t = not (eqb h t) && not (eqb h 0)
+
+-- is the property of the objects of one of the types `hs` marked?
+unfoldable pub beside : ℕ → (ℕ → ℕ) → List Def → List ℕ → List ℕ → Bool
+beside n ty ds ws [] = false
+beside n ty ds ws (h ∷ hs) = keeps_beside n other_kind ty ds ws h || beside n ty ds ws hs
+
 -- to unfold this is to unfold the functions that a case runs
 unfoldable pub runs : Unit {0}
-unfolding converts viewed keeps stands built closed read
+unfolding converts viewed keeps stands built closed read marked keeps_beside other_kind beside
 runs = tt

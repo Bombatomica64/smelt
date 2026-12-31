@@ -713,8 +713,12 @@ impl EmitContext {
         // The widened generic classes (`crate::class_widening`), decided over
         // the handle arguments each class carries.
         let type_param_elision = crate::generic_elision::compute(mir);
-        let widened_classes =
-            crate::class_widening::widened_classes(mir, &reference_classes, &type_param_elision);
+        let widened_classes = crate::class_widening::widened_classes(
+            mir,
+            &reference_classes,
+            &type_param_elision,
+            &planned.strays,
+        );
         let viewed_handles = crate::viewed_handles::viewed_handles(mir, &widened_classes);
         let built_handles = crate::viewed_handles::built_handles(mir, &viewed_handles);
         // Every declared item's Rust name, decided once by identity; see

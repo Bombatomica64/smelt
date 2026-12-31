@@ -65,6 +65,8 @@
     reason = "widening helpers are shared by the storage emitters and the function emitter"
 )]
 
+pub(crate) mod overrides;
+
 use std::collections::HashSet;
 
 use smelt_hir::{Symbol, Type, TypeId};
@@ -146,13 +148,16 @@ fn widenable(
 ///
 /// A class is widened when the program names it at carried arguments
 /// mentioning the erased type (`Parser<unknown>`, `Parser<any>`, `Box<unknown[]>`): that is
-/// the instantiation any other one can flow to without a cast. Every generic
+/// the instantiation any other one can flow to without a cast. It is one too when the
+/// program writes to an object through another instantiation than its own. Every generic
 /// ancestor of a widened class is widened too, so a view can answer its
-/// upcasts with views of its own.
+/// upcasts with views of its own. So is every generic subclass where the program
+/// writes through a view: the view runs the methods it overrides ([`overrides`]).
 pub(crate) fn widened_classes(
     mir: &Mir,
     references: &HashSet<Symbol>,
     elision: &crate::generic_elision::TypeParamElision,
+    strays: &crate::stray_storage::StrayPlan,
 ) -> HashSet<Symbol> {
     let mut widened = HashSet::new();
     for ty in mir.types.all() {
@@ -173,6 +178,7 @@ pub(crate) fn widened_classes(
             .retain_carried(*name, args.iter().collect())
             .into_iter()
             .any(|arg| mentions_unknown(mir, *arg, &mut seen))
+            || strays.written_instances().contains(name)
         {
             widened.insert(*name);
         }
@@ -188,6 +194,20 @@ pub(crate) fn widened_classes(
         if widenable(references, elision, base) && widened.insert(base.name) {
             pending.push(base.name);
         }
+    }
+    while strays.writes_through_instances() {
+        let below: Vec<Symbol> = mir
+            .classes
+            .iter()
+            .filter(|class| class.base.is_some_and(|base| widened.contains(&base)))
+            .filter(|class| !widened.contains(&class.name))
+            .filter(|class| widenable(references, elision, class))
+            .map(|class| class.name)
+            .collect();
+        if below.is_empty() {
+            break;
+        }
+        widened.extend(below);
     }
     widened
 }
@@ -270,6 +290,8 @@ pub(crate) struct WidenedField {
     /// whether it mentions the class's parameters. A view hands out the
     /// source's callable behind an adapter converting exactly those.
     pub(crate) callable: Option<CallableSlot>,
+    /// For the slot of a method that runs on a view: that method, on `self`.
+    pub(crate) method: Option<String>,
     /// For a record over the class's parameters whose handle can be seen at
     /// other type arguments (`crate::view_retarget`): how.
     pub(crate) record: Option<RecordSlot>,
@@ -722,7 +744,9 @@ impl KeptValue {
         Ok(Self {
             key: key_text(mir, own.name),
             is_fresh: fresh.is_some(),
-            has_setter: context.is_live_class(class) && context.erased_view_write_through(),
+            has_setter: context.is_live_class(class)
+                && (context.erased_view_write_through()
+                    || context.strays().writes_through_instances()),
             seen: seen_text(
                 mir,
                 own.name,
@@ -746,19 +770,27 @@ impl KeptValue {
         )
     }
 
-    /// What a view does first with a write of the property, `erased` as an untyped value:
-    /// `holder.value = "text"`, where `holder` is a `Holder<unknown>` built with a number.
-    /// The object behind another view is asked by that one.
-    fn view_write_text(&self, written: &str, erased: &str) -> String {
+    /// What a view does first with a write of the property, `erased` as an untyped value,
+    /// if `when`: `holder.value = "text"`, where `holder` is a `Holder<unknown>` built
+    /// with a number.
+    fn view_write_text(&self, when: Option<&str>, erased: &str) -> String {
         if !self.has_setter {
             return String::new();
         }
-        format!(
-            "if {written}!self.source.smelt_is_view() {{ let smelt_live: ::std::rc::Rc<dyn SmeltLiveObject> = ::std::rc::Rc::new(self.source.clone()); return smelt_live_set(&smelt_live, smelt_text!({}), {erased}); }} ",
+        let given = format!(
+            "return self.{KEPT_SETTER}(smelt_text!({}), {erased});",
             self.key
+        );
+        when.map_or_else(
+            || format!("{given} "),
+            |test| format!("if {test} {{ {given} }} "),
         )
     }
 }
+
+/// The method of a view that gives a property of the object behind it an untyped value:
+/// the object keeps one that its field cannot hold.
+const KEPT_SETTER: &str = "smelt_set_kept";
 
 /// The fields of widened `class` (its own and every inherited one, each at the
 /// type its declaring level stores it at).
@@ -768,6 +800,11 @@ pub(crate) fn widened_fields(
     class: &MirClass,
 ) -> Result<Vec<WidenedField>, crate::EmitError> {
     let scoped: HashSet<Symbol> = class.type_params.iter().map(|param| param.name).collect();
+    let host = mir
+        .functions
+        .first()
+        .ok_or_else(|| crate::EmitError::new("a class needs a function to render in"))?;
+    let emitter = crate::emitter::FunctionEmitter::for_record_item(mir, context, host, class.name)?;
     let mut fields = Vec::new();
     for field in crate::classes::effective_class_fields(mir, class) {
         let stored_ty = crate::class_polymorphism::redeclared_field_storage(
@@ -881,6 +918,9 @@ pub(crate) fn widened_fields(
             generic: mentioned.iter().any(|param| scoped.contains(param)),
             presence,
             callable,
+            method: emitter
+                .viewed_slot(class, field.name)?
+                .map(RustExpr::into_string),
             record,
             erase,
             kept,
@@ -956,6 +996,8 @@ pub(crate) struct WidenedClass<'a> {
     pub(crate) has_proto_entries: bool,
     /// The instantiations a placeholder can exist at ([`viewable_instantiations`]).
     pub(crate) viewable: Vec<String>,
+    /// The subclasses a view hands its object as ([`overrides`]).
+    pub(crate) subclasses: Vec<overrides::Subclass>,
 }
 
 /// The hidden view slot's Rust type for widened class `name` at `type_args`.
@@ -993,6 +1035,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
         needs_unknown,
         has_proto_entries,
         viewable,
+        subclasses,
     } = class;
     let may_view = if viewable.is_empty() {
         "false".to_owned()
@@ -1043,12 +1086,34 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
     }
     if *polymorphic {
         declared.push("fn smelt_any(&self) -> ::std::rc::Rc<dyn ::std::any::Any>;".to_owned());
-        implemented.push("fn smelt_any(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { ::std::rc::Rc::clone(&self.source.0).smelt_any() }".to_owned());
+        // The cell of a class without subclasses implements the trait of each ancestor, and
+        // every one of those has these two.
+        let cell = match upcasts.first() {
+            Some((_, ancestor, args)) if !*own_trait && upcasts.len() > 1 => format!(
+                "<_ as {}{}>::",
+                crate::class_polymorphism::cell_trait_name(ancestor),
+                source_side(args, idents)
+            ),
+            _ => String::new(),
+        };
+        let (any, class_name) = if cell.is_empty() {
+            (
+                "::std::rc::Rc::clone(&self.source.0).smelt_any()".to_owned(),
+                "self.source.0.smelt_class_name()".to_owned(),
+            )
+        } else {
+            (
+                format!("{cell}smelt_any(::std::rc::Rc::clone(&self.source.0))"),
+                format!("{cell}smelt_class_name(&*self.source.0)"),
+            )
+        };
+        implemented.push(format!(
+            "fn smelt_any(&self) -> ::std::rc::Rc<dyn ::std::any::Any> {{ {any} }}"
+        ));
         declared.push("fn smelt_class_name(&self) -> &'static str;".to_owned());
-        implemented.push(
-            "fn smelt_class_name(&self) -> &'static str { self.source.0.smelt_class_name() }"
-                .to_owned(),
-        );
+        implemented.push(format!(
+            "fn smelt_class_name(&self) -> &'static str {{ {class_name} }}"
+        ));
         for (method, ancestor, ancestor_args) in upcasts {
             let ancestor_cell = crate::class_polymorphism::cell_trait_name(ancestor);
             declared.push(format!(
@@ -1072,6 +1137,24 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             ));
         }
     }
+    if !subclasses.is_empty() {
+        let (signature, body) = overrides::own_class_text(idents, subclasses);
+        declared.push(signature);
+        implemented.push(body);
+    }
+    if fields
+        .iter()
+        .filter_map(|field| field.kept.as_ref())
+        .any(|kept| kept.has_setter)
+    {
+        let signature =
+            format!("fn {KEPT_SETTER}(&self, key: &'static JsString, value: SmeltUnknown)");
+        declared.push(format!("{signature};"));
+        // The object behind another view is asked through that one.
+        implemented.push(format!(
+            "{signature} {{ if let Some(smelt_view) = self.source.smelt_view() {{ return smelt_view.{KEPT_SETTER}(key, value); }} let smelt_live: ::std::rc::Rc<dyn SmeltLiveObject> = ::std::rc::Rc::new(self.source.clone()); smelt_live_set(&smelt_live, key, value); }}"
+        ));
+    }
     // The handle's accessors and the class's per-field adapters.
     let mut inherent = String::new();
     for field in fields {
@@ -1082,6 +1165,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             generic,
             presence,
             callable: held_callable,
+            method,
             record: held_record,
             erase,
             kept,
@@ -1170,7 +1254,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
                         "{}*self.source.{write}() = {};",
                         kept.as_ref()
                             .map_or_else(String::new, |it| it.view_write_text(
-                                "value.is_present() && ",
+                                Some("value.is_present()"),
                                 &format!("{name}::{type_args}::{erase_fn}(value.value())")
                             )),
                         converted(
@@ -1190,7 +1274,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
                         "{}*self.source.{write}() = {name}::{source_args}::{extract_fn}({name}::{type_args}::{erase_fn}(&value));",
                         kept.as_ref()
                             .map_or_else(String::new, |it| it.view_write_text(
-                                "",
+                                None,
                                 &format!("{name}::{type_args}::{erase_fn}(&value)")
                             ))
                     ),
@@ -1231,7 +1315,10 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
         };
         let (on_read, on_write) = if forwarded {
             (
-                format!("return SmeltFieldRead::Owned(smelt_view.{view_read}());"),
+                method.as_ref().map_or_else(
+                    || format!("return SmeltFieldRead::Owned(smelt_view.{view_read}());"),
+                    |own| format!("let _ = smelt_view; return SmeltFieldRead::Owned({own});"),
+                ),
                 format!(
                     "let smelt_value = smelt_view.{view_read}(); return SmeltFieldWrite::converted(smelt_value, move |smelt_value| smelt_view.{view_write}(smelt_value));"
                 ),
@@ -1318,8 +1405,35 @@ pub(crate) fn viewable_instantiations(
 ) -> Result<Vec<String>, crate::EmitError> {
     let none = HashSet::new();
     let mut handles = Vec::new();
+    for (ty, _) in viewable_types(mir, context, class) {
+        let handle = crate::emitter::FunctionEmitter::rust_type_with_scoped_type_params(
+            mir,
+            context,
+            ty,
+            &crate::type_substitution::TypeSubstitution::lexical(&none),
+        )?;
+        if !handle.is_inferred() && !handles.iter().any(|known| known == handle.as_str()) {
+            handles.push(handle.into_string());
+        }
+    }
+    for handle in overrides::handed_instantiations(mir, context, class)? {
+        if !handles.contains(&handle) {
+            handles.push(handle);
+        }
+    }
+    Ok(handles)
+}
+
+/// The concrete types of widened `class` whose handles may be views, with the type
+/// arguments each carries.
+fn viewable_types(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    class: Symbol,
+) -> Vec<(TypeId, Vec<TypeId>)> {
+    let mut found = Vec::new();
     for (index, ty) in mir.types.all().iter().enumerate() {
-        let Type::Class { name, args } = ty else {
+        let (Type::Class { name, args }, Ok(id)) = (ty, u32::try_from(index)) else {
             continue;
         };
         if *name != class {
@@ -1327,28 +1441,16 @@ pub(crate) fn viewable_instantiations(
         }
         let carried = context
             .type_param_elision()
-            .retain_carried(*name, args.iter().collect());
+            .retain_carried(*name, args.clone());
         let mut params = HashSet::new();
         for arg in &carried {
-            crate::generic_bindings::collect_type_param_occurrences(mir, **arg, &mut params);
+            crate::generic_bindings::collect_type_param_occurrences(mir, *arg, &mut params);
         }
-        let Ok(id) = u32::try_from(index) else {
-            continue;
-        };
-        if !params.is_empty() || !handle_may_be_view(mir, context, TypeId(id)) {
-            continue;
-        }
-        let handle = crate::emitter::FunctionEmitter::rust_type_with_scoped_type_params(
-            mir,
-            context,
-            TypeId(id),
-            &crate::type_substitution::TypeSubstitution::lexical(&none),
-        )?;
-        if !handle.is_inferred() && !handles.iter().any(|known| known == handle.as_str()) {
-            handles.push(handle.into_string());
+        if params.is_empty() && handle_may_be_view(mir, context, TypeId(id)) {
+            found.push((TypeId(id), carried));
         }
     }
-    Ok(handles)
+    found
 }
 
 /// The bare parameter list `params` (`<A, B>`) with each parameter bounded by
@@ -1440,21 +1542,30 @@ pub(crate) fn instantiation_origins(
 
 /// Whether a view of some widened class holds a list over the class's parameters,
 /// which is linked to its source's.
-pub(crate) fn program_views_lists(mir: &Mir, references: &HashSet<Symbol>) -> bool {
-    widened_classes(mir, references, &crate::generic_elision::compute(mir))
-        .into_iter()
-        .filter_map(|name| find_class(mir, name))
-        .any(|class| {
-            crate::classes::effective_class_fields(mir, class)
-                .iter()
-                .any(|field| {
-                    let mut mentioned = HashSet::new();
-                    crate::generic_bindings::collect_type_param_occurrences(
-                        mir,
-                        field.ty,
-                        &mut mentioned,
-                    );
-                    matches!(mir.types.get(field.ty), Some(Type::List(_))) && !mentioned.is_empty()
-                })
-        })
+pub(crate) fn program_views_lists(
+    mir: &Mir,
+    references: &HashSet<Symbol>,
+    strays: &crate::stray_storage::StrayPlan,
+) -> bool {
+    widened_classes(
+        mir,
+        references,
+        &crate::generic_elision::compute(mir),
+        strays,
+    )
+    .into_iter()
+    .filter_map(|name| find_class(mir, name))
+    .any(|class| {
+        crate::classes::effective_class_fields(mir, class)
+            .iter()
+            .any(|field| {
+                let mut mentioned = HashSet::new();
+                crate::generic_bindings::collect_type_param_occurrences(
+                    mir,
+                    field.ty,
+                    &mut mentioned,
+                );
+                matches!(mir.types.get(field.ty), Some(Type::List(_))) && !mentioned.is_empty()
+            })
+    })
 }

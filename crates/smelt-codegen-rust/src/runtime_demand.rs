@@ -1768,7 +1768,7 @@ impl RuntimeDemand {
             demand.add(Need::Unknown);
         }
         // So is a list read through a view of a generic class's instance.
-        if crate::class_widening::program_views_lists(mir, reference_classes) {
+        if crate::class_widening::program_views_lists(mir, reference_classes, strays) {
             demand.add(Need::ViewedLists);
         }
         // A list of one at a slot of the other is the same array there.
