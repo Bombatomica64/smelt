@@ -1112,17 +1112,7 @@ impl FunctionEmitter<'_> {
                     ),
                 ))
                 .owned();
-                let list = coercion::erased_to_bounded_list_expr(
-                    &present,
-                    None,
-                    &self.carrier_expr(
-                        self.carrier()?,
-                        &RustExpr::atom("SmeltUnknown::String(smelt_ch)"),
-                    ),
-                    *count,
-                    None,
-                    (coercion::ContainerAdoption::None, None),
-                );
+                let list = self.read_items(&present, *count)?;
                 // Taken in place into an erased local, the items are an erased
                 // array (same identity as the list just built).
                 if matches!(self.mir.types.get(dest_ty), Some(Type::Unknown)) {

@@ -1,0 +1,2 @@
+dict_keys([1.5, 2.5]) dict_keys([True, False]) dict_items([((1, 'a'), 1), ((2, 'b'), 2)]) dict_keys([None, 3]) dict_keys([])
+(None, 3) (1,) [((1, 'a'), 1), ((2, 'b'), 2)]

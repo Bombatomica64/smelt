@@ -461,33 +461,42 @@ fn smelt_py_update_entries(source: &SmeltPyValue) -> Result<Vec<(SmeltPyValue, S
     }).collect()
 }
 
-/// Which part of a dictionary a view shows.
-#[derive(Clone, Copy)]
-pub enum SmeltPyViewed { Keys, Values, Items }
-
 /// `d.keys()`, `d.values()` or `d.items()`: the dictionary, read when the view
 /// is asked.
 #[derive(Clone)]
-struct SmeltPyDictView(::std::rc::Rc<(SmeltPyValue, SmeltPyViewed)>);
+struct SmeltPyDictView(::std::rc::Rc<SmeltPyViewedValue>);
+
+struct SmeltPyViewedValue {
+    dict: SmeltPyValue,
+    viewed: SmeltPyViewed,
+    //~ The view it is, which may be held at its own type as well.
+    id: ::std::rc::Rc<()>,
+}
 
 impl SmeltPyDictView {
-    fn name(&self) -> &'static str {
-        match (self.0.1, self.0.0.type_name() == "OrderedDict") {
-            (SmeltPyViewed::Keys, false) => "dict_keys",
-            (SmeltPyViewed::Values, false) => "dict_values",
-            (SmeltPyViewed::Items, false) => "dict_items",
-            (SmeltPyViewed::Keys, true) => "odict_keys",
-            (SmeltPyViewed::Values, true) => "odict_values",
-            (SmeltPyViewed::Items, true) => "odict_items",
-        }
-    }
+    fn of(dict: SmeltPyValue, viewed: SmeltPyViewed, id: ::std::rc::Rc<()>) -> SmeltPyValue { Self(::std::rc::Rc::new(SmeltPyViewedValue { dict, viewed, id })).into_value() }
+    fn name(&self) -> &'static str { self.0.viewed.class_name(self.0.dict.type_name() == "OrderedDict") }
     fn items(&self) -> Vec<SmeltPyValue> {
-        let Some(SmeltPyParts::Dict(entries)) = self.0.0.parts() else { return Vec::new() };
+        let Some(SmeltPyParts::Dict(entries)) = self.0.dict.parts() else { return Vec::new() };
         entries.into_iter().map(|(key, value)| self.shown(key, || value)).collect()
     }
     //~ What the view shows of the entry of `key`.
     fn shown(&self, key: SmeltPyValue, value: impl FnOnce() -> SmeltPyValue) -> SmeltPyValue {
-        match self.0.1 { SmeltPyViewed::Keys => key, SmeltPyViewed::Values => value(), SmeltPyViewed::Items => smelt_py_tuple_value(vec![key, value()]) }
+        match self.0.viewed { SmeltPyViewed::Keys => key, SmeltPyViewed::Values => value(), SmeltPyViewed::Items => smelt_py_tuple_value(vec![key, value()]) }
+    }
+    fn into_value(self) -> SmeltPyValue {
+        SmeltPyValue::container(SmeltPyContainer {
+            name: self.name(),
+            value: self,
+            parts: |view| SmeltPyParts::View(view.0.viewed, view.items()),
+            shown: Some(|view| format!("{}({})", view.name(), SmeltPyParts::View(view.0.viewed, view.items()).repr())),
+            identity: |view| Some(::std::rc::Rc::as_ptr(&view.0.id).addr()),
+            change: None,
+            methods: Some(smelt_py_view_method),
+            // @smelt:if py_wide
+            wide: None,
+            // @smelt:end
+        })
     }
 }
 
@@ -500,24 +509,12 @@ fn smelt_py_dict_view(dict: &SmeltPyValue, call: &SmeltPyArguments<'_>) -> Smelt
         _ => return Ok(None),
     };
     call.takes(0, 0)?;
-    let view = SmeltPyDictView(::std::rc::Rc::new((dict.clone(), viewed)));
-    Ok(Some(SmeltPyValue::container(SmeltPyContainer {
-        name: view.name(),
-        value: view,
-        parts: |view| SmeltPyParts::View(view.0.1, view.items()),
-        shown: Some(|view| format!("{}({})", view.name(), SmeltPyParts::View(view.0.1, view.items()).repr())),
-        identity: |view| Some(::std::rc::Rc::as_ptr(&view.0).addr()),
-        change: None,
-        methods: Some(smelt_py_view_method),
-        // @smelt:if py_wide
-        wide: None,
-        // @smelt:end
-    })))
+    Ok(Some(SmeltPyDictView::of(dict.clone(), viewed, ::std::rc::Rc::new(()))))
 }
 
 /// The methods of a view: the keys and the items are asked as a set is.
 fn smelt_py_view_method(view: &SmeltPyDictView, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
-    let (dict, viewed) = &*view.0;
+    let SmeltPyViewedValue { dict, viewed, .. } = &*view.0;
     Ok(match (call.method, viewed) {
         ("__len__", _) => Some(SmeltPyValue::Int(smelt_py_len(dict)?)),
         ("__contains__", SmeltPyViewed::Keys) => Some(SmeltPyValue::Bool(smelt_py_contains(dict, &call.values[0])?)),
@@ -905,16 +902,16 @@ fn smelt_py_iterate(value: &SmeltPyValue) -> Result<SmeltGenerator<SmeltPyValue,
         }));
     }
     let view = value.stored_as::<SmeltPyDictView>();
-    let walked = view.as_ref().map_or(value, |view| &view.0.0);
+    let walked = view.as_ref().map_or(value, |view| &view.0.dict);
     let items = smelt_py_iterated(walked)?;
     let changing = match walked.parts() { Some(SmeltPyParts::Set(_)) => Some("Set"), Some(SmeltPyParts::Dict(_)) => Some("dictionary"), _ => None };
     Ok(SmeltGenerator::new(move |_command| {
         if let Some(kind) = changing && smelt_py_len(&held)? != SmeltPyInt::from(items.len()) { return Err(smelt_py_runtime_error(&format!("{kind} changed size during iteration"))); }
         next += 1;
         let Some(item) = items.get(next - 1).cloned() else { return Ok(SmeltGeneratorResult::Complete(())) };
-        let Some(view) = view.as_ref().filter(|view| !matches!(view.0.1, SmeltPyViewed::Keys)) else { return Ok(SmeltGeneratorResult::Yielded(item)) };
+        let Some(view) = view.as_ref().filter(|view| !matches!(view.0.viewed, SmeltPyViewed::Keys)) else { return Ok(SmeltGeneratorResult::Yielded(item)) };
         //~ The value the key has at this step.
-        let value = smelt_py_call_method(&view.0.0, "__getitem__", ::std::slice::from_ref(&item), &[]).map_err(|_error| smelt_py_runtime_error("dictionary keys changed during iteration"))?;
+        let value = smelt_py_call_method(&view.0.dict, "__getitem__", ::std::slice::from_ref(&item), &[]).map_err(|_error| smelt_py_runtime_error("dictionary keys changed during iteration"))?;
         Ok(SmeltGeneratorResult::Yielded(view.shown(item, || value)))
     }))
 }

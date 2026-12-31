@@ -285,6 +285,9 @@ impl ModuleBuilder<'_> {
         if let Some(container) = self.bare_py_collection_annotation(annotation) {
             return Ok(container);
         }
+        if let Some(view) = self.view_annotation(annotation)? {
+            return Ok(view);
+        }
         if let Some(container) = self.abstract_collection_annotation(annotation)? {
             return Ok(container);
         }
@@ -359,7 +362,7 @@ impl ModuleBuilder<'_> {
     ///   accepted only when the right-hand side is itself a type expression
     ///   (`Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` or a PEP 604 `|` chain), so an ordinary
     ///   value assignment is never mistaken for an alias.
-    fn type_alias_parts(stmt: &Stmt) -> Option<(&str, &Expr)> {
+    pub(crate) fn type_alias_parts(stmt: &Stmt) -> Option<(&str, &Expr)> {
         /// Whether an annotation names PEP 613's `TypeAlias`.
         fn is_type_alias_marker(annotation: &Expr) -> bool {
             match annotation {
@@ -480,7 +483,7 @@ impl ModuleBuilder<'_> {
         self.function_type_params = enclosing;
         if let Ok(ty) = aliased {
             let mut texts = self.stated_texts(value);
-            if let Some(union) = &mut texts {
+            if let Some(union) = &mut texts.own {
                 union.name.get_or_insert_with(|| name.clone());
             }
             self.type_aliases.insert(name, TypeAliasDef { ty, params, texts });
@@ -580,15 +583,17 @@ impl ModuleBuilder<'_> {
     /// the slot keeps (`kept_members.rs`); `None` for one that keeps nothing.
     fn kept_annotation(&mut self, name: &str, range: TextRange) -> Result<Option<TypeId>, SmeltError> {
         let beside = self.program_classes.kept_members.beside(&self.path, range).to_vec();
-        let own = match name {
-            "int" => Type::PyInt,
-            "str" => Type::PyStr,
-            "float" => Type::Float,
+        let (own, made_of) = match name {
+            "str" => (Type::PyStr, "str"),
+            "float" => (Type::Float, "int"),
             _ => return Ok(None),
         };
         let mut types = Vec::new();
+        // The names in a quoted type are all at its place.
         for class in beside {
-            types.extend(self.kept_class(&class));
+            if self.program_classes.kept_members.base(&class) == Some(made_of) {
+                types.extend(self.kept_class(&class));
+            }
         }
         if types.is_empty() {
             return Ok(None);

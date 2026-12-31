@@ -88,15 +88,43 @@ fn members_in_records_and_unpacked_names() -> TestResult {
     verified_program("enum_members_in_unpacked_names").map(drop)
 }
 
-/// The recorded limit: a container declared through an alias, or a field of a
-/// `TypedDict`, keeps the text. The places
-/// it goes to then disagree, so every container of the program does, and none is copied.
+/// Behaviour, against `CPython`: a key of a `TypedDict`, declared by a class, one below it
+/// or a call, keeps the member, as does a list it holds under another name too.
 #[test]
-fn a_container_behind_an_alias_keeps_the_text() -> TestResult {
-    verified_difference("enum_members_behind_an_alias")?;
-    verified_difference("enum_members_behind_an_alias_and_any")?;
-    verified_difference("enum_members_behind_an_iterated_alias")?;
-    verified_difference("enum_members_in_typed_dicts").map(drop)
+fn members_under_typed_dict_keys() -> TestResult {
+    verified_program("enum_members_in_typed_dicts")?;
+    verified_program("enum_members_under_typed_dict_keys").map(drop)
+}
+
+/// Behaviour, against `CPython`: a member given to a `str` parameter that is put in a
+/// container, and one appended by a name that is an `Any`. Two types in one quoted
+/// annotation each keep only the classes made of them. A generator that yields from a
+/// container answers its items.
+///
+/// Type preservation: two values that `print` shows are not one, so a class asked of the
+/// first says nothing of the second.
+#[test]
+fn members_put_in_by_parameters() -> TestResult {
+    let given = verified_program("enum_members_given_to_parameters")?;
+    ensure(
+        !given.contains("M2("),
+        "a quoted `str` keeps the `int` of the `float` beside it",
+    )?;
+    let program = verified_program("numeric_unions")?;
+    ensure(
+        program.contains("let mut total: f64"),
+        "a number nothing asks about no longer is a `f64`",
+    )
+}
+
+/// Behaviour, against `CPython`: a type alias in each of its spellings, of a text, a
+/// container, a union and a `Callable`, keeps what the places that name it keep.
+#[test]
+fn members_behind_aliases() -> TestResult {
+    verified_program("enum_members_in_aliases")?;
+    verified_program("enum_members_behind_an_alias")?;
+    verified_program("enum_members_behind_an_alias_and_any")?;
+    verified_program("enum_members_behind_an_iterated_alias").map(drop)
 }
 
 /// The recorded limit: a container that a generic class or protocol holds, or that is

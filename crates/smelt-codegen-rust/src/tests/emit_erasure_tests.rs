@@ -16,12 +16,8 @@ const entries = value as Entry<string>[];
     );
 
     assert!(
-        source.contains(
-            "entries = Into::<SmeltList<_>>::into({ let smelt_src = "
-        ) && source.contains("let entries: SmeltList<SmeltUnknown>;"
-        ) && source.contains(
-            "SmeltUnknown::Array(smelt_values) => SmeltList::with_storage(smelt_values.id(), smelt_values.storage())"
-        ),
+        source.contains("entries = Into::<SmeltList<_>>::into(smelt_untyped_items(")
+            && source.contains("let entries: SmeltList<SmeltUnknown>;"),
         "a list of erased helper items is the erased array itself: {source}"
     );
     assert!(
@@ -107,7 +103,7 @@ function isArray(value: unknown): boolean {
 
     assert!(source.contains("SmeltUnknown::String"));
     assert!(source.contains("matches!(value, SmeltUnknown::String(_))"));
-    assert!(source.contains("SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value)"));
+    assert!(source.contains("smelt_untyped_text("));
     assert!(source.contains("matches!(value, SmeltUnknown::Array(_))"));
 }
 
@@ -304,7 +300,7 @@ function read(output: Record<string, unknown[]>, key: unknown | undefined): unkn
 
     assert!(
         source.contains(
-            "match smelt_not_null(key.unwrap_or(SmeltUnknown::Undefined).clone(), \"string\") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value)"
+            "smelt_untyped_text(smelt_not_null(key.unwrap_or(SmeltUnknown::Undefined).clone(), \"string\"))"
         ),
         "{source}"
     );
@@ -556,7 +552,7 @@ export function firstTruthy(guard?: unknown): boolean {
     );
 
     assert!(
-        source.contains("Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false"),
+        source.contains("guard.as_ref().is_some_and(smelt_erased_truthy)"),
         "optional-unknown truthiness must cover the Undefined variant\n{source}"
     );
 }

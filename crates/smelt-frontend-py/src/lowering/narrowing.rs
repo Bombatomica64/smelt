@@ -1467,7 +1467,7 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `ty` is, or holds, one held at a protocol.
     fn holds_protocol_value(&self, ty: TypeId) -> bool {
         self.is_protocol_value(ty)
-            || (self.py_collection_item_type(ty).is_some() || self.is_immutable_container(ty) || matches!(
+            || (self.py_collection_item_type(ty).is_some() || self.is_read_as_items(ty) || matches!(
                 self.ctx.krate.types.get(ty),
                 Some(Type::Optional(..) | Type::Union(_) | Type::List(_) | Type::Set(_) | Type::Tuple(_) | Type::Dict(..))
             )) && self.ctx.krate.types.get(ty).is_some_and(|held| held.children().any(|child| self.holds_protocol_value(child)))

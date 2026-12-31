@@ -802,7 +802,13 @@ fn kept_reads(uses: &Uses<'_>, blocks: &[BasicBlock]) -> KeptReads {
         if let Some(terminator) = &own.terminator {
             let mut operands = Vec::new();
             terminator.reads(|operand| operands.push(operand.clone()));
-            note((block, None), &operands, &uses.terminator_slots(terminator));
+            // A `switch` compares strictly, so it takes any value, as `===` does.
+            let slots = if let Terminator::Match { scrutinee, .. } = terminator {
+                vec![(scrutinee, Slot::Any)]
+            } else {
+                uses.terminator_slots(terminator)
+            };
+            note((block, None), &operands, &slots);
         }
     }
     found

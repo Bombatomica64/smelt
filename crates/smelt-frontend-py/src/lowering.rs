@@ -83,17 +83,17 @@ pub(crate) struct TypeAliasDef {
     /// subscripted use (`Result[int, str]`) supplies them: as declared
     /// (PEP 695), else by first appearance.
     params: Vec<Symbol>,
-    /// The string literals it is a union of, if it is one.
-    texts: Option<TextUnion>,
+    /// The unions of string literals it states.
+    texts: LiteralTexts,
 }
 
 impl TypeAliasDef {
     /// A name for `ty`, which has no parameters.
-    const fn of(ty: TypeId) -> Self {
+    fn of(ty: TypeId) -> Self {
         Self {
             ty,
             params: Vec::new(),
-            texts: None,
+            texts: LiteralTexts::default(),
         }
     }
 }
@@ -807,7 +807,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         let imported = running.as_ref().unwrap_or(parsed);
         let structured = self.with_typed_dicts_written(imported);
         let checked = structured.as_ref().unwrap_or(imported);
-        let aliased = with_methods_written(checked);
+        let aliased = with_methods_written(checked, &self.ctx.program_classes.dataclass_fields);
         let methodical = aliased.as_ref().unwrap_or(checked);
         let declining = self.with_declining_methods(methodical);
         let run = declining.as_ref().unwrap_or(methodical);
@@ -1183,6 +1183,8 @@ include!("lowering/call.rs");
 include!("lowering/list.rs");
 // Classes, builtins and methods named as callbacks.
 include!("lowering/callable_references.rs");
+// The functions of the module `operator`.
+include!("lowering/operator_functions.rs");
 // Tuples of any length (`*args`, `tuple[T, ...]`).
 include!("lowering/any_length_tuples.rs");
 include!("lowering/frozen_sets.rs");

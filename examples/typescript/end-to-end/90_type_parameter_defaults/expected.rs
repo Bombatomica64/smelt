@@ -1221,12 +1221,12 @@ fn main() {
     relabelled = _smelt_tmp_9;
     let _smelt_tmp_10: JsString = relabelled.label();
     let _smelt_tmp_11: f64 = relabelled.count();
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_10), SmeltFormatArg::Number(_smelt_tmp_11), SmeltFormatArg::Bool(relabelled.first)]); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_10, smelt_console_number(_smelt_tmp_11), relabelled.first)); };
     let _smelt_tmp_13: Config<JsString, f64> = Config::new(smelt_text!("width").clone(), 42.0);
     config = _smelt_tmp_13;
     let _smelt_tmp_14: JsString = config.name();
     let _smelt_tmp_15: f64 = config.amount();
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_14), SmeltFormatArg::Number(_smelt_tmp_15)]); };
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_14, smelt_console_number(_smelt_tmp_15))); };
     let _smelt_tmp_17: JsString = read_config(&config);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     _smelt_tmp_19 = SmeltList::from({ let smelt_list_items: Vec<bool> = vec![false, true]; smelt_list_items });

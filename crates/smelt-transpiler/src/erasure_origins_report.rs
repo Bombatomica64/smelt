@@ -275,7 +275,7 @@ fn trace(source: &Source<'_>, packages: &[ResolvedPackage]) -> CliResult<(Intake
         return Ok((intake, None));
     };
     let krate = &program.lowered.krate;
-    let lowered = intake::guarded(|| lowering::lower_to_emittable_mir(krate));
+    let lowered = intake::guarded(|| lowering::lower_to_emittable_mir(krate, None));
     let Some(emittable) = intake.reached(Stage::Mir, lowered) else {
         return Ok((intake, None));
     };

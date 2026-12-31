@@ -30,6 +30,9 @@ impl ModuleBuilder<'_> {
         if let Some(value) = self.selected_lambda_call(call, body, type_hint)? {
             return Ok(value);
         }
+        if let Some(lambda) = self.operator_lambda(&call.func) {
+            return self.immediate_lambda_call(&lambda, call, body);
+        }
         if let Some(expr) = self.typed_dict_call(call, body, type_hint)? {
             return Ok(expr);
         }
@@ -171,6 +174,8 @@ impl ModuleBuilder<'_> {
         for value in &mut values {
             *value = self.held(*value, body);
         }
+        let changes = |this: &Self, ty| this.prints_through_text(ty) || this.contains_mutable_container(ty);
+        let block = self.held_before_text(&call.arguments.args, &mut values, changes, body);
         let mut sep = None;
         let mut end = None;
         let mut stderr = false;
@@ -227,9 +232,11 @@ impl ModuleBuilder<'_> {
         let ending = end.unwrap_or_else(|| str_literal(self, "\n", body));
         let written = text.map_or(ending, |joined| concat(joined, ending, body));
         if let Some(target) = file {
-            return self.print_to_object(target, written, flush, span, body);
+            let printed = self.print_to_object(target, written, flush, span, body)?;
+            return Self::block_result(block, printed, body);
         }
-        Ok(body.push_expr(HirExpr { kind: ExprKind::PyWrite { text: written, stderr, flush }, ty: none_ty, span }))
+        let printed = body.push_expr(HirExpr { kind: ExprKind::PyWrite { text: written, stderr, flush }, ty: none_ty, span });
+        Self::block_result(block, printed, body)
     }
 
     /// `print(..., file=target)`: `target.write(text)`, then `target.flush()`
@@ -827,17 +834,21 @@ impl ModuleBuilder<'_> {
                 // one the type argument of a type parameter's value answers.
                 for arg in &mut args {
                     *arg = self.held(*arg, body);
+                }
+                let block = self.held_before_text(&call.arguments.args, &mut args, Self::prints_through_text, body);
+                for arg in &mut args {
                     self.special_methods_ran(&[*arg], TEXT_METHODS, body);
                     if self.prints_through_text(Self::expr_ty(body, *arg)) {
                         let arg_span = Self::expr_span(body, *arg);
                         *arg = self.python_text_expr(*arg, false, arg_span, body)?;
                     }
                 }
-                return Ok(Some(body.push_expr(HirExpr {
+                let printed = body.push_expr(HirExpr {
                     kind: ExprKind::Call { callee, args },
                     ty: none_ty,
                     span,
-                })));
+                });
+                return Self::block_result(block, printed, body).map(Some);
             }
             if name.id.as_str() == "len" {
                 if call.arguments.args.len() != 1 {

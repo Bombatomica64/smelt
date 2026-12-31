@@ -28,8 +28,9 @@ impl FunctionEmitter<'_> {
         list_text: &RustExpr,
     ) -> Result<RustExpr, EmitError> {
         match self.mir.types.get(element_ty) {
-            // Strings compare by code unit, which is `JsString`'s own order.
-            Some(Type::String) => {
+            // Strings compare by code unit, which is `JsString`'s own order and that of
+            // the arms of a literal union.
+            Some(Type::String | Type::Variants(_)) => {
                 return Ok(list_text.postfix(".sort_by(|left, right| left.cmp(right))"));
             }
             Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float | Type::PyStr) => {

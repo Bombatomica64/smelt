@@ -632,7 +632,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(key, value)) => self.has_python_text(*key) && self.has_python_text(*value),
             // A class instance shows its `__repr__` inside a container, or
             // what `object` writes: its class and its address.
-            Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() || self.is_immutable_container(ty) => {
+            Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() || self.is_read_as_items(ty) => {
                 let items = args.clone();
                 items.iter().all(|arg| self.has_python_text(*arg))
             }
@@ -660,7 +660,7 @@ impl ModuleBuilder<'_> {
             || self.holds_protocol_value(ty)
             || self.has_object_text(ty)
             || self.py_collection_item_type(ty).is_some()
-            || self.is_immutable_container(ty)
+            || self.is_read_as_items(ty)
             || self.holds_type_param(ty) && self.has_python_text(ty)
     }
 

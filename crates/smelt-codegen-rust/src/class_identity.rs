@@ -95,7 +95,7 @@ fn is_instance_class(class: &MirClass) -> bool {
 ///
 /// A class carries it when its hierarchy (all classes sharing its program
 /// root) contains an `instanceof` target that extends another generated
-/// class, or a class observed otherwise while it may hold a subclass: only
+/// class, a class asked for a key of a subclass, or one observed otherwise while it may hold a subclass: only
 /// then can the answer differ from the static type's.
 pub(crate) fn identity_classes(mir: &Mir) -> HashSet<Symbol> {
     let mut roots = tested_roots(mir);
@@ -128,9 +128,14 @@ fn observed_roots(mir: &Mir) -> HashSet<Symbol> {
         .collect()
 }
 
-/// The hierarchies of the `instanceof` targets that extend a generated class.
+/// The hierarchies of the `instanceof` targets that extend a generated class, and of the
+/// classes whose instances are asked for a key only a subclass has (`"near" in token`).
 fn tested_roots(mir: &Mir) -> HashSet<Symbol> {
-    let mut roots = HashSet::new();
+    let mut roots: HashSet<Symbol> =
+        crate::class_polymorphism::classes_asked_for_subclass_members(mir)
+            .into_iter()
+            .map(|class| hierarchy_root(mir, class))
+            .collect();
     let bodies = mir
         .functions
         .iter()

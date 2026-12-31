@@ -136,6 +136,19 @@ declare_needs! {
     /// A `String`, `Number` or `Boolean` object, which converts to the
     /// primitive it holds: the program constructs one, or boxes a value.
     BoxedPrimitives,
+    /// An untyped value read as a number (`smelt_untyped_number`). Recorded by the
+    /// emitter when it writes one, like the five below ([`EMITTED_NEEDS`]).
+    UntypedNumber,
+    /// One read as a text (`smelt_untyped_text`).
+    UntypedText,
+    /// One read as a typed list (`smelt_untyped_list`).
+    UntypedList,
+    /// One read as a list of erased items (`smelt_untyped_items`).
+    UntypedItems,
+    /// One read as a typed dictionary (`smelt_untyped_dictionary`).
+    UntypedDictionary,
+    /// One read as a dictionary of erased values (`smelt_untyped_entries`).
+    UntypedEntries,
     /// A member the program gives to the prototype object of a built-in.
     PrototypeMembers,
     /// One that `JSON.stringify` asks, so no value writes itself.
@@ -173,6 +186,9 @@ declare_needs! {
     Date,
     /// JavaScript `Math.round`.
     MathRound,
+    /// JavaScript `%` of two numbers, asked for by the emitter
+    /// ([`EMITTED_NEEDS`]): only it knows which are left to `f64`.
+    NumberRemainder,
     /// JavaScript `Math.max`/`Math.min` of two numbers.
     MathExtrema,
     /// The `parseInt`/`parseFloat` prefix parsers.
@@ -423,6 +439,8 @@ declare_needs! {
     PyTuple,
     /// Python's `frozenset` (`py_frozen_set.rs`).
     PyFrozenSet,
+    /// A view of a dictionary that a program keeps (`py_dict_view.rs`).
+    PyDictView,
     /// The checks of a Python call bound at run time (`py_call_binding.rs`).
     PyCallBinding,
     /// The calls of a Python function value whose argument count only the run
@@ -971,6 +989,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::PyFrozenSet,
         &[Need::PyException, Need::PyInt, Need::PyRepr, Need::PrimSet],
     ),
+    (Need::PyDictView, &[Need::PyRepr, Need::SmeltList]),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
     (
@@ -1033,6 +1052,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // The error of a module is a thrown value, caught across an unwind too.
     (Need::ModuleState, &[Need::Timers, Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
+    (Need::UntypedItems, &[Need::UntypedList]),
     (Need::RecordViews, &[Need::UnionArmExcluded]),
     (Need::ListLength, &[Need::PanicRaise]),
     (Need::PyListSort, &[Need::PyException, Need::PanicRoute]),
@@ -1485,6 +1505,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
+    Need::NumberRemainder,
     Need::SharedContainers,
     Need::PyListSort,
     Need::PyException,
@@ -1493,6 +1514,12 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PyRepr,
     Need::PythonNumberFormat,
     Need::ShortestDigits,
+    Need::UntypedNumber,
+    Need::UntypedText,
+    Need::UntypedList,
+    Need::UntypedItems,
+    Need::UntypedDictionary,
+    Need::UntypedEntries,
 ];
 
 /// The closed set of everything one program demands of the runtime.
@@ -1645,7 +1672,7 @@ impl RuntimeDemand {
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);
         }
-        let counted = crate::emitter::counted_calls::CountedCalls::of(mir);
+        let counted = crate::emitter::counted_calls::CountedCalls::of(mir, views);
         if counted.omits_some() {
             demand.add(Need::CountedCalls);
             // A method in a slot is kept whole as an erased function.
@@ -1843,6 +1870,10 @@ impl RuntimeDemand {
         if demand.has(Need::PyValue) && mir.classes.iter().any(is_typed_dict) {
             demand.add(Need::PyTypedDict);
         }
+        // A view that no static type names is the runtime's own.
+        if demand.has(Need::PyDictView) && demand.has(Need::PyValue) {
+            demand.add(Need::PyValueMethods);
+        }
         // Only a program that names `SystemExit` ends with a status of its own.
         let names_exit = mir.symbols.lookup_rendered("SystemExit", "SystemExit");
         if demand.has(Need::PyException) && names_exit.is_some() {
@@ -1886,12 +1917,14 @@ impl RuntimeDemand {
             demand.close();
         }
         // The `SmeltPyTyped` impl of a generic class prints and compares the
-        // values of its type parameters.
+        // values of its type parameters. A view gives its dictionary to a name of
+        // no static type, also one a generic function made.
         if demand.has(Need::PyValue)
-            && mir
+            && (mir
                 .classes
                 .iter()
                 .any(|class| !class.type_params.is_empty())
+                || demand.has(Need::PyDictView) && has_type_parameters(mir))
         {
             demand.add(Need::PyTypedParams);
         }
@@ -2478,6 +2511,7 @@ impl RuntimeDemand {
             ClassRuntime::PyTemporary => self.add(Need::PyTemporary),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::PyFrozenSet => self.add(Need::PyFrozenSet),
+            ClassRuntime::PyDictView => self.add(Need::PyDictView),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
             ClassRuntime::EventEmitter => self.add(Need::EventEmitter),

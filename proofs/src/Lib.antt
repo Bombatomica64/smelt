@@ -13,6 +13,7 @@ pub mod Cycle
 pub mod Default
 pub mod DictBase
 pub mod Differ
+pub mod Endless
 pub mod Exact
 pub mod Exits
 pub mod Fact

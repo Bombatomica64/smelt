@@ -5,6 +5,7 @@ use super::list_ordering::PySortTarget;
 use super::*;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
+use smelt_hir::Language;
 
 impl FunctionEmitter<'_> {
     /// Converts `dict[key].push(item)` through the entry to Rust text: the stored
@@ -363,15 +364,11 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(list_ty), Some(Type::List(_))) {
             return Err(EmitError::new("list reverse receiver must be a list"));
         }
-        let returns_list = if dest_ty == list_ty {
-            true
-        } else if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
-            false
-        } else {
+        if !self.answers_target_or_nothing(dest_ty, list_ty) {
             return Err(EmitError::new(
                 "list reverse destination must be list or None",
             ));
-        };
+        }
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = list else {
             return Err(EmitError::new(
                 "list reverse receiver must be a mutable local for now",
@@ -379,18 +376,11 @@ impl FunctionEmitter<'_> {
         };
         let list_text = self.local_value(*local)?;
         let list_mut = list_write_expr(&list_text);
-        if returns_list {
-            Ok(RustExpr::atom(format!(
-                "{{ {list_mut}.reverse(); {list_text} }}",
-                list_mut = list_mut.tight(),
-                list_text = self.changed_in_place(list, &list_text)?.tight()
-            )))
-        } else {
-            Ok(RustExpr::atom(format!(
-                "{{ {list_mut}.reverse(); () }}",
-                list_mut = list_mut.tight()
-            )))
-        }
+        Ok(RustExpr::atom(format!(
+            "{{ {list_mut}.reverse(); {list_text} }}",
+            list_mut = list_mut.tight(),
+            list_text = self.changed_in_place(list, &list_text, dest_ty)?.tight()
+        )))
     }
 
     /// Converts a list pop operation to Rust text.
@@ -620,13 +610,9 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("list sort receiver must be a list"));
         };
         let element_ty = *item_ty;
-        let returns_list = if dest_ty == list_ty {
-            true
-        } else if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
-            false
-        } else {
+        if !self.answers_target_or_nothing(dest_ty, list_ty) {
             return Err(EmitError::new("list sort destination must be list or None"));
-        };
+        }
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = list else {
             return Err(EmitError::new(
                 "list sort receiver must be a mutable local for now",
@@ -636,11 +622,8 @@ impl FunctionEmitter<'_> {
         // The sort rewrites the shared buffer in place, so every alias of this
         // array sees the new order — which is what `Array.prototype.sort` does.
         let list_mut = list_write_expr(&list_text);
-        let result_text = if returns_list {
-            self.changed_in_place(list, &list_text)?
-        } else {
-            RustExpr::unit()
-        };
+        let result_text = self.changed_in_place(list, &list_text, dest_ty)?;
+        let is_js = self.function.language == Language::TypeScript;
         if let Some(comparator_operand) = comparator {
             // JavaScript sorts a copy of the elements and stores it at the end,
             // so a comparator that reads the array sees the old order. The
@@ -658,7 +641,6 @@ impl FunctionEmitter<'_> {
                 let sorted = self.list_sort_comparator_expr(
                     comparator_operand,
                     element_ty,
-                    returns_list,
                     &RustExpr::path("smelt_sorted"),
                     &RustExpr::unit(),
                 )?;
@@ -673,7 +655,6 @@ impl FunctionEmitter<'_> {
             return self.list_sort_comparator_expr(
                 comparator_operand,
                 element_ty,
-                returns_list,
                 &list_mut,
                 &result_text,
             );
@@ -681,8 +662,7 @@ impl FunctionEmitter<'_> {
         // A Python sort with a key or over partially ordered items (floats)
         // runs `CPython`'s algorithm, so a NaN lands where `CPython` puts it.
         if key.is_some()
-            || (!returns_list
-                && crate::runtime_demand::py_order_is_partial(&self.mir.types, element_ty))
+            || (!is_js && crate::runtime_demand::py_order_is_partial(&self.mir.types, element_ty))
         {
             if let Some(key_operand) = key
                 && !list_text.is_plain_vec()
@@ -714,11 +694,11 @@ impl FunctionEmitter<'_> {
                 result_text = result_text.delimited()
             )));
         }
-        // A TypeScript receiver (`returns_list`) follows JavaScript's default
-        // ordering for every element surface it supports; a Python receiver
-        // (`sort()` with no key, `returns_list == false`) keeps source-native
-        // scalar ordering and only borrows the JS coercion for erased items.
-        if returns_list || self.sorts_as_erased(element_ty) {
+        // An array follows JavaScript's default ordering for every element
+        // surface it supports; a Python list (`sort()` with no key) keeps
+        // source-native scalar ordering and only borrows the JS coercion for
+        // erased items.
+        if is_js || self.sorts_as_erased(element_ty) {
             let sort_call = self.js_default_sort_call_expr(element_ty, &list_mut)?;
             return Ok(RustExpr::atom(format!(
                 "{{ {sort_call}; {result_text} }}",
@@ -726,18 +706,16 @@ impl FunctionEmitter<'_> {
                 result_text = result_text.delimited()
             )));
         }
-        match self.mir.types.get(*item_ty) {
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => {
-                Ok(RustExpr::atom(format!(
-                    "{{ {list_mut}.sort(); {result_text} }}",
-                    list_mut = list_mut.tight(),
-                    result_text = result_text.delimited()
-                )))
-            }
-            _ => Err(EmitError::new(
-                "list sort supports bool, int, float, string, and erased items",
-            )),
+        if !self.is_totally_ordered(element_ty) {
+            return Err(EmitError::new(
+                "list sort supports ordered and erased items",
+            ));
         }
+        Ok(RustExpr::atom(format!(
+            "{{ {list_mut}.sort(); {result_text} }}",
+            list_mut = list_mut.tight(),
+            result_text = result_text.delimited()
+        )))
     }
 
     /// Converts a JavaScript `Array.prototype.sort` comparator closure to Rust.
@@ -764,11 +742,10 @@ impl FunctionEmitter<'_> {
         &self,
         comparator: &Operand,
         element_ty: TypeId,
-        returns_list: bool,
         list_text: &RustExpr,
         result_text: &RustExpr,
     ) -> Result<RustExpr, EmitError> {
-        if !returns_list {
+        if self.function.language != Language::TypeScript {
             return Err(EmitError::new(
                 "comparator sort is only supported for array sort",
             ));

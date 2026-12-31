@@ -672,6 +672,7 @@ impl ModuleBuilder<'_> {
                 })
             }
 
+            Expr::Set(s) if s.elts.iter().any(Expr::is_starred_expr) => self.starred_set(s, type_hint, body),
             Expr::Set(s) => {
                 let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Set(_)));
                 let slot = self.display_slot(slot_hint, 0);
@@ -1536,7 +1537,7 @@ impl ModuleBuilder<'_> {
             return Ok(answer);
         }
         let is_set_operator = matches!(b.op, Operator::BitOr | Operator::BitAnd | Operator::BitXor | Operator::Sub);
-        let (lhs, rhs) = if is_set_operator { (self.view_as_set(&b.left, left, body), self.view_as_set(&b.right, right, body)) } else { (left, right) };
+        let (lhs, rhs) = if is_set_operator { self.views_combined((&b.left, left), (&b.right, right), span, body)? } else { (left, right) };
         if let Some(expr) = self.set_operator_expression(b.op, lhs, rhs, span, body)? {
             return Ok(expr);
         }
@@ -2838,20 +2839,19 @@ impl ModuleBuilder<'_> {
         // only when `a < b` holds: each comparison reads the operand the one
         // before it lowered, and the conjunction short-circuits.
         let mut lhs = self.expression(c.first_operand(), body)?;
-        let mut written = c.first_operand();
         let mut chained: Option<smelt_hir::ExprId> = None;
         for (op, comparator) in c.ops.iter().zip(c.comparators()) {
             let rhs = self.expression(comparator, body)?;
-            let comparison = if let Some(told) = self.fresh_view_compared(*op, (written, lhs), (comparator, rhs), body)? {
+            let comparison = if let Some(told) = self.fresh_view_compared(*op, (lhs, rhs), body)? {
                 told
             } else {
-                let (one, other) = self.compared_views(*op, (written, lhs), (comparator, rhs), body);
+                let (one, other) = self.compared_views(*op, (lhs, rhs), body)?;
                 self.compare_pair(*op, one, other, span, body)?
             };
             chained = Some(chained.map_or(comparison, |previous| {
                 self.short_circuit(BinOp::And, previous, comparison, span, body)
             }));
-            (written, lhs) = (comparator, rhs);
+            lhs = rhs;
         }
         chained.ok_or_else(|| SmeltError::unsupported(span, "a comparison needs an operator"))
     }
@@ -2888,8 +2888,12 @@ impl ModuleBuilder<'_> {
         self.require_equality_of_exceptions(op, held_pair, span, body)?;
         self.special_methods_ran(&<[_; 2]>::from(held_pair), comparison_methods(op), body);
         let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
+        if orders && let Some(ordered) = self.items_ordered(op, held_pair, span, body)? {
+            return Ok(ordered);
+        }
         let (held_left, held_right) = if orders { (self.at_value_bound(held_pair.0, body), self.at_value_bound(held_pair.1, body)) } else { held_pair };
-        let by_argument = orders && [held_left, held_right].into_iter().any(|operand| self.is_ordered_by_argument(Self::expr_ty(body, operand)));
+        let (held_left_ty, held_right_ty) = (Self::expr_ty(body, held_left), Self::expr_ty(body, held_right));
+        let by_argument = orders && ([held_left_ty, held_right_ty].into_iter().any(|ty| self.is_ordered_by_argument(ty)) || (held_left_ty == held_right_ty && self.is_ordered_by_its_items(held_left_ty)));
         if orders && !by_argument {
             if let Some(answer) = self.order_by_method(op, (held_left, held_right), span, body)? {
                 return Ok(answer);
@@ -3030,6 +3034,13 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         op: CmpOp,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(found) = self.view_contains(given, container, span, body) {
+            if op == CmpOp::NotIn {
+                let ty = Self::expr_ty(body, found);
+                return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: found }, ty, span }));
+            }
+            return Ok(found);
+        }
         // Which of the values held at a protocol equals another, the objects say.
         let (asked, searched) = if self.compares_protocol_value(Self::expr_ty(body, container)) {
             let any = self.intern_type(Type::PyValue);

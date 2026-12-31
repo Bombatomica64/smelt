@@ -79,7 +79,7 @@ impl ModuleBuilder<'_> {
         let fact = (!self.undeclared_object_type(inner))
             .then(|| HashMap::from([(name.to_owned(), inner)]));
         self.claimed_optional_calls.push(call_node);
-        let lowered = self.with_narrowing(fact, |this| this.call_expression(call, body));
+        let lowered = self.with_narrowing(fact, |this| this.answered_call(call, body));
         self.claimed_optional_calls.pop();
         let op = lowered?;
         Ok(Some(self.wrap_optional_receiver_method(
@@ -177,7 +177,7 @@ impl ModuleBuilder<'_> {
                     present_ty
                 })
             },
-            |this, body| this.call_expression(call, body),
+            |this, body| this.answered_call(call, body),
         )
     }
 
@@ -481,7 +481,7 @@ impl ModuleBuilder<'_> {
             }
         };
         let op =
-            this.lower_conditional_arm(body, span, |this, body| this.call_expression(call, body))?;
+            this.lower_conditional_arm(body, span, |this, body| this.answered_call(call, body))?;
         Ok(Some((tested, op)))
     }
 
@@ -583,7 +583,7 @@ impl ModuleBuilder<'_> {
                 let erased = matches!(this.ctx.krate.types.get(present), Some(Type::Unknown));
                 (erased || !erased_member).then_some(present)
             },
-            |this, body| this.call_expression(call, body),
+            |this, body| this.answered_call(call, body),
         )
     }
 

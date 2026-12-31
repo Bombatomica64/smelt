@@ -180,13 +180,13 @@ impl FunctionEmitter<'_> {
 
     /// The view of the erased object `object` as a typed dictionary of `item`s,
     /// when it stores a getter (`SmeltObject::smelt_accessor_view`): an `Option`,
-    /// `None` for an object that stores none. `item_text` converts one erased
-    /// `smelt_value`. Answers `None` in a program where no such object is read
+    /// `None` for an object that stores none. `convert` is the closure that converts
+    /// one erased value. Answers `None` in a program where no such object is read
     /// as a typed dictionary.
     pub(super) fn accessor_view_text(
         &self,
         object: &str,
-        item_text: &str,
+        convert: &str,
         item: TypeId,
     ) -> Result<Option<String>, EmitError> {
         if !self.context.demand().has(Need::AccessorDicts)
@@ -198,7 +198,7 @@ impl FunctionEmitter<'_> {
         Ok(Some(self.carrier_format(
             self.carrier()?,
             format_args!(
-                "{object}.smelt_accessor_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased})",
+                "{object}.smelt_accessor_view({convert}, |smelt_typed| {erased})",
                 erased = erased.delimited()
             ),
         )))

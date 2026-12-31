@@ -870,18 +870,27 @@ impl ModuleBuilder<'_> {
 
     /// `list(map(f, xs))` or `list(filter(f, xs))` over a generator, which runs
     /// between the calls of `f`, as the comprehension that does the same.
-    fn callback_comprehension(op: ListCallbackOp, callback: &Expr, items: &Expr) -> Option<Expr> {
+    /// `map(f, xs, ys)` takes its arguments from `zip(xs, ys)`.
+    fn callback_comprehension(op: ListCallbackOp, callback: &Expr, iterables: &[Expr]) -> Option<Expr> {
+        let (items, others) = iterables.split_first()?;
         // A callback that is read again for each item must read the same.
         let is_read_again = callback.is_name_expr() || callback.is_lambda_expr() || callback.as_attribute_expr().is_some_and(|method| method.value.is_name_expr());
         let source = match op {
-            _ if callback.is_none_literal_expr() => "[__smelt_item for __smelt_item in 0 if __smelt_item]",
-            ListCallbackOp::Map => "[f(__smelt_item) for __smelt_item in 0]",
-            _ => "[__smelt_item for __smelt_item in 0 if f(__smelt_item)]",
+            _ if callback.is_none_literal_expr() => "[__smelt_item for __smelt_item in 0 if __smelt_item]".to_owned(),
+            ListCallbackOp::Map if !others.is_empty() => {
+                let taken = (0..iterables.len()).map(|position| format!("{GIVEN_ARGUMENT}{position}")).collect::<Vec<_>>().join(", ");
+                format!("[f({taken}) for {taken} in zip()]")
+            }
+            ListCallbackOp::Map => "[f(__smelt_item) for __smelt_item in 0]".to_owned(),
+            _ => "[__smelt_item for __smelt_item in 0 if f(__smelt_item)]".to_owned(),
         };
-        let mut comprehension = synthesized_expression(source, items.range()).filter(|_| is_read_again || callback.is_none_literal_expr())?;
+        let mut comprehension = synthesized_expression(&source, items.range()).filter(|_| is_read_again || callback.is_none_literal_expr())?;
         if let Expr::ListComp(listed) = &mut comprehension {
             let clause = listed.generators.first_mut()?;
-            clause.iter = items.clone();
+            match &mut clause.iter {
+                Expr::Call(zipped) => zipped.arguments.args = iterables.into(),
+                single => *single = items.clone(),
+            }
             if let Expr::Call(called) = clause.ifs.first_mut().unwrap_or(&mut listed.elt) {
                 *called.func = callback.clone();
             }

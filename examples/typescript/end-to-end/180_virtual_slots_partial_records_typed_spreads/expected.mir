@@ -420,7 +420,7 @@ fn main (FuncId(27)) -> None throws
     %41 = call fn25(move %39, move %40) -> bb28
   bb28:
     %42 = string_join move %41, ","
-    %43 = call @console_log_format(move %38, move %42) -> bb29
+    %43 = call @console_log(move %38, move %42) -> bb29
   bb29:
     %3 = {"origin": "*", "maxAge": 5.0}
     %45 = {"credentials": true}
