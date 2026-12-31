@@ -94,7 +94,7 @@ impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSet<T> {
 //=     fn fresh_copy(&self) -> Self where T: 'static { /*@if live_containers*/if let Some(seen) = self.seen_set() { let members = ::std::rc::Rc::clone(&seen.members); return Self::smelt_copied_over(seen, members.iter()); } /*@end*/Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
 // @smelt:end
     //~ The members, in insertion order, as an owned snapshot.
-    fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.held().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() }
+    fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() }
     fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let store = self.store.borrow(); /*@if live_containers*/if store.seen.is_some() { let own = value.clone(); return self.answer_seen(store, move |wide| wide.contains(&own)).unwrap_or(false); } /*@end*/store.index.contains_key(value) }
     //~ `add` on an element already present is a no-op in JS, and in
     //~ particular does NOT move it to the end of the iteration order.
@@ -118,8 +118,8 @@ impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPrimSet<T> { fn fmt(&self,
 impl<T> Default for SmeltPrimSet<T> { fn default() -> Self { Self::new() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash, const N: usize> From<[T; N]> for SmeltPrimSet<T> { fn from(values: [T; N]) -> Self { values.into_iter().collect() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> ::std::iter::FromIterator<T> for SmeltPrimSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { let mut set = Self::new(); set.extend(iter); set } }
-impl<T: Clone> IntoIterator for SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.held().into_iter()) { return answer; } /*@end*/match ::std::rc::Rc::try_unwrap(self.store) { Ok(store) => store.into_inner().entries.into_vec().into_iter(), Err(store) => store.borrow().entries.to_vec().into_iter() } } }
-impl<T: Clone> IntoIterator for &SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.held().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() } }
+impl<T: Clone> IntoIterator for SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/match ::std::rc::Rc::try_unwrap(self.store) { Ok(store) => store.into_inner().entries.into_vec().into_iter(), Err(store) => store.borrow().entries.to_vec().into_iter() } } }
+impl<T: Clone> IntoIterator for &SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() } }
 //~ Two sets are equal when they hold the same members, as JS structural
 //~ comparison helpers (`isEqual`) expect; `===` identity is answered by
 //~ the `id` field through `reference_identity_expr`, not by this impl.

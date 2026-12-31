@@ -128,16 +128,16 @@ impl<K, V> SmeltSeenDict<K, V> {
     fn insert(&self, key: &K, value: &V) { self.entries.insert((self.key.widen)(key), (self.value.widen)(value)); }
     fn entry(&self, (key, value): &(SmeltUnknown, SmeltUnknown)) -> Option<(K, V)> { Some((self.key.walked(key)?, self.value.walked(value)?)) }
     /// Every entry, for a walk over all of them.
-    fn held(&self) -> Vec<(K, V)> { self.entries.iter().filter_map(|entry| self.entry(&entry)).collect() }
+    fn walked(&self) -> Vec<(K, V)> { self.entries.iter().filter_map(|entry| self.entry(&entry)).collect() }
     /// The first position from `from` on whose entry a walk hands out.
     fn next(&self, from: usize) -> usize { smelt_next_walked(from, |at| self.entries.smelt_next_position(at), |at| self.entries.smelt_entry_at(at).is_some_and(|entry| self.entry(&entry).is_some())) }
 }
 impl<K, V> ::std::fmt::Debug for SmeltSeenDict<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltSeenDict") } }
 impl<K, V> SmeltJsMapStore<K, V> {
-    /// The value of `key` where the entries are held at another type.
+    /// What `answer` finds where the entries are held at another type.
     #[cold]
     #[inline(never)]
-    fn held_seen(&self, key: K) -> Option<V> { let seen = self.seen.as_deref()?; seen.get_held(&(seen.key.widen)(&key)) }
+    fn find_seen(&self, answer: impl FnOnce(&SmeltSeenDict<K, V>) -> Option<V>) -> Option<V> { answer(self.seen.as_deref()?) }
     // @smelt:if map_views
     /// The value `get_ref` answers with where the entries are held at another type: its
     /// conversion, kept with this map until no answer is looked at any more.
@@ -166,9 +166,6 @@ impl<K, V> SmeltJsMap<K, V> {
     }
     // @smelt:end
     fn seen_dict(&self) -> Option<SmeltSeenDict<K, V>> { self.store.borrow().seen.as_deref().cloned() }
-    #[cold]
-    #[inline(never)]
-    fn insert_seen(&self, held: impl Sized, key: K, value: V) { drop(held); if let Some(wide) = self.seen_dict() { wide.insert(&key, &value); } }
 }
 impl<K: SmeltKey + Clone + 'static, V: Clone + 'static> SmeltJsMap<K, V> {
     /// The map `entries` as one of these types: the very one it is, if it has them.
@@ -228,7 +225,7 @@ impl<T> SmeltSeenMembers<T> {
     fn insert(&self, value: &T) -> bool { self.members.insert((self.member.widen)(value)) }
     fn remove(&self, value: &T) -> bool { self.members.remove(&(self.member.widen)(value)) }
     /// Every member, for a walk over all of them.
-    fn held(&self) -> Vec<T> { self.members.iter().filter_map(|member| self.member.walked(&member)).collect() }
+    fn walked(&self) -> Vec<T> { self.members.iter().filter_map(|member| self.member.walked(&member)).collect() }
     /// The first position from `from` on whose member a walk hands out.
     fn next(&self, from: usize) -> usize { smelt_next_walked(from, |at| self.members.smelt_next_position(at), |at| self.members.smelt_member_at(at).is_some_and(|member| self.member.walked(&member).is_some())) }
 }

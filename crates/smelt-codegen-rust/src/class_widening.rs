@@ -1322,7 +1322,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             );
             let given = converted("value", &callable.adapter(false, idents));
             // A function assigned through this view is the one it answers again.
-            let (seen, given) = if matches!(method, Some(ViewedMethod::Asked { .. })) {
+            let (read_body, write_body) = if matches!(method, Some(ViewedMethod::Asked { .. })) {
                 (
                     format!(
                         "smelt_restore_function_origin::<{slot_ty}>(&*self.source.{read}()).unwrap_or_else(|| {{ {seen} }})"
@@ -1335,9 +1335,11 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             } else {
                 (seen, given)
             };
-            implemented.push(format!("fn {view_read}(&self) -> {slot_ty} {{ {seen} }}"));
             implemented.push(format!(
-                "fn {view_write}(&self, value: {slot_ty}) {{ *self.source.{write}() = {{ {given} }}; }}"
+                "fn {view_read}(&self) -> {slot_ty} {{ {read_body} }}"
+            ));
+            implemented.push(format!(
+                "fn {view_write}(&self, value: {slot_ty}) {{ *self.source.{write}() = {{ {write_body} }}; }}"
             ));
             true
         } else {
