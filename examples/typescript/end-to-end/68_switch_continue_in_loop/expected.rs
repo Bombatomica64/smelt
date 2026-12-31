@@ -692,6 +692,14 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
     }
 }
 
+/// JavaScript `dividend % divisor`.
+#[inline]
+fn smelt_number_remainder(dividend: f64, divisor: f64) -> f64 {
+    let (whole, by) = (dividend as i64, divisor as i64);
+    if dividend.is_sign_positive() && whole as f64 == dividend && whole != i64::MAX && by as f64 == divisor && by != 0 { return (whole % by) as f64; }
+    dividend % divisor
+}
+
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -942,7 +950,7 @@ pub(crate) fn sum_odd(values: &SmeltList<f64>) -> f64 {
     _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
     if !(_smelt_tmp_5) { break; }
     value = values.borrow()[_smelt_tmp_3];
-    _smelt_tmp_6 = value % 2.0;
+    _smelt_tmp_6 = smelt_number_remainder(value, 2.0);
     match _smelt_tmp_6 {
         0.0 => {
         }
