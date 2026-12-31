@@ -810,8 +810,12 @@ class ParityPick(unittest.TestCase):
 
     def test_the_picked_tests_have_every_piece(self):
         lines = ["a::one 1 2", "a::two 2 3 4", "a::one 5", "a::none", "b::all_known", "b::same 3 4"]
-        self.assertEqual(parity_pick.pick(lines), ["a::one", "a::two"])
-        self.assertEqual(parity_pick.pick([]), [])
+        self.assertEqual(parity_pick.pick(lines), (["a::one", "a::two"], []))
+        self.assertEqual(parity_pick.pick([]), ([], []))
+
+    def test_every_test_with_an_edited_runtime_item_runs(self):
+        lines = ["a::one runtime:1", "a::two runtime:1 2", "b::three runtime:1", "b::four 2"]
+        self.assertEqual(parity_pick.pick(lines), (["a::two"], ["a::one", "b::three"]))
 
 
 if __name__ == "__main__":

@@ -4,8 +4,11 @@
 //! An edit to the compiler changes hundreds of programs in few ways. Its pieces
 //! are what they have in common: an item of the runtime is one, word for word, and
 //! so is the shape of a line of the program, without the names, numbers and texts
-//! the source chose. A few programs that together hold every new piece show each
-//! way the edit changed them (`scripts/parity_pick.py`).
+//! the source chose, and that of a line with the next one: a line an edit takes away
+//! shows only in what it stood between. A few programs that together hold every new
+//! piece show each way the edit changed them (`scripts/parity_pick.py`). Not so for the
+//! runtime: a program may hold an item and never run the line that changed, so a piece
+//! of it is marked and every program that holds it counts.
 
 use std::{
     collections::{BTreeSet, HashSet},
@@ -17,6 +20,9 @@ use std::{
 use sha2::{Digest as _, Sha256};
 
 use super::{collect_files_recursive, open_locked};
+
+/// Starts the piece of a runtime item.
+const RUNTIME_MARK: &str = "runtime:";
 
 /// Starts the comment line that ends the runtime text of a generated crate.
 const RUNTIME_END: &str = "// @smelt:prelude-end";
@@ -32,9 +38,16 @@ const KEPT_WORDS: &[&str] = &[
     "where", "while",
 ];
 
-/// The pieces of the generated crate at `crate_dir`, each as a short hash.
-pub(super) fn of_crate(crate_dir: &Path) -> io::Result<HashSet<String>> {
+/// The pieces of the crate at `crate_dir` generated from the project at
+/// `project_root`, each as a short hash.
+pub(super) fn of_crate(crate_dir: &Path, project_root: &Path) -> io::Result<HashSet<String>> {
+    let source: String =
+        collect_files_recursive(project_root, &["dist", super::SPECIALIZATION_RECORDS])?
+            .iter()
+            .map(|(_, bytes)| String::from_utf8_lossy(bytes))
+            .collect();
     let mut pieces = BTreeSet::new();
+    let mut runtime_items = BTreeSet::new();
     for (path, bytes) in
         collect_files_recursive(crate_dir, &["target", super::SPECIALIZATION_RECORDS])?
     {
@@ -51,13 +64,21 @@ pub(super) fn of_crate(crate_dir: &Path) -> io::Result<HashSet<String>> {
             .is_some_and(|kind| kind == "rs")
         {
             let (runtime, program) = text.split_once(RUNTIME_END).unwrap_or(("", &text));
-            pieces.extend(items(runtime));
-            pieces.extend(program.lines().filter_map(shape));
+            runtime_items.extend(items(runtime));
+            let shapes: Vec<String> = program
+                .lines()
+                .filter_map(|line| shape(line, &source))
+                .collect();
+            pieces.extend(shapes.windows(2).map(|pair| pair.join("\n")));
+            pieces.extend(shapes);
         }
     }
+    let hash = |piece: &String| hex::encode(&Sha256::digest(piece)[..8]);
+    let marked = |item| format!("{RUNTIME_MARK}{}", hash(item));
     Ok(pieces
         .iter()
-        .map(|piece| hex::encode(&Sha256::digest(piece)[..8]))
+        .map(hash)
+        .chain(runtime_items.iter().map(marked))
         .collect())
 }
 
@@ -83,9 +104,11 @@ fn items(runtime: &str) -> Vec<String> {
     items
 }
 
-/// `line` with each name the program chose as `x`, each number as `0` and each text
-/// as `""`; nothing for a blank or a comment line.
-fn shape(line: &str) -> Option<String> {
+/// `line` without what `source` chose: each name as `x`, each number of it as `0` and
+/// each text of it as `""`; nothing for a blank or a comment line. What the compiler
+/// chose stays: a number or a text the source does not have, and the name of a method
+/// where it is called, which is `floor` or `trunc` as the compiler decides.
+fn shape(line: &str, source: &str) -> Option<String> {
     let line = line.trim();
     if line.is_empty() || line.starts_with("//") {
         return None;
@@ -103,9 +126,15 @@ fn shape(line: &str) -> Option<String> {
         };
         let (token, after) = rest.split_at(length);
         shape.push_str(match first {
-            '"' => "\"\"",
-            '0'..='9' => "0",
-            _ if is_word(first) && !is_kept(token) => "x",
+            '"' if source.contains(token.trim_matches('"')) => "\"\"",
+            '0'..='9' if source.contains(token) => "0",
+            '"' | '0'..='9' => token,
+            _ if is_word(first)
+                && !is_kept(token)
+                && !(shape.ends_with('.') && after.starts_with('(')) =>
+            {
+                "x"
+            }
             _ => token,
         });
         rest = after;
@@ -162,6 +191,7 @@ mod tests {
     /// A shape says how a line is built and not what the source called things.
     #[test]
     fn a_shape_forgets_only_what_the_source_chose() -> TestResult {
+        let source = r#"total = price_2 + 1.5; "a \"b\" // c"; price / 3.5; "goes on""#;
         ensure(KEPT_WORDS.is_sorted(), "KEPT_WORDS must be sorted")?;
         for (line, expected) in [
             (
@@ -172,11 +202,19 @@ mod tests {
                 r#"print(&JsString::from("a \"b\" // c"), 'é');"#,
                 Some(r#"x(&JsString::x(""), 'x');"#),
             ),
+            (
+                r#"fail("not a price", total & 31);"#,
+                Some(r#"x("not a price", x & 31);"#),
+            ),
+            (
+                "(price / 3.5).floor().max(low)",
+                Some("(x / 0.0).floor().max(x)"),
+            ),
             (r#"let open = "goes on"#, Some(r#"let x = """#)),
             ("// source: /tmp/a/main.ts", None),
             ("   ", None),
         ] {
-            ensure_eq(&shape(line).as_deref(), &expected, line)?;
+            ensure_eq(&shape(line, source).as_deref(), &expected, line)?;
         }
         Ok(())
     }

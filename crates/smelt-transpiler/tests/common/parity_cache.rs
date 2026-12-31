@@ -229,6 +229,7 @@ const UNREPEATABLE: &str = "unrepeatable";
 const EVALUATED: &str = "evaluated";
 
 /// What identifies a check.
+#[derive(Clone)]
 struct Key {
     /// SHA-256 over everything the harness knows of the check.
     hash: String,
@@ -454,7 +455,8 @@ impl ParityStores {
         key: impl FnOnce() -> Option<Key>,
         verify: impl FnOnce() -> TestResult,
     ) -> TestResult {
-        let result = self.check(CheckKind::Crate, key, verify);
+        let program = key();
+        let result = self.check(CheckKind::Crate, || program.clone(), verify);
         let beside = |file: &PathBuf| file.with_extension("pieces");
         let cached = self.cache.as_ref().map(|root| root.join("passed.pieces"));
         if result.is_err() {
@@ -468,12 +470,17 @@ impl ParityStores {
                     .flat_map(|file| pieces::read(file))
                     .collect()
             });
-            let made_of = pieces::of_crate(input.crate_dir)?;
+            if program.is_some_and(|key| passed.contains(&key.hash)) {
+                return Ok(());
+            }
+            let made_of = pieces::of_crate(input.crate_dir, input.project_root)?;
             return list_unknown(list, made_of.difference(passed));
         }
         let stores = [self.record.as_ref().map(beside), cached];
         if stores.iter().any(Option::is_some) {
-            let made_of = pieces::of_crate(input.crate_dir)?;
+            let mut made_of = pieces::of_crate(input.crate_dir, input.project_root)?;
+            // No manifest lists this program, since it has to run every time.
+            made_of.extend(program.filter(|key| !key.repeatable).map(|key| key.hash));
             for store in stores.iter().flatten() {
                 pieces::add(store, &made_of)?;
             }
@@ -1784,8 +1791,9 @@ mod tests {
             .lines()
             .map(|line| line.split(' ').count().saturating_sub(1))
             .collect();
-        // Another text in the same place is no new piece; another way to write it is.
-        ensure_eq(&new, &vec![0, 2], &listed)
+        // A text the source does not have is the compiler's choice, so a new piece. Two
+        // new lines are too, and that the one follows the other.
+        ensure_eq(&new, &vec![1, 3], &listed)
     }
 
     /// A program that is not repeatable runs every time, also after it passed; that
@@ -1811,6 +1819,41 @@ mod tests {
             &steps,
             &[(true, true), (true, true), (true, false)],
             "(passed, ran) of a first run, a second one and a listing",
+        )
+    }
+
+    /// CI's pass of a program that is not repeatable is in no manifest, so nothing skips
+    /// it, but a listing knows its text from the file beside.
+    #[test]
+    fn a_listing_knows_an_impure_program_ci_ran() -> TestResult {
+        let project = TempProject::new()?;
+        write_pure_fixture(
+            project.path(),
+            "fn main() {}\n",
+            "[package]\nname = \"p\"\n",
+        )?;
+        fs::write(project.path().join("src/main.ts"), "Math.random();\n")?;
+        let manifest = project.path().with_extension("manifest");
+        let list = project.path().with_extension("new");
+        let writer = stores_from(&[
+            ("CI", Path::new("true")),
+            ("SMELT_PARITY_MANIFEST_WRITE", &manifest),
+        ]);
+        let listing = stores_from(&[
+            ("SMELT_PARITY_CACHE", Path::new("0")),
+            ("SMELT_PARITY_MANIFEST_READ", &manifest),
+            ("SMELT_PARITY_KNOWN_ONLY", Path::new("1")),
+            ("SMELT_PARITY_NEW_PIECES", &list),
+        ]);
+        let steps = [&writer, &listing].map(|stores| checked(stores, project.path(), "3\n"));
+        let listed = list.exists();
+        let skips = checked(&manifest_reader(&manifest), project.path(), "3\n");
+        drop(fs::remove_file(&manifest));
+        fs::remove_file(manifest.with_extension("pieces"))?;
+        ensure_eq(
+            &(steps, listed, skips),
+            &([(true, true), (true, false)], false, (true, true)),
+            "(passed, ran) of CI's run and a listing, whether it lists it, and a later run",
         )
     }
 
