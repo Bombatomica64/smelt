@@ -73,6 +73,9 @@ pub enum StdlibClass {
     /// Python's `range`, backed by the generated concrete `SmeltPyRange`
     /// runtime type: the immutable sequence a `for` loop over one walks.
     PyRange,
+    /// A Python `range` that a program holds, backed by the generated concrete
+    /// `SmeltPyRangeObject` runtime type: its start, stop and step.
+    PyRangeObject,
     /// A class of the table of Python's standard library
     /// ([`crate::py_library`]), as `pathlib.Path`.
     PyLibrary(PyLibraryClass),
@@ -414,6 +417,7 @@ impl StdlibClass {
                     | Self::PyDefaultDict
                     | Self::PyOrderedDict
                     | Self::PyRange
+                    | Self::PyRangeObject
                     | Self::PyLibrary(_)
                     | Self::PyTuple
                     | Self::PyFrozenSet
@@ -452,6 +456,7 @@ impl StdlibClass {
                 ClassRuntime::PyCollections
             }
             Self::PyRange => ClassRuntime::PyRange,
+            Self::PyRangeObject => ClassRuntime::PyRangeObject,
             Self::PyLibrary(class) => match class {
                 PyLibraryClass::Path | PyLibraryClass::Stat => ClassRuntime::PyPath,
                 PyLibraryClass::Bytes => ClassRuntime::PyBytes,
@@ -580,6 +585,9 @@ pub const PY_ORDERED_DICT_CLASS_NAME: &str = "__SmeltPyOrderedDict";
 /// Reserved synthetic class name of a Python `range` (see
 /// [`StdlibClass::PyRange`]).
 pub const PY_RANGE_CLASS_NAME: &str = "__SmeltPyRange";
+/// Reserved synthetic class name of a Python `range` that a program holds (see
+/// [`StdlibClass::PyRangeObject`]).
+pub const PY_RANGE_OBJECT_CLASS_NAME: &str = "__SmeltPyRangeObject";
 /// Reserved synthetic class name of a Python tuple of any length (see
 /// [`StdlibClass::PyTuple`]).
 pub const PY_TUPLE_CLASS_NAME: &str = "__SmeltPyTuple";
@@ -664,6 +672,7 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         PY_DEFAULT_DICT_CLASS_NAME => Some(StdlibClass::PyDefaultDict),
         PY_ORDERED_DICT_CLASS_NAME => Some(StdlibClass::PyOrderedDict),
         PY_RANGE_CLASS_NAME => Some(StdlibClass::PyRange),
+        PY_RANGE_OBJECT_CLASS_NAME => Some(StdlibClass::PyRangeObject),
         PY_TUPLE_CLASS_NAME => Some(StdlibClass::PyTuple),
         PY_FROZEN_SET_CLASS_NAME => Some(StdlibClass::PyFrozenSet),
         PY_DICT_KEYS_CLASS_NAME | PY_DICT_VALUES_CLASS_NAME | PY_DICT_ITEMS_CLASS_NAME => {
@@ -854,8 +863,10 @@ pub enum ClassRuntime {
     /// Python's `collections` containers (`deque`, `Counter`, `defaultdict`,
     /// `OrderedDict`).
     PyCollections,
-    /// Python's `range`.
+    /// The numbers of a Python `range` a loop walks.
     PyRange,
+    /// A Python `range` that a program holds.
+    PyRangeObject,
     /// Python's `bytes`.
     PyBytes,
     /// Python's `pathlib.Path`.

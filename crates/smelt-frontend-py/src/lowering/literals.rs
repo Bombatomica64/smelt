@@ -454,7 +454,7 @@ impl ModuleBuilder<'_> {
             }
 
             // --- Binary / boolean / comparison operators ---
-            Expr::BinOp(b) => self.typed_dict_union(b, body)?.map_or_else(|| self.binop_expression(b, body), Ok),
+            Expr::BinOp(b) => self.typed_dict_union(b, body)?.map_or_else(|| self.binop_expression(b, type_hint, body), Ok),
             Expr::BoolOp(b) => self.boolop_expression(b, body, type_hint),
             Expr::Compare(c) => self.compare_expression(c, body),
 
@@ -1522,6 +1522,7 @@ impl ModuleBuilder<'_> {
     fn binop_expression(
         &mut self,
         b: &ruff_python_ast::ExprBinOp,
+        type_hint: Option<TypeId>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(b.range);
@@ -1531,8 +1532,13 @@ impl ModuleBuilder<'_> {
         {
             return Ok(text);
         }
-        let left = self.expression(&b.left, body)?;
-        let right = self.expression(&b.right, body)?;
+        // The lists a sum is made of have the type of the sum: `[*steps, lambda x: x]`.
+        let slot = self.container_hint(type_hint, |kind| matches!(kind, Type::List(_))).filter(|_| b.op == Operator::Add).map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0);
+        // Items of no static type say nothing: each part keeps the type of its own.
+        let typed = slot.filter(|sum| !matches!(self.ctx.krate.types.get(*sum), Some(&Type::List(item)) if self.is_python_value(item)));
+        let hint_of = |operand: &Expr| typed.filter(|_| matches!(operand, Expr::List(_) | Expr::ListComp(_) | Expr::BinOp(_)));
+        let left = self.expression_with_hint(&b.left, body, hint_of(&b.left))?;
+        let right = self.expression_with_hint(&b.right, body, hint_of(&b.right))?;
         if let Some(answer) = self.library_operator(b.op, left, right, span, body)? {
             return Ok(answer);
         }
@@ -2052,6 +2058,9 @@ impl ModuleBuilder<'_> {
             && matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::Union(_)))
         {
             return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_expression(member, attr, inner));
+        }
+        if let Some(read) = self.range_attribute(receiver, attr.attr.as_str(), span, body) {
+            return Ok(read);
         }
         if let Some(read) = self.library_attribute(receiver, attr, body)? {
             return Ok(read);
@@ -2802,7 +2811,8 @@ impl ModuleBuilder<'_> {
             let comparison = if let Some(told) = self.fresh_view_compared(*op, (lhs, rhs), body)? {
                 told
             } else {
-                let (one, other) = self.compared_views(*op, (lhs, rhs), body)?;
+                let views = self.compared_views(*op, (lhs, rhs), body)?;
+                let (one, other) = self.ranges_compared(*op, views, body)?;
                 self.compare_pair(*op, one, other, span, body)?
             };
             chained = Some(chained.map_or(comparison, |previous| {

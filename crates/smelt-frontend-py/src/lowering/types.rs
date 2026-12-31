@@ -693,6 +693,7 @@ impl ModuleBuilder<'_> {
             "Any" if !self.items.contains_key(name) => {
                 Ok(self.python_value(smelt_hir::ErasureReason::ExplicitAny, span, name))
             }
+            "range" if !self.program_binds_name(name) => Ok(self.range_type()),
             "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
             // Without its arguments a container is one of any values.
             "list" | "List" | "dict" | "Dict" | "set" | "Set" | "frozenset" | "FrozenSet" | "tuple" | "Tuple" if !self.items.contains_key(name) => {

@@ -141,7 +141,7 @@ impl ModuleBuilder<'_> {
             }
             let ty = match annotation {
                 Some(annotation_expr) => match self.annotation_to_hir(annotation_expr) {
-                    Ok(ty) if self.module_single_binding.contains(name) => self.literal_value_type(value).map_or(ty, |given| self.open_variable_type(annotation_expr, ty, given)),
+                    Ok(ty) if self.module_single_binding.contains(name) => self.literal_value_type(value).or_else(|| self.resolved_binding_type(stmt)).map_or(ty, |given| self.open_variable_type(annotation_expr, ty, given)),
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },

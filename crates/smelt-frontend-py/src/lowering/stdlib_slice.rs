@@ -127,6 +127,11 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(Self::expr_ty(body, receiver)), Some(Type::Union(_))) {
             return self.union_member_dispatch(receiver, self.span(sub.range), body, |this, member, inner| this.slice_of(sub, member, inner));
         }
+        if let Expr::Slice(slice) = sub.slice.as_ref()
+            && let Some(range) = self.range_slice(receiver, slice, self.span(sub.range), body)?
+        {
+            return Ok(range);
+        }
         // The slice of a tuple of any length is that of its items.
         let items = self.items_view(receiver, None, body);
         let Some(sliced) = self.sequence_slice(sub, items, body)? else {
