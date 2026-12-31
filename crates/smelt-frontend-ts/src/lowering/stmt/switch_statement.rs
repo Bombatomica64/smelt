@@ -84,6 +84,8 @@ impl ModuleBuilder<'_> {
         let mut arms = Vec::new();
         let mut default = None;
         let mut pending_empty_labels = Vec::new();
+        // Whether an empty `default:` shares the next body.
+        let mut pending_default = false;
         // Every case tests the same discriminant field of the same union:
         // its arms' facts are read once for the whole switch.
         let mut discriminant_facts = None;
@@ -98,11 +100,16 @@ impl ModuleBuilder<'_> {
                     pending_empty_labels.push(self.literal_case_label(test)?);
                     continue;
                 }
+                if case_index + 1 != case_count {
+                    pending_default = true;
+                    continue;
+                }
             }
+            let is_only_labelled = case.test.is_some() && !std::mem::take(&mut pending_default);
             // Discriminant facts apply to labeled arms only; the default
             // arm handles the "no label matched" path and must not assume
             // the discriminant property is present.
-            let case_narrowing = if case.test.is_some() {
+            let case_narrowing = if is_only_labelled {
                 // Prefer the per-arm `typeof` fact when the discriminant is
                 // `typeof x`; otherwise project the shared field-discriminant
                 // fact. Grouped labels for this arm (`pending_kinds`) union
@@ -138,7 +145,7 @@ impl ModuleBuilder<'_> {
                 pending_kinds.clear();
                 let typeof_fact = typeof_switch_local
                     .as_ref()
-                    .filter(|_| pending_empty_labels.is_empty())
+                    .filter(|_| pending_empty_labels.is_empty() && case.test.is_none())
                     .and_then(|name| {
                         let kinds = Self::switch_typeof_labels(switch_stmt)?;
                         let excluded = kinds.iter().map(String::as_str).collect::<Vec<_>>();
@@ -147,7 +154,7 @@ impl ModuleBuilder<'_> {
                 let fact = typeof_fact.or_else(|| {
                     let labels = all_labels
                         .as_ref()
-                        .filter(|_| pending_empty_labels.is_empty())?;
+                        .filter(|_| pending_empty_labels.is_empty() && case.test.is_none())?;
                     self.switch_discriminant_narrowing(
                         &switch_stmt.discriminant,
                         labels,
@@ -182,36 +189,37 @@ impl ModuleBuilder<'_> {
                 ));
             }
 
-            if let Some(test) = &case.test {
-                for label in std::mem::take(&mut pending_empty_labels) {
-                    arms.push(MatchArm {
-                        label,
-                        body: case_block,
-                    });
-                }
-                arms.push(MatchArm {
-                    label: self.literal_case_label(test)?,
-                    body: case_block,
-                });
-            } else if default.replace(case_block).is_some() {
+            if !is_only_labelled && default.replace(case_block).is_some() {
                 return Err(SmeltError::unsupported(
                     self.span(case.span.start, case.span.end),
                     "switch statements can only have one default case",
                 ));
-            } else {
-                for label in std::mem::take(&mut pending_empty_labels) {
-                    arms.push(MatchArm {
-                        label,
-                        body: case_block,
-                    });
-                }
+            }
+            for label in std::mem::take(&mut pending_empty_labels) {
+                arms.push(MatchArm {
+                    label,
+                    body: case_block,
+                });
+            }
+            if let Some(test) = &case.test {
+                arms.push(MatchArm {
+                    label: self.literal_case_label(test)?,
+                    body: case_block,
+                });
             }
         }
-        if !pending_empty_labels.is_empty() {
-            return Err(SmeltError::unsupported(
-                self.span(switch_stmt.span.start, switch_stmt.span.end),
-                "switch fallthrough is not lowered yet; each case must break, return, or throw",
-            ));
+        // Labels at the end have no body to run.
+        if pending_default || !pending_empty_labels.is_empty() {
+            let nothing = body.push_block(self.span(switch_stmt.span.start, switch_stmt.span.end));
+            for label in pending_empty_labels {
+                arms.push(MatchArm {
+                    label,
+                    body: nothing,
+                });
+            }
+            if pending_default {
+                default = Some(nothing);
+            }
         }
 
         let label = self.switch_break_label;
