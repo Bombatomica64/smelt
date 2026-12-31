@@ -455,6 +455,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("smelt_inspect_string"),
     Entry::Item("smelt_inspect_key"),
     Entry::Item("impl_SmeltInspect_for_SmeltList"),
+    Entry::Item("impl_values_of_SmeltColumns"),
     Entry::Item("impl_SmeltInspect_for_SmeltPrimSet"),
     Entry::Item("smelt_inspect_map_instance"),
     Entry::Item("impl_SmeltInspect_for_SmeltAccessor"),

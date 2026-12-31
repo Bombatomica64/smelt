@@ -60,6 +60,36 @@ impl FunctionEmitter<'_> {
         Ok(None)
     }
 
+    /// `value`, a list stored as columns, as the list of records that a value without a
+    /// type can show.
+    pub(super) fn columns_as_rows(&self, value: &RenderedValue) -> Option<RenderedValue> {
+        let Some(Type::List(item)) = self.mir.types.get(value.ty()) else {
+            return None;
+        };
+        self.has_columns(*item).then(|| {
+            let rows = value.expr().postfix(".rows()").owned();
+            RenderedValue::new(rows, value.ty())
+        })
+    }
+
+    /// `list`, a list of `item`s that was read from a value without a type, as such lists
+    /// are stored.
+    pub(super) fn rows_as_columns(&self, list: RustExpr, item: TypeId) -> RustExpr {
+        if self.has_columns(item) {
+            RustExpr::chain(format!("SmeltColumns::new({}.into_vec())", list.tight())).owned()
+        } else {
+            list
+        }
+    }
+
+    /// Whether `place` is a row or a field of one: the list keeps the value.
+    pub(super) fn place_reads_row(&self, place: &Place) -> Result<bool, EmitError> {
+        Ok(match place {
+            Place::Local(base) | Place::Field { base, .. } => self.row_value(*base)?.is_some(),
+            Place::Index { .. } | Place::Global { .. } => false,
+        })
+    }
+
     /// The guard of the element `at` of `list`, whose elements are `item`.
     pub(super) fn row_view(
         &self,

@@ -97,12 +97,7 @@ impl RepresentationPlan {
     ) -> Result<Self, EmitError> {
         let mut undecided = EmitContext::new_with(mir, RuntimeDemand::default(), views)?;
         undecided.body_analyses = Rc::new(BodyAnalyses::with(facts));
-        undecided.columns = Rc::new(crate::columns::decide(
-            mir,
-            &undecided.reference_classes,
-            &undecided.demand,
-            kind,
-        ));
+        undecided.columns = Rc::new(crate::columns::decide(mir, &undecided, kind));
         undecided.decide_generics(mir)?;
         let has_generics = runtime_demand::has_type_parameters(mir);
         if has_generics {
@@ -117,7 +112,7 @@ impl RepresentationPlan {
             carrying.generics = undecided.generics;
             carrying.generic_candidates = undecided.generic_candidates;
             carrying.body_analyses = undecided.body_analyses;
-            carrying.columns = undecided.columns;
+            carrying.columns = Rc::new(crate::columns::decide(mir, &carrying, kind));
             carrying
         };
         let is_carried = context.demand.has(Need::Unknown);

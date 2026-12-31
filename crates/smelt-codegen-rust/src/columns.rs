@@ -1,11 +1,12 @@
 //! Which record types the crate stores as one array per field ([`smelt_mir::columns`]).
 //!
-//! The pass answers what the program does with the records. Three conditions are about
+//! The pass answers what the program does with the records. The other conditions are about
 //! the crate it becomes:
 //!
 //! - no record of the type is a shared handle, nor reaches a value without a type: a
 //!   handle is one object with several names, and a view of an untyped list needs the
 //!   records whole;
+//! - the cycle collector does not follow the list;
 //! - the crate is a program: code outside a library may use the elements in any way;
 //! - the names that `soa-rs` makes from the name of the type are free.
 #![expect(
@@ -20,7 +21,8 @@ use smelt_mir::Mir;
 use smelt_mir::columns::Columns;
 
 use crate::CrateKind;
-use crate::runtime_demand::{Need, RuntimeDemand};
+use crate::emitter::EmitContext;
+use crate::runtime_demand::Need;
 
 /// What `#[derive(Soars)]` adds to the name of a record for the types it declares.
 const DERIVED: [&str; 7] = [
@@ -33,33 +35,74 @@ const DERIVED: [&str; 7] = [
     "SoaRaw",
 ];
 
-/// The record types of `mir` whose lists are stored as columns; `handles` are those that
-/// are shared.
-pub(crate) fn decide(
-    mir: &Mir,
-    handles: &HashSet<Symbol>,
-    demand: &RuntimeDemand,
-    kind: CrateKind,
-) -> HashSet<Symbol> {
+/// The record types of `mir` whose lists are stored as columns in the crate that `context`
+/// describes.
+pub(crate) fn decide(mir: &Mir, context: &EmitContext, kind: CrateKind) -> HashSet<Symbol> {
     // A Python list may hold a value of another type beside its items.
-    if kind == CrateKind::Library || demand.has(Need::PyWide) {
+    if kind == CrateKind::Library || context.demand().has(Need::PyWide) {
         return HashSet::new();
     }
-    let answer = Columns::of(mir, handles);
+    let answer = Columns::of(mir, context.reference_classes());
     trace(mir, &answer);
     let mut stored: HashSet<Symbol> = answer.stored.into_iter().collect();
     if stored.is_empty() {
         return stored;
     }
-    let untyped = crate::untyped_records::of(mir);
+    let untyped = reached(mir, crate::untyped_records::of(mir));
     let interfaces = mir.interfaces.iter().map(|own| own.name);
     let classes = mir.classes.iter().map(|own| own.name);
     let types: HashSet<&str> = interfaces
         .chain(classes)
         .filter_map(|name| mir.symbols.get(name))
         .collect();
-    stored.retain(|record| !untyped.contains(record) && has_free_names(mir, *record, &types));
+    stored.retain(|record| {
+        !untyped.contains(record)
+            && !is_traced(mir, context, *record)
+            && has_free_names(mir, *record, &types)
+    });
     stored
+}
+
+/// The records of `from` and those that a field of one leads to.
+fn reached(mir: &Mir, from: HashSet<Symbol>) -> HashSet<Symbol> {
+    let mut pending: Vec<Symbol> = from.iter().copied().collect();
+    let mut found = from;
+    while let Some(record) = pending.pop() {
+        let own = mir.interface_named(record).map(|own| &own.fields);
+        let class = mir.class_named(record).map(|own| &own.fields);
+        let mut types: Vec<TypeId> = own
+            .into_iter()
+            .chain(class)
+            .flatten()
+            .map(|field| field.ty)
+            .collect();
+        let mut seen = HashSet::new();
+        while let Some(ty) = types.pop() {
+            let Some(kind) = mir.types.get(ty).filter(|_| seen.insert(ty)) else {
+                continue;
+            };
+            if let Type::Class { name, .. } = kind
+                && found.insert(*name)
+            {
+                pending.push(*name);
+            }
+            types.extend(kind.children());
+        }
+    }
+    found
+}
+
+/// Whether the cycle collector follows the lists of `record`: it counts who holds a value
+/// by looking at it in place, and a record of columns has no place.
+fn is_traced(mir: &Mir, context: &EmitContext, record: Symbol) -> bool {
+    mir.types.all().iter().any(|kind| {
+        let Type::List(item) = kind else { return false };
+        matches!(mir.types.get(*item), Some(Type::Class { name, .. }) if *name == record)
+            && mir
+                .types
+                .lookup(kind)
+                .is_some_and(|list| context.cycle_plan().traces(list))
+    })
 }
 
 /// Whether what `soa-rs` declares for `record` has names of its own among `types`, and

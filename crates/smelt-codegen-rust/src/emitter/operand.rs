@@ -201,6 +201,7 @@ impl FunctionEmitter<'_> {
         Ok(self.place_reads_through_shared_capture(place)
             || self.place_reads_element_view(place)
             || self.place_reads_named_field(place)
+            || self.place_reads_row(place)?
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
     }

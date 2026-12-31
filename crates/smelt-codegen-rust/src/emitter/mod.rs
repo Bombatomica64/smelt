@@ -1041,6 +1041,11 @@ impl EmitContext {
             && self.live_classes.is_empty())
     }
 
+    /// The record types whose values are shared handles.
+    pub(crate) const fn reference_classes(&self) -> &HashSet<Symbol> {
+        &self.reference_classes
+    }
+
     /// Which types sit on a possible reference cycle and are traced by the
     /// cycle collector (see [`crate::cycle_collection`]).
     pub(crate) const fn cycle_plan(&self) -> &crate::cycle_collection::CyclePlan {

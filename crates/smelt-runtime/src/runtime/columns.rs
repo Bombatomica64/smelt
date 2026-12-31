@@ -41,6 +41,8 @@ impl<T: ::soa_rs::SoaClone> SmeltColumns<T> {
     //~ The records a walk that may append to the list reaches, each copied when its
     //~ turn comes. None is ever removed.
     fn visit_entries(&self) -> impl DoubleEndedIterator<Item = (usize, T)> + '_ { (0..self.len()).filter_map(|index| self.copy_at(index).map(|item| (index, item))) }
+    //~ The same records as rows, for a use that a record takes part in whole.
+    fn rows(&self) -> SmeltList<T> { SmeltList::new(self.values.borrow().iter().map(T::soa_clone).collect()) }
     fn visit_slots(&self) -> impl DoubleEndedIterator<Item = (usize, Option<T>)> + '_ { (0..self.len()).map(|index| (index, self.copy_at(index))) }
 }
 impl<T: ::soa_rs::Soars> Clone for SmeltColumns<T> { fn clone(&self) -> Self { Self { values: ::std::rc::Rc::clone(&self.values) } } }
@@ -49,5 +51,38 @@ impl<T: ::soa_rs::Soars> From<Vec<T>> for SmeltColumns<T> { fn from(values: Vec<
 impl<T: ::soa_rs::Soars> ::std::iter::FromIterator<T> for SmeltColumns<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { Self { values: ::std::rc::Rc::new(::std::cell::RefCell::new(iter.into_iter().collect())) } } }
 impl<T: ::soa_rs::SoaClone + ::std::fmt::Debug> ::std::fmt::Debug for SmeltColumns<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_list().entries(self.values.borrow().iter().map(T::soa_clone)).finish() } }
 impl<T: ::soa_rs::SoaClone + PartialEq> PartialEq for SmeltColumns<T> { fn eq(&self, other: &Self) -> bool { self.values.borrow().iter().map(T::soa_clone).eq(other.values.borrow().iter().map(T::soa_clone)) } }
+
+// @smelt:item-end
+
+// Every class and record of a crate gets these, for its own fields too, whether or not
+// the program converts that one: a type that it does convert keeps its lists as rows.
+// So each goes through the rows.
+// @smelt:item impl_values_of_SmeltColumns when columns
+impl<T: ::soa_rs::SoaClone + SmeltInspect> SmeltInspect for SmeltColumns<T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { self.rows().smelt_inspect(ctx, depth) }
+}
+// @smelt:if unknown
+impl<T: ::soa_rs::SoaClone + IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltColumns<T> {
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.rows().into_smelt_unknown() }
+}
+impl<T: ::soa_rs::Soars> SmeltFromUnknown for SmeltColumns<T> where SmeltList<T>: SmeltFromUnknown, T: Clone {
+    const HOLDS_RECORD: bool = <SmeltList<T> as SmeltFromUnknown>::HOLDS_RECORD;
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::new(SmeltList::<T>::smelt_from_unknown(value).into_vec()) }
+}
+// @smelt:if dep_serde_json
+impl<T: ::soa_rs::SoaClone + serde::Serialize> serde::Serialize for SmeltColumns<T> { fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> { serde::Serialize::serialize(&self.rows(), serializer) } }
+impl<'de, T: ::soa_rs::Soars + serde::Deserialize<'de>> serde::Deserialize<'de> for SmeltColumns<T> { fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> { <Vec<T> as serde::Deserialize>::deserialize(deserializer).map(Self::new) } }
+// @smelt:end
+// @smelt:end
+// @smelt:if deep_eq
+impl<T: ::soa_rs::SoaClone + SmeltDeepEq> SmeltDeepEq for SmeltColumns<T> {
+    fn smelt_deep_eq(&self, other: &Self, seen: &mut SmeltDeepSeen) -> bool { self.rows().smelt_deep_eq(&other.rows(), seen) }
+}
+// @smelt:end
+// @smelt:if structured_clone_typed
+impl<T: ::soa_rs::SoaClone + SmeltStructuredClone + Clone + 'static> SmeltStructuredClone for SmeltColumns<T> {
+    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { Ok(Self::new(self.rows().smelt_clone_in(memo)?.into_vec())) }
+}
+// @smelt:end
 
 // @smelt:item-end

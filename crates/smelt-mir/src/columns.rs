@@ -331,6 +331,15 @@ impl<'mir> Reading<'mir> {
     }
 }
 
+/// What a call gives to a function and takes from it.
+#[derive(Default)]
+struct Called {
+    /// The type of each parameter.
+    params: Vec<Option<TypeId>>,
+    /// The type of the answer.
+    answer: Option<TypeId>,
+}
+
 impl Reader<'_, '_> {
     /// The type of a local.
     fn ty(&self, local: LocalId) -> Option<TypeId> {
@@ -428,7 +437,12 @@ impl Reader<'_, '_> {
 
     /// Reads an operation that gives `dest` its value.
     fn read_assigned(&mut self, dest: LocalId, value: &Rvalue) {
-        self.read_value(value);
+        if let Rvalue::ClosureCall { callee, args } = value {
+            value.reads(|operand| self.read_operand(operand));
+            self.read_call(&self.called_value(callee), args, dest);
+        } else {
+            self.read_value(value);
+        }
         let Some(record) = self.program.record(self.ty(dest)) else {
             return;
         };
@@ -483,13 +497,13 @@ impl Reader<'_, '_> {
                 self.read_item(answer);
             }
             Terminator::Call {
-                callee: Callee::Static(callee, _),
+                callee: Callee::Static(id, _),
                 args,
                 dest,
                 ..
             } => {
                 end.reads(|operand| self.read_operand(operand));
-                self.read_call(*callee, args, *dest);
+                self.read_call(&self.called(*id), args, *dest);
             }
             Terminator::Return(_) => end.reads(|operand| self.read_operand(operand)),
             Terminator::Call {
@@ -502,23 +516,42 @@ impl Reader<'_, '_> {
         }
     }
 
-    /// Reads a call of a function of the program: it has to take and answer each list at
-    /// the type the list has here. A generic one takes a list of any element.
-    fn read_call(&mut self, callee: FuncId, args: &[Operand], dest: LocalId) {
-        let mir = self.program.mir;
-        let own = mir.function(callee);
+    /// Reads a call of a function that the program writes: it has to take and answer each
+    /// list at the type the list has here. A generic one takes a list of any element.
+    fn read_call(&mut self, called: &Called, args: &[Operand], dest: LocalId) {
         for (index, arg) in args.iter().enumerate() {
-            let given = operand_ty(mir, self.body, arg);
-            let param = own.and_then(|own| {
-                own.locals
-                    .get(usize::try_from(own.params.get(index)?.0).ok()?)
-            });
-            if param.map(|decl| decl.ty) != given {
+            let given = operand_ty(self.program.mir, self.body, arg);
+            if called.params.get(index).copied().flatten() != given {
                 self.keep_lists(given);
             }
         }
-        if own.map(|own| own.return_ty) != self.ty(dest) {
+        if called.answer != self.ty(dest) {
             self.keep_lists(self.ty(dest));
+        }
+    }
+
+    /// What a function of the program takes and answers.
+    fn called(&self, id: FuncId) -> Called {
+        let own = self.program.mir.function(id);
+        let ty = |param: &LocalId| {
+            let index = usize::try_from(param.0).ok()?;
+            Some(own?.locals.get(index)?.ty)
+        };
+        Called {
+            params: own.map_or_else(Vec::new, |own| own.params.iter().map(ty).collect()),
+            answer: own.map(|own| own.return_ty),
+        }
+    }
+
+    /// What a function value takes and answers.
+    fn called_value(&self, value: &Operand) -> Called {
+        let ty = operand_ty(self.program.mir, self.body, value);
+        match ty.and_then(|ty| self.program.mir.types.get(ty)) {
+            Some(Type::Function(own)) => Called {
+                params: own.params.iter().copied().map(Some).collect(),
+                answer: Some(own.return_ty),
+            },
+            _ => Called::default(),
         }
     }
 

@@ -893,6 +893,7 @@ impl FunctionEmitter<'_> {
                 format_args!("{function}({value}, {convert})"),
             )?
         };
+        let list = self.rows_as_columns(list, item);
         Ok(if holds_record {
             RustExpr::atom(format!(
                 "{{ let _smelt_conv_list = smelt_conv_enter_list(); {} }}",
