@@ -60,6 +60,12 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // A loop over one measures it by what changes with it.
+        if self.steps_itself(operand)? {
+            return Ok(self
+                .len_operand_expr(operand)?
+                .postfix(".smelt_walk_mark()"));
+        }
         let fixed_width = match self.mir.types.get(dest_ty) {
             Some(Type::FixedInt(width)) => Some(*width),
             _ => None,

@@ -41,7 +41,7 @@ struct SmeltPyDequeStore<T> {
     maxlen: Option<usize>,
     //~ How often items were put in, taken out or moved: a loop over the deque
     //~ raises once that differs from what it was at its start.
-    changes: u64,
+    changes: usize,
 }
 
 impl<T> Clone for SmeltPyDeque<T> { fn clone(&self) -> Self { Self { store: ::std::rc::Rc::clone(&self.store) } } }
@@ -522,43 +522,56 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyDefaultDict<K, V> {
 #[allow(dead_code)]
 struct SmeltPyOrderedDict<K, V> {
     store: ::std::rc::Rc<::std::cell::RefCell<::indexmap::IndexMap<K, V>>>,
+    //~ How often a key was put in, taken out or moved, as a deque counts it.
+    changes: ::std::rc::Rc<::std::cell::Cell<usize>>,
 }
 
-impl<K, V> Clone for SmeltPyOrderedDict<K, V> { fn clone(&self) -> Self { Self { store: ::std::rc::Rc::clone(&self.store) } } }
+impl<K, V> Clone for SmeltPyOrderedDict<K, V> { fn clone(&self) -> Self { Self { store: ::std::rc::Rc::clone(&self.store), changes: ::std::rc::Rc::clone(&self.changes) } } }
 impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyOrderedDict<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.store.borrow().fmt(formatter) } }
-impl<K, V> Default for SmeltPyOrderedDict<K, V> { fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(::indexmap::IndexMap::new())) } } }
+impl<K, V> Default for SmeltPyOrderedDict<K, V> { fn default() -> Self { Self { store: ::std::rc::Rc::default(), changes: ::std::rc::Rc::default() } } }
 impl<K: Clone + Eq + ::std::hash::Hash, V: Clone + PartialEq> PartialEq for SmeltPyOrderedDict<K, V> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
 
 #[allow(dead_code)]
+impl<K, V> SmeltPyOrderedDict<K, V> {
+    //~ What `change` answers, counted when it put a key in or took one out.
+    fn change<R>(&self, change: impl FnOnce(&mut ::indexmap::IndexMap<K, V>) -> R) -> R {
+        let mut store = self.store.borrow_mut();
+        let before = store.len();
+        let answer = change(&mut store);
+        if store.len() != before { self.changes.set(self.changes.get() + 1); }
+        answer
+    }
+}
+#[allow(dead_code)]
 impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
+    fn from_map(entries: ::indexmap::IndexMap<K, V>) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(entries)), changes: ::std::rc::Rc::default() } }
     //~ `OrderedDict(pairs)`.
-    fn new(pairs: SmeltList<(K, V)>) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(pairs.into_vec().into_iter().collect())) } }
+    fn new(pairs: SmeltList<(K, V)>) -> Self { Self::from_map(pairs.into_vec().into_iter().collect()) }
     //~ `od[k]`: `KeyError` when missing.
     fn get_item(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
         self.store.borrow().get(key).cloned().ok_or_else(|| smelt_py_key_error(key))
     }
     //~ `od[k] = v`: a new key goes to the end, an existing one keeps its place.
-    fn set(&self, key: K, value: V) { self.store.borrow_mut().insert(key, value); }
+    fn set(&self, key: K, value: V) { self.change(|store| store.insert(key, value)); }
     //~ `d.update(entries)`.
-    fn set_entries(&self, entries: SmeltList<(K, V)>) { self.store.borrow_mut().extend(entries.into_vec()); }
+    fn set_entries(&self, entries: SmeltList<(K, V)>) { self.change(|store| store.extend(entries.into_vec())); }
     //~ `od.get(k)`.
     fn get(&self, key: &K) -> Option<V> { self.store.borrow().get(key).cloned() }
     //~ `od.get(k, default)`.
     fn get_or(&self, key: &K, default: V) -> V { self.store.borrow().get(key).cloned().unwrap_or(default) }
     //~ `del od[k]`: `KeyError` when missing.
     fn delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
-        self.store.borrow_mut().shift_remove(key).map(|_removed| ()).ok_or_else(|| smelt_py_key_error(key))
+        self.change(|store| store.shift_remove(key)).map(|_removed| ()).ok_or_else(|| smelt_py_key_error(key))
     }
     //~ `od.pop(k)`: `KeyError` when missing.
     fn pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
-        self.store.borrow_mut().shift_remove(key).ok_or_else(|| smelt_py_key_error(key))
+        self.change(|store| store.shift_remove(key)).ok_or_else(|| smelt_py_key_error(key))
     }
     //~ `od.pop(k, default)`.
-    fn pop_or(&self, key: &K, default: V) -> V { self.store.borrow_mut().shift_remove(key).unwrap_or(default) }
+    fn pop_or(&self, key: &K, default: V) -> V { self.change(|store| store.shift_remove(key)).unwrap_or(default) }
     //~ `od.popitem(last)`: the last (or, for `last=False`, first) entry.
     fn popitem(&self, last: bool) -> Result<(K, V), Box<dyn ::std::error::Error>> {
-        let mut store = self.store.borrow_mut();
-        let entry = if last { store.pop() } else { store.shift_remove_index(0) };
+        let entry = self.change(|store| if last { store.pop() } else { store.shift_remove_index(0) });
         entry.ok_or_else(|| SmeltPyException::new(&["KeyError", "LookupError", "Exception", "BaseException"], vec![SmeltPyException::arg(&"dictionary is empty".to_owned())]).into_error())
     }
     //~ `od.move_to_end(k, last)`: move `k` to the end (or, for `last=False`,
@@ -572,10 +585,11 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
         let Some(from) = store.get_index_of(key) else { return false; };
         let to = if last { store.len() - 1 } else { 0 };
         store.move_index(from, to);
+        if from != to { self.changes.set(self.changes.get() + 1); }
         true
     }
     //~ `od.setdefault(k, v)`.
-    fn setdefault(&self, key: K, value: V) -> V { self.store.borrow_mut().entry(key).or_insert(value).clone() }
+    fn setdefault(&self, key: K, value: V) -> V { self.change(|store| store.entry(key).or_insert(value).clone()) }
     //~ `len(od)`.
     fn len(&self) -> i64 { i64::try_from(self.store.borrow().len()).unwrap_or(i64::MAX) }
     //~ `k in od`.
@@ -587,9 +601,9 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
     //~ `od.items()`.
     fn items(&self) -> SmeltList<(K, V)> { SmeltList::new(self.store.borrow().iter().map(|(key, value)| (key.clone(), value.clone())).collect()) }
     //~ `od.clear()`.
-    fn clear(&self) { self.store.borrow_mut().clear(); }
+    fn clear(&self) { self.change(::indexmap::IndexMap::clear); }
     //~ `od.copy()`.
-    fn copy(&self) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+    fn copy(&self) -> Self { Self::from_map(self.store.borrow().clone()) }
     //~ `od1 == od2`: the same entries in the same order.
     fn equals(&self, other: &Self) -> bool where V: PartialEq {
         let left = self.store.borrow();
@@ -604,7 +618,7 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
 #[allow(dead_code)]
 impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
     fn typed_get_item(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> { self.store.borrow().get(key).cloned().ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
-    fn typed_pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> { self.store.borrow_mut().shift_remove(key).ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
+    fn typed_pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> { self.change(|store| store.shift_remove(key)).ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
     fn typed_delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> { self.typed_pop(key).map(|_removed| ()) }
     fn typed_move_to_end(&self, key: &K, last: bool) -> Result<(), Box<dyn ::std::error::Error>> {
         if self.move_present(key, last) { Ok(()) } else { Err(smelt_py_key_error(&key.smelt_exception_arg())) }
@@ -626,5 +640,60 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyOrderedDict<K, V> {
         format!("OrderedDict({{{}}})", store.iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", "))
     }
 }
+
+// @smelt:item-end
+
+// @smelt:item smelt_py_collection_walks when py_walk & py_collections & dep_indexmap
+//~ The steps of a loop over a container of `collections`, by position: the mark a
+//~ loop takes at its start, where it goes from a position, and what it reads there.
+
+//~ On the position of an `OrderedDict`'s last entry: a loop that gave it is over,
+//~ whatever was changed since.
+#[allow(dead_code)]
+const SMELT_PY_LAST: usize = 1 << (usize::BITS - 1);
+
+#[allow(dead_code)]
+impl<T: Clone> SmeltPyDeque<T> {
+    fn smelt_walk_mark(&self) -> usize { self.store.borrow().changes }
+    fn smelt_next_position(&self, from: usize) -> usize { if from < self.store.borrow().items.len() { from } else { usize::MAX } }
+    fn smelt_walk_on(&self, from: usize, mark: usize, _seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> {
+        if self.smelt_walk_mark() == mark { Ok(self.smelt_next_position(from)) } else { Err(smelt_py_mutated("deque")) }
+    }
+    fn smelt_key_at(&self, position: usize) -> Option<T> { self.store.borrow().items.get(position).cloned() }
+}
+
+macro_rules! smelt_py_walked_mapping {
+    ($mapping:ident<K $(, $value:ident)?> of $held:ty { $($steps:item)* }) => {
+        #[allow(dead_code)]
+        impl<K: Clone $(, $value: Clone)?> $mapping<K $(, $value)?> {
+            fn smelt_size(&self) -> usize { self.store.borrow().len() }
+            fn smelt_key_at(&self, position: usize) -> Option<K> { self.store.borrow().get_index(position & !SMELT_PY_LAST).map(|(key, _)| key.clone()) }
+            fn smelt_value_at(&self, position: usize) -> Option<$held> { self.store.borrow().get_index(position & !SMELT_PY_LAST).map(|(_, value)| value.clone()) }
+            fn smelt_entry_at(&self, position: usize) -> Option<(K, $held)> { self.store.borrow().get_index(position & !SMELT_PY_LAST).map(|(key, value)| (key.clone(), value.clone())) }
+            $($steps)*
+        }
+    };
+    ($mapping:ident<K $(, $value:ident)?> of $held:ty) => {
+        smelt_py_walked_mapping! { $mapping<K $(, $value)?> of $held {
+            fn smelt_walk_mark(&self) -> usize { self.smelt_size() }
+            fn smelt_next_position(&self, from: usize) -> usize { if from < self.smelt_size() { from } else { usize::MAX } }
+            fn smelt_walk_on(&self, from: usize, mark: usize, seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> {
+                smelt_py_next_position(false, self.smelt_next_position(from), self.smelt_size(), mark, seen)
+            }
+        } }
+    };
+}
+smelt_py_walked_mapping! { SmeltPyCounter<K> of SmeltPyInt }
+smelt_py_walked_mapping! { SmeltPyDefaultDict<K, V> of V }
+smelt_py_walked_mapping! { SmeltPyOrderedDict<K, V> of V {
+    fn smelt_walk_mark(&self) -> usize { self.changes.get() }
+    fn smelt_next_position(&self, from: usize) -> usize {
+        let len = self.smelt_size();
+        if from >= len { usize::MAX } else if from + 1 == len { from | SMELT_PY_LAST } else { from }
+    }
+    fn smelt_walk_on(&self, from: usize, mark: usize, _seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> {
+        if from & SMELT_PY_LAST != 0 || self.smelt_walk_mark() == mark { Ok(self.smelt_next_position(from)) } else { Err(smelt_py_mutated("OrderedDict")) }
+    }
+} }
 
 // @smelt:item-end

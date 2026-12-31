@@ -74,6 +74,15 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// Whether a loop over `collection` asks it for its next step
+    /// (`smelt_walk_on`): a container of `collections` or a view, which know
+    /// themselves what ends the loop.
+    pub(super) fn steps_itself(&self, collection: &Operand) -> Result<bool, EmitError> {
+        Ok(self
+            .py_collection_class(self.operand_ty(collection)?)
+            .is_ok())
+    }
+
     /// Whether `ty` is a `collections` container whose `repr` the runtime
     /// writes: every type argument has a Python `repr` of its own.
     pub(super) fn py_collection_has_repr(&self, ty: TypeId) -> bool {

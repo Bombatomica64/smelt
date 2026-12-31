@@ -1279,7 +1279,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
             change: None,
             // @smelt:end
             // @smelt:if py_value_methods
-            methods: Some(|dict, call| smelt_py_dict_method(&dict.store, call, |_| None, || dict.copy().into_py_value())),
+            methods: Some(|dict, call| { let before = dict.len(); let answer = smelt_py_dict_method(&dict.store, call, |_| None, || dict.copy().into_py_value()); if dict.len() != before { dict.changes.set(dict.changes.get() + 1); } answer }),
             // @smelt:end
             // @smelt:if py_wide
             wide: None,

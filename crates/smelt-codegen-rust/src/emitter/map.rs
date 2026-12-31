@@ -1715,8 +1715,21 @@ impl FunctionEmitter<'_> {
         let collection_text = self.operand_expr(collection)?.cloned_value();
         let source = collection_text.delimited();
         Ok(RustExpr::chain(if checked {
+            let (mark, step) = if self.steps_itself(collection)? {
+                (
+                    "smelt_walk_mark",
+                    "smelt_source.smelt_walk_on(smelt_from, smelt_mark, smelt_seen)".to_owned(),
+                )
+            } else {
+                (
+                    "len",
+                    format!(
+                        "smelt_py_next_position({set}, smelt_source.smelt_next_position(smelt_from), smelt_source.len(), smelt_mark, smelt_seen)"
+                    ),
+                )
+            };
             format!(
-                "{{ let smelt_source = {source}; let smelt_read = smelt_source.clone(); smelt_py_collection_iterator({set}, smelt_source.len(), move |smelt_from| (smelt_source.smelt_next_position(smelt_from), smelt_source.len()), move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
+                "{{ let smelt_source = {source}; let smelt_read = smelt_source.clone(); let smelt_mark = smelt_source.{mark}(); smelt_py_collection_iterator(move |smelt_from, smelt_seen| {step}, move |smelt_at| smelt_read.{accessor}(smelt_at)) }}"
             )
         } else {
             format!(
@@ -1827,10 +1840,18 @@ impl FunctionEmitter<'_> {
         size: &Operand,
         seen: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let next = self.collection_next_expr(collection, Some(after), false)?;
         let source = self.operand_borrow_expr(collection)?;
         let size_text = self.operand_expr(size)?;
         let seen_text = self.operand_expr(seen)?;
+        if self.steps_itself(collection)? {
+            return Ok(source.postfix(format!(
+                ".smelt_walk_on({} + 1, {}, {})",
+                self.operand_expr(after)?.delimited(),
+                size_text.delimited(),
+                seen_text.delimited()
+            )));
+        }
+        let next = self.collection_next_expr(collection, Some(after), false)?;
         Ok(RustExpr::chain(format!(
             "smelt_py_next_position({set}, {next}, {len}, {size}, {seen})",
             next = next.delimited(),

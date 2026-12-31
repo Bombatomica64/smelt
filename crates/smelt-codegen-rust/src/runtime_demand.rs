@@ -942,7 +942,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::PyFrozenSet,
         &[Need::PyException, Need::PyInt, Need::PyRepr, Need::PrimSet],
     ),
-    (Need::PyDictView, &[Need::PyRepr, Need::SmeltList]),
+    (
+        Need::PyDictView,
+        &[Need::PyRepr, Need::SmeltList, Need::PyWalk],
+    ),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
     (
@@ -2006,6 +2009,12 @@ impl RuntimeDemand {
             || (self.has(Need::PyWide) && copies_type_param(mir, locals, blocks))
         {
             self.add(Need::PyTypedParams);
+        }
+        // Every loop over a collection is checked, also one that never takes a second step.
+        if language == smelt_hir::Language::Python
+            && assigned_values(blocks).any(|value| matches!(value, Rvalue::CollectionNext { .. }))
+        {
+            self.add(Need::PyWalk);
         }
         let asked = crate::generic_inspection::absences_asked_of_params(mir, locals, blocks);
         if asked.any {

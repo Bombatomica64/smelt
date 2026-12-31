@@ -921,9 +921,12 @@ fn smelt_py_iterate(value: &SmeltPyValue) -> Result<SmeltGenerator<SmeltPyValue,
     let view = value.stored_as::<SmeltPyDictView>();
     let walked = view.as_ref().map_or(value, |view| &view.0.dict);
     let items = smelt_py_iterated(walked)?;
+    let is_ordered = walked.type_name() == "OrderedDict";
     let changing = match walked.parts() { Some(SmeltPyParts::Set(_)) => Some("Set"), Some(SmeltPyParts::Dict(_)) => Some("dictionary"), _ => None };
     Ok(SmeltGenerator::new(move |_command| {
-        if let Some(kind) = changing && smelt_py_len(&held)? != SmeltPyInt::from(items.len()) { return Err(smelt_py_runtime_error(&format!("{kind} changed size during iteration"))); }
+        //~ A loop that gave the last entry of an `OrderedDict` is over.
+        if is_ordered && next >= items.len() { return Ok(SmeltGeneratorResult::Complete(())); }
+        if let Some(kind) = changing && smelt_py_len(&held)? != SmeltPyInt::from(items.len()) { return Err(smelt_py_runtime_error(&if is_ordered { "OrderedDict mutated during iteration".to_owned() } else { format!("{kind} changed size during iteration") })); }
         next += 1;
         let Some(item) = items.get(next - 1).cloned() else { return Ok(SmeltGeneratorResult::Complete(())) };
         let Some(view) = view.as_ref().filter(|view| !matches!(view.0.viewed, SmeltPyViewed::Keys)) else { return Ok(SmeltGeneratorResult::Yielded(item)) };
