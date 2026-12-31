@@ -584,7 +584,7 @@ pub fn to_hir_with_options(
             })
             .collect());
     }
-    link_module(
+    let unwritten = link_module(
         &mut program,
         shapes,
         &allocator,
@@ -592,6 +592,14 @@ pub fn to_hir_with_options(
         ctx,
         options.ts_facts,
     );
+    if !unwritten.is_empty() {
+        return Err(unwritten
+            .into_iter()
+            .map(|(span, reason)| {
+                SmeltError::internal(Span::new(file_id, span.start, span.end), reason)
+            })
+            .collect());
+    }
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // A module's generic function constants are the functions they name.
@@ -810,7 +818,8 @@ fn predeclaring_builder<'a, 'ctx>(
     ctx: &'ctx mut HirCtx,
     ts_facts: Option<&'ctx smelt_ts_model::TsTypeFacts>,
 ) -> ModuleBuilder<'ctx> {
-    link_module(program, shapes, allocator, (source, path), ctx, ts_facts);
+    // Lowering the module reports a class that cannot be written.
+    let _ = link_module(program, shapes, allocator, (source, path), ctx, ts_facts);
     // Arrow-valued fields the whole program never writes are methods.
     ctx.rewrite_own_method_fields(program, allocator, path);
     // A module's generic function constants are the functions they name.
@@ -1037,7 +1046,8 @@ pub fn declare_early_bindings(
     let allocator = Allocator::default();
     let (mut program, shapes) =
         parse_module(&allocator, source, file_id, path, ctx.rewrites(path))?;
-    link_module(
+    // Lowering the module reports a class that cannot be written.
+    let _ = link_module(
         &mut program,
         shapes,
         &allocator,
@@ -1087,7 +1097,9 @@ struct StaticBlockSlot {
 /// Record the imports and exports of the module at `path` in the module graph,
 /// and write its exports as exports of their declarations
 /// ([`module_graph::export_declarations`]) and its accesses of declared
-/// members by their names ([`module_shapes::name_constant_keys`]).
+/// members by their names ([`module_shapes::name_constant_keys`]). Answers the
+/// decorated classes that could not be written, which is an error of Smelt's
+/// ([`decorators::call_decorators`]).
 fn link_module<'a>(
     program: &mut Program<'a>,
     shapes: ModuleShapes,
@@ -1095,7 +1107,7 @@ fn link_module<'a>(
     (source, path): (&str, &str),
     ctx: &mut HirCtx,
     checker: Option<&smelt_ts_model::TsTypeFacts>,
-) {
+) -> Vec<decorators::Unwritten> {
     let mut record = ModuleRecord::collect(program, is_typescript_declaration_path(path), shapes);
     let key = ctx.module_key(path);
     if let Some(recorded) = ctx.module_graph.module(&key) {
@@ -1153,7 +1165,7 @@ fn link_module<'a>(
         (source, path),
         checker,
         ctx.initializers,
-    );
+    )
 }
 
 /// Record what one TypeScript source imports, exports and names statically,

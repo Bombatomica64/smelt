@@ -89,27 +89,34 @@ const STORED: &str = "accessor_";
 /// it is one of this module's.
 const DECLARED: &str = "declared_";
 
+/// A class whose written text is no class, and what the parser says of it.
+pub(in crate::lowering) type Unwritten = (Span, String);
+
 /// Write the decorated classes of `program`, the module `source` at `path`, as
 /// classes that call their decorators ([module docs](self)). `initializers`
-/// says whether the program names `addInitializer`.
+/// says whether the program names `addInitializer`. Answers those that could not
+/// be written, which would lose their members: a text that does not parse is an
+/// error of this module's.
 pub(in crate::lowering) fn call_decorators<'a>(
     program: &mut Program<'a>,
     allocator: &'a Allocator,
     (source, path): (&str, &str),
     facts: Option<&TsTypeFacts>,
     initializers: AddInitializer,
-) {
+) -> Vec<Unwritten> {
     if !source.contains('@') && !source.contains("accessor") {
-        return;
+        return Vec::new();
     }
-    DecoratedClasses {
+    let mut classes = DecoratedClasses {
         allocator,
         path,
         facts,
         initializers,
         free: u32::try_from(source.len()).unwrap_or(u32::MAX),
-    }
-    .visit_program(program);
+        unwritten: Vec::new(),
+    };
+    classes.visit_program(program);
+    classes.unwritten
 }
 
 /// The visitor behind [`call_decorators`].
@@ -124,6 +131,8 @@ struct DecoratedClasses<'s, 'a> {
     initializers: AddInitializer,
     /// The first place after the file no added node stands at.
     free: u32,
+    /// The classes that could not be written.
+    unwritten: Vec<Unwritten>,
 }
 
 /// What a decorator can return.
@@ -152,6 +161,9 @@ struct Holes<'a> {
     typed: HashMap<String, Span>,
     /// The places of the decorators whose calls are written `$cN(..)`.
     calls: Vec<Span>,
+    /// What functions are called (`$f0`). A method can be named what no function
+    /// can (`delete`, `#run`, `get size`).
+    functions: Vec<String>,
 }
 
 /// What becomes of a member whose place others take.
@@ -208,6 +220,15 @@ impl<'a> Written<'a> {
                 .returns
                 .push(ArenaBox::new_in(annotation.clone_in(at), &at));
             format!(": $r{hole}")
+        })
+    }
+
+    /// The text that names a function `called`, nothing where it has no name.
+    fn function_name(&mut self, called: Option<String>) -> String {
+        called.map_or_default(|called| {
+            let hole = self.holes.functions.len();
+            self.holes.functions.push(called);
+            format!("$f{hole}")
         })
     }
 
@@ -303,6 +324,9 @@ impl<'c, 'a> Member<'c, 'a> {
 }
 
 impl<'a> VisitMut<'a> for DecoratedClasses<'_, 'a> {
+    /// A class without a name that has decorators is left to the build: in its
+    /// methods nothing written here could name it. `this` stands for one that has
+    /// only an undecorated `accessor`, whose own functions are all that say it.
     fn visit_class(&mut self, class: &mut Class<'a>) {
         walk_mut::walk_class(self, class);
         let in_place = smelt_specialize::calls_decorators_in_place(class);
@@ -710,26 +734,27 @@ impl<'a> DecoratedClasses<'_, 'a> {
             MethodDefinitionKind::Set => format!("{holder}.#{UNDECORATED}{plain} = {passed}"),
             _ => format!("return {holder}.#{UNDECORATED}{plain}({passed})"),
         };
-        let own_name = if word.is_empty() && is_name(plain) {
-            plain.as_str()
-        } else {
-            ""
-        };
+        // In the function its own name would hide that of the class.
+        let called = key.called.as_ref().map(|called| format!("{word}{called}"));
+        let own_name = written.function_name(called.filter(|called| called != name));
         let owner = member.owner(subject);
         let mut value =
             format!("function {own_name}(this: {owner}, $p{hole}){returned} {{ {own}; }}");
         let mut kept = 0_usize;
         let mut replaced = false;
+        // Whether `value` is a slot, which can be named twice.
+        let mut is_held = false;
         for (decorator, callee) in method.decorators.iter().zip(callees).rev() {
             let context = self.context(&key, member, subject, kind);
             let answer = self.returned(decorator.span);
-            if answer != Returned::Function && !value.starts_with(name) {
+            if answer != Returned::Function && !is_held {
                 let _ = write!(
                     written.statics,
                     "static #{DECORATED}{plain}_{kept} = {value};"
                 );
                 value = format!("{name}.#{DECORATED}{plain}_{kept}");
                 kept = kept.saturating_add(1);
+                is_held = true;
             }
             let called = written.call(decorator.span, callee, &value, &context);
             match answer {
@@ -739,6 +764,7 @@ impl<'a> DecoratedClasses<'_, 'a> {
                 Returned::Function => value = called,
                 Returned::Either => value = format!("({called} ?? {value})"),
             }
+            is_held &= answer == Returned::Nothing;
             replaced |= answer != Returned::Nothing;
         }
         let forwarded = if replaced {
@@ -910,13 +936,16 @@ impl<'a> DecoratedClasses<'_, 'a> {
             SourceType::default().with_typescript(true),
         )
         .parse();
-        debug_assert!(
-            parsed.diagnostics.is_empty(),
-            "{:?} in {text}",
-            parsed.diagnostics
-        );
+        let said = format!("{:?}", parsed.diagnostics);
+        let is_whole = parsed.diagnostics.is_empty();
         let mut program = parsed.program;
-        let Some(Statement::ClassDeclaration(parsed_class)) = program.body.first_mut() else {
+        let Some(Statement::ClassDeclaration(parsed_class)) =
+            program.body.first_mut().filter(|_| is_whole)
+        else {
+            self.unwritten.push((
+                class.span,
+                format!("the class that calls its decorators does not parse: {said} in {text}"),
+            ));
             return;
         };
         let mut placed = Placed {
@@ -1057,6 +1086,8 @@ struct MemberKey {
     name: String,
     /// The member read of it.
     read: String,
+    /// The `name` of its function, where the program says it.
+    called: Option<String>,
     /// Whether it is a private name.
     private: bool,
 }
@@ -1064,6 +1095,11 @@ struct MemberKey {
 impl MemberKey {
     /// The key `key` of the member at `start`; a computed one is the expression
     /// `$e` and `hole`. `kind` is `get ` or `set ` for one of such a pair.
+    ///
+    /// The expression stands in the class, in the context and in `access`, so it is
+    /// evaluated more than once. It is a literal or the name of a constant
+    /// (`[Symbol.iterator]`, `[KEY]`): a key that runs code is refused where the
+    /// member is lowered.
     fn of(key: &PropertyKey<'_>, start: u32, kind: &str, hole: usize) -> Self {
         let kind = kind.replace(' ', "_");
         if let PropertyKey::PrivateIdentifier(id) = key {
@@ -1073,17 +1109,20 @@ impl MemberKey {
                 name: format!("\"#{}\"", id.name),
                 read: format!(".{spelled}"),
                 declared: spelled,
+                called: Some(format!("#{}", id.name)),
                 private: true,
             };
         }
-        match key
+        let name = key
             .static_name()
-            .and_then(oxc::ast::StaticPropertyName::into_cow_str)
-        {
+            .and_then(oxc::ast::StaticPropertyName::into_cow_str);
+        let called = name.as_deref().map(str::to_owned);
+        match name {
             Some(name) if is_name(&name) => Self {
                 plain: format!("{kind}{name}"),
                 name: format!("\"{name}\""),
                 read: format!(".{name}"),
+                called,
                 declared: name.into_owned(),
                 private: false,
             },
@@ -1092,6 +1131,7 @@ impl MemberKey {
                 name: format!("$e{hole}"),
                 read: format!("[$e{hole}]"),
                 declared: format!("[$e{hole}]"),
+                called,
                 private: false,
             },
         }
@@ -1163,6 +1203,20 @@ impl<'a> VisitMut<'a> for Placed<'a> {
             && let PropertyKey::PrivateIdentifier(id) = &mut property.key
         {
             id.span = span;
+        }
+    }
+
+    fn visit_function(
+        &mut self,
+        function: &mut oxc::ast::ast::Function<'a>,
+        flags: oxc::syntax::scope::ScopeFlags,
+    ) {
+        walk_mut::walk_function(self, function, flags);
+        if let Some(id) = &mut function.id
+            && let Some(called) =
+                Self::hole(&id.name, "$f").and_then(|hole| self.holes.functions.get(hole))
+        {
+            id.name = self.allocator.alloc_str(called).into();
         }
     }
 

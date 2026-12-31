@@ -73,6 +73,14 @@ fn a_static_method_and_accessors_are_replaced() -> TestResult {
     verified_decorators("decorated_replacements", &[]).map(drop)
 }
 
+/// Behaviour: a member may be named what no function can be written with
+/// (`delete`, `eval`, `#run`, `x y`), and the function its decorator gets has
+/// that name (`get class` for a getter).
+#[test]
+fn a_decorated_member_has_any_name() -> TestResult {
+    verified_decorators("decorated_member_names", &[]).map(drop)
+}
+
 /// Decorators generic over the class and the member, with a bound on the class.
 #[test]
 fn a_decorator_has_type_parameters_of_its_own() -> TestResult {
