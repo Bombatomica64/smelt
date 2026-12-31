@@ -41,7 +41,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// `iter` as what a `for` clause steps through: a
-    /// live walk over a `dict`, a `set` or a view of a `dict` (`d.items()`), and
+    /// live walk over a `dict`, a `set`, a container of `collections` or a view of a
+    /// mapping (`d.items()`), and
     /// [`Self::for_iterable`] for everything else.
     ///
     /// The walk copies nothing, and raises `RuntimeError` when the loop changes
@@ -53,28 +54,34 @@ impl ModuleBuilder<'_> {
         };
         let span = lowered.span;
         let held = self.held_view(iter, body);
+        let written = Self::written_view(iter, body).is_some();
         let (op, collection) = match lowered.kind {
-            ExprKind::DictProjection { op, dict } if Self::written_view(iter, body).is_some() => (op, dict),
+            ExprKind::DictProjection { op, dict } if written => (op, dict),
+            ExprKind::PyCollectionOp { method: smelt_hir::PyCollectionMethod::Keys, receiver, .. } if written => (DictProjectionOp::Keys, receiver),
+            ExprKind::PyCollectionOp { method: smelt_hir::PyCollectionMethod::Values, receiver, .. } if written => (DictProjectionOp::Values, receiver),
+            ExprKind::PyCollectionOp { method: smelt_hir::PyCollectionMethod::Items, receiver, .. } if written => (DictProjectionOp::Entries, receiver),
             _ => (DictProjectionOp::Keys, held.map_or(iter, |(view, ..)| view)),
         };
-        let (set, yield_ty) = match self.ctx.krate.types.get(Self::expr_ty(body, collection)) {
+        let ty = Self::expr_ty(body, collection);
+        let entry = match self.ctx.krate.types.get(ty) {
+            Some(Type::Dict(key, value)) => Some((*key, *value)),
+            _ => self.py_collection_of(ty).map(|container| (container.first, container.value)),
+        };
+        let (set, yield_ty) = match self.ctx.krate.types.get(ty) {
             _ if let Some((_, _, item)) = held => (false, item),
             Some(Type::Set(item)) => (true, *item),
-            Some(Type::Dict(key, value)) => {
-                let entry = (*key, *value);
-                (false, match op {
-                    DictProjectionOp::Values => entry.1,
-                    DictProjectionOp::Entries => self.intern_type(Type::Tuple(vec![entry.0, entry.1])),
-                    _ => entry.0,
-                })
-            }
+            _ if let Some((key, value)) = entry => (false, match op {
+                DictProjectionOp::Values => value,
+                DictProjectionOp::Entries => self.intern_type(Type::Tuple(vec![key, value])),
+                _ => key,
+            }),
             _ => return self.union_as_list(iter, body).unwrap_or_else(|| self.for_iterable(iter, body)),
         };
         let none_ty = self.intern_type(Type::UNDEFINED);
-        let ty = self.intern_type(Type::Generator { is_async: false, yield_ty, return_ty: none_ty, next_ty: none_ty });
+        let steps = self.intern_type(Type::Generator { is_async: false, yield_ty, return_ty: none_ty, next_ty: none_ty });
         body.push_expr(HirExpr {
             kind: ExprKind::CollectionIterator { op, set, checked: true, collection },
-            ty,
+            ty: steps,
             span,
         })
     }

@@ -423,6 +423,8 @@ declare_needs! {
     PyTuple,
     /// Python's `frozenset` (`py_frozen_set.rs`).
     PyFrozenSet,
+    /// A `range` that a program keeps (`py_range.rs`).
+    PyRangeObject,
     /// A view of a dictionary that a program keeps (`py_dict_view.rs`).
     PyDictView,
     /// The checks of a Python call bound at run time (`py_call_binding.rs`).
@@ -872,6 +874,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyRange, &[Need::PyException, Need::PyInt]),
+    (
+        Need::PyRangeObject,
+        &[Need::PyRange, Need::PyRepr, Need::SmeltList],
+    ),
     (Need::PyOsError, &[Need::PyException, Need::PyRepr]),
     (Need::PyText, &[Need::PyException, Need::PyRepr]),
     (Need::PyBytes, &[Need::PyText, Need::PyInt]),
@@ -952,7 +958,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::PyFrozenSet,
         &[Need::PyException, Need::PyInt, Need::PyRepr, Need::PrimSet],
     ),
-    (Need::PyDictView, &[Need::PyRepr, Need::SmeltList]),
+    (
+        Need::PyDictView,
+        &[Need::PyRepr, Need::SmeltList, Need::PyWalk],
+    ),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
     (
@@ -1795,7 +1804,7 @@ impl RuntimeDemand {
             demand.add(Need::Unknown);
         }
         // So is a list read through a view of a generic class's instance.
-        if crate::class_widening::program_views_lists(mir, reference_classes) {
+        if crate::class_widening::program_views_lists(mir, reference_classes, strays) {
             demand.add(Need::ViewedLists);
         }
         // A list of one at a slot of the other is the same array there.
@@ -2024,6 +2033,12 @@ impl RuntimeDemand {
             || (self.has(Need::PyWide) && copies_type_param(mir, locals, blocks))
         {
             self.add(Need::PyTypedParams);
+        }
+        // Every loop over a collection is checked, also one that never takes a second step.
+        if language == smelt_hir::Language::Python
+            && assigned_values(blocks).any(|value| matches!(value, Rvalue::CollectionNext { .. }))
+        {
+            self.add(Need::PyWalk);
         }
         let asked = crate::generic_inspection::absences_asked_of_params(mir, locals, blocks);
         if asked.any {
@@ -2456,6 +2471,7 @@ impl RuntimeDemand {
             ClassRuntime::PyExceptionClass => self.add(Need::PyExceptionClass),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyRange => self.add(Need::PyRange),
+            ClassRuntime::PyRangeObject => self.add(Need::PyRangeObject),
             ClassRuntime::PyBytes => self.add(Need::PyBytes),
             ClassRuntime::PyPath => self.add(Need::PyPath),
             ClassRuntime::PyFile => self.add(Need::PyFile),

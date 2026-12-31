@@ -574,6 +574,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_sort" => Need::PySort,
         "py_collections" => Need::PyCollections,
         "py_range" => Need::PyRange,
+        "py_range_object" => Need::PyRangeObject,
         "py_text" => Need::PyText,
         "py_bytes" => Need::PyBytes,
         "py_path" => Need::PyPath,

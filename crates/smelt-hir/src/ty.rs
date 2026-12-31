@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::UnknownKind;
 use crate::ids::{Symbol, TypeId, id_index};
+use crate::own_params::{Closed, Table, closed};
 
 /// A HIR type.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -590,6 +591,11 @@ impl IntWidth {
 /// A function type signature.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FunctionType {
+    /// The type parameters the signature declares for itself (`<V>(value: V) => V`): the
+    /// parts mention them, and each call says anew what they are. In an interned type they
+    /// are the symbols [`crate::own_params`] gives.
+    #[serde(default)]
+    pub type_params: Vec<Symbol>,
     /// Parameter types in order.
     pub params: Vec<TypeId>,
     /// Index of the TypeScript rest parameter, when this signature has one.
@@ -628,6 +634,7 @@ impl FunctionType {
     #[must_use]
     pub const fn new(params: Vec<TypeId>, return_ty: TypeId) -> Self {
         Self {
+            type_params: Vec::new(),
             params,
             rest: None,
             required_params: None,
@@ -803,6 +810,42 @@ fn only_member(ty: &Type) -> Option<TypeId> {
     others.iter().all(|item| item == first).then_some(*first)
 }
 
+/// The table as it is.
+struct Known<'a>(&'a TypeInterner);
+
+/// The table with the types only a consumer asked for.
+struct Late<'a>(&'a TypeInterner);
+
+impl Table for TypeInterner {
+    fn types(&self) -> &TypeInterner {
+        self
+    }
+
+    fn put(&mut self, ty: Type) -> Option<TypeId> {
+        Some(self.intern(ty))
+    }
+}
+
+impl Table for Known<'_> {
+    fn types(&self) -> &TypeInterner {
+        self.0
+    }
+
+    fn put(&mut self, ty: Type) -> Option<TypeId> {
+        self.0.lookup(&ty)
+    }
+}
+
+impl Table for Late<'_> {
+    fn types(&self) -> &TypeInterner {
+        self.0
+    }
+
+    fn put(&mut self, ty: Type) -> Option<TypeId> {
+        Some(self.0.intern_late(ty))
+    }
+}
+
 impl TypeInterner {
     /// Returns the `TypeId` for `ty`, inserting it if needed.
     ///
@@ -817,6 +860,11 @@ impl TypeInterner {
         if let Some(positions) = self.erased_params_of(&ty).map(<[usize]>::to_vec) {
             let unknown = self.intern(Type::Unknown);
             ty = with_erased(ty, &positions, unknown);
+        }
+        if let Type::Function(function) = &ty
+            && let Some(Closed::As(function)) = closed(self, function)
+        {
+            ty = Type::Function(function);
         }
         if let Some(base) = self.resolved_mapped(&ty).or_else(|| only_member(&ty)) {
             return base;
@@ -1104,6 +1152,13 @@ impl TypeInterner {
             let unknown = self.lookup(&Type::Unknown)?;
             return self.lookup(&with_erased(ty.clone(), positions, unknown));
         }
+        if let Type::Function(function) = ty {
+            match closed(&mut Known(self), function) {
+                Some(Closed::As(function)) => return self.lookup(&Type::Function(function)),
+                Some(Closed::Absent) => return None,
+                None => {}
+            }
+        }
         if let Some(base) = self.resolved_mapped(ty).or_else(|| only_member(ty)) {
             return Some(base);
         }
@@ -1137,7 +1192,13 @@ impl TypeInterner {
         if let Some(id) = self.lookup(&ty) {
             return id;
         }
-        let ty = canonical(ty);
+        let ty = if let Type::Function(function) = &ty
+            && let Some(Closed::As(function)) = closed(&mut Late(self), function)
+        {
+            Type::Function(function)
+        } else {
+            canonical(ty)
+        };
         let late = &self.late.0;
         let existing = (0..late.len()).find(|&index| late.get(index) == Some(&ty));
         let index = existing.unwrap_or_else(|| {

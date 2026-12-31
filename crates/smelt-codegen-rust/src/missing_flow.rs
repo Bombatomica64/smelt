@@ -39,6 +39,7 @@ use smelt_mir::{
     Terminator, rvalue_mints_fresh_list,
 };
 
+use crate::generic_bindings::bare_type_param;
 use crate::stored_params::{Kind, StoredKinds};
 
 /// A variable of one body of a function: its own, or a closure's.
@@ -418,29 +419,18 @@ impl<'mir> Walk<'mir> {
     /// function. A bare value holds what it was assigned.
     fn is_holder(&self, local: LocalId) -> bool {
         self.mentioned_type(local)
-            .is_some_and(|ty| !self.is_bare(ty))
-    }
-
-    /// Whether `ty` is a type parameter, or an optional one.
-    fn is_bare(&self, ty: TypeId) -> bool {
-        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
-        matches!(self.mir.types.get(payload), Some(Type::TypeParam { .. }))
+            .is_some_and(|ty| bare_type_param(self.mir, ty).is_none())
     }
 
     /// The type parameter whose bare values are all the items of the list or set in
     /// `local`.
     fn bare_items(&self, local: LocalId) -> Option<Symbol> {
-        let peeled = |ty| {
-            let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
-            self.mir.types.get(payload)
-        };
-        let (Type::List(item) | Type::Set(item)) = peeled(self.mentioned_type(local)?)? else {
+        let types = &self.mir.types;
+        let held = smelt_hir::type_normalize::peel_optional(types, self.mentioned_type(local)?).0;
+        let (Type::List(item) | Type::Set(item)) = types.get(held)? else {
             return None;
         };
-        let Type::TypeParam { name } = peeled(*item)? else {
-            return None;
-        };
-        Some(*name)
+        bare_type_param(self.mir, *item)
     }
 
     /// Record what `statement` passes.

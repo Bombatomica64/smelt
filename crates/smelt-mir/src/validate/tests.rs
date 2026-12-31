@@ -5,8 +5,8 @@
 //! well-formed twin it accepts. The audit id is in each test's doc comment.
 
 use smelt_hir::{
-    BodyId, CaptureMode, FileId, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeId,
-    TypeInterner,
+    BodyId, CaptureMode, FileId, FunctionType, OriginalNameTable, Span, Symbol, SymbolInterner,
+    Type, TypeId, TypeInterner,
 };
 
 use crate::{
@@ -779,4 +779,31 @@ fn a_call_states_the_type_arguments_its_callee_declares() {
         errors_at(TypeArguments::Each(vec![float, unknown, float])),
         1
     );
+}
+
+/// A function value has one type for each parameter: a local whose signature
+/// lists type parameters is rejected, the same signature without is accepted.
+#[test]
+fn a_function_value_lists_no_type_parameters() {
+    let holding = |lists: bool| {
+        let mut mir = program();
+        let name = Symbol::own_param(0, 0);
+        let param = mir.types.intern(Type::TypeParam { name });
+        let ty = mir.types.intern(Type::Function(FunctionType {
+            type_params: if lists { vec![name] } else { Vec::new() },
+            ..FunctionType::new(vec![param], param)
+        }));
+        mir.push_function(function(
+            vec![local(ty, LocalKind::Temp)],
+            vec![block(
+                0,
+                Vec::new(),
+                Terminator::Return(Operand::Const(Constant::Float(0.0))),
+            )],
+        ));
+        mir
+    };
+    let needle = "which lists type parameters";
+    assert!(!reports(&holding(false), needle));
+    assert!(reports(&holding(true), needle));
 }

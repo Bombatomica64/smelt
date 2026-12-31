@@ -23,16 +23,23 @@ fn smelt_py_next_position(set: bool, next: usize, len: usize, size: usize, seen:
 }
 
 // @smelt:item-end
-// @smelt:item smelt_py_collection_iterator when py_walk & iterator_result
-/// An iterator over a `dict` or `set` that holds `size` entries now.
-//~ `probe` answers the first position at or after another and the
-//~ length; `at` reads the entry at a position.
+// @smelt:item smelt_py_mutated when py_walk & py_collections
+/// What a loop over an `OrderedDict` or a `deque` raises once it was changed.
 #[allow(dead_code)]
-fn smelt_py_collection_iterator<Y: 'static>(set: bool, size: usize, probe: impl Fn(usize) -> (usize, usize) + 'static, at: impl Fn(usize) -> Option<Y> + 'static) -> SmeltGenerator<Y, (), ()> {
+fn smelt_py_mutated(name: &str) -> Box<dyn ::std::error::Error> {
+    SmeltPyException::new(&["RuntimeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("{name} mutated during iteration"))]).into_error()
+}
+
+// @smelt:item-end
+// @smelt:item smelt_py_collection_iterator when py_walk & iterator_result
+/// An iterator over a collection.
+//~ `step` answers where it goes next, from a position and the number of entries it
+//~ gave; `at` reads the entry at a position.
+#[allow(dead_code)]
+fn smelt_py_collection_iterator<Y: 'static>(step: impl Fn(usize, usize) -> Result<usize, Box<dyn ::std::error::Error>> + 'static, at: impl Fn(usize) -> Option<Y> + 'static) -> SmeltGenerator<Y, (), ()> {
     let (mut from, mut seen) = (0_usize, 0_usize);
     SmeltGenerator::new(move |_command| {
-        let (next, len) = probe(from);
-        let position = smelt_py_next_position(set, next, len, size, seen)?;
+        let position = step(from, seen)?;
         Ok(at(position).map_or(SmeltGeneratorResult::Complete(()), |value| { from = position.saturating_add(1); seen = seen.saturating_add(1); SmeltGeneratorResult::Yielded(value) }))
     })
 }

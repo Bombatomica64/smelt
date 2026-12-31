@@ -41,6 +41,9 @@ impl SmeltFromUnknown for JsNull {
     // @smelt:if list_links
     const LIST_ITEM_KIND: &'static str = "null";
     // @smelt:end
+    // @smelt:if strays
+    const TAKES_NULL: bool = true;
+    // @smelt:end
     fn smelt_from_unknown(_value: SmeltUnknown) -> Self {
         Self
     }

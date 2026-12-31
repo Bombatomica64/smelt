@@ -130,7 +130,8 @@ pub struct Function {
 }
 
 impl Function {
-    /// The type of this function as a value.
+    /// The type of this function as a value, in the type parameters it declares:
+    /// where the value is used says what they are, as at a call.
     #[must_use]
     pub fn function_type(&self) -> FunctionType {
         FunctionType {
@@ -617,6 +618,10 @@ pub struct InheritedStaticAccess {
 pub struct MethodSig {
     /// The name of the method.
     pub name: Symbol,
+    /// The type parameters it declares that a value of its type lists as its
+    /// own ([`crate::own_params`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub type_params: Vec<Symbol>,
     /// Parameters of the method.
     pub params: Vec<ParamSig>,
     /// Index of the rest parameter, if this method declares one.
@@ -638,6 +643,7 @@ impl MethodSig {
     #[must_use]
     pub fn function_type(&self) -> FunctionType {
         FunctionType {
+            type_params: self.type_params.clone(),
             rest: self.rest,
             required_params: self.required_params,
             is_async: self.is_async,

@@ -10,7 +10,7 @@ use crate::{build_fixture, run_in_zone, verified_program};
 
 /// The generated sources of fixture `name` and its `modules`, whose output is
 /// checked against its golden, and the golden against Node.
-fn verified_decorators(name: &str, modules: &[&str]) -> TestResult<String> {
+pub(super) fn verified_decorators(name: &str, modules: &[&str]) -> TestResult<String> {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
     let mut compiled = vec![(
@@ -120,4 +120,10 @@ fn a_program_keeps_its_own_decorator_contexts() -> TestResult {
         !program.contains("ClassAccessorDecoratorContext"),
         format!("the library's contexts are in:\n{program}"),
     )
+}
+
+/// A decorated method taken as a value keeps the replacement of its own class.
+#[test]
+fn a_decorated_method_value_is_the_one_its_instance_had() -> TestResult {
+    verified_decorators("decorated_overridden_methods", &[]).map(drop)
 }

@@ -35,6 +35,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let held = self.held(value, body);
+        if let Some(answer) = self.range_truth(held, span, body) {
+            return Ok(answer);
+        }
         let given = self.items_view(held, None, body);
         let operand = self.member_value(given, body);
         let operand_ty = Self::expr_ty(body, operand);

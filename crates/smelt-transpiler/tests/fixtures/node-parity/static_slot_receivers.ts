@@ -11,7 +11,10 @@ class Slots {
   static late: (this: any) => Promise<string>;
   static #own: (this: any) => string = function (this: any): string { return seen(this); };
   static get made(): (this: any) => string { return function (this: any): string { return seen(this); }; }
+  static #maybe?: (this: any, by: number) => string;
   static own(): string { return Slots.#own(); }
+  static asked(): string { return Slots.#maybe?.(1) + " " + this.#maybe?.(2); }
+  static fillMaybe(): void { Slots.#maybe = function (this: any, by: number): string { return seen(this) + by; }; }
   static through(): string { return this.run() + " " + this.other(); }
   static first: (this: any) => string = function (this: any): string { return "first " + this.tag; };
   static block: string[] = [];
@@ -30,6 +33,10 @@ console.log(Slots.maybe?.(2), Slots.maybe(3), Slots.through());
 const into: string[] = [];
 Slots.fill(into);
 console.log(into.join());
+
+console.log(Slots.asked());
+Slots.fillMaybe();
+console.log(Slots.asked());
 
 // Replaced after a call, and held apart from the class.
 Slots.run = function (this: any): string { return "again " + seen(this); };
@@ -54,6 +61,17 @@ class Counter {
   static step: (this: typeof Counter, by: number) => number = function (this: typeof Counter, by: number): number { this.count += by; return this.count; };
 }
 console.log(Counter.step(2), Counter.step(3), Counter.count);
+
+// A class made on each call.
+function make(tag: string) {
+  return class Made {
+    static tag = tag;
+    static run: (this: any) => string = function (this: any): string { return (this === Made) + " " + this?.tag; };
+    static through(): string { return this.run(); }
+  };
+}
+const A = make("a"), B = make("b");
+console.log(A.run(), B.run(), A.through(), B.through());
 
 // Nothing in the slots of this class asks for a receiver: a call makes none.
 class Tools {

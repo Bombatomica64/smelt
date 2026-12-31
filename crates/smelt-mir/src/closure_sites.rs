@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use crate::{BodyOwner, ClosureId, Mir, Operand, Rvalue, Statement};
+use crate::{BodyOwner, ClosureId, FuncId, Mir, Operand, Rvalue, Statement};
 
 /// One closure construction: the body it is in and the operands it captures.
 #[derive(Debug, Clone, Copy)]
@@ -67,6 +67,34 @@ impl Mir {
             }
         }
         sites
+    }
+
+    /// The function each closure is written in, at any depth.
+    #[must_use]
+    pub fn closure_owners(&self) -> HashMap<ClosureId, FuncId> {
+        let sites: HashMap<ClosureId, BodyOwner> = self
+            .closures
+            .iter()
+            .zip(self.closure_sites())
+            .filter_map(|(closure, site)| match site {
+                SiteLookup::One(found) => Some((closure.id, found.owner)),
+                SiteLookup::Unconstructed | SiteLookup::Many => None,
+            })
+            .collect();
+        let owner = |id: ClosureId| {
+            let mut body = BodyOwner::Closure(id);
+            for _ in 0..=sites.len() {
+                match body {
+                    BodyOwner::Function(function) => return Some(function),
+                    BodyOwner::Closure(inner) => body = *sites.get(&inner)?,
+                }
+            }
+            None
+        };
+        sites
+            .keys()
+            .filter_map(|id| Some((*id, owner(*id)?)))
+            .collect()
     }
 }
 

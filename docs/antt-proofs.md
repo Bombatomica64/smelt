@@ -60,7 +60,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Turns` | `callbacks` in `integer_range/callbacks.rs`: which callbacks get their index from a list operation alone, and what the parameter holds | `position_sound`: where the answer is `position`, every call gives a whole number from 0 to 2^32 - 2, never `-0`, whatever order the statements run in and however often. Nothing is said of the length the list has at the call, which the callback may have changed. `parameter_sound`: that range joined with what is known of the values the body assigns holds every value of the parameter. The Rust asks for more: each local that holds the closure is read once |
 | `Exact` | `integer_range/related.rs`: ranges from bounds between `number`s that are only integers if those bounds hold | `stays_exact`: if every step makes an exact integer wherever the bounds hold, then no step of a machine that computes in doubles makes anything else, and the bounds hold all along |
 | `View` | `absent_edges_refused` in `structural_views.rs`, `keep_undeclared` in `stray_storage.rs`, `read_kept_values` in `wide_reads.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it through a type since is of a type that fits: one of the two widens the other. Where code without a type may have written it, the view keeps the value. `loose_is_read`: a use that takes any value then reads the value the object holds, of whatever type. `narrow_reads_it`, `narrow_throws`: a use that needs the declared type gets such a value, or throws |
-| `Handles` | `viewed_handles` and `built_handles` in `viewed_handles.rs`: which handles of a generic class are read as the object itself | `viewed_sound`: a place whose type no conversion ends at never holds a view. `built_sound`: nor does one that only gets objects built here, or what another such place holds. `record_sound`: so where the answer is `record_itself`, no run leaves a view in the place, whatever the order of its assignments |
+| `Handles` | `viewed_handles` and `built_handles` in `viewed_handles.rs`: which handles of a generic class are read as the object itself | `viewed_sound`: a place whose type no conversion ends at never holds a view. `built_sound`: nor does one that only gets objects built here, or what another such place holds. `record_sound`: so where the answer is `record_itself`, no run leaves a view in the place, whatever the order of its assignments. For `instance_writes` in `instance_writes.rs` and `find_in_instances` in `stray_storage.rs`, `written_sound`: where a property is not marked for the objects of an instantiation (`Holder<number>`), whatever handle the program writes it through (`Holder<unknown>`), the value is of a kind the property has there |
 | `Tuples` | `Path` and `SharedTuples::reached` in `shared_tuples.rs`: which tuple types may be Rust tuples, which are copied where a JavaScript one is handed on | `value_sound`: where the answer is `value`, no write goes to a value of the type, however often and in whatever order the program has handed it on. `after_covers`, `append_covers`: a path that names only its first steps stands for everything further inside, and loses no value |
 | `Keys` | `reached` in `missing_members.rs`, fed by `undefined_members.rs`: which required members that admit `undefined` a value can lack | `present_sound`: where the answer is no, every object seen at the member has the key, whatever types it was used at, asserted to or deleted through before. How the uses of a program are found is not in the model |
 | `Generics` | `generic_decision.rs` with `type_param_seams.rs` and `argument_is_published` of `list_escape.rs`: which functions keep a type parameter as a Rust generic | `published_sound`: a function that keeps the list it is given, itself or through a call, is known to. `kept_sound`: where the last round found nothing, a container that is kept is never the copy a generic function handed on. `linked_needs`: a list, which is linked to the erased one and so never a copy, costs a function its parameter only where it asks what an item holds. `opaque`: no function left generic asks what an item holds. `plan_sound`: both, where the plan answers `generic`. `shrinks`, `loses`: a round only takes away, and takes one away unless it is the last |
@@ -139,7 +139,9 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Handles`: that `sources`, the types of elements and fields, and the flows of `classify.rs` name every
   value that a place gets, a closure's assignments included; that a conversion between equal types makes no
   view, and a constructor none; that a type with a type parameter stands for every type of its class. A
-  mistake there reads the placeholder of a view: a **wrong value**;
+  mistake there reads the placeholder of a view: a **wrong value**. And that `instance_writes` finds every write of
+  a property, those in a method, a generic function or a closure at each type a call gives its parameters, and takes
+  every instance where it cannot tell. A mistake there drops a value: a **lost value**;
 - for `Tuples`: that `collect` finds every use that writes, compares or indexes and every flow, with one of its own
   for each tuple inside a value that is handed on; that a value made on the spot has no other holder; and the
   tuple types that stay Rust tuples although they are marked (`has_one_element_type`, `keep_exported`). A mistake
@@ -535,10 +537,13 @@ covers both operands: the model takes it, and the Rust has to find it.
 - `gets` are the assignments: `"new"`, an object built here; the name of another place, which converts what it
   holds if that has another type; or `"erased"`, a value of type `unknown`. `"closure"` (optional) says that a
   closure makes it.
+- `writes`, in place of `ask`: the variables whose property is written, at their own type.
 - `answer`: `"record"` if the place never holds a view of an object of another type, `"accessor"` if it may.
-  `"record"` where the file says `"accessor"` is a **wrong value**.
+  `"record"` where the file says `"accessor"` is a **wrong value**. With `writes`: `"beside"` if a property may be given
+  a value of a kind that some instantiation does not have for it, `"field"` if not, and `"field"` for `"beside"` is a
+  **lost value**.
 
-`a_handle_is_read_as_its_proof_says` in `viewed_handle_tests.rs` writes each case as a TypeScript program.
+`a_handle_is_read_and_written_as_its_proof_says` in `viewed_handle_tests.rs` writes each case as a TypeScript program.
 
 ### `tuples.json`
 
@@ -942,6 +947,14 @@ In `Handles` (2026-12-25). Each was refused by the theorem named and by at least
 | a copy that always counts as built here | `built_sound` |
 | a copy between two types that converts nothing | `viewed_sound` |
 | an answer that is always `record_itself` | `record_sound` |
+
+For what is written through a handle (2026-12-31). Refused by the lemma under `written_sound`, or by it:
+
+| Planted | Refused at |
+| --- | --- |
+| only the first write of the program counts | `unmarked` |
+| a write counts through a handle that no conversion ends at, and not through the others | `unmarked`, and a shared case |
+| every handle counts as one that only holds what is built here | `written_sound`, and a shared case |
 
 And in the Rust, by the shared cases: a copy that always counts as built (6 cases), and an assignment in a closure
 of a closure that is not seen (2).

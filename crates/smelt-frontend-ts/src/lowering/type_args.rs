@@ -221,6 +221,35 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// What the checker says each of `type_params`, those of the callee, stands
+    /// for in the call at `span`, where it says so.
+    pub(in crate::lowering) fn checked_call_type_bindings(
+        &mut self,
+        type_params: &[smelt_hir::TypeParamDef],
+        span: oxc::span::Span,
+    ) -> HashMap<Symbol, TypeId> {
+        let Some(instantiation) = self
+            .ts_facts
+            .and_then(|facts| facts.instantiation(&self.path, span.start, span.end))
+            .filter(|instantiation| !instantiation.overload)
+        else {
+            return HashMap::new();
+        };
+        let mut bindings = HashMap::new();
+        for param in type_params {
+            let spelled = support::source_spelling(&self.ctx.krate, param.name);
+            let stated = (instantiation.arguments.iter())
+                .find(|(name, _)| Some(name.as_str()) == spelled)
+                .map(|(_, ty)| *ty);
+            if let Some(TypeArgumentValue::Resolved(ty)) =
+                stated.map(|ty| self.type_argument_value(ty))
+            {
+                bindings.insert(param.name, ty);
+            }
+        }
+        bindings
+    }
+
     /// The checker's type argument `id`, in this scope's terms. It names a
     /// type without the program holding a value of it, so a type nothing else
     /// spells is only mentioned.
@@ -283,11 +312,23 @@ impl ModuleBuilder<'_> {
         let slot = self
             .ts_facts
             .and_then(|facts| facts.generic_value_slot(&self.path, span.start, span.end));
+        let instance = match slot {
+            Some(slot) => self.checker_type_spelled(slot),
+            None => self
+                .expected_of_name
+                .filter(|(start, _)| *start == span.start)
+                .map(|(_, expected)| expected)
+                .filter(|expected| {
+                    // A place of a signature that is generic itself takes no instance.
+                    !matches!(self.ctx.krate.types.get(*expected), Some(Type::Function(place))
+                        if !place.type_params.is_empty())
+                        && !self.type_mentions_out_of_scope_type_param(*expected)
+                }),
+        };
         if bindings.is_empty()
-            && let Some(slot) = slot
-            && let Some(slot_ty) = self.checker_type_spelled(slot)
+            && let Some(instance) = instance
         {
-            bindings = self.instance_bindings(declared, result, slot_ty);
+            bindings = self.instance_bindings(declared, result, instance);
         }
         self.ctx.krate.types.set_mentioning(before);
         // Both `any` and `unknown` lower to the erased type, and only `unknown`

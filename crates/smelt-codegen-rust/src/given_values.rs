@@ -18,7 +18,6 @@
     reason = "the rule is shared with the lifting"
 )]
 
-use smelt_hir::Type;
 use smelt_mir::{BasicBlock, BodyOwner, LocalDecl, LocalId, Mir, flow_graph::FlowGraph};
 
 use crate::type_param_uses::closures_made;
@@ -32,10 +31,9 @@ pub(crate) fn holds_given(
     local: LocalId,
     block: usize,
 ) -> bool {
-    let is_bare = locals.get(local.index()).is_some_and(|decl| {
-        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, decl.ty).0;
-        matches!(mir.types.get(payload), Some(Type::TypeParam { .. }))
-    });
+    let is_bare = locals
+        .get(local.index())
+        .is_some_and(|decl| crate::generic_bindings::bare_type_param(mir, decl.ty).is_some());
     let is_captured = || {
         closures_made(blocks)
             .filter_map(|id| mir.closure(id))

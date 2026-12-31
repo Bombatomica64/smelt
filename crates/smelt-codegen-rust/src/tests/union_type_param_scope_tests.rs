@@ -7,11 +7,11 @@
 //! * Type preservation: a use site passes one argument per declared parameter,
 //!   resolved like any other type parameter at that position: spelled where
 //!   the enclosing Rust item declares it, `SmeltUnknown` where it does not.
-//!   A parameter bound by something no Rust item can declare (the own `<T>` of
-//!   a callable TYPE stored in an `Rc<dyn Fn>`, or an item whose generics are
-//!   erased) used to be spelled raw, naming a type no item declares (E0425
-//!   `cannot find type T`, remeda's `lazyEmptyEvaluator`, Hono's
-//!   `newRouter: <T>() => Router<T>`).
+//!   A parameter of an item whose generics are erased used to be spelled raw,
+//!   naming a type no item declares (E0425 `cannot find type T`, remeda's
+//!   `lazyEmptyEvaluator`).
+//! * The own `<T>` of a callable type (Hono's `newRouter: <T>() => Router<T>`)
+//!   is no parameter of the enum: a function value has an erased value there.
 //! * Inside the enum and its impl blocks, every member renders in the enum's
 //!   OWN scope: a list or callable member keeps the enum's `T`, it is not
 //!   erased as if it were out of scope.
@@ -19,7 +19,8 @@
 use super::*;
 
 /// The fixture: a generic-arrow evaluator returning a union of generic
-/// aliases, and a union whose callable member has its own type parameter.
+/// aliases, a union whose callable member has its own type parameter, and one
+/// whose callable member mentions the parameter of the function that takes it.
 const FIXTURE: &str = r#"
 type Empty = { done: boolean; next?: undefined };
 type Next<T> = { done: boolean; next: T };
@@ -52,6 +53,10 @@ interface Respond {
 export function respondWithBox(respond: Respond, box: Box<string>): number {
   return respond("x", box);
 }
+
+export function made<T>(make: (() => Box<T>) | T[]): T[] {
+  return Array.isArray(make) ? make : [make().value];
+}
 "#;
 
 /// The generated source from the union enum declaring member `first_member`
@@ -68,8 +73,11 @@ fn union_declaration<'a>(source: &'a str, first_member: &str) -> &'a str {
 }
 
 /// An item that declares the parameter spells it in the union, though only
-/// its result does; a use site outside any generic item erases it instead of
-/// naming it.
+/// its result does; the own parameter of a callable member is erased.
+///
+/// Old requirement: the enum of `Maker | string[]` declared the `T` of `Maker`,
+/// and its use site gave `SmeltUnknown` for it. New requirement: that `T`
+/// belongs to the signature, so the enum has no parameter and nothing gives one.
 #[test]
 fn union_use_site_erases_a_parameter_its_item_does_not_declare() {
     let source = source_for(FIXTURE);
@@ -82,9 +90,12 @@ fn union_use_site_erases_a_parameter_its_item_does_not_declare() {
     let pick = emitted_function_body(&source, "fn pick(");
     let picked = pick.lines().next().unwrap_or_default();
     assert!(
-        picked.contains("<SmeltUnknown>") && !picked.contains("<T>"),
-        "a callable type's own `<T>` is bound by no Rust item: {picked}"
+        picked.starts_with("fn pick(m: SmeltUnion") && !picked.contains('<'),
+        "a callable type's own `<T>` is no parameter of the enum: {picked}"
     );
+    let maker = union_declaration(&source, "M1(::std::rc::Rc<dyn Fn() -> Box_<SmeltUnknown>>)");
+    let maker = maker.lines().next().unwrap_or_default();
+    assert!(!maker.contains('<'), "the enum has no parameter: {maker}");
 }
 
 /// The erasure of `Many<R>` reads its `next` field as `SmeltList<R>`, the

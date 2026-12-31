@@ -1,0 +1,15 @@
+none two five
+4 one absent
+{range(0, 0): 'still none', range(0, 3, 2): 'two', range(0, 5): 'five', range(0, 3, 5): 'one'}
+still none False True
+3 True False False
+2 True {range(0, 3, 2)}
+True
+{('mon', range(9, 12)): 2, ('tue', range(0, 3, 2)): 4} False True
+2 True False
+{Slot(name='a', hours=range(0, 3, 2)): 2} False
+True True
+True False
+2676694398852732306 -4611370833692132892 2960342552702214402 681195396967358424
+True
+True

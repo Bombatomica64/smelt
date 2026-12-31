@@ -1,0 +1,16 @@
+make a
+make b
+member twice
+call b
+call a
+register class Point Point
+static origin
+static block
+added b origin
+added a origin
+6.5 4 origin
+Bare true 1
+1 1 10.5 Bare,Box,Pixel
+12
+c d make c,call c,added c in c,make d,call d,added d in d
+Inner inner make e,call e,added e inner

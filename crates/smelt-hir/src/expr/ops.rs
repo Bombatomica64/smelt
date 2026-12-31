@@ -374,6 +374,8 @@ pub enum PyInstanceTarget {
     Set,
     /// `frozenset`, whatever its items.
     FrozenSet,
+    /// `range`.
+    Range,
     /// `tuple`, whatever its items.
     Tuple,
     /// A class of the program, or one below it.

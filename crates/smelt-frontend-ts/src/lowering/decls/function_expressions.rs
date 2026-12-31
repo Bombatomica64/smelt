@@ -490,6 +490,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(function.span.start, function.span.end);
         let own_ty = self.own_name_type(function, type_hint);
+        let own_ty = self.listing_params_in_scope(own_ty, function.type_parameters.as_deref());
         let symbol = self.intern_source_name(name_text);
         let block = body.push_block(span);
         let own = body.push_local(LocalDecl {

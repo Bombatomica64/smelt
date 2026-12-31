@@ -43,6 +43,9 @@ trait SmeltPyShown<T> {
     //~ the last.
     fn next(&self, from: usize) -> usize;
     fn at(&self, position: usize) -> Option<T>;
+    //~ What a loop notes at its start, and where it goes from a position.
+    fn mark(&self) -> usize { self.len() }
+    fn walk_on(&self, from: usize, mark: usize, seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> { smelt_py_next_position(false, self.next(from), self.len(), mark, seen) }
     //~ Whether the dictionary has the key `item`, asked of the view of its keys.
     fn has_key(&self, _item: &T) -> bool { false }
     // @smelt:if py_value
@@ -62,6 +65,8 @@ trait SmeltPyViewedDict: Clone + 'static {
     fn key(&self, position: usize) -> Option<Self::Key>;
     fn value(&self, position: usize) -> Option<Self::Value>;
     fn has(&self, key: &Self::Key) -> bool;
+    fn mark(&self) -> usize { self.count() }
+    fn walk_on(&self, from: usize, mark: usize, seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> { smelt_py_next_position(false, self.next(from), self.count(), mark, seen) }
 }
 // @smelt:if record
 impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + 'static, V: Clone + 'static> SmeltPyViewedDict for SmeltRecord<K, V> {
@@ -105,10 +110,12 @@ macro_rules! smelt_py_viewed_mapping {
             type Key = K;
             type Value = $held;
             const ORDERED: bool = $ordered;
-            fn count(&self) -> usize { self.store.borrow().len() }
-            fn next(&self, from: usize) -> usize { if from < self.count() { from } else { usize::MAX } }
-            fn key(&self, position: usize) -> Option<K> { self.store.borrow().get_index(position).map(|(key, _)| key.clone()) }
-            fn value(&self, position: usize) -> Option<$held> { self.store.borrow().get_index(position).map(|(_, value)| value.clone()) }
+            fn count(&self) -> usize { self.smelt_size() }
+            fn next(&self, from: usize) -> usize { self.smelt_next_position(from) }
+            fn key(&self, position: usize) -> Option<K> { self.smelt_key_at(position) }
+            fn value(&self, position: usize) -> Option<$held> { self.smelt_value_at(position) }
+            fn mark(&self) -> usize { self.smelt_walk_mark() }
+            fn walk_on(&self, from: usize, mark: usize, seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> { self.smelt_walk_on(from, mark, seen) }
             fn has(&self, key: &K) -> bool { self.store.borrow().contains_key(key) }
         }
     )* };
@@ -132,6 +139,8 @@ impl<D: SmeltPyViewedDict/*@if py_value*/ + SmeltPyTyped/*@end*/, T> SmeltPyShow
     fn len(&self) -> usize { self.dict.count() }
     fn next(&self, from: usize) -> usize { self.dict.next(from) }
     fn at(&self, position: usize) -> Option<T> { (self.read)(&self.dict, position) }
+    fn mark(&self) -> usize { self.dict.mark() }
+    fn walk_on(&self, from: usize, mark: usize, seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> { self.dict.walk_on(from, mark, seen) }
     fn has_key(&self, item: &T) -> bool { (self.has)(&self.dict, item) }
     // @smelt:if py_value
     fn as_value(&self, id: &::std::rc::Rc<()>) -> Option<SmeltPyValue> {
@@ -166,7 +175,9 @@ impl<T: 'static> SmeltPyView<T> {
         ::std::iter::from_fn(|| { let position = self.shown.next(from); from = position.saturating_add(1); self.shown.at(position) }).collect()
     }
     //~ The steps of a loop, as those over the dictionary.
+    fn smelt_walk_mark(&self) -> usize { self.shown.mark() }
     fn smelt_next_position(&self, from: usize) -> usize { self.shown.next(from) }
+    fn smelt_walk_on(&self, from: usize, mark: usize, seen: usize) -> Result<usize, Box<dyn ::std::error::Error>> { self.shown.walk_on(from, mark, seen) }
     fn smelt_key_at(&self, position: usize) -> Option<T> { self.shown.at(position) }
 }
 #[allow(dead_code)]

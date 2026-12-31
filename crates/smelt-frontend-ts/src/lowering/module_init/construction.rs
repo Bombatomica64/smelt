@@ -77,7 +77,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             static_method_this: None,
             super_setters: HashMap::new(),
             class_static_blocks: HashMap::new(),
-            decorated_slots: HashMap::new(),
+            decorated_slots: crate::lowering::decorators::SlotTypes::default(),
             lowering_evaluation_statics: None,
             fn_ctx: FnCtx::default(),
             array_view_receivers: Vec::new(),
@@ -89,7 +89,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             presence_tests: super::super::presence_tested_locals::PresenceTests::default(),
             any_written_bindings: HashSet::new(),
             any_written_returns: HashSet::new(),
-            hoisted_return_signatures: HashSet::new(),
+            hoisted_return_signatures: HashMap::new(),
             unchecked_params: HashSet::new(),
             open_callback_arguments: HashSet::new(),
             open_record_callbacks: HashMap::new(),
@@ -140,6 +140,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             unproven_reads: HashMap::new(),
             literal_adoptions: HashMap::new(),
             asserted_call_return: None,
+            expected_of_name: None,
             erasure_anchor: Span::new(file_id, 0, 0),
         };
         builder.bind_ambient_declarations();

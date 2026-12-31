@@ -13,8 +13,11 @@
 //!   direct record path.
 
 use super::*;
-use crate::class_widening::{handle_may_be_view, proto_method_key, read_accessor, write_accessor};
+use crate::class_widening::{
+    handle_may_be_view, overrides, proto_method_key, read_accessor, write_accessor,
+};
 use crate::rust::RustExpr;
+use smelt_mir::stray_properties::mentions_param;
 
 impl FunctionEmitter<'_> {
     /// Whether this function is a method of a widened class that forwards a
@@ -44,6 +47,29 @@ impl FunctionEmitter<'_> {
                 class,
                 self.function,
             )
+            && !self.runs_on_views(class, self.function)
+    }
+
+    /// Whether the method `function` of `class` runs on a view as it is: one that is given or answers
+    /// a value of a type parameter may store, or find, one that the source instantiation
+    /// has no value for (`holder.set("free")` on a `Holder<unknown>` built with a number),
+    /// there or in an object it holds. The source's own method would convert it first.
+    pub(super) fn runs_on_views(&self, class: Symbol, function: &MirFunction) -> bool {
+        let HirOrigin::ClassMethod { method, .. } = function.origin else {
+            return false;
+        };
+        let of_params = |ty: TypeId| mentions_param(&self.mir.types, ty);
+        let given = || {
+            function.params.iter().skip(1).any(|param| {
+                function
+                    .locals
+                    .get(param.index())
+                    .is_some_and(|decl| of_params(decl.ty))
+            })
+        };
+        self.context.strays().writes_through_instances()
+            && (of_params(function.return_ty) || given())
+            && overrides::reaches_overrides(self.mir, self.context, class, method)
     }
 
     /// Whether `base` is this method's own receiver.
@@ -77,8 +103,13 @@ impl FunctionEmitter<'_> {
     /// and no accessors, whatever the class the method is declared in.
     fn is_receiver_of_plain_class(&self, base: LocalId) -> bool {
         let captured = || {
-            self.local_name(base)
-                .is_ok_and(|name| name == local_binding::SELF_CAPTURE_NAME)
+            self.local_binding(base).is_ok_and(|binding| {
+                if let local_binding::LocalBinding::SharedCapture(cell) = binding {
+                    cell.name() == "self"
+                } else {
+                    binding.text() == local_binding::SELF_CAPTURE_NAME
+                }
+            })
         };
         let constructed = || {
             self.role

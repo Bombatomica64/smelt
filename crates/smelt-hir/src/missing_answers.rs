@@ -25,6 +25,9 @@
 //! What a parameter holds is there, and so is what a field or a tuple of it does:
 //! whoever gave it stood where the type asks for a value. A record or a tuple the
 //! program made on the way (`{ got: items[at] }`) may have a missing one in it.
+//!
+//! The same element handed to a function that puts it in a list
+//! ([`puts_missing_element`]) is as little one of the list's type.
 
 #![expect(
     clippy::wildcard_enum_match_arm,
@@ -34,10 +37,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::own_params::listed;
 use crate::static_calls::{closures_of, returned_values, stored_values};
 use crate::{
-    BinOp, Body, BodyId, ClosureExpr, Crate, ExprId, ExprKind, Item, Literal, LocalId, Span, Stmt,
-    Type, TypeId,
+    BinOp, Body, BodyId, ClosureExpr, Crate, ExprId, ExprKind, FunctionType, Item, Literal,
+    LocalId, Span, Stmt, Type, TypeId,
 };
 
 /// Whether a call in `body`, or in a closure it makes, may answer a missing
@@ -49,10 +53,7 @@ pub fn asks_a_missing_answer(
     body: BodyId,
     asks: impl Fn(Span, TypeId) -> bool,
 ) -> bool {
-    let mut answers = Answers {
-        krate,
-        makers: HashMap::new(),
-    };
+    let mut answers = Answers::of(krate);
     answers.enter(body).into_iter().any(|id| {
         body_of(krate, id).is_some_and(|made| {
             made.exprs.iter().any(|node| {
@@ -68,6 +69,85 @@ pub fn asks_a_missing_answer(
                 })
             })
         })
+    })
+}
+
+/// Whether `body`, or a closure it makes, calls a function with an element that
+/// may be missing and a container the function may put it in.
+///
+/// ```ts
+/// const put = <V>(into: V[], value: V): void => { into.push(value); };
+/// put(found, items[at]);
+/// ```
+///
+/// The signature says so by its own type parameter: what is given for a `V` can
+/// go where the other argument holds one. `put` finds `undefined` there, which
+/// the list the caller has does not hold at `T = number[]`.
+#[must_use]
+pub fn puts_missing_element(krate: &Crate, body: BodyId) -> bool {
+    let mut answers = Answers::of(krate);
+    answers.enter(body).into_iter().any(|id| {
+        body_of(krate, id).is_some_and(|made| {
+            made.exprs.iter().any(|node| {
+                put_in_a_container(krate, made, &node.kind)
+                    .into_iter()
+                    .any(|value| answers.value_misses(id, value))
+            })
+        })
+    })
+}
+
+/// The arguments of the call `expr` of `body` that its function may put in a
+/// container given with them.
+fn put_in_a_container(krate: &Crate, body: &Body, expr: &ExprKind) -> Vec<ExprId> {
+    let (ExprKind::Call { callee, args } | ExprKind::ClosureCall { callee, args }) = expr else {
+        return Vec::new();
+    };
+    let Some(signature) = declared_signature(krate, body, *callee) else {
+        return Vec::new();
+    };
+    let is_put = |own: TypeId| {
+        matches!(krate.types.get(own), Some(Type::TypeParam { name })
+            if signature.type_params.contains(name))
+            && signature
+                .params
+                .iter()
+                .any(|slot| *slot != own && holds(krate, *slot, own))
+    };
+    let given = signature.params.iter().zip(args);
+    given
+        .filter(|(slot, _)| is_put(**slot))
+        .map(|(_, value)| *value)
+        .collect()
+}
+
+/// The signature the function `callee` of `body` is declared with: a call of a
+/// function item types its callee at the arguments given.
+fn declared_signature(krate: &Crate, body: &Body, callee: ExprId) -> Option<FunctionType> {
+    let node = body.exprs.get(callee.0 as usize)?;
+    if let ExprKind::Item(item, _) = &node.kind {
+        let Item::Function(function) = krate.items.get(item.0 as usize)? else {
+            return None;
+        };
+        return Some(FunctionType {
+            type_params: listed(&function.type_params),
+            ..function.function_type()
+        });
+    }
+    let Type::Function(signature) = krate.types.get(node.ty)? else {
+        return None;
+    };
+    Some(signature.clone())
+}
+
+/// Whether a container of type `ty` holds an `item`.
+fn holds(krate: &Crate, ty: TypeId, item: TypeId) -> bool {
+    let kind = krate.types.get(ty);
+    kind.is_some_and(|kind| {
+        !matches!(kind, Type::Function(_))
+            && kind
+                .children()
+                .any(|part| part == item || holds(krate, part, item))
     })
 }
 
@@ -169,7 +249,15 @@ struct Answers<'a> {
     makers: HashMap<BodyId, BodyId>,
 }
 
-impl Answers<'_> {
+impl<'a> Answers<'a> {
+    /// Those of `krate`, of which no closure is met yet.
+    fn of(krate: &'a Crate) -> Self {
+        Self {
+            krate,
+            makers: HashMap::new(),
+        }
+    }
+
     /// `body` and every closure made in it, however deep, each of which is met
     /// from now on.
     fn enter(&mut self, body: BodyId) -> Vec<BodyId> {
@@ -252,9 +340,26 @@ impl Answers<'_> {
     /// returned by a function that the call reaches, straight or through what
     /// another one returns.
     fn call_misses(&mut self, body: BodyId, expr: &ExprKind) -> bool {
-        let Some(mut reached) = self.called(body, expr) else {
-            return true;
-        };
+        self.called(body, expr)
+            .is_none_or(|functions| self.one_misses(functions))
+    }
+
+    /// Whether `value` of `body`, handed on as it is, may be a missing element that
+    /// its own type does not say is absent.
+    fn value_misses(&mut self, body: BodyId, value: ExprId) -> bool {
+        let given = body_of(self.krate, body).and_then(|held| held.exprs.get(value.0 as usize));
+        let is_told = given
+            .is_some_and(|node| matches!(self.krate.types.get(node.ty), Some(Type::Optional(..))));
+        !is_told
+            && match self.returned(body, value, &mut HashSet::new()) {
+                Returned::Missing => true,
+                Returned::AnswerOf(functions) => self.one_misses(functions),
+            }
+    }
+
+    /// Whether one of the functions `reached`, or one whose answer it returns, may
+    /// return a missing element.
+    fn one_misses(&mut self, mut reached: Vec<BodyId>) -> bool {
         let mut seen = HashSet::new();
         while let Some(function) = reached.pop() {
             if !seen.insert(function) {

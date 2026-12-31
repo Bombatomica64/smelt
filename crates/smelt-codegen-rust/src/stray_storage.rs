@@ -70,7 +70,7 @@ use std::rc::Rc;
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
 use smelt_mir::stray_properties::{
-    OpenKeys, PropertyKey, StrayProperties, only_absence, property_writes,
+    OpenKeys, PropertyKey, StrayProperties, instance_writes, only_absence, property_writes,
 };
 use smelt_mir::{Callee, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator};
 
@@ -85,6 +85,7 @@ use crate::{
         self, FieldAccess, SideHolds, StructuralViews,
         cases::{Method, ViewedCell},
     },
+    viewed_handles::viewed_handles,
 };
 
 /// Every property written or deleted through a record type, by record and name.
@@ -299,6 +300,11 @@ pub(crate) struct StrayPlan {
     sides: BTreeMap<(u32, u32), Side>,
     /// Whether a declared property may hold a value its type does not have.
     mistyped: bool,
+    /// The classes that the program writes such a value through an instance of.
+    through_instances: HashSet<Symbol>,
+    /// The methods with a slot in their object that the program never assigns, when it
+    /// writes such a value through an instance: the slot holds the method itself.
+    unassigned_slots: HashSet<Symbol>,
     /// The records some of these properties hold, and the types they are seen as
     /// ([`records`]).
     records: BTreeSet<u32>,
@@ -331,7 +337,17 @@ impl StrayPlan {
             }
         }
         plan.find_in_dictionaries(mir, views);
+        plan.find_in_instances(mir);
         let keys = OpenKeys::of(mir);
+        if plan.writes_through_instances() {
+            let writes = property_writes(mir);
+            plan.unassigned_slots = mir
+                .classes
+                .iter()
+                .flat_map(|class| crate::classes::own_virtual_slot_names(mir, class))
+                .filter(|slot| !keys.assign(*slot, &writes))
+                .collect();
+        }
         plan.find_in_open_records(mir, &keys);
         for (record, written) in &views.other_names().written {
             plan.stored
@@ -558,6 +574,26 @@ impl StrayPlan {
         }
     }
 
+    /// Adds the properties of generic classes that a write through a view of another
+    /// instantiation (`wide.value = "free"`) may leave without a value of their type.
+    fn find_in_instances(&mut self, mir: &Mir) {
+        let known = mir.types.all().len();
+        let writes = instance_writes(mir, &mut mir.types.clone());
+        let classes: HashSet<Symbol> = writes.iter().map(|write| write.class).collect();
+        let viewed = viewed_handles(mir, &classes);
+        let left: Vec<_> = writes
+            .iter()
+            // A type that only a call states is that of a view the call makes.
+            .filter(|write| {
+                viewed.contains(&write.through)
+                    || usize::try_from(write.through.0).is_ok_and(|index| index >= known)
+            })
+            .collect();
+        self.through_instances = left.iter().map(|write| write.class).collect();
+        let stored = left.iter().map(|write| (write.owner.0, write.property.0));
+        self.stored.extend(stored);
+    }
+
     /// Add the named properties of every record with an index signature that a key the
     /// program computes may leave without a value of their type.
     fn find_in_open_records(&mut self, mir: &Mir, keys: &OpenKeys<'_>) {
@@ -649,6 +685,31 @@ impl StrayPlan {
     /// Whether the property `field` stored by the record `owner` is one.
     pub(crate) fn stores(&self, owner: Symbol, field: Symbol) -> bool {
         self.stored.contains(&(owner.0, field.0))
+    }
+
+    /// Whether the slot of the method `slot` holds the method in every object, in a
+    /// program that writes one through a view of an instance.
+    pub(crate) fn holds_the_method(&self, slot: Symbol) -> bool {
+        self.unassigned_slots.contains(&slot)
+    }
+
+    /// Whether the program writes one through a view of an instance.
+    pub(crate) fn writes_through_instances(&self) -> bool {
+        !self.through_instances.is_empty()
+    }
+
+    /// Whether it writes one through a view of an instance of `class`, of a class above
+    /// it or of one below: types of one object.
+    pub(crate) fn writes_through(&self, mir: &Mir, class: Symbol) -> bool {
+        self.writes_through_instances()
+            && hierarchy(mir, class)
+                .iter()
+                .any(|member| self.through_instances.contains(member))
+    }
+
+    /// The classes it does so with an instance of.
+    pub(crate) const fn written_instances(&self) -> &HashSet<Symbol> {
+        &self.through_instances
     }
 
     /// Whether some property the record `owner` stores is one.

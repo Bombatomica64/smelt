@@ -61,7 +61,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<FunctionType, SmeltError> {
         // The signature's own parameters resolve to their constraints while it
         // is lowered; see the module docs.
-        self.push_closure_type_parameter_scope(signature.type_parameters.as_deref())?;
+        let own = self.push_closure_type_parameter_scope(signature.type_parameters.as_deref())?;
         let lowered = self.call_signature_parts_to_hir(signature);
         self.pop_type_parameter_scope();
         let (params, rest, return_ty) = lowered?;
@@ -71,6 +71,7 @@ impl ModuleBuilder<'_> {
             rest,
             required_params: Some(required_params),
             is_async: matches!(self.ctx.krate.types.get(return_ty), Some(Type::Future(_))),
+            type_params: smelt_hir::own_params::listed(&own),
             ..FunctionType::new(params, return_ty)
         })
     }

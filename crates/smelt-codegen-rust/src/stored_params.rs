@@ -22,12 +22,14 @@ use crate::generic_bindings::{collect_type_param_occurrences, visit_type_params}
 pub(crate) type Kind = Option<Symbol>;
 
 /// Whether a value of type `ty` can be, or have in it, a function: one of its type
-/// says so, or it is a record or an erased value.
+/// says so, or it is a record or an erased value, as one of a type parameter that a
+/// function type lists as its own is.
 pub(crate) fn may_hold_function(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
         Some(Type::Function(_) | Type::Class { .. } | Type::Unknown | Type::Mapped(_)) | None => {
             true
         }
+        Some(Type::TypeParam { name }) => name.is_own_param(),
         Some(other) => other.children().any(|child| may_hold_function(mir, child)),
     }
 }
@@ -135,7 +137,7 @@ impl<'mir> StoredKinds<'mir> {
     fn add(&self, ty: TypeId, stored: &mut HashSet<Kind>) {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { name }) => {
-                stored.insert(Some(*name));
+                stored.insert(Some(*name).filter(|param| !param.is_own_param()));
             }
             Some(Type::Unknown) => {
                 stored.insert(None);

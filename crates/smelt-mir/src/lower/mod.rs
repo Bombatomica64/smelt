@@ -496,6 +496,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     }
     mir.functions = slots.finish()?;
     tried_records::drop_unmentioned(krate, &mut mir);
+    name_own_params_alike(krate, &mut mir);
     run_finalization_passes(&mut mir, &mut facts).map_err(|error| vec![error])?;
     mir.presence_fields = crate::presence::observed_fields(&mir);
     mir.json_extras_records = crate::json_extras::extras_records(&mir);
@@ -1211,6 +1212,33 @@ fn lower_module_bodies(
             Err(error) => errors.push(error),
         }
     }
+}
+
+/// Gives each parameter of a function value's signature one symbol, in the signature, in
+/// the body, which was lowered with the names the source declares, and in what a call of it
+/// answers ([`smelt_hir::Crate::own_params`]). Nothing holds the types they had before.
+fn name_own_params_alike(krate: &smelt_hir::Crate, mir: &mut Mir) {
+    let lists = |ty: &Type| matches!(ty, Type::Function(own) if !own.type_params.is_empty());
+    if krate.own_params.is_empty() && !mir.types.all().iter().any(lists) {
+        return;
+    }
+    let names = krate.own_params.iter().copied().collect();
+    let mut known = HashMap::new();
+    let mut stored = |types: &mut _, ty| {
+        smelt_hir::TypeInterner::stored_signature(types, ty, &names, &mut known)
+    };
+    mir.map_types(&mut stored);
+    for (record, read) in &mut mir.keyed_record_reads {
+        *record = stored(&mut mir.types, *record);
+        *read = stored(&mut mir.types, *read);
+    }
+    // A type no value has is defined all the same.
+    for index in 0..mir.types.all().len() {
+        if let Ok(ty) = u32::try_from(index).map(TypeId) {
+            stored(&mut mir.types, ty);
+        }
+    }
+    mir.types.retire(&known);
 }
 
 /// Run the whole-program closure/throwing finalization passes on lowered MIR.

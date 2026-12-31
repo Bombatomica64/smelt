@@ -46,7 +46,7 @@ impl CheckerTypes {
     }
 }
 
-impl ManifestLowering {
+impl ManifestLowering<'_> {
     /// The sources of the run.
     pub(crate) fn taken_sources(&self) -> Vec<TakenSource> {
         self.sources
@@ -66,7 +66,7 @@ impl ManifestLowering {
     }
 }
 
-impl ReadyLowering {
+impl ReadyLowering<'_> {
     /// What the checkers reported about the sources.
     pub(crate) fn checker_diagnostics(&self) -> Vec<ManifestDiagnostic> {
         self.report.diagnostics()

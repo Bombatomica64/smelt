@@ -46,7 +46,7 @@ use smelt_mir::{
 
 use crate::{
     classify::SlotOwner,
-    generic_bindings::visit_type_params,
+    generic_bindings::{bare_type_param, visit_type_params},
     id_index,
     missing_flow::{LeftBy, MissingFlow, Through, Variable, handed_out},
     stored_params::StoredKinds,
@@ -194,7 +194,7 @@ impl HeldMissing<'_> {
 /// the end gives their default either way.
 pub(crate) fn may_be_of_param(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
-        Some(Type::TypeParam { .. }) => true,
+        Some(Type::TypeParam { name }) => !name.is_own_param(),
         Some(Type::Optional(payload, _)) => may_be_of_param(mir, *payload),
         Some(Type::Union(arms)) => arms.iter().any(|arm| may_be_of_param(mir, *arm)),
         _ => false,
@@ -318,9 +318,9 @@ fn settle_reached(
                     Part::Result => by_id.get(&callee).is_some_and(|function| {
                         function.returns_missing || function.returned.iter().any(holds)
                     }),
-                    Part::Param(at) => mir
+                    Part::Param(position) => mir
                         .function(callee)
-                        .and_then(|function| function.params.get(at))
+                        .and_then(|function| function.params.get(position))
                         .is_some_and(|param| {
                             let received = (BodyOwner::Function(callee), *param);
                             holds(&received)
@@ -394,14 +394,14 @@ struct Visits {
 }
 
 impl Visits {
-    /// All of `searched`, where `callees` names the functions one depends on.
+    /// All of `searched`, where `depends_on` names the functions one depends on.
     fn of(
         searched: &[(FuncId, Search<'_>)],
-        callees: impl Fn(&Search<'_>) -> HashSet<FuncId>,
+        depends_on: impl Fn(&Search<'_>) -> HashSet<FuncId>,
     ) -> Self {
         let mut callers: HashMap<FuncId, Vec<usize>> = HashMap::new();
         for (at, (_, search)) in searched.iter().enumerate() {
-            for callee in callees(search) {
+            for callee in depends_on(search) {
                 callers.entry(callee).or_default().push(at);
             }
         }
@@ -1184,9 +1184,7 @@ impl<'mir> Search<'mir> {
     /// Whether something can be put in a value of type `ty`, or called with it, that
     /// has to do with a type parameter.
     fn is_fillable(&self, ty: TypeId) -> bool {
-        let payload = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
-        self.mentions(payload)
-            && !matches!(self.mir.types.get(payload), Some(Type::TypeParam { .. }))
+        self.mentions(ty) && bare_type_param(self.mir, ty).is_none()
     }
 }
 

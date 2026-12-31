@@ -1,0 +1,50 @@
+eval f1
+eval f2
+eval m
+eval sf
+eval g
+eval st
+eval a1
+eval a2
+eval sa
+eval sm
+eval p
+eval u
+call sa accessor sa true false object has/get/set
+call sm method sm true false function has/get
+call m method run false false function has/get
+call g getter g false false function has/get
+call st setter g false false function has/set
+call a2 accessor a false false object has/get/set
+call a1 accessor a false false object has/get/set
+call sf field s true false undefined has/get/set
+call f2 field x false false undefined has/get/set
+call f1 field x false false undefined has/get/set
+call p field #p false true undefined has/get/set
+call u field u false false undefined has/get/set
+extra sm
+init sf 2
+extra sf
+ainit sa 4
+extra sa
+static block
+last
+made
+extra m
+extra g
+extra st
+x value
+init f1 1
+init f2 1
+extra f2
+extra f1
+ainit a1 3
+ainit a2 3
+extra a2
+extra a1
+init p 5
+extra p
+y value
+init u undefined
+extra u
+ctor

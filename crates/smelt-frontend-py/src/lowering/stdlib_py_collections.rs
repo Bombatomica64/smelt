@@ -1016,13 +1016,17 @@ impl ModuleBuilder<'_> {
         Some(Self::py_collection_op(method, iter, Vec::new(), ty, span, body))
     }
 
-    /// `len(container)`, also of a view the program holds: a machine integer.
+    /// `len(container)`, also of a view the program holds or a `range`: a machine
+    /// integer.
     fn py_collection_len(&mut self, operand: smelt_hir::ExprId, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
+        let ty = self.intern_type(Type::Int);
+        if let Some(range) = self.range_of(operand, body) {
+            return Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::RangeLen, range, Vec::new(), ty, span, body));
+        }
         let measured = match self.held_view(operand, body) {
             Some((view, ..)) => view,
             None => self.py_collection_of(Self::expr_ty(body, operand)).map(|_| operand)?,
         };
-        let ty = self.intern_type(Type::Int);
         Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Len, measured, Vec::new(), ty, span, body))
     }
 

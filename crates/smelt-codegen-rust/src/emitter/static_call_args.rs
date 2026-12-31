@@ -441,11 +441,13 @@ impl FunctionEmitter<'_> {
                 bindings: None,
             });
         }
-        // Rung 6b: a record of the callee's own type parameters, which it erases:
-        // the caller's record has the types its object was made with.
+        // Rung 6b: a record of the callee's own type parameters, which it erases, or
+        // which this call erases (`store<unknown>(holder, "text")`): the caller's record
+        // has the types its object was made with.
         if self.is_one_type_at_other_arguments(source_ty, target_ty)
             && self.mentions_own_type_params(function, target_ty)
-            && !self.type_mentions_any(target_ty, free_function_type_params)
+            && (callee_bindings.is_none()
+                || !self.type_mentions_any(target_ty, free_function_type_params))
             && let Some(erased) = crate::generic_bindings::substituted_type_id_interning(
                 self.mir,
                 target_ty,
@@ -474,6 +476,33 @@ impl FunctionEmitter<'_> {
             |((source_name, source_args), (target_name, target_args))| {
                 source_name == target_name && source_args != target_args
             },
+        )
+    }
+
+    /// `target`, the type of a parameter of a function value, for an argument of type
+    /// `source` that is one generic class with it at other type arguments: with the
+    /// carrier for each type parameter that this body does not declare (`const act =
+    /// store; act<unknown>(holder, "text")`), as the parameter is rendered.
+    pub(super) fn erased_instance(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<TypeId, EmitError> {
+        if !self.is_one_type_at_other_arguments(source, target) {
+            return Ok(target);
+        }
+        let scope = self.render_scope();
+        let mut foreign = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, target, &mut foreign);
+        foreign.retain(|name| !scope.spells(*name));
+        if foreign.is_empty() {
+            return Ok(target);
+        }
+        let erased = CalleeTypeParamBindings::all_erased(foreign)
+            .erased_pinned_to(self.type_id(Type::Unknown)?);
+        Ok(
+            crate::generic_bindings::substituted_type_id_interning(self.mir, target, &erased)
+                .unwrap_or(target),
         )
     }
 
