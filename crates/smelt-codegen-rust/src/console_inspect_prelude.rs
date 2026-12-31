@@ -316,7 +316,7 @@ impl InspectedInstance {
                 )
             };
             text.push_str(&format!(
-                "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_instance_any).downcast::<{record_cell}>() {{ let smelt_instance = {rust_name}(smelt_cell); return {draw}; }}\n", record_cell = crate::record_cell::cell_type(&rust_name, &args)));
+                "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_instance_any).downcast::<{record_cell}>() {{ let smelt_instance = {rust_name}(smelt_cell); return {draw}; }}\n", record_cell = crate::record_cell::cell_type(rust_name, &args)));
         }
         text
     }
@@ -379,7 +379,7 @@ pub(crate) fn struct_impl_text(
                 format!("<{}>", spelled.listed.join(", "))
             });
             text.push_str(&format!(
-                "        if self.0.clone().smelt_any().downcast::<{record_cell}>().is_err() {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n", record_cell = crate::record_cell::cell_type(&own, &params)));
+                "        if self.0.clone().smelt_any().downcast::<{record_cell}>().is_err() {{ return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }}\n", record_cell = crate::record_cell::cell_type(own, &params)));
         }
         for (index, getter) in found.getters.iter().enumerate() {
             text.push_str(&format!("        let smelt_lent_{index} = {getter};\n"));

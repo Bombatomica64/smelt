@@ -1050,7 +1050,7 @@ pub(crate) fn case_handle_impl_text(name: &str) -> String {
         "impl SmeltReferenceHandle for {name} {{ type Cell = {record_cell}; #[allow(unreachable_patterns)] fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> {{ match &self.0 {{ {} => cell, _ => unreachable!(\"a bound method is of an object of its own record\") }} }} fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self {{ Self({}) }} }}",
         own("cell"),
         own("cell"),
-        record_cell = crate::record_cell::cell_type(&name, "")
+        record_cell = crate::record_cell::cell_type(name, "")
     )
 }
 

@@ -20,3 +20,7 @@ const u: unknown = all[1]; const r = u as Record<string, unknown>; r["x"] = 99; 
 class Bad extends Error { code = 4; retry = false; constructor(m: string) { super(m); this.name = "Bad"; } }
 try { throw new Bad("no"); } catch (e) { if (e instanceof Bad) { e.code += 2; console.log(e.code, e.retry, e.message); } }
 interface HasX { x: number; label: string } const seen: HasX = all[1]; seen.x = 5; seen.x += 2; console.log(all[1].x, seen.label);
+class Link { weight = 0; name = ""; next: Link | null = null; }
+class Heavy extends Link { extra = 1; }
+const raw: any = { weight: 5, name: "a", next: null }; raw.next = raw;
+const link = raw as Link; console.log(link.weight, link.next?.weight, link.next?.next?.name, link.next === link, new Heavy().extra);

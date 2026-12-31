@@ -513,7 +513,7 @@ impl FunctionEmitter<'_> {
                 &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
             )?;
             arms.push_str(&format!(
-                "        let smelt_any = match smelt_any.downcast::<{record_cell}>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n", record_cell = crate::record_cell::cell_type(&concrete_type, &generics)));
+                "        let smelt_any = match smelt_any.downcast::<{record_cell}>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n", record_cell = crate::record_cell::cell_type(&concrete_type, generics)));
         }
         if arms.is_empty() {
             return Ok(String::new());

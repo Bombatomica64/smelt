@@ -2330,10 +2330,7 @@ fn cases_text(
             (Form::Case(&name), erases),
         )?;
         found.push(Case {
-            cell: format!(
-                "{record_cell}",
-                record_cell = crate::record_cell::cell_type(&name, "")
-            ),
+            cell: crate::record_cell::cell_type(&name, ""),
             name,
             methods,
         });
@@ -3132,8 +3129,8 @@ impl ViewedSlot<'_> {
     /// answers it: a target that keeps no presence sees the value alone.
     fn lent(&self) -> (String, String) {
         let (cell, stored) = (self.cell, self.stored);
-        if let Some(own) = &self.own_cell {
-            let own = format!("{}.{own}", cell.object);
+        if let Some(path) = &self.own_cell {
+            let own = format!("{}.{path}", cell.object);
             return (
                 format!("SmeltFieldRead::Owned({own}.get())"),
                 format!("SmeltFieldWrite::Copied(Some({own}.get()), &{own})"),
@@ -3492,7 +3489,7 @@ fn own_keys_text(
             format!(
                 "::std::rc::Rc::clone(&smelt_cell).downcast::<{record_cell}>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}({})))",
                 cases::held_text(context, concrete, concrete, "smelt_own")?,
-                record_cell = crate::record_cell::cell_type(&type_name, &generics)
+                record_cell = crate::record_cell::cell_type(type_name, generics)
             )
         } else {
             "Vec::new()".to_owned()

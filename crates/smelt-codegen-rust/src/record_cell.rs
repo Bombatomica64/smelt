@@ -301,10 +301,9 @@ pub(crate) fn literal(
     parts: &[String],
     inner: impl FnOnce(Vec<String>) -> String,
 ) -> String {
-    let Some((record, name)) = levels.first() else {
+    let Some(&(record, ref name)) = levels.first() else {
         return String::new();
     };
-    let record = *record;
     let cells = context.cell_fields();
     let names: HashSet<String> = cells
         .0
@@ -313,13 +312,13 @@ pub(crate) fn literal(
         .flat_map(|split| &split.cells)
         .map(|field| context.names().field_text(mir, *field))
         .collect();
-    let (own, rest): (Vec<_>, Vec<_>) = parts.iter().partition(|part| {
+    let (own, shared): (Vec<_>, Vec<_>) = parts.iter().partition(|part| {
         part.split_once(':')
             .is_some_and(|(field, _)| names.contains(field.trim()))
     });
     let rest = format!(
         "::std::cell::RefCell::new({})",
-        inner(rest.into_iter().cloned().collect())
+        inner(shared.into_iter().cloned().collect())
     );
     if names.is_empty() {
         return rest;
@@ -330,8 +329,8 @@ pub(crate) fn literal(
         .map(|(field, value)| format!("{field}: ::std::cell::Cell::new({})", value.trim()))
         .collect();
     if cells.nests(record) {
-        let content = nested_cells(mir, context, levels, &fields);
-        return format!("{name}Shared {{ {CELLS}: {content}, {REST}: {rest} }}");
+        let copied = nested_cells(mir, context, levels, &fields);
+        return format!("{name}Shared {{ {CELLS}: {copied}, {REST}: {rest} }}");
     }
     if cells.has_rest(record) {
         fields.push(format!("{REST}: {rest}"));
@@ -347,7 +346,7 @@ fn nested_cells(
     levels: &[(Symbol, String)],
     initializers: &[String],
 ) -> String {
-    let mut content = String::new();
+    let mut nested = String::new();
     for (level, name) in levels.iter().rev() {
         let own = own_level(mir, context, *level);
         if own.is_empty() {
@@ -365,24 +364,23 @@ fn nested_cells(
             })
             .cloned()
             .collect();
-        if !content.is_empty() {
+        if !nested.is_empty() {
             parts.push(format!(
-                "{}: {content}",
+                "{}: {nested}",
                 crate::class_polymorphism::BASE_FIELD
             ));
         }
-        content = format!("{} {{ {} }}", cells_type(name), parts.join(", "));
+        nested = format!("{} {{ {} }}", cells_type(name), parts.join(", "));
     }
-    content
+    nested
 }
 
 /// The fields with a `Cell` of their own that the hierarchy class `record` stores itself.
 fn own_level(mir: &Mir, context: &EmitContext, record: Symbol) -> Vec<MirField> {
     crate::classes::find_class(mir, record)
-        .map(|class| {
+        .map_or_else(Vec::new, |class| {
             crate::class_polymorphism::level_fields(mir, context.polymorphic_classes(), class)
         })
-        .unwrap_or_default()
         .into_iter()
         .filter(|field| context.cell_fields().holds(record, field.name))
         .collect()
@@ -501,21 +499,28 @@ pub(crate) fn emit_items(
     ));
     // The conversion of an object that holds itself fills the record it lent meanwhile
     // (`crate::reference_origin`).
-    writer.line(format!(
-        "#[allow(dead_code)]\nimpl{impl_params} {shared}{args} {{ fn swap(&self, smelt_other: &Self) {{ {} }} }}",
-        copied.join(" ")
-    ));
-    if prints {
+    if context.is_self_holding_record(record) {
+        writer.line(format!(
+            "impl{impl_params} {shared}{args} {{ fn swap(&self, smelt_other: &Self) {{ {} }} }}",
+            copied.join(" ")
+        ));
+    }
+    let print = if prints {
         let hold = if has_rest {
             format!("let smelt_rest = self.{REST}.borrow(); ")
         } else {
             String::new()
         };
-        writer.line(format!(
-            "impl{impl_params} ::std::fmt::Debug for {shared}{args} {{ fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ {hold}formatter.debug_struct(\"{name}\"){}.finish() }} }}",
+        format!(
+            "{hold}formatter.debug_struct(\"{name}\"){}.finish()",
             printed.concat()
-        ));
-    }
+        )
+    } else {
+        format!("formatter.debug_struct(\"{name}\").finish_non_exhaustive()")
+    };
+    writer.line(format!(
+        "impl{impl_params} ::std::fmt::Debug for {shared}{args} {{ fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ {print} }} }}"
+    ));
     Ok(())
 }
 
@@ -557,7 +562,7 @@ fn emit_nested_items(
         ..
     } = *shape;
     let base = crate::class_polymorphism::nested_base(mir, context.polymorphic_classes(), record)
-        .map(|base| seen_cells_type(mir, context, base))
+        .map(|above| seen_cells_type(mir, context, above))
         .transpose()?
         .flatten();
     let own = own_level(mir, context, record);
@@ -571,8 +576,8 @@ fn emit_nested_items(
             declared.push(declaration);
             defaults.push(default);
         }
-        if let Some(base) = &base {
-            declared.push(format!("{base_field}: {base},"));
+        if let Some(inherited) = &base {
+            declared.push(format!("{base_field}: {inherited},"));
             defaults.push(format!("{base_field}: ::std::default::Default::default()"));
         }
         writer.line("#[derive(Debug)]");
@@ -586,8 +591,20 @@ fn emit_nested_items(
             "impl Default for {cells} {{ fn default() -> Self {{ Self {{ {} }} }} }}",
             defaults.join(", ")
         ));
-        if let Some(base) = &base {
-            writer.line(format!("impl ::std::ops::Deref for {cells} {{ type Target = {base}; fn deref(&self) -> &Self::Target {{ &self.{base_field} }} }}"));
+        if context.has_self_holding_records() {
+            let swaps = own
+                .iter()
+                .map(|field| context.names().field_text(mir, field.name))
+                .chain(base.iter().map(|_| base_field.to_owned()))
+                .map(|field| format!("self.{field}.swap(&smelt_other.{field});"))
+                .collect::<Vec<_>>();
+            writer.line(format!(
+                "#[allow(dead_code)]\nimpl {cells} {{ fn swap(&self, smelt_other: &Self) {{ {} }} }}",
+                swaps.join(" ")
+            ));
+        }
+        if let Some(inherited) = &base {
+            writer.line(format!("impl ::std::ops::Deref for {cells} {{ type Target = {inherited}; fn deref(&self) -> &Self::Target {{ &self.{base_field} }} }}"));
         }
     }
     let Some(cells) = seen_cells_type(mir, context, record)? else {
@@ -601,6 +618,9 @@ fn emit_nested_items(
     writer.line(format!("impl{impl_params} ::std::ops::Deref for {name}Shared{args} {{ type Target = ::std::cell::RefCell<{inner}>; fn deref(&self) -> &Self::Target {{ &self.{REST} }} }}"));
     writer.line(format!("impl{impl_params} Default for {name}Shared{args} {{ fn default() -> Self {{ Self {{ {CELLS}: ::std::default::Default::default(), {REST}: ::std::default::Default::default() }} }} }}"));
     writer.line(format!("impl{params} ::std::fmt::Debug for {name}Shared{args} {{ fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ ::std::fmt::Debug::fmt(&self.{CELLS}, formatter)?; ::std::fmt::Debug::fmt(&*self.{REST}.borrow(), formatter) }} }}"));
+    if context.has_self_holding_records() {
+        writer.line(format!("#[allow(dead_code)]\nimpl{impl_params} {name}Shared{args} {{ fn swap(&self, smelt_other: &Self) {{ self.{CELLS}.swap(&smelt_other.{CELLS}); self.{REST}.swap(&smelt_other.{REST}); }} }}"));
+    }
     // The methods of the class's own cell come before those that see it as a base.
     writer.line(format!("#[allow(dead_code)]\nimpl{impl_params} {name}Shared{args} {{ fn {CELLS}(&self) -> &{cells} {{ &self.{CELLS} }} fn borrow(&self) -> ::std::cell::Ref<'_, {inner}> {{ self.{REST}.borrow() }} fn borrow_mut(&self) -> ::std::cell::RefMut<'_, {inner}> {{ self.{REST}.borrow_mut() }} fn try_borrow(&self) -> Result<::std::cell::Ref<'_, {inner}>, ::std::cell::BorrowError> {{ self.{REST}.try_borrow() }} }}"));
     Ok(())

@@ -206,8 +206,8 @@ impl PlaceTarget {
     }
 
     /// The expression that stores `value` there, which is evaluated first.
-    pub(super) fn assign(&self, value: &RustExpr) -> String {
-        let value = value.delimited();
+    pub(super) fn assign(&self, stored: &RustExpr) -> String {
+        let value = stored.delimited();
         match self {
             Self::Direct(text) | Self::SharedCell { text, .. } => {
                 format!("{} = {value}", text.delimited())

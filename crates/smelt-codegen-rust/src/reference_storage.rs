@@ -1,5 +1,5 @@
-//! Storage of reference records: the `Rc<RefCell<_>>` handle newtype, its inner
-//! record and the impls that keep identity on the handle.
+//! Storage of reference records: the handle newtype over an `Rc` of the record's cell
+//! (`crate::record_cell`), its inner record and the impls that keep identity on the handle.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "crate-visible items are shared with the crate root and the emitter shards"
@@ -35,10 +35,10 @@ pub(crate) fn handle_has_drop(mir: &Mir, context: &EmitContext, record: smelt_hi
         || emitter::weak_receiver::holds_others_closures(mir, context, record)
 }
 
-/// Emit storage for a reference class as a handle newtype over `Rc<RefCell<_>>`.
+/// Emit storage for a reference class as a handle newtype over an `Rc` of its cell.
 ///
-/// A reference class `Name` becomes a thin handle `struct Name(Rc<RefCell<
-/// NameInner>>)` whose fields live in `NameInner`. Identity lives only in the
+/// A reference class `Name` becomes a thin handle `struct Name(Rc<NameShared>)`
+/// whose fields live in the cell (`crate::record_cell`). Identity lives only in the
 /// wrapper, so:
 /// - `Clone` is hand-written as `Rc::clone` — a clone shares the SAME cell, which
 ///   is JavaScript reference-identity and the fix for the silent "mutate a
@@ -47,7 +47,7 @@ pub(crate) fn handle_has_drop(mir: &Mir, context: &EmitContext, record: smelt_hi
 /// - `IntoSmeltUnknown` (only when the crate crosses a dynamic boundary) borrows
 ///   the cell and projects the public fields into an object.
 ///
-/// The inner struct carries the same concrete field types the value struct would
+/// The cell carries the same concrete field types the value struct would
 /// have used, so field access stays strongly typed; only identity concentrates
 /// in the outer `Rc`.
 pub(crate) fn emit_reference_class_storage(
@@ -181,10 +181,15 @@ pub(crate) fn emit_reference_record_storage(
         .as_ref()
         .and_then(|found| found.nested_base_type.clone());
     // The fields this level's inner record declares: a nested record keeps
-    // its base's fields inside its base record (`crate::class_polymorphism`).
-    let level_fields: &[smelt_mir::MirField] = layout
+    // its base's fields inside its base record (`crate::class_polymorphism`), and a field
+    // with a `Cell` of its own is beside it (`crate::record_cell`).
+    let level_fields: Vec<smelt_mir::MirField> = layout
         .as_ref()
-        .map_or(fields.as_slice(), |found| found.level_fields.as_slice());
+        .map_or(fields.as_slice(), |found| found.level_fields.as_slice())
+        .iter()
+        .filter(|field| !context.cell_fields().holds(*declared_name, field.name))
+        .cloned()
+        .collect();
     // The runtime class tag (`crate::class_identity`), on a class that carries it.
     let identity = context
         .carries_class_identity(*declared_name)
@@ -310,13 +315,6 @@ pub(crate) fn emit_reference_record_storage(
         },
         fields,
     )?;
-    // What of the record is in the `RefCell` (`crate::record_cell`).
-    let level_fields: Vec<smelt_mir::MirField> = level_fields
-        .iter()
-        .filter(|field| !context.cell_fields().holds(*declared_name, field.name))
-        .cloned()
-        .collect();
-    let level_fields = level_fields.as_slice();
 
     // The inner record. `Debug`/`Default` are derived only when the record is
     // NON-GENERIC and no callback field blocks the derives.
@@ -349,7 +347,7 @@ pub(crate) fn emit_reference_record_storage(
                     block_writer,
                     mir,
                     context,
-                    level_fields,
+                    &level_fields,
                     nested_base_type.as_deref(),
                     &scoped_type_params,
                     &phantom_args,
@@ -391,7 +389,7 @@ pub(crate) fn emit_reference_record_storage(
             &inner_name,
             impl_generics,
             type_args,
-            level_fields,
+            &level_fields,
             &phantom_args,
             &scoped_type_params,
             identity.as_deref(),
@@ -410,7 +408,7 @@ pub(crate) fn emit_reference_record_storage(
                     block_writer,
                     mir,
                     context,
-                    level_fields,
+                    &level_fields,
                     nested_base_type.as_deref(),
                     &scoped_type_params,
                     &phantom_args,
@@ -430,7 +428,7 @@ pub(crate) fn emit_reference_record_storage(
             impl_generics,
             type_args,
             *declared_name,
-            level_fields,
+            &level_fields,
         ));
         if collected_root && weak_fields.is_empty() {
             writer.line(crate::cycle_collection::root_drop_impl(name));
@@ -1264,7 +1262,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 if own_fields && view_accessors.is_some() {
                     fn_writer.line(format!(
                         "let __smelt_own = {}.smelt_any().downcast::<{record_cell}>().expect(\"a record erases its own cell\");",
-                        crate::structural_views::cases::cloned_handle(context, class), record_cell = crate::record_cell::cell_type(&name, &type_args)));
+                        crate::structural_views::cases::cloned_handle(context, class), record_cell = crate::record_cell::cell_type(name, type_args)));
                 }
                 let cell_borrow = if own_fields && view_accessors.is_some() {
                     Some("__smelt_own.borrow()")
@@ -1330,7 +1328,11 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     }
                     let presence =
                         crate::presence_storage::is_presence_field(mir, class, field.name);
-                    let answered = if presence {
+                    let answered = if own_accessors.is_none()
+                        && context.cell_fields().holds(class, field.name)
+                    {
+                        RustExpr::path(place).owned()
+                    } else if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
                     } else {
                         RustExpr::path(place).cloned_value()

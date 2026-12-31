@@ -160,7 +160,8 @@ There is no general ownership or borrow inference. Lowering reads values by
 copy and codegen clones by default; the MIR pass `move_on_last_use` turns a
 copy into a move where liveness proves the value dead afterwards, some emitter
 paths pass strings and receivers by reference, and class instances with
-reference semantics are emitted as `Rc<RefCell<_>>` handles. Borrow inference
+reference semantics are emitted as `Rc` handles, with a `Cell` for each field that copies
+(a number, a boolean) and one `RefCell` for the others. Borrow inference
 is v2.0 work.
 
 ### Python

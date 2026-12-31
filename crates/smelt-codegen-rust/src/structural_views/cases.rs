@@ -349,7 +349,7 @@ pub(crate) fn picked(
         (
             format!(
                 "let Ok(smelt_cell) = {handle}.0.clone().smelt_any().downcast::<{record_cell}>()",
-                record_cell = crate::record_cell::cell_type(&name, "")
+                record_cell = crate::record_cell::cell_type(name, "")
             ),
             "smelt_cell",
         )

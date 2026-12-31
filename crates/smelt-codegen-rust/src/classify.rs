@@ -6,7 +6,7 @@
 //! never mutated after construction, aliased-and-observed, or allowed to let
 //! `this` escape into a stored closure. Any class that violates those
 //! constraints must be emitted as a **reference class**: a thin handle newtype
-//! over `Rc<RefCell<Inner>>` whose `Clone` shares identity (see
+//! over a shared cell (`crate::record_cell`) whose `Clone` shares identity (see
 //! `specs/reference-class-modeling.md`).
 //!
 //! This module computes, once per crate, the set of class symbols that must be

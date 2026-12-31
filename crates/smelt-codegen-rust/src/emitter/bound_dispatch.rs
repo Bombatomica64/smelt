@@ -480,6 +480,8 @@ fn member_body(
         // The getter runs on a copy of the slot, so it may borrow the instance.
         if accessor {
             crate::accessor_prelude::read_shared_expr(&RustExpr::path(slot)).into_string()
+        } else if reference && context.cell_fields().holds(implementor, member.name) {
+            slot
         } else {
             format!("{slot}.clone()")
         }

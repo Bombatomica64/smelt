@@ -21,7 +21,7 @@ two server leaks (10.7 GB and 4.7 GB) that motivated most of it.
 
 | value | representation | held by |
 | --- | --- | --- |
-| reference class instance | `Name(Rc<RefCell<NameInner>>)` | every binding, field, list slot, capture: strong |
+| reference class instance | `Name(Rc<NameShared>)`: a `Cell` per `Copy` field, one `RefCell` for the rest (`record_cell.rs`) | every binding, field, list slot, capture: strong |
 | record / interface value at a reference slot | `Rc<RefCell<..>>` or `Rc<dyn ViewTrait>` (`record-identity.md`) | strong |
 | list, map, set | `SmeltList` / `SmeltJsMap` / `SmeltJsSet`: `Rc<RefCell<storage>>` | strong |
 | erased object / array | `SmeltObject` / `SmeltArray`: `Rc` store | strong |

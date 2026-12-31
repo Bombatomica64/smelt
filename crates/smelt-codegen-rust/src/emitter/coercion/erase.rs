@@ -1044,7 +1044,8 @@ impl FunctionEmitter<'_> {
                     target,
                     "smelt_object_value.0",
                     field,
-                )));
+                ))
+                .owned());
             }
             let place = field_base.postfix(format!(".{field_name}"));
             Ok(if gives_fields_up {

@@ -528,7 +528,7 @@ impl FunctionEmitter<'_> {
 
     /// The way from the cell of a record of type `base_ty` to the `Cell` its property
     /// `field` has of its own (`crate::record_cell`), if it has one.
-    fn own_cell_path(&self, base_ty: TypeId, field: Symbol) -> Option<String> {
+    pub(super) fn own_cell_path(&self, base_ty: TypeId, field: Symbol) -> Option<String> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty) else {
             return None;
         };

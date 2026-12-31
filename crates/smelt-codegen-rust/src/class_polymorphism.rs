@@ -54,6 +54,8 @@
 //!   field-wise conversion when the instance is not one of them (TypeScript's
 //!   structural assignability lets a `Base` instance flow to a member-less
 //!   `Sub`).
+//! - **A field that copies** has a `Cell` beside the `RefCell`, and the trait answers those
+//!   of its class (`crate::record_cell`).
 //! - **A leaf class stays concrete**: `Sub(Rc<RefCell<SubInner>>)`. Only a
 //!   class that has subclasses pays for dynamic dispatch on field access.
 //!
@@ -1267,7 +1269,7 @@ pub(crate) fn inner_literal(
             bucket.push(slot_part.clone());
         }
     }
-    let levels = levels
+    let named_levels = levels
         .into_iter()
         .map(|level| Ok((level, type_name(level)?)))
         .collect::<Result<Vec<_>, crate::EmitError>>()?;
@@ -1279,7 +1281,7 @@ pub(crate) fn inner_literal(
             }
         }
         let mut literal = String::new();
-        for ((_, name), own) in levels.iter().zip(level_parts).rev() {
+        for ((_, name), own) in named_levels.iter().zip(level_parts).rev() {
             let mut fields = Vec::new();
             if !literal.is_empty() {
                 fields.push(format!("{BASE_FIELD}: {literal}"));
@@ -1290,7 +1292,11 @@ pub(crate) fn inner_literal(
         literal
     };
     Ok(crate::record_cell::literal(
-        mir, context, &levels, parts, inner,
+        mir,
+        context,
+        &named_levels,
+        parts,
+        inner,
     ))
 }
 

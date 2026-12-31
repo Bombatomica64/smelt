@@ -151,7 +151,7 @@ impl<T: 'static> Drop for SmeltOpenRecord<T> {
 /// built field by field.
 //~ A cell is a `RefCell` or a struct with one among `Cell`s, so `swap` is the caller's.
 #[allow(dead_code)]
-fn smelt_fill_lent_cell<C: 'static>(lent: ::std::rc::Rc<dyn ::std::any::Any>, cell: &C, swap: impl FnOnce(&C, &C)) {
+fn smelt_fill_lent_cell<C: 'static>(lent: ::std::rc::Rc<dyn ::std::any::Any>, cell: &::std::rc::Rc<C>, swap: impl FnOnce(&C, &C)) {
     if let Ok(lent) = lent.downcast::<C>() { swap(&lent, cell); }
 }
 // @smelt:item-end

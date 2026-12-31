@@ -262,6 +262,18 @@ impl FunctionEmitter<'_> {
         self.is_reference_class_type(base_ty) && self.class_has_named_field(base_ty, *field)
     }
 
+    /// Whether `place` is such a read, of a field that is in the object's `RefCell` and
+    /// not in a `Cell` of its own (`crate::record_cell`).
+    pub(super) fn place_borrows_an_object(&self, place: &Place) -> bool {
+        self.place_is_reference_class_field(place)
+            && matches!(
+                place,
+                Place::Field { base, field } if self
+                    .local_decl(*base)
+                    .is_ok_and(|decl| self.own_cell_path(decl.ty, *field).is_none())
+            )
+    }
+
     /// Returns whether reading `operand` holds a `RefCell` borrow guard.
     ///
     /// Two shapes read through a cell: a declared field of a reference class
@@ -277,7 +289,7 @@ impl FunctionEmitter<'_> {
             Operand::Const(_) => return false,
         };
         !self.read_is_released(place)
-            && (self.place_is_reference_class_field(place)
+            && (self.place_borrows_an_object(place)
                 || self.place_reads_through_shared_capture(place))
     }
 

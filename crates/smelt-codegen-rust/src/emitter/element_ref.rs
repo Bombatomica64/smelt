@@ -216,7 +216,7 @@ impl FunctionEmitter<'_> {
             .list_borrow_facts(self.mir)
             .stored_reads(body, dest)
             .is_some_and(|reads| reads.contains(&(*base, *field)))
-            && self.place_is_reference_class_field(place)
+            && self.place_borrows_an_object(place)
     }
 
     /// `read`, a field read of an object that may be stored into, scoped so
