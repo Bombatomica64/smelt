@@ -5348,7 +5348,7 @@ macro_rules! smelt_variants {
             fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::of_text(&<JsString as SmeltFromUnknown>::smelt_from_unknown(value)) }
         }
         impl SmeltJsStrictEq for $name { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
-        impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+        impl SmeltKey for $name { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } fn integer_key(&self) -> Option<i32> { Some(*self as i32) } }
     };
 }
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
