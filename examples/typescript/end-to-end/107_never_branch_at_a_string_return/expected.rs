@@ -3546,6 +3546,21 @@ fn smelt_value_of_method(receiver: SmeltUnknown) -> SmeltUnknown {
 /// Box a primitive the way `Object(value)` does; objects pass through.
 fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = match value { SmeltUnknown::Number(_) => ("__smelt_number", value), SmeltUnknown::Bool(_) => ("__smelt_boolean", value), SmeltUnknown::Symbol(_) => ("__smelt_symbol", value), SmeltUnknown::String(_) => ("__smelt_string", value), SmeltUnknown::Null | SmeltUnknown::Undefined => return SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), other => return other }; let fields = Vec::from([(marker.to_owned(), SmeltUnknown::Bool(true)), ("value".to_owned(), boxed)]); SmeltUnknown::Object(SmeltObject::new(fields)) }
 
+/// The text an erased value holds: a string's own, else the text of the value.
+/// An absent value has none, and reads as the empty text.
+fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
+    match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
+}
+
+/// [`smelt_untyped_text`] as UTF-8.
+fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
+    match value {
+        SmeltUnknown::String(value) => value.to_string(),
+        SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(),
+        other => other.to_string(),
+    }
+}
+
 /// Resolve the AbortSignal record behind an abort controller or signal object.
 fn smelt_abort_signal_object(object: &SmeltObject) -> Option<SmeltObject> { if object.contains_key("__smelt_abortsignal") { return Some(object.clone()); } match object.get("signal") { Some(SmeltUnknown::Object(signal)) if signal.contains_key("__smelt_abortsignal") => Some(signal), _ => None } }
 /// The `AbortError` reason `abort()` uses when the caller names none.
@@ -5943,7 +5958,7 @@ fn main() {
     _smelt_tmp_3 = smelt_text!("bytes:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     return _smelt_tmp_3;
     } else {
-    return match smelt_not_null(closure_arg_0.into_smelt_unknown(), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    return smelt_untyped_text(smelt_not_null(closure_arg_0.into_smelt_unknown(), "string"));
     }
     });
     let describe = _smelt_tmp_1;
@@ -5972,6 +5987,6 @@ pub(crate) fn describe_block(buffer: SmeltArrayBuffer) -> JsString {
     _smelt_tmp_3 = smelt_text!("block:").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_2));
     return _smelt_tmp_3;
     } else {
-    return match smelt_not_null(buffer.into_smelt_unknown(), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    return smelt_untyped_text(smelt_not_null(buffer.into_smelt_unknown(), "string"));
     }
 }
