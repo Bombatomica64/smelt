@@ -16,6 +16,13 @@ fn ranges_in_other_places() -> TestResult {
     verified_program("range_more").map(drop)
 }
 
+/// Behaviour, against `CPython`: equal ranges are one key, in a dictionary, in a set,
+/// inside a tuple and as a field of a frozen dataclass, with one hash.
+#[test]
+fn ranges_as_keys() -> TestResult {
+    verified_program("range_keys").map(drop)
+}
+
 /// Behaviour, against `CPython`: ranges as members and keys, and as values of no
 /// static type, among them the length no machine integer counts.
 #[test]
