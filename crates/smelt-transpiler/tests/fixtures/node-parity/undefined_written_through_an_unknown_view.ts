@@ -23,3 +23,6 @@ const union: Box<Arm> = { value: { value: "in" } };
 console.log(clear(union), union.value === undefined);
 const lists: Box<In[]> = { value: [{ value: "in" }] };
 console.log(clear(lists), lists.value === undefined);
+interface Out { name: string }
+const records: Box<In | Out> = { value: { name: "out" } };
+console.log(clear(records), records.value === undefined);
