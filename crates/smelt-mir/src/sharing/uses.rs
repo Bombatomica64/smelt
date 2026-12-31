@@ -206,6 +206,7 @@ impl<'mir> Held<'mir> {
             Rvalue::RecordSpread { entries, .. } => {
                 Self::These(entries.iter().map(|(_, held)| held).collect())
             }
+            Rvalue::ErrorNew { values, .. } => Self::These(values.iter().collect()),
             Rvalue::VitestMockLastResolvedWith { expected, .. } => Self::These([expected].into()),
 
             // It is given none.

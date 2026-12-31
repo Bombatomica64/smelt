@@ -417,7 +417,7 @@ enum Recovery<'functions> {
 }
 
 /// Whether the storage of a class this program does not generate implements
-/// `SmeltFromUnknown`: the carrier itself (a class no table knows, `Error`),
+/// `SmeltFromUnknown`: the carrier itself (a class no table knows),
 /// and the modeled host values an object literal or a class instance holds.
 /// The list is closed so a host type added later opts in.
 fn host_class_recovers(mir: &Mir, name: smelt_hir::Symbol) -> bool {
@@ -439,6 +439,7 @@ fn host_class_recovers(mir: &Mir, name: smelt_hir::Symbol) -> bool {
                 | StdlibClass::TypedArray
                 | StdlibClass::ArrayBuffer
                 | StdlibClass::DataView
+                | StdlibClass::Error
         )
     )
 }

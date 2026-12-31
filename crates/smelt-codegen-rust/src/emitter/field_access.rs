@@ -48,6 +48,9 @@ impl FunctionEmitter<'_> {
                 }
             });
         }
+        if self.is_error_type(receiver_ty) {
+            return self.error_field_type(field);
+        }
         // Likewise for a concrete `RegExp` receiver (see `regexp_field_expr`).
         if let Some(Type::Class { name, .. }) = self.mir.types.get(receiver_ty)
             && self.is_regexp_class_symbol(*name)?
@@ -176,6 +179,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if let Some(property) = self.host_data_property(receiver_ty, field)? {
             return Ok(host_data_property_read(receiver_text, &property));
+        }
+        if self.is_error_type(receiver_ty) {
+            return self.error_field_expr(receiver_text, field);
         }
         if let Some(Type::Dict(key, value)) = self.mir.types.get(receiver_ty)
             && self.mir.types.get(*key).is_some_and(Type::is_text)

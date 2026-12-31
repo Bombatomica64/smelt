@@ -214,6 +214,7 @@ mod runtime {
     include!("runtime/unknown.rs");
     include!("runtime/untyped_read.rs");
     include!("runtime/uri.rs");
+    include!("runtime/error.rs");
     include!("runtime/url.rs");
     include!("runtime/value.rs");
     include!("runtime/view_write_through.rs");

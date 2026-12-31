@@ -113,6 +113,14 @@ impl FunctionEmitter<'_> {
         value_ty: TypeId,
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
+        // Which class an error is of belongs to the value, not to its type.
+        if self.is_error_type(value_ty) {
+            return self.single_absence_instance_of_expr(
+                &RustExpr::reference(value.postfix(".value()").into_string()),
+                self.type_id(Type::Unknown)?,
+                class,
+            );
+        }
         let class_name = self.symbol_name(class)?;
         if let Some(check) = self.union_instance_of_expr(value, value_ty, class)? {
             return Ok(check);

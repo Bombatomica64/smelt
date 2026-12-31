@@ -139,6 +139,7 @@ mod coercion;
 pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
+mod errors;
 mod looked_up;
 mod part_ref;
 mod proto_argument;

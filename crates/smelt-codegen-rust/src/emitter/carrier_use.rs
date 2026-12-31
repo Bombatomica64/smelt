@@ -650,6 +650,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ErasedPatternCall { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::EventEmitterOp { .. }
+            | Rvalue::ErrorNew { .. }
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::FastCheckNamespace
             | Rvalue::FastCheckRun { .. }

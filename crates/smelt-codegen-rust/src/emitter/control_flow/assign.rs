@@ -455,6 +455,16 @@ impl FunctionEmitter<'_> {
             ));
             return Ok(true);
         }
+        if self.is_error_type(base_ty) {
+            let written = self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
+            out.push_str(&format!(
+                "    {}.set_property({:?}, {});\n",
+                self.local_value(base)?.tight(),
+                self.symbol_source_name(field)?,
+                written.delimited()
+            ));
+            return Ok(true);
+        }
         // A JavaScript `RegExp.lastIndex` write stores into a
         // `RefCell<usize>`, so the numeric right-hand side (typed
         // `f64`) is narrowed back to `usize` at the write seam. The

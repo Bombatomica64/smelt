@@ -420,6 +420,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::AbortSignalOp { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::FormDataNew
+            | Rvalue::ErrorNew { .. }
             | Rvalue::FormDataOp { .. }
             | Rvalue::ResponseNew { .. }
             | Rvalue::EventEmitterNew

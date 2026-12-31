@@ -266,6 +266,8 @@ declare_needs! {
     UrlSearchParams,
     /// `URL`.
     Url,
+    /// A value typed `Error`.
+    Error,
     /// A throwing `new URL(..)` or `href` write.
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
@@ -1189,6 +1191,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ObjectIds, Need::HostOrigins],
     ),
     (Need::Url, &[Need::UrlSearchParams, Need::HostOrigins]),
+    (Need::Error, &[Need::Unknown, Need::ObjectIds, Need::Typeof]),
     (
         Need::UrlSearchParams,
         &[Need::ObjectIds, Need::HostOrigins, Need::DepUrl],
@@ -2562,6 +2565,7 @@ impl RuntimeDemand {
             ClassRuntime::UrlSearchParams => self.add(Need::UrlSearchParams),
             ClassRuntime::Date => self.add(Need::Date),
             ClassRuntime::Url => self.add(Need::Url),
+            ClassRuntime::Error => self.add(Need::Error),
             ClassRuntime::CryptoKey => self.add(Need::CryptoKey),
             ClassRuntime::HostConstructor => self.add(Need::HostConstructor),
             ClassRuntime::FormData => self.add(Need::FormData),

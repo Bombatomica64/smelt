@@ -1388,6 +1388,23 @@ macro_rules! op_group_transcribed {
                 args: many,
             }
                 => (format!("crypto_{op}{}", tail(" ", ", ", &args)));
+            // `new Error(message, { cause })` and the other error classes of the
+            // language: a value of the type `Error` with the own properties it was
+            // given (`cause`, the `errors` of an `AggregateError`).
+            ErrorNew {
+                // The class it is of (`"TypeError"`).
+                class_name: [String],
+                // The message, a text.
+                message: one,
+                // The name of each further property, in the order of `values`.
+                names: [Vec<String>],
+                // Their values.
+                values: many,
+            }
+                => (names.iter().zip(&values).fold(
+                    format!("error_new {class_name} {message}"),
+                    |text, (name, value)| format!("{text}, {name}: {value}"),
+                ));
             // `new FormData()`.
             //
             // No initializer: the spec's constructor takes an optional `HTMLFormElement`

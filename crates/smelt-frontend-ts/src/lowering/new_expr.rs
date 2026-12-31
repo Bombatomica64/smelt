@@ -1248,8 +1248,7 @@ impl ModuleBuilder<'_> {
     /// functions become closures in value position (the builtins-as-values work).
     /// The closure body reuses the normal construction lowering: user / imported
     /// / forward-declared classes construct through `ExprKind::New`, and the
-    /// builtin `Error` family constructs through the same erased-Error record the
-    /// direct `new Error(...)` path emits.
+    /// builtin `Error` family constructs what the direct `new Error(...)` does.
     pub(super) fn class_constructor_value_expression(
         &mut self,
         name: &str,
@@ -1292,8 +1291,7 @@ impl ModuleBuilder<'_> {
             name: Some(self.intern_source_name(&shown)),
             length: self.class_value_length(name),
         };
-        // The closure is typed by what it constructs: a builtin `Error` is an
-        // erased record (`unknown`), a user class its concrete class type.
+        // The closure is typed by what it constructs.
         self.constructor_at_slot(
             &expected,
             constructor,
@@ -1301,9 +1299,6 @@ impl ModuleBuilder<'_> {
             outer_body,
             |this, _, taken, body| {
                 if is_error_builtin {
-                    // Reuse the erased-Error record model. `new Error(message)` keeps
-                    // only the message argument, so pass the first closure parameter
-                    // through the shared error-object builder.
                     let message = this.argument_at_slot(&expected, taken, 0, span, body);
                     return Ok(this.error_object_from_message(message, name, span, body));
                 }
