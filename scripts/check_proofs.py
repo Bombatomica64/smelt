@@ -55,6 +55,7 @@ CALL_ANSWERS = ("writes", "keeps")
 MEMBERS = ("string", "number", "boolean")
 VERDICTS = ("view", "kept", "copy")
 HANDLE_READS = {"record": "record_itself", "accessor": "accessor"}
+HANDLE_WRITES = {"field": "false", "beside": "true"}
 TUPLE_ANSWERS = ("value", "shared")
 # How many steps into a value a path names (`NAMED_STEPS` in shared_tuples.rs).
 NAMED_STEPS = 4
@@ -733,11 +734,13 @@ def render_view(case):
 
 def render_handle(case):
     """The AnTT type of one case of handles.json."""
-    only_keys(case, ("name", "places", "gets", "ask", "answer"))
-    if case["answer"] not in HANDLE_READS:
+    asked = "writes" if "writes" in case else "ask"
+    only_keys(case, ("name", "places", "gets", asked, "answer"))
+    if case["answer"] not in (HANDLE_WRITES if asked == "writes" else HANDLE_READS):
         raise CaseError(f"unknown answer `{case['answer']}`")
     places = {name: number for number, name in enumerate(case["places"])}
-    kinds = {}
+    # The model takes the type 0 as the one that has every value.
+    kinds = {"unknown": 0}
     types = [str(kinds.setdefault(kind, len(kinds))) for kind in case["places"].values()]
     gets = []
     for place, source, *by in case["gets"]:
@@ -746,7 +749,12 @@ def render_handle(case):
             raise CaseError(f"{by} assigns nothing")
         value = {"new": "Handles.made", "erased": "Handles.other"}.get(source) or f"Handles.copy {places[source]}"
         gets.append(f"({places[place]}, {value})")
-    return (f"Handles.read {len(places)} (λ k. get_or [ {', '.join(types)} ] k 0) [ {', '.join(gets)} ] "
+    program = f"{len(places)} (λ k. get_or [ {', '.join(types)} ] k 0) [ {', '.join(gets)} ]"
+    if asked == "writes":
+        writes = ", ".join(str(places[place]) for place in case["writes"])
+        return (f"Handles.beside {program} [ {writes} ] [ {', '.join(map(str, kinds.values()))} ]"
+                f" ≡ {HANDLE_WRITES[case['answer']]}")
+    return (f"Handles.read {program} "
             f"{places[case['ask']]} ≡ Handles.{HANDLE_READS[case['answer']]}")
 
 
@@ -1130,7 +1138,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(SEEN_ANSWERS) - {case["answer"] for case in seen_as}
     if missing:
         raise CaseError(f"no seen case expects {sorted(missing)}")
-    missing = set(HANDLE_READS) - {case["answer"] for case in handles}
+    missing = {*HANDLE_READS, *HANDLE_WRITES} - {case["answer"] for case in handles}
     if missing:
         raise CaseError(f"no handle case expects {sorted(missing)}")
     missing = set(TUPLE_ANSWERS) - {case["answer"] for case in tuples}

@@ -83,7 +83,7 @@ fn smelt_getter_of(object: &SmeltObject, key: &str) -> Option<SmeltObject> {
     smelt_written_accessor(object, &JsString::from(key)).filter(|accessor| accessor.contains_key("__smelt_get"))
 }
 impl<T: IntoSmeltUnknown + 'static> IntoSmeltUnknown for SmeltAccessor<T> { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_property(T::into_smelt_unknown) } }
-impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltAccessor<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::constant(T::smelt_from_unknown(value)) } }
+impl<T: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltAccessor<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*//*@if strays*/const TAKES_NULL: bool = T::TAKES_NULL; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::constant(T::smelt_from_unknown(value)) } }
 // @smelt:item-end
 
 // @smelt:item SmeltAccessor when accessors

@@ -1,0 +1,5 @@
+any value free free
+arithmetic true TypeError: property 'value' holds a string, which its declared type does not allow
+argument true TypeError: property 'value' holds a string, which its declared type does not allow
+answer true TypeError: property 'value' holds a string, which its declared type does not allow
+again 9
