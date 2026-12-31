@@ -97,6 +97,13 @@ fn containers_find_an_object_by_identity() -> TestResult {
     Ok(())
 }
 
+/// The `__eq__` of a named tuple, an `IntEnum` or an `Enum` is asked before the builtin
+/// type's `==`, which answers what it declines.
+#[test]
+fn a_written_eq_comes_before_the_builtin_one() -> TestResult {
+    verified_program("written_equality_of_builtin_values").map(drop)
+}
+
 /// `hash()` gives the number `CPython` does, also where only running tells what
 /// the value is.
 #[test]

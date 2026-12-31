@@ -151,7 +151,10 @@ impl ModuleBuilder<'_> {
         let (left, right) = (self.bind_temporary(lhs, span, body, block), self.bind_temporary(rhs, span, body, block));
         let read = |local, ty, target: &mut Body| target.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
         let bool_ty = self.intern_type(Type::Bool);
-        let mut answer = self.is_one_object((left, left_ty), (right, right_ty), span, body);
+        let mut answer = match self.builtin_values_equal((left, left_ty), (right, right_ty), span, body)? {
+            Some(answer) => answer,
+            None => self.is_one_object((left, left_ty), (right, right_ty), span, body),
+        };
         for (asked, asked_ty, other, other_ty) in [(right, right_ty, left, left_ty), (left, left_ty, right, right_ty)] {
             let (receiver, operand) = (read(asked, asked_ty, body), read(other, other_ty, body));
             let Some(told) = self.ask_other(("__eq__", receiver, operand), span, body)? else {
@@ -185,6 +188,15 @@ impl ModuleBuilder<'_> {
         {
             return Some((EQUALS.to_owned(), self.own_class_type(symbol)));
         }
+        // Two instances of one generic class at other type arguments: `Box[int]`
+        // beside `Box[str]` compare as boxes of any value.
+        if left == right && left_ty != right_ty
+            && let Some(Type::Class { name, args }) = self.ctx.krate.types.get(left_ty).cloned()
+        {
+            let any = self.intern_type(Type::PyValue);
+            let slot = self.intern_type(Type::Class { name, args: vec![any; args.len()] });
+            return Some((if family.is_alone { EQUALS.to_owned() } else { Self::equals_of_class(left) }, slot));
+        }
         let hierarchy = self.program_classes.hierarchy();
         let (upper, ty) = if left == right || hierarchy.mro(right).iter().any(|above| above == left) {
             (left, left_ty)
@@ -194,6 +206,30 @@ impl ModuleBuilder<'_> {
             return None;
         };
         Some((Self::equals_of_class(upper), ty))
+    }
+
+    /// `left == right` by the builtin type of the two, where one is an instance whose
+    /// class is of that type too and the other has only the `==` of the type: a named
+    /// tuple beside a tuple. `None` for any other pair.
+    fn builtin_values_equal(&mut self, (left, left_ty): (smelt_hir::LocalId, TypeId), (right, right_ty): (smelt_hir::LocalId, TypeId), span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if self.compared_family(left_ty).is_some() && self.compared_family(right_ty).is_some() {
+            return Ok(None);
+        }
+        let reads = [(left, left_ty), (right, right_ty)].map(|(local, ty)| body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span }));
+        let mut values = Vec::with_capacity(reads.len());
+        for read in reads {
+            values.push(match self.named_tuple_as_tuple(read, body)? {
+                Some(tuple) => tuple,
+                None => self.member_value(read, body),
+            });
+        }
+        let &[one, other] = values.as_slice() else {
+            return Ok(None);
+        };
+        if values == reads {
+            return Ok(None);
+        }
+        self.compare_pair(CmpOp::Eq, one, other, span, body).map(Some)
     }
 
     /// Whether `left` and `right`, of classes neither of which is above the

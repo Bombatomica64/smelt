@@ -290,10 +290,11 @@ The proofs do not show that the Rust is correct. Trusted are:
   The front end says of a written `__eq__` that it takes nothing for equal but related classes
   (`asks_only_relatives`), and marks a `TypedDict` and a named tuple. That a slot of a class type holds no object
   of a class that is not below it, a named tuple or an `IntEnum` included. A mistake there is a **wrong value**;
-- for `Crossed`: that the type of a cast's operand is the type of the place it was stored in (`stored_type`), and that the
-  parts of a type are its arguments, its children and the fields of its record. Only casts are proved. A value that
-  is *moved* to a slot of another record type counts as erased only where the whole of it is, so a list in an
-  erased field of it is copied: `const tight: Tight = loose as Tight` loses a push;
+- for `Crossed`: that the type of a value that is handed on is the type of the place it was stored in (`stored_type`),
+  that the parts of a type are its arguments, its children and the fields of its record, and that
+  `for_each_value_flow_into_parts` names every place a value goes to. A value that goes from a union to one of its own arms, or back, is not taken apart
+  (`is_arm_of`), so no list is taken out of it. A function is not proved: its parameters cross the other way
+  (`Crossing::turned`), which `tests/list_crossing_tests.rs` pins;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
@@ -736,9 +737,10 @@ The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`
 {"name": "held_by_value", "classes": {"A": [], "B": ["A"]}, "by_value": ["A", "B"], "pair": ["A", "B"], "answer": "asks"}
 ```
 
-- `classes` gives the bases of each class, `says` its own `__eq__` where it has one: `fields` (a dataclass), `relatives` (a
-  written one that takes only related classes for equal), `written` (any other), or `int`, `tuple`, `dict` (an `IntEnum`,
-  a named tuple, a `TypedDict`).
+- `classes` gives the bases of each class, where `int` and `tuple` make it an `IntEnum` or a named tuple.
+- `says` gives the `__eq__` of its own, where it has one: `fields` (a dataclass), `relatives` (a written one that takes only
+  related classes for equal), `written` (any other), or `int`, `tuple`, `dict` (an `IntEnum`, a named tuple, a `TypedDict`).
+  What `relatives` declines in an `IntEnum` or a named tuple is left to the builtin type, so there it counts as `written`.
 - `by_value` names the classes whose instances a slot holds by value.
 - `pair`: the types of the two values, classes or `int`, `tuple`, `dict`.
 - `answer`: `"never"` if no two such values are equal, `"object"` if they are when they are one object, else `"asks"`.

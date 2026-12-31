@@ -30,7 +30,7 @@ use smelt_mir::{
 };
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
-use crate::emitter::object_equality::members_compare_typed;
+use crate::emitter::object_equality::{MembersEquality, members_equality};
 use crate::reachable_types::ReachableTypes;
 use crate::stdlib::{
     has_python, module_hash_set_key_safe, regexp_literal, stdlib_class_of_class_symbol,
@@ -1338,6 +1338,36 @@ fn raises_type_param_key(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock])
     })
 }
 
+/// The two types of every `==` of a Python body whose sides differ, neither of
+/// them without a static type.
+fn types_compared(mir: &Mir) -> impl Iterator<Item = Vec<smelt_hir::TypeId>> {
+    let says_nothing = |ty| {
+        mir.types.get(ty).is_none_or(|kind| {
+            type_holds(mir, kind, |part| {
+                matches!(part, Type::Unknown | Type::PyValue | Type::TypeParam { .. })
+            })
+        })
+    };
+    crate::record_identity::bodies(mir)
+        .filter(|(_, _, language)| *language == smelt_hir::Language::Python)
+        .flat_map(move |(locals, blocks, _)| {
+            assigned_values(blocks).filter_map(move |value| {
+                let Rvalue::Binary {
+                    op: smelt_hir::BinOp::Eq | smelt_hir::BinOp::NotEq,
+                    lhs,
+                    rhs,
+                } = value
+                else {
+                    return None;
+                };
+                let read = |operand| crate::generic_inspection::inspected_type(mir, locals, operand);
+                Some((read(lhs)?, read(rhs)?))
+            })
+        })
+        .filter(move |(left, right)| left != right && !says_nothing(*left) && !says_nothing(*right))
+        .map(|(left, right)| vec![left, right])
+}
+
 /// Whether a Python body compares values that are, or hold, one of a type
 /// parameter: `==`, `is`, or the search `in` and `list.index` make.
 fn compares_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
@@ -1698,13 +1728,23 @@ impl RuntimeDemand {
         demand.scan_declarations(mir);
         demand.scan_types(mir, &reachable);
         // The enum of a Python union is made of its arms and compared by their
-        // rules, so it asks for the carrier only where an arm's class must say.
-        let asks_a_class = |id| {
-            matches!(mir.types.get(id), Some(Type::Union(arms))
-                if !members_compare_typed(mir, reference_classes, arms))
-        };
-        if crate::stdlib::is_python(mir) && reachable.ids().any(asks_a_class) {
-            demand.add(Need::Unknown);
+        // rules, and so are two values of different types.
+        if crate::stdlib::is_python(mir) {
+            let arms = reachable.ids().filter_map(|id| match mir.types.get(id) {
+                Some(Type::Union(arms)) => Some(arms.clone()),
+                _ => None,
+            });
+            for compared in arms.chain(types_compared(mir)) {
+                match members_equality(mir, reference_classes, &compared) {
+                    MembersEquality::Typed => {}
+                    MembersEquality::Objects => demand.add(Need::PyValue),
+                    // Its other pairs may be compared as objects.
+                    MembersEquality::Erased => {
+                        demand.add(Need::Unknown);
+                        demand.add(Need::PyValue);
+                    }
+                }
+            }
         }
         // A function re-wrapped at another callable type is still that
         // function, which the identity links say.
@@ -2368,7 +2408,7 @@ impl RuntimeDemand {
                 // frontend left unevaluated renders as the carrier too
                 // (`emitter::backend_erasure`).
                 Type::Unknown | Type::Never | Type::Union(_) | Type::IndexedAccess { .. } => {
-                    // A Python union is its enum (`members_compare_typed`).
+                    // A Python union is its enum (`members_equality`).
                     let is_typed = matches!(ty, Type::Union(_)) && crate::stdlib::is_python(mir);
                     if !is_typed {
                         self.add(Need::Unknown);

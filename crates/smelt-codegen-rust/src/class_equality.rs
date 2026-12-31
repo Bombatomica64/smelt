@@ -11,7 +11,8 @@
 //! finds an object that is the item before it asks. A dataclass compares its
 //! fields, so it is not lifted, nor is a class with one above or below it: a
 //! value of the base type may be an instance of the other. No two members of an
-//! `Enum` are equal, so its by-value struct already tells them apart.
+//! `Enum` without an `__eq__` are equal, so its by-value struct already tells them
+//! apart.
 //!
 //! The classes are read off the type of what is compared, through the
 //! containers and dataclasses whose own `==` asks their items'. A value whose
@@ -51,14 +52,14 @@ pub(crate) fn identity_equal_classes(mir: &Mir) -> HashSet<Symbol> {
         .iter()
         .filter(|class| compared.any || compared.classes.contains(&class.name))
         .map(|class| class.name)
-        .filter(|name| !mir.class_named(*name).is_some_and(is_enum))
         .filter(|name| {
             crate::dataclass_equality::equality_method(mir, *name).is_some()
                 || crate::dataclass_equality::asks_a_field(mir, *name)
-                || !mir
-                    .class_mro(*name)
-                    .iter()
-                    .any(|base| by_value.contains(base))
+                || !mir.class_named(*name).is_some_and(is_enum)
+                    && !mir
+                        .class_mro(*name)
+                        .iter()
+                        .any(|base| by_value.contains(base))
         })
         .collect()
 }
@@ -87,6 +88,8 @@ impl Compared {
                     ..
                 }
             );
+            // `x in xs` of two types that share none looks for any object.
+            self.any |= matches!(operation, Rvalue::PyValueContains { .. });
             if !asks_equality(operation) {
                 continue;
             }

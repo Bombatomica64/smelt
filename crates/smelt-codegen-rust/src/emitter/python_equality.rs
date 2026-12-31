@@ -30,6 +30,9 @@ pub(super) enum ContainerEquality {
     Native,
     /// Two handles of related classes, which may be one object.
     SameObject,
+    /// Two values of which only the objects can say, by the `__eq__` each one has:
+    /// an instance whose class writes one, or two values of one kind of the library.
+    Objects,
     /// Two functions of these types, which may be one function: held at another
     /// type it is wrapped.
     SameFunction(TypeId, TypeId),
@@ -325,7 +328,7 @@ impl FunctionEmitter<'_> {
                     match object_equality(self.mir, is_handle, left_kind, right_kind) {
                         ObjectEquality::Never => Some(ContainerEquality::Never),
                         ObjectEquality::SameObject => Some(ContainerEquality::SameObject),
-                        ObjectEquality::Asks => None,
+                        ObjectEquality::Asks => Some(ContainerEquality::Objects),
                     }
                 }
             }
@@ -533,6 +536,9 @@ impl FunctionEmitter<'_> {
             ContainerEquality::Never => "false".to_owned(),
             ContainerEquality::Native => format!("{left} == {right}"),
             ContainerEquality::SameObject => same_object_text(left, right),
+            ContainerEquality::Objects => format!(
+                "SmeltPyTyped::into_py_value({left}.clone()).py_eq(&SmeltPyTyped::into_py_value({right}.clone()))"
+            ),
             ContainerEquality::SameFunction(one_ty, other_ty) => {
                 let one_key = self.function_reference_key(&RustExpr::path(left), *one_ty)?;
                 let other_key = self.function_reference_key(&RustExpr::path(right), *other_ty)?;
