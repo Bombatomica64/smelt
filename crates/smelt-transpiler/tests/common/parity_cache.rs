@@ -60,7 +60,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::{
-        Mutex, OnceLock,
+        Mutex, OnceLock, PoisonError,
         atomic::{AtomicUsize, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
@@ -348,6 +348,8 @@ pub(crate) struct ParityStores {
     known_only: bool,
     /// Pieces of programs that passed, by the files that list them.
     passed_pieces: OnceLock<HashSet<String>>,
+    /// Pieces this process has added to those files or found there.
+    listed_pieces: Mutex<pieces::Listed>,
     /// The manifest file read, which names the file of its pieces.
     manifest: Option<PathBuf>,
     /// The file that gets the new pieces of each program not known to pass.
@@ -481,8 +483,12 @@ impl ParityStores {
             let mut made_of = pieces::of_crate(input.crate_dir, input.project_root)?;
             // No manifest lists this program, since it has to run every time.
             made_of.extend(program.filter(|key| !key.repeatable).map(|key| key.hash));
+            let mut listed = self
+                .listed_pieces
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             for store in stores.iter().flatten() {
-                pieces::add(store, &made_of)?;
+                pieces::add(&mut listed, store, &made_of)?;
             }
         }
         Ok(())

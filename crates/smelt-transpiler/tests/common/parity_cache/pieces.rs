@@ -11,10 +11,10 @@
 //! of it is marked and every program that holds it counts.
 
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs,
     io::{self, Write as _},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use sha2::{Digest as _, Sha256};
@@ -173,15 +173,19 @@ pub(super) fn read(path: &Path) -> HashSet<String> {
     )
 }
 
-/// Adds to the file at `path` those of `pieces` it does not list.
-pub(super) fn add(path: &Path, pieces: &HashSet<String>) -> io::Result<()> {
-    let mut file = open_locked(path)?;
-    let listed = read(path);
+/// The pieces this process knows each file to list.
+pub(super) type Listed = HashMap<PathBuf, HashSet<String>>;
+
+/// Adds to the file at `path` those of `pieces` it is not known to list. The file is
+/// read once: a piece another process adds meanwhile may be in it twice.
+pub(super) fn add(listed: &mut Listed, path: &Path, pieces: &HashSet<String>) -> io::Result<()> {
+    let known = listed.entry(path.to_owned()).or_insert_with(|| read(path));
     let new: String = pieces
-        .difference(&listed)
+        .iter()
+        .filter(|piece| known.insert((*piece).clone()))
         .flat_map(|piece| [piece.as_str(), "\n"])
         .collect();
-    file.write_all(new.as_bytes())
+    open_locked(path)?.write_all(new.as_bytes())
 }
 
 #[cfg(test)]
