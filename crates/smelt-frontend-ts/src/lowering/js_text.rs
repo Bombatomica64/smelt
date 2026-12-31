@@ -84,6 +84,16 @@ pub(crate) fn static_name_text(name: StaticPropertyName<'_>) -> Cow<'_, str> {
     }
 }
 
+/// The text JavaScript gives the number `value`, which is also the name of the
+/// property it is the key of: `{ 0x10: x }` has a property `"16"`.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`crate::program_facts` reads it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) fn number_text(value: f64) -> String {
+    ryu_js::Buffer::new().format(value).to_owned()
+}
+
 /// Returns a template literal quasi as a HIR literal: its cooked value (see
 /// [`js_str_literal`], so a lone surrogate keeps its code units), or the raw source text
 /// when the quasi has no cooked value.
@@ -105,7 +115,14 @@ mod tests {
     use oxc::allocator::Allocator;
     use oxc::str::{JSStr, JSStrBuilder};
 
-    use super::{js_str_literal, js_str_text};
+    use super::{js_str_literal, js_str_text, number_text};
+
+    /// A number names a property by the text JavaScript gives it.
+    #[test]
+    fn numbers_are_spelled_as_javascript_does() {
+        let spelled = [7.0_f64, 16.0, 1.5, -0.0, 1e21, 1e-7].map(number_text);
+        assert_eq!(spelled, ["7", "16", "1.5", "0", "1e+21", "1e-7"]);
+    }
 
     #[test]
     fn utf8_values_are_borrowed_unchanged() {

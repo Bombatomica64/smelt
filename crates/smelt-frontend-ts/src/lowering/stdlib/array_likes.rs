@@ -5,7 +5,7 @@
 //! at run time is read by `smelt_array_from`, which asks the value for its
 //! iterator first and for its `length` when it has none, as `Array.from` does.
 
-use crate::lowering::js_text::js_str_text;
+use crate::lowering::js_text::{js_str_text, number_text};
 use crate::lowering::{
     Body, Expr, ExprKind, Expression, ModuleBuilder, ObjectPropertyKind, PropertyKey, PropertyKind,
     SmeltError, Span, Type,
@@ -131,7 +131,7 @@ fn literal_slot(entry: &ObjectProperty<'_>) -> Option<Slot> {
     let text = match &entry.key {
         PropertyKey::StaticIdentifier(name) => name.name.to_string(),
         PropertyKey::StringLiteral(text) => js_str_text(text.value).into_owned(),
-        PropertyKey::NumericLiteral(number) => number.value.to_string(),
+        PropertyKey::NumericLiteral(number) => number_text(number.value),
         _ => return None,
     };
     if text == "length" {

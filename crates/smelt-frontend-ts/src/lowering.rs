@@ -93,7 +93,7 @@ pub(crate) use self::absent_reads::AssignmentProofs;
     reason = "the module graph reads them; `pub` here would be an unreachable_pub"
 )]
 pub(crate) use self::{
-    js_text::{js_str_text, static_name_text},
+    js_text::{js_str_text, number_text, static_name_text},
     stdlib::present_callee::member_text,
     support::module_export_name,
 };
@@ -212,7 +212,7 @@ impl ConstLiteral {
             Literal::Int(value) => Some(value.to_string()),
             // `obj[10n]` reads the property `"10"`: a bigint key is its digits.
             Literal::BigInt(digits) => Some(digits.clone()),
-            Literal::Float(value) => Some(ModuleBuilder::numeric_property_key_name(*value)),
+            Literal::Float(value) => Some(number_text(*value)),
             Literal::Symbol(value) => Self::symbol_literal_member_name(value),
             // A key holding a lone surrogate has no Rust field spelling; it stays
             // on the runtime-keyed path.

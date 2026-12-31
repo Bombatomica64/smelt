@@ -17,3 +17,27 @@ fn a_class_is_named_in_small_letters() -> TestResult {
         format!("the class `f` is not a type `F` in:\n{program}"),
     )
 }
+
+/// Behaviour: a member named by a number or a text is read and written through
+/// it, however the number is spelled.
+///
+/// Type preservation: `a[7]` is a field, not a search by its name.
+#[test]
+fn members_are_read_by_number() -> TestResult {
+    let program = verified_program("members_read_by_number", &[])?;
+    ensure(
+        program.contains("a.0.borrow_mut().name = "),
+        format!("`a[\"name\"]` is not written in place in:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("(a, \"7\")") && !program.contains("smelt_get_unknown_field(&a"),
+        format!("a member of `a` is searched for by its name in:\n{program}"),
+    )
+}
+
+/// Behaviour: `Object.keys`, `for...in`, `console.log` and `JSON.stringify` of an
+/// object with members named by an index give those first, in number order.
+#[test]
+fn index_named_members_come_first() -> TestResult {
+    verified_program("index_named_members_come_first", &[]).map(drop)
+}

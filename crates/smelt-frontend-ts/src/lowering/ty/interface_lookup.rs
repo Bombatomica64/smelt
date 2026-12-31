@@ -7,7 +7,7 @@
 use crate::SmeltError;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::{
-    LONE_SURROGATE_NAME, has_lone_surrogate, js_str_literal, js_str_text,
+    LONE_SURROGATE_NAME, has_lone_surrogate, js_str_literal, js_str_text, number_text,
 };
 use crate::lowering::{ModuleBuilder, field_type_satisfies};
 use oxc::ast::ast::{Expression, PropertyKey, TSTypeName};
@@ -61,14 +61,7 @@ impl ModuleBuilder<'_> {
             }
             PropertyKey::StringLiteral(lit) => Ok(self.intern_source_name(&js_str_text(lit.value))),
             PropertyKey::NumericLiteral(lit) => {
-                // JavaScript coerces numeric property keys to their string form
-                // (`{ 0: x }` names the member `"0"`). Prefer the raw spelling
-                // when available so canonical integer keys round-trip cleanly.
-                let name = lit.raw.as_ref().map_or_else(
-                    || Self::numeric_property_key_name(lit.value),
-                    ToString::to_string,
-                );
-                Ok(self.intern_source_name(&name))
+                Ok(self.intern_source_name(&number_text(lit.value)))
             }
             // A computed key such as `[SOME_CONST]`, `[MyEnum.Member]`, or a
             // well-known `[Symbol.iterator]` names a *static* member once the
@@ -185,6 +178,7 @@ impl ModuleBuilder<'_> {
             Expression::StringLiteral(literal) => {
                 Some((js_str_text(literal.value).into_owned(), false))
             }
+            Expression::NumericLiteral(literal) => Some((number_text(literal.value), false)),
             Expression::ParenthesizedExpression(inner) => {
                 self.resolve_static_computed_key_name_expr(&inner.expression)
             }
@@ -305,18 +299,6 @@ impl ModuleBuilder<'_> {
             return Some((name, true));
         }
         literal.computed_member_name().map(|name| (name, false))
-    }
-
-    /// Render a numeric property-key value as the string member name JavaScript
-    /// would use when no raw source spelling is available (e.g. `0` -> "0").
-    pub(in crate::lowering) fn numeric_property_key_name(value: f64) -> String {
-        if value.fract() == 0.0 && value.is_finite() {
-            // Whole, finite key: render without a fractional part (`0` -> "0",
-            // `5` -> "5") via precision formatting, avoiding a lossy f64->int cast.
-            format!("{value:.0}")
-        } else {
-            format!("{value}")
-        }
     }
 
     /// Lower a computed property key to a HIR index expression.

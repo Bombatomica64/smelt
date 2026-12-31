@@ -2333,7 +2333,7 @@ impl FunctionEmitter<'_> {
                     .mir
                     .types
                     .get(self.operand_ty(index)?)
-                    .is_some_and(Type::is_text)
+                    .is_some_and(|key| key.is_text() || matches!(key, Type::Float | Type::Int))
                     && self.context.demand().has(Need::Unknown) =>
             {
                 let base_text = self.erase(&Operand::Copy(Place::Local(base)))?;

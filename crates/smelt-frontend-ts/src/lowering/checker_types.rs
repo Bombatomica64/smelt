@@ -62,7 +62,7 @@ use smelt_ts_model::model::{
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind, TupleRead};
 
 use super::body_arena::BodyArena;
-use super::js_text::js_str_text;
+use super::js_text::{js_str_text, number_text};
 use super::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
 use crate::context::{ModuleKey, ObjectUse, QualifiedExport};
 use crate::declared_types::{is_lib_file, same_file};
@@ -106,7 +106,7 @@ impl<'name> MemberRead<'name> {
     /// position `0`.
     fn written_key(member: &'name ComputedMemberExpression<'_>) -> Option<Cow<'name, str>> {
         if let Expression::NumericLiteral(position) = &member.expression {
-            return Some(Cow::Owned(position.value.to_string()));
+            return Some(Cow::Owned(number_text(position.value)));
         }
         member
             .static_property_info()
