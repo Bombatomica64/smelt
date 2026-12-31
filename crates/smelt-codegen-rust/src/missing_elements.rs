@@ -1032,8 +1032,10 @@ impl<'mir> Search<'mir> {
             .local_decl(dest)
             .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Optional(..))));
         let answers = !says && self.local_mentions(body, dest);
-        let left_in = given.into_iter().chain(answers.then_some(dest));
-        let left_in = left_in.map(|local| (body.owner, local));
+        let left_in = given
+            .into_iter()
+            .chain(answers.then_some(dest))
+            .map(|local| (body.owner, local));
         match by {
             LeftBy::Program => self.left_in.extend(left_in),
             LeftBy::Given => self.left_by_given.extend(left_in),

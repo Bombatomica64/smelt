@@ -1481,10 +1481,10 @@ pub(crate) fn visit_type_params(
 /// lists as its own is erased, so a value of it is none.
 pub(crate) fn bare_type_param(mir: &Mir, ty: TypeId) -> Option<Symbol> {
     let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-    match mir.types.get(payload)? {
-        Type::TypeParam { name } if !name.is_own_param() => Some(*name),
-        _ => None,
-    }
+    let Type::TypeParam { name } = mir.types.get(payload)? else {
+        return None;
+    };
+    (!name.is_own_param()).then_some(*name)
 }
 
 /// Return whether `name` occurs anywhere inside `ty`.
