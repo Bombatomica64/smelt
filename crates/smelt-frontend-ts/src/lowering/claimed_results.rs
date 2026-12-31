@@ -181,12 +181,18 @@ impl ModuleBuilder<'_> {
     /// ([`Self::note_cast_view`]).
     pub(in crate::lowering) fn is_cast_view(&self, local: smelt_hir::LocalId, body: &Body) -> bool {
         body.local_at(local).is_some_and(|decl| {
-            self.ctx
-                .record_reads
-                .cast_views
-                .contains(&source_span(decl.span))
+            self.declares_cast_view(decl.span)
                 && self.ctx.krate.types.get(decl.ty) == Some(&Type::Unknown)
         })
+    }
+
+    /// Whether the binding at `declared` was noted as a view of a cast value
+    /// ([`Self::note_cast_view`]).
+    pub(in crate::lowering) fn declares_cast_view(&self, declared: Span) -> bool {
+        self.ctx
+            .record_reads
+            .cast_views
+            .contains(&source_span(declared))
     }
 
     /// Whether a binding of `value`, a claim of what `answer` is, holds `answer`
