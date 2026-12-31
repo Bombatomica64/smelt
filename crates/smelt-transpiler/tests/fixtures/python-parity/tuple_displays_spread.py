@@ -1,5 +1,7 @@
 """`*` in a tuple display, of items that only the run counts."""
 
+from collections.abc import Callable
+
 
 def joined(a: tuple[int, ...], b: list[int]) -> tuple[int, ...]:
     return (*a, 0, *b)
@@ -13,7 +15,16 @@ def padded(rows: list[list[int]]) -> tuple[list[int], ...]:
     return ([], *rows, [])
 
 
+def stages(steps: list[Callable[[int], int]]) -> list[Callable[[int], int]]:
+    return [*steps, lambda x: x + 1]
+
+
+def either(rows: list[str] | None, more: str) -> list[str] | None:
+    return [more] if rows is None else [*rows, more]
+
+
 def main() -> None:
+    print([step(3) for step in stages([abs])], either(None, "a"), either(["b"], "a"))
     print(padded([[1]]), padded([]))
     print(joined((1, 2), [3]), joined((), []), spread("a", "b"), spread())
     xs = [1.5]
