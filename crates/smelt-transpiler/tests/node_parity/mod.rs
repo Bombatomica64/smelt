@@ -124,6 +124,7 @@ mod optional_chains;
 mod optional_methods;
 mod overloaded_callables;
 mod parameter_defaults;
+mod partly_erased_calls;
 mod parts_referred_to;
 mod pattern_assignments;
 mod printed_functions;

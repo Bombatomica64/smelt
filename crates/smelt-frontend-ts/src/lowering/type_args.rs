@@ -164,7 +164,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// What the checker says each of `type_params`, those of the callee, stands
-    /// for in the call at `span`, where it says so.
+    /// for in the call at `span`, where it says so: `any` is the erased type.
     pub(in crate::lowering) fn checked_call_type_bindings(
         &mut self,
         type_params: &[smelt_hir::TypeParamDef],
@@ -183,11 +183,16 @@ impl ModuleBuilder<'_> {
             let stated = (instantiation.arguments.iter())
                 .find(|(name, _)| Some(name.as_str()) == spelled)
                 .map(|(_, ty)| *ty);
-            if let Some(TypeArgumentValue::Resolved(ty)) =
-                stated.map(|ty| self.type_argument_value(ty))
-            {
-                bindings.insert(param.name, ty);
-            }
+            let bound = match stated.map(|ty| self.type_argument_value(ty)) {
+                Some(TypeArgumentValue::Resolved(ty)) => ty,
+                // The value is made at the call: left out, it would be typed by
+                // the callee's own parameter, which nothing there declares.
+                Some(TypeArgumentValue::Unresolved(UnresolvedTypeArgument::AnyType)) => {
+                    self.unknown_type(NotNewErasure::TypeArgument)
+                }
+                Some(TypeArgumentValue::Unresolved(_)) | None => continue,
+            };
+            bindings.insert(param.name, bound);
         }
         bindings
     }
