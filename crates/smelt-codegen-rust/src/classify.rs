@@ -143,7 +143,7 @@ fn references_with(
     references.extend(crate::rewritten_elements::rewritten_records(mir));
     let mut compared = crate::record_identity::identity_compared_records(mir);
     compared.extend(identity_keyed_classes(mir));
-    compared.extend(crate::class_keys::keyed_classes(mir));
+    compared.extend(crate::class_keys::keyed(mir).classes);
     collect_compared_instance_triggers(mir, &compared, &mut references);
     references.extend(compared);
     references.extend(crate::class_equality::identity_equal_classes(mir));
@@ -1815,6 +1815,11 @@ pub(crate) fn for_each_operand_flow(
                 dest,
                 ..
             }) => {
+                if let Rvalue::Use(operand) = value.as_ref()
+                    && let Some(slot) = local_ty(locals, *dest)
+                {
+                    hand(operand, slot, SlotOwner::Local(*dest));
+                }
                 for_each_closure_argument(mir, locals, value, |operand, slot| {
                     hand(operand, slot, SlotOwner::Declaration);
                 });
@@ -1879,13 +1884,24 @@ pub(crate) fn for_each_operand_flow(
 
 /// Call `flow(source, slot)` for every value a body hands to a slot, and every
 /// value it asserts to another type, where one of the two may be erased:
-/// `source` is `None` for a member or element of an erased value (`erased`).
+/// `source` is `None` for a member or element of an erased value (`erased`), and for
+/// an asserted value that may hold an erased one.
+///
+/// `proofs/src/Crossed.antt` proves that a value whose type is made of nothing
+/// erased gives no erased value to the type it is asserted to.
 pub(crate) fn for_each_erased_flow(
     mir: &Mir,
     erased: &impl Fn(smelt_hir::TypeId) -> bool,
     mut flow: impl FnMut(Option<smelt_hir::TypeId>, smelt_hir::TypeId),
 ) {
     for_each_value_flow_into_parts(mir, |source, slot| flow(Some(source), slot));
+    // Asked once of a type: a `switch` casts one union to each of its arms.
+    let mut clean = HashMap::new();
+    let mut is_clean = |ty: smelt_hir::TypeId| {
+        *clean
+            .entry(ty)
+            .or_insert_with(|| !is_made_of(mir, ty, erased, &mut HashSet::new()))
+    };
     let functions = mir
         .functions
         .iter()
@@ -1914,16 +1930,42 @@ pub(crate) fn for_each_erased_flow(
                 }
             },
         );
-        for statement in blocks.iter().flat_map(|block| &block.statements) {
-            if let Statement::Assign {
-                value: Rvalue::UnknownCast { target, .. },
-                ..
-            } = statement
-            {
-                flow(None, *target);
+        // In a `try` the assertion, which may throw, ends its block.
+        for operation in blocks.iter().flat_map(smelt_mir::BasicBlock::values) {
+            if let Rvalue::UnknownCast { value, target } = operation {
+                let source = value
+                    .place()
+                    .filter(|_| !member_of_erased(value))
+                    .and_then(|place| stored_type(mir, locals, place));
+                flow(source.filter(|ty| is_clean(*ty)), *target);
             }
         }
     }
+}
+
+/// Whether `wanted` holds of `ty` or of a type it is made of, the fields of its
+/// records included.
+fn is_made_of(
+    mir: &Mir,
+    ty: smelt_hir::TypeId,
+    wanted: &impl Fn(smelt_hir::TypeId) -> bool,
+    seen: &mut HashSet<smelt_hir::TypeId>,
+) -> bool {
+    if !seen.insert(ty) {
+        return false;
+    }
+    let mut holds = |part| is_made_of(mir, part, wanted, seen);
+    wanted(ty)
+        || match mir.types.get(ty) {
+            Some(Type::Class { name, args }) => {
+                args.iter().any(|arg| holds(*arg))
+                    || record_fields(mir, *name)
+                        .iter()
+                        .any(|field| holds(field.ty))
+            }
+            Some(other) => other.children().any(holds),
+            None => true,
+        }
 }
 
 /// The flows [`for_each_value_flow_into_parts`] visits in one body, each with
@@ -2106,9 +2148,9 @@ pub(crate) fn has_accessor_fields(mir: &Mir, interface: &smelt_mir::MirInterface
 /// Those collections compare an object key by identity (`SameValueZero`), so
 /// `map.get(n)` finds the entry set with that same object and no other, even
 /// one with equal fields. A by-value struct has no identity to compare (its
-/// map did not even compile: `Node: SmeltJsKeyEq` was unsatisfied), so each
+/// map did not even compile: `Node: SmeltKey` was unsatisfied), so each
 /// such class is a reference class, and its handle implements
-/// `SmeltJsKeyEq` by `Rc` identity (`reference_storage`).
+/// `SmeltKey` by `Rc` identity (`reference_storage`).
 pub(crate) fn identity_keyed_classes(mir: &Mir) -> HashSet<Symbol> {
     let class_of = |ty: smelt_hir::TypeId| -> Option<Symbol> {
         let payload = match mir.types.get(ty) {

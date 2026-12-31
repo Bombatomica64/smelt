@@ -1,16 +1,12 @@
-// `SmeltJsSet`: JavaScript `Set` over erased members.
+// `SmeltJsSet`: a `Set` of values of any type that is a key.
 
 // JS `Set` container with SameValueZero membership and insertion order.
 //
 // Rust `HashSet` demands `Eq + Hash`, which is impossible for `f64`,
 // generated unions, and generic type parameters, and is the wrong
 // equality besides: JavaScript `Set` compares objects/functions by
-// reference identity and treats `NaN` as equal to itself. Rather than
-// require a per-element `Eq + Hash`, membership projects each element
-// through its `IntoSmeltUnknown` erasure and compares the resulting
-// runtime values with `SmeltJsKeyEq::same_js_key` (the same erased-key
-// projection `SmeltJsMap` uses for keys). This makes one uniform,
-// JS-correct container work for every element type that can be erased.
+// reference identity and treats `NaN` as equal to itself. Membership is
+// `SmeltKey::same_key`, the rule `SmeltJsMap` finds its keys by.
 // Elements are stored in insertion order (`SmeltSlots`), like a real JS
 // `Set`'s.
 // Carries a stable object `id` — exactly like `SmeltJsMap` — so the
@@ -24,17 +20,14 @@
 // erased — a plain `SmeltUnknown::Array` cannot carry Set identity, which
 // is why the marker boundary exists.
 // Membership uses a bitmap for dense integer inputs. Otherwise it uses
-// a hash index keyed by `smelt_js_member_hash_key` — a hash of
-// the member's erased runtime value that is consistent with
-// `same_js_key`, i.e. two members that compare SameValueZero-equal always
-// land in the same bucket (see that function for the per-variant argument).
+// a hash index keyed by `SmeltKey::key_hash`.
 // Without it `insert` was `contains` + `push`, so building an n-member set
 // — what `uniq`/`difference`/`intersection` do on every call — cost
-// O(n^2) erasures. The index only narrows which slots a comparison has to look at, and the
-// surviving candidates are still confirmed with `same_member`, so a hash
+// O(n^2) comparisons. The index only narrows which slots a comparison has to look at, and the
+// surviving candidates are still confirmed with `same_key`, so a hash
 // collision costs a comparison and never changes an answer.
 // `unhashed` holds the slots of members that have no hashable identity —
-// erased functions, whose `same_js_key` arm resolves through a mutable
+// erased functions, whose `same_key` arm resolves through a mutable
 // function-identity registry (`smelt_link_function_identity_key`) that can
 // be rewritten after a member is inserted, which would leave a stored hash
 // stale. Those members keep the linear scan.
@@ -50,35 +43,6 @@
 // (`iter()`, the set-algebra helpers), because a borrow out of the `RefCell`
 // cannot outlive its guard.
 // @smelt:item SmeltJsSet when js_keyed
-//~ How a `Set` tests membership: SameValueZero between two members, the
-//~ hash-index key consistent with it, and an optional lossless integer key.
-//~ A value that erases (`IntoSmeltUnknown`) tests through its erasure's
-//~ overridable member methods, as it always has. A typed function
-//~ (`Rc<dyn Fn(..)>`) is a member by reference identity, the identity typed
-//~ `===` compares (`Rc::ptr_eq`), with no erasure: JavaScript's `Set` holds a
-//~ function as the object it is.
-pub trait SmeltJsMember: Clone {
-    fn js_same_member(&self, other: &Self) -> bool;
-    fn js_member_hash_key(&self) -> Option<u64>;
-    fn js_member_integer_key(&self) -> Option<i32> { None }
-}
-// @smelt:if unknown
-impl<T: Clone + IntoSmeltUnknown> SmeltJsMember for T {
-    fn js_same_member(&self, other: &Self) -> bool { self.smelt_same_member(other) }
-// @smelt:if py_unhashable
-    fn js_member_hash_key(&self) -> Option<u64> { self.py_member_hash().unwrap_or_else(|[name, part]| smelt_panic_throw(smelt_py_unusable(name, "a set element", part))) }
-// @smelt:else
-//=     fn js_member_hash_key(&self) -> Option<u64> { self.smelt_member_hash_key() }
-// @smelt:end
-    fn js_member_integer_key(&self) -> Option<i32> { self.smelt_integer_key() }
-}
-// @smelt:end
-// @smelt:if function_identity
-impl<F: ?Sized + 'static> SmeltJsMember for ::std::rc::Rc<F> {
-    fn js_same_member(&self, other: &Self) -> bool { smelt_same_function_identity(self, other) }
-    fn js_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&smelt_canonical_function_identity(self).key())) }
-}
-// @smelt:end
 pub struct SmeltJsSet<T> {
     id: usize,
     //~ Whether this is a `WeakSet` (see `SmeltJsMap::weak`): an instance of
@@ -104,7 +68,7 @@ pub struct SmeltJsSet<T> {
 //~ insert time is not guaranteed to stay valid. Those keep the linear scan,
 //~ which cannot go stale.
 //~ The index is keyed by a value that has ALREADY been hashed:
-//~ `SmeltJsKeyEq::js_key_hash` runs the key through `SmeltFieldHasher`,
+//~ `SmeltKey::key_hash` runs the key through `SmeltFieldHasher`,
 //~ whose `finish` applies a splitmix64 finalizer, so the `u64` handed to
 //~ the index has full avalanche in every bit. Hashing it a second time
 //~ inside the index map would buy no distribution and cost a whole extra
@@ -205,15 +169,15 @@ impl<T> SmeltJsSetStore<T> {
     fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltSetIndex::General(SmeltJsSlotIndex::new()) } }
 }
 
-impl<T: SmeltJsMember> SmeltJsSetStore<T> {
+impl<T: SmeltKey + Clone> SmeltJsSetStore<T> {
     //~ Never size an allocation from the magnitude of an input number.
     //~ The inclusive span must fit within the input length, even when the
     //~ endpoints have opposite signs. abs_diff cannot overflow at i32::MIN.
     fn dense(items: &[T]) -> Option<Self> {
-        let first = items.first()?.js_member_integer_key()?;
+        let first = items.first()?.integer_key()?;
         let (mut low, mut high) = (first, first);
         for item in items {
-            let key = item.js_member_integer_key()?;
+            let key = item.integer_key()?;
             low = low.min(key);
             high = high.max(key);
             if low.abs_diff(high) as usize >= items.len() { return None; }
@@ -221,7 +185,7 @@ impl<T: SmeltJsMember> SmeltJsSetStore<T> {
         let mut words = vec![0_u64; low.abs_diff(high) as usize / 64 + 1];
         let mut entries = Vec::new();
         for item in items {
-            let offset = low.abs_diff(item.js_member_integer_key()?) as usize;
+            let offset = low.abs_diff(item.integer_key()?) as usize;
             let word = &mut words[offset / 64];
             let bit = 1_u64 << (offset % 64);
             if *word & bit == 0 {
@@ -238,12 +202,12 @@ impl<T: SmeltJsMember> SmeltJsSetStore<T> {
     //~ to the ordinary index instead of shifting or extending a sparse range.
     fn try_append_dense(&mut self, value: &T) -> bool {
         if self.entries.is_empty() {
-            let Some(first) = value.js_member_integer_key() else { return false };
+            let Some(first) = value.integer_key() else { return false };
             self.index = SmeltSetIndex::Dense { first, words: vec![1] };
             return true;
         }
         let SmeltSetIndex::Dense { first, words } = &mut self.index else { return false };
-        let Some(key) = value.js_member_integer_key() else { return false };
+        let Some(key) = value.integer_key() else { return false };
         let offset = first.abs_diff(key) as usize;
         //~ Allow one missing key per member. Divide before comparing so
         //~ even the full i32 span fits on a 32-bit host.
@@ -258,7 +222,7 @@ impl<T: SmeltJsMember> SmeltJsSetStore<T> {
         if matches!(self.index, SmeltSetIndex::Dense { .. }) {
             let mut index = SmeltJsSlotIndex::new();
             for (slot, item) in self.entries.iter().enumerate() {
-                index.remember(slot, item.js_member_hash_key());
+                index.remember(slot, item.key_hash());
             }
             self.index = SmeltSetIndex::General(index);
         }
@@ -268,9 +232,9 @@ impl<T: SmeltJsMember> SmeltJsSetStore<T> {
 
     fn contains(&self, value: &T, hash: impl FnOnce() -> Option<u64>) -> bool {
         match &self.index {
-            SmeltSetIndex::General(index) => index.slots(hash()).iter().any(|slot| self.entries.get(*slot).is_some_and(|member| member.js_same_member(value))),
+            SmeltSetIndex::General(index) => index.slots(hash()).iter().any(|slot| self.entries.get(*slot).is_some_and(|member| member.same_key(value))),
             SmeltSetIndex::Dense { first, words } => {
-                let Some(key) = value.js_member_integer_key() else { return false };
+                let Some(key) = value.integer_key() else { return false };
                 if key < *first { return false; }
                 let offset = first.abs_diff(key) as usize;
                 words.get(offset / 64).is_some_and(|word| word & (1_u64 << (offset % 64)) != 0)
@@ -281,10 +245,10 @@ impl<T: SmeltJsMember> SmeltJsSetStore<T> {
     //~ The slot of the member `value`.
     fn position(&self, value: &T, hash: Option<u64>) -> Option<usize> {
         match &self.index {
-            SmeltSetIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries.get(*slot).is_some_and(|member| member.js_same_member(value))),
+            SmeltSetIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries.get(*slot).is_some_and(|member| member.same_key(value))),
             //~ The bitmap knows no slots, and the delete that asks turns it into
             //~ an index. Scan only on a hit.
-            SmeltSetIndex::Dense { .. } => self.contains(value, || hash).then(|| self.entries.find_slot(|item| item.js_same_member(value))).flatten(),
+            SmeltSetIndex::Dense { .. } => self.contains(value, || hash).then(|| self.entries.find_slot(|item| item.same_key(value))).flatten(),
         }
     }
 }
@@ -340,9 +304,13 @@ impl<T> SmeltJsSet<T> {
     fn is_empty(&self) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.is_empty(); } /*@end*/self.store.borrow().entries.is_empty() }
 }
 
-impl<T: SmeltJsMember> SmeltJsSet<T> {
-    //~ The hash-index key of `value`, or `None` when it has no hashable identity.
-    fn member_key(value: &T) -> Option<u64> { value.js_member_hash_key() }
+impl<T: SmeltKey + Clone> SmeltJsSet<T> {
+    //~ The hash of the member `value`, or the `TypeError` of one that has none.
+    // @smelt:if py_unhashable
+    fn member_key(value: &T) -> Option<u64> { value.checked_hash().unwrap_or_else(|[name, part]| smelt_panic_throw(smelt_py_unusable(name, "a set element", part))) }
+    // @smelt:else
+//=     fn member_key(value: &T) -> Option<u64> { value.key_hash() }
+    // @smelt:end
     //~ A NEW set with the same members in the same order: its own id and its
     //~ own store, so later writes to either set leave the other unchanged.
 // @smelt:if py_wide
@@ -401,14 +369,16 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
 }
 
 impl<T> Default for SmeltJsSet<T> { fn default() -> Self { Self::new() } }
-impl<T: SmeltJsMember, const N: usize> From<[T; N]> for SmeltJsSet<T> { fn from(values: [T; N]) -> Self { values.into_iter().collect() } }
-impl<T: SmeltJsMember> ::std::iter::FromIterator<T> for SmeltJsSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { let mut set = Self::new(); set.extend(iter); set } }
+impl<T: SmeltKey + Clone, const N: usize> From<[T; N]> for SmeltJsSet<T> { fn from(values: [T; N]) -> Self { values.into_iter().collect() } }
+impl<T: SmeltKey + Clone> ::std::iter::FromIterator<T> for SmeltJsSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { let mut set = Self::new(); set.extend(iter); set } }
 //~ Taking the members by value reclaims the store when this handle is the
 //~ last one and copies them only when it is not, so the `T: Clone` bound is
 //~ the price of the shared store (every generated element type is `Clone`).
 impl<T: Clone> IntoIterator for SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { smelt_js_set_into_members(self.store).into_iter() } }
 impl<T: Clone> IntoIterator for &SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.to_vec().into_iter() } }
-impl<T: SmeltJsMember> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) -> bool { /*@if py_wide*/if let Some(crossing) = self.wide_set().or_else(|| other.wide_set()).map(|wide| wide.member) { return self.wide_members(crossing) == other.wide_members(crossing); } /*@end*/self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
+//~ As a member of another set, or a key, a set is the object it is.
+impl<T> SmeltKey for SmeltJsSet<T> { fn same_key(&self, other: &Self) -> bool { self.id == other.id } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["set", "set"]) } /*@end*/}
+impl<T: SmeltKey + Clone> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) -> bool { /*@if py_wide*/if let Some(crossing) = self.wide_set().or_else(|| other.wide_set()).map(|wide| wide.member) { return self.wide_members(crossing) == other.wide_members(crossing); } /*@end*/self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
 
 /// Take the members out of a set store, reusing them when this is the last handle.
 // @smelt:if py_wide
@@ -444,33 +414,33 @@ impl<T: Clone> SmeltJsSet<T> {
 }
 
 // @smelt:end
-//~ The hash side of `SmeltJsKeyEq::same_js_key`, used to bucket `SmeltJsSet`
+//~ The hash side of `SmeltKey::same_key`, used to bucket `SmeltJsSet`
 //~ members. The contract a hash index needs is one-directional: whenever two
-//~ erased values are `same_js_key`-equal they MUST hash the same. Per variant:
+//~ erased values are `same_key`-equal they MUST hash the same. Per variant:
 //~
 //~ * `Null`/`Undefined`/`Bool`/`String`/`Symbol` compare by value and hash
-//~   that same value, tagged by variant (`same_js_key` never equates values
+//~   that same value, tagged by variant (`same_key` never equates values
 //~   of two different variants: its fallthrough is structural equality, whose
 //~   cross-variant arm is `false`).
 //~ * `Number` is SameValueZero, which differs from `f64` bit equality in
 //~   exactly two places, and both are normalized here: every `NaN` hashes as
-//~   one canonical `NaN` (`same_js_key` equates them), and `-0.0` hashes as
+//~   one canonical `NaN` (`same_key` equates them), and `-0.0` hashes as
 //~   `+0.0` (`f64 ==` equates them, but their bit patterns differ). Any other
 //~   pair that is `==` and not `NaN` already has identical bits.
-//~ * `Array`/`Object`/`Promise` compare by REFERENCE identity — `same_js_key`
+//~ * `Array`/`Object`/`Promise` compare by REFERENCE identity — `same_key`
 //~   looks only at the stable `id` — so the hash is that `id` and nothing
 //~   else. Deliberately NOT the structural hash
 //~   (`smelt_unknown_stable_hash_key`): that one hashes contents, so mutating
 //~   a member already in a set would change its hash and lose it, and two
 //~   structurally equal but distinct objects (two distinct JS Set members)
 //~   would collide needlessly.
-//~ * `Function` returns `None`: `same_js_key` resolves callables through
+//~ * `Function` returns `None`: `same_key` resolves callables through
 //~   `smelt_function_identity_of`, a registry a later
 //~   `smelt_link_function_identity_key` call can still rewrite, so no hash
 //~   taken at insert time is guaranteed to stay valid. `None` members keep
 //~   the linear scan, which cannot go stale.
 //~ Hash one already-normalized value into the same key space as
-//~ `smelt_js_member_hash_key`. Used by the primitive `SmeltJsKeyEq::js_key_hash`
+//~ `smelt_js_member_hash_key`. Used by the primitive `SmeltKey::key_hash`
 //~ impls, which compare a key only against another key of its own type and so
 //~ need self-consistency, not the cross-variant tagging the erased hash does.
 fn smelt_js_hash_one<H: ::std::hash::Hash>(value: &H) -> u64 { let mut hasher = SmeltFieldHasher::default(); value.hash(&mut hasher); ::std::hash::Hasher::finish(&hasher) }

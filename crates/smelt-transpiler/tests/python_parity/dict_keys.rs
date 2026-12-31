@@ -78,3 +78,25 @@ fn unhashable_keys() -> TestResult {
 fn keys_of_another_type() -> TestResult {
     verified_program("keys_of_another_type").map(|_| ())
 }
+
+/// Behaviour, against `CPython`: a list, a dict or a set that a union or a tuple
+/// used as a key holds is refused when it is there, and a union that is no key of
+/// the program needs no hash.
+#[test]
+fn containers_in_keys() -> TestResult {
+    verified_program("containers_in_keys").map(|_| ())
+}
+
+/// `1` and `1.0` of a union are one key of a set and a dict, though only the float
+/// offers an integer. A text literal, an enum member and a number stay apart.
+#[test]
+fn literals_and_numbers_as_keys() -> TestResult {
+    verified_program("literals_and_numbers_as_keys").map(|_| ())
+}
+
+/// A view of values is a key, and a deque, a mapping and the other views have no
+/// hash, inside a tuple and beside another type as well.
+#[test]
+fn collections_and_views_as_keys() -> TestResult {
+    verified_program("collections_and_views_as_keys").map(|_| ())
+}
