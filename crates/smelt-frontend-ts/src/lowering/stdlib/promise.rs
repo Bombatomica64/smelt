@@ -702,7 +702,12 @@ impl ModuleBuilder<'_> {
         // A value that `then` was given no function for passes through it.
         let callback_result_ty = match answered {
             (Some(answer), false) => answer,
-            (Some(answer), true) if method == "then" => self.continuation_join(answer, inner_ty),
+            // An untyped answer holds that value too.
+            (Some(answer), true)
+                if method == "then" && self.ctx.krate.types.get(answer) != Some(&Type::Unknown) =>
+            {
+                self.continuation_join(answer, inner_ty)
+            }
             (Some(answer), true) => answer,
             (None, _) => inner_ty,
         };
