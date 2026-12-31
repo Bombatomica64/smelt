@@ -44,7 +44,8 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver")
+              "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver",
+              "objects", "crossed")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -72,6 +73,14 @@ PRESENCE_TESTS = {
 }
 SEEN_ANSWERS = ("viewed", "copied")
 VARIANT_ANSWERS = {"variants": "variants", "text": "stays_text"}
+# What an `__eq__` says of another object, in objects.json, and what the model makes of a pair of classes.
+OWN_EQUALITIES = ("fields", "relatives", "written")
+# The kinds of builtin values: only two of one kind can be equal. Each is also a name of a case.
+VALUE_KINDS = {"int": 0, "dict": 1, "tuple": 2, "range": 3, "tuple[int, ...]": 2, "Counter": 1}
+CROSSED_ANSWERS = ("linked", "copied")
+OBJECT_ANSWERS = ("never", "object", "asks")
+# Whether an object may differ from itself.
+ITSELF_ANSWERS = {"itself": "false", "differs": "true"}
 PLAIN_ANSWERS = ("printed", "formatted")
 # What the callback of a list operation is given as its index, and the statements of turns.json.
 TURN_ANSWERS = ("position", "any")
@@ -572,6 +581,69 @@ def render_variants(case):
             f" ≡ Variants.{VARIANT_ANSWERS[case['answer']]}")
 
 
+def render_objects(case):
+    """The AnTT type of one case of objects.json; a builtin type stands for its values."""
+    only_keys(case, ("name", "classes", "says", "by_value", "slot" if "slot" in case else "pair", "answer"))
+    asked, answers = ([case["slot"]], ITSELF_ANSWERS) if "slot" in case else (case["pair"], OBJECT_ANSWERS)
+    says, by_value = {**{kind: kind for kind in VALUE_KINDS}, **case.get("says", {})}, case.get("by_value", [])
+    if case["answer"] not in answers or not set(says.values()) <= {*OWN_EQUALITIES, *VALUE_KINDS}:
+        raise CaseError("an unknown answer, or an unknown `__eq__`")
+    # Python itself gives the resolution orders.
+    made = {kind: type(kind, (), {}) for kind in VALUE_KINDS}
+    for name, bases in case["classes"].items():
+        made[name] = type(name, tuple(made[base] for base in bases), {})
+    if not {*says, *by_value, *asked} <= made.keys():
+        raise CaseError("a name is no class of the case")
+    number = {name: at for at, name in enumerate(made)}
+    chains = ", ".join(numbers_list([number[above.__name__] for above in found.__mro__[:-1]]) for found in made.values())
+
+    def declared(name):
+        said = says.get(name)
+        if said in VALUE_KINDS:
+            return f"some (Objects.value {VALUE_KINDS[said]})"
+        return f"some Objects.{said}" if said else "none"
+
+    own = ", ".join(map(declared, made))
+    handles = ", ".join(str(name not in (*VALUE_KINDS, *by_value)).lower() for name in made)
+    table = (f"(λ c. get_or [ {chains} ] c []) (λ c. get_or [ {own} ] c none) (λ c. get_or [ {handles} ] c false) "
+             f"{numbers_list(range(len(made)))} {' '.join(str(number[name]) for name in asked)}")
+    if "slot" in case:
+        return f"Objects.may_differ {table} ≡ {ITSELF_ANSWERS[case['answer']]}"
+    return f"Objects.decide {table} ≡ Objects.{case['answer']}"
+
+
+def render_crossed(case):
+    """The AnTT type of one case of crossed.json; a type that is only named has no parts."""
+    only_keys(case, ("name", "types", "casts", "ask", "answer"))
+    if case["answer"] not in CROSSED_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+
+    def named(shape):
+        """The types that a shape names: `erased`, `{"list": item}`, or the parts of a record or a union."""
+        if shape == "erased":
+            return []
+        ((kind, parts),) = shape.items()
+        if kind not in ("list", "record", "union"):
+            raise CaseError(f"unknown shape `{kind}`")
+        return [parts] if kind == "list" else parts
+
+    told = [case["ask"], *(name for cast in case["casts"] for name in cast)]
+    names = list(dict.fromkeys([*case["types"], *(name for shape in case["types"].values() for name in named(shape)), *told]))
+    number = {name: at for at, name in enumerate(names)}
+
+    def shape(name):
+        found = case["types"].get(name, {"record": []})
+        if found == "erased":
+            return "Crossed.erased"
+        parts = [number[part] for part in named(found)]
+        return f"Crossed.array {parts[0]}" if "list" in found else f"Crossed.made {numbers_list(parts)}"
+
+    casts = ", ".join(f"({number[source]}, {number[target]})" for source, target in case["casts"])
+    # Each round but the last finds a type more, so this many always suffice.
+    return (f"Crossed.plan {len(names)} (λ t. get_or [ {', '.join(map(shape, names))} ] t (Crossed.made [])) "
+            f"[ {casts} ] {number[case['ask']]} ≡ Crossed.{case['answer']}")
+
+
 def render_turns(case):
     """The AnTT type of one case of turns.json."""
     only_keys(case, ("name", "body", "asked", "answer"))
@@ -1040,6 +1112,7 @@ from smelt.Captures use capture, copied, other, shared, start
 use smelt.Captures
 from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
+use smelt.Crossed
 from smelt.Default use field, storage
 use smelt.Default
 from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
@@ -1060,6 +1133,7 @@ use smelt.Keys
 use smelt.Loan
 from smelt.Names use marked
 use smelt.Names
+use smelt.Objects
 use smelt.Open
 use smelt.Plain
 use smelt.Presence
@@ -1087,12 +1161,13 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers):
+           type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers,
+           objects, crossed):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1107,7 +1182,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("turns", turns, render_turns), ("presence", presence, render_presence),
              ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
              ("variants", variants, render_variants), ("endless", endless, render_endless),
-             ("receiver", receivers, render_receiver))
+             ("receiver", receivers, render_receiver),
+             ("objects", objects, render_objects), ("crossed", crossed, render_crossed))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -1150,6 +1226,12 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(VARIANT_ANSWERS) - {case["answer"] for case in variants}
     if missing:
         raise CaseError(f"no variants case expects {sorted(missing)}")
+    missing = {*OBJECT_ANSWERS, *ITSELF_ANSWERS} - {case["answer"] for case in objects}
+    if missing:
+        raise CaseError(f"no objects case expects {sorted(missing)}")
+    missing = set(CROSSED_ANSWERS) - {case["answer"] for case in crossed}
+    if missing:
+        raise CaseError(f"no crossed case expects {sorted(missing)}")
     missing = set(CALL_CHECKS) - {case["answer"] for case in installed}
     if missing:
         raise CaseError(f"no installed case expects {sorted(missing)}")

@@ -205,10 +205,6 @@ impl SmeltPyException {
         self.instance.as_ref().map_or_else(|| ::std::rc::Rc::as_ptr(&self.args).cast::<u8>().addr(), |instance| ::std::rc::Rc::as_ptr(&instance.smelt_any()).cast::<u8>().addr())
     }
 
-    //~ As a member of a union: an exception equals itself only.
-    fn smelt_same_member(&self, other: &Self) -> bool { self.object_id() == other.object_id() }
-    fn smelt_member_hash_key(&self) -> Option<u64> { u64::try_from(self.object_id()).ok() }
-
     //~ This exception as the error a `raise` propagates.
     fn into_error(self) -> Box<dyn ::std::error::Error> {
         Box::new(self)
@@ -362,6 +358,7 @@ impl SmeltPyRepr for SmeltPyExceptionArgs {
 // @smelt:if unknown
 //~ The erased view of a user exception class lists its `args`, each as its
 //~ text, which is all an argument keeps.
+smelt_key_by_erasure!(SmeltPyExceptionArgs);
 impl IntoSmeltUnknown for SmeltPyExceptionArgs {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.0.iter().map(|arg| SmeltUnknown::String(arg.text.as_str().into())).collect::<Vec<SmeltUnknown>>().into_smelt_unknown()
@@ -646,11 +643,15 @@ impl PartialEq for SmeltPyException {
 }
 
 impl Eq for SmeltPyException {}
+// @smelt:if js_keyed
+impl SmeltKey for SmeltPyException {
+    fn same_key(&self, other: &Self) -> bool { self == other }
+    fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.object_id())) }
+}
+// @smelt:end
 // @smelt:if unknown
 impl IntoSmeltUnknown for SmeltPyException {
     fn into_smelt_unknown(self) -> SmeltUnknown { self.thrown_value() }
-    fn smelt_same_member(&self, other: &Self) -> bool { self.is(other) }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.object_id())) }
 }
 // @smelt:end
 
@@ -713,9 +714,11 @@ impl ::std::fmt::Display for SmeltPyTraceback {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) }
 }
 // @smelt:if unknown
+impl SmeltKey for SmeltPyExceptionClass { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl IntoSmeltUnknown for SmeltPyExceptionClass {
     fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.py_repr().into()) }
 }
+impl SmeltKey for SmeltPyTraceback { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl IntoSmeltUnknown for SmeltPyTraceback {
     fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.py_repr().into()) }
 }
@@ -737,6 +740,7 @@ thread_local! {
 fn smelt_py_handled<T>(act: impl FnOnce(&mut Vec<SmeltPyException>) -> T) -> T { SMELT_PY_HANDLED.with(|handled| act(&mut handled.borrow_mut())) }
 // @smelt:if unknown
 //~ JavaScript has no such property.
+smelt_key_by_erasure!(SmeltPyExceptionContext);
 impl IntoSmeltUnknown for SmeltPyExceptionContext {
     fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Undefined }
 }

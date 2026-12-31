@@ -22,13 +22,9 @@ impl Default for SmeltErasedFunction {
 
 // @smelt:if js_keyed
 //~ As a key or a member it is the function it denotes, as a typed function is.
-impl SmeltJsKeyEq for SmeltErasedFunction {
-    fn same_js_key(&self, other: &Self) -> bool { self.callback.same_js_key(&other.callback) }
-    fn js_key_hash(&self) -> Option<u64> { self.callback.js_key_hash() }
-}
-impl SmeltJsMember for SmeltErasedFunction {
-    fn js_same_member(&self, other: &Self) -> bool { self.callback.js_same_member(&other.callback) }
-    fn js_member_hash_key(&self) -> Option<u64> { self.callback.js_member_hash_key() }
+impl SmeltKey for SmeltErasedFunction {
+    fn same_key(&self, other: &Self) -> bool { self.callback.same_key(&other.callback) }
+    fn key_hash(&self) -> Option<u64> { self.callback.key_hash() }
 }
 
 // @smelt:end
@@ -95,7 +91,7 @@ impl SmeltErasedFunction {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         //~ Erasing the SAME callback twice must yield `SmeltUnknown::Function`
         //~ values that share one OUTER `Rc`, because reference identity
-        //~ (`Rc::ptr_eq` in `same_js_key`/`smelt_unknown_structural_eq`) compares
+        //~ (`Rc::ptr_eq` in `same_key`/`smelt_unknown_structural_eq`) compares
         //~ that outer `Rc`. A nullary function-item constant (`doNothing()`)
         //~ routes through one cached `SmeltErasedFunction`, so two calls share
         //~ the inner callback `Rc`; keep a `Weak` to the outer value in its entry so

@@ -192,6 +192,7 @@ impl SmeltCryptoKey {
 
 /// Erase a key for a dynamic boundary: the spec's visible members, with the
 /// live key riding in the origin slot so narrowing it back recovers it.
+smelt_key_by_erasure!(SmeltCryptoKey);
 impl IntoSmeltUnknown for SmeltCryptoKey {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let smelt_host_origin = self.clone();

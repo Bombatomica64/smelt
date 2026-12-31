@@ -8,11 +8,15 @@
 //! program emits, inherited copies and closures included, once the generics
 //! are decided ([`super::generic_decision`]).
 //!
+//! In a Python program it is asked of every value that goes to a place of another
+//! type, of the operations of a union, which is an enum of its arms there, and of
+//! the comparisons of objects.
+//!
 //! # The rule
 //!
-//! The answer is yes unless every operation that touches a type parameter, or
-//! an instance of a generic class, is known to need nothing. What is known is
-//! in three places, each a match without a `_` arm or an allow-list whose
+//! The answer is yes unless every operation that touches a type parameter, an
+//! instance of a generic class or a Python union is known to need nothing. What is
+//! known is in three places, each a match without a `_` arm or an allow-list whose
 //! other side is yes:
 //!
 //! - [`FunctionEmitter::moves_of`]: the operations that move a value, and
@@ -27,6 +31,7 @@
 //! program.
 
 use smelt_hir::{BinOp, DictProjectionOp};
+use smelt_mir::GlobalProjection;
 
 use super::call_decision::{StaticCall, for_each_emitted_body};
 use super::coercion::{
@@ -104,20 +109,45 @@ impl FunctionEmitter<'_> {
         .is_some()
     }
 
-    /// Whether a value of type `ty` is or holds one of a type parameter, or an
-    /// instance of a generic class that is not given every argument.
+    /// Whether a value of type `ty` is or holds one of a type parameter, an instance
+    /// of a generic class that is not given every argument, or a union of Python.
     ///
     /// An operation on any other value is one of the program's own types, which
     /// [`crate::runtime_demand`] answers for, an instance `Box<number>` included.
     fn is_open(&self, ty: TypeId) -> bool {
         self.find_component(ty, |found| {
             let is_open = matches!(found, Type::TypeParam { .. })
+                || self.is_enum_of_python(found)
                 || matches!(found, Type::Class { name, args }
                     if crate::classes::find_class(self.mir, *name)
                         .is_some_and(|class| class.type_params.len() > args.len()));
             is_open.then_some(())
         })
         .is_some()
+    }
+
+    /// Whether `ty` is a union of a Python program: an enum of its arms that needs
+    /// nothing itself, so what is done to a value of it says what the program needs.
+    /// A union of another language is written against the erased runtime.
+    fn is_enum_of_python(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Union(_)) && crate::stdlib::is_python(self.mir)
+    }
+
+    /// Whether `ty` is or holds a union of a Python program.
+    fn holds_enum(&self, ty: TypeId) -> bool {
+        let is_enum = |found: &Type| self.is_enum_of_python(found).then_some(());
+        self.find_component(ty, is_enum).is_some()
+    }
+
+    /// Whether a value of type `ty` is or holds a generic one or a union of Python.
+    pub(super) fn holds_generic_or_enum(&self, ty: TypeId) -> bool {
+        self.is_generic(ty) || self.holds_enum(ty)
+    }
+
+    /// Whether a value that goes to a place of type `ty` is asked if it needs the
+    /// erased runtime: every value of a Python program, and a generic one of another.
+    pub(super) fn is_asked_about(&self, ty: TypeId) -> bool {
+        crate::stdlib::is_python(self.mir) || self.is_generic(ty)
     }
 
     /// Whether `local` is a value of a type parameter.
@@ -144,10 +174,27 @@ impl FunctionEmitter<'_> {
                         };
                         stored
                     }
-                    Place::Local(_) | Place::Field { .. } | Place::Index { .. } => {
+                    Place::Local(_) | Place::Field { .. } => self.place_ty(place)?,
+                    Place::Index { .. } => {
+                        if self.read_needs(&Operand::Copy(place.clone()))? {
+                            return Ok(self.needed(format_args!("a write to {place:?}")));
+                        }
                         self.place_ty(place)?
                     }
-                    Place::Global { base, .. } => self.global_ty(*base)?,
+                    // An entry of a dictionary.
+                    Place::Global { base, projection } => {
+                        let Some(Type::Dict(key, held)) =
+                            self.mir.types.get(self.global_ty(*base)?)
+                        else {
+                            return Ok(self.needed(format_args!("a write to {place:?}")));
+                        };
+                        if let GlobalProjection::Index { index, .. } = projection
+                            && self.move_needs(self.operand_ty(index)?, *key)?
+                        {
+                            return Ok(true);
+                        }
+                        *held
+                    }
                 };
                 self.operation_needs(value, slot)
             }
@@ -194,7 +241,8 @@ impl FunctionEmitter<'_> {
     /// Whether `value`, whose result goes to a place of type `slot`, needs the
     /// erased runtime.
     fn operation_needs(&self, value: &Rvalue, slot: TypeId) -> Result<bool, EmitError> {
-        let mut concerned = self.is_generic(slot);
+        let is_python = crate::stdlib::is_python(self.mir);
+        let mut concerned = is_python || self.is_generic(slot);
         let mut open = self.is_open(slot);
         let mut looks_up = false;
         let mut failed = None;
@@ -217,10 +265,54 @@ impl FunctionEmitter<'_> {
         if !concerned {
             return Ok(false);
         }
+        if let Rvalue::UnknownCast {
+            value: held,
+            target,
+        } = value
+            && is_python
+            && self.cast_needs(self.operand_ty(held)?, *target)?
+        {
+            return Ok(true);
+        }
         match self.moves_of(value, slot)? {
             Some(moves) => self.moves_need(&moves),
-            None => Ok(open && self.needed(format_args!("{value:?}"))),
+            None => Ok((open || is_python && self.compares_objects(value)?)
+                && self.needed(format_args!("{value:?}"))),
         }
+    }
+
+    /// Whether `value` is an equality of values that are or hold an object.
+    fn compares_objects(&self, value: &Rvalue) -> Result<bool, EmitError> {
+        let Rvalue::Binary {
+            op: BinOp::Eq | BinOp::NotEq,
+            lhs,
+            rhs,
+        } = value
+        else {
+            return Ok(false);
+        };
+        let is_object =
+            |found: &Type| matches!(found, Type::Class { .. } | Type::PyValue).then_some(());
+        Ok([self.operand_ty(lhs)?, self.operand_ty(rhs)?]
+            .into_iter()
+            .any(|ty| self.find_component(ty, is_object).is_some()))
+    }
+
+    /// Whether a cast of a value of type `source` to `target` needs the erased
+    /// runtime: an object held by value is read as one of a class below by its
+    /// members.
+    fn cast_needs(&self, source: TypeId, target: TypeId) -> Result<bool, EmitError> {
+        let class_of = |ty| match self.past_absence(ty) {
+            Some(Type::Class { name, .. }) => Some(*name),
+            _ => None,
+        };
+        if let (Some(own), Some(wanted)) = (class_of(source), class_of(target))
+            && !self.mir.class_derives_from(own, wanted)
+            && !(self.context.is_reference_class(own) && self.context.is_reference_class(wanted))
+        {
+            return Ok(self.needed(format_args!("a cast to a class below")));
+        }
+        self.conversion_needs(source, target)
     }
 
     /// The answer yes, for the reason `why`: a developer trace prints it.
@@ -254,7 +346,6 @@ impl FunctionEmitter<'_> {
                 smelt_hir::type_normalize::peel_optional(&self.mir.types, ty(moved)?).0,
                 smelt_hir::type_normalize::peel_optional(&self.mir.types, slot).0,
             )]),
-            Rvalue::GlobalGet { global } => Some(vec![(self.global_ty(*global)?, slot)]),
             Rvalue::GlobalSet {
                 global,
                 value: moved,
@@ -283,8 +374,8 @@ impl FunctionEmitter<'_> {
                 self.function_value_moves(callee, args, slot)?
             }
 
-            // A size, a name, a position.
-            Rvalue::PyListStoreAt { .. } => Some(nothing()),
+            // The value as it is, a size, a name, a position.
+            Rvalue::GlobalGet { .. } | Rvalue::PyListStoreAt { .. } => Some(nothing()),
             Rvalue::Len { operand } => (!matches!(
                 self.past_absence(ty(operand)?),
                 Some(
@@ -390,7 +481,45 @@ impl FunctionEmitter<'_> {
                 }
                 _ => Some(nothing()),
             },
-            Rvalue::ListContains { .. } | Rvalue::ListIndex { .. } if is_python => Some(nothing()),
+            // An item of another type than the list's is found through its enum.
+            Rvalue::ListContains { list, item } | Rvalue::ListIndex { list, item, .. }
+                if is_python =>
+            {
+                let (held, sought) = (self.element_of(ty(list)?), ty(item)?);
+                let is_enum =
+                    self.holds_enum(sought) || held.is_some_and(|own| self.holds_enum(own));
+                (!is_enum || held == Some(sought)).then(nothing)
+            }
+            Rvalue::UnionArmTest { .. } if is_python => Some(nothing()),
+            Rvalue::UnionMethod {
+                receiver,
+                method,
+                args,
+                ..
+            } => self.union_method_moves(receiver, *method, args, slot)?,
+            // The encoder of each arm, or the number each arm holds.
+            Rvalue::PyJsonDumps { value: held, .. } => (!self.is_generic(ty(held)?)).then(nothing),
+            Rvalue::NumericExtrema { .. } if is_python => Some(nothing()),
+            // The keys, the values or the entries of the collection itself.
+            Rvalue::CollectionIterator { .. } if is_python => Some(nothing()),
+            Rvalue::GeneratorNext { .. }
+            | Rvalue::GeneratorValue { .. }
+            | Rvalue::GeneratorDone { .. }
+            | Rvalue::GeneratorStarted { .. }
+            | Rvalue::GeneratorYield { .. }
+            | Rvalue::GeneratorCollect { .. }
+            | Rvalue::GeneratorDelegate { .. }
+                if is_python =>
+            {
+                self.generator_moves(value, slot)?
+            }
+            // Only a list that an erased view is linked to is looked at, and the
+            // link asks for the runtime (`Need::ListLinks`).
+            Rvalue::ListCheck { .. } => Some(nothing()),
+            Rvalue::UnknownCast {
+                value: held,
+                target,
+            } if is_python => Some(vec![(ty(held)?, *target), (*target, slot)]),
             Rvalue::ListSlice { .. }
             | Rvalue::ListReverse { .. }
             | Rvalue::ListReversed { .. }
@@ -425,6 +554,7 @@ impl FunctionEmitter<'_> {
             Rvalue::DictContainsKey { .. }
             | Rvalue::EnumeratedKeyKept { .. }
             | Rvalue::DictRemoveKey { .. }
+            | Rvalue::DictSet { .. }
             | Rvalue::DictGet { .. }
             | Rvalue::DictPop { .. }
             | Rvalue::DictProjection { .. }
@@ -513,7 +643,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::ReflectDefine { .. }
             | Rvalue::ReflectGet { .. }
             | Rvalue::ReflectSet { .. }
-            | Rvalue::DictSet { .. }
             | Rvalue::ErasedArrayLike { .. }
             | Rvalue::ErasedFunctionMethodCall { .. }
             | Rvalue::ErasedIterableTake { .. }
@@ -559,7 +688,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::JsonParse { .. }
             | Rvalue::JsonStringify { .. }
             | Rvalue::ListBoolFold { .. }
-            | Rvalue::ListCheck { .. }
             | Rvalue::ListContains { .. }
             | Rvalue::ListFromLengthMap { .. }
             | Rvalue::ListIndex { .. }
@@ -619,7 +747,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyExceptionValue { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
-            | Rvalue::PyJsonDumps { .. }
             | Rvalue::PyJsonLoads { .. }
             | Rvalue::PyMemoContains { .. }
             | Rvalue::PyMemoGet { .. }
@@ -693,7 +820,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::TypedArrayNew { .. }
             | Rvalue::TypeofValue { .. }
             | Rvalue::UnionArmTest { .. }
-            | Rvalue::UnionMethod { .. }
             | Rvalue::UnknownCast { .. }
             | Rvalue::ClaimedRead { .. }
             | Rvalue::UnknownIs { .. }
@@ -724,7 +850,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The type of what a list or a set of type `ty` holds.
-    fn element_of(&self, ty: TypeId) -> Option<TypeId> {
+    pub(super) fn element_of(&self, ty: TypeId) -> Option<TypeId> {
         match self.past_absence(ty) {
             Some(Type::List(element) | Type::Set(element)) => Some(*element),
             _ => None,
@@ -874,9 +1000,15 @@ impl FunctionEmitter<'_> {
     /// Whether a value of type `source` needs the erased runtime to be at a
     /// place of type `target`.
     pub(super) fn move_needs(&self, source: TypeId, target: TypeId) -> Result<bool, EmitError> {
-        if source == target || !(self.is_generic(source) || self.is_generic(target)) {
+        if source == target || !(self.is_asked_about(source) || self.is_asked_about(target)) {
             return Ok(false);
         }
+        self.conversion_needs(source, target)
+    }
+
+    /// Whether the conversion of a value of type `source` to one of type `target`
+    /// needs the erased runtime.
+    fn conversion_needs(&self, source: TypeId, target: TypeId) -> Result<bool, EmitError> {
         let (own, wanted) = (self.rendered_type(source)?, self.rendered_type(target)?);
         if own.holds_carrier() || wanted.holds_carrier() {
             return Ok(self.needed(format_args!("a move of `{own}` to `{wanted}`")));
@@ -902,6 +1034,11 @@ impl FunctionEmitter<'_> {
             return self.move_needs(*held, *item);
         }
         if let Some(moves) = self.parts_moved(&conversion, source, target, &scope)? {
+            return self.moves_need(&moves);
+        }
+        if let Conversion::Union(step) = &conversion
+            && let Some(moves) = self.arms_moved(step, source, target)
+        {
             return self.moves_need(&moves);
         }
         if let Conversion::Optional(step) = conversion
@@ -984,11 +1121,15 @@ impl FunctionEmitter<'_> {
                     | SharedObject::Viewed,
                 ),
             ) => true,
-            // A type parameter tells which absent value it holds by its policy.
+            // A type parameter tells which absent value it holds by its policy. Where
+            // Python declares no absent value stands the default of the type.
             Conversion::Absent(_) => {
                 matches!(self.mir.types.get(target), Some(Type::Optional(..)))
+                    || crate::stdlib::is_python(self.mir)
+                        && !matches!(self.mir.types.get(target), Some(Type::TypeParam { .. }))
+                        && self.default_is_typed(target)
             }
-            Conversion::Truth => !self.is_generic(source),
+            Conversion::Truth => self.truth(source).is_ok_and(|truth| truth.is_typed()),
             Conversion::Key { .. }
             | Conversion::KeyOfUnion
             | Conversion::Python(PythonStep::Cross(_))
@@ -1041,9 +1182,14 @@ impl FunctionEmitter<'_> {
                         .any(|param| self.is_generic(*param))
                         && self.needed(format_args!("a missing argument of {callee:?}"))))
             }
-            Callee::Builtin(_) => {
+            Callee::Builtin(builtin) => {
+                // An enum of Python is printed by the texts of its arms.
+                let prints = matches!(builtin, BuiltinFn::ConsoleLog { .. });
                 for arg in args {
-                    if self.is_open(self.operand_ty(arg)?) {
+                    let given = self.operand_ty(arg)?;
+                    let is_printed =
+                        prints && self.holds_enum(given) && self.type_has_py_repr(given);
+                    if self.is_open(given) && !is_printed {
                         return Ok(self.needed(format_args!("an argument of {callee:?}")));
                     }
                 }

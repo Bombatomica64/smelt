@@ -112,7 +112,7 @@ pub fn dict_key_uses_js_key_map(types: &TypeInterner, key_ty: TypeId) -> bool {
         // one holding symbols) is a `SmeltPropKeyRecord<_>`, which answers the
         // `SmeltJsMap` method surface over `SmeltPropKey` keys (see
         // `is_prop_key_record_key`). A symbol key compares by identity like
-        // any `SmeltJsKeyEq` key.
+        // any `SmeltKey` key.
         Some(Type::PropKey | Type::Symbol) => true,
         Some(Type::Optional(inner, _)) => {
             is_python_scalar(types, *inner) || dict_key_uses_js_key_map(types, *inner)

@@ -24,7 +24,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<bool, EmitError> {
         let own = self.operand_ty(given)?;
         if given.place().is_none() || !matches!(self.mir.types.get(own), Some(Type::Function(_))) {
-            return Ok(self.is_generic(own) || self.is_generic(target));
+            return Ok(self.is_generic(own)
+                || self.is_generic(target)
+                || self.move_needs(own, target)?);
         }
         Ok(self
             .with_adapter(given, target, lent, bindings, |asked| {
@@ -87,12 +89,12 @@ impl FunctionEmitter<'_> {
             ArgumentSource::Missing => Ok(!self.default_is_typed(argument.param)),
             // One of a list that may be shorter, or a new list of some.
             ArgumentSource::Element { item, .. } => {
-                Ok(self.is_generic(item) || self.is_generic(argument.param))
+                Ok(self.holds_generic_or_enum(item) || self.holds_generic_or_enum(argument.param))
             }
             ArgumentSource::Tail { item, wanted, .. } => {
-                Ok(self.is_generic(item) || self.is_generic(wanted))
+                Ok(self.holds_generic_or_enum(item) || self.holds_generic_or_enum(wanted))
             }
-            ArgumentSource::Collected { wanted, .. } => Ok(self.is_generic(wanted)),
+            ArgumentSource::Collected { wanted, .. } => Ok(self.holds_generic_or_enum(wanted)),
         }
     }
 
@@ -190,7 +192,7 @@ impl FunctionEmitter<'_> {
         // A position is a number, whatever type the program gives it.
         let own = match self.mir.types.get(ty) {
             Some(Type::Dict(own, _)) => *own,
-            _ => return Ok(self.is_generic(given) || self.read_needs(key)?),
+            _ => return Ok(self.holds_generic_or_enum(given) || self.read_needs(key)?),
         };
         Ok(self.move_needs(given, own)? || self.read_needs(key)?)
     }

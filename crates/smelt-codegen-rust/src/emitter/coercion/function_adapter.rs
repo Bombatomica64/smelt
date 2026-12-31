@@ -1248,13 +1248,8 @@ impl FunctionEmitter<'_> {
     ) -> TypeId {
         callee_bindings
             .and_then(|bindings| {
-                crate::generic_bindings::substituted_type_id(self.mir, declared, bindings).or_else(
-                    || {
-                        crate::generic_bindings::substituted_type_id_interning(
-                            self.mir, declared, bindings,
-                        )
-                    },
-                )
+                crate::generic_bindings::substituted_type_id(self.mir, declared, bindings)
+                    .or_else(|| substituted_type_id_interning(self.mir, declared, bindings))
             })
             .unwrap_or(declared)
     }

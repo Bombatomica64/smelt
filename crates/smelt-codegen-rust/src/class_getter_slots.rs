@@ -106,9 +106,8 @@ pub(crate) fn getter_owners(
 ) -> Option<(Symbol, Vec<(Symbol, Symbol)>)> {
     let (owner, _) = declared_getter(mir, class, property)?;
     let others = mir
-        .classes
-        .iter()
-        .filter(|other| other.name != class && mir.class_derives_from(other.name, class))
+        .classes_deriving_from(class)
+        .filter(|other| other.name != class)
         .filter_map(|other| Some((other.name, declared_getter(mir, other.name, property)?.0)))
         .filter(|(_, declaring)| *declaring != owner)
         .collect();

@@ -27,9 +27,9 @@ impl<T: Clone + Eq + ::std::hash::Hash> SmeltPyFrozenMembers for SmeltPrimSet<T>
 // @smelt:end
 // @smelt:if js_keyed
 //~ A member with no hash of its own counts as none does: `==` tells the two apart.
-impl<T: SmeltJsMember> SmeltPyFrozenMembers for SmeltJsSet<T> {
+impl<T: SmeltKey + Clone> SmeltPyFrozenMembers for SmeltJsSet<T> {
     fn same_members(&self, other: &Self) -> bool { self.len() == other.len() && self.is_subset(other) }
-    fn members_hash(&self) -> u64 { self.iter().filter_map(|member| member.js_member_hash_key()).fold(0, u64::wrapping_add) }
+    fn members_hash(&self) -> u64 { self.iter().filter_map(|member| member.key_hash()).fold(0, u64::wrapping_add) }
 }
 // @smelt:end
 
@@ -49,33 +49,23 @@ impl<S: Clone> SmeltPyFrozenSet<S> {
 }
 
 // @smelt:if js_keyed
-//~ A key of `dict[frozenset[str], V]`: the same members.
-impl<S: SmeltPyFrozenMembers> SmeltJsKeyEq for SmeltPyFrozenSet<S> {
-    fn same_js_key(&self, other: &Self) -> bool { self == other }
-    fn js_key_hash(&self) -> Option<u64> { Some(self.members.members_hash()) }
+//~ A key, or a member of another set, by its members.
+impl<S: SmeltPyFrozenMembers> SmeltKey for SmeltPyFrozenSet<S> {
+    fn same_key(&self, other: &Self) -> bool { self == other }
+    fn key_hash(&self) -> Option<u64> { Some(self.members.members_hash()) }
 }
 // @smelt:end
 
 // @smelt:if unknown
-//~ Erased as a set is. A member of `set[frozenset[str]]` is the same when its
-//~ members are.
+//~ Erased as a set is.
 impl<S: IntoSmeltUnknown + SmeltPyFrozenMembers> IntoSmeltUnknown for SmeltPyFrozenSet<S> {
     fn into_smelt_unknown(self) -> SmeltUnknown { self.members.into_smelt_unknown() }
-    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
-    fn smelt_member_hash_key(&self) -> Option<u64> { Some(self.members.members_hash()) }
 }
 impl<S: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltPyFrozenSet<S> {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/Self::new(S::smelt_from_unknown(value))
     }
 }
-// @smelt:else
-// @smelt:if js_keyed
-//= impl<S: SmeltPyFrozenMembers> SmeltJsMember for SmeltPyFrozenSet<S> {
-//=     fn js_same_member(&self, other: &Self) -> bool { self == other }
-//=     fn js_member_hash_key(&self) -> Option<u64> { Some(self.members.members_hash()) }
-//= }
-// @smelt:end
 // @smelt:end
 
 impl<S: SmeltPyRepr> SmeltPyRepr for SmeltPyFrozenSet<S> { fn py_repr(&self) -> String { smelt_py_frozen_repr(&self.members.py_repr()) } }

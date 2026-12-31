@@ -61,3 +61,32 @@ fn dictionary_views_compared_with_other_values() -> TestResult {
 fn unions_of_scalars_compared_with_numbers() -> TestResult {
     verified_program("unions_compared_with_numbers").map(drop)
 }
+
+/// Behaviour, against `CPython`: `==` of two objects held at different types, in unions
+/// and in lists: of classes with one below both, dataclasses, enums, named tuples and
+/// one generic class at two type arguments.
+#[test]
+fn objects_of_two_types_are_compared_by_their_classes() -> TestResult {
+    verified_program("objects_of_two_types_compared").map(drop)
+}
+
+/// Behaviour, against `CPython`: a written `__eq__` answers for a value of another type,
+/// unless a dataclass below it has its own.
+#[test]
+fn a_written_equality_answers_for_another_type() -> TestResult {
+    verified_program("written_equality_of_two_types").map(drop)
+}
+
+/// Behaviour, against `CPython`: two lists, or named tuples, of one union hold objects of
+/// two classes, of which one writes an `__eq__` that takes the other for equal.
+#[test]
+fn the_objects_inside_two_arms_are_compared() -> TestResult {
+    verified_program("union_arms_that_hold_objects").map(drop)
+}
+
+/// Behaviour, against `CPython`: `index`, `count` and `remove` find a `TypedDict` with the
+/// same entries in another order.
+#[test]
+fn typed_dicts_are_found_in_a_list() -> TestResult {
+    verified_program("typed_dicts_found_in_a_list").map(drop)
+}
