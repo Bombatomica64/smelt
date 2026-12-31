@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections import deque
 from collections.abc import Collection, Iterable, KeysView, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -151,3 +152,17 @@ overrides()
 type_parameters()
 items_of_type_parameters()
 union_with_type_parameter()
+
+
+class Keys[T]:
+    def __init__(self, held: KeysView[T] | None) -> None:
+        self.held = held
+
+
+class Queue[T]:
+    def __init__(self, *items: T) -> None:
+        self.items: deque[T] | None = deque(items) if items else None
+
+
+print(Keys({"a": 1}.keys()).held, Keys[int](None).held)
+print(Queue(1, 2).items, Queue[str]().items)

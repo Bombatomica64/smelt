@@ -17,3 +17,5 @@ Pair(xs=[1], ys=()) Pair(xs=(1, 2), ys=[2]) True False
 dict_keys([1, 3])
 dict_keys(['a'])
 ('q', 'r') [1]
+dict_keys(['a']) None
+deque([1, 2]) None

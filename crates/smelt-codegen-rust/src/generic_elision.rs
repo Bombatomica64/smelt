@@ -154,9 +154,11 @@ pub(crate) fn compute(mir: &Mir) -> TypeParamElision {
         .map(|class| class.name)
         .chain(mir.interfaces.iter().map(|interface| interface.name))
         // A container of Python's library is rendered with its arguments.
-        .chain(mir.types.all().iter().filter_map(|ty| match ty {
-            Type::Class { name, .. } if is_python_container(mir, *name) => Some(*name),
-            _ => None,
+        .chain(mir.types.all().iter().filter_map(|ty| {
+            let Type::Class { name, .. } = ty else {
+                return None;
+            };
+            is_python_container(mir, *name).then_some(*name)
         }))
         .collect();
 

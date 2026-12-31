@@ -18,7 +18,7 @@ use crate::db::SmeltTyDb;
 
 /// Says what the expressions of a file are.
 #[derive(Clone, Copy)]
-pub struct Reader<'a, 'db> {
+pub(crate) struct Reader<'a, 'db> {
     /// The database of `ty`.
     pub db: &'db SmeltTyDb,
     /// What a type is shown in.
@@ -102,7 +102,7 @@ impl Reader<'_, '_> {
     }
 
     /// The type of `expr` as `ty` shows it.
-    pub fn spelling(&self, expr: &Expr) -> Option<String> {
+    pub(crate) fn spelling(&self, expr: &Expr) -> Option<String> {
         crate::displayable_type(self.db, self.environment, expr.inferred_type(self.model)?)
     }
 
@@ -284,15 +284,15 @@ impl Reader<'_, '_> {
     /// The type of `expr` as `ty` shows it, or, for an abstract collection, the types
     /// of what reaches it where those are known. A parameter that has the type of each
     /// call is what it is declared.
-    pub fn known_spelling(&self, flow: &Flow, expr: &Expr) -> Option<String> {
+    pub(crate) fn known_spelling(&self, flow: &Flow, expr: &Expr) -> Option<String> {
         let shown = self.spelling(expr)?;
         let Some(collection) = union_members(&shown).into_iter().find_map(Collection::of) else {
             let origin = self.origin(flow, expr);
             // A store before it says more of the value than of the place it is read of.
             let slot = origin.as_ref().and_then(|at| flow.slot_of(at));
-            if let Some(slot) = slot {
+            if let Some(own) = slot {
                 let members = union_members(&shown).into_iter();
-                let held = members.map(|member| slot.collection.holding(member, None));
+                let held = members.map(|member| own.collection.holding(member, None));
                 return Some(held.collect::<Vec<_>>().join(" | "));
             }
             let holder = origin.filter(|_| holds_abstract(&shown));

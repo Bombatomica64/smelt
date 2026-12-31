@@ -39,24 +39,24 @@ impl Collection {
         // A container without items is one of those of the place.
         let is_empty =
             !given.contains('[') && matches!(name, "list" | "dict" | "set" | "frozenset");
-        let Some(items) = items.or_else(|| is_empty.then_some(self.arguments.as_str())) else {
+        let Some(held) = items.or_else(|| is_empty.then_some(self.arguments.as_str())) else {
             return given.to_owned();
         };
         let is_mapping = self.container == "dict";
         match (name, own.as_slice()) {
-            ("list" | "set" | "frozenset" | "deque" | "Iterator", _) => format!("{name}[{items}]"),
-            ("dict" | "defaultdict" | "OrderedDict", _) if is_mapping => format!("{name}[{items}]"),
+            ("list" | "set" | "frozenset" | "deque" | "Iterator", _) => format!("{name}[{held}]"),
+            ("dict" | "defaultdict" | "OrderedDict", _) if is_mapping => format!("{name}[{held}]"),
             ("dict" | "defaultdict" | "OrderedDict" | "dict_keys" | "odict_keys", [_, value]) => {
-                format!("{name}[{items}, {value}]")
+                format!("{name}[{held}, {value}]")
             }
-            ("dict_values" | "odict_values", [key, _]) => format!("{name}[{key}, {items}]"),
+            ("dict_values" | "odict_values", [key, _]) => format!("{name}[{key}, {held}]"),
             ("Counter", _) => format!(
                 "{name}[{}]",
-                top_level_parts(items, ',').first().unwrap_or(&items)
+                top_level_parts(held, ',').first().unwrap_or(&held)
             ),
             // Any other is copied into the container the annotation stands for.
             ("dict" | "range" | "str" | "bytes" | "dict_items" | "odict_items", _) => {
-                format!("{}[{items}]", self.container)
+                format!("{}[{held}]", self.container)
             }
             _ => given.to_owned(),
         }
@@ -90,7 +90,7 @@ pub(super) fn top_level_parts(spelling: &str, separator: char) -> Vec<&str> {
 }
 
 /// Where the first type of `spelling`, a part of an intersection, ends.
-pub fn end_of_part(spelling: &str) -> usize {
+pub(crate) fn end_of_part(spelling: &str) -> usize {
     let mut depth = 0_usize;
     let mut quote = None;
     for (at, letter) in spelling.char_indices() {

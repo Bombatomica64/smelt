@@ -239,7 +239,7 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyDeque<T> {
 
 // @smelt:if js_keyed
 //~ One member of a union is another when it is that object, and it has no hash.
-#[allow(dead_code, reason = "only a union that is searched for or used as a key asks")]
+#[allow(dead_code, clippy::unused_self, clippy::missing_const_for_fn, reason = "a union asks each member the same, and only one that is searched for or used as a key")]
 impl<T> SmeltPyDeque<T> { fn smelt_same_member(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn smelt_member_hash_key(&self) -> Option<u64> { None } /*@if py_unhashable*/fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.deque", "collections.deque"]) } /*@end*/}
 // @smelt:end
 
@@ -422,7 +422,7 @@ impl<K: SmeltPyRepr + Clone + Eq + ::std::hash::Hash> SmeltPyRepr for SmeltPyCou
 
 // @smelt:if js_keyed
 //~ One member of a union is another when it is that object, and it has no hash.
-#[allow(dead_code, reason = "only a union that is searched for or used as a key asks")]
+#[allow(dead_code, clippy::unused_self, clippy::missing_const_for_fn, reason = "a union asks each member the same, and only one that is searched for or used as a key")]
 impl<K> SmeltPyCounter<K> { fn smelt_same_member(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn smelt_member_hash_key(&self) -> Option<u64> { None } /*@if py_unhashable*/fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.Counter", "Counter"]) } /*@end*/}
 // @smelt:end
 
@@ -536,7 +536,7 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyDefaultDict<K, V> {
 
 // @smelt:if js_keyed
 //~ One member of a union is another when it is that object, and it has no hash.
-#[allow(dead_code, reason = "only a union that is searched for or used as a key asks")]
+#[allow(dead_code, clippy::unused_self, clippy::missing_const_for_fn, reason = "a union asks each member the same, and only one that is searched for or used as a key")]
 impl<K, V> SmeltPyDefaultDict<K, V> { fn smelt_same_member(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn smelt_member_hash_key(&self) -> Option<u64> { None } /*@if py_unhashable*/fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.defaultdict", "collections.defaultdict"]) } /*@end*/}
 // @smelt:end
 
@@ -676,7 +676,7 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyOrderedDict<K, V> {
 
 // @smelt:if js_keyed
 //~ One member of a union is another when it is that object, and it has no hash.
-#[allow(dead_code, reason = "only a union that is searched for or used as a key asks")]
+#[allow(dead_code, clippy::unused_self, clippy::missing_const_for_fn, reason = "a union asks each member the same, and only one that is searched for or used as a key")]
 impl<K, V> SmeltPyOrderedDict<K, V> { fn smelt_same_member(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn smelt_member_hash_key(&self) -> Option<u64> { None } /*@if py_unhashable*/fn py_member_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.OrderedDict", "collections.OrderedDict"]) } /*@end*/}
 // @smelt:end
 

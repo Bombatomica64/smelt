@@ -63,3 +63,25 @@ try:
     del queue[5]
 except IndexError as error:
     print("raised", error)
+
+
+def grown(xs: list[int] | tuple[int, ...]) -> list[int]:
+    seen: list[int] = []
+    for x in xs:
+        seen.append(x)
+        if isinstance(xs, list) and len(xs) < 4:
+            xs.append(x + 1)
+    return seen
+
+
+def grown_beside(xs: list[int] | tuple[str, ...]) -> list[int | str]:
+    seen: list[int | str] = []
+    for x in xs:
+        seen.append(x)
+        if isinstance(xs, list) and len(xs) < 4:
+            xs.append(len(xs))
+    return seen
+
+
+print(grown([1]), grown((1,)))
+print(grown_beside([1]), grown_beside(("a",)))

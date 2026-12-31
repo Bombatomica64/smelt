@@ -15,13 +15,15 @@ const UPDATED: &str = "__smelt_one.update(__smelt_other)\n";
 /// `other | one` of a dictionary and a mapping of `collections`, whose class the
 /// answer has, on a copy of `one`.
 const UPDATED_AFTER: &str = "__smelt_last = __smelt_one.copy()\n__smelt_one.clear()\n__smelt_one.update(__smelt_other)\n__smelt_one.update(__smelt_last)\n";
-/// `one += other`, `-=`, `|=` and `&=` of a `Counter`, before it drops the counts
-/// that are not positive.
+/// `one += other` of a `Counter`, before it drops the counts that are not positive.
 const COUNTS_ADDED: &str = "for __smelt_item, __smelt_count in list(__smelt_other.items()):\n    __smelt_one[__smelt_item] += __smelt_count\n";
+/// `-=`, as [`COUNTS_ADDED`].
 const COUNTS_TAKEN: &str = "for __smelt_item, __smelt_count in list(__smelt_other.items()):\n    __smelt_one[__smelt_item] -= __smelt_count\n";
+/// `|=`, as [`COUNTS_ADDED`].
 const COUNTS_RAISED: &str = "for __smelt_item, __smelt_count in list(__smelt_other.items()):\n    if __smelt_count > __smelt_one[__smelt_item]:\n        __smelt_one[__smelt_item] = __smelt_count\n";
+/// `&=`, as [`COUNTS_ADDED`].
 const COUNTS_LOWERED: &str = "for __smelt_item, __smelt_count in list(__smelt_one.items()):\n    if __smelt_other[__smelt_item] < __smelt_count:\n        __smelt_one[__smelt_item] = __smelt_other[__smelt_item]\n";
-/// What each of them ends with.
+/// What each operator of a `Counter` ends with.
 const POSITIVE_KEPT: &str = "for __smelt_item, __smelt_count in list(__smelt_one.items()):\n    if __smelt_count <= 0:\n        del __smelt_one[__smelt_item]\n";
 
 impl ModuleBuilder<'_> {
@@ -38,11 +40,9 @@ impl ModuleBuilder<'_> {
     /// Run `current op= other` in `block` where `current` is a container that the
     /// operator changes in place. Whether it is one.
     fn in_place_update(&mut self, op: Operator, (current, other): AskedPair, body: &mut Body, (span, block): (Span, smelt_hir::BlockId)) -> Result<bool, SmeltError> {
-        let update = match self.set_in_place_update(op, current, other, span, body)? {
-            Some(update) => Some(update),
-            None => self.dict_in_place_update(op, (current, other), span, body)?,
-        };
-        if let Some(update) = update {
+        let of_set = self.set_in_place_update(op, current, other, span, body)?;
+        let of_either = if of_set.is_some() { of_set } else { self.dict_in_place_update(op, (current, other), span, body)? };
+        if let Some(update) = of_either {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
             return Ok(true);
         }

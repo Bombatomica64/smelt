@@ -262,8 +262,10 @@ impl FunctionEmitter<'_> {
             .map(|(listed, param)| {
                 // An arm can be a dict keyed by the parameter.
                 if self.context.record_keys().contains(param) {
-                    let bounds = format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS);
-                    record_absence::bounded_param(listed, &bounds)
+                    record_absence::bounded_param(
+                        listed,
+                        &format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS),
+                    )
                 } else {
                     record_absence::bounded_param(listed, bounds)
                 }
@@ -3511,8 +3513,10 @@ pub(crate) fn emit_union_definitions(
         if emitter.union_has_py_repr_where(type_id, &params) {
             let mut bounds = String::new();
             for param in &params {
-                let name = emitter.union_type_param_name(*param)?;
-                bounds.push_str(&format!(" {name}: SmeltPyRepr,"));
+                bounds.push_str(&format!(
+                    " {}: SmeltPyRepr,",
+                    emitter.union_type_param_name(*param)?
+                ));
             }
             let clause = if bounds.is_empty() { "" } else { " where" };
             output.push_str(&format!(

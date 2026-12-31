@@ -106,8 +106,8 @@ impl ModuleBuilder<'_> {
                     this.compare_values(op, pair, span, inner)
                 };
                 // The items of a view are a plain list once a name holds them.
-                let (one, other) = (self.whole_tuple(one, body), self.whole_tuple(other, body));
-                self.union_binary_dispatch(one, other, span, body, compare).map(Some)
+                let sides = (self.whole_tuple(one, body), self.whole_tuple(other, body));
+                self.union_binary_dispatch(sides.0, sides.1, span, body, compare).map(Some)
             }
             _ => Ok(None),
         }
@@ -121,19 +121,19 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let combine = |this: &mut Self, left, right, inner: &mut Body| {
-            let [left, right] = [left, right].map(|side| {
+            let [one_set, other_set] = [left, right].map(|side| {
                 let set = this.view_as_set(side, inner);
                 this.items_view(set, None, inner)
             });
-            if let Some(made) = this.set_operator_expression(op, left, right, span, inner)? {
+            if let Some(made) = this.set_operator_expression(op, one_set, other_set, span, inner)? {
                 return Ok(made);
             }
             let arithmetic = Self::python_arithmetic_op(op).ok_or_else(|| SmeltError::unsupported(span, format!("binary operator '{op}' is not supported")))?;
-            this.python_arithmetic(arithmetic, left, right, span, inner)
+            this.python_arithmetic(arithmetic, one_set, other_set, span, inner)
         };
         // The members of a frozen set are a plain set once a name holds them.
-        let (one, other) = (self.whole_tuple(one, body), self.whole_tuple(other, body));
-        self.union_binary_dispatch(one, other, span, body, combine).map(Some)
+        let sides = (self.whole_tuple(one, body), self.whole_tuple(other, body));
+        self.union_binary_dispatch(sides.0, sides.1, span, body, combine).map(Some)
     }
 
     /// Whether a value of the union `ty` can be a set, or what combines as one.

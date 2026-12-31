@@ -3061,8 +3061,8 @@ impl ModuleBuilder<'_> {
             let held_ty = Self::local_ty(body, held);
             let found = self.union_member_dispatch(searched, span, body, |this, member, inner| {
                 let item = inner.push_expr(HirExpr { kind: ExprKind::Local(held), ty: held_ty, span });
-                let container = this.items_view(member, None, inner);
-                this.contains_compare(item, container, span, inner, op)
+                let items = this.items_view(member, None, inner);
+                this.contains_compare(item, items, span, inner, op)
             })?;
             return Self::block_result(Some(block), found, body);
         }

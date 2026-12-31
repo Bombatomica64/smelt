@@ -38,8 +38,8 @@ use ruff_python_ast::visitor::Visitor;
 use ty_python_semantic::{ProgramEnvironment, SemanticModel};
 
 use self::collector::{FlowCollector, Step};
-pub use self::reader::Reader;
-pub use self::spelling::end_of_part;
+pub(crate) use self::reader::Reader;
+pub(crate) use self::spelling::end_of_part;
 use self::spelling::{Collection, container_arguments, holds_abstract, item_types, union_members};
 use crate::db::SmeltTyDb;
 
@@ -67,7 +67,7 @@ const DEEPEST: usize = 8;
 
 /// The types that reach each place annotated as an abstract collection, by the
 /// offset of that annotation, in the order the program writes them.
-pub type SlotTypes = HashMap<u32, Vec<String>>;
+pub(crate) type SlotTypes = HashMap<u32, Vec<String>>;
 
 /// What a place is given.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -134,7 +134,7 @@ struct Class {
 
 /// The graph of a program.
 #[derive(Debug, Default)]
-pub struct Flow {
+pub(crate) struct Flow {
     /// Its places by where they are defined.
     places: BTreeMap<Node, Place>,
     /// The places that are given what each one holds.
@@ -156,7 +156,7 @@ pub struct Flow {
 }
 
 /// What reaches the abstract collections of the program made of `files`.
-pub fn flow_of(db: &SmeltTyDb, files: &[File]) -> Flow {
+pub(crate) fn flow_of(db: &SmeltTyDb, files: &[File]) -> Flow {
     let environment = ProgramEnvironment::from_program(db.program());
     let mut flow = Flow::default();
     // Every annotation first: what a definition of a variable is given goes to the
@@ -332,14 +332,11 @@ impl Flow {
         // What is read of a place whose items are of a type parameter has the items
         // that the reading says.
         let items = |at: &Node, known: Option<String>, read: &str| {
-            let place = self.places.get(at);
-            known.or_else(|| {
-                place
-                    .filter(|place| self.is_of_type_param(place))
-                    .map(|_| read.to_owned())
-            })
+            let is_open = |place: &&Place| self.is_of_type_param(place);
+            known.or_else(|| self.places.get(at).filter(is_open).map(|_| read.to_owned()))
         };
-        let first = (start.clone(), items(start, None, &collection.arguments));
+        let read = &collection.arguments;
+        let first = (start.clone(), items(start, None, read));
         let mut seen = HashSet::from([first.clone()]);
         let mut pending = vec![first];
         while let Some((at, known)) = pending.pop() {
@@ -348,31 +345,21 @@ impl Flow {
             if place.is_none() && at.1.is_empty() || at.1.len() > DEEPEST {
                 return None;
             }
-            for other in place.iter().flat_map(|place| &place.same) {
-                next.push((
-                    other.clone(),
-                    items(other, known.clone(), &collection.arguments),
-                ));
-            }
-            for (written, source) in place.iter().flat_map(|place| &place.given) {
-                match source {
-                    Source::Type(spelling) => {
-                        found.insert((*written, collection.holding(spelling, known.as_deref())));
-                    }
-                    Source::Place(other, read) => {
-                        next.push((other.clone(), items(other, known.clone(), read)));
-                    }
-                    Source::Unknown => return None,
-                }
-            }
-            for (written, source) in self.beside_items(&at) {
+            let given = place.map_or_else(Vec::new, |own| {
+                let same = own
+                    .same
+                    .iter()
+                    .map(|other| (at.0, Source::Place(other.clone(), read.clone())));
+                same.chain(own.given.iter().cloned()).collect()
+            });
+            for (written, source) in given.into_iter().chain(self.beside_items(&at, read)) {
                 match source {
                     Source::Type(spelling) => {
                         found.insert((written, collection.holding(&spelling, known.as_deref())));
                     }
-                    Source::Place(other, _) => {
-                        let read = items(&other, known.clone(), &collection.arguments);
-                        next.push((other, read));
+                    Source::Place(other, asked) => {
+                        let held = items(&other, known.clone(), &asked);
+                        next.push((other, held));
                     }
                     Source::Unknown => return None,
                 }
@@ -382,19 +369,18 @@ impl Flow {
         Some(found)
     }
 
-    /// What the items at `node` are as well: those of each place that has the same
-    /// container, or one around it.
-    fn beside_items(&self, (at, steps): &Node) -> Vec<(Position, Source)> {
+    /// What the items at `node`, read as those of a collection of `arguments`, are as
+    /// well: those of each place that has the same container, or one around it.
+    fn beside_items(&self, (at, steps): &Node, arguments: &str) -> Vec<(Position, Source)> {
         let mut found = Vec::new();
         for depth in 0..steps.len() {
             let (outer, inner) = steps.split_at(depth);
             let container = (*at, outer.to_vec());
             let of = |other: &Node| {
                 let items = other.1.iter().chain(inner).copied().collect();
-                (*at, Source::Place((other.0, items), String::new()))
+                (*at, Source::Place((other.0, items), arguments.to_owned()))
             };
-            let place = self.places.get(&container);
-            if let Some(place) = place {
+            if let Some(place) = self.places.get(&container) {
                 found.extend(place.same.iter().map(of));
                 for (written, source) in &place.given {
                     match source {
@@ -425,7 +411,7 @@ impl Flow {
             if let Some(slot) = self.places.get(&at).and_then(|place| place.slot.as_ref()) {
                 return Some(slot);
             }
-            for (_, source) in self.beside_items(&at) {
+            for (_, source) in self.beside_items(&at, "") {
                 if let Source::Place(other, _) = source
                     && other.1.len() <= DEEPEST
                     && seen.insert(other.clone())

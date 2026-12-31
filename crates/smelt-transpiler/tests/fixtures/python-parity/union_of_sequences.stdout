@@ -17,3 +17,5 @@ deque([6, 6, 6]) 1 deque([6, 6, 6])
 {1: 'old', 0: 'new'} new True
 deque([1, 2]) [2, 1] [2, 1] [2, 1, 0]
 raised deque index out of range
+[1, 2, 3, 4] [1]
+[1, 1, 2, 3] ['a']
