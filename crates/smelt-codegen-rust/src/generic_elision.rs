@@ -181,12 +181,9 @@ pub(crate) fn compute(mir: &Mir) -> TypeParamElision {
             }
         }
         let mut closures = Vec::new();
-        for func_id in class
-            .constructor
-            .iter()
-            .chain(class.methods.iter())
-            .chain(class.static_methods.iter())
-        {
+        // The type parameters of a static method are its own, also one named as
+        // a parameter of the class.
+        for func_id in class.constructor.iter().chain(class.methods.iter()) {
             let Some(function) = mir.functions.iter().find(|func| func.id == *func_id) else {
                 continue;
             };

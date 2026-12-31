@@ -139,6 +139,7 @@ mod coercion;
 pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
+mod looked_up;
 mod part_ref;
 mod proto_argument;
 pub(crate) mod record_absence;
@@ -185,6 +186,7 @@ mod slot_function_names;
 mod url;
 pub(crate) use function_item::static_method_rust_name;
 mod abort_signal;
+mod code_unit_locals;
 mod crypto;
 pub(crate) mod deep_equality;
 mod form_data;
@@ -219,6 +221,7 @@ mod map;
 mod map_key_bounds;
 mod mut_list_call;
 mod numeric;
+pub(crate) mod object_equality;
 mod object_integrity;
 mod operand;
 mod operators;
@@ -276,8 +279,6 @@ mod tuple;
 mod type_facts;
 mod type_param_seams;
 mod typed_array;
-pub(crate) use type_facts::js_map_key_is_typed;
-mod code_unit_locals;
 mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
@@ -481,8 +482,8 @@ pub(crate) struct EmitContext {
     /// [`crate::class_polymorphism::polymorphic_classes`].
     polymorphic_classes: HashSet<Symbol>,
     /// The Python classes whose instances are keys, or in one
-    /// ([`crate::class_keys::keyed_classes`]).
-    keyed_classes: HashSet<Symbol>,
+    /// ([`crate::class_keys::keyed`]).
+    keyed: crate::class_keys::Keyed,
     /// The widened generic classes ([`crate::class_widening`]).
     widened_classes: HashSet<Symbol>,
     /// Their types at known arguments whose handles may be views
@@ -589,7 +590,7 @@ impl EmitContext {
                 crate::union_instances::FieldUnions::of(
                     mir,
                     &|name| self.is_generic_candidate(mir, name),
-                    self.lifting_facts.missing(mir),
+                    self.body_analyses.missing_elements(mir),
                 )
             })
             .instance(mir, ty);
@@ -713,8 +714,12 @@ impl EmitContext {
         // The widened generic classes (`crate::class_widening`), decided over
         // the handle arguments each class carries.
         let type_param_elision = crate::generic_elision::compute(mir);
-        let widened_classes =
-            crate::class_widening::widened_classes(mir, &reference_classes, &type_param_elision);
+        let widened_classes = crate::class_widening::widened_classes(
+            mir,
+            &reference_classes,
+            &type_param_elision,
+            &planned.strays,
+        );
         let viewed_handles = crate::viewed_handles::viewed_handles(mir, &widened_classes);
         let built_handles = crate::viewed_handles::built_handles(mir, &viewed_handles);
         // Every declared item's Rust name, decided once by identity; see
@@ -844,7 +849,7 @@ impl EmitContext {
                 })
                 .collect(),
             polymorphic_classes,
-            keyed_classes: crate::class_keys::keyed_classes(mir),
+            keyed: crate::class_keys::keyed(mir),
             widened_classes,
             viewed_handles,
             built_handles,
@@ -1115,7 +1120,17 @@ impl EmitContext {
     /// Whether instances of the Python class `class` are the keys of a dict, the
     /// members of a set, or in one.
     pub(crate) fn is_keyed_class(&self, class: Symbol) -> bool {
-        self.keyed_classes.contains(&class)
+        self.keyed.classes.contains(&class)
+    }
+
+    /// Whether a value of the union that the enum of `union` stores is found by
+    /// its key.
+    pub(crate) fn is_keyed_union(&self, mir: &Mir, union: TypeId) -> bool {
+        self.keyed.types.contains(&union)
+            || self.keyed.types.iter().any(|ty| {
+                self.union_instance(mir, *ty)
+                    .is_some_and(|instance| instance.generic == union)
+            })
     }
 
     /// The widened generic classes ([`crate::class_widening`]).
@@ -1343,6 +1358,7 @@ fn compute_owned_callback_params(
                         callback_is_compared_by_identity(holder)
                             || callback_reads_own_property(holder)
                             || callback_binds_its_arguments(holder)
+                            || holder.hands_to_a_function_value(mir)
                     })
                 || bound_targets.contains(param)
                 || identified.contains(param)
@@ -1390,19 +1406,7 @@ fn parameters_handed<'a>(
 ) -> Vec<(&'a MirFunction, LocalId)> {
     let mut found = Vec::new();
     for holder in callback_holders(mir, function, param) {
-        let closures = closure_definitions_in(holder.blocks);
-        let carries = |local: LocalId| {
-            local == holder.local
-                || closures
-                    .get(&local)
-                    .and_then(|id| mir.closures.get(id.index()))
-                    .is_some_and(|closure| {
-                        closure
-                            .captures
-                            .iter()
-                            .any(|capture| capture.source_local == holder.local)
-                    })
-        };
+        let carries = holder.carriers(mir);
         for block in holder.blocks {
             let Some(Terminator::Call {
                 callee: Callee::Static(callee_id, _),
@@ -1421,7 +1425,7 @@ fn parameters_handed<'a>(
             found.extend(
                 args.iter()
                     .zip(&callee.params)
-                    .filter(|(arg, _)| arg.local().is_some_and(carries))
+                    .filter(|(arg, _)| arg.local().is_some_and(&carries))
                     .map(|(_, slot)| (callee, *slot)),
             );
         }
@@ -1449,6 +1453,39 @@ struct CallbackHolder<'a> {
     blocks: &'a [BasicBlock],
     /// The parameter, or a closure's capture of it.
     local: LocalId,
+}
+
+impl CallbackHolder<'_> {
+    /// Which locals of the body carry the callback: the one that holds it, and
+    /// every closure that captures that one.
+    fn carriers(&self, mir: &Mir) -> impl Fn(LocalId) -> bool {
+        let closures = closure_definitions_in(self.blocks);
+        let held = self.local;
+        move |local| {
+            local == held
+                || closures
+                    .get(&local)
+                    .and_then(|id| mir.closures.get(id.index()))
+                    .is_some_and(|closure| {
+                        let mut captured = closure.captures.iter();
+                        captured.any(|capture| capture.source_local == held)
+                    })
+        }
+    }
+
+    /// Whether the body gives the callback, or a closure over it, to a function
+    /// value: `context.add(() => callback())`. A function type takes a function as
+    /// an owned handle, which may be kept, so the callback has to live as long.
+    fn hands_to_a_function_value(&self, mir: &Mir) -> bool {
+        let is_carrier = self.carriers(mir);
+        let given = |args: &[Operand]| args.iter().filter_map(Operand::local).any(&is_carrier);
+        self.blocks.iter().any(|block| {
+            matches!(&block.terminator, Some(Terminator::Call { callee: Callee::Indirect(_), args, .. })
+                if given(args))
+                || crate::function_identity::block_operations(block)
+                    .any(|value| matches!(value, Rvalue::ClosureCall { args, .. } if given(args)))
+        })
+    }
 }
 
 /// The bodies that hold the callback parameter `param` of `function`: its own,

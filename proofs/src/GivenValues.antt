@@ -1,0 +1,49 @@
+-- Which variables still hold what the caller gave, at a block of a body.
+--
+-- A test finds a missing element only if the element was put in the variable before. `holds_given` in given_values.rs
+-- goes back from the block that asks over every block that can run before it, the asking one included. `Kept` is what it
+-- checked: `C b x` says that it asked about the variable x and went back to the block b. The edges are all there are,
+-- those around a loop and those into a `catch` included, and a block's assignments run in any order and any number of
+-- times, so no order within a block is claimed.
+--
+-- A variable that a closure captures has assignments the body does not show, and a container has parts that an earlier
+-- call may have filled, so the Rust asks about neither.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Default use In
+from smelt.HeldValues use State, put
+from smelt.TypeTests use Value
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use Option
+from std.Path use refl, subst, ◌≡◌
+
+-- a body: each assignment, as its block and its variable, and the edges between the blocks
+abbrev pub Body : Type 0
+Body = List (ℕ × ℕ) × List (ℕ × ℕ)
+
+-- the points a run of the body reaches, a block and what the variables hold there; it starts with what `args` gives
+pub data Reaches (B : Body) (args : State) : ℕ → State → Type 0 where
+  enter : (b : ℕ) → Reaches B args b args
+  assigns : {b x : ℕ} {σ : State} (o : Option Value) → Reaches B args b σ → In (b, x) B.0 → Reaches B args b (put σ x o)
+  goes : {b c : ℕ} {σ : State} → Reaches B args b σ → In (b, c) B.1 → Reaches B args c σ
+
+-- what was checked: every way into a block was followed back, and no block found so assigns the variable
+abbrev pub Kept : Body → (ℕ → ℕ → Bool) → Type 0
+Kept B C =
+    ((b c x : ℕ) → In (b, c) B.1 → C c x ≡ true → C b x ≡ true)
+      × ((b x : ℕ) → In (b, x) B.0 → C b x ≡ true → ⊥)
+
+-- So whatever ran before, a variable asked about holds what the caller gave.
+pub given_sound : (B : Body) (C : ℕ → ℕ → Bool) → Kept B C
+    → (args : State) (b : ℕ) (σ : State) → Reaches B args b σ
+    → (x : ℕ) → C b x ≡ true → σ x ≡ args x
+unfolding put
+given_sound B C k args b σ (enter _) x h = refl
+given_sound B C k args c σ (goes {b = b} r e) x h = given_sound B C k args b σ r x (k.0 b c x e h)
+given_sound B C k args b σ (assigns {x = y} {σ = τ} o r i) x h =
+    pick (given_sound B C k args b τ r x h) (eqb x y) refl
+  where
+    pick : τ x ≡ args x → (a : Bool) → eqb x y ≡ a → cond a o (τ x) ≡ args x
+    pick old false e = old
+    pick old true e = absurd (k.1 b y i (subst (λ z. C b z ≡ true) ((eqb-eq-true_iff x y).0 e) h))

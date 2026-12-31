@@ -42,7 +42,9 @@ fn lists_and_functions_are_the_objects_own() -> TestResult {
 fn only_a_converted_handle_goes_through_accessors() -> TestResult {
     let program = verified_program("widened_views_conversions", &[])?;
     ensure(
-        program.contains("p.0.borrow().value") && program.contains("q.smelt_read_value()"),
+        program.contains("smelt_typed_read(&p.0, \"value\",")
+            && !program.contains("p.smelt_read_value()")
+            && program.contains("q.smelt_read_value()"),
         format!("`p` is read directly and `q` through its accessor:\n{program}"),
     )
 }

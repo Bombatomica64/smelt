@@ -384,7 +384,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: parity-keys-${{ matrix.shard }}
-          path: target/parity/keys-${{ matrix.shard }}.txt
+          path: |
+            target/parity/keys-${{ matrix.shard }}.txt
+            target/parity/keys-${{ matrix.shard }}.pieces
           retention-days: 3
           if-no-files-found: error
 

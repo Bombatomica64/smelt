@@ -9,6 +9,8 @@
 //! what it is given: the list a caller passes is the one the method changes.
 //! Where none is, the closure is an erased function.
 
+use std::fmt::Write as _;
+
 use std::borrow::Cow;
 
 use super::*;
@@ -23,12 +25,23 @@ const METHOD: &str = "smelt_method";
 struct InstanceMethod<'mir> {
     /// The class of the instance.
     class: Symbol,
+    /// The type of the instance.
+    instance_ty: TypeId,
     /// The method, spelled in that class.
     function: Cow<'mir, MirFunction>,
     /// The function a call of it is, with the types the instance gives it.
     written: smelt_hir::FunctionType,
     /// Whether a call can name another instance for it to run on.
     takes_receiver: bool,
+}
+
+/// How a value `super.method` finds the instance its call names, and which
+/// body it runs on it.
+pub(super) struct SuperValueReceiver {
+    /// The expression of the instance, an `Option` of the declaring class.
+    pub(super) taken: String,
+    /// The Rust name of the declaring class's own body.
+    pub(super) body: String,
 }
 
 /// The statements that make a method's closure one function with every other
@@ -200,6 +213,7 @@ impl FunctionEmitter<'_> {
         };
         Ok(Some(InstanceMethod {
             class,
+            instance_ty: receiver_ty,
             function,
             written,
             takes_receiver: self.method_takes_receiver(class, method, receiver_ty),
@@ -220,6 +234,68 @@ impl FunctionEmitter<'_> {
             && record_coercion::type_round_trips_unknown(self.mir, self.context, instance_ty)
     }
 
+    /// The instance the call of this closure names, where the closure is
+    /// `super.method` read as a value and the call in it is the one of
+    /// `function` on the captured `receiver`. The function is the ancestor's, so
+    /// any instance of the ancestor's class is one it runs on.
+    pub(super) fn super_value_receiver(
+        &self,
+        function: &MirFunction,
+        receiver: &Operand,
+    ) -> Result<Option<SuperValueReceiver>, EmitError> {
+        let HirOrigin::ClassMethod { class, method, .. } = function.origin else {
+            return Ok(None);
+        };
+        let is_super_value = self
+            .closure
+            .and_then(|id| self.mir.closure(id))
+            .and_then(|closure| smelt_mir::this_channel::super_method_of(self.mir, closure))
+            .is_some_and(|of| of.id == function.id);
+        let (true, Some(own), Some(declared)) = (
+            is_super_value,
+            self.written_receiver_class(receiver)?,
+            crate::classes::class_self_type(self.mir, class),
+        ) else {
+            return Ok(None);
+        };
+        let at_base = crate::classes::inherited_type_substitution(self.mir, own, class);
+        let instance_ty = self.substitute_type_params_late(declared, &at_base);
+        if !self.method_takes_receiver(class, method, instance_ty) {
+            return Ok(None);
+        }
+        let body = match self.own_body_name(class, method) {
+            Some(copy) => copy,
+            None => self.method_rust_name(method)?,
+        };
+        Ok(Some(SuperValueReceiver {
+            taken: self.called_instance_expr(class, instance_ty)?,
+            body,
+        }))
+    }
+
+    /// The instance of `class`, at the type `instance_ty`, a call names, if it
+    /// names one. An object with an accessor for a field of the class is none, and
+    /// is not asked.
+    pub(super) fn called_instance_expr(
+        &self,
+        class: Symbol,
+        instance_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        let fields = crate::classes::find_class(self.mir, class)
+            .map_or_default(|declared| crate::classes::effective_class_fields(self.mir, declared));
+        let names = fields
+            .iter()
+            .filter(|field| field.visibility.is_own_property())
+            .filter_map(|field| self.symbol_source_name(field.name).ok())
+            .map(|name| format!("{name:?}"))
+            .collect::<Vec<_>>();
+        Ok(format!(
+            "smelt_called_on::<{}>(&[{}])",
+            self.rendered_type(instance_ty)?,
+            names.join(", ")
+        ))
+    }
+
     /// The call of `found`, named `method`, on the captured instance with the
     /// arguments `owned`.
     fn method_value_call(
@@ -232,13 +308,66 @@ impl FunctionEmitter<'_> {
         let name = self.method_rust_name(method)?;
         let turbofish = self.absence_turbofish(function, &[], function.params.len())?;
         let args = self.passed_to_method(function, &found.written.params, owned)?;
+        let on = |receiver: &str, called: &str| format!("{receiver}.{called}{turbofish}({args})");
+        if !found.takes_receiver {
+            return Ok(RustExpr::chain(on(RECEIVER, &name)).owned());
+        }
         // Taken before the arguments convert, which may call something.
-        let receiver = if found.takes_receiver {
-            format!("smelt_called_on().as_ref().unwrap_or(&{RECEIVER})")
-        } else {
-            RECEIVER.to_owned()
+        let named = self.called_instance_expr(found.class, found.instance_ty)?;
+        let Some(own) = self.own_body_name(found.class, method) else {
+            let receiver = format!("{named}.as_ref().unwrap_or(&{RECEIVER})");
+            return Ok(RustExpr::chain(on(&receiver, &name)).owned());
         };
-        Ok(RustExpr::chain(format!("{receiver}.{name}{turbofish}({args})")).owned())
+        // The function is the one the instance it was read from has, which may
+        // be an override. An instance the call names with that override runs it.
+        let bodies = self.overriding_bodies(found.class, method);
+        Ok(RustExpr::atom(format!(
+            "match {named} {{ \
+             Some(smelt_named) => {{ \
+             let smelt_body = |smelt_of: &str| match smelt_of {{ {bodies}_ => 0 }}; \
+             match smelt_body({RECEIVER}.0.smelt_class_name()) {{ \
+             0 => {own}, \
+             smelt_read if smelt_read == smelt_body(smelt_named.0.smelt_class_name()) => {same}, \
+             _ => {kept} }} }} \
+             None => {kept} }}",
+            own = on("smelt_named", &own),
+            same = on("smelt_named", &name),
+            kept = on(RECEIVER, &name),
+        )))
+    }
+
+    /// The name of the body `class` itself has of `method`, where a call of the
+    /// method may run a subclass's.
+    pub(super) fn own_body_name(&self, class: Symbol, method: Symbol) -> Option<String> {
+        crate::class_polymorphism::method_overridden_below(
+            self.mir,
+            self.context.polymorphic_classes(),
+            class,
+            method,
+        )
+        .then(|| crate::class_polymorphism::implementing_method(self.mir, class, method))
+        .flatten()
+        .and_then(|id| self.function_by_id(id))
+        .and_then(|function| crate::classes::super_copy_name(self.context, function))
+    }
+
+    /// The arms of a `match` on a class's name that number the bodies its
+    /// subclasses have of `method` in place of the one of `class`.
+    fn overriding_bodies(&self, class: Symbol, method: Symbol) -> String {
+        let body = |of| crate::class_polymorphism::implementing_method(self.mir, of, method);
+        let own = body(class);
+        let mut arms = String::new();
+        for below in crate::class_polymorphism::concrete_classes(
+            self.mir,
+            self.context.polymorphic_classes(),
+            class,
+        ) {
+            if let Some(id) = body(below).filter(|found| Some(*found) != own) {
+                let name = crate::class_identity::identity_literal(self.mir, below);
+                let _ = write!(arms, "{name} => {}, ", id.0.saturating_add(1));
+            }
+        }
+        arms
     }
 
     /// The instance `receiver_text` of `class`, for a closure to keep.

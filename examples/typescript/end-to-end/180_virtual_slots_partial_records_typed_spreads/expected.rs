@@ -799,6 +799,9 @@ fn smelt_panic_catch_enter() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(de
 /// Disarm the `catch` armed by [`smelt_panic_catch_enter`].
 #[allow(dead_code)]
 fn smelt_panic_catch_leave() { SMELT_PANIC_CATCH_DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+/// What `call` answers, or the panic a `catch` around it receives.
+#[allow(dead_code)]
+fn smelt_catch_panic<T>(call: impl FnOnce() -> T) -> ::std::thread::Result<T> { smelt_panic_catch_enter(); let caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(call)); smelt_panic_catch_leave(); caught }
 /// Report a Smelt throw only when no `catch` will receive it: an uncaught throw
 /// says what was thrown and exits 1, as Node does. Under `cargo test` it unwinds
 /// instead, so one test's throw fails that test and not the whole harness.
@@ -933,15 +936,37 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// What a string literal says.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltLiteral { Text(&'static str), Units(&'static [u16]) }
+
+/// The text of the literal `slot` belongs to, built when it is first read.
+#[allow(dead_code)]
+#[inline]
+fn smelt_literal_text(slot: &'static ::std::thread::LocalKey<::std::cell::Cell<Option<&'static JsString>>>, literal: SmeltLiteral) -> &'static JsString {
+    if let Some(text) = slot.get() { return text; }
+    let text = smelt_new_literal_text(literal);
+    slot.set(Some(text));
+    text
+}
+
+#[allow(dead_code)]
+#[cold]
+#[inline(never)]
+fn smelt_new_literal_text(literal: SmeltLiteral) -> &'static JsString {
+    Box::leak(Box::new(match literal { SmeltLiteral::Text(text) => JsString::from(text), SmeltLiteral::Units(units) => JsString::from_units(units) }))
+}
+
 /// The text of a string literal: built once, and lent to each evaluation.
 #[allow(unused_macros)]
 macro_rules! smelt_text {
     (@shared $text:expr) => {{
-        thread_local! { static TEXT: &'static JsString = Box::leak(Box::new($text)); }
-        TEXT.with(|text| *text)
+        thread_local! { static TEXT: ::std::cell::Cell<Option<&'static JsString>> = const { ::std::cell::Cell::new(None) }; }
+        smelt_literal_text(&TEXT, $text)
     }};
-    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
-    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+    ([$($unit:literal),*]) => { smelt_text!(@shared SmeltLiteral::Units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared SmeltLiteral::Text($text)) };
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
@@ -1831,7 +1856,7 @@ impl<T: Clone + Default + 'static> Parser<T> {
 
 impl YearParser {
     fn new() -> Self {
-    let mut this: Self = { let smelt_instance = YearParser(::std::rc::Rc::new(::std::cell::RefCell::new(YearParserInner { __smelt_base: ParserInner { _smelt_phantom: ::std::marker::PhantomData, validate: { let smelt_slot_callback = { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> bool { false }); smelt_default_callback }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(&f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: &f64| (smelt_slot_callback)(smelt_arg0.clone())); smelt_slot_adapted }, parse: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> Parsed<f64>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> Parsed<f64> { Default::default() }); smelt_default_callback }, fallback: { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { 0.0 }); smelt_default_callback } } }))); smelt_instance.0.borrow_mut().validate = { let smelt_slot_callback = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> bool { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.validate(smelt_arg0.clone()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(&f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: &f64| (smelt_slot_callback)(smelt_arg0.clone())); smelt_slot_adapted }; smelt_instance.0.borrow_mut().parse = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString) -> Parsed<f64>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> Parsed<f64> { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.parse(smelt_arg0.clone()) }); smelt_virtual_method }; smelt_instance.0.borrow_mut().fallback = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.fallback() }); smelt_virtual_method }; smelt_instance };
+    let mut this: Self = { let smelt_instance = YearParser(::std::rc::Rc::new(::std::cell::RefCell::new(YearParserInner { __smelt_base: ParserInner { _smelt_phantom: ::std::marker::PhantomData, validate: { let smelt_slot_callback = { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> bool { false }); smelt_default_callback }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(&f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: &f64| (smelt_slot_callback)(*smelt_arg0)); smelt_slot_adapted }, parse: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> Parsed<f64>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> Parsed<f64> { Default::default() }); smelt_default_callback }, fallback: { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { 0.0 }); smelt_default_callback } } }))); smelt_instance.0.borrow_mut().validate = { let smelt_slot_callback = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> bool { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.validate(smelt_arg0.clone()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(&f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: &f64| (smelt_slot_callback)(*smelt_arg0)); smelt_slot_adapted }; smelt_instance.0.borrow_mut().parse = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString) -> Parsed<f64>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> Parsed<f64> { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.parse(smelt_arg0.clone()) }); smelt_virtual_method }; smelt_instance.0.borrow_mut().fallback = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.fallback() }); smelt_virtual_method }; smelt_instance };
     let _smelt_tmp_1: Self = Self::__smelt_init_Parser(this);
     this = _smelt_tmp_1;
     return this;
@@ -1868,7 +1893,7 @@ impl YearParser {
 
 impl StrictYear {
     fn new() -> Self {
-    let mut this: Self = { let smelt_instance = StrictYear(::std::rc::Rc::new(::std::cell::RefCell::new(StrictYearInner { __smelt_base: YearParserInner { __smelt_base: ParserInner { _smelt_phantom: ::std::marker::PhantomData, validate: { let smelt_slot_callback = { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> bool { false }); smelt_default_callback }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(&f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: &f64| (smelt_slot_callback)(smelt_arg0.clone())); smelt_slot_adapted }, parse: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> Parsed<f64>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> Parsed<f64> { Default::default() }); smelt_default_callback }, fallback: { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { 0.0 }); smelt_default_callback } } } }))); smelt_instance.0.borrow_mut().validate = { let smelt_slot_callback = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> bool { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.validate(smelt_arg0.clone()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(&f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: &f64| (smelt_slot_callback)(smelt_arg0.clone())); smelt_slot_adapted }; smelt_instance.0.borrow_mut().parse = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString) -> Parsed<f64>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> Parsed<f64> { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.parse(smelt_arg0.clone()) }); smelt_virtual_method }; smelt_instance.0.borrow_mut().fallback = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.fallback() }); smelt_virtual_method }; smelt_instance };
+    let mut this: Self = { let smelt_instance = StrictYear(::std::rc::Rc::new(::std::cell::RefCell::new(StrictYearInner { __smelt_base: YearParserInner { __smelt_base: ParserInner { _smelt_phantom: ::std::marker::PhantomData, validate: { let smelt_slot_callback = { let smelt_default_callback: ::std::rc::Rc<dyn Fn(f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> bool { false }); smelt_default_callback }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(&f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: &f64| (smelt_slot_callback)(*smelt_arg0)); smelt_slot_adapted }, parse: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> Parsed<f64>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> Parsed<f64> { Default::default() }); smelt_default_callback }, fallback: { let smelt_default_callback: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { 0.0 }); smelt_default_callback } } } }))); smelt_instance.0.borrow_mut().validate = { let smelt_slot_callback = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: f64| -> bool { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.validate(smelt_arg0.clone()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(&f64) -> bool> = ::std::rc::Rc::new(move |smelt_arg0: &f64| (smelt_slot_callback)(*smelt_arg0)); smelt_slot_adapted }; smelt_instance.0.borrow_mut().parse = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString) -> Parsed<f64>> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> Parsed<f64> { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.parse(smelt_arg0.clone()) }); smelt_virtual_method }; smelt_instance.0.borrow_mut().fallback = { let smelt_virtual_receiver = ::std::rc::Rc::downgrade(&smelt_instance.0); let smelt_virtual_method: ::std::rc::Rc<dyn Fn() -> f64> = ::std::rc::Rc::new(move || -> f64 { let smelt_method_receiver = Self(smelt_virtual_receiver.upgrade().expect("a virtual method slot outlived its instance")); smelt_method_receiver.fallback() }); smelt_virtual_method }; smelt_instance };
     let _smelt_tmp_1: Self = Self::__smelt_init_YearParser(this);
     this = _smelt_tmp_1;
     return this;

@@ -258,11 +258,10 @@ impl ModuleBuilder<'_> {
         } else {
             return_ty
         };
+        let of_body = checked && instance.is_some();
+        let type_args = self.call_type_args(callee.item, call, of_body, (&args, body));
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(
-                callee.item,
-                self.call_type_args(callee.item, call, checked && instance.is_some()),
-            ),
+            kind: ExprKind::Item(callee.item, type_args),
             ty: self.ctx.krate.types.intern(Type::Function(function_ty)),
             span: self.span(named_at.start, named_at.end),
         });
@@ -660,6 +659,22 @@ impl ModuleBuilder<'_> {
                 )
             }) {
                 return None;
+            }
+            // The struct is the one the checker resolved the call at: `Box<T>`
+            // is `Box<Person>`, also where `T` stands in a literal within it.
+            if matches!(arg, Argument::ObjectExpression(_))
+                && let Some(hint) = implementation_hint
+                && builder.mentions_type_params(hint, callee_type_params)
+            {
+                let resolved = builder.checked_call_type_bindings(callee_type_params, call.span);
+                // A function that calls itself with its own `T` in the type has
+                // one body, whose `T` that is.
+                if !resolved
+                    .values()
+                    .any(|ty| builder.mentions_type_params(*ty, callee_type_params))
+                {
+                    return Some(builder.substitute_type_params(hint, &resolved));
+                }
             }
             if matches!(arg, Argument::RegExpLiteral(_)) {
                 selected_overload

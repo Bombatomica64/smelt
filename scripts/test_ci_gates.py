@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_ci_gates
 import ci_pin
 import parity_manifest
+import parity_pick
 import publish_order
 import check_clippy_ratchet
 import check_library_gate
@@ -802,6 +803,19 @@ class ParityManifest(unittest.TestCase):
             parity_manifest.current_prefix("", b"rustc 1")
         real = parity_manifest.KEY_SOURCE.read_text(encoding="utf-8")
         self.assertIn("-smelt-parity-crate-v", parity_manifest.current_prefix(real, b"rustc 1"))
+
+
+class ParityPick(unittest.TestCase):
+    """`parity_pick.py`."""
+
+    def test_the_picked_tests_have_every_piece(self):
+        lines = ["a::one 1 2", "a::two 2 3 4", "a::one 5", "a::none", "b::all_known", "b::same 3 4"]
+        self.assertEqual(parity_pick.pick(lines), (["a::one", "a::two"], []))
+        self.assertEqual(parity_pick.pick([]), ([], []))
+
+    def test_every_test_with_an_edited_runtime_item_runs(self):
+        lines = ["a::one runtime:1", "a::two runtime:1 2", "b::three runtime:1", "b::four 2"]
+        self.assertEqual(parity_pick.pick(lines), (["a::two"], ["a::one", "b::three"]))
 
 
 if __name__ == "__main__":

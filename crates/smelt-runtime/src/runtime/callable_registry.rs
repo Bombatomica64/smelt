@@ -594,16 +594,29 @@ fn smelt_callable_name_or<F: ?Sized>(function: &::std::rc::Rc<F>, fallback: &str
 
 // @smelt:item-end
 
-//~ The conversions of a function a generic class stores in a container, whatever
-//~ its signature (`crate::stored_shapes` in the Rust backend).
-// @smelt:item smelt_typed_callable when unknown & argument_aliases
+//~ The conversions of a function between its typed and its erased form. What
+//~ depends on the signature comes in as a function pointer, so a crate has one copy
+//~ of each for a function type, however many places convert it. A closure that
+//~ captured something would not be a pointer: the function it adapts is its
+//~ argument.
+// @smelt:item smelt_typed_callable when unknown & typed_callable
 /// The erased `value` as a typed function: the function it was erased from when
 /// that has this type, else `adapter` over it. `forwarder` wraps a function again,
 /// for a callable object that is not the function it holds.
+//~
+//~ An object recorded against the function it holds would own a path back to its
+//~ own key (object, `__smelt_call`, captured origin) and never be swept, so it is
+//~ recorded against the forwarding function, an allocation only the program holds.
+//~
+//~ An adapter of a plain erased function records that function as the one it
+//~ narrows, so erasing the adapter again answers the function itself, and a call
+//~ of it does not run both adapters. The function an erased one was made from
+//~ records nothing: the erased one wraps it, and an entry would keep its key alive.
+//~
+//~ Reading a value that holds no function is legal; only calling it throws.
 #[allow(dead_code)]
-fn smelt_typed_callable<F: ?Sized + 'static>(value: SmeltUnknown, adapter: impl FnOnce(::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> ::std::rc::Rc<F>, forwarder: impl FnOnce(::std::rc::Rc<F>) -> ::std::rc::Rc<F>) -> ::std::rc::Rc<F> {
-    let held = match &value { SmeltUnknown::Function(function) => Some(function.clone()), SmeltUnknown::Object(object) => match object.get("__smelt_call") { Some(SmeltUnknown::Function(function)) => Some(function), _ => None }, _ => None };
-    let Some(function) = held else { return adapter(::std::rc::Rc::new(|_| smelt_value_not_callable())); };
+fn smelt_typed_callable<F: ?Sized + 'static>(value: SmeltUnknown, adapter: fn(SmeltDynCallable) -> ::std::rc::Rc<F>, forwarder: fn(::std::rc::Rc<F>) -> ::std::rc::Rc<F>) -> ::std::rc::Rc<F> {
+    let Some(function) = smelt_erased_callable(&value) else { return adapter(::std::rc::Rc::new(|_| smelt_value_not_callable())); };
     let identity = smelt_canonical_function_identity(&function);
     let is_object = matches!(value, SmeltUnknown::Object(_));
     let callback = match smelt_restore_function_origin::<::std::rc::Rc<F>>(&function) {
@@ -615,11 +628,13 @@ fn smelt_typed_callable<F: ?Sized + 'static>(value: SmeltUnknown, adapter: impl 
     smelt_link_function_identity_key(&callback, identity);
     callback
 }
+// @smelt:item-end
 
+// @smelt:item smelt_erase_callable when unknown & erased_callable
 /// The typed `function` as an erased value: the value it was narrowed from, else
 /// `adapter` over it, one JavaScript function with it.
 #[allow(dead_code)]
-fn smelt_erase_callable<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, length: f64, adapter: impl FnOnce(::std::rc::Rc<F>) -> ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> SmeltUnknown {
+fn smelt_erase_callable<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, length: f64, adapter: fn(::std::rc::Rc<F>) -> SmeltDynCallable) -> SmeltUnknown {
     if let Some(object) = smelt_lookup_callable_object(&function) { return object; }
     let identity = smelt_canonical_function_identity(&function);
     let origin = function.clone();

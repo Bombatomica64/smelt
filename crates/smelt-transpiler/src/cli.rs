@@ -315,11 +315,12 @@ fn run_command(args: Args) -> CliResult<()> {
             pipeline::print_hir(&lowered.krate, &lowered.modules, mode);
         }
         Command::DumpMir { file } => {
-            let lowering = match file {
-                Some(path) => ManifestLowering::for_file(&path)?,
-                None => {
-                    ManifestLowering::for_manifest(&load_config(&manifest_path)?, &manifest_path)?
-                }
+            let config;
+            let lowering = if let Some(path) = file {
+                ManifestLowering::for_file(&path)?
+            } else {
+                config = load_config(&manifest_path)?;
+                ManifestLowering::for_manifest(&config, &manifest_path)?
             };
             let lowered = lowering.check()?.into_measured().lower()?;
             pipeline::print_mir(&lowered.krate)?;

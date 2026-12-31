@@ -77,7 +77,7 @@ fn map_object_keys_compare_by_identity_not_structure() {
     // Primitive keys still compare by value. The keys are typed `unknown` so they
     // flow as erased `SmeltUnknown` — the exact key representation `isEqualWith`'s
     // cycle-guard `stack` uses, where object identity is resolved by
-    // `SmeltJsKeyEq::same_js_key`'s object arm (stable `id`), not structure.
+    // `SmeltKey::same_key`'s object arm (stable `id`), not structure.
     let source = r#"
 import { test, expect } from "vitest";
 test("distinct object keys held separately", () => {

@@ -413,7 +413,7 @@ impl SmeltPyStat {
 }
 impl ::std::fmt::Display for SmeltPyStat { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) } }
 // @smelt:if js_keyed
-impl SmeltJsKeyEq for SmeltPyStat { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for SmeltPyStat { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:end
 // @smelt:if unknown
 // @smelt:if py_value
@@ -447,7 +447,7 @@ impl SmeltPyRepr for SmeltPyPath {
     fn py_str(&self) -> String { self.text() }
 }
 // @smelt:if js_keyed
-impl SmeltJsKeyEq for SmeltPyPath { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for SmeltPyPath { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:end
 impl ::std::fmt::Display for SmeltPyPath { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.0.to_string_lossy()) } }
 // @smelt:if unknown

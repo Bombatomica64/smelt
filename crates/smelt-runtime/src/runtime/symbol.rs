@@ -66,12 +66,13 @@ impl ::std::fmt::Display for SmeltSymbol { fn fmt(&self, formatter: &mut ::std::
 //~ source expression produces it.
 impl Default for SmeltSymbol { fn default() -> Self { Self::from_spelling("Symbol()@0") } }
 impl IntoSmeltUnknown for SmeltSymbol { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Symbol(self.0) } }
+smelt_key_by_erasure!(&SmeltSymbol);
 impl IntoSmeltUnknown for &SmeltSymbol { fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Symbol(self.0.clone()) } }
 //~ A checked cast: an erased value that is not a symbol is a type error the
 //~ source's own annotation ruled out, and it keeps the placeholder rather
 //~ than inventing a symbol from a string.
 impl SmeltFromUnknown for SmeltSymbol { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "symbol"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "symbol") { SmeltUnknown::Symbol(spelling) => Self(spelling), _ => Self::default() } } }
-impl SmeltJsKeyEq for SmeltSymbol { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for SmeltSymbol { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsStrictEq for SmeltSymbol { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 
 // @smelt:item-end
@@ -114,7 +115,7 @@ mod smelt_prop_key {
     impl ::std::fmt::Display for SmeltPropKey { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match &self.0 { SmeltPropKeyRepr::String(text) => formatter.write_str(&text.to_string_lossy()), SmeltPropKeyRepr::Symbol(symbol) => write!(formatter, "{symbol}") } } }
     //~ Only a placeholder for a slot codegen declares before its first write.
     impl Default for SmeltPropKey { fn default() -> Self { Self(SmeltPropKeyRepr::String(JsString::new())) } }
-    impl SmeltJsKeyEq for SmeltPropKey { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+    impl SmeltKey for SmeltPropKey { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
     //~ Deliberately no `IntoSmeltUnknown`/`SmeltFromUnknown` here: those are
     //~ what `SmeltJsMap<K, _>`'s MAP adapters require of `K`, and a record
     //~ keyed by property keys is an object, not a Map. Without them the two
@@ -305,6 +306,7 @@ mod smelt_prop_key {
     //~ The erasure adapters copy, since `V` changes representation; the
     //~ emitter erases an `unknown`-valued record through `share_unknown`
     //~ instead, which keeps it one object.
+    smelt_key_by_erasure!({ V: IntoSmeltUnknown + Clone } SmeltPropKeyRecord<V>);
     impl<V: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltPropKeyRecord<V> { fn into_smelt_unknown(self) -> SmeltUnknown { self.to_unknown_with(IntoSmeltUnknown::into_smelt_unknown) } }
     impl<V: SmeltFromUnknown> SmeltFromUnknown for SmeltPropKeyRecord<V> { fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_unknown_with(value, V::smelt_from_unknown) } }
 }

@@ -315,6 +315,13 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "text_entries" => {
             Some(demand.has(Need::UntypedDictionary) || demand.has(Need::UntypedEntries))
         }
+        // A generic class converts the functions it stores through both.
+        "typed_callable" => {
+            Some(demand.has(Need::TypedCallable) || demand.has(Need::ArgumentAliases))
+        }
+        "erased_callable" => {
+            Some(demand.has(Need::ErasedCallable) || demand.has(Need::ArgumentAliases))
+        }
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
         "crypto_any" => Some(
@@ -352,21 +359,9 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // An erased object can stay the store behind a typed dictionary.
         "viewed_objects" => Some(demand.has(Need::AccessorDicts) || demand.has(Need::MixedEntries)),
         // The items of a wide tuple, one by one.
-        "tuple_positions" => Some(
-            flag_for(demand, facts, "py_tuple_keys") == Some(true)
-                || flag_for(demand, facts, "nested_containers") == Some(true),
-        ),
+        "tuple_positions" => Some(flag_for(demand, facts, "nested_containers") == Some(true)),
         // An `Option` method that reads its payload by value clones it.
-        "optional_clones" => Some(
-            demand.has(Need::JsonTyped)
-                || demand.has(Need::NestedAbsence)
-                || demand.has(Need::PyDictOrder)
-                || demand.has(Need::NullishTest),
-        ),
-        // An optional compares its value as a set member by the value's own rule.
-        "optional_members" => {
-            Some(demand.has(Need::NestedAbsence) || demand.has(Need::PyDictOrder))
-        }
+        "optional_clones" => Some(demand.has(Need::JsonTyped) || demand.has(Need::NullishTest)),
         // Likewise for a typed array's live erased view.
         "live_arrays" => Some(demand.has(Need::LiveArrays) && demand.has(Need::Unknown)),
         // A conversion whose failure is an answer.
@@ -425,10 +420,15 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "js_key_order" => Some(!demand.has(Need::PyDictOrder)),
         // A Python program's tuples are set members and dict keys by value.
         "py_tuple_keys" => Some(demand.has(Need::PyDictOrder)),
-        // A key that may be absent; a Python program always has the rule.
-        "optional_keys" => Some(demand.has(Need::OptionalKeys) || demand.has(Need::PyDictOrder)),
-        // Both a tuple's JSON text and its member test read items by borrow.
-        "cloned_tuple_items" => Some(demand.has(Need::JsonTyped) || demand.has(Need::PyDictOrder)),
+        // A key that may be absent; a Python program always has the rule, and so
+        // has one whose optional values erase.
+        "optional_keys" => Some(
+            demand.has(Need::OptionalKeys)
+                || demand.has(Need::PyDictOrder)
+                || demand.has(Need::Unknown),
+        ),
+        // A tuple's JSON text reads its items by borrow.
+        "cloned_tuple_items" => Some(demand.has(Need::JsonTyped)),
         _ => need_of_flag(name).map(|need| demand.has(need)),
     }
 }
@@ -459,6 +459,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "record_views" => Need::RecordViews,
         "list_length" => Need::ListLength,
         "list_walks" => Need::ListWalks,
+        "map_views" => Need::MapViews,
         "py_list_sort" => Need::PyListSort,
         "bigint" => Need::BigInt,
         "wide_tuple" => Need::WideTuple,
@@ -495,6 +496,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_object_eq" => Need::PyObjectEq,
         "py_object_hash" => Need::PyObjectHash,
         "py_unhashable" => Need::PyUnhashable,
+        "py_unhashable_containers" => Need::PyUnhashableContainers,
         "py_list_store" => Need::PyListStore,
         "py_nested_exception" => Need::PyNestedException,
         "py_qualified_name" => Need::PyQualifiedName,
@@ -559,6 +561,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "python_division" => Need::PythonDivision,
         "python_dict_read" => Need::PythonDictRead,
         "py_walk" => Need::PyWalk,
+        "py_number_key" => Need::PyNumberKey,
         "slot_walk" => Need::SlotWalk,
         "python_list_read" => Need::PythonListRead,
         "python_unpack" => Need::PythonUnpack,
@@ -635,6 +638,10 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "untyped_items" => Need::UntypedItems,
         "untyped_dictionary" => Need::UntypedDictionary,
         "untyped_entries" => Need::UntypedEntries,
+        "callable_handle_read" => Need::CallableHandleRead,
+        "callable_handle_of" => Need::CallableHandleOf,
+        "date_from_parts" => Need::DateFromParts,
+        "time_value" => Need::TimeValue,
         "prototype_members" => Need::PrototypeMembers,
         "prototype_to_json" => Need::PrototypeToJson,
         "number_locale" => Need::NumberLocale,

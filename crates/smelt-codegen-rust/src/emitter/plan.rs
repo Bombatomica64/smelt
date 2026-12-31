@@ -126,9 +126,14 @@ impl RepresentationPlan {
                  it were made without",
             ));
         }
-        trace_decision("final", Some(plan.generics.function_count()));
-        plan.generics.trace_uses(mir);
         Ok(plan)
+    }
+
+    /// With `SMELT_GENERIC_DECISION_TRACE` set, print what this plan, the last one of
+    /// `mir`, decided.
+    pub(crate) fn trace(&self, mir: &Mir) {
+        trace_decision("final", Some(self.generics.function_count()));
+        self.generics.trace_uses(mir);
     }
 
     /// What `mir` needs of the runtime for its generic items, which `context`
@@ -140,7 +145,7 @@ impl RepresentationPlan {
         if context.a_bound_read_is_erased(mir) {
             return Ok(known.with_need(Need::ErasedAnswer));
         }
-        if context.demand.has(Need::Unknown) || !runtime_demand::has_type_parameters(mir) {
+        if context.demand.has(Need::Unknown) || !runtime_demand::asks_each_operation(mir) {
             return Ok(known);
         }
         let is_needed = !context.generics.borrow().uses().is_empty()
@@ -241,7 +246,6 @@ impl RepresentationPlan {
     }
 
     /// Which type parameters are Rust generics.
-    #[cfg(test)]
     pub(crate) const fn generics(&self) -> &GenericDecision {
         &self.generics
     }

@@ -928,8 +928,10 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
                 let source = self.source(operand)?;
                 match self.types.past_optional(source.ty) {
                     Some(Type::Function(function)) => Some(self.answer(value, function.return_ty)),
-                    Some(Type::Unknown) if is_callee(value, operand) => Some(source),
-                    _ if is_callee(value, operand) || answers_only(value) => None,
+                    Some(Type::Unknown) if crate::item_use::is_callee(value, operand) => {
+                        Some(source)
+                    }
+                    _ if crate::item_use::is_callee(value, operand) || answers_only(value) => None,
                     _ => elements(operand),
                 }
             }));
@@ -1256,15 +1258,6 @@ const fn caller_side_slot(kind: &StaticArgumentKind) -> Option<TypeId> {
         } => Some(*slot),
         _ => None,
     }
-}
-
-/// Whether `operand` is the function `value` calls.
-fn is_callee(value: &Rvalue, operand: &Operand) -> bool {
-    matches!(value,
-        Rvalue::ClosureCall { callee, .. }
-        | Rvalue::ClosureCallSpread { callee, .. }
-        | Rvalue::ClosureCallRest { callee, .. }
-        if std::ptr::eq(callee, operand))
 }
 
 /// Whether the result of `value` is what a function answered, and holds

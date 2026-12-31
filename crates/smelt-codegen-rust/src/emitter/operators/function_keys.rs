@@ -117,7 +117,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether two keys are of one function.
-    fn same_function_key(&self, left: &str, right: &str) -> RustExpr {
+    pub(in crate::emitter) fn same_function_key(&self, left: &str, right: &str) -> RustExpr {
         RustExpr::loose(if self.context.demand().has(Need::FunctionIdentity) {
             format!("smelt_function_identity_of({left}) == smelt_function_identity_of({right})")
         } else {

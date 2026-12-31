@@ -9,6 +9,7 @@ pub mod Closure
 pub mod Compared
 pub mod Complete
 pub mod Copies
+pub mod Crossed
 pub mod Cycle
 pub mod Default
 pub mod Differ
@@ -19,6 +20,7 @@ pub mod Fewest
 pub mod Flow
 pub mod Forget
 pub mod Generics
+pub mod GivenValues
 pub mod Halve
 pub mod Handles
 pub mod HeldValues
@@ -28,8 +30,10 @@ pub mod Integers
 pub mod Interval
 pub mod Keys
 pub mod Loan
+pub mod MissingAnswers
 pub mod Moved
 pub mod Names
+pub mod Objects
 pub mod Open
 pub mod Places
 pub mod Plain
@@ -43,6 +47,7 @@ pub mod Settled
 pub mod Sharing
 pub mod Shrink
 pub mod Store
+pub mod StoredParams
 pub mod Sum
 pub mod Table
 pub mod Tuples

@@ -916,11 +916,11 @@ if (entry instanceof File) {
     );
 }
 
-/// A generated union emits `SmeltJsKeyEq`, so it can be used as a map key.
+/// A generated union emits `SmeltKey`, so it can be used as a map key.
 ///
 /// Map keys are compared through the erased JavaScript key-equality projection.
 /// Without the impl, any generated map keyed by a union fails with "the trait
-/// bound `SmeltUnionN: SmeltJsKeyEq` is not satisfied" — which is what
+/// bound `SmeltUnionN: SmeltKey` is not satisfied" — which is what
 /// es-toolkit's `keyBy` specs hit.
 #[test]
 fn generated_unions_emit_js_key_equality() {
@@ -933,7 +933,7 @@ m.set(pick(true), 1);
     );
 
     assert!(
-        source.contains("SmeltJsKeyEq for SmeltUnion"),
+        source.contains("smelt_key_by_erasure!(SmeltUnion"),
         "a generated union must support JavaScript key equality:\n{source}"
     );
     assert!(
@@ -1158,11 +1158,11 @@ console.log(widen("a"), narrow(1));
         rest[..rest.find("\n}\n").unwrap_or(rest.len())].to_owned()
     };
     let narrow = body("narrow");
-    assert!(narrow.contains("catch_unwind"), "{narrow}");
+    assert!(narrow.contains("smelt_catch_panic("), "{narrow}");
     assert!(
         narrow.contains("(_) => smelt_throw_union_arm(\"string\", \"number\")"),
         "{narrow}"
     );
     let widen = body("widen");
-    assert!(!widen.contains("catch_unwind"), "{widen}");
+    assert!(!widen.contains("smelt_catch_panic("), "{widen}");
 }

@@ -127,6 +127,11 @@ pub struct Crate {
     /// a crate-unique `f__module_<id>` item reports `"f"`).
     #[serde(default)]
     pub function_js_names: Vec<(ItemId, Symbol)>,
+    /// The type parameters that a function value's signature lists as its own, by the
+    /// symbols its body or a call's answer has for them ([`crate::own_params`]), each
+    /// with its symbol in the signature.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_params: Vec<(Symbol, Symbol)>,
     /// The JavaScript name of each class declared by another one: the class
     /// `class Inner {}` bound by `const Outer = class Inner {}` reports
     /// `"Inner"`. Keyed by the class's symbol.
@@ -234,7 +239,7 @@ impl Crate {
     /// nothing.
     #[must_use]
     pub fn asking_values(&self, kept: &dyn Fn(crate::TypeId, Symbol) -> bool) -> Option<Self> {
-        let is_kept = |body: &crate::Body, value| {
+        let is_kept = |body: &Body, value| {
             body.handed_properties(value).any(|(receiver, field)| {
                 body.expression(receiver)
                     .is_some_and(|object| kept(object.ty, field))
