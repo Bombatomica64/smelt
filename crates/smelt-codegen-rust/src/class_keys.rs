@@ -165,6 +165,7 @@ fn python_key_is_typed(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> boo
                 Some(
                     StdlibClass::PyException
                     | StdlibClass::PyFrozenSet
+                    | StdlibClass::PyRangeObject
                     | StdlibClass::PyDictView
                     | StdlibClass::PyDeque
                     | StdlibClass::PyCounter

@@ -520,7 +520,7 @@ impl FunctionEmitter<'_> {
 
     /// The test that an optional of type `ty`, whose present value is an
     /// `inner`, is the absent value `other`.
-    fn absence_test(
+    pub(in crate::emitter) fn absence_test(
         &self,
         ty: TypeId,
         inner: TypeId,
@@ -1135,7 +1135,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Writes `test` of the optional `value`.
-    fn write_absence_test(test: AbsenceTest, value: &RustExpr) -> RustExpr {
+    pub(in crate::emitter) fn write_absence_test(test: AbsenceTest, value: &RustExpr) -> RustExpr {
         match test {
             AbsenceTest::Constant(answer) => RustExpr::path(answer.to_string()),
             AbsenceTest::Missing => value.postfix(".is_none()"),

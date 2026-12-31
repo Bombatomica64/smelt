@@ -894,10 +894,16 @@ impl ModuleBuilder<'_> {
 
     /// `(*pair, 3)`: the tuple of the items of each.
     fn unpacked_tuple(&mut self, tuple: &ruff_python_ast::ExprTuple, type_hint: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        for item in tuple.elts.iter().filter(|item| item.is_starred_expr()) {
-            if !matches!(item, Expr::Starred(starred) if self.unpacked_type(&starred.value, body).is_some_and(|ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Tuple(_))))) {
-                return Err(SmeltError::unsupported(self.span(item.range()), "a tuple display unpacks only a tuple whose number of items is known"));
-            }
+        let mut is_known = |this: &mut Self, item: &Expr| match item {
+            Expr::Starred(starred) => this.unpacked_type(&starred.value, body).is_some_and(|ty| matches!(this.ctx.krate.types.get(ty), Some(Type::Tuple(_)))),
+            _ => true,
+        };
+        // Only the run tells how many items it has: `(*items, 1)`.
+        if !tuple.elts.iter().all(|item| is_known(self, item)) {
+            let declared = type_hint.and_then(|slot| self.declared_tuple(slot));
+            let slot = declared.map(|item| self.intern_type(Type::List(item)));
+            let list = self.expression_with_hint(&Self::list_display(tuple.elts.clone(), tuple.range), body, slot)?;
+            return Ok(self.tuple_of_items(list, body));
         }
         self.unpacked_display(&tuple.elts, |elts| Self::tuple_display(elts, tuple.range), type_hint, body)
     }

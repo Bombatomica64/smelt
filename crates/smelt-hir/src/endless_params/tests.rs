@@ -4,8 +4,8 @@ use serde_json::Value;
 
 use super::EndlessParams;
 use crate::{
-    Crate, Field, FileId, Interface, Item, Span, Type, TypeId, TypeInterner, TypeParamDef,
-    Visibility,
+    Crate, Field, FileId, Interface, Item, Language, Module, SourceFile, Span, Type, TypeId,
+    TypeInterner, TypeParamDef, Visibility,
 };
 
 /// Adds `interface name<T..> { at0: field0; .. }` to `krate`, whose fields `held` makes of the
@@ -67,7 +67,7 @@ fn endless(krate: &Crate) -> Vec<String> {
     let mut found = EndlessParams::default();
     found.extend_from(krate);
     let each = found.0.iter();
-    each.flat_map(|(name, own)| own.keys().map(move |at| format!("{name}.{at}")))
+    each.flat_map(|(name, own)| own.params.keys().map(move |at| format!("{name}.{at}")))
         .collect()
 }
 
@@ -203,4 +203,44 @@ fn an_erased_parameter_is_unknown_in_every_type() {
     let level = instance(&mut again, "Level", vec![text, number]);
     assert_eq!(level, instance(&mut again, "Level", vec![text, unknown]));
     assert_ne!(level, instance(&mut again, "Level", vec![number, unknown]));
+}
+
+/// In a Python module it is any value of Python.
+#[test]
+fn an_erased_parameter_is_any_value_of_its_language() {
+    for (language, any) in [
+        (Language::TypeScript, Type::Unknown),
+        (Language::Python, Type::PyValue),
+    ] {
+        let mut krate = Crate::default();
+        krate.push_module(Module::new(
+            "main",
+            SourceFile {
+                file: FileId(0),
+                path: "main".into(),
+                language,
+            },
+        ));
+        declare(&mut krate, "Nest", 1, |krate, own| {
+            let given = own.iter().map(|own| krate.types.intern(Type::List(*own)));
+            let given = given.collect();
+            vec![instance(krate, "Nest", given)]
+        });
+        let mut found = EndlessParams::default();
+        assert!(found.extend_from(&krate));
+        let mut again = Crate::default();
+        found.erase_in(&mut again);
+        let [text, erased] = [Type::String, any].map(|ty| again.types.intern(ty));
+        let nest = instance(&mut again, "Nest", vec![text]);
+        let class = again.symbols.intern("Nest");
+        assert_eq!(
+            again.types.get(nest),
+            Some(&Type::Class {
+                name: class,
+                args: vec![erased]
+            }),
+            "{language:?}"
+        );
+        assert_eq!(again.types.erased_positions(class), [0]);
+    }
 }

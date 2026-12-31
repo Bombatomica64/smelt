@@ -1,0 +1,57 @@
+a
+o.keys OrderedDict mutated during iteration
+1
+o.values OrderedDict mutated during iteration
+b
+o OrderedDict mutated during iteration
+b 2
+o.items OrderedDict mutated during iteration
+a 1
+d.items dictionary changed size during iteration
+a
+d dictionary changed size during iteration
+1
+c.values dictionary changed size during iteration
+a
+c dictionary changed size during iteration
+{'a': 7, 'b': 7, 'q': 7, 'ax': 7}
+moved OrderedDict mutated during iteration
+held OrderedDict mutated during iteration
+1
+deque mutated during iteration
+last deque mutated during iteration
+deque([9, 2])
+next deque mutated during iteration
+1 value ok [0]
+1 new ok [0]
+1 clear ok [0]
+1 pop ok [0]
+1 move ok [0]
+1 last ok [0]
+1 first ok [0]
+1 popitem ok [0]
+1 default ok [0]
+2 value ok [0, 1]
+2 new OrderedDict mutated during iteration [0]
+2 clear OrderedDict mutated during iteration [0]
+2 pop OrderedDict mutated during iteration [0]
+2 move OrderedDict mutated during iteration [0]
+2 last ok [0, 1]
+2 first ok [0, 1]
+2 popitem OrderedDict mutated during iteration [0]
+2 default ok [0, 1]
+3 value ok [0, 1, 2]
+3 new OrderedDict mutated during iteration [0]
+3 clear OrderedDict mutated during iteration [0]
+3 pop OrderedDict mutated during iteration [0]
+3 move OrderedDict mutated during iteration [0]
+3 last ok [0, 1, 2]
+3 first OrderedDict mutated during iteration [0, 1]
+3 popitem OrderedDict mutated during iteration [0]
+3 default ok [0, 1, 2]
+ok ['a']
+OrderedDict mutated during iteration ['a']
+dictionary changed size during iteration ['a']
+a=1 b=2
+dictionary changed size during iteration
+['a', 'b', 'c'] {1, 2} ['x', 'y']

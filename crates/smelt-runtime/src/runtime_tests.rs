@@ -3323,6 +3323,28 @@ mod key_family {
         keep_the_law(&[&[frozen(&[0.0, 1.0]), frozen(&[1.0, -0.0])], &[frozen(&[0.0])], &[frozen(&[])]]);
     }
 
+    /// A Python `range` is the numbers it is: its stop is none of them, its step is
+    /// told by two, and nothing of an empty one is. So is one inside a tuple.
+    #[test]
+    fn python_ranges_are_keys_by_their_numbers() {
+        let past = &SmeltPyInt::from(i64::MAX) * &SmeltPyInt::from(4_i64);
+        let of = |start: i64, stop: i64, step: i64| SmeltPyRangeObject::new(&SmeltPyInt::from(start), &SmeltPyInt::from(stop), &SmeltPyInt::from(step));
+        let far = |more: i64, step: i64| SmeltPyRangeObject::new(&past, &(&past + &SmeltPyInt::from(more)), &SmeltPyInt::from(step));
+        let kinds = [
+            vec![of(0, 0, 1), of(5, 2, 1), of(9, 9, 4), of(2, 5, -1)],
+            vec![of(0, 3, 2), of(0, 4, 2)],
+            vec![of(0, 3, 1)],
+            vec![of(7, 8, 3), of(7, 9, 5), of(7, 6, -1)],
+            vec![of(5, 0, -2), of(5, -1, -2)],
+            vec![of(1, 6, 2)],
+            vec![far(5, 3), far(6, 3)],
+            vec![far(1, 1), far(4, 9)],
+        ];
+        keep_the_law(&kinds.each_ref().map(Vec::as_slice));
+        let held = kinds.map(|kind| kind.into_iter().map(|range| (1.0, range)).collect::<Vec<_>>());
+        keep_the_law(&held.each_ref().map(Vec::as_slice));
+    }
+
     /// An absence is one key, `undefined` held by a value included, and `null`
     /// another.
     #[test]

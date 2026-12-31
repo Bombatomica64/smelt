@@ -388,6 +388,7 @@ impl FunctionEmitter<'_> {
             .then(nothing),
             Rvalue::FunctionName { .. }
             | Rvalue::CollectionNext { .. }
+            | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::RemovalCount { .. } => Some(nothing()),
 
             // Into a list, out of one, or from one to another.
@@ -618,7 +619,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::BuiltinNamespace { .. }
             | Rvalue::ByteArrayOp { .. }
             | Rvalue::CallableObjectAssign { .. }
-            | Rvalue::CheckedCollectionNext { .. }
             | Rvalue::ClassValue { .. }
             | Rvalue::ClosureCallRest { .. }
             | Rvalue::ClosureCallSpread { .. }

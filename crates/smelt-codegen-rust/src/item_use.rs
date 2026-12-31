@@ -611,6 +611,12 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::Elements
             | PyCollectionMethod::RangeHasNext
             | PyCollectionMethod::RangeNext
+            | PyCollectionMethod::RangeWalk
+            | PyCollectionMethod::RangeLen
+            | PyCollectionMethod::RangeStart
+            | PyCollectionMethod::RangeStop
+            | PyCollectionMethod::RangeStep
+            | PyCollectionMethod::Slice
             | PyCollectionMethod::Reversed
             | PyCollectionMethod::Total => Self::new(Answer::Moves),
             PyCollectionMethod::Set | PyCollectionMethod::SetDefault => keyed().stores(args.get(1)),
@@ -637,4 +643,13 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::Equals => Self::new(Answer::Compares),
         }
     }
+}
+
+/// Whether `operand` is the function `value` calls.
+pub(crate) fn is_callee(value: &Rvalue, operand: &Operand) -> bool {
+    matches!(value,
+        Rvalue::ClosureCall { callee, .. }
+        | Rvalue::ClosureCallSpread { callee, .. }
+        | Rvalue::ClosureCallRest { callee, .. }
+        if std::ptr::eq(callee, operand))
 }

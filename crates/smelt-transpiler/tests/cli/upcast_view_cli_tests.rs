@@ -328,7 +328,7 @@ fn a_widened_leaf_subclass_upcasts_to_its_base_as_the_same_object() -> TestResul
         "the leaf keeps its concrete handle",
     )?;
     ensure(
-        all.contains("Setter(match wide.clone().smelt_view() { Some(smelt_view) => smelt_view.smelt_as_Setter(), None => wide.0.clone() })"),
+        all.contains("Setter({ let smelt_upcast = wide.clone(); match smelt_upcast.smelt_view() { Some(smelt_view) => smelt_view.smelt_as_Setter(), None => smelt_upcast.0.clone() } })"),
         "a placeholder upcasts through its view",
     )
 }
