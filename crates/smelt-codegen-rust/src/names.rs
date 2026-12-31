@@ -367,13 +367,16 @@ fn render(spelling: Spelling<'_>, space: NameSpace) -> String {
 
 /// Escapes a spelling into a Rust identifier of `space`.
 ///
-/// Characters Rust does not allow become `_`, a leading digit becomes `_`; a
-/// SOURCE name carrying an emitter prefix is moved out of it (`src_`/`Src`),
-/// while a synthesized one keeps it; then a keyword, a prelude or runtime
-/// crate-root name, `_` and (for members) a trait method the emitter calls
-/// take a trailing `_` until free.
+/// Characters Rust does not allow become `_`, a leading digit becomes `_`; a type
+/// starts with a capital; a SOURCE name carrying an emitter prefix is moved out
+/// of it (`src_`/`Src`), while a synthesized one keeps it; then a keyword, a
+/// prelude or runtime crate-root name, `_` and (for members) a trait method the
+/// emitter calls take a trailing `_` until free.
 fn escape(spelling: Spelling<'_>, space: NameSpace) -> String {
     let mut out = sanitize(spelling.text());
+    if space == NameSpace::Types {
+        capitalize(&mut out);
+    }
     if matches!(spelling, Spelling::Source(_))
         && space.reserves_emitter_prefixes()
         && reserved::has_emitter_prefix(&out)
@@ -391,6 +394,18 @@ fn escape(spelling: Spelling<'_>, space: NameSpace) -> String {
         out.push('_');
     }
     out
+}
+
+/// Makes the first letter of a type's name a capital, as Rust writes types.
+///
+/// A class is a tuple struct, whose name no parameter or `let` of the crate may
+/// have (E0530): `class f` as `struct f` broke every runtime function with a
+/// parameter `f`. Parameters and locals start with a small letter.
+fn capitalize(name: &mut str) {
+    let first = name.len() - name.trim_start_matches('_').len();
+    if let Some(letter) = name.get_mut(first..=first) {
+        letter.make_ascii_uppercase();
+    }
 }
 
 /// Replaces every character Rust does not allow in an identifier with `_`.
@@ -423,6 +438,18 @@ mod tests {
         let user = scope.claim(src("Box_"));
         assert_eq!(boxed.as_str(), "Box_");
         assert_eq!(user.as_str(), "Box__1");
+    }
+
+    /// A type starts with a capital, past any `_`, and stays apart from the one
+    /// that had the capital in the source.
+    #[test]
+    fn a_type_starts_with_a_capital() {
+        assert_eq!(escape(src("f"), NameSpace::Types), "F");
+        assert_eq!(escape(src("_left"), NameSpace::Types), "_Left");
+        assert_eq!(escape(src("f"), NameSpace::Values), "f");
+        let mut scope = NameScope::new(NameSpace::Types);
+        assert_eq!(scope.claim(src("f")).as_str(), "F");
+        assert_eq!(scope.claim(src("F")).as_str(), "F_1");
     }
 
     /// `$` and `_` sanitize to the wildcard; both escape and stay distinct.
