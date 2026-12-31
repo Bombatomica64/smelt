@@ -128,7 +128,7 @@ impl ModuleBuilder<'_> {
         // module `TypeVar`s its annotations name) are type parameters while
         // its signature and body lower, and the item declares them.
         let type_param_names = self.function_type_param_names(func);
-        let enclosing = std::mem::replace(&mut self.function_type_params, type_param_names.clone());
+        let enclosing = std::mem::replace(&mut self.function_type_params, ScopedParams::of(type_param_names.clone()));
         let enclosing_bounds = self.enter_bounds(&type_param_names, func.type_params.as_deref(), ParamBounds::new());
         let lowered = self.function_def_inner(func, &type_param_names);
         self.param_bounds = enclosing_bounds;

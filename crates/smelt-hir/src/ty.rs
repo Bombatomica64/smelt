@@ -765,8 +765,8 @@ pub struct TypeInterner {
     erased_params: Vec<ErasedParams>,
 }
 
-/// A record or class, and the positions of its type arguments that are erased.
-type ErasedParams = (Symbol, Vec<usize>);
+/// A record or class, the positions of its type arguments that are erased, and what they are.
+type ErasedParams = (Symbol, Vec<usize>, Type);
 
 /// The first id of a mentioned type; ids of `types` and `late` stay below it.
 const MENTIONED: u32 = 1 << 31;
@@ -790,12 +790,12 @@ fn canonical(mut ty: Type) -> Type {
     ty
 }
 
-/// `ty` with `unknown` for its type arguments at `positions`.
-fn with_erased(mut ty: Type, positions: &[usize], unknown: TypeId) -> Type {
+/// `ty` with `erased` for its type arguments at `positions`.
+fn with_erased(mut ty: Type, positions: &[usize], erased: TypeId) -> Type {
     if let Type::Class { args, .. } = &mut ty {
         for position in positions {
             if let Some(arg) = args.get_mut(*position) {
-                *arg = unknown;
+                *arg = erased;
             }
         }
     }
@@ -857,9 +857,9 @@ impl TypeInterner {
     /// the new type gets the next free id.
     pub fn intern(&mut self, mut ty: Type) -> TypeId {
         self.absorb_late();
-        if let Some(positions) = self.erased_params_of(&ty).map(<[usize]>::to_vec) {
-            let unknown = self.intern(Type::Unknown);
-            ty = with_erased(ty, &positions, unknown);
+        if let Some((_, positions, erased)) = self.erased_params_of(&ty).cloned() {
+            let erased = self.intern(erased);
+            ty = with_erased(ty, &positions, erased);
         }
         if let Type::Function(function) = &ty
             && let Some(Closed::As(function)) = closed(self, function)
@@ -900,29 +900,38 @@ impl TypeInterner {
         id
     }
 
-    /// From now on every type `name` has `unknown` for its type arguments at `positions`,
+    /// From now on every type `name` has `erased` for its type arguments at `positions`,
     /// whatever it is written with. A record that holds itself at a larger argument each time
     /// (`interface Nest<T> { next?: Nest<T[]> }`) has no end of types otherwise.
-    pub fn erase_params(&mut self, name: Symbol, positions: &[usize]) {
-        if self.erased_params.iter().all(|(known, _)| *known != name) {
-            self.erased_params.push((name, positions.to_vec()));
+    pub fn erase_params(&mut self, name: Symbol, positions: &[usize], erased: Type) {
+        if self.erased_params.iter().all(|(known, ..)| *known != name) {
+            self.erased_params.push((name, positions.to_vec(), erased));
         }
     }
 
-    /// The positions of the arguments of `ty` that are erased, where one is not yet.
-    fn erased_params_of(&self, ty: &Type) -> Option<&[usize]> {
+    /// The positions of the type parameters of the record or class `name` that are erased.
+    #[must_use]
+    pub fn erased_positions(&self, name: Symbol) -> &[usize] {
+        let mut all = self.erased_params.iter();
+        all.find(|(known, ..)| *known == name)
+            .map_or(&[], |(_, positions, _)| positions)
+    }
+
+    /// What is erased of the arguments of `ty`, where one is not yet.
+    fn erased_params_of(&self, ty: &Type) -> Option<&ErasedParams> {
         let Type::Class { name, args } = ty else {
             return None;
         };
-        let (_, positions) = self.erased_params.iter().find(|(known, _)| known == name)?;
+        let found = self
+            .erased_params
+            .iter()
+            .find(|(known, ..)| known == name)?;
+        let (_, positions, erased) = found;
         let is_kept = |position: &usize| {
             args.get(*position)
-                .is_some_and(|arg| !matches!(self.get(*arg), Some(Type::Unknown)))
+                .is_some_and(|arg| self.get(*arg) != Some(erased))
         };
-        positions
-            .iter()
-            .any(is_kept)
-            .then_some(positions.as_slice())
+        positions.iter().any(is_kept).then_some(found)
     }
 
     /// Notes that `list` stores a tuple whose positions have the types
@@ -1148,9 +1157,9 @@ impl TypeInterner {
     /// as [`Self::intern`] does. Falls back to a scan when the index was not
     /// rebuilt since deserialization.
     pub fn lookup(&self, ty: &Type) -> Option<TypeId> {
-        if let Some(positions) = self.erased_params_of(ty) {
-            let unknown = self.lookup(&Type::Unknown)?;
-            return self.lookup(&with_erased(ty.clone(), positions, unknown));
+        if let Some((_, positions, erased)) = self.erased_params_of(ty) {
+            let erased = self.lookup(erased)?;
+            return self.lookup(&with_erased(ty.clone(), positions, erased));
         }
         if let Type::Function(function) = ty {
             match closed(&mut Known(self), function) {

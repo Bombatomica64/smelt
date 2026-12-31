@@ -4,21 +4,8 @@
 //! has no end of them. The parameter that grows has no type of its own there; everything
 //! else keeps its type.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure_declared};
 use crate::verified_program;
-
-/// Checks that `program` has each of `declared`, a declaration or a field.
-fn ensure_declared(program: &str, declared: &[&str]) -> TestResult {
-    for line in declared {
-        ensure(
-            program
-                .lines()
-                .any(|own| own.trim_start().starts_with(line)),
-            format!("no `{line}` in:\n{program}"),
-        )?;
-    }
-    Ok(())
-}
 
 /// Behaviour, against Node: an object is one, whichever of its types it is read and written
 /// at.
