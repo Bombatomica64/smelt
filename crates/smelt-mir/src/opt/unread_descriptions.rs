@@ -67,7 +67,7 @@ fn reads_descriptions(block: &BasicBlock) -> bool {
             value,
             Rvalue::PyValueMethod { .. }
                 | Rvalue::PyCallBinding {
-                    step: PyCallStep::Held,
+                    step: PyCallStep::Held | PyCallStep::Method { .. },
                     ..
                 }
         )

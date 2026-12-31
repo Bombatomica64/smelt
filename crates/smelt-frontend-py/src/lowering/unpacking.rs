@@ -135,7 +135,7 @@ impl ModuleBuilder<'_> {
     fn with_builtins<T>(&mut self, lower: impl FnOnce(&mut Self) -> T) -> T {
         /// Take the bindings of the builtins out of `bindings`.
         fn hide<V>(bindings: &mut HashMap<String, V>) -> Vec<(String, V)> {
-            ["len", "list", "next", "zip", "ValueError", "IndexError"].iter().filter_map(|name| bindings.remove_entry(*name)).collect()
+            ["len", "list", "next", "zip", "ValueError", "IndexError", "AttributeError"].iter().filter_map(|name| bindings.remove_entry(*name)).collect()
         }
         let locals = hide(&mut self.scope.locals);
         let callbacks = hide(&mut self.scope.local_callbacks);
@@ -519,6 +519,7 @@ impl ModuleBuilder<'_> {
             Expr::Subscript(sub) if !self.typed_dicts_of(&sub.value, body).is_empty() || self.answers_item_method(&sub.value, "__setitem__", body) => {
                 self.item_method_store_of(element, item, body, block).map(|_| ())
             }
+            Expr::Attribute(attribute) if self.is_dynamic(&attribute.value, body) => self.item_method_store_of(element, item, body, block).map(|_| ()),
             Expr::Attribute(_) | Expr::Subscript(_) => {
                 let read = self.store_place(element, body)?;
                 let target = self.subscript_store_target(read, body)?;

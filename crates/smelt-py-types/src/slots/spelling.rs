@@ -120,7 +120,7 @@ pub(super) fn without_brackets(part: &str) -> &str {
 }
 
 /// The parts of `spelling`, a union, or `spelling` alone.
-pub(super) fn union_members(spelling: &str) -> Vec<&str> {
+pub(crate) fn union_members(spelling: &str) -> Vec<&str> {
     top_level_parts(spelling, '|')
         .into_iter()
         .map(without_brackets)

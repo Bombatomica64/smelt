@@ -131,9 +131,10 @@ const DESCRIBED_FUNCTION: &str = "__smelt_function";
 const GIVEN_ARGUMENT: &str = "__smelt_builtin_arg_";
 
 impl ModuleBuilder<'_> {
-    /// Whether the program calls a function value with unpacked arguments.
+    /// Whether the program calls a function value with unpacked arguments,
+    /// or a value of no static type with arguments that only the function can bind.
     fn describes_functions(&self) -> bool {
-        self.program_classes.held_calls.makes_held_calls()
+        self.program_classes.held_calls.makes_held_calls() || self.program_classes.is_asked_of_values("()")
     }
 
     /// `f(*items, **names)` for the `called` f, with what a partial of it
@@ -390,10 +391,9 @@ impl ModuleBuilder<'_> {
         Self::block_result(Some(block), tail, body)
     }
 
-    /// `f(*xs, **extra)` for the function value `callee`: the call packs its
-    /// arguments, and the function binds them. `None` when the call shows what
-    /// it passes.
-    fn held_call(&mut self, callee: smelt_hir::ExprId, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+    /// What `call` passes by position, a list, and by name, a list of dictionaries, where
+    /// only the run tells how many. `None` when the call shows what it passes.
+    fn unpacked_arguments(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<(smelt_hir::ExprId, smelt_hir::ExprId)>, SmeltError> {
         let spread = self.spread_tuples(call, body);
         let displayed = Self::spread_displays(spread.as_ref().unwrap_or(call));
         let shown = displayed.as_ref().or(spread.as_ref()).unwrap_or(call);
@@ -401,12 +401,7 @@ impl ModuleBuilder<'_> {
         if !arguments.args.iter().any(Expr::is_starred_expr) && arguments.keywords.iter().all(|keyword| keyword.arg.is_some()) {
             return Ok(None);
         }
-        let ty = Self::expr_ty(body, callee);
-        let Some(function) = self.callable_type(ty).cloned() else {
-            return Ok(None);
-        };
         let (span, range) = (self.span(call.range()), call.range());
-        let block = body.push_block(span);
         let any = self.intern_type(Type::PyValue);
         let string = self.intern_type(Type::PyStr);
         let (list_ty, dict_ty) = (self.intern_type(Type::List(any)), self.intern_type(Type::Dict(string, any)));
@@ -426,6 +421,22 @@ impl ModuleBuilder<'_> {
         }
         let groups_ty = self.intern_type(Type::List(dict_ty));
         let names = body.push_expr(HirExpr { kind: ExprKind::ListLit(groups), ty: groups_ty, span });
+        Ok(Some((items, names)))
+    }
+
+    /// `f(*xs, **extra)` for the function value `callee`: the call packs its
+    /// arguments, and the function binds them. `None` when the call shows what
+    /// it passes.
+    fn held_call(&mut self, callee: smelt_hir::ExprId, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let ty = Self::expr_ty(body, callee);
+        let Some(function) = self.callable_type(ty).cloned() else {
+            return Ok(None);
+        };
+        let Some((items, names)) = self.unpacked_arguments(call, body)? else {
+            return Ok(None);
+        };
+        let (span, range) = (self.span(call.range()), call.range());
+        let block = body.push_block(span);
         // What its type says it takes, for a value nothing describes.
         let count = function.params.len();
         let callback = LocalCallback {

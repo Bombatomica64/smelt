@@ -2072,6 +2072,9 @@ impl ModuleBuilder<'_> {
         {
             return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_expression(member, attr, inner));
         }
+        if self.is_python_value(receiver_ty) {
+            return self.untyped_attribute(receiver, attr, body);
+        }
         if let Some(read) = self.range_attribute(receiver, attr.attr.as_str(), span, body) {
             return Ok(read);
         }

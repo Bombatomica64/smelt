@@ -702,6 +702,7 @@ impl ModuleBuilder<'_> {
             }
             "range" if !self.program_binds_name(name) => Ok(self.range_type()),
             "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
+            "Callable" if !self.items.contains_key(name) => Ok(self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, name)),
             // Without its arguments a container is one of any values.
             "list" | "List" | "dict" | "Dict" | "set" | "Set" | "frozenset" | "FrozenSet" | "tuple" | "Tuple" if !self.items.contains_key(name) => {
                 let any = self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, name);
@@ -813,6 +814,10 @@ impl ModuleBuilder<'_> {
             "Callable" | SYNTHESIZED_CALLABLE => {
                 // `Callable[[P1, P2], R]`
                 let (param_list_expr, return_expr) = two_type_args(&sub.slice, span)?;
+                // `Callable[..., R]` is called with anything, and binds it when it runs.
+                if param_list_expr.is_ellipsis_literal_expr() {
+                    return Ok(self.python_value(smelt_hir::ErasureReason::ExplicitAny, span, type_name));
+                }
                 let params = if let Expr::List(l) = param_list_expr {
                     l.elts
                         .iter()
@@ -1026,6 +1031,10 @@ fn with_callables_written(spelling: &str) -> Option<String> {
     match group {
         Some((inside, "")) => with_callables_written(inside),
         Some((inside, rest)) if rest.starts_with(" -> ") => {
+            if inside == "..." {
+                let returned = with_callables_written(rest.strip_prefix(" -> ")?)?;
+                return Some(format!("{SYNTHESIZED_CALLABLE}[..., {returned}]"));
+            }
             let mut takes = split_at_commas(inside);
             if takes.pop_if(|last| *last == "/").is_none() && !takes.is_empty() {
                 return None;

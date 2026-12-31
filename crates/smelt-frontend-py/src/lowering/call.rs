@@ -39,6 +39,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.dynamic_method_call(call, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.attribute_by_name(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.member_value_method(call, body, type_hint)? {
             return Ok(expr);
         }
