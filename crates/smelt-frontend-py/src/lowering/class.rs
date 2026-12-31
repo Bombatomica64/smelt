@@ -1336,6 +1336,7 @@ impl ModuleBuilder<'_> {
         }
 
         let mut collected: Vec<Field> = Vec::new();
+        let mut writes = None;
         for initializer in initializers {
             // Parameter name -> declared type, skipping `self` / `cls`.
             let mut param_types: HashMap<&str, TypeId> = HashMap::new();
@@ -1372,7 +1373,8 @@ impl ModuleBuilder<'_> {
                     statement,
                     &receivers,
                     &param_types,
-                    class.name.as_str(),
+                    class,
+                    &mut writes,
                     &class_variable_types,
                 )?
                 else {
@@ -1410,13 +1412,14 @@ impl ModuleBuilder<'_> {
     /// attribute shadowing a class variable has that variable's type when the
     /// value's own is not knowable before lowering, and `self.x = Class.var`
     /// takes the class variable's type.
-    #[expect(clippy::too_many_arguments, reason = "one statement and the four facts about its class it is read against")]
+    #[expect(clippy::too_many_arguments, reason = "one statement and the facts about its class it is read against")]
     fn constructor_field_declaration(
         &mut self,
         statement: &Stmt,
         receivers: &HashSet<&str>,
         param_types: &HashMap<&str, TypeId>,
-        class_name: &str,
+        class: &StmtClassDef,
+        writes: &mut Option<Puts>,
         class_variable_types: &HashMap<&str, TypeId>,
     ) -> Result<Option<(String, TypeId, TextRange)>, SmeltError> {
         /// `<instance>.<name>` as an assignment target, or `None` otherwise.
@@ -1452,6 +1455,7 @@ impl ModuleBuilder<'_> {
                 };
                 // `self.x = Class.var`: a class variable of this class (not
                 // registered yet) or of a class lowered before it.
+                let class_name = class.name.as_str();
                 let class_variable_value = match assign.value.as_ref() {
                     Expr::Attribute(value) => match value.value.as_ref() {
                         Expr::Name(owner) if owner.id.as_str() == class_name => {
@@ -1461,7 +1465,7 @@ impl ModuleBuilder<'_> {
                             .items
                             .get(owner.id.as_str())
                             .and_then(|item| match self.item_ref(*item) {
-                                Item::Class(class) => Some(class.name),
+                                Item::Class(owner_class) => Some(owner_class.name),
                                 _ => None,
                             })
                             .and_then(|class_sym| self.class_variable(class_sym, value.attr.as_str()))
@@ -1472,6 +1476,11 @@ impl ModuleBuilder<'_> {
                 };
                 Ok(self
                     .given_value_type(assign.value.as_ref(), target.range(), param_types)
+                    .or_else(|| {
+                        let kind = self.empty_container(&assign.value)?;
+                        let puts = writes.get_or_insert_with(|| field_puts(class)).get(field_name)?;
+                        self.filled_type(&kind, &puts.iter().collect::<Vec<_>>(), self.span(assign.value.range()))
+                    })
                     .or(class_variable_value)
                     .or_else(|| class_variable_types.get(field_name).copied())
                     .map(|field_ty| (field_name.to_owned(), field_ty, target.range())))
@@ -1502,6 +1511,10 @@ impl ModuleBuilder<'_> {
     ) -> Option<TypeId> {
         match value {
             Expr::BinOp(_) | Expr::UnaryOp(_) => self.field_arithmetic_type(value, param_types),
+            Expr::BoolOp(op) if op.op == BoolOp::Or => {
+                let [Expr::Name(name), fallback] = op.values.as_slice() else { return None; };
+                self.empty_fallback_type(*param_types.get(name.id.as_str())?, fallback)
+            }
             Expr::Name(name) => param_types.get(name.id.as_str()).copied(),
             Expr::NumberLiteral(number) => match &number.value {
                 Number::Int(_) => Some(self.intern_type(Type::PyInt)),

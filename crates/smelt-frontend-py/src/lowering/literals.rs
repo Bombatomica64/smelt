@@ -2611,7 +2611,12 @@ impl ModuleBuilder<'_> {
             }
             proven.extend(if b.op == BoolOp::And { facts.then_facts } else { facts.else_facts });
             previous = value;
-            let rhs = self.with_narrowings(&proven, |this| this.expression(value, body))?;
+            let fallback = if b.op == BoolOp::Or {
+                self.empty_fallback_type(Self::expr_ty(body, acc), value)
+            } else {
+                None
+            };
+            let rhs = self.with_narrowings(&proven, |this| this.expression_with_hint(value, body, fallback))?;
             let span = Span::new(
                 self.file_id,
                 Self::expr_span(body, acc).start,

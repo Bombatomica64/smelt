@@ -104,3 +104,20 @@ fn comprehensions_in_nested_functions() -> TestResult {
 fn lambdas_in_star_args() -> TestResult {
     verified_program("lambdas_in_star_args").map(drop)
 }
+
+/// Constructor fields take their element types from writes in other methods.
+/// A false empty dictionary falls back to a fresh one, a populated one stays shared.
+#[test]
+fn containers_in_fields() -> TestResult {
+    let program = verified_program("containers_in_fields")?;
+    for field in [
+        "rows: SmeltRecord<String, SmeltPyInt>",
+        "history: SmeltList<String>",
+        "visited: SmeltPrimSet<SmeltPyInt>",
+        "entries: SmeltRecord<String, Entry>",
+        "events: SmeltRecord<String, (SmeltPyInt, String)>",
+    ] {
+        ensure(program.contains(field), format!("lost field type {field}"))?;
+    }
+    Ok(())
+}
