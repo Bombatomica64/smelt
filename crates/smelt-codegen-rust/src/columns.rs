@@ -45,7 +45,9 @@ pub(crate) fn decide(
     if kind == CrateKind::Library || demand.has(Need::PyWide) {
         return HashSet::new();
     }
-    let mut stored: HashSet<Symbol> = Columns::of(mir, handles).stored.into_iter().collect();
+    let answer = Columns::of(mir, handles);
+    trace(mir, &answer);
+    let mut stored: HashSet<Symbol> = answer.stored.into_iter().collect();
     if stored.is_empty() {
         return stored;
     }
@@ -79,6 +81,31 @@ fn has_free_names(mir: &Mir, record: Symbol, types: &HashSet<&str>) -> bool {
         && fields
             .iter()
             .all(|field| !fields.contains(format!("{field}_mut").as_str()))
+}
+
+/// With `SMELT_COLUMNS_TRACE`, writes what was decided for each record type.
+fn trace(mir: &Mir, answer: &Columns) {
+    if std::env::var_os("SMELT_COLUMNS_TRACE").is_none() {
+        return;
+    }
+    let stored = answer
+        .stored
+        .iter()
+        .map(|record| (record, "columns".to_owned()));
+    let kept = answer.kept.iter().map(|(record, (why, at))| {
+        let at = at.map_or_else(String::new, |at| format!(" at {}..{}", at.start, at.end));
+        (record, format!("rows, {why:?}{at}"))
+    });
+    for (record, line) in stored.chain(kept) {
+        let name = mir.symbols.get(*record).unwrap_or_default();
+        #[expect(
+            clippy::print_stderr,
+            reason = "SMELT_COLUMNS_TRACE is an opt-in developer trace"
+        )]
+        {
+            eprintln!("columns: {name}: {line}");
+        }
+    }
 }
 
 /// The record that `ty` is, when its lists are among the `stored`.

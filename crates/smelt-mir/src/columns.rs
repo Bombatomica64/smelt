@@ -19,8 +19,8 @@ use smelt_hir::{ListCallbackOp, Span, Symbol, Type, TypeId};
 
 use crate::int_bools::operand_ty;
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, ClosureId, LocalId, Mir, MirBody, Operand, Place, Read,
-    Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, ClosureId, FuncId, LocalId, Mir, MirBody, Operand,
+    Place, Read, Rvalue, Statement, Terminator,
 };
 
 /// How many loops have to read few fields before columns are worth their cost.
@@ -29,6 +29,8 @@ const LOOPS: usize = 2;
 /// What keeps the lists of a record type as rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kept {
+    /// A record is one object that several names reach.
+    Shared,
     /// A variable, a property, a parameter or a result holds a record, or another
     /// container than a list does.
     Held,
@@ -55,8 +57,7 @@ pub struct Columns {
 }
 
 impl Columns {
-    /// Decide for `mir`. A record in `shared` is a handle that several names reach, and
-    /// is left out.
+    /// Decide for `mir`. A record in `shared` is a handle that several names reach.
     #[must_use]
     pub fn of(mir: &Mir, shared: &HashSet<Symbol>) -> Self {
         let listed = mir.types.all().iter().filter_map(|ty| match ty {
@@ -65,7 +66,7 @@ impl Columns {
         });
         let mut reading = Reading {
             mir,
-            candidates: listed.filter(|record| !shared.contains(record)).collect(),
+            candidates: listed.collect(),
             kept: BTreeMap::new(),
             loops: HashMap::new(),
             callbacks: HashSet::new(),
@@ -73,6 +74,11 @@ impl Columns {
         };
         if reading.candidates.is_empty() {
             return Self::default();
+        }
+        for record in reading.candidates.clone() {
+            if shared.contains(&record) {
+                reading.keep(record, Kept::Shared, None);
+            }
         }
         reading.read_types();
         reading.read_callbacks();
@@ -163,39 +169,86 @@ impl<'mir> Reading<'mir> {
         }
     }
 
-    /// What holds a record itself: only a list may. A function type says nothing here: the
-    /// functions that have it are read, and the calls of them.
-    fn read_types(&mut self) {
-        for kind in self.mir.types.all() {
-            let held: Vec<_> = match kind {
-                Type::List(_) | Type::Function(_) => continue,
-                _ => kind.children().collect(),
-            };
-            for part in held {
-                if let Some(record) = self.record(Some(part)) {
-                    self.keep(record, Kept::Held, None);
+    /// The candidates that a value of `ty` holds other than in a list of them, or whose
+    /// lists are an arm of a union in it. A function holds none: the functions of its type
+    /// are read, and the calls of them.
+    fn held(&self, ty: TypeId) -> BTreeSet<Symbol> {
+        let mut found = BTreeSet::new();
+        self.look_in(ty, &mut HashSet::new(), &mut |part, holder| {
+            if !matches!(holder, Some(Type::List(_))) {
+                found.extend(self.record(Some(part)));
+            }
+            if matches!(holder, Some(Type::Union(_))) {
+                found.extend(self.listed(Some(part)));
+            }
+            !matches!(self.mir.types.get(part), Some(Type::Function(_)))
+        });
+        found
+    }
+
+    /// The candidates that a value of `ty` holds lists of; with `fields`, also in the
+    /// properties of what it holds.
+    fn lists_in(&self, ty: Option<TypeId>, fields: bool) -> BTreeSet<Symbol> {
+        let mut found = BTreeSet::new();
+        let Some(ty) = ty else {
+            return found;
+        };
+        let mut seen = HashSet::new();
+        let mut pending = vec![ty];
+        while let Some(next) = pending.pop() {
+            self.look_in(next, &mut seen, &mut |part, _| {
+                found.extend(self.listed(Some(part)));
+                if let (true, Some(Type::Class { name, .. })) = (fields, self.mir.types.get(part)) {
+                    let record = self.mir.interface_named(*name).map(|own| &own.fields);
+                    let class = self.mir.class_named(*name).map(|own| &own.fields);
+                    pending.extend(record.into_iter().chain(class).flatten().map(|own| own.ty));
                 }
+                !matches!(self.mir.types.get(part), Some(Type::Function(_)))
+            });
+        }
+        found
+    }
+
+    /// Calls `visit` with `ty` and each type it is made of, and the type that part is in.
+    /// It answers whether to look into the part.
+    fn look_in(
+        &self,
+        ty: TypeId,
+        seen: &mut HashSet<TypeId>,
+        visit: &mut dyn FnMut(TypeId, Option<&Type>) -> bool,
+    ) {
+        let mut pending = vec![(ty, None)];
+        while let Some((part, holder)) = pending.pop() {
+            if visit(part, holder)
+                && seen.insert(part)
+                && let Some(kind) = self.mir.types.get(part)
+            {
+                pending.extend(kind.children().map(|child| (child, Some(kind))));
             }
         }
-        for global in &self.mir.globals {
-            if let Some(record) = self.record(Some(global.ty)) {
-                self.keep(record, Kept::Held, None);
-            }
-        }
+    }
+
+    /// What holds a record itself: only a list may.
+    fn read_types(&mut self) {
+        let globals = self.mir.globals.iter().map(|own| (own.ty, None));
         let interfaces = self.mir.interfaces.iter().flat_map(|own| &own.fields);
         let classes = self.mir.classes.iter().flat_map(|own| &own.fields);
-        for field in interfaces.chain(classes) {
-            if let Some(record) = self.record(Some(field.ty)) {
-                self.keep(record, Kept::Held, Some(field.span));
-            }
-        }
-        for function in &self.mir.functions {
-            if let Some(record) = self.record(Some(function.return_ty)) {
-                self.keep(
-                    record,
-                    Kept::Held,
-                    function.blocks.first().map(|block| block.span),
-                );
+        let fields = interfaces
+            .chain(classes)
+            .map(|own| (own.ty, Some(own.span)));
+        let statics = self.mir.classes.iter().flat_map(|own| &own.static_fields);
+        let functions = self.mir.functions.iter().map(|own| {
+            let start = own.blocks.first().map(|block| block.span);
+            (own.return_ty, start)
+        });
+        let places: Vec<_> = globals
+            .chain(fields)
+            .chain(statics.map(|own| (own.ty, None)))
+            .chain(functions)
+            .collect();
+        for (ty, at) in places {
+            for record in self.held(ty) {
+                self.keep(record, Kept::Held, at);
             }
         }
     }
@@ -234,8 +287,9 @@ impl<'mir> Reading<'mir> {
                     *maps.entry(called).or_default() += 1;
                 }
             }
+            let read_counts = body.view().read_counts();
             for (local, id) in made {
-                let reads = body.view().read_count(local);
+                let reads = read_counts.get(&local).copied().unwrap_or_default();
                 self.callbacks.insert(id);
                 if calls.get(&local).copied().unwrap_or_default() != reads {
                     others.insert(id);
@@ -262,6 +316,7 @@ impl<'mir> Reading<'mir> {
             made: HashSet::new(),
         };
         reader.read_params();
+        reader.read_locals();
         reader.find_made();
         for block in body.blocks {
             reader.block = block;
@@ -305,17 +360,40 @@ impl Reader<'_, '_> {
         }
     }
 
-    /// Finds the records that the body makes, each used in one place.
-    fn find_made(&mut self) {
-        for (dest, value) in self.body.blocks.iter().flat_map(assigned) {
-            if !is_new_record(value) || self.program.record(self.ty(dest)).is_none() {
-                continue;
-            }
-            let view = self.body.view();
-            if view.read_count(dest) == 1 && view.assignment_count(dest) == 1 {
-                self.made.insert(dest);
+    /// A variable that is no element may not hold a record in another value.
+    fn read_locals(&mut self) {
+        for decl in self.body.locals {
+            let is_element = self.program.record(Some(decl.ty)).is_some();
+            for record in self.program.held(decl.ty) {
+                if !is_element {
+                    self.program.keep(record, Kept::Held, Some(decl.span));
+                }
             }
         }
+    }
+
+    /// Finds the records that the body makes, each used in one place.
+    fn find_made(&mut self) {
+        let made: Vec<LocalId> = self
+            .body
+            .blocks
+            .iter()
+            .flat_map(assigned)
+            .filter(|(_, value)| is_new_record(value))
+            .map(|(dest, _)| dest)
+            .filter(|dest| self.program.record(self.ty(*dest)).is_some())
+            .collect();
+        if made.is_empty() {
+            return;
+        }
+        let once =
+            |counts: &HashMap<LocalId, usize>, local: &LocalId| counts.get(local) == Some(&1);
+        let reads = self.body.view().read_counts();
+        let writes = self.body.view().assignment_counts();
+        self.made = made
+            .into_iter()
+            .filter(|local| once(&reads, local) && once(&writes, local))
+            .collect();
     }
 
     /// Counts the loops of the body that read few fields of an element.
@@ -348,22 +426,24 @@ impl Reader<'_, '_> {
         seen.contains(&self.block.id)
     }
 
+    /// Reads an operation that gives `dest` its value.
+    fn read_assigned(&mut self, dest: LocalId, value: &Rvalue) {
+        self.read_value(value);
+        let Some(record) = self.program.record(self.ty(dest)) else {
+            return;
+        };
+        if matches!(value, Rvalue::Use(read) if matches!(read.place(), Some(Place::Index { .. }))) {
+            let is_looped = self.is_in_loop();
+            self.elements.entry(dest).or_default().is_looped |= is_looped;
+        } else if !is_new_record(value) {
+            self.keep(record, Kept::UsedWhole);
+        }
+    }
+
     /// Reads one statement.
     fn read_statement(&mut self, statement: &Statement) {
         match statement {
-            Statement::Assign { dest, value } => {
-                self.read_value(value);
-                let Some(record) = self.program.record(self.ty(*dest)) else {
-                    return;
-                };
-                if matches!(value, Rvalue::Use(read) if matches!(read.place(), Some(Place::Index { .. })))
-                {
-                    let is_looped = self.is_in_loop();
-                    self.elements.entry(*dest).or_default().is_looped |= is_looped;
-                } else if !is_new_record(value) {
-                    self.keep(record, Kept::UsedWhole);
-                }
-            }
+            Statement::Assign { dest, value } => self.read_assigned(*dest, value),
             Statement::AssignPlace { place, value } => {
                 let base = match place {
                     Place::Local(local)
@@ -396,23 +476,67 @@ impl Reader<'_, '_> {
                 dest,
                 ..
             } => {
-                self.read_value(value);
-                if let Some(record) = self.program.record(self.ty(*dest)) {
-                    self.keep(record, Kept::UsedWhole);
-                }
+                self.read_assigned(*dest, value);
             }
             Terminator::Return(answer) if matches!(self.body.owner, BodyOwner::Closure(id) if self.program.mappers.contains(&id)) =>
             {
                 self.read_item(answer);
             }
             Terminator::Call {
-                callee: Callee::Static(..),
+                callee: Callee::Static(callee, _),
+                args,
+                dest,
                 ..
-            }
-            | Terminator::Return(_) => {
+            } => {
                 end.reads(|operand| self.read_operand(operand));
+                self.read_call(*callee, args, *dest);
+            }
+            Terminator::Return(_) => end.reads(|operand| self.read_operand(operand)),
+            Terminator::Call {
+                callee: Callee::Builtin(_),
+                ..
+            } => {
+                end.reads(|operand| self.read_shown(operand));
             }
             _ => end.reads(|operand| self.read_whole(operand)),
+        }
+    }
+
+    /// Reads a call of a function of the program: it has to take and answer each list at
+    /// the type the list has here. A generic one takes a list of any element.
+    fn read_call(&mut self, callee: FuncId, args: &[Operand], dest: LocalId) {
+        let mir = self.program.mir;
+        let own = mir.function(callee);
+        for (index, arg) in args.iter().enumerate() {
+            let given = operand_ty(mir, self.body, arg);
+            let param = own.and_then(|own| {
+                own.locals
+                    .get(usize::try_from(own.params.get(index)?.0).ok()?)
+            });
+            if param.map(|decl| decl.ty) != given {
+                self.keep_lists(given);
+            }
+        }
+        if own.map(|own| own.return_ty) != self.ty(dest) {
+            self.keep_lists(self.ty(dest));
+        }
+    }
+
+    /// Keep each record that a value of `ty` holds a list of.
+    fn keep_lists(&mut self, ty: Option<TypeId>) {
+        for record in self.program.lists_in(ty, false) {
+            self.keep(record, Kept::Operation);
+        }
+    }
+
+    /// Reads an operand whose whole contents are shown or copied.
+    fn read_shown(&mut self, operand: &Operand) {
+        self.read_operand(operand);
+        for record in self
+            .program
+            .lists_in(operand_ty(self.program.mir, self.body, operand), true)
+        {
+            self.keep(record, Kept::Operation);
         }
     }
 
@@ -420,25 +544,32 @@ impl Reader<'_, '_> {
     fn read_value(&mut self, value: &Rvalue) {
         match value {
             Rvalue::Use(operand) => {
-                if let Some(Place::Index { index, .. }) = operand.place() {
+                if let Some(Place::Index { base, index, .. }) = operand.place() {
                     self.read_operand(index);
+                    self.check_list(self.ty(*base));
                 } else {
                     self.read_operand(operand);
                 }
             }
             Rvalue::ListPush { list, item } => {
-                self.read_operand(list);
+                self.read_list(list);
                 self.read_item(item);
             }
             Rvalue::List(items) => items.iter().for_each(|item| self.read_item(item)),
-            // The list is handed on as it is, or only its length is read.
+            // The list is handed on as it is.
             Rvalue::Struct { .. }
             | Rvalue::Dict(_)
             | Rvalue::Closure { .. }
-            | Rvalue::GlobalSet { .. }
-            | Rvalue::Len { .. }
-            | Rvalue::IsEmpty { .. } => value.reads(|operand| self.read_operand(operand)),
-            _ if callback(value).is_some() => value.reads(|operand| self.read_operand(operand)),
+            | Rvalue::GlobalSet { .. } => value.reads(|operand| self.read_operand(operand)),
+            Rvalue::Len { .. } | Rvalue::IsEmpty { .. } => {
+                value.reads(|operand| self.read_list(operand));
+            }
+            Rvalue::JsonStringify { .. }
+            | Rvalue::StructuredClone { .. }
+            | Rvalue::PyRepr { .. } => {
+                value.reads(|operand| self.read_shown(operand));
+            }
+            _ if callback(value).is_some() => value.reads(|operand| self.read_list(operand)),
             _ => value.reads(|operand| self.read_whole(operand)),
         }
     }
@@ -456,6 +587,22 @@ impl Reader<'_, '_> {
         }
     }
 
+    /// Reads the list of an operation on one, or another operand of it.
+    fn read_list(&mut self, list: &Operand) {
+        self.read_operand(list);
+        self.check_list(operand_ty(self.program.mir, self.body, list));
+    }
+
+    /// Only what is a list is used as one: what may be a list is another Rust type.
+    fn check_list(&mut self, ty: Option<TypeId>) {
+        if !matches!(
+            ty.and_then(|ty| self.program.mir.types.get(ty)),
+            Some(Type::List(_))
+        ) {
+            self.keep_lists(ty);
+        }
+    }
+
     /// Reads an operand where a list may stand, but no record.
     fn read_operand(&mut self, operand: &Operand) {
         match operand.place() {
@@ -468,7 +615,10 @@ impl Reader<'_, '_> {
                         .insert(*field);
                 }
             }
-            Some(Place::Index { index, .. }) => self.read_operand(index),
+            Some(Place::Index { base, index, .. }) => {
+                self.read_operand(index);
+                self.check_list(self.ty(*base));
+            }
             _ => {}
         }
         if let Some(record) = self
@@ -482,12 +632,7 @@ impl Reader<'_, '_> {
     /// Reads an operand of something that this module does not name.
     fn read_whole(&mut self, operand: &Operand) {
         self.read_operand(operand);
-        if let Some(record) = self
-            .program
-            .listed(operand_ty(self.program.mir, self.body, operand))
-        {
-            self.keep(record, Kept::Operation);
-        }
+        self.keep_lists(operand_ty(self.program.mir, self.body, operand));
     }
 }
 
