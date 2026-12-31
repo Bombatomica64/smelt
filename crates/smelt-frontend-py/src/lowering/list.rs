@@ -169,7 +169,7 @@ impl ModuleBuilder<'_> {
         }
         let span = self.span(call.range());
         if constructor == "dict" && !call.arguments.keywords.is_empty() && call.arguments.args.len() <= 1 {
-            return self.dict_of_keywords(call, expected, body).map(Some);
+            return self.dict_of_keywords(call.arguments.args.first(), call, expected, body).map(Some);
         }
         if !call.arguments.keywords.is_empty() {
             return Err(SmeltError::unsupported(
@@ -267,7 +267,7 @@ impl ModuleBuilder<'_> {
             }
             ("list", [arg]) => self.list_constructor_from_arg(arg, body, span),
             ("set", [arg]) => self.set_constructor_from_arg(arg, body, span),
-            ("dict", [arg]) => self.dict_constructor_from_arg(arg, body, span),
+            ("dict", [arg]) => self.dict_constructor_from_arg(arg, type_hint, body, span),
             ("tuple", [arg]) => self.tuple_constructor_from_arg(arg, body, span, type_hint),
             _ => Err(SmeltError::unsupported(
                 span,
@@ -1207,13 +1207,33 @@ may_throw: function.may_throw,
         Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
     }
 
+    /// The entries of `mapping`, a display of a dictionary or of pairs.
+    fn written_entries(mapping: &Expr) -> Option<Vec<ruff_python_ast::DictItem>> {
+        let pairs = match mapping {
+            Expr::Dict(display) if !display.items.is_empty() => return Some(display.items.clone()),
+            Expr::List(pairs) if !pairs.elts.is_empty() => pairs,
+            _ => return None,
+        };
+        let entry = |pair: &Expr| match pair.as_tuple_expr()?.elts.as_slice() {
+            [key, value] if !key.is_starred_expr() && !value.is_starred_expr() => Some(ruff_python_ast::DictItem { key: Some(key.clone()), value: value.clone() }),
+            _ => None,
+        };
+        pairs.elts.iter().map(entry).collect()
+    }
+
     /// Lower `dict(value)` for the currently supported direct container inputs.
     fn dict_constructor_from_arg(
         &mut self,
         arg: &Expr,
+        type_hint: Option<TypeId>,
         body: &mut Body,
         span: Span,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        // A dictionary of what is written here is the display itself.
+        if let Some(items) = Self::written_entries(arg) {
+            let display = Expr::Dict(ruff_python_ast::ExprDict { node_index: ruff_python_ast::AtomicNodeIndex::default(), range: arg.range(), items });
+            return self.expression_with_hint(&display, body, type_hint).map(Some);
+        }
         // Drained at once: a generator expression is its list comprehension,
         // a generator object is collected (`drained_iterable`); a
         // `collections` mapping converts to its entries.

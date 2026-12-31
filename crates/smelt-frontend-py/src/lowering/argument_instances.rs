@@ -408,7 +408,8 @@ impl ModuleBuilder<'_> {
     /// subclass of the one written.
     fn is_open_annotation(&self, annotation: &Expr) -> bool {
         ruff_python_ast::helpers::any_over_expr(annotation, |part| {
-            self.abstract_collection_of(part).is_some()
+            // Values of several types reach a place that has their union.
+            (self.abstract_collection_of(part).is_some() && self.resolved_types.slot_types_at(part.start()).len() < 2)
                 || matches!(part, Expr::Subscript(subscript) if expr_type_name(&subscript.value).is_some_and(|name| self.is_generic_class(name)))
         })
     }

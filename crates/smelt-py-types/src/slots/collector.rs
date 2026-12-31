@@ -113,6 +113,14 @@ impl<'ast> Visitor<'ast> for OwnBody<'ast> {
     }
 }
 
+/// The key and the value of `entry`, a pair as it is written.
+fn pair_of(entry: &Expr) -> Option<[&Expr; 2]> {
+    match entry.as_tuple_expr()?.elts.as_slice() {
+        [key, value] if !key.is_starred_expr() && !value.is_starred_expr() => Some([key, value]),
+        _ => None,
+    }
+}
+
 impl FlowCollector<'_, '_> {
     /// Record that the place at `position` is given `expr`.
     pub(super) fn give(&mut self, position: Position, expr: &Expr) {
@@ -196,11 +204,11 @@ impl FlowCollector<'_, '_> {
                     _ => return false,
                 }
             }
-            ("list" | "set" | "frozenset" | "deque" | "dict" | "OrderedDict", []) => {}
+            ("list" | "set" | "frozenset" | "deque", []) => {}
             ("list" | "set" | "frozenset" | "deque" | "sorted", [of, ..]) => {
                 self.give_each(&item_of(node, 0), of);
             }
-            ("dict" | "OrderedDict", [of]) => self.give_entries(node, of),
+            ("dict" | "OrderedDict", given) => self.give_all_entries(node, given, call),
             ("defaultdict", [factory, given @ ..]) => {
                 let source = match factory {
                     Expr::Name(name) if matches!(name.id.as_str(), "list" | "set" | "dict") => {
@@ -213,9 +221,7 @@ impl FlowCollector<'_, '_> {
                     .node(item_of(node, 1))
                     .given
                     .insert((written, source));
-                for of in given {
-                    self.give_entries(node, of);
-                }
+                self.give_all_entries(node, given, call);
             }
             _ => return false,
         }
@@ -251,10 +257,37 @@ impl FlowCollector<'_, '_> {
         self.flow.node(node.clone()).given.insert((written, source));
     }
 
+    /// Record that the dictionary at `node` is given the entries of each of `mappings`,
+    /// and one for each argument that `call` passes by name.
+    fn give_all_entries(&mut self, node: &Node, mappings: &[Expr], call: &ExprCall) {
+        for mapping in mappings {
+            self.give_entries(node, mapping);
+        }
+        for named in &call.arguments.keywords {
+            let Some(name) = &named.arg else {
+                self.give_entries(node, &named.value);
+                continue;
+            };
+            let key = (self.reader.here(name), Source::Type("str".to_owned()));
+            self.flow.node(item_of(node, 0)).given.insert(key);
+            self.give_to(&item_of(node, 1), &named.value);
+        }
+    }
+
     /// Record that the dictionary at `node` is given the entries of `mapping`.
     pub(super) fn give_entries(&mut self, node: &Node, mapping: &Expr) {
         if matches!(mapping, Expr::Dict(_) | Expr::DictComp(_)) {
             return self.give_items(node, mapping);
+        }
+        // `dict([("a", 1)])`.
+        if let Expr::List(pairs) = mapping
+            && let Some(entries) = pairs.elts.iter().map(pair_of).collect::<Option<Vec<_>>>()
+        {
+            for [key, value] in entries {
+                self.give_to(&item_of(node, 0), key);
+                self.give_to(&item_of(node, 1), value);
+            }
+            return;
         }
         let written = self.reader.here(mapping);
         for step in [0, 1] {
@@ -293,6 +326,9 @@ impl FlowCollector<'_, '_> {
         match (method.attr.as_str(), call.arguments.args.as_ref()) {
             ("append" | "appendleft" | "add", [value]) | ("insert" | "setdefault", [_, value]) => {
                 self.give_to(&items, value);
+            }
+            ("update", given) if value_step(&container) == 1 => {
+                self.give_all_entries(&node, given, call);
             }
             ("extend" | "extendleft" | "update", given) => {
                 for each in given {

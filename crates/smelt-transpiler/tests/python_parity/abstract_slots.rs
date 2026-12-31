@@ -30,3 +30,9 @@ fn classes_share_the_types_of_a_slot() -> TestResult {
 fn items_keep_what_they_are_given() -> TestResult {
     verified_program("abstract_items").map(drop)
 }
+
+/// A mapping takes what `update`, `dict` and the containers of `collections` pass by name.
+#[test]
+fn entries_given_by_name() -> TestResult {
+    verified_program("entries_given_by_name").map(drop)
+}

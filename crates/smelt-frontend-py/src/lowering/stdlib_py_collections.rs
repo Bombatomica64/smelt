@@ -284,6 +284,22 @@ impl ModuleBuilder<'_> {
             _ => None,
         };
         let lowered = self.expression_with_hint(mapping, body, hint)?;
+        self.pairs_of_mapping(lowered, (key, value), span, body)
+    }
+
+    /// The pairs `mapping` holds, as [`Self::py_collection_pairs_list`], and those
+    /// that `call` passes by name.
+    fn given_pairs(&mut self, call: &ruff_python_ast::ExprCall, mapping: Option<&Expr>, (key, value): (Option<TypeId>, Option<TypeId>), body: &mut Body) -> Result<Option<(smelt_hir::ExprId, TypeId, TypeId)>, SmeltError> {
+        if call.arguments.keywords.is_empty() {
+            return mapping.map(|given| self.py_collection_pairs_list(given, key, value, body)).transpose();
+        }
+        let hint = key.zip(value).map(|(key_ty, value_ty)| self.intern_type(Type::Dict(key_ty, value_ty)));
+        let entries = self.dict_of_keywords(mapping, call, hint, body)?;
+        self.pairs_of_mapping(entries, (key, value), self.span(call.range()), body).map(Some)
+    }
+
+    /// The pairs of the mapping `lowered`, at the types `key` and `value` where the context gives them.
+    fn pairs_of_mapping(&mut self, lowered: smelt_hir::ExprId, (key, value): (Option<TypeId>, Option<TypeId>), span: Span, body: &mut Body) -> Result<(smelt_hir::ExprId, TypeId, TypeId), SmeltError> {
         let lowered_ty = Self::expr_ty(body, lowered);
         let pairs = match self.ctx.krate.types.get(lowered_ty).cloned() {
             Some(Type::Dict(dict_key, dict_value)) => {
@@ -430,17 +446,20 @@ impl ModuleBuilder<'_> {
                 }))
             }
             PyCollectionClass::Counter => {
-                if !call.arguments.keywords.is_empty() || args.len() > 1 {
+                if args.len() > 1 || (!args.is_empty() && !call.arguments.keywords.is_empty()) {
                     return Err(SmeltError::unsupported(span, "Counter() takes one iterable or mapping"));
                 }
                 let hinted_key = expected.as_ref().map(|container| container.first);
+                let int_ty = self.intern_type(Type::PyInt);
                 let (ctor, operand, key) = match args.first() {
+                    None if let Some((pairs, counted, _)) = self.given_pairs(call, None, (hinted_key, Some(int_ty)), body)? => {
+                        (smelt_hir::PyCollectionCtor::CounterFromCounts, pairs, counted)
+                    }
                     None => {
                         let declared = hinted_key.ok_or_else(annotate)?;
                         (smelt_hir::PyCollectionCtor::Counter, self.py_collection_empty_list(declared, span, body), declared)
                     }
                     Some(source @ Expr::Dict(_)) => {
-                        let int_ty = self.intern_type(Type::PyInt);
                         let (pairs, counted, _) = self.py_collection_pairs_list(source, hinted_key, Some(int_ty), body)?;
                         (smelt_hir::PyCollectionCtor::CounterFromCounts, pairs, counted)
                     }
@@ -453,7 +472,7 @@ impl ModuleBuilder<'_> {
                 Ok(body.push_expr(HirExpr { kind: ExprKind::PyCollectionNew { ctor, args: vec![operand] }, ty, span }))
             }
             PyCollectionClass::DefaultDict => {
-                if !call.arguments.keywords.is_empty() || args.is_empty() || args.len() > 2 {
+                if args.is_empty() || args.len() > 2 {
                     return Err(SmeltError::unsupported(
                         span,
                         "defaultdict() takes a default factory and an optional mapping",
@@ -461,12 +480,11 @@ impl ModuleBuilder<'_> {
                 }
                 let expected_value = expected.as_ref().map(|container| container.value);
                 let (factory, factory_repr, value) = self.default_factory(&args[0], expected_value, body)?;
-                let (pairs, key) = if let Some(mapping) = args.get(1) {
-                    let hinted_key = expected.as_ref().map(|container| container.first);
-                    let (pairs, mapped_key, _) = self.py_collection_pairs_list(mapping, hinted_key, Some(value), body)?;
+                let hinted_key = expected.as_ref().map(|container| container.first);
+                let (pairs, key) = if let Some((pairs, mapped_key, _)) = self.given_pairs(call, args.get(1), (hinted_key, Some(value)), body)? {
                     (pairs, mapped_key)
                 } else {
-                    let key = expected.as_ref().map(|container| container.first).ok_or_else(annotate)?;
+                    let key = hinted_key.ok_or_else(annotate)?;
                     let entry = self.intern_type(Type::Tuple(vec![key, value]));
                     (self.py_collection_empty_list(entry, span, body), key)
                 };
@@ -480,13 +498,13 @@ impl ModuleBuilder<'_> {
                 }))
             }
             PyCollectionClass::OrderedDict => {
-                if !call.arguments.keywords.is_empty() || args.len() > 1 {
+                if args.len() > 1 {
                     return Err(SmeltError::unsupported(span, "OrderedDict() takes one mapping or list of pairs"));
                 }
                 let hinted_key = expected.as_ref().map(|container| container.first);
                 let hinted_value = expected.as_ref().map(|container| container.value);
-                let (pairs, key, value) = if let Some(mapping) = args.first() {
-                    self.py_collection_pairs_list(mapping, hinted_key, hinted_value, body)?
+                let (pairs, key, value) = if let Some(given) = self.given_pairs(call, args.first(), (hinted_key, hinted_value), body)? {
+                    given
                 } else {
                     let (Some(key), Some(value)) = (hinted_key, hinted_value) else {
                         return Err(annotate());

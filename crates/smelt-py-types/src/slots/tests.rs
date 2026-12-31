@@ -253,3 +253,17 @@ fn a_generator_gives_its_result() -> Result<()> {
         &[("xs: Iterable[int]", &["Iterator[int]"])],
     )
 }
+
+/// An argument by name is an entry of the dictionary, as is each of a `**` mapping.
+#[test]
+fn a_dictionary_is_given_what_it_is_passed_by_name() -> Result<()> {
+    let both: &[&str] = &["list[int]", "set[int]"];
+    let made = "rows: dict[str, Iterable[int]] = dict(a=[1])\nrows['b'] = {2}\n";
+    check(made, &[("Iterable[int]]", both)])?;
+    let updated = "rows: dict[str, Iterable[int]] = {'a': [1]}\nrows.update(b={2})\n";
+    check(updated, &[("Iterable[int]]", both)])?;
+    let filled = "from collections import defaultdict\nrows: defaultdict[str, Iterable[int]] = defaultdict(list, a={2})\n";
+    check(filled, &[("Iterable[int]]", both)])?;
+    let spread = "more = {'a': {2}}\nrows: dict[str, Iterable[int]] = dict([('c', [1])], **more)\n";
+    check(spread, &[("Iterable[int]]", &["set[int]", "list[int]"])])
+}
