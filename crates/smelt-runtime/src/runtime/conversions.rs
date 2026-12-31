@@ -360,6 +360,7 @@ impl SmeltFromUnknown for SmeltUnknown {
 /// one that no check stopped on its way here throws.
 //~ `JSON.parse(text)` or an `as any` may hold `null` at any type
 //~ (`docs/null-and-undefined.md`). Python's `None` keeps the conversion it has.
+#[inline]
 fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown {
     let value = value.into_smelt_unknown();
     // @smelt:if !python
@@ -369,6 +370,7 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
 }
 
 /// [`smelt_not_null`] of a value that is only looked at.
+#[inline]
 fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
     // @smelt:if !python
     smelt_refuse_null(value, expected);
@@ -378,8 +380,14 @@ fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a Smelt
 
 // @smelt:if !python
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
+#[inline]
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
-    if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
+    if matches!(value, SmeltUnknown::Null) { smelt_refused_null(expected) }
+}
+
+#[cold]
+fn smelt_refused_null(expected: &str) -> ! {
+    smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null"))
 }
 // @smelt:end
 
@@ -532,7 +540,7 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
 //~ internally" tolerance — and any other value yields an empty map. A live
 //~ view of a map of exactly this type (`smelt_live_container`) is that map:
 //~ the same handle comes back, so writes through it reach every alias.
-impl<K: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ SmeltKey + Clone + 'static, V: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> {
+impl<K: SmeltFromUnknown /*@if shared_erasure*/+ SmeltSharedErasure /*@end*/+ SmeltKey + Clone + 'static, V: SmeltFromUnknown /*@if shared_erasure*/+ SmeltSharedErasure /*@end*/+ Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> {
     // @smelt:if live_containers
     // @smelt:if nested_containers
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
@@ -547,7 +555,7 @@ impl<K: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
 //=     }
     // @smelt:end
     // @smelt:end
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match smelt_not_null(value, "Map") { SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(map) = smelt_live_container_take::<Self>(&object) { return map; } smelt_live_container_refresh(&object); /*@end*/let weak = object.contains_key("__smelt_weakmap"); if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())/*@if py_wide*/.into()/*@end*/) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } /*@if argument_aliases*/object.smelt_adopt_container(|| map.clone().into_live_smelt_unknown_with(K::smelt_shared_erasure, V::smelt_shared_erasure)); /*@end*/map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match smelt_not_null(value, "Map") { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakmap"); /*@if live_containers*/if let Some(entries) = smelt_live_container_seen(&object) { return Self::smelt_over(entries, (object.id, weak), SmeltSeenCrossing::of(), SmeltSeenCrossing::of()); } /*@end*/ if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())/*@if py_wide*/.into()/*@end*/) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } /*@if argument_aliases*/object.smelt_adopt_container(|| map.clone().into_live_smelt_unknown_with(K::smelt_shared_erasure, V::smelt_shared_erasure)); /*@end*/map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
 
 //~ Un-erase a `Set`. A `__smelt_set` marker object restores the original
 //~ members (from the members array) and the source `id`, so the erasure
@@ -557,7 +565,7 @@ impl<K: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
 //~ or a genuine dynamic-interop array coerced to a `Set`) still decodes as
 //~ set members via SameValueZero insert. Any other value yields an empty set.
 impl<T: SmeltFromUnknown/*@if nested_containers*/ + 'static/*@end*/> SmeltFromUnknown for Option<T> { /*@if nested_containers*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) } fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown { match (self, erasure.held::<SmeltErasure<T>>()) { (Some(value), Some(held)) => value.smelt_share(held), (value, _) => (erasure.value)(value) } } /*@end*//*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*//*@if strays*/const TAKES_NULL: bool = true; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; /*@if int32_values*/fn smelt_from_property(value: SmeltUnknown, key: &str) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_property(other, key)) } } fn smelt_admits(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || T::smelt_admits(value) } /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
-impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ SmeltKey + Clone + 'static> SmeltFromUnknown for SmeltJsSet<T> {
+impl<T: SmeltFromUnknown /*@if shared_erasure*/+ SmeltSharedErasure /*@end*/+ SmeltKey + Clone + 'static> SmeltFromUnknown for SmeltJsSet<T> {
     // @smelt:if live_containers
     // @smelt:if nested_containers
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) }
@@ -572,7 +580,7 @@ impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
 //=     }
     // @smelt:end
     // @smelt:end
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match smelt_not_null(value, "Set") { SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(set) = smelt_live_container_take::<Self>(&object) { return set; } smelt_live_container_refresh(&object); /*@end*/let weak = object.contains_key("__smelt_weakset"); if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } /*@if argument_aliases*/object.smelt_adopt_container(|| set.clone().into_live_smelt_unknown_with(T::smelt_shared_erasure)); /*@end*/set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match smelt_not_null(value, "Set") { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakset"); /*@if live_containers*/if let Some(members) = smelt_live_container_seen(&object) { return Self::smelt_over(members, (object.id, weak), SmeltSeenCrossing::of()); } /*@end*/ if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } /*@if argument_aliases*/object.smelt_adopt_container(|| set.clone().into_live_smelt_unknown_with(T::smelt_shared_erasure)); /*@end*/set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
 
 //~ Un-erase a TUPLE: the exact inverse of `IntoSmeltUnknown for (A, B)`
 //~ below, which encodes a pair as a two-element `SmeltUnknown::Array`.

@@ -85,9 +85,12 @@ impl FunctionEmitter<'_> {
 
     /// Whether `ty` is a `collections` container whose `repr` the runtime
     /// writes: every type argument has a Python `repr` of its own.
-    pub(super) fn py_collection_has_repr(&self, ty: TypeId) -> bool {
+    pub(super) fn py_collection_has_repr(&self, ty: TypeId, params: &[Symbol]) -> bool {
         self.py_collection_class(ty).is_ok_and(|(class, args)| {
-            class != StdlibClass::PyRange && args.iter().all(|arg| self.type_has_py_repr(*arg))
+            class != StdlibClass::PyRange
+                && args
+                    .iter()
+                    .all(|arg| self.type_has_py_repr_where(*arg, params))
         })
     }
 
@@ -241,6 +244,7 @@ impl FunctionEmitter<'_> {
             | PyCollectionMethod::Rotate
             | PyCollectionMethod::Clear
             | PyCollectionMethod::SetIndex
+            | PyCollectionMethod::DeleteIndex
             | PyCollectionMethod::Remove
             | PyCollectionMethod::Reverse
             | PyCollectionMethod::Set

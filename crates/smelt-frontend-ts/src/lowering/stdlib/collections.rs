@@ -1655,8 +1655,8 @@ impl ModuleBuilder<'_> {
     /// The entries become a list of `[K, V]` tuples collected by
     /// [`ExprKind::ListPairsToDict`] into a `Map<K, V>`:
     ///
-    /// * a `Map`/record argument contributes its `entries()` projection, so the
-    ///   result is a copy with its own identity, never the argument itself;
+    /// * a `Map` is copied whole ([`ExprKind::DictCopy`]);
+    /// * a record contributes its `entries()` projection;
     /// * a list of `[K, V]` tuples is collected as is;
     /// * an erased iterable (`unknown`, a type parameter, a union) is read as a
     ///   list of erased `[key, value]` pairs: its entries carry no static key
@@ -1696,8 +1696,25 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value_ty = self.type_param_constraint_or_self(Self::expr_ty(body, value));
+        if matches!(self.ctx.krate.types.get(value_ty), Some(Type::JsMap(..))) {
+            // A type parameter bounded by a `Map` is viewed at its bound first.
+            let dict = if Self::expr_ty(body, value) == value_ty {
+                value
+            } else {
+                body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value },
+                    ty: value_ty,
+                    span: hir_span,
+                })
+            };
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::DictCopy { dict },
+                ty: value_ty,
+                span: hir_span,
+            }));
+        }
         let (list, key_ty, value_item_ty) = match self.ctx.krate.types.get(value_ty).cloned() {
-            Some(Type::Dict(key_ty, item_ty) | Type::JsMap(key_ty, item_ty)) => {
+            Some(Type::Dict(key_ty, item_ty)) => {
                 let entry_ty = self
                     .ctx
                     .krate

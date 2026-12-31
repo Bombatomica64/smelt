@@ -406,6 +406,14 @@ impl FunctionEmitter<'_> {
                 bindings: None,
             });
         }
+        // Rung 5b for a record that names a type parameter the callee erases beside
+        // one it keeps.
+        if let Some(bindings) = callee_bindings
+            && let Some(record) =
+                self.record_with_erased_params(function, target_ty, source_ty, bindings)?
+        {
+            return Ok(StaticArgumentKind::AtType(record));
+        }
         // Rung 5b: the same parameter where the argument is a value of another
         // type, which the call converts to the instantiated one.
         if let Some(bindings) = callee_bindings
@@ -493,7 +501,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether `source` and `target` are one generic record or class, optional or
     /// not, at different type arguments.
-    fn is_one_type_at_other_arguments(&self, source: TypeId, target: TypeId) -> bool {
+    pub(super) fn is_one_type_at_other_arguments(&self, source: TypeId, target: TypeId) -> bool {
         let named = |ty| match self.mir.types.get(self.flatten_optional_inner(ty)) {
             Some(Type::Class { name, args }) => Some((*name, args.as_slice())),
             _ => None,

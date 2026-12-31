@@ -993,6 +993,12 @@ impl ModuleBuilder<'_> {
         if let Some(symbol) = self.classes.scoped_type_name(name_text) {
             return symbol;
         }
+        for qualified in self.types.enclosing_names(name_text) {
+            let symbol = self.declared_type_name_symbol(name_text, &qualified);
+            if self.ctx.declares_type_named(symbol) {
+                return symbol;
+            }
+        }
         if let Some(symbol) = self.module_qualified_type_name(name_text) {
             return symbol;
         }

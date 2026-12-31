@@ -303,9 +303,9 @@ pub(crate) struct StrayPlan {
     mistyped: bool,
     /// The classes that the program writes such a value through an instance of.
     through_instances: HashSet<Symbol>,
-    /// The methods with a slot in their object that the program never assigns, when it
-    /// writes such a value through an instance: the slot holds the method itself.
-    unassigned_slots: HashSet<Symbol>,
+    /// The methods with a slot in their object that the program assigns, when it writes
+    /// such a value through an instance: the slot may hold another function.
+    assigned_slots: HashSet<Symbol>,
     /// The records some of these properties hold, and the types they are seen as
     /// ([`records`]).
     records: BTreeSet<u32>,
@@ -342,11 +342,11 @@ impl StrayPlan {
         let keys = OpenKeys::of(mir);
         if plan.writes_through_instances() {
             let writes = property_writes(mir);
-            plan.unassigned_slots = mir
+            plan.assigned_slots = mir
                 .classes
                 .iter()
                 .flat_map(|class| crate::classes::own_virtual_slot_names(mir, class))
-                .filter(|slot| !keys.assign(*slot, &writes))
+                .filter(|slot| keys.assign(*slot, &writes))
                 .collect();
         }
         plan.find_in_open_records(mir, &keys);
@@ -688,10 +688,15 @@ impl StrayPlan {
         self.stored.contains(&(owner.0, field.0))
     }
 
-    /// Whether the slot of the method `slot` holds the method in every object, in a
+    /// Whether the slot of the method `slot` holds another function in some object, in a
     /// program that writes one through a view of an instance.
-    pub(crate) fn holds_the_method(&self, slot: Symbol) -> bool {
-        self.unassigned_slots.contains(&slot)
+    pub(crate) fn replaces_method(&self, slot: Symbol) -> bool {
+        self.assigned_slots.contains(&slot)
+    }
+
+    /// Whether the slot of any method does ([`Self::replaces_method`]).
+    pub(crate) fn replaces_methods(&self) -> bool {
+        !self.assigned_slots.is_empty()
     }
 
     /// Whether the program writes one through a view of an instance.

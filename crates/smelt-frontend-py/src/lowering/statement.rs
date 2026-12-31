@@ -138,7 +138,7 @@ impl ModuleBuilder<'_> {
                 if let Some(result) = self.class_variable_assign(target_expr, &s.value, body, block) {
                     return result;
                 }
-                if let Some(result) = self.union_attribute_store(stmt, target_expr, body, block) {
+                if let Some(result) = self.union_store(stmt, target_expr, body, block) {
                     return result;
                 }
                 if self.py_collection_subscript_assign(target_expr, &s.value, body, block)? {
@@ -156,10 +156,11 @@ impl ModuleBuilder<'_> {
 
             // `x += value` — augmented assignment.
             Stmt::AugAssign(aug) if self.typed_dict_in_place(aug, body, block)? => Ok(()),
+            Stmt::AugAssign(aug) if self.union_update(aug, body, block)? => Ok(()),
             Stmt::AugAssign(aug) => self
                 .module_variable_aug_assign(aug, body, block)
                 .or_else(|| self.class_variable_aug_assign(aug, body, block))
-                .or_else(|| self.union_attribute_store(stmt, &aug.target, body, block))
+                .or_else(|| self.union_store(stmt, &aug.target, body, block))
                 .unwrap_or_else(|| self.aug_assign(aug, body, block)),
 
             Stmt::Global(global) => self.global_statement(global),
@@ -345,7 +346,8 @@ impl ModuleBuilder<'_> {
         } else {
             // The right side is drained into a list before the target is
             // touched (`drained_iterable`; a generator object is collected).
-            let drained = self.drained_iterable(value, body)?;
+            let slot = self.static_receiver_type(&sub.value, body).filter(|&ty| matches!(self.ctx.krate.types.get(ty), Some(Type::List(_))));
+            let drained = self.drained_iterable_at(value, slot, body)?;
             let collected = self.generator_as_list(drained, body).unwrap_or(drained);
             let items = self.iterable_as_list(collected, body);
             let items_ty = Self::expr_ty(body, items);
@@ -411,7 +413,7 @@ impl ModuleBuilder<'_> {
                     "only `del dict[key]` deletion is supported",
                 ));
             };
-            if self.item_method_delete(sub, body, block)? || self.py_collection_delete(sub, body, block)? {
+            if self.item_method_delete(sub, body, block)? || self.union_container_delete(sub, body, block)? || self.py_collection_delete(sub, body, block)? {
                 continue;
             }
             if let Expr::Slice(slice) = sub.slice.as_ref() {

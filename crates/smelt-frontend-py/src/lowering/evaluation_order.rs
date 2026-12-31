@@ -8,7 +8,7 @@
 
 /// The methods of Python's containers that change them.
 const CHANGING_METHODS: &[&str] = &[
-    "add", "append", "appendleft", "clear", "discard", "extend", "extendleft", "insert", "pop", "popitem", "popleft", "remove", "reverse", "rotate", "setdefault", "sort", "subtract", "update",
+    "add", "append", "appendleft", "clear", "discard", "extend", "extendleft", "insert", "move_to_end", "pop", "popitem", "popleft", "remove", "reverse", "rotate", "setdefault", "sort", "subtract", "update",
 ];
 
 impl ModuleBuilder<'_> {

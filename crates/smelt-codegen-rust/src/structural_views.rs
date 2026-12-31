@@ -106,8 +106,8 @@
 //! above), a class as the
 //! TARGET (a class slot is nominal), a class source whose instances do not
 //! store `T`'s properties as data fields (a method, a `get`/`set` accessor,
-//! a generic class, a subclass redeclaring the property narrower), a callable
-//! or accessor-backed shape. Those keep the field-wise conversion of
+//! a subclass redeclaring the property narrower), a generic class seen as a `T` over
+//! its own type parameters, a callable or accessor-backed shape. Those keep the field-wise conversion of
 //! `record_adapter`.
 //!
 //! # Generic records
@@ -325,6 +325,17 @@ pub(crate) fn record_type_params(mir: &Mir, name: Symbol) -> Vec<Symbol> {
 /// none in place ([`shares`]).
 pub(crate) fn view_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInstance> {
     let instance = record_instance(mir, source, target)?;
+    // The object behind a placeholder was built at other arguments than its handle says.
+    let params =
+        crate::classes::find_class(mir, source).map_or_default(|_| record_type_params(mir, source));
+    let names_param = |ty: &TypeId| {
+        params
+            .iter()
+            .any(|param| crate::generic_bindings::type_param_occurs(mir, *ty, *param))
+    };
+    if instance.args.iter().any(names_param) {
+        return None;
+    }
     instance
         .fields
         .iter()
@@ -670,9 +681,9 @@ pub(crate) fn stored_properties(mir: &Mir, name: Symbol) -> Option<Vec<MirField>
 /// trait object is unsized from, and its inner record must hold every field
 /// it lends:
 ///
-/// - not generic (a generic class's cell is `RefCell<NameInner<T>>`, one
-///   type per instantiation, and a widened one is a placeholder,
-///   `crate::class_widening`);
+/// - a generic class qualifies: each instantiation's cell implements the trait, and a
+///   placeholder of a widened one hands on the object it stands for
+///   ([`object_views`]);
 /// - a class with subclasses qualifies when each of them does and stores the
 ///   viewed properties at the base's types ([`StructuralViews::plan`]): its
 ///   handle is polymorphic (`Rc<dyn NameSmeltCell>`), every concrete cell of
@@ -684,7 +695,7 @@ pub(crate) fn stored_properties(mir: &Mir, name: Symbol) -> Option<Vec<MirField>
 /// The statics frame of a class a function evaluates per call qualifies too:
 /// it is the class value, and its cell holds the statics a view shares.
 pub(crate) fn is_viewable_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::MirClass> {
-    cell_class(mir, name).filter(|class| class.type_params.is_empty())
+    cell_class(mir, name)
 }
 
 /// The class named `name`, when its instances are records in a cell and not functions.
@@ -1868,6 +1879,20 @@ impl StructuralViews {
     /// arguments ([`crate::view_retarget`]).
     pub(crate) fn retargets(&self, name: Symbol) -> bool {
         self.retargets.contains(&name)
+    }
+
+    /// Whether a handle that does has a list to convert.
+    pub(crate) fn wraps_a_list(&self, mir: &Mir) -> bool {
+        self.retargets.iter().any(|target| {
+            crate::view_retarget::handed_properties(mir, *target)
+                .iter()
+                .any(|(_, ty)| match mir.types.get(*ty) {
+                    Some(Type::Optional(held, _)) => {
+                        matches!(mir.types.get(*held), Some(Type::List(_)))
+                    }
+                    declared => matches!(declared, Some(Type::List(_))),
+                })
+        })
     }
 
     /// Whether any handle may ([`Self::retargets`]): the wrapper holds the
@@ -3531,7 +3556,9 @@ pub(crate) fn upcast_handle_expr(
         format!("{target_type}::{args}")
     };
     let cell = cases::held_by(mir, context, source, value);
-    let held = if context.structural_views().is_target(source)
+    let held = if context.is_widened_class(source) {
+        format!("{}.{}()", value.tight(), upcast_method_name(&target_type))
+    } else if context.structural_views().is_target(source)
         || context.polymorphic_classes().contains(&source)
     {
         format!("{}.{}()", cell.tight(), upcast_method_name(&target_type))
@@ -3539,6 +3566,46 @@ pub(crate) fn upcast_handle_expr(
         cases::held_text(context, source, target, cell.delimited())?
     };
     Ok(format!("{constructor}({held})"))
+}
+
+/// The conversions a handle of the widened class `class` has toward the view targets its
+/// objects are seen as: the method's name, its answer's type, and the object's own cell
+/// `self.0` as that.
+pub(crate) fn object_views(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    class: Symbol,
+) -> Result<Vec<ObjectView>, crate::EmitError> {
+    let polymorphic = context.polymorphic_classes().contains(&class);
+    context
+        .structural_views()
+        .targets(class)
+        .iter()
+        .map(|target| {
+            let method = upcast_method_name(context.names().type_name(*target)?.as_str());
+            let args = instance_args_text(mir, context, class, *target)?;
+            let own = if polymorphic {
+                format!("::std::rc::Rc::clone(&self.0).{method}()")
+            } else {
+                cases::held_text(context, class, *target, "self.0.clone()")?
+            };
+            Ok(ObjectView {
+                answers: held_type_text(context, *target, &args)?,
+                method,
+                own,
+            })
+        })
+        .collect()
+}
+
+/// One conversion of [`object_views`].
+pub(crate) struct ObjectView {
+    /// The method's name.
+    pub(crate) method: String,
+    /// The type it answers.
+    pub(crate) answers: String,
+    /// The answer for an object that is no placeholder.
+    pub(crate) own: String,
 }
 
 /// The shapes whose erased origin `target`'s `SmeltFromUnknown` takes back as

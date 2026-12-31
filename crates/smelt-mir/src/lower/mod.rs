@@ -369,6 +369,11 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .constructible_functions
         .iter()
         .filter_map(|item| usize::try_from(item.0).ok())
+        .chain(
+            (krate.items.iter().enumerate())
+                .filter(|(_, item)| matches!(item, smelt_hir::Item::Class(_)))
+                .map(|(key, _)| key),
+        )
         .collect();
     mir.test_plans.clone_from(&krate.test_plans);
     mir.file_paths = krate
@@ -1306,6 +1311,10 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // Requires: nothing. Establishes: only a `for...in` whose loop may delete a
     // property asks before each iteration whether its key is still there.
     passes::walk_checks::settle_enumerations(mir);
+    // Requires: no later pass reads the statement positions `facts` hold, which
+    // this one shifts. Establishes: a literal that spreads a record takes from it
+    // what it held where the spread stands.
+    passes::spread_reads::read_spreads_in_order(mir)?;
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);

@@ -26,10 +26,12 @@
 //! the wrapper convert. Lifetime: the wrapper owns its source and nothing owns
 //! the wrapper but its handles, so it makes no new cycle.
 //!
-//! A property that is a function over a type parameter (`hit(x: T): boolean`)
-//! has no conversion generic code could write: its parameters and result are
-//! converted by their types. The place that makes the wrapper knows both, and
-//! hands it the two conversions of the function type ([`callable_properties`]).
+//! A property that is a function, a list or any other type over a type parameter
+//! (`hit(x: T): boolean`, `items: T[]`) has no conversion generic code could
+//! write: its parts are converted by their types. The place that makes the wrapper
+//! knows both, and hands it the two conversions of the property's type
+//! ([`handed_properties`]), each the one an assignment between the two types makes:
+//! a list seen at the other element type is still that list.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "the wrapper is planned with the views and emitted with the record storage"
@@ -44,7 +46,7 @@ use crate::{
     EmitError,
     class_widening::{between_brackets, source_side},
     emitter::EmitContext,
-    generic_bindings::{CalleeTypeParamBindings, substituted_type_id_interning, visit_type_params},
+    generic_bindings::visit_type_params,
     presence_storage, stray_storage,
     structural_views::{self, AccessorNames, StructuralViews},
 };
@@ -58,82 +60,32 @@ enum Access {
     Param,
     /// An optional type parameter, with the value that is its absence.
     OptionalParam(Absence),
-    /// A function or a list over a type parameter, or an optional one.
-    Callable,
+    /// Any other type over a type parameter: a function, a container, a record.
+    Handed,
 }
 
-/// The [`Access`] of a property declared at `ty` in the record that is the last of
-/// `within`, `None` when a wrapper has none: a set, a map or a record over the parameter
-/// would be a converted copy, where a list at another element type is linked to the one
-/// it is made from (`crate::list_links`), if its items cross as they are.
-fn access(mir: &Mir, ty: TypeId, within: &mut Vec<Symbol>) -> Option<Access> {
+/// The [`Access`] of a property declared at `ty`.
+fn access(mir: &Mir, ty: TypeId) -> Access {
     if !visit_type_params(mir, ty, &mut |_| true) {
-        return Some(Access::Kept);
+        return Access::Kept;
     }
-    let (present, absence) = match mir.types.get(ty) {
-        Some(Type::Optional(inner, absence)) => (*inner, Some(*absence)),
-        _ => (ty, None),
-    };
-    match (mir.types.get(present), absence) {
-        (Some(Type::TypeParam { .. }), None) => Some(Access::Param),
-        (Some(Type::TypeParam { .. }), Some(absence)) => Some(Access::OptionalParam(absence)),
-        (Some(Type::Function(_)), _) => Some(Access::Callable),
-        (Some(Type::List(item)), _) => {
-            crosses_as_it_is(mir, *item, within).then_some(Access::Callable)
-        }
-        _ => None,
-    }
-}
-
-/// Whether an item of type `ty` of a list in the records `within` is the same value at
-/// other type arguments. A record in a list of its own is not: its conversion would have
-/// to be written inside itself.
-fn crosses_as_it_is(mir: &Mir, ty: TypeId, within: &mut Vec<Symbol>) -> bool {
-    if !visit_type_params(mir, ty, &mut |_| true) {
-        return true;
-    }
+    let is_param = |id: TypeId| matches!(mir.types.get(id), Some(Type::TypeParam { .. }));
     match mir.types.get(ty) {
-        Some(Type::TypeParam { .. } | Type::Function(_)) => true,
-        Some(Type::Optional(held, _) | Type::List(held)) => crosses_as_it_is(mir, *held, within),
-        Some(Type::Union(arms)) => arms.iter().all(|arm| crosses_as_it_is(mir, *arm, within)),
-        Some(Type::Class { name, .. }) => {
-            if within.contains(name) {
-                return false;
-            }
-            within.push(*name);
-            let is_seen = has_accesses(mir, *name, within);
-            within.pop();
-            is_seen
-        }
-        _ => false,
+        Some(Type::TypeParam { .. }) => Access::Param,
+        Some(Type::Optional(inner, absence)) if is_param(*inner) => Access::OptionalParam(*absence),
+        _ => Access::Handed,
     }
 }
 
-/// Whether a wrapper can answer for `target`: it is generic, and each of its
-/// properties has an [`Access`]. One whose properties name none of the type
-/// parameters it declares is one Rust type, whatever it is given for them.
+/// Whether `target` can be wrapped: it is generic, and a property of it names a
+/// type parameter. One whose properties name none of those it declares is one
+/// Rust type, whatever it is given for them.
 pub(crate) fn wrappable(mir: &Mir, target: Symbol) -> bool {
-    has_accesses(mir, target, &mut Vec::from([target]))
-}
-
-/// [`wrappable`], for the last of the records `within`, each in a list of the one before.
-fn has_accesses(mir: &Mir, target: Symbol, within: &mut Vec<Symbol>) -> bool {
-    let Some(shape) = structural_views::is_viewable_shape(mir, target) else {
-        return false;
-    };
-    let mut converts = false;
-    for field in structural_views::viewed_properties(mir, shape) {
-        match access(mir, field.ty, within) {
-            None => return false,
-            Some(found) => converts |= found != Access::Kept,
-        }
-    }
-    converts
-}
-
-/// The [`Access`] of a property of the record `target` declared at `ty`.
-fn access_in(mir: &Mir, target: Symbol, ty: TypeId) -> Option<Access> {
-    access(mir, ty, &mut Vec::from([target]))
+    structural_views::is_viewable_shape(mir, target).is_some_and(|shape| {
+        structural_views::viewed_properties(mir, shape)
+            .iter()
+            .any(|field| access(mir, field.ty) != Access::Kept)
+    })
 }
 
 /// The properties of `target` a wrapper converts.
@@ -142,7 +94,7 @@ pub(crate) fn converted_properties(mir: &Mir, target: Symbol) -> Vec<Symbol> {
         .map(|shape| structural_views::viewed_properties(mir, shape))
         .into_iter()
         .flatten()
-        .filter(|field| access_in(mir, target, field.ty) != Some(Access::Kept))
+        .filter(|field| access(mir, field.ty) != Access::Kept)
         .map(|field| field.name)
         .collect()
 }
@@ -151,44 +103,18 @@ pub(crate) fn converted_properties(mir: &Mir, target: Symbol) -> Vec<Symbol> {
 /// is made, each with its declared type, in the order of the record's
 /// properties. One whose key is kept (`crate::presence_storage`) is converted
 /// in the option the key holds.
-pub(crate) fn callable_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, TypeId)> {
+pub(crate) fn handed_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, TypeId)> {
     structural_views::is_viewable_shape(mir, target)
         .map(|shape| structural_views::viewed_properties(mir, shape))
         .into_iter()
         .flatten()
-        .filter(|field| access_in(mir, target, field.ty) == Some(Access::Callable))
+        .filter(|field| access(mir, field.ty) == Access::Handed)
         .map(|field| (field.name, field.ty))
         .collect()
 }
 
-/// The type of each list over a type parameter that the wrappable record `name` holds, at
-/// each of two lists of type arguments.
-pub(crate) fn lists_at(
-    mir: &Mir,
-    name: Symbol,
-    (held, seen): (&[TypeId], &[TypeId]),
-) -> Vec<(TypeId, TypeId)> {
-    let params = structural_views::record_type_params(mir, name);
-    let at = |ty: TypeId, args: &[TypeId]| {
-        let mut bindings = CalleeTypeParamBindings::unbound(params.iter().copied());
-        for (param, arg) in params.iter().zip(args) {
-            bindings.state(*param, *arg);
-        }
-        substituted_type_id_interning(mir, ty, &bindings)
-    };
-    let list = |ty: TypeId| {
-        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-        matches!(mir.types.get(payload), Some(Type::List(_)))
-    };
-    callable_properties(mir, name)
-        .into_iter()
-        .filter(|(_, ty)| list(*ty))
-        .filter_map(|(_, ty)| at(ty, held).zip(at(ty, seen)))
-        .collect()
-}
-
 /// Leave in `targets` only those whose further views can be given from a
-/// wrapper: each is `targets`' own, with no function property (whose
+/// wrapper: each is `targets`' own, with no handed property (whose
 /// conversions a wrapper does not have for another record), or names no type
 /// parameter.
 pub(crate) fn settle(mir: &Mir, views: &StructuralViews, targets: &mut HashSet<Symbol>) {
@@ -198,7 +124,7 @@ pub(crate) fn settle(mir: &Mir, views: &StructuralViews, targets: &mut HashSet<S
             .copied()
             .filter(|target| {
                 views.targets(*target).iter().all(|further| {
-                    targets.contains(further) && callable_properties(mir, *further).is_empty()
+                    targets.contains(further) && handed_properties(mir, *further).is_empty()
                         || structural_views::record_type_params(mir, *further).is_empty()
                 })
             })
@@ -287,7 +213,7 @@ pub(crate) const DEFAULT_CODEC: &str = "SmeltCodec::default()";
 fn moved_value(value: &str, access: Access, (from, into): (&str, &str)) -> String {
     match access {
         Access::Kept => value.to_owned(),
-        Access::Callable => format!("({into})({value})"),
+        Access::Handed => format!("({into})({value})"),
         Access::Param => format!("({into}.take)(({from}.erase)({value}))"),
         Access::OptionalParam(absence) => {
             format!(
@@ -302,12 +228,13 @@ fn moved_value(value: &str, access: Access, (from, into): (&str, &str)) -> Strin
 fn accessor_methods(
     mir: &Mir,
     (field, field_type): (&MirField, &str),
-    (names, kind): (&AccessorNames, Access),
+    names: &AccessorNames,
     spelling: &Spelling,
     (read, write): (&str, &str),
     leaves: bool,
-    callable: Option<usize>,
-) -> Option<Vec<String>> {
+    handed: Option<usize>,
+) -> Vec<String> {
+    let kind = access(mir, field.ty);
     let (get, get_mut) = (&names.get, &names.get_mut);
     let (read_body, write_body) = if kind == Access::Kept {
         (
@@ -323,13 +250,13 @@ fn accessor_methods(
             .unwrap_or(field_type)
             .trim_start_matches("Option")
             .trim_matches(['<', '>']);
-        // A function's one conversion each way takes the place of the pair a
-        // type parameter's value passes through.
-        let codecs = callable.map_or_else(
+        // A handed property's one conversion each way takes the place of the pair
+        // a type parameter's value passes through.
+        let codecs = handed.map_or_else(
             || Codecs::of(param, &spelling.idents),
             |index| Codecs {
-                own: format!("self.callables.{index}.0"),
-                source: format!("self.callables.{index}.1"),
+                own: format!("self.handed.{index}.0"),
+                source: format!("self.handed.{index}.1"),
             },
         );
         let moved = |value: &str, between: (&str, &str)| {
@@ -343,14 +270,14 @@ fn accessor_methods(
             &format!("(*self.source.0.{get}()).clone()"),
             (&codecs.source, &codecs.own),
         );
-        if leaves && kind != Access::Callable {
-            return Some(stray_methods(
+        if leaves && kind != Access::Handed {
+            return stray_methods(
                 mir,
                 field,
                 (names, field_type),
                 (kind, &codecs.own),
                 &current,
-            ));
+            );
         }
         let stored = moved("smelt_value", (&codecs.own, &codecs.source));
         (
@@ -371,7 +298,7 @@ fn accessor_methods(
     if leaves {
         methods.push(forwarded_store(get_mut));
     }
-    Some(methods)
+    methods
 }
 
 /// The wrapper's store of an erased value, which is its source's.
@@ -406,7 +333,7 @@ fn stray_methods(
             "match smelt_present {{ {} => None, smelt_other => Some(({codec}.take)(smelt_other)) }}",
             stray_storage::absent_text(absence)
         ),
-        Access::Kept | Access::Param | Access::Callable => {
+        Access::Kept | Access::Param | Access::Handed => {
             format!("({codec}.take)(smelt_present)")
         }
     };
@@ -432,7 +359,7 @@ fn stray_methods(
             "match {value} {{ Some(smelt_present) => ({codec}.erase)(smelt_present), None => {} }}",
             stray_storage::absent_text(absence)
         ),
-        Access::Kept | Access::Param | Access::Callable => {
+        Access::Kept | Access::Param | Access::Handed => {
             format!("({codec}.erase)({value})")
         }
     };
@@ -558,28 +485,28 @@ pub(crate) fn items_text(
     let (params, impl_params) = (both(args, source_args), both(&bounds, &source_bounds));
     let names = structural_views::accessor_names(mir, context, target, fields);
     let mut methods: Vec<String> = Vec::new();
-    let callables = callable_properties(mir, target);
-    let mut callable_types: Vec<String> = Vec::new();
+    let handed = handed_properties(mir, target);
+    let mut handed_types: Vec<String> = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
-        let callable = callables
+        let place = handed
             .iter()
             .position(|(property, _)| *property == field.name);
-        if callable.is_some() {
+        if place.is_some() {
             let own = field_type
                 .strip_prefix(presence_storage::PRESENCE_TYPE)
                 .map_or_else(|| field_type.to_owned(), |held| format!("Option{held}"));
             let held = source_side(&own, idents);
-            callable_types.push(format!("(fn({held}) -> {own}, fn({own}) -> {held})"));
+            handed_types.push(format!("(fn({held}) -> {own}, fn({own}) -> {held})"));
         }
-        let pair = names.get(&field.name).and_then(|accessors| {
+        let pair = names.get(&field.name).map(|accessors| {
             accessor_methods(
                 mir,
                 (field, field_type),
-                (accessors, access_in(mir, target, field.ty)?),
+                accessors,
                 &spelling,
                 guards(field.name),
                 context.strays().leaves(target, field.name),
-                callable,
+                place,
             )
         });
         methods.extend(pair.into_iter().flatten());
@@ -605,8 +532,8 @@ pub(crate) fn items_text(
         .collect();
     let (own_codecs, source_codecs) = (codec_types(idents), codec_types(&sources));
     let defaults = format!("({},)", vec![DEFAULT_CODEC; idents.len()].join(", "));
-    // Conversions of function properties are only had where the wrapper is made.
-    let (callable_field, callable_param, callable_init, plain) = if callable_types.is_empty() {
+    // Conversions of handed properties are only had where the wrapper is made.
+    let (handed_field, handed_param, handed_init, plain) = if handed_types.is_empty() {
         (
             String::new(),
             String::new(),
@@ -617,11 +544,11 @@ pub(crate) fn items_text(
             ),
         )
     } else {
-        let types = format!("({},)", callable_types.join(", "));
+        let types = format!("({},)", handed_types.join(", "));
         (
-            format!(", callables: {types}"),
-            format!(", callables: {types}"),
-            ", callables",
+            format!(", handed: {types}"),
+            format!(", handed: {types}"),
+            ", handed",
             String::new(),
         )
     };
@@ -636,7 +563,7 @@ pub(crate) fn items_text(
     };
     Ok(format!(
         "#[allow(dead_code)]\n\
-         struct {view}At{params} {{ source: {name}{source_args}, root: ::std::rc::Rc<dyn ::std::any::Any>, codecs: {own_codecs}, source_codecs: {source_codecs}{callable_field} }}\n\
+         struct {view}At{params} {{ source: {name}{source_args}, root: ::std::rc::Rc<dyn ::std::any::Any>, codecs: {own_codecs}, source_codecs: {source_codecs}{handed_field} }}\n\
          #[allow(non_snake_case)]\n\
          impl{impl_params} {view}{args} for {view}At{params} {{ {method_text} fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> {{ ::std::rc::Rc::clone(&self.source.0).smelt_any() }} fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ self.source.0.smelt_debug(formatter) }} fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ ::std::rc::Rc::clone(&self.source.0).into_smelt_unknown_as_concrete() }} {object_text}fn smelt_identity(&self) -> *const () {{ self.source.0.smelt_identity() }} fn smelt_root(&self) -> Option<::std::rc::Rc<dyn ::std::any::Any>> {{ Some(::std::rc::Rc::clone(&self.root)) }} }}\n\
          #[allow(dead_code)]\n\
@@ -645,7 +572,7 @@ pub(crate) fn items_text(
          \x20   fn smelt_identity(&self) -> *const () {{ self.0.smelt_identity() }}\n\
          {plain}\
          \x20   /// `source` at these type arguments, where the types alone do not say how it is converted.\n\
-         \x20   fn smelt_retarget_as{source_bounds}(source: {name}{source_args}, source_codecs: {source_codecs}, codecs: {own_codecs}{callable_param}) -> Self {{ let smelt_root = source.0.smelt_root().unwrap_or_else(|| ::std::rc::Rc::new(source.clone())); let smelt_same: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::new(source.clone()); if let Some(smelt_found) = smelt_same.downcast_ref::<Self>().or_else(|| smelt_root.downcast_ref::<Self>()) {{ return smelt_found.clone(); }} {name}(::std::rc::Rc::new({view}At {{ source, root: smelt_root, codecs, source_codecs{callable_init} }})) }}\n\
+         \x20   fn smelt_retarget_as{source_bounds}(source: {name}{source_args}, source_codecs: {source_codecs}, codecs: {own_codecs}{handed_param}) -> Self {{ let smelt_root = source.0.smelt_root().unwrap_or_else(|| ::std::rc::Rc::new(source.clone())); let smelt_same: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::new(source.clone()); if let Some(smelt_found) = smelt_same.downcast_ref::<Self>().or_else(|| smelt_root.downcast_ref::<Self>()) {{ return smelt_found.clone(); }} {name}(::std::rc::Rc::new({view}At {{ source, root: smelt_root, codecs, source_codecs{handed_init} }})) }}\n\
          }}"
     ))
 }

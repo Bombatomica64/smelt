@@ -14,6 +14,8 @@
               else, and the counters stay below twice the number of blocks"
 )]
 
+use std::collections::HashSet;
+
 use crate::{BasicBlock, BlockId, Terminator};
 
 pub mod liveness;
@@ -112,6 +114,24 @@ impl FlowGraph {
             }
         }
         order
+    }
+
+    /// The blocks that run between `from` and `to`, two blocks of which the first
+    /// comes before the second on every path: those that lead to `to` without passing
+    /// `from`. `to` is one of them where a path comes back to it. `predecessors` are
+    /// those of the graph ([`Self::predecessors`]); only blocks in between are visited.
+    #[must_use]
+    pub fn between(predecessors: &[Vec<usize>], from: usize, to: usize) -> HashSet<usize> {
+        let mut found = HashSet::new();
+        let mut ahead = vec![to];
+        while let Some(block) = ahead.pop() {
+            for before in predecessors.get(block).into_iter().flatten() {
+                if *before != from && found.insert(*before) {
+                    ahead.push(*before);
+                }
+            }
+        }
+        found
     }
 
     /// The blocks the entry leads to, each before the blocks it leads to, but

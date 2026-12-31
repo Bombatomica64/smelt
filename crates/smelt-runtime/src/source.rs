@@ -260,6 +260,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/js_map.rs"),
     },
     RuntimeModule {
+        name: "seen_container",
+        source: include_str!("runtime/seen_container.rs"),
+    },
+    RuntimeModule {
         name: "live_container",
         source: include_str!("runtime/live_container.rs"),
     },

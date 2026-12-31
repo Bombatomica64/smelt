@@ -20,6 +20,14 @@ impl Default for SmeltErasedFunction {
     }
 }
 
+// @smelt:if js_keyed
+//~ As a key or a member it is the function it denotes, as a typed function is.
+impl SmeltKey for SmeltErasedFunction {
+    fn same_key(&self, other: &Self) -> bool { self.callback.same_key(&other.callback) }
+    fn key_hash(&self) -> Option<u64> { self.callback.key_hash() }
+}
+
+// @smelt:end
 impl SmeltErasedFunction {
     //~ Invoke an erased JavaScript callable through a reentrant handle.
     fn call(&self, args: impl Into<Vec<SmeltUnknown>>) -> SmeltUnknown {
@@ -93,6 +101,7 @@ impl SmeltErasedFunction {
         //~ same callback, so it is a true hit. Callable objects
         //~ (`object: Some(_)`) are per-instance and skip the cache.
         if self.object.is_none() {
+            /*@if class_value*/if let Some(class) = smelt_read_callable(&self.callback, SmeltCallableMeta::class) { return class; }/*@end*/
             if let Some(callable) = smelt_read_callable(&self.callback, |meta| meta.erased_value.as_ref().and_then(::std::rc::Weak::upgrade)) {
                 return SmeltUnknown::Function(callable);
             }

@@ -1,0 +1,11 @@
+5 1
+5 8 11
+6 9 11 named
+TEXT {"value":"TEXT"}
+loud
+free {"value":"free"}
+free {"value":"free"}
+9 true
+EACH false
+loud
+9 false

@@ -28,5 +28,6 @@ module examples/typescript/end-to-end/12_while_sum/input.ts (ModuleId(0))
 
 interned types
   t0 = Float
-  t1 = Bool
-  t2 = None
+  t1 = String
+  t2 = Bool
+  t3 = None

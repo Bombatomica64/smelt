@@ -1,0 +1,90 @@
+handed on:
+  number -> number 5
+  text -> string "text"
+  digits -> string "12"
+  truth -> boolean true
+  null -> object null
+  list -> object [1,2]
+  texts -> object ["a","b"]
+  object -> object {"q":1}
+  absent -> undefined undefined
+the same object:
+  number -> boolean true
+  text -> boolean true
+  digits -> boolean true
+  truth -> boolean true
+  null -> boolean true
+  list -> boolean true
+  texts -> boolean true
+  object -> boolean true
+  absent -> boolean true
+typeof:
+  number -> string "number"
+  text -> string "string"
+  digits -> string "string"
+  truth -> string "boolean"
+  null -> string "object"
+  list -> string "object"
+  texts -> string "object"
+  object -> string "object"
+  absent -> string "undefined"
+tested:
+  number -> string "yes"
+  text -> string "yes"
+  digits -> string "yes"
+  truth -> string "yes"
+  null -> string "no"
+  list -> string "yes"
+  texts -> string "yes"
+  object -> string "yes"
+  absent -> string "no"
+field:
+  number -> undefined undefined
+  text -> undefined undefined
+  digits -> undefined undefined
+  truth -> undefined undefined
+  null -> TypeError
+  list -> undefined undefined
+  texts -> undefined undefined
+  object -> number 1
+  absent -> TypeError
+optional field:
+  number -> undefined undefined
+  text -> undefined undefined
+  digits -> undefined undefined
+  truth -> undefined undefined
+  null -> undefined undefined
+  list -> undefined undefined
+  texts -> undefined undefined
+  object -> number 1
+  absent -> undefined undefined
+dictionary entry:
+  number -> undefined undefined
+  text -> undefined undefined
+  digits -> undefined undefined
+  truth -> undefined undefined
+  null -> TypeError
+  list -> undefined undefined
+  texts -> undefined undefined
+  object -> number 1
+  absent -> TypeError
+dictionary keys:
+  number -> number 0
+  text -> number 4
+  digits -> number 2
+  truth -> number 0
+  null -> TypeError
+  list -> number 2
+  texts -> number 2
+  object -> number 1
+  absent -> TypeError
+parameter:
+  number -> undefined undefined
+  text -> undefined undefined
+  digits -> undefined undefined
+  truth -> undefined undefined
+  null -> TypeError
+  list -> undefined undefined
+  texts -> undefined undefined
+  object -> number 1
+  absent -> TypeError

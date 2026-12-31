@@ -42,9 +42,10 @@ pub struct Body {
     /// temporal dead zone) and first assigned by the declaration itself.
     #[serde(default)]
     pub unassigned_lets: Vec<LocalId>,
-    /// The `TypeAssert`s that no source wrote: a read of a place at the type
-    /// the source checker's flow analysis leaves there. See
-    /// [`Body::push_flow_narrowing`].
+    /// The `TypeAssert`s that no source wrote, a read of a place at the type
+    /// the source checker's flow analysis leaves there
+    /// ([`Body::push_flow_narrowing`]), and the `UnknownCast`s that a source
+    /// did ([`Body::push_written_cast`]).
     #[serde(default)]
     flow_narrowings: BTreeSet<ExprId>,
     /// The element reads (`xs[i]`) whose value the source uses as an object, by
@@ -268,6 +269,21 @@ impl Body {
         id
     }
 
+    /// Adds `value as target`, written in the source of an erased `value`.
+    ///
+    /// The assertion does nothing at run time, so a use that takes any value
+    /// reads `value` itself ([`Self::unnarrowed`]). One that needs a `target`
+    /// converts it.
+    pub fn push_written_cast(&mut self, value: ExprId, target: TypeId, span: Span) -> ExprId {
+        let id = self.push_expr(Expr {
+            kind: ExprKind::UnknownCast { value, target },
+            ty: target,
+            span,
+        });
+        self.flow_narrowings.insert(id);
+        id
+    }
+
     /// Makes `expr` a flow narrowing, at its own type, of what it was: a read of
     /// a place whose type is `held`. Answers that read. See
     /// [`Self::push_flow_narrowing`].
@@ -409,11 +425,30 @@ impl Body {
         Some(value)
     }
 
+    /// The erased value that `expr` casts, when it is a cast the source wrote
+    /// ([`Self::push_written_cast`]), before the check that it is present.
+    #[must_use]
+    pub fn written_cast(&self, expr: ExprId) -> Option<ExprId> {
+        if !self.flow_narrowings.contains(&expr) {
+            return None;
+        }
+        let ExprKind::UnknownCast { value, .. } = self.expression(expr)?.kind else {
+            return None;
+        };
+        match self.expression(value)?.kind {
+            ExprKind::PresentValue { value: held, .. } => Some(held),
+            _ => Some(value),
+        }
+    }
+
     /// `expr` as an operation reads it that takes any value of a place's
-    /// declared type: without the narrowing, when flow analysis alone narrowed it.
+    /// declared type: without the narrowing, when flow analysis alone narrowed it,
+    /// and without the cast of an erased value.
     #[must_use]
     pub fn unnarrowed(&self, expr: ExprId) -> ExprId {
-        self.flow_narrowed(expr).unwrap_or(expr)
+        self.flow_narrowed(expr)
+            .or_else(|| self.written_cast(expr))
+            .unwrap_or(expr)
     }
 
     /// Adds a statement to the root block and returns its ID.

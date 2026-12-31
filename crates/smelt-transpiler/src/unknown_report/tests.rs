@@ -397,6 +397,29 @@ fn erased_typeof_call_is_a_boundary() {
 }
 
 #[test]
+fn erased_function_call_is_a_boundary() {
+    // The function made for a typed one, in place and by the helper.
+    let forward = "::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok((smelt_callback)()))";
+    let in_place = format!("    kept = SmeltUnknown::Function({forward});");
+    let call =
+        format!("    kept = {{ smelt_erase_function(&smelt_source_fn, |_| (), || {forward}) }};");
+    for line in [in_place.as_str(), call.as_str()] {
+        assert_eq!(
+            line_category(line, false),
+            Category::LegitimateBoundary,
+            "a function crosses to untyped code: {line}"
+        );
+    }
+    // The crossing covers its own statement only.
+    let beside = "    smelt_erase_function(&f, |_| (), || g); let kept: SmeltUnknown = b.clone();";
+    assert_eq!(
+        classify_occurrences(beside, false),
+        vec![Category::AvoidableErasure],
+        "erased storage beside a crossing must stay avoidable"
+    );
+}
+
+#[test]
 fn erased_number_conversion_call_is_a_boundary() {
     // One operand, converted by the inline table and by the helper that also
     // asks an object for its primitive: the report counts both alike.

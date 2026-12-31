@@ -32,4 +32,5 @@ module examples/typescript/end-to-end/17_mutating_array/input.ts (ModuleId(0))
 interned types
   t0 = Float
   t1 = List<Float>
-  t2 = None
+  t2 = String
+  t3 = None

@@ -132,6 +132,14 @@ fn a_union_member_compares_and_converts() -> TestResult {
     verify_node_parity("tuple_element_reads")
 }
 
+/// A test of the first element of a tuple narrows the second: the number is added
+/// to, and not written after the text of the other tuple. Tuples and objects with
+/// members named by numbers that nothing tests are read as they are declared.
+#[test]
+fn an_element_tells_the_tuples_of_a_union_apart() -> TestResult {
+    verify_node_parity("tuples_told_apart_by_an_element")
+}
+
 /// `==` and `===` over a union with a `symbol` arm: each arm keeps its own rule,
 /// and a symbol equals itself alone.
 ///

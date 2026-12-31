@@ -501,17 +501,6 @@ fn for_each_list_slot(
 ) {
     let list = present(mir, source);
     let place = present(mir, slot);
-    if let (Some(Type::Class { name, args: held }), Some(Type::Class { name: seen, args })) =
-        (mir.types.get(list), mir.types.get(place))
-        && name == seen
-        && held != args
-        && crate::view_retarget::wrappable(mir, *name)
-    {
-        for (from, to) in crate::view_retarget::lists_at(mir, *name, (held, args)) {
-            for_each_list_slot(mir, from, to, visit);
-        }
-        return;
-    }
     let Some(Type::List(from)) = mir.types.get(list) else {
         return;
     };

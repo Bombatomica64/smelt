@@ -292,10 +292,17 @@ impl ModuleBuilder<'_> {
             return false;
         };
         // The receiver must name the class, not the statics frame a
-        // per-evaluation class's name is bound to: a write through a frame is
-        // a real store into this evaluation's static field.
+        // per-evaluation class's name is bound to, or stands for at module level: a
+        // write through a frame is a real store into this evaluation's static field.
+        let is_module_frame = |object: &str| {
+            self.classes.item(object).is_some_and(|item| {
+                matches!(self.item_ref(item), Item::Class(class)
+                    if self.ctx.module_class_frames.contains_key(&class.name))
+            })
+        };
         let names_class = |object: &str| {
             self.classes.contains(object)
+                && !is_module_frame(object)
                 && self.scope.lookup(object).is_none_or(|local| {
                     self.statics_frame_owner(Self::local_ty(body, local))
                         .is_none()
@@ -835,14 +842,7 @@ impl ModuleBuilder<'_> {
             if this.declaring_class() {
                 return (body, params, errors);
             }
-            if let Err(error) =
-                this.predeclare_forward_referenced_locals(&function_body.statements, &mut body)
-            {
-                errors.push(error);
-            }
-            if let Err(error) =
-                this.predeclare_local_function_declarations(&function_body.statements, &mut body)
-            {
+            if let Err(error) = this.predeclare_body(&function_body.statements, &mut body) {
                 errors.push(error);
             }
             for statement in
@@ -983,14 +983,7 @@ impl ModuleBuilder<'_> {
             if this.declaring_class() {
                 return (body, params, param_sigs, errors);
             }
-            if let Err(error) =
-                this.predeclare_forward_referenced_locals(&function_body.statements, &mut body)
-            {
-                errors.push(error);
-            }
-            if let Err(error) =
-                this.predeclare_local_function_declarations(&function_body.statements, &mut body)
-            {
+            if let Err(error) = this.predeclare_body(&function_body.statements, &mut body) {
                 errors.push(error);
             }
             for statement in

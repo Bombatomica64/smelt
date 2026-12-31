@@ -127,6 +127,8 @@ pub enum PyCollectionMethod {
     GetIndex,
     /// `d[i] = x`: `[machine int, item]`, `IndexError` out of range.
     SetIndex,
+    /// `del d[i]`: `[machine int]`, `IndexError` out of range.
+    DeleteIndex,
     /// `x in c`: `[item]`, read by reference.
     Contains,
     /// `d.count(x)`: `[item]`, read by reference.
@@ -234,6 +236,7 @@ impl PyCollectionMethod {
             Self::Clear => "clear",
             Self::Len | Self::RangeLen => "len",
             Self::SetIndex | Self::Set => "set",
+            Self::DeleteIndex => "delete_at",
             Self::Contains => "contains",
             Self::Count => "count",
             Self::Index => "index",
@@ -285,6 +288,7 @@ impl PyCollectionMethod {
                 | Self::PopLeft
                 | Self::GetIndex
                 | Self::SetIndex
+                | Self::DeleteIndex
                 | Self::Index
                 | Self::Remove
                 | Self::MappingDelete

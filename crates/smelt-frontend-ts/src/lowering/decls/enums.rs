@@ -27,7 +27,7 @@
 //! labels type-checks. Mixed or unresolved enums register no alias and keep
 //! their opaque type.
 
-use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
+use crate::lowering::js_text::{has_lone_surrogate, js_str_text, number_text};
 use oxc::ast::ast::{ComputedMemberExpression, Expression, TSEnumDeclaration, TSEnumMemberName};
 use std::borrow::Cow;
 
@@ -126,7 +126,7 @@ impl ModuleBuilder<'_> {
             if let Literal::Float(number) = value.literal {
                 reverse.push((number, member_name.to_string()));
                 assignments.push((
-                    Self::numeric_property_key_name(number),
+                    number_text(number),
                     Literal::String(member_name.to_string()),
                 ));
             }
@@ -318,9 +318,7 @@ impl ModuleBuilder<'_> {
             .into_iter()
             .map(|(value, member_name)| {
                 let value_key = body.push_expr(Expr {
-                    kind: ExprKind::Literal(Literal::String(Self::numeric_property_key_name(
-                        value,
-                    ))),
+                    kind: ExprKind::Literal(Literal::String(number_text(value))),
                     ty: string_ty,
                     span,
                 });

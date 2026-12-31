@@ -73,7 +73,9 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::classes::find_class;
+use crate::emitter::ViewedMethod;
 use crate::rust::RustExpr;
+use crate::structural_views::ObjectView;
 
 /// The companion name of a widened class's converting view type.
 pub(crate) fn view_type_name(type_name: &str) -> String {
@@ -291,7 +293,7 @@ pub(crate) struct WidenedField {
     /// source's callable behind an adapter converting exactly those.
     pub(crate) callable: Option<CallableSlot>,
     /// For the slot of a method that runs on a view: that method, on `self`.
-    pub(crate) method: Option<String>,
+    pub(crate) method: Option<ViewedMethod>,
     /// For a record over the class's parameters whose handle can be seen at
     /// other type arguments (`crate::view_retarget`): how.
     pub(crate) record: Option<RecordSlot>,
@@ -577,7 +579,7 @@ impl RecordSlot {
                 .is_none_or(mentions)
         };
         let mut callables = Vec::new();
-        for (_, declared) in crate::view_retarget::callable_properties(mir, record) {
+        for (_, declared) in crate::view_retarget::handed_properties(mir, record) {
             let Some(callable) =
                 CallableSlot::of(mir, context, declared, &substitution, &through_record)?
             else {
@@ -918,9 +920,7 @@ pub(crate) fn widened_fields(
             generic: mentioned.iter().any(|param| scoped.contains(param)),
             presence,
             callable,
-            method: emitter
-                .viewed_slot(class, field.name)?
-                .map(RustExpr::into_string),
+            method: emitter.viewed_slot(class, field.name)?,
             record,
             erase,
             kept,
@@ -989,6 +989,8 @@ pub(crate) struct WidenedClass<'a> {
     /// the ancestor's handle type name and its arguments at this class's
     /// parameters (`""` for a non-generic ancestor).
     pub(crate) upcasts: Vec<(String, String, String)>,
+    /// The conversions toward the interfaces its objects are seen as.
+    pub(crate) object_views: Vec<ObjectView>,
     /// Whether the crate erases (the view forwards erasure and methods).
     pub(crate) needs_unknown: bool,
     /// Whether the class emits `__smelt_proto_entries`, which the view
@@ -996,8 +998,9 @@ pub(crate) struct WidenedClass<'a> {
     pub(crate) has_proto_entries: bool,
     /// The instantiations a placeholder can exist at ([`viewable_instantiations`]).
     pub(crate) viewable: Vec<String>,
-    /// The subclasses a view hands its object as ([`overrides`]).
-    pub(crate) subclasses: Vec<overrides::Subclass>,
+    /// The subclasses a view hands its object as, where it tells the class of the
+    /// object ([`overrides`]).
+    pub(crate) subclasses: Option<Vec<overrides::Subclass>>,
 }
 
 /// The hidden view slot's Rust type for widened class `name` at `type_args`.
@@ -1032,6 +1035,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
         polymorphic,
         own_trait,
         upcasts,
+        object_views,
         needs_unknown,
         has_proto_entries,
         viewable,
@@ -1137,8 +1141,8 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             ));
         }
     }
-    if !subclasses.is_empty() {
-        let (signature, body) = overrides::own_class_text(idents, subclasses);
+    if let Some(below) = subclasses {
+        let (signature, body) = overrides::own_class_text(idents, below);
         declared.push(signature);
         implemented.push(body);
     }
@@ -1157,6 +1161,20 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
     }
     // The handle's accessors and the class's per-field adapters.
     let mut inherent = String::new();
+    for ObjectView {
+        method,
+        answers,
+        own,
+    } in object_views
+    {
+        declared.push(format!("fn {method}(&self) -> {answers};"));
+        implemented.push(format!(
+            "fn {method}(&self) -> {answers} {{ self.source.{method}() }}"
+        ));
+        inherent.push_str(&format!(
+            "    /// The object itself, as the interface.\n    #[allow(dead_code)]\n    fn {method}(&self) -> {answers} {{ if let Some(smelt_view) = self.smelt_view() {{ return smelt_view.{method}(); }} {own} }}\n"
+        ));
+    }
     for field in fields {
         let WidenedField {
             rust,
@@ -1298,27 +1316,64 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
             // view's arguments goes to the source's, the answer comes back.
             declared.push(format!("fn {view_read}(&self) -> {slot_ty};"));
             declared.push(format!("fn {view_write}(&self, value: {slot_ty});"));
-            implemented.push(format!(
-                "fn {view_read}(&self) -> {slot_ty} {{ {} }}",
-                converted(
-                    &format!("self.source.{read}().clone()"),
-                    &callable.adapter(true, idents)
+            let seen = converted(
+                &format!("self.source.{read}().clone()"),
+                &callable.adapter(true, idents),
+            );
+            let given = converted("value", &callable.adapter(false, idents));
+            // A function assigned through this view is the one it answers again.
+            let (read_body, write_body) = if matches!(method, Some(ViewedMethod::Asked { .. })) {
+                (
+                    format!(
+                        "smelt_restore_function_origin::<{slot_ty}>(&*self.source.{read}()).unwrap_or_else(|| {{ {seen} }})"
+                    ),
+                    format!(
+                        "let smelt_origin = value.clone(); let smelt_given: {} = {{ {given} }}; smelt_register_function_origin(&smelt_given, smelt_origin); smelt_given",
+                        source_side(slot_ty, idents)
+                    ),
                 )
+            } else {
+                (seen, given)
+            };
+            implemented.push(format!(
+                "fn {view_read}(&self) -> {slot_ty} {{ {read_body} }}"
             ));
             implemented.push(format!(
-                "fn {view_write}(&self, value: {slot_ty}) {{ *self.source.{write}() = {{ {} }}; }}",
-                converted("value", &callable.adapter(false, idents))
+                "fn {view_write}(&self, value: {slot_ty}) {{ *self.source.{write}() = {{ {write_body} }}; }}"
             ));
             true
         } else {
             false
         };
+        if let Some(ViewedMethod::Asked { identity, .. }) = method {
+            let own = if *own_trait {
+                format!(
+                    "self.source.0.{}()",
+                    crate::class_polymorphism::slot_method_name(rust)
+                )
+            } else {
+                identity.delimited().to_owned()
+            };
+            declared.push(format!("fn {read}_is_method(&self) -> bool;"));
+            implemented.push(format!(
+                "fn {read}_is_method(&self) -> bool {{ if let Some(smelt_view) = self.source.smelt_view() {{ return smelt_view.{read}_is_method(); }} smelt_is_method(&*self.source.{read}(), &{own}) }}"
+            ));
+        }
         let (on_read, on_write) = if forwarded {
             (
-                method.as_ref().map_or_else(
-                    || format!("return SmeltFieldRead::Owned(smelt_view.{view_read}());"),
-                    |own| format!("let _ = smelt_view; return SmeltFieldRead::Owned({own});"),
-                ),
+                match method {
+                    None => format!("return SmeltFieldRead::Owned(smelt_view.{view_read}());"),
+                    Some(ViewedMethod::Held(own)) => {
+                        format!(
+                            "let _ = smelt_view; return SmeltFieldRead::Owned({});",
+                            own.delimited()
+                        )
+                    }
+                    Some(ViewedMethod::Asked { method: own, .. }) => format!(
+                        "return SmeltFieldRead::Owned(if smelt_view.{read}_is_method() {{ {} }} else {{ smelt_view.{view_read}() }});",
+                        own.delimited()
+                    ),
+                },
                 format!(
                     "let smelt_value = smelt_view.{view_read}(); return SmeltFieldWrite::converted(smelt_value, move |smelt_value| smelt_view.{view_write}(smelt_value));"
                 ),

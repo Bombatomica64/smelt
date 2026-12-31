@@ -69,6 +69,11 @@ impl<'src> BoundParam<'src> {
         }
     }
 
+    /// What the source binds the parameter to.
+    pub(in crate::lowering) const fn destructured(&self) -> &'src BindingPattern<'src> {
+        self.pattern
+    }
+
     /// The default the prelude evaluates, whose reads a closure captures.
     pub(in crate::lowering) const fn default(&self) -> Option<&'src Expression<'src>> {
         self.default

@@ -1,0 +1,9 @@
+a:1:a+a! a:1:a+a! none none
+a:1:a+a! a:1:a+a! text free 3
+bb:20:bb+bb! bb:20:bb+bb!
+b:2:b+b! new:9:new+new!
+a:1:a+a! text taken new:9:new+new!
+a:1:a+a! true b:2:b+b!
+a:1:a+a! text taken 2
+a:1:a+a! b:2:b+b! 3 free
+a:1:a+a! text free b:2:b+b!

@@ -825,8 +825,8 @@ impl FunctionEmitter<'_> {
             )?
         };
         let handle = self.retargeted_type(target, spelled)?.expression_path();
-        let callables = crate::view_retarget::callable_properties(self.mir, *to);
-        if callables.is_empty()
+        let handed = crate::view_retarget::handed_properties(self.mir, *to);
+        if handed.is_empty()
             && !own_args
                 .iter()
                 .chain(args)
@@ -842,16 +842,16 @@ impl FunctionEmitter<'_> {
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(crate::view_retarget::codec_tuple(self.context, *to, each))
         };
-        let of_callables = callables
+        let of_handed = handed
             .into_iter()
             .map(|property| {
-                self.callable_conversions(property, (own_record, target), (own_args, args), &scope)
+                self.handed_conversions(property, (own_record, target), (own_args, args), &scope)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let conversions = if of_callables.is_empty() {
+        let conversions = if of_handed.is_empty() {
             String::new()
         } else {
-            format!(", ({},)", of_callables.join(", "))
+            format!(", ({},)", of_handed.join(", "))
         };
         Ok(RustExpr::atom(format!(
             "{handle}::smelt_retarget_as({own}, {}, {}{conversions})",
@@ -860,12 +860,12 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// The conversions of the function property `field`, declared at
+    /// The conversions of the handed property `field`, declared at
     /// `declared`: from the record `held` stores it at to the one `wanted`
     /// does, and back.
     ///
     /// Each record type is one generic record at the type arguments beside it.
-    fn callable_conversions(
+    fn handed_conversions(
         &self,
         (field, declared): (Symbol, TypeId),
         (held, wanted): (TypeId, TypeId),
@@ -882,10 +882,16 @@ impl FunctionEmitter<'_> {
                 bindings.state(*param, *arg);
             }
             crate::generic_bindings::substituted_type_id_interning(self.mir, declared, &bindings)
-                .ok_or_else(|| EmitError::new("a function property has no type at its record's"))
+                .ok_or_else(|| EmitError::new("a property has no type at its record's"))
         };
         let own = (held, at(held_args)?);
         let seen = (wanted, at(wanted_args)?);
+        if let (Some(there), Some(back)) = (
+            self.seen_list_text(own.1, seen.1, scope)?,
+            self.seen_list_text(seen.1, own.1, scope)?,
+        ) {
+            return Ok(format!("(|smelt_value| {there}, |smelt_value| {back})"));
+        }
         // A slot holds its callable at the declared ABI (`record_slot_abi`).
         let between = |from: (TypeId, TypeId), to: (TypeId, TypeId)| {
             let read =
@@ -901,9 +907,47 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The list `smelt_value`, or an optional one, of type `from` as the same array
+    /// at `to` (`SmeltList::into_seen_list`): what either side writes the other
+    /// reads. `None` for another type, and for items that do not cross as they are.
+    fn seen_list_text(
+        &self,
+        from: TypeId,
+        to: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<String>, EmitError> {
+        let types = &self.mir.types;
+        Ok(match (types.get(from), types.get(to)) {
+            (Some(Type::Optional(held, _)), Some(Type::Optional(wanted, _))) => self
+                .seen_list_text(*held, *wanted, scope)?
+                .map(|list| format!("smelt_value.map(|smelt_value| {list})")),
+            (Some(Type::List(held)), Some(Type::List(wanted)))
+                if self.crosses_whole(*held, *wanted) =>
+            {
+                Some(format!(
+                    "smelt_value.into_seen_list({}, {})",
+                    self.item_erasure_text(*held, scope)?,
+                    self.item_erasure_text(*wanted, scope)?
+                ))
+            }
+            _ => None,
+        })
+    }
+
+    /// The erasure of a list item of type `ty`, lent.
+    fn item_erasure_text(&self, ty: TypeId, scope: &RenderScope) -> Result<String, EmitError> {
+        let own = self.rust_type(ty, false, &scope.substitution())?;
+        let erased = self.erase_rendered(&RustExpr::bound("smelt_item"), ty)?;
+        Ok(format!(
+            "|smelt_item: &{own}| {{ let smelt_item = smelt_item.clone(); {} }}",
+            erased.delimited()
+        ))
+    }
+
     /// `converted`, the callable `smelt_value` of type `from` adapted to `to`,
     /// as the same JavaScript function (`seen.hit === own.hit`): both ends are
-    /// slots of a record, so each is a shared callable or an absent one.
+    /// slots of a record, so each is a shared callable or an absent one. Any other
+    /// value is as it was converted.
     fn same_function(
         &self,
         converted: RustExpr,
