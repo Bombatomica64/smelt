@@ -814,11 +814,11 @@ impl FunctionEmitter<'_> {
         text: &RustExpr,
         limit: Option<usize>,
     ) -> Result<RustExpr, EmitError> {
-        let limit = limit.map_or_else(|| "usize::MAX".to_owned(), |count| count.to_string());
+        let most = limit.map_or_else(|| "usize::MAX".to_owned(), |count| count.to_string());
         self.untyped_read(
             Need::UntypedItems,
             format_args!(
-                "smelt_untyped_items({}.into_smelt_unknown(), {limit})",
+                "smelt_untyped_items({}.into_smelt_unknown(), {most})",
                 text.cloned_value().tight()
             ),
         )
