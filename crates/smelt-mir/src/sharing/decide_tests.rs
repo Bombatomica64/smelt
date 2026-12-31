@@ -10,7 +10,7 @@ use super::check::{EXACT_FIELDS, settled};
 use super::decide::{Decision, Search, decide};
 use super::measure::copies_by_depth;
 use super::runs::Prices;
-use super::search::{Cost, Method};
+use super::search::{Cost, Method, Problem, Reach, cheapest};
 use super::table::witness_of;
 use super::translate::{Model, Spot};
 use super::{Answer, Block, Body, Path, Step};
@@ -478,4 +478,69 @@ programs! {
     the_cheapest_answer_is_the_least_of_all_2: 11;
     the_cheapest_answer_is_the_least_of_all_3: 13;
     the_cheapest_answer_is_the_least_of_all_4: 17;
+}
+
+/// Problems with many conflicts, against every answer there is. How many partial
+/// answers are looked at, and what the bounds come to, was the same when each bound
+/// was worked out from nothing: a search that is cut depends on both.
+#[test]
+fn the_bound_of_a_conflict_is_never_more_than_an_answer() -> Result<(), String> {
+    const CHOICES: usize = 9;
+    let mut random = Numbers(7);
+    let mut looked = 0;
+    let mut bounds = 0;
+    for number in 0..3000_usize {
+        let mut clauses = Vec::new();
+        for _ in 0..8_usize + random.below(12) {
+            let literal = |random: &mut Numbers| (random.below(CHOICES), random.below(3) > 0);
+            clauses.push(
+                (0..2 + random.below(2))
+                    .map(|_| literal(&mut random))
+                    .collect(),
+            );
+        }
+        // The last ones cost nothing, and conflicts need those.
+        let cost: Vec<Cost> = [3, 1, 2, 5, 1, 0, 0, 0, 0].to_vec();
+        let usual = vec![false; CHOICES];
+        let problem = Problem {
+            cost,
+            usual,
+            clauses,
+        };
+        let least = (0..1_usize << CHOICES)
+            .filter(|answer| {
+                let holds = |(choice, value): &(usize, bool)| (answer >> choice & 1 == 1) == *value;
+                problem
+                    .clauses
+                    .iter()
+                    .all(|clause| clause.iter().any(holds))
+            })
+            .map(|answer| {
+                let paid = (0..CHOICES).filter(|choice| answer >> choice & 1 == 1);
+                paid.map(|choice| problem.cost[choice]).sum::<Cost>()
+            })
+            .min();
+        let reach = Reach {
+            most: 1000,
+            certify: false,
+        };
+        let found = cheapest(&problem, Method::BranchAndBound, reach);
+        if found.as_ref().map(|found| found.cost) != least {
+            return Err(format!("problem {number}: {found:?} instead of {least:?}"));
+        }
+        if let Some(found) = found {
+            if found.bound > found.cost {
+                return Err(format!(
+                    "problem {number}: the bound is too high: {found:?}"
+                ));
+            }
+            looked += found.looked;
+            bounds += found.bound;
+        }
+    }
+    if (looked, bounds) == (39_438, 3669) {
+        Ok(())
+    } else {
+        Err(format!("looked at {looked}, bounds {bounds}"))
+    }
 }

@@ -16,13 +16,20 @@
 use std::cmp::Reverse;
 #[cfg(test)]
 use std::collections::BinaryHeap;
+use std::rc::Rc;
 
 /// What copies cost: an integer that orders answers by several numbers at once
 /// ([`super::runs::Prices`]), wide enough for their sum over a program.
 pub(super) type Cost = u128;
 
-/// Choices of which one has to be as said here, by number.
-pub(super) type Literals = Vec<(usize, bool)>;
+/// A choice, by number, and a value of it.
+type Literal = (usize, bool);
+
+/// Choices of which one has to be as said here.
+pub(super) type Literals = Vec<Literal>;
+
+/// The value of each choice that has one.
+type Values = Rc<[Option<bool>]>;
 
 /// What has to hold and what it costs.
 #[derive(Clone, Debug, Default)]
@@ -76,7 +83,7 @@ pub(super) struct Reach {
 
 /// What is known of a partial answer.
 enum Look {
-    /// No answer has these values.
+    /// No answer has these values, or none that costs less than what was asked for.
     Never,
     /// Every clause holds.
     Done,
@@ -90,18 +97,38 @@ enum Look {
     },
 }
 
+/// What is known of a partial answer and holds for every longer one.
+struct Left {
+    /// How many choices it settles.
+    length: usize,
+    /// The clauses that do not hold yet, in order.
+    clauses: Vec<usize>,
+    /// The values once nothing open is paid for, where no clause then fails.
+    ///
+    /// They say as much of a longer answer that agrees with them: at each step it
+    /// has settled at least what this one had, and only to these values, so what it
+    /// assumes and what follows are among them too, and no clause fails.
+    unpaid: Option<Values>,
+}
+
+/// Sets of choices with none in common, of each of which one has to be paid for,
+/// and what they come to.
+type Dues = (Vec<Vec<usize>>, Cost);
+
 /// A partial answer.
 struct State<'a> {
     /// The problem.
     problem: &'a Problem,
-    /// The clauses each choice is in.
-    within: Vec<Vec<usize>>,
+    /// The clauses each choice is in, with the value that makes each hold.
+    within: Vec<Vec<Literal>>,
     /// The values so far.
     values: Vec<Option<bool>>,
     /// The clause that settled each choice.
     reasons: Vec<Option<usize>>,
     /// The choices in the order they were settled.
     trail: Vec<usize>,
+    /// Where on the trail each settled choice is.
+    place: Vec<usize>,
     /// What the values cost.
     cost: Cost,
 }
@@ -112,9 +139,9 @@ impl<'a> State<'a> {
         let count = problem.cost.len();
         let mut within = vec![Vec::new(); count];
         for (index, clause) in problem.clauses.iter().enumerate() {
-            for (choice, _) in clause {
+            for (choice, wanted) in clause {
                 if let Some(clauses) = within.get_mut(*choice) {
-                    clauses.push(index);
+                    clauses.push((index, *wanted));
                 }
             }
         }
@@ -124,8 +151,54 @@ impl<'a> State<'a> {
             values: vec![None; count],
             reasons: vec![None; count],
             trail: Vec::new(),
+            place: vec![0; count],
             cost: 0,
         }
+    }
+
+    /// What is left of everything.
+    fn all(&self) -> Left {
+        Left {
+            length: self.trail.len(),
+            clauses: (0..self.problem.clauses.len()).collect(),
+            unpaid: None,
+        }
+    }
+
+    /// What is left of `before`, which is of a shorter answer than this one.
+    fn left(&self, before: &Left) -> Left {
+        let mut clauses = Vec::with_capacity(before.clauses.len());
+        for clause in &before.clauses {
+            if !self.holds(*clause) {
+                clauses.push(*clause);
+            }
+        }
+        let agrees = |values: &&Values| {
+            let settled = self.trail.iter().skip(before.length);
+            settled
+                .map(|choice| (self.value(*choice), values.get(*choice).copied().flatten()))
+                .all(|(value, known)| value == known)
+        };
+        Left {
+            length: self.trail.len(),
+            clauses,
+            unpaid: before.unpaid.as_ref().filter(agrees).cloned(),
+        }
+    }
+
+    /// Whether a clause holds.
+    fn holds(&self, index: usize) -> bool {
+        for (choice, wanted) in self.clause(index) {
+            if self.value(*choice) == Some(*wanted) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The literals of a clause.
+    fn clause(&self, index: usize) -> &'a [(usize, bool)] {
+        self.problem.clauses.get(index).map_or(&[], Vec::as_slice)
     }
 
     /// The value of `choice`.
@@ -139,6 +212,9 @@ impl<'a> State<'a> {
         {
             *slot = Some(value);
             *why = reason;
+            if let Some(place) = self.place.get_mut(choice) {
+                *place = self.trail.len();
+            }
             self.trail.push(choice);
             if value {
                 self.cost = self.cost.saturating_add(self.price(choice));
@@ -171,14 +247,22 @@ impl<'a> State<'a> {
     fn follow(&mut self, mut from: usize) -> Option<usize> {
         while let Some(choice) = self.trail.get(from).copied() {
             from = from.saturating_add(1);
-            let clauses = self.within.get(choice).cloned().unwrap_or_default();
-            for index in clauses {
-                if self.apply(index) {
+            let value = self.value(choice);
+            let mut at = 0_usize;
+            while let Some((index, wanted)) = self.clause_of(choice, at) {
+                at = at.saturating_add(1);
+                // A clause that this value makes hold settles nothing.
+                if value != Some(wanted) && self.apply(index) {
                     return Some(index);
                 }
             }
         }
         None
+    }
+
+    /// The clause number `at` of those `choice` is in, with the value that makes it hold.
+    fn clause_of(&self, choice: usize, at: usize) -> Option<(usize, bool)> {
+        self.within.get(choice)?.get(at).copied()
     }
 
     /// Settles the last open literal of a clause. Whether none can hold.
@@ -207,14 +291,13 @@ impl<'a> State<'a> {
     /// The assumed choices, those settled after the first `length` for no reason,
     /// that a clause which cannot hold follows from.
     fn blame(&self, clause: usize, length: usize) -> Vec<usize> {
-        let place: std::collections::HashMap<usize, usize> =
-            self.trail.iter().copied().zip(0..).collect();
         let mut seen = std::collections::HashSet::new();
         let mut work = vec![clause];
         let mut blamed = Vec::new();
         while let Some(index) = work.pop() {
             for (choice, _) in self.problem.clauses.get(index).into_iter().flatten() {
-                let is_late = place.get(choice).is_some_and(|at| *at >= length);
+                let is_late = self.value(*choice).is_some()
+                    && self.place.get(*choice).is_some_and(|at| *at >= length);
                 if !is_late || !seen.insert(*choice) {
                     continue;
                 }
@@ -228,58 +311,63 @@ impl<'a> State<'a> {
         blamed
     }
 
-    /// Sets of open choices with none in common, of each of which one has to be
-    /// paid for. `None` if no answer has these values.
-    fn dues(&mut self) -> Option<Vec<Vec<usize>>> {
+    /// The dues of the values so far. `None` if no answer has them, or if the dues
+    /// come to `enough`: the sets that are left only add to that.
+    fn dues(&mut self, left: &mut Left, enough: Option<Cost>) -> Option<Dues> {
+        if left.unpaid.is_some() {
+            return Some((Vec::new(), 0));
+        }
         let length = self.trail.len();
         let mut dues: Vec<Vec<usize>> = Vec::new();
+        let mut total: Cost = 0;
         let mut named = vec![false; self.values.len()];
-        'again: loop {
-            for choice in 0..self.values.len() {
-                let is_assumed = self.price(choice) > 0
-                    && self.value(choice).is_none()
-                    && !named.get(choice).is_some_and(|is_named| *is_named);
-                if !is_assumed {
-                    continue;
-                }
+        let mut choice = 0;
+        while choice < self.values.len() {
+            let is_assumed = self.price(choice) > 0
+                && self.value(choice).is_none()
+                && !named.get(choice).is_some_and(|is_named| *is_named);
+            if is_assumed {
                 let from = self.trail.len();
                 self.set(choice, false, None);
                 if let Some(clause) = self.follow(from) {
                     let due = self.blame(clause, length);
-                    self.undo(length);
-                    if due.is_empty() {
+                    // Choices are assumed in order, so all that was settled before the
+                    // first one to blame would be settled again just so.
+                    let Some(first) = due.first().copied() else {
+                        self.undo(length);
                         return None;
-                    }
-                    for paid in &due {
-                        if let Some(known) = named.get_mut(*paid) {
+                    };
+                    self.undo(self.place.get(first).copied().unwrap_or(length));
+                    for blamed in &due {
+                        if let Some(known) = named.get_mut(*blamed) {
                             *known = true;
                         }
                     }
+                    let least = due.iter().map(|blamed| self.price(*blamed)).min();
+                    total = total.saturating_add(least.unwrap_or_default());
                     dues.push(due);
-                    continue 'again;
+                    if enough.is_some_and(|enough| total >= enough) {
+                        self.undo(length);
+                        return None;
+                    }
+                    choice = first;
                 }
             }
-            self.undo(length);
-            return Some(dues);
+            choice = choice.saturating_add(1);
         }
+        if dues.is_empty() {
+            left.unpaid = Some(self.values.as_slice().into());
+        }
+        self.undo(length);
+        Some((dues, total))
     }
 
-    /// What `dues` come to.
-    fn total(&self, dues: &[Vec<usize>]) -> Cost {
-        let least = |due: &Vec<usize>| due.iter().map(|choice| self.price(*choice)).min();
-        dues.iter().filter_map(least).sum()
-    }
-
-    /// The first open choice of a clause that does not hold yet, one that costs
+    /// The first open choice of the `clauses` that do not hold yet, one that costs
     /// nothing if there is one.
-    fn undecided(&self) -> Option<usize> {
+    fn undecided(&self, clauses: &[usize]) -> Option<usize> {
         let mut paid = None;
-        for clause in &self.problem.clauses {
-            let holds = |(choice, wanted): &(usize, bool)| self.value(*choice) == Some(*wanted);
-            if clause.iter().any(holds) {
-                continue;
-            }
-            for (choice, _) in clause {
+        for index in clauses {
+            for (choice, _) in self.clause(*index) {
                 if self.value(*choice).is_none() {
                     if self.price(*choice) == 0 {
                         return Some(*choice);
@@ -291,12 +379,12 @@ impl<'a> State<'a> {
         paid
     }
 
-    /// Looks at the values so far.
-    fn look(&mut self) -> Look {
-        let Some(open) = self.undecided() else {
+    /// Looks at the values so far. An answer that costs `enough` more is none.
+    fn look(&mut self, left: &mut Left, enough: Option<Cost>) -> Look {
+        let Some(open) = self.undecided(&left.clauses) else {
             return Look::Done;
         };
-        let Some(dues) = self.dues() else {
+        let Some((dues, bound)) = self.dues(left, enough) else {
             return Look::Never;
         };
         let usual = self.problem.usual.get(open).is_some_and(|usual| *usual);
@@ -304,10 +392,7 @@ impl<'a> State<'a> {
             .first()
             .and_then(|due| due.first())
             .map_or((open, usual), |choice| (*choice, true));
-        Look::Open {
-            bound: self.total(&dues),
-            next,
-        }
+        Look::Open { bound, next }
     }
 
     /// The values, with the usual one for each choice nothing settles.
@@ -341,8 +426,8 @@ pub(super) fn cheapest(problem: &Problem, method: Method, reach: Reach) -> Optio
         return None;
     }
     let settled = state.cost;
-    let dues = state.dues()?;
-    let bound = settled.saturating_add(state.total(&dues));
+    let mut left = state.all();
+    let bound = settled.saturating_add(state.dues(&mut left, None)?.1);
     let found = match method {
         Method::BranchAndBound => {
             let mut search = DepthFirst {
@@ -352,7 +437,7 @@ pub(super) fn cheapest(problem: &Problem, method: Method, reach: Reach) -> Optio
                 most,
                 is_strict: false,
             };
-            search.descend(&mut state, 0);
+            search.descend(&mut state, &left, 0);
             let is_cut = search.looked > most;
             (search.best?, search.looked, search.held, is_cut)
         }
@@ -437,7 +522,8 @@ fn can_go_unpaid(problem: &Problem, choices: &[usize], most: usize) -> Option<bo
         most,
         is_strict: true,
     };
-    search.descend(&mut state, 0);
+    let left = state.all();
+    search.descend(&mut state, &left, 0);
     match search.best {
         Some(_) => Some(true),
         None => (search.looked <= most).then_some(false),
@@ -467,8 +553,9 @@ impl DepthFirst {
         self.looked > self.most && (self.best.is_some() || self.is_strict)
     }
 
-    /// Looks at every answer with the values of `state`.
-    fn descend(&mut self, state: &mut State<'_>, depth: usize) {
+    /// Looks at every answer with the values of `state`. `before` is
+    /// what is left of a shorter one.
+    fn descend(&mut self, state: &mut State<'_>, before: &Left, depth: usize) {
         self.looked = self.looked.saturating_add(1);
         self.held = self.held.max(depth);
         if self.is_over() {
@@ -479,7 +566,12 @@ impl DepthFirst {
         if is_worse(state.cost, &self.best) {
             return;
         }
-        match state.look() {
+        let enough = self
+            .best
+            .as_ref()
+            .map(|known| known.0.saturating_sub(state.cost));
+        let mut left = state.left(before);
+        match state.look(&mut left, enough) {
             Look::Never => {}
             Look::Done => self.best = Some((state.cost, state.finished())),
             Look::Open { bound, next } => {
@@ -490,7 +582,7 @@ impl DepthFirst {
                     }
                     state.set(next.0, value, None);
                     if state.follow(length).is_none() {
-                        self.descend(state, depth.saturating_add(1));
+                        self.descend(state, &left, depth.saturating_add(1));
                     }
                     state.undo(length);
                 }
@@ -509,6 +601,7 @@ type Searched = (Priced, usize, usize);
 #[cfg(test)]
 fn best_first(state: &mut State<'_>, most: usize) -> Option<Searched> {
     let start = state.trail.len();
+    let all = state.all();
     let mut waiting = BinaryHeap::from([(Reverse(state.cost), 0_usize, Vec::new())]);
     let mut looked = 0_usize;
     let mut held = 1;
@@ -525,7 +618,8 @@ fn best_first(state: &mut State<'_>, most: usize) -> Option<Searched> {
                 state.follow(from);
             }
         }
-        match state.look() {
+        let mut left = state.left(&all);
+        match state.look(&mut left, None) {
             Look::Never => {}
             Look::Done if state.cost <= least => {
                 return Some(((state.cost, state.finished()), looked, held));
