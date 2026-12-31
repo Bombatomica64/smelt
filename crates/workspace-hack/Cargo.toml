@@ -36,6 +36,7 @@ icu_normalizer = { version = "2", default-features = false, features = ["compile
 icu_provider = { version = "2", default-features = false, features = ["alloc", "baked"] }
 indexmap = { version = "2", features = ["serde"] }
 itertools = { version = "0.15" }
+libc = { version = "0.2", features = ["extra_traits"] }
 litemap = { version = "0.8", default-features = false, features = ["alloc"] }
 memchr = { version = "2" }
 num-traits = { version = "0.2", features = ["i128"] }
@@ -101,7 +102,6 @@ unicode-normalization = { version = "0.1" }
 [target.x86_64-unknown-linux-gnu.dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-libc = { version = "0.2" }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "ioctl", "no_std", "prctl"] }
 rustix = { version = "1", features = ["event", "fs", "process"] }
 simdutf8 = { version = "0.1", features = ["aarch64_neon", "public_imp"] }
@@ -109,7 +109,7 @@ zeroize = { version = "1", features = ["derive"] }
 
 [target.x86_64-unknown-linux-gnu.build-dependencies]
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-libc = { version = "0.2" }
+libc = { version = "0.2", features = ["extra_traits"] }
 zeroize = { version = "1", features = ["derive"] }
 
 ### END HAKARI SECTION

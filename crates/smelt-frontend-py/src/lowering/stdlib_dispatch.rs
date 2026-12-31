@@ -8,7 +8,7 @@ use smelt_stdlib::RuleId;
 pub(super) fn call_rule(qualified: &str) -> Option<RuleId> {
     match qualified {
         "json.dumps" => Some(RuleId::PyJsonDumps),
-        "json.loads" => Some(RuleId::PyJsonLoads),
+        "json.load" | "json.loads" => Some(RuleId::PyJsonLoads),
         "random.random" => Some(RuleId::PyRandomRandom),
         "random.randint" => Some(RuleId::PyRandomRandInt),
         "random.choice" => Some(RuleId::PyRandomChoice),

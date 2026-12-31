@@ -400,6 +400,8 @@ declare_needs! {
     PyBase64,
     /// Python gzip members decoded from bytes.
     PyGzip,
+    /// Home directory expansion through the Python environment and Unix accounts.
+    PyExpandUser,
     /// A primitive Python lock.
     PyLock,
     /// A shared Python notification flag.
@@ -911,6 +913,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyLock, &[Need::PyText]),
     (Need::PyBase64, &[Need::PyBytes]),
     (Need::PyGzip, &[Need::PyBytes]),
+    (Need::PyExpandUser, &[Need::PySystem]),
     (Need::PyBytes, &[Need::PyText, Need::PyInt]),
     // A file or path answers lists of texts and counts in `int`s.
     (
@@ -3148,6 +3151,7 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
         (Need::Base64, BackendDependency::Base64),
         (Need::PyBase64, BackendDependency::Base64),
         (Need::PyGzip, BackendDependency::Flate2),
+        (Need::PyExpandUser, BackendDependency::Nix),
         (Need::BigInt, BackendDependency::BigInt),
         (Need::PyInt, BackendDependency::BigInt),
         (Need::DepMd5, BackendDependency::Md5),

@@ -74,6 +74,8 @@ pub enum BackendDependency {
     Base64,
     /// Gzip streams in Python binary data.
     Flate2,
+    /// Unix account lookup for home directories.
+    Nix,
     /// `md-5` for generated `node:crypto` `createHash("md5")`.
     ///
     /// Separate from [`Self::Sha`] because `WebCrypto` never names MD5; only
@@ -216,7 +218,7 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,
@@ -233,6 +235,7 @@ impl BackendDependency {
         Self::Hmac,
         Self::Base64,
         Self::Flate2,
+        Self::Nix,
         Self::Md5,
         Self::Rusqlite,
         Self::BigInt,
@@ -347,6 +350,11 @@ impl BackendDependency {
             }
             Self::Base64 => {
                 const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("base64", "0.22")];
+                CRATES
+            }
+            Self::Nix => {
+                const CRATES: &[CrateRequirement] =
+                    &[CrateRequirement::with("nix", "0.32", &["user"])];
                 CRATES
             }
             Self::Flate2 => {

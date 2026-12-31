@@ -194,22 +194,26 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Lower Python `json.loads(text)` calls with an annotated destination type.
+    /// Decode text or bytes directly, or read them once from a file-like object.
     pub(super) fn json_loads_call_expression(
         &mut self,
         call: &ruff_python_ast::ExprCall,
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if self.stdlib_call_rule(call) != Some(RuleId::PyJsonLoads) {
+        let Some(name) = self.qualified_callee(call).filter(|name| stdlib_dispatch::call_rule(name) == Some(RuleId::PyJsonLoads)) else {
             return Ok(None);
-        }
-        if call.arguments.args.len() != 1 || !call.arguments.keywords.is_empty() {
-            return Err(SmeltError::unsupported(
+        };
+        let file = name == "json.load";
+        let parameter = if file { "fp" } else { "s" };
+        let source = match (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) {
+            ([one], []) => one,
+            ([], [keyword]) if keyword.arg.as_ref().is_some_and(|arg| arg.as_str() == parameter) => &keyword.value,
+            _ => return Err(SmeltError::unsupported(
                 self.span(call.range()),
-                "json.loads() currently supports exactly one text argument",
-            ));
-        }
+                format!("{name}() expects a single `{parameter}` argument"),
+            )),
+        };
         // Python declares that it answers `Any`.
         let asked = type_hint.unwrap_or_else(|| self.intern_type(Type::PyValue));
         // `json.loads` builds lists and dicts only: a tuple or set
@@ -217,7 +221,7 @@ impl ModuleBuilder<'_> {
         if self.contains_set_type(asked) || self.contains_tuple_type(asked) {
             return Err(SmeltError::unsupported(
                 self.span(call.range()),
-                "json.loads() never returns a tuple or a set",
+                format!("{name}() never returns a tuple or a set"),
             ));
         }
         // A type that JSON text does not say how to read is read from the value.
@@ -227,14 +231,18 @@ impl ModuleBuilder<'_> {
         let any = self.intern_type(Type::PyValue);
         self.intern_type(Type::List(any));
         self.intern_type(Type::Dict(any, any));
-        let text = self.expression(&call.arguments.args[0], body)?;
+        let text = if file {
+            self.expression(&super::method_call_expr(source, "read", Vec::new(), source.range()), body)?
+        } else {
+            self.expression(source, body)?
+        };
         let input = Self::expr_ty(body, text);
         if self.ctx.krate.types.get(input) != Some(&Type::PyStr)
             && !self.library_class_of(input).is_some_and(|class| class.class == smelt_stdlib::PyLibraryClass::Bytes)
         {
             return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "json.loads() requires a string or bytes",
+                self.span(source.range()),
+                format!("{name}() requires a string or bytes"),
             ));
         }
         Ok(Some(body.push_expr(HirExpr {

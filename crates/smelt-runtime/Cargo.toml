@@ -90,6 +90,7 @@ default = ["compiled"]
 compiled = [
     "dep:base64",
     "dep:flate2",
+    "dep:nix",
     "dep:bytes",
     "dep:chrono",
     "dep:chrono-tz",
@@ -128,6 +129,7 @@ compiled = [
 [dependencies]
 base64 = { version = "0.22", optional = true }
 flate2 = { version = "1", optional = true }
+nix = { version = "0.32", features = ["user"], optional = true }
 bytes = { version = "1", optional = true }
 chrono = { version = "0.4", optional = true }
 chrono-tz = { version = "0.10", optional = true }

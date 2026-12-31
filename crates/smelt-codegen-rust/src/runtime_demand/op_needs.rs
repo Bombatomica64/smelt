@@ -661,6 +661,7 @@ impl RuntimeDemand {
                     None if owner == "SmeltPyInt" => self.add(Need::PyInt),
                     None if owner == "SmeltPyClock" => self.add(Need::PyClock),
                     None if owner == "SmeltPyOs" => self.add(Need::PySystem),
+                    None if owner == "SmeltPyExpandUser" => self.add(Need::PyExpandUser),
                     None if owner == "SmeltPyShutil" => self.add(Need::PyShutil),
                     None => self.add(Need::PyOsError),
                 }

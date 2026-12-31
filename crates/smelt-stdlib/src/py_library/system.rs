@@ -168,6 +168,16 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
         "(p: StrPath) -> tuple[str, str]",
         "SmeltPyOs::splitext",
     ),
+    tells(
+        "os.path.expanduser",
+        "(path: StrPath) -> str",
+        "SmeltPyExpandUser::expand",
+    ),
+    asks(
+        "os.path.realpath",
+        "(filename: StrPath, *, strict: bool = False) -> str",
+        "SmeltPyPath::realpath",
+    ),
     spells(
         "os.path.normpath",
         "(path: StrPath) -> str",
