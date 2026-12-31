@@ -66,6 +66,9 @@ declare_needs! {
     /// (`smelt_link_function_identity`): keyed by the address of the callable,
     /// so they hold no erased value.
     FunctionIdentity,
+    /// The question whether a slot still holds the method of its class
+    /// (`smelt_is_method`), which a view of an object asks.
+    MethodSlots,
     /// The containers whose keys compare by JavaScript's SameValueZero, which
     /// is also how Python finds a function: `SmeltJsMap` and `SmeltJsSet`.
     JsKeyed,
@@ -766,6 +769,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     // An adapter of a function takes the name with the identity.
     (Need::FunctionNames, &[Need::FunctionIdentity]),
+    (Need::MethodSlots, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
     (
         Need::AccessorDicts,
@@ -1627,6 +1631,9 @@ impl RuntimeDemand {
         }
         if !strays.is_empty() {
             demand.add(Need::Strays);
+            if strays.replaces_methods() {
+                demand.add(Need::MethodSlots);
+            }
             if strays.sides_keep() {
                 demand.add(Need::SideProperties);
             }
@@ -1654,6 +1661,11 @@ impl RuntimeDemand {
         }
         if views.has_wider_names() {
             demand.add(Need::PyWide);
+        }
+        // A list read through a wrapped view of its object.
+        if views.wraps_a_list(mir) {
+            demand.add(Need::ViewedLists);
+            demand.add(Need::ListLinks);
         }
         // A record built from a function known only at run time takes its name
         // from the registry of names (`emitter::function_name`).
@@ -2249,6 +2261,15 @@ impl RuntimeDemand {
                 && self.has(Need::StructuredCloneTyped)
             {
                 self.add(Need::StructuredClone);
+            }
+            // The store of any entry or member is a `SmeltJsMap` or `SmeltJsSet`, and
+            // what it is asked is what an array's view is.
+            if crate::runtime_prelude::has_live_containers(self) {
+                self.add(Need::JsKeyed);
+                self.add(Need::LiveArrays);
+                if self.has(Need::StructuredCloneTyped) {
+                    self.add(Need::StructuredClone);
+                }
             }
             if self.needs == before {
                 return;

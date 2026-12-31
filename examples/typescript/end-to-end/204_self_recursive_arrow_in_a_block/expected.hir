@@ -41,8 +41,8 @@ interned types
   t5 = fn() -> List<fn(Float) -> Float>
   t6 = Bool
   t7 = fn(Bool) -> Float
-  t8 = fn() -> List<Float>
-  t9 = String
+  t8 = String
+  t9 = fn() -> List<Float>
   t10 = None
   t11 = fn() -> List<fn(Float) -> Float>
   t12 = Unknown

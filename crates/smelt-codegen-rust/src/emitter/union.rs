@@ -264,7 +264,18 @@ impl FunctionEmitter<'_> {
         let bounds = crate::classes::generated_type_param_bounds(self.context.demand());
         let bounded = params
             .iter()
-            .map(|listed| record_absence::bounded_param(listed, bounds))
+            .zip(self.union_type_params(ty)?)
+            .map(|(listed, param)| {
+                // An arm can be a dict keyed by the parameter.
+                if self.context.record_keys().contains(param) {
+                    record_absence::bounded_param(
+                        listed,
+                        &format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS),
+                    )
+                } else {
+                    record_absence::bounded_param(listed, bounds)
+                }
+            })
             .collect::<Vec<_>>();
         Ok(format!("<{}>", bounded.join(", ")))
     }
@@ -3492,9 +3503,10 @@ pub(crate) fn emit_union_definitions(
             }
             output.push_str("        }\n    }\n}\n");
         }
-        if members
-            .iter()
-            .any(|member| matches!(mir.types.get(*member), Some(Type::Generator { .. })))
+        if !crate::stdlib::is_python(mir)
+            && members
+                .iter()
+                .any(|member| matches!(mir.types.get(*member), Some(Type::Generator { .. })))
         {
             // Generator carriers deliberately cannot cross into
             // `SmeltUnknown`: doing so would erase suspension and the selected
@@ -3564,9 +3576,17 @@ pub(crate) fn emit_union_definitions(
         }
         // A Python union of members with Python text writes its live member's
         // `str`/`repr` (`print(max(4, 2.5))` is `4`, `max(4.0, 2)` is `4.0`).
-        if emitter.union_has_py_repr(type_id) {
+        if emitter.union_has_py_repr_where(type_id, &params) {
+            let mut bounds = String::new();
+            for param in &params {
+                bounds.push_str(&format!(
+                    " {}: SmeltPyRepr,",
+                    emitter.union_type_param_name(*param)?
+                ));
+            }
+            let clause = if bounds.is_empty() { "" } else { " where" };
             output.push_str(&format!(
-                "impl{impl_generics} SmeltPyRepr for {target} {{\n"
+                "impl{impl_generics} SmeltPyRepr for {target}{clause}{bounds} {{\n"
             ));
             for method in ["py_repr", "py_str"] {
                 output.push_str(&format!(

@@ -132,6 +132,19 @@ impl ModuleBuilder<'_> {
         collector.into_free_names()
     }
 
+    /// The free names `class` reads: what it extends, and what its members read.
+    pub(in crate::lowering) fn class_free_names(
+        class: &oxc::ast::ast::Class<'_>,
+    ) -> HashSet<String> {
+        use oxc::ast_visit::Visit;
+        let mut collector = ReadNameCollector {
+            names: HashSet::new(),
+            bound: HashSet::new(),
+        };
+        collector.visit_class(class);
+        collector.into_free_names()
+    }
+
     /// The free names of the functions written inside `expression`.
     pub(super) fn nested_functions_free_names(expression: &Expression<'_>) -> HashSet<String> {
         use oxc::ast_visit::Visit;

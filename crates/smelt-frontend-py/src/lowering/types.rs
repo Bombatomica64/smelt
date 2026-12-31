@@ -234,7 +234,11 @@ impl ModuleBuilder<'_> {
             let packing = SpecClasses { classes: &classes, spec: None, packed: HashSet::new() };
             ruff_python_ast::visitor::transformer::Transformer::visit_expr(&packing, &mut spelled);
         }
-        self.annotation_to_hir(&spelled).ok()
+        // No annotation of the program stands where the spelling has its parts.
+        let enclosing = std::mem::replace(&mut self.annotation_writer, AnnotationWriter::Checker);
+        let lowered = self.annotation_to_hir(&spelled).ok();
+        self.annotation_writer = enclosing;
+        lowered
     }
 
     /// Whether a `ty` type spelling names one of the builtin iterator classes

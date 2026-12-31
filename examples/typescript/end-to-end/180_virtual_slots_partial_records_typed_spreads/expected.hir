@@ -162,15 +162,16 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     #132: String = "b"
     #133: String = %7
     #134: Options = record_spread {origin: #133} copies [credentials: #130, max_age: #131] sources [#127] written [None, Some(Symbol(33))]
-    #135: Options = %8
-    #136: String = #135.origin
-    #137: Options = %8
-    #138: Optional<Float> = #137.max_age
-    #139: Options = %8
+    #135: Options = block BlockId(16)
+    #136: Options = %8
+    #137: String = #136.origin
+    #138: Options = %8
+    #139: Optional<Float> = #138.max_age
     #140: Options = %8
-    #141: Optional<Bool> = #140.credentials
-    #142: None = @49(console_format)
-    #143: None = call #142(#136, #138, #141)
+    #141: Options = %8
+    #142: Optional<Bool> = #141.credentials
+    #143: None = @49(console_format)
+    #144: None = call #143(#137, #139, #142)
   stmts
     s0: #12
     s1: let %0: Plain = #13
@@ -188,8 +189,8 @@ module examples/typescript/end-to-end/180_virtual_slots_partial_records_typed_sp
     s13: #125
     s14: let %6: Options = #126
     s15: let %7: String = #132
-    s16: let %8: Options = #134
-    s17: #143
+    s16: let %8: Options = #135
+    s17: #144
 
 interned types
   t0 = String

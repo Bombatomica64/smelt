@@ -20,14 +20,9 @@ impl ModuleBuilder<'_> {
             let ends = match statement {
                 Statement::BreakStatement(exit) if exit.label.is_none() => true,
                 Statement::BlockStatement(block_stmt) => {
-                    let saved = self.scope.snapshot_bindings();
-                    self.predeclare_block_forward_reads(&block_stmt.body, body, case_block)?;
-                    let ends = self.case_statements(&block_stmt.body, body, case_block)?;
-                    self.scope.close_lexical_block(
-                        &saved,
-                        &Self::lexically_declared_names(&block_stmt.body),
-                    );
-                    ends
+                    self.with_block_scope(&block_stmt.body, body, case_block, |this, body| {
+                        this.case_statements(&block_stmt.body, body, case_block)
+                    })?
                 }
                 other => {
                     self.statement_in_block(other, body, case_block)?;

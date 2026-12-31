@@ -1,0 +1,58 @@
+-- When the object of a spread may be read after the literal's later properties. JavaScript copies the
+-- properties of `a` in `{ ...a, n: change() }` before it calls `change`. The object is a cell here, whose
+-- state stands for all its properties, and so is every other object. Objects are numbered as they are
+-- made: one made after the spread has a number from `n` up, and the object spread one below `n`.
+--
+-- Which stores `may_reach` finds, by the types of the objects, is what the tests check, not this model.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Int use ℤ
+from smelt.Closure use State
+from smelt.Forget use set, set_same, set_other
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub data Step : Type 0 where
+  builds : Step  -- stores into no object
+  fills : Step   -- stores into an object made after the spread (`is_into_made`)
+  stores : Step  -- anything else: it may store into any object
+
+pub data Run (n : ℕ) : List Step → State → State → Type 0 where
+  stop : {σ : State} → Run n [] σ σ
+  built : {rest : List Step} {σ τ : State} → Run n rest σ τ → Run n (builds ∷ rest) σ τ
+  filled : {rest : List Step} {σ τ : State} (k : ℕ) (v : ℤ)
+    → ((a : ℕ) → a < n → a ≢ k) → Run n rest (set σ k v) τ → Run n (fills ∷ rest) σ τ
+  stored : {rest : List Step} {σ τ : State} (k : ℕ) (v : ℤ) → Run n rest (set σ k v) τ → Run n (stores ∷ rest) σ τ
+
+-- the answer, for the steps between the spread and the literal, those of the code they call included
+unfoldable pub leaves : List Step → Bool
+leaves [] = true
+leaves (builds ∷ rest) = leaves rest
+leaves (fills ∷ rest) = leaves rest
+leaves (stores ∷ rest) = false
+
+-- where no store counts, the object holds at the end what it held where the spread stands
+pub late_sound : (steps : List Step) (n a : ℕ) (σ τ : State)
+    → a < n → leaves steps ≡ true → Run n steps σ τ → τ a ≡ σ a
+unfolding leaves
+late_sound [] n a σ τ l e stop = refl
+late_sound (builds ∷ rest) n a σ τ l e (built r) = late_sound rest n a σ τ l e r
+late_sound (fills ∷ rest) n a σ τ l e (filled k v new r) =
+  late_sound rest n a (set σ k v) τ l e r ∙ set_other σ k v a (new a l)
+late_sound (stores ∷ rest) n a σ τ l e (stored k v r) = absurd (grind_qf e)
+
+-- one store that counts is enough for the two to differ, so the spread is read first there
+pub storing_differs : (n a : ℕ) (σ : State) (v : ℤ) → Run n (stores ∷ []) σ (set σ a v) × (set σ a v a ≡ v)
+storing_differs n a σ v = (stored a v stop, set_same σ a v a refl)
+
+-- Stores that all go into other objects than `a`: what runs while only the spread holds `a`
+-- (`Uses::is_own_copy`), whatever that is.
+pub data Others (a : ℕ) : State → State → Type 0 where
+  none : {σ : State} → Others a σ σ
+  other : {σ τ : State} (k : ℕ) (v : ℤ) → a ≢ k → Others a (set σ k v) τ → Others a σ τ
+
+-- an object that nothing else holds is the same at the end
+pub own_sound : (a : ℕ) (σ τ : State) → Others a σ τ → τ a ≡ σ a
+own_sound a σ τ none = refl
+own_sound a σ τ (other k v new r) = own_sound a (set σ k v) τ r ∙ set_other σ k v a new

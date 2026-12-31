@@ -22,4 +22,5 @@ interned types
   t0 = Float
   t1 = fn(Float) -> Float
   t2 = Counter
-  t3 = None
+  t3 = String
+  t4 = None

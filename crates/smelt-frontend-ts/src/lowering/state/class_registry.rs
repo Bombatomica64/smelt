@@ -84,13 +84,6 @@ pub(in crate::lowering) struct OuterClass {
     scoped: Option<Symbol>,
 }
 
-impl OuterClass {
-    /// Whether the name was a class.
-    pub(in crate::lowering) const fn is_class(&self) -> bool {
-        self.known.is_some()
-    }
-}
-
 /// The state of a class name, as one answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::lowering) enum ClassState {
@@ -533,12 +526,13 @@ impl ClassRegistry {
         self.array_like.contains(&name)
     }
 
-    /// Whether lowering is inside a function or closure body.
+    /// Whether lowering is inside a function or closure body, or a block.
     pub(in crate::lowering) const fn in_body(&self) -> bool {
         self.body_depth > 0
     }
 
-    /// Note entering (`true`) or leaving (`false`) a function or closure body.
+    /// Note entering (`true`) or leaving (`false`) a function or closure body, or
+    /// a block.
     pub(in crate::lowering) const fn note_body(&mut self, entering: bool) {
         if entering {
             self.body_depth += 1;

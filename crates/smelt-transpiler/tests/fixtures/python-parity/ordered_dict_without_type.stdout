@@ -1,0 +1,19 @@
+a
+OrderedDict mutated during iteration
+a
+b
+c
+('a', 1)
+OrderedDict mutated during iteration
+1
+2
+3
+OrderedDict({'b': 2, 'c': 3, 'a': 1})
+OrderedDict({'c': 3, 'b': 2, 'a': 1}) 3 ['c', 'b', 'a'] [('c', 3), ('b', 2), ('a', 1)] True
+missing 'zz'
+OrderedDict({'c': 3, 'a': 1}) ('new', 5) 2 OrderedDict({'c': 3, 'a': 1})
+OrderedDict mutated during iteration
+OrderedDict() 0
+'dictionary is empty'
+x 1 y
+('x', 1) ('y', 2) OrderedDict()

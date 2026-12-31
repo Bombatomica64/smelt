@@ -3577,11 +3577,13 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
+#[inline]
 fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
     match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
 /// [`smelt_untyped_text`] as UTF-8.
+#[inline(never)]
 fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
@@ -4939,7 +4941,14 @@ fn smelt_erased_operand_text(value: &SmeltUnknown) -> Option<JsString> {
     }
 }
 
+#[inline]
 fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
+    if let SmeltUnknown::Number(value) = value { *value } else { smelt_other_to_number(value) }
+}
+
+/// [`smelt_unknown_to_number`] of a value that is seldom a number.
+#[inline(never)]
+fn smelt_other_to_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -5048,6 +5057,7 @@ impl SmeltFromUnknown for SmeltUnknown {
 
 /// `value`, taken where the program declares `expected`, which `null` is not:
 /// one that no check stopped on its way here throws.
+#[inline]
 fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown {
     let value = value.into_smelt_unknown();
     smelt_refuse_null(&value, expected);
@@ -5055,14 +5065,21 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
 }
 
 /// [`smelt_not_null`] of a value that is only looked at.
+#[inline]
 fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
     smelt_refuse_null(value, expected);
     value
 }
 
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
+#[inline]
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
-    if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
+    if matches!(value, SmeltUnknown::Null) { smelt_refused_null(expected) }
+}
+
+#[cold]
+fn smelt_refused_null(expected: &str) -> ! {
+    smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null"))
 }
 
 impl SmeltFromUnknown for bool {

@@ -169,7 +169,7 @@ impl ModuleBuilder<'_> {
         }
         let span = self.span(call.range());
         if constructor == "dict" && !call.arguments.keywords.is_empty() && call.arguments.args.len() <= 1 {
-            return self.dict_of_keywords(call, expected, body).map(Some);
+            return self.dict_of_keywords(call.arguments.args.first(), call, expected, body).map(Some);
         }
         if !call.arguments.keywords.is_empty() {
             return Err(SmeltError::unsupported(
@@ -267,7 +267,7 @@ impl ModuleBuilder<'_> {
             }
             ("list", [arg]) => self.list_constructor_from_arg(arg, body, span),
             ("set", [arg]) => self.set_constructor_from_arg(arg, body, span),
-            ("dict", [arg]) => self.dict_constructor_from_arg(arg, body, span),
+            ("dict", [arg]) => self.dict_constructor_from_arg(arg, type_hint, body, span),
             ("tuple", [arg]) => self.tuple_constructor_from_arg(arg, body, span, type_hint),
             _ => Err(SmeltError::unsupported(
                 span,
@@ -625,12 +625,26 @@ impl ModuleBuilder<'_> {
     /// guards. Types: the list's item type is the element's type, which is
     /// the lazy generator's yield type. Any other argument lowers as usual.
     pub(crate) fn drained_iterable(&mut self, arg: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.drained_iterable_at(arg, None, body)
+    }
+
+    /// [`Self::drained_iterable`], for a list of the type `list`.
+    fn drained_iterable_at(&mut self, arg: &Expr, list: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         if let Expr::Generator(comp) = arg {
             let span = self.span(comp.range);
             let source = ComprehensionSource::List(&comp.elt);
-            return self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint: None }, span, body);
+            return self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint: list }, span, body);
         }
-        let value = self.expression(arg, body)?;
+        // Only its items are taken from a display.
+        let written = match (arg, list) {
+            (Expr::Tuple(items), Some(_)) => Some(Expr::List(ruff_python_ast::ExprList { node_index: ruff_python_ast::AtomicNodeIndex::default(), range: items.range, elts: items.elts.clone(), ctx: items.ctx })),
+            (Expr::List(_) | Expr::ListComp(_), Some(_)) => Some(arg.clone()),
+            _ => None,
+        };
+        let value = match &written {
+            Some(display) => self.expression_with_hint(display, body, list)?,
+            None => self.expression(arg, body)?,
+        };
         self.stepped_through(value, arg.range(), body)
     }
 
@@ -1207,28 +1221,56 @@ may_throw: function.may_throw,
         Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
     }
 
+    /// The entries of `mapping`, a display of a dictionary or of pairs.
+    fn written_entries(mapping: &Expr) -> Option<Vec<ruff_python_ast::DictItem>> {
+        let pairs = match mapping {
+            Expr::Dict(display) if !display.items.is_empty() => return Some(display.items.clone()),
+            Expr::List(pairs) if !pairs.elts.is_empty() => pairs,
+            _ => return None,
+        };
+        let entry = |pair: &Expr| match pair.as_tuple_expr()?.elts.as_slice() {
+            [key, value] if !key.is_starred_expr() && !value.is_starred_expr() => Some(ruff_python_ast::DictItem { key: Some(key.clone()), value: value.clone() }),
+            _ => None,
+        };
+        pairs.elts.iter().map(entry).collect()
+    }
+
     /// Lower `dict(value)` for the currently supported direct container inputs.
     fn dict_constructor_from_arg(
         &mut self,
         arg: &Expr,
+        type_hint: Option<TypeId>,
         body: &mut Body,
         span: Span,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        // A dictionary of what is written here is the display itself.
+        if let Some(items) = Self::written_entries(arg) {
+            let display = Expr::Dict(ruff_python_ast::ExprDict { node_index: ruff_python_ast::AtomicNodeIndex::default(), range: arg.range(), items });
+            return self.expression_with_hint(&display, body, type_hint).map(Some);
+        }
         // Drained at once: a generator expression is its list comprehension,
         // a generator object is collected (`drained_iterable`); a
         // `collections` mapping converts to its entries.
         let drained = if arg.is_generator_expr() { self.drained_iterable(arg, body)? } else { self.expression(arg, body)? };
+        self.dict_of(drained, span, body).map(Some)
+    }
+
+    /// `dict(drained)`, of the member it holds where that is a union.
+    fn dict_of(&mut self, drained: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, drained)), Some(Type::Union(_))) {
+            return self.union_member_dispatch(drained, span, body, |this, member, inner| this.dict_of(member, span, inner));
+        }
         if self.is_python_value(Self::expr_ty(body, drained)) {
-            return self.dict_of_dynamic(drained, span, body).map(Some);
+            return self.dict_of_dynamic(drained, span, body);
         }
         if let Some(entries) = self.py_collection_to_dict(drained, span, body) {
-            return Ok(Some(entries));
+            return Ok(entries);
         }
         let source = self.generator_as_list(drained, body).unwrap_or(drained);
         let source_ty = Self::expr_ty(body, source);
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::Dict(_, _)) => (ExprKind::DictCopy { dict: source }, source_ty),
-            Some(&Type::List(item_ty)) if self.is_python_value(item_ty) => return self.dict_of_dynamic(source, span, body).map(Some),
+            Some(&Type::List(item_ty)) if self.is_python_value(item_ty) => return self.dict_of_dynamic(source, span, body),
             Some(Type::List(item_ty)) => {
                 let Some(Type::Tuple(items)) = self.ctx.krate.types.get(*item_ty) else {
                     return Err(SmeltError::unsupported(
@@ -1254,7 +1296,7 @@ may_throw: function.may_throw,
                 ));
             }
         };
-        Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
+        Ok(body.push_expr(HirExpr { kind, ty, span }))
     }
 
     /// Lower `tuple(value)`: a tuple of a written length where the slot

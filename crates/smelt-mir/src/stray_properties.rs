@@ -40,7 +40,8 @@
 //! it writes is known to be of the property's type.
 //!
 //! So is one of a generic class (`Holder<number>`) that the program writes through a
-//! wider instantiation (`Holder<unknown>`): [`instance_writes`].
+//! wider instantiation (`Holder<unknown>`): [`instance_writes`]. One written through an
+//! interface is found as that of any other record.
 //!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
@@ -1048,14 +1049,21 @@ impl StrayProperties {
         records: &HashMap<Symbol, Record>,
         written: &mut WiderTypes<TypeId>,
     ) {
+        let is_class = |record: &Symbol| {
+            records
+                .get(record)
+                .is_some_and(|own| !own.ancestry.is_empty())
+        };
+        let through_class = matches!(view, Seen::Record(through, _) if is_class(through));
         for (source, seen) in &self.seen {
             let Seen::Record(name, stored) = seen else {
                 continue;
             };
-            // What is written in one through another instantiation is found apart.
-            if records
-                .get(name)
-                .is_some_and(|own| !own.ancestry.is_empty() && !own.params.is_empty())
+            // What is written in an instance of a generic class through another
+            // instantiation is found apart (`instance_writes`).
+            if through_class
+                && is_class(name)
+                && records.get(name).is_some_and(|own| !own.params.is_empty())
             {
                 continue;
             }

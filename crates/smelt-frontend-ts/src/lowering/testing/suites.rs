@@ -131,6 +131,8 @@ impl ModuleBuilder<'_> {
         table_bindings: &[(&'a str, TableBindingValue<'a>)],
     ) -> Result<Vec<smelt_hir::ItemId>, SmeltError> {
         let class_scope = self.enter_test_suite_class_scope(statements);
+        // A type of the suite may name one declared below it, as in any body.
+        self.declare_body_types_ahead(statements);
         let mut items = Vec::new();
         let mut setup = inherited_setup;
         let mut before_each = inherited_before_each;
@@ -169,12 +171,12 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             if let Statement::TSInterfaceDeclaration(interface) = statement {
-                self.shadow_outer_type(interface.id.name.as_str(), interface.span.start);
+                self.shadow_outer_type(interface.id.name.as_str(), interface.span);
                 self.interface_declaration(interface)?;
                 continue;
             }
             if let Statement::TSTypeAliasDeclaration(alias) = statement {
-                self.shadow_outer_type(alias.id.name.as_str(), alias.span.start);
+                self.shadow_outer_type(alias.id.name.as_str(), alias.span);
                 self.type_alias_declaration(alias)?;
                 continue;
             }
@@ -1009,14 +1011,7 @@ impl ModuleBuilder<'_> {
             for hook in before_each {
                 this.test_arrow_body(hook, &mut body, &mut errors);
             }
-            if let Err(error) = this
-                .predeclare_local_function_declarations(arrow_block_statements(arrow), &mut body)
-            {
-                errors.push(error);
-            }
-            if let Err(error) =
-                this.predeclare_forward_referenced_locals(arrow_block_statements(arrow), &mut body)
-            {
+            if let Err(error) = this.predeclare_body(arrow_block_statements(arrow), &mut body) {
                 errors.push(error);
             }
             this.fn_ctx.verifies_assertion_plan = this.test_counts_assertions;
@@ -1118,14 +1113,7 @@ impl ModuleBuilder<'_> {
             for hook in before_each {
                 this.test_arrow_body(hook, &mut body, &mut errors);
             }
-            if let Err(error) =
-                this.predeclare_local_function_declarations(&function_body.statements, &mut body)
-            {
-                errors.push(error);
-            }
-            if let Err(error) =
-                this.predeclare_forward_referenced_locals(&function_body.statements, &mut body)
-            {
+            if let Err(error) = this.predeclare_body(&function_body.statements, &mut body) {
                 errors.push(error);
             }
             for statement in &function_body.statements {

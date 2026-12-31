@@ -344,6 +344,7 @@ pub(crate) fn members_compare_typed(
     let mut parts = Vec::from(members);
     let mut seen = HashSet::new();
     let (mut objects, mut values) = (Vec::new(), Vec::new());
+    let (mut is_dynamic, mut has_function) = (false, false);
     while let Some(ty) = parts.pop() {
         if !seen.insert(ty) {
             continue;
@@ -354,6 +355,14 @@ pub(crate) fn members_compare_typed(
         if let Type::Optional(..) | Type::Union(_) = kind {
             parts.extend(kind.children());
             continue;
+        }
+        // A value of no static type compares itself with any that holds no function.
+        if *kind == Type::PyValue {
+            is_dynamic = true;
+            continue;
+        }
+        if matches!(kind, Type::Function(_)) {
+            has_function = true;
         }
         let Some(held) = Held::at(mir, |name| handles.contains(&name), kind) else {
             return false;
@@ -372,6 +381,9 @@ pub(crate) fn members_compare_typed(
             parts.extend(fields.map(|field| field.ty));
             objects.push(held);
         }
+    }
+    if is_dynamic && has_function {
+        return false;
     }
     objects.iter().enumerate().all(|(at, one)| {
         let mut others = objects.iter().skip(at.saturating_add(1)).chain(&values);

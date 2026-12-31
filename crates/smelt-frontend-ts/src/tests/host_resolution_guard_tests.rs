@@ -101,9 +101,9 @@ fn line_bypasses(code: &str, global: &str) -> bool {
 /// No lowering site outside the resolver decides a host global by spelling.
 #[test]
 fn host_globals_are_resolved_through_the_resolver() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lowering");
+    let root = Path::new("src/lowering");
     let mut files = Vec::new();
-    rust_files(&root, &mut files);
+    rust_files(root, &mut files);
     assert!(
         files.len() > 50,
         "the lowering sources were not found under {}",
