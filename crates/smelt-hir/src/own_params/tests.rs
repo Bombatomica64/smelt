@@ -19,6 +19,15 @@ fn same(types: &mut TypeInterner, name: u32) -> TypeId {
     types.intern(signature(&[name], &[own], own))
 }
 
+/// The function type `ty` is; one of nothing where it is another type.
+fn function(types: &TypeInterner, ty: TypeId) -> FunctionType {
+    if let Some(Type::Function(function)) = types.get(ty) {
+        function.clone()
+    } else {
+        FunctionType::new(Vec::new(), TypeId(u32::MAX))
+    }
+}
+
 #[test]
 fn a_signature_is_one_type_however_its_parameters_are_named() {
     let mut types = TypeInterner::default();
@@ -45,11 +54,9 @@ fn a_parameter_of_the_program_is_not_one_of_the_signature() {
     let none = types.intern(signature(&[], &[own, outer], own));
     assert_ne!(listed, both);
     assert_ne!(listed, none);
-    let Some(Type::Function(function)) = types.get(listed) else {
-        panic!("a function type");
-    };
-    assert_eq!(function.type_params, [Symbol::own_param(0, 0)]);
-    assert_eq!(function.params.get(1), Some(&outer));
+    let found = function(&types, listed);
+    assert_eq!(found.type_params, [Symbol::own_param(0, 0)]);
+    assert_eq!(found.params.get(1), Some(&outer));
 }
 
 #[test]
@@ -59,11 +66,9 @@ fn a_nested_signature_is_the_type_it_is_alone() {
     let outer = param(&mut types, 2);
     // `<T>(f: <U>(x: U) => U, x: T) => T`.
     let whole = types.intern(signature(&[2], &[alone, outer], outer));
-    let Some(Type::Function(function)) = types.get(whole) else {
-        panic!("a function type");
-    };
-    assert_eq!(function.params.first(), Some(&alone));
-    assert_eq!(function.type_params, [Symbol::own_param(1, 0)]);
+    let found = function(&types, whole);
+    assert_eq!(found.params.first(), Some(&alone));
+    assert_eq!(found.type_params, [Symbol::own_param(1, 0)]);
 }
 
 #[test]
@@ -85,9 +90,11 @@ fn a_signature_put_in_for_a_parameter_keeps_its_own() {
     // `<V>(x: V, y: T) => V`, and the same with `<U>(x: U) => U` for `T`.
     let open = types.intern(signature(&[2], &[own, outer], own));
     let direct = types.intern(signature(&[2], &[own, given], own));
-    let kind = types.get(open).cloned().expect("a function type");
-    let filled = kind.try_map_children(|part| Some(if part == outer { given } else { part }));
-    assert_eq!(types.intern(filled.expect("a function type")), direct);
+    let kind = types.get(open).cloned();
+    let filled = kind.and_then(|open_type| {
+        open_type.try_map_children(|part| Some(if part == outer { given } else { part }))
+    });
+    assert_eq!(filled.map(|found| types.intern(found)), Some(direct));
 }
 
 #[test]
@@ -112,12 +119,10 @@ fn an_opened_signature_has_what_is_given_for_its_own_parameters_alone() {
     // `<T>(f: <U>(x: U) => U, x: T) => T[]`.
     let list = types.intern(Type::List(own));
     let whole = types.intern(signature(&[1], &[inner, own], list));
-    let Some(Type::Function(function)) = types.get(whole).cloned() else {
-        panic!("a function type");
-    };
+    let found = function(&types, whole);
     let strings = types.intern(Type::List(string));
     let expected = FunctionType::new(vec![inner, string], strings);
-    assert_eq!(types.opened(&function, &[string]), expected);
+    assert_eq!(types.opened(&found, &[string]), expected);
 }
 
 #[test]
@@ -127,26 +132,23 @@ fn a_stored_signature_and_its_body_name_a_parameter_alike() {
     let own = param(&mut types, 2);
     // `<T>(x: T) => [T, <U>(x: U) => U]`, whose body has a `T` of its own name.
     let pair = types.intern(Type::Tuple(vec![own, nested]));
-    let written = signature(&[2], &[own], pair);
-    let Type::Function(function) = &written else {
-        panic!("a function type");
-    };
-    let names: HashMap<Symbol, Symbol> = types.own_names(function).into_iter().collect();
-    let whole = types.intern(written);
+    let mut written = FunctionType::new(vec![own], pair);
+    written.type_params = vec![Symbol(2)];
+    let names: HashMap<Symbol, Symbol> = types.own_names(&written).into_iter().collect();
+    let whole = types.intern(Type::Function(written));
     let mut known = HashMap::new();
     let mut stored = |ty| types.stored_signature(ty, &names, &mut known);
     let (whole, pair, own) = (stored(whole), stored(pair), stored(own));
-    let Some(Type::Function(function)) = types.get(whole) else {
-        panic!("a function type");
-    };
-    assert_eq!(*function, FunctionType::new(vec![own], pair));
-    let Some(Type::Tuple(parts)) = types.get(pair) else {
-        panic!("a tuple type");
-    };
-    let Some(Type::Function(inner)) = parts.get(1).and_then(|part| types.get(*part)) else {
-        panic!("a function type");
-    };
+    assert_eq!(function(&types, whole), FunctionType::new(vec![own], pair));
+    let parts: Vec<TypeId> = types
+        .get(pair)
+        .into_iter()
+        .flat_map(Type::children)
+        .collect();
+    assert_eq!(parts.len(), 2);
     // The parameter of the signature inside is another one.
-    assert_eq!(inner.type_params, []);
-    assert_ne!(inner.return_ty, own);
+    let inner = parts.last().map(|part| function(&types, *part));
+    assert_eq!(inner.as_ref().map(|found| found.params.len()), Some(1));
+    assert_eq!(inner.as_ref().map(|found| found.type_params.len()), Some(0));
+    assert_ne!(inner.map(|found| found.return_ty), Some(own));
 }

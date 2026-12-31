@@ -94,8 +94,8 @@ fn union_use_site_erases_a_parameter_its_item_does_not_declare() {
         "a callable type's own `<T>` is no parameter of the enum: {picked}"
     );
     let maker = union_declaration(&source, "M1(::std::rc::Rc<dyn Fn() -> Box_<SmeltUnknown>>)");
-    let maker = maker.lines().next().unwrap_or_default();
-    assert!(!maker.contains('<'), "the enum has no parameter: {maker}");
+    let header = maker.lines().next().unwrap_or_default();
+    assert!(!header.contains('<'), "the enum has no parameter: {header}");
 }
 
 /// The erasure of `Many<R>` reads its `next` field as `SmeltList<R>`, the
