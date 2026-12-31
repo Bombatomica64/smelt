@@ -42,5 +42,6 @@ interned types
   t2 = Future<Float>
   t3 = async fn(Float) -> Future<Float>
   t4 = fn(Float) -> Float
-  t5 = None
-  t6 = Future<None>
+  t5 = String
+  t6 = None
+  t7 = Future<None>
