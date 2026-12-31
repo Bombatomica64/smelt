@@ -11,7 +11,7 @@ export {};
     const edit = (): number => { v.s += "?"; return 7; };
     const w: Listed = { ...v, n: edit() };
     console.log(w.s, v.s, w.n);
-    const list = [1, 2]; const push = (): number => list.push(3); const l = [...list, push()]; console.log(l);
+    const list = [1, 2]; const push = (): number => list.push(3); const grown = [...list, push()]; console.log(grown);
   }
   local();
 }

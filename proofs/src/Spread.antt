@@ -10,7 +10,8 @@ from smelt.Closure use State
 from smelt.Forget use set, set_same, set_other
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
-from std.Path use refl, ◌∙◌, ◌≡◌, ◌≢◌
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌∙◌, ◌≡◌
 
 pub data Step : Type 0 where
   builds : Step  -- stores into no object
