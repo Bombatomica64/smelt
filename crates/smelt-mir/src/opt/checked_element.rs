@@ -95,7 +95,7 @@ struct CheckedRead {
 /// Whether nothing can tell that `statement` did not run before a throw: it
 /// assigns a local that is not in `shared`, reads only locals, constants and list
 /// elements that throw nothing, and runs no source code.
-fn unobserved(
+pub(super) fn unobserved(
     statement: &Statement,
     view: Body<'_>,
     types: &smelt_hir::TypeInterner,
@@ -205,11 +205,11 @@ fn checked_reads(body: MirBody<'_>, mir: &Mir, shared: &HashSet<LocalId>) -> Vec
 }
 
 /// A check of an element that follows its read.
-struct FoundCheck<'mir> {
+pub(super) struct FoundCheck<'mir> {
     /// Its block.
-    block: BlockId,
+    pub(super) block: BlockId,
     /// Its place in the block.
-    at: usize,
+    pub(super) at: usize,
     /// The temporary of the check.
     present: LocalId,
     /// What it throws.
@@ -219,7 +219,7 @@ struct FoundCheck<'mir> {
 /// The check of `element` that always follows its read at `at` of `from`. Only statements `quiet`
 /// holds for come between them, and only jumps with one way to go: the first
 /// use of a `row` is often the condition of a loop over it.
-fn check_after<'mir>(
+pub(super) fn check_after<'mir>(
     body: &MirBody<'mir>,
     from: &'mir BasicBlock,
     at: usize,

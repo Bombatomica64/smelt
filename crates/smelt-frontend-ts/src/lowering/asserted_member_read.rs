@@ -134,7 +134,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` names a class nothing declares a layout for (the lib's
     /// `Function`), whose values stay on the erased carrier.
-    fn is_layoutless_class(&self, ty: smelt_hir::TypeId) -> bool {
+    pub(in crate::lowering) fn is_layoutless_class(&self, ty: smelt_hir::TypeId) -> bool {
         matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
             if self.find_class(*name).is_none() && self.find_interface(*name).is_none())
             && !self.concrete_stdlib_class_type(ty)
@@ -646,23 +646,26 @@ impl ModuleBuilder<'_> {
         if read == expr {
             return self.inspected_choice(body, expr);
         }
-        let declared = Self::expr_ty(body, expr);
+        self.cast_with_absence(expr, read, body)
+    }
+
+    /// The erased `read` at the type `cast` has, or the absence it is.
+    pub(in crate::lowering) fn cast_with_absence(
+        &mut self,
+        cast: smelt_hir::ExprId,
+        read: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let declared = Self::expr_ty(body, cast);
         let ty = smelt_hir::type_normalize::rebuild_optional(
             &mut self.ctx.krate.types,
             declared,
             true,
             true,
         );
-        let Some(span) = body.expr_at(expr).map(|found| found.span) else {
-            return expr;
+        let Some(span) = body.expr_at(cast).map(|found| found.span) else {
+            return cast;
         };
-        body.push_expr(Expr {
-            kind: ExprKind::UnknownCast {
-                value: read,
-                target: ty,
-            },
-            ty,
-            span,
-        })
+        body.push_written_cast(read, ty, span)
     }
 }

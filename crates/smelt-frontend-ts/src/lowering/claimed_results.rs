@@ -38,6 +38,7 @@ use smelt_hir::{
 
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
+use super::peel::{Wrappers, peel};
 use super::record_reads::source_span;
 use crate::SmeltError;
 use crate::context::ObjectUse;
@@ -167,6 +168,33 @@ impl ModuleBuilder<'_> {
         (body.written_cast(value) == Some(held)
             && is_checked_at_once(&self.ctx.krate.types, target))
         .then_some(held)
+    }
+
+    /// `value`, where a `const` holds it, with its absence when it is a written cast to a
+    /// type without one: `null as unknown as number[]` throws where the program uses the
+    /// list, and not where it names it.
+    ///
+    /// Not where what `init` casts has a type that says it is there, nor for a class
+    /// without a layout, whose cast converts nothing.
+    pub(in crate::lowering) fn cast_or_absent(
+        &mut self,
+        init: &Expression<'_>,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        let under = peel(init, Wrappers::Casts).span();
+        let held = body.written_cast(value).filter(|_| {
+            !self.admits_absent(ty)
+                && !self.is_layoutless_class(ty)
+                && !self.checker_types_as_present(under.start, under.end)
+        });
+        let Some(held) = held else {
+            return value;
+        };
+        let kept = self.cast_with_absence(value, held, body);
+        self.note_asserted_present(kept, body);
+        kept
     }
 
     /// Makes the binding at `declared` a view of an erased value cast to `target`

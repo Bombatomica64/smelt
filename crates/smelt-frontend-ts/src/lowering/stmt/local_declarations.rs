@@ -867,11 +867,18 @@ impl ModuleBuilder<'_> {
             };
             let value = value_result?;
             let is_const = decl.kind == oxc::ast::ast::VariableDeclarationKind::Const;
+            let is_named = matches!(declarator.id, BindingPattern::BindingIdentifier(_));
             let held = value
-                .filter(|_| {
-                    is_const && matches!(declarator.id, BindingPattern::BindingIdentifier(_))
-                })
+                .filter(|_| is_const && is_named)
                 .and_then(|value| self.primitive_cast(value, body));
+            let cast = declarator
+                .init
+                .as_ref()
+                .filter(|_| is_const && is_named && held.is_none());
+            let value = match (value, cast) {
+                (Some(value), Some(init)) => Some(self.cast_or_absent(init, value, body)),
+                (value, _) => value,
+            };
             // Declared as what it claims to be, a claim is one as without the annotation.
             // So is a cast.
             let annotated_ty = annotated_ty.filter(|declared| {
