@@ -212,8 +212,11 @@ impl FunctionEmitter<'_> {
                 )
             } else {
                 format!(
-                    "({kept} || !{handle}.0.clone().smelt_any().is::<::std::cell::RefCell<{own}Inner{}>>())",
-                    self.rendered_type(record)?.argument_list()
+                    "({kept} || !{handle}.0.clone().smelt_any().is::<{}>())",
+                    crate::record_cell::cell_type(
+                        &own,
+                        &self.rendered_type(record)?.argument_list()
+                    )
                 )
             };
         }
@@ -1217,8 +1220,9 @@ impl FunctionEmitter<'_> {
                     format!("<{}>", carried.join(", "))
                 };
                 format!(
-                    "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{generics}>>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
-                    cases::held_text(self.context, *cell, *to, "smelt_cell")?
+                    "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<{record_cell}>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
+                    cases::held_text(self.context, *cell, *to, "smelt_cell")?,
+                    record_cell = crate::record_cell::cell_type(&cell_type, &generics)
                 )
             };
         }

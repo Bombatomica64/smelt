@@ -368,9 +368,9 @@ impl FunctionEmitter<'_> {
             } else {
                 format!("<{}>", concrete_args.join(", "))
             };
-            let inner = format!("{}Inner{generics}", self.type_rust_name(*concrete)?);
+            let cell = crate::record_cell::cell_type(&self.type_rust_name(*concrete)?, &generics);
             body.push_str(&format!(
-                "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{inner}>>() {{ Ok(smelt_cell) => return Some({constructor}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
+                "let smelt_any = match smelt_any.downcast::<{cell}>() {{ Ok(smelt_cell) => return Some({constructor}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
             ));
         }
         body.push_str("let _ = smelt_any; None");
@@ -513,8 +513,7 @@ impl FunctionEmitter<'_> {
                 &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
             )?;
             arms.push_str(&format!(
-                "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{concrete_type}Inner{generics}>>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n"
-            ));
+                "        let smelt_any = match smelt_any.downcast::<{record_cell}>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n", record_cell = crate::record_cell::cell_type(&concrete_type, &generics)));
         }
         if arms.is_empty() {
             return Ok(String::new());

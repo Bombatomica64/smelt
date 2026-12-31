@@ -741,7 +741,7 @@ fn view_upcasts(
 pub(crate) fn cell_impl_text(
     cell_impl: &CellImpl,
     impl_generics: &str,
-    inner: &str,
+    cell: &str,
     class_name_literal: &str,
     erase: Option<&str>,
     forwards_view: bool,
@@ -799,7 +799,7 @@ pub(crate) fn cell_impl_text(
         ));
     }
     format!(
-        "impl{impl_generics} {trait_ref} for ::std::cell::RefCell<{inner}> {{ {} }}",
+        "impl{impl_generics} {trait_ref} for {cell} {{ {} }}",
         methods.join(" ")
     )
 }

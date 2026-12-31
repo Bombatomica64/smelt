@@ -360,9 +360,9 @@ impl FunctionEmitter<'_> {
         };
         let mut body = String::new();
         for candidate in concrete {
-            let inner = format!("{}Inner", self.type_rust_name(candidate)?);
+            let cell = crate::record_cell::cell_type(&self.type_rust_name(candidate)?, "");
             body.push_str(&format!(
-                "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{inner}>>() {{ Ok(smelt_cell) => return Some({handle}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
+                "let smelt_any = match smelt_any.downcast::<{cell}>() {{ Ok(smelt_cell) => return Some({handle}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
             ));
         }
         Ok(format!("|smelt_any| {{ {body}let _ = smelt_any; None }}"))

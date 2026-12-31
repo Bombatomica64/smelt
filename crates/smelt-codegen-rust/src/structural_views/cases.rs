@@ -317,7 +317,7 @@ pub(crate) fn new_cell(
     record: Symbol,
     inner: &str,
 ) -> Result<String, EmitError> {
-    let cell = format!("::std::rc::Rc::new(::std::cell::RefCell::new({inner}))");
+    let cell = crate::record_cell::new_shared_cell(inner);
     held_text(context, record, record, &cell)
 }
 
@@ -344,7 +344,8 @@ pub(crate) fn picked(
     } else {
         (
             format!(
-                "let Ok(smelt_cell) = {handle}.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner>>()"
+                "let Ok(smelt_cell) = {handle}.0.clone().smelt_any().downcast::<{record_cell}>()",
+                record_cell = crate::record_cell::cell_type(&name, "")
             ),
             "smelt_cell",
         )

@@ -214,8 +214,9 @@ impl OpenRecord<'_> {
             "smelt_cell",
         )?;
         Ok(RustExpr::atom(format!(
-            "match {open} {{ Err(smelt_met) => smelt_met, Ok(smelt_open) => {{ let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({inner})); let smelt_built = if let Some(smelt_lent) = smelt_open.lent() {{ {fill} smelt_lent }} else {{ {handle}({built}) }}; {kept} {close} smelt_built }} }}",
+            "match {open} {{ Err(smelt_met) => smelt_met, Ok(smelt_open) => {{ let smelt_cell = {fresh}; let smelt_built = if let Some(smelt_lent) = smelt_open.lent() {{ {fill} smelt_lent }} else {{ {handle}({built}) }}; {kept} {close} smelt_built }} }}",
             open = self.open_text(),
+            fresh = crate::record_cell::new_shared_cell(&inner.to_string()),
             fill = self.fill_text("smelt_lent", "smelt_cell"),
             close = self.close_text("smelt_built"),
         )))
@@ -401,7 +402,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
             let slot = if view_accessors.is_some() {
                 let cell = crate::accessor_prelude::own_cell_expr(
                     "smelt_result",
-                    &format!("{name}Inner{type_args}"),
+                    &crate::record_cell::cell_type(&name, &type_args),
                 );
                 held = format!(
                     "::std::cell::RefCell::borrow_mut(&{cell}).{}",
@@ -516,7 +517,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 if let Some(opened) = &open {
                     let fill = opened.fill_text("smelt_lent", "smelt_cell");
                     let cell = if lends_opaque_cell(context, class) {
-                        format!("if let Ok(smelt_cell) = smelt_result.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>() {{ {fill} }}")
+                        format!("if let Ok(smelt_cell) = smelt_result.0.clone().smelt_any().downcast::<{record_cell}>() {{ {fill} }}", record_cell = crate::record_cell::cell_type(&name, &type_args))
                     } else {
                         opened.fill_text("smelt_lent", "smelt_result.0")
                     };

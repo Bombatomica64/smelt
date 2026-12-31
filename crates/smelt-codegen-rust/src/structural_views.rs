@@ -2280,10 +2280,9 @@ fn view_trait_text(
                 own_impl_generics_text(mir, context, *concrete)?,
                 instance_args_text(mir, context, *concrete, target)?
             ),
-            &format!(
-                "::std::cell::RefCell<{}Inner{}>",
+            &crate::record_cell::cell_type(
                 name.as_str(),
-                own_generics_text(mir, context, *concrete)?
+                &own_generics_text(mir, context, *concrete)?,
             ),
             &methods,
         ));
@@ -2331,7 +2330,10 @@ fn cases_text(
             (Form::Case(&name), erases),
         )?;
         found.push(Case {
-            cell: format!("::std::cell::RefCell<{name}Inner>"),
+            cell: format!(
+                "{record_cell}",
+                record_cell = crate::record_cell::cell_type(&name, "")
+            ),
             name,
             methods,
         });
@@ -3450,8 +3452,9 @@ fn own_keys_text(
             || context.is_map_viewed_class(concrete)
         {
             format!(
-                "::std::rc::Rc::clone(&smelt_cell).downcast::<::std::cell::RefCell<{type_name}Inner{generics}>>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}({})))",
-                cases::held_text(context, concrete, concrete, "smelt_own")?
+                "::std::rc::Rc::clone(&smelt_cell).downcast::<{record_cell}>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}({})))",
+                cases::held_text(context, concrete, concrete, "smelt_own")?,
+                record_cell = crate::record_cell::cell_type(&type_name, &generics)
             )
         } else {
             "Vec::new()".to_owned()

@@ -803,9 +803,9 @@ impl FunctionEmitter<'_> {
         let held = if self.context.structural_views().is_target(name) {
             // The object itself, not a record seen as one: that one has none.
             format!(
-                "{}.smelt_any().downcast::<::std::cell::RefCell<{rust_name}Inner{}>>().map_or_else(|_| ::std::default::Default::default(), |smelt_own| smelt_own.borrow().{}.clone())",
+                "{}.smelt_any().downcast::<{}>().map_or_else(|_| ::std::default::Default::default(), |smelt_own| smelt_own.borrow().{}.clone())",
                 cases::cloned_handle(self.context, name),
-                crate::structural_views::own_generics_text(self.mir, self.context, name)?,
+                self.cell_type_text(name, rust_name)?,
                 self.context.names().field_text(self.mir, store.name)
             )
         } else {
@@ -856,10 +856,10 @@ impl FunctionEmitter<'_> {
         }))
     }
 
-    /// The Rust type of what the cell of an object of the record `name` holds.
-    fn inner_type_text(&self, name: Symbol, rust_name: &str) -> Result<String, EmitError> {
+    /// The Rust type of the cell of an object of the record `name`.
+    fn cell_type_text(&self, name: Symbol, rust_name: &str) -> Result<String, EmitError> {
         let generics = crate::structural_views::own_generics_text(self.mir, self.context, name)?;
-        Ok(format!("{rust_name}Inner{generics}"))
+        Ok(crate::record_cell::cell_type(rust_name, &generics))
     }
 
     /// The method by which the live record `name` (`rust_name` in Rust) takes over the
@@ -882,7 +882,7 @@ impl FunctionEmitter<'_> {
             let cell = if self.is_view_target_type(target) {
                 crate::accessor_prelude::own_cell_expr(
                     "self",
-                    &self.inner_type_text(name, rust_name)?,
+                    &self.cell_type_text(name, rust_name)?,
                 )
             } else {
                 "self.0".to_owned()
@@ -1084,8 +1084,8 @@ impl FunctionEmitter<'_> {
                 );
                 let is_shared = if self.is_view_target_type(target) {
                     format!(
-                        "self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{}>>().is_ok_and(|smelt_cell| smelt_cell.borrow().{shared})",
-                        self.inner_type_text(name, rust_name)?
+                        "self.0.clone().smelt_any().downcast::<{}>().is_ok_and(|smelt_cell| smelt_cell.borrow().{shared})",
+                        self.cell_type_text(name, rust_name)?
                     )
                 } else {
                     format!("self.0.borrow().{shared}")

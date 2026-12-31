@@ -1047,9 +1047,10 @@ pub(crate) fn drop_impl_text(
 pub(crate) fn case_handle_impl_text(name: &str) -> String {
     let own = |cell: &str| crate::structural_views::cases::case_text(name, name, cell);
     format!(
-        "impl SmeltReferenceHandle for {name} {{ type Cell = ::std::cell::RefCell<{name}Inner>; #[allow(unreachable_patterns)] fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> {{ match &self.0 {{ {} => cell, _ => unreachable!(\"a bound method is of an object of its own record\") }} }} fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self {{ Self({}) }} }}",
+        "impl SmeltReferenceHandle for {name} {{ type Cell = {record_cell}; #[allow(unreachable_patterns)] fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> {{ match &self.0 {{ {} => cell, _ => unreachable!(\"a bound method is of an object of its own record\") }} }} fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self {{ Self({}) }} }}",
         own("cell"),
-        own("cell")
+        own("cell"),
+        record_cell = crate::record_cell::cell_type(&name, "")
     )
 }
 

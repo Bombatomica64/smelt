@@ -228,7 +228,7 @@ pub(crate) fn emit_reference_record_storage(
                 crate::structural_views::view_trait_name(name)
             )
         } else {
-            format!("::std::cell::RefCell<{inner_name}{type_args}>")
+            crate::record_cell::cell_type(name, type_args)
         };
         writer.line(emitter::weak_receiver::handle_impl_text(
             name,
@@ -292,7 +292,8 @@ pub(crate) fn emit_reference_record_storage(
         ));
     } else {
         writer.line(format!(
-            "struct {name}{type_params}(::std::rc::Rc<::std::cell::RefCell<{inner_name}{type_args}>>);"
+            "struct {name}{type_params}(::std::rc::Rc<{}>);",
+            crate::record_cell::cell_type(name, type_args)
         ));
     }
 
@@ -457,7 +458,7 @@ pub(crate) fn emit_reference_record_storage(
             writer.line(crate::class_polymorphism::cell_impl_text(
                 cell_impl,
                 impl_generics,
-                &inner_type,
+                &crate::record_cell::cell_type(name, type_args),
                 &class_layout.class_name_literal,
                 erase.as_deref(),
                 context.is_widened_class(*declared_name),
@@ -692,9 +693,9 @@ pub(crate) fn emit_reference_record_storage(
     }
 
     // `Default` wraps a defaulted inner record in a fresh cell.
-    let default_cell = own_cell(&format!(
-        "::std::rc::Rc::new(::std::cell::RefCell::new({inner_name}::default()))"
-    ))?;
+    let default_cell = own_cell(&crate::record_cell::new_shared_cell(&format!(
+        "{inner_name}::default()"
+    )))?;
     writer.block(
         format!("impl{impl_generics} Default for {name}{type_args}"),
         |impl_writer| {
@@ -1221,9 +1222,8 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 let own_fields = strays || keeps_getter;
                 if own_fields && view_accessors.is_some() {
                     fn_writer.line(format!(
-                        "let __smelt_own = {}.smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>().expect(\"a record erases its own cell\");",
-                        crate::structural_views::cases::cloned_handle(context, class)
-                    ));
+                        "let __smelt_own = {}.smelt_any().downcast::<{record_cell}>().expect(\"a record erases its own cell\");",
+                        crate::structural_views::cases::cloned_handle(context, class), record_cell = crate::record_cell::cell_type(&name, &type_args)));
                 }
                 let cell_borrow = if own_fields && view_accessors.is_some() {
                     Some("__smelt_own.borrow()")

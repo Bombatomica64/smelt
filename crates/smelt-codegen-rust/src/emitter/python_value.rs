@@ -903,8 +903,7 @@ pub(crate) fn python_typed_class_impl_text(
             } in descendant_handles(mir, context, class, concrete)?
             {
                 upward.push_str(&format!(
-                    "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner{args}>>() {{ Ok(smelt_cell) => return SmeltPyTyped::into_py_value({name}(smelt_cell)), Err(smelt_other) => smelt_other }};\n"
-                ));
+                    "        let smelt_any = match smelt_any.downcast::<{record_cell}>() {{ Ok(smelt_cell) => return SmeltPyTyped::into_py_value({name}(smelt_cell)), Err(smelt_other) => smelt_other }};\n", record_cell = crate::record_cell::cell_type(&name, &args)));
                 let found = format!("value.stored_as::<{name}{args}>()");
                 downward.push_str(&if is_own {
                     format!(".or_else(|| {found}.map(|smelt_value| {upcast}))")

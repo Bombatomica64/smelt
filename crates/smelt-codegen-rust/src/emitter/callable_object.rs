@@ -574,7 +574,8 @@ impl FunctionEmitter<'_> {
             let inner =
                 crate::class_polymorphism::inner_literal(self.mir, self.context, class, &fields)?;
             return Ok(RustExpr::atom(format!(
-                "{type_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))"
+                "{type_name}({})",
+                crate::record_cell::new_shared_cell(&inner)
             )));
         }
         Ok(RustExpr::loose(format!(

@@ -99,7 +99,7 @@ pub(crate) fn contents_equality(
             continue;
         };
         for handle in descendant_handles(mir, context, found, concrete)? {
-            let cell = format!("::std::cell::RefCell<{}Inner{}>", handle.name, handle.args);
+            let cell = crate::record_cell::cell_type(&handle.name, &handle.args);
             arms.push_str(&format!(
                 "if let (Some(smelt_left), Some(smelt_right)) = (smelt_left.downcast_ref::<{cell}>(), smelt_right.downcast_ref::<{cell}>()) {{ let (smelt_left, smelt_right) = (::std::cell::RefCell::borrow(smelt_left), ::std::cell::RefCell::borrow(smelt_right)); return {fields}; }} "
             ));

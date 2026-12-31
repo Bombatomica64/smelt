@@ -108,8 +108,7 @@ pub(crate) fn member_methods(
             }
             let name = context.names().type_name(concrete)?.as_str();
             hash.push_str(&format!(
-                "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner>>() {{ Ok(smelt_cell) => return {name}(smelt_cell).{method}(), Err(smelt_other) => smelt_other }}; "
-            ));
+                "let smelt_any = match smelt_any.downcast::<{record_cell}>() {{ Ok(smelt_cell) => return {name}(smelt_cell).{method}(), Err(smelt_other) => smelt_other }}; ", record_cell = crate::record_cell::cell_type(&name, "")));
         }
         if !hash.is_empty() {
             hash = format!("let smelt_any = self.0.clone().smelt_any(); {hash}let _ = smelt_any; ");

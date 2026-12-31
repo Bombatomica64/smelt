@@ -1339,6 +1339,7 @@ impl FunctionEmitter<'_> {
 /// `stored`, or one of the value `read` when the object was built as another record.
 fn held_accessor_text(rust_name: &str, stored: &str, read: &str) -> String {
     format!(
-        "self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{rust_name}Inner>>().map_or_else(|_| SmeltAccessor::constant({read}.clone()), |smelt_own| ::std::cell::RefCell::borrow(&smelt_own).{stored}.clone())"
+        "self.0.clone().smelt_any().downcast::<{record_cell}>().map_or_else(|_| SmeltAccessor::constant({read}.clone()), |smelt_own| ::std::cell::RefCell::borrow(&smelt_own).{stored}.clone())",
+        record_cell = crate::record_cell::cell_type(&rust_name, "")
     )
 }

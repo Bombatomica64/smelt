@@ -390,9 +390,12 @@ impl FunctionEmitter<'_> {
             || self.context.is_polymorphic_class(name)
         {
             format!(
-                "    fn smelt_is_seen(&self) -> bool {{ !{}.smelt_any().is::<::std::cell::RefCell<{rust_name}Inner{}>>() }}\n",
+                "    fn smelt_is_seen(&self) -> bool {{ !{}.smelt_any().is::<{}>() }}\n",
                 crate::structural_views::cases::cloned_handle(self.context, name),
-                crate::structural_views::own_generics_text(self.mir, self.context, name)?
+                crate::record_cell::cell_type(
+                    rust_name,
+                    &crate::structural_views::own_generics_text(self.mir, self.context, name)?
+                )
             )
         } else {
             String::new()

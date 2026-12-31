@@ -309,9 +309,13 @@ fn hierarchy_impl_text(
     slots: Option<&RustExpr>,
 ) -> Result<String, EmitError> {
     let name = &record.rust_name;
-    let cell = format!("::std::rc::Rc<::std::cell::RefCell<{name}Inner>>");
+    let cell = format!(
+        "::std::rc::Rc<{record_cell}>",
+        record_cell = crate::record_cell::cell_type(name, "")
+    );
     let mut text = format!(
-        "impl {name} {{\n    /// The copy `structuredClone` makes of an instance of this class.\n    fn {CELL_CLONE_FN}(smelt_own: &{cell}, memo: &mut SmeltCloneMemo) -> Result<{cell}, SmeltDataCloneError> {{\n    let smelt_key = ::std::rc::Rc::as_ptr(smelt_own) as *const () as usize;\n    if let Some(smelt_done) = memo.get::<{cell}>(smelt_key) {{ return Ok(smelt_done); }}\n    let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default()));\n    memo.insert(smelt_key, &smelt_cell);\n"
+        "impl {name} {{\n    /// The copy `structuredClone` makes of an instance of this class.\n    fn {CELL_CLONE_FN}(smelt_own: &{cell}, memo: &mut SmeltCloneMemo) -> Result<{cell}, SmeltDataCloneError> {{\n    let smelt_key = ::std::rc::Rc::as_ptr(smelt_own) as *const () as usize;\n    if let Some(smelt_done) = memo.get::<{cell}>(smelt_key) {{ return Ok(smelt_done); }}\n    let smelt_cell = {fresh};\n    memo.insert(smelt_key, &smelt_cell);\n",
+        fresh = crate::record_cell::new_shared_cell(&format!("{name}Inner::default()"))
     );
     if let Some(bindings) = slots {
         text.push_str(&format!(
@@ -341,8 +345,7 @@ fn hierarchy_impl_text(
     for held in &record.cells {
         let class = context.names().type_name(*held)?;
         text.push_str(&format!(
-            "        if let Ok(smelt_cell) = smelt_held.clone().downcast::<::std::cell::RefCell<{class}Inner>>() {{ return Ok({name}({class}::{CELL_CLONE_FN}(&smelt_cell, memo)?)); }}\n"
-        ));
+            "        if let Ok(smelt_cell) = smelt_held.clone().downcast::<{record_cell}>() {{ return Ok({name}({class}::{CELL_CLONE_FN}(&smelt_cell, memo)?)); }}\n", record_cell = crate::record_cell::cell_type(class.as_str(), "")));
     }
     text.push_str(
         "        unreachable!(\"an instance is one of the classes of its hierarchy\")\n    }\n}\n",
@@ -408,8 +411,7 @@ fn record_impl_text(
             ));
         }
         text.push_str(&format!(
-            "        let smelt_own = self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner{args}>>().expect(\"a view holds one of its records\");\n"
-        ));
+            "        let smelt_own = self.0.clone().smelt_any().downcast::<{record_cell}>().expect(\"a view holds one of its records\");\n", record_cell = crate::record_cell::cell_type(name, &args)));
     }
     let (source, copied) = if view_target {
         ("smelt_own", "smelt_cell")
@@ -424,19 +426,22 @@ fn record_impl_text(
         text.push_str("        if let Some(smelt_done) = memo.get::<Self>(smelt_key) { return Ok(smelt_done); }\n");
         if view_target {
             text.push_str(&format!(
-                "        let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default()));\n        let smelt_copy = {name}({});\n",
+                "        let smelt_cell = {fresh};\n        let smelt_copy = {name}({});\n",
                 crate::structural_views::cases::held_text(
                     context,
                     symbol,
                     symbol,
                     &format!(
-                        "::std::rc::Rc::<::std::cell::RefCell<{name}Inner{args}>>::clone(&smelt_cell)"
+                        "::std::rc::Rc::<{record_cell}>::clone(&smelt_cell)",
+                        record_cell = crate::record_cell::cell_type(name, &args)
                     )
-                )?
+                )?,
+                fresh = crate::record_cell::new_shared_cell(&format!("{name}Inner::default()"))
             ));
         } else {
             text.push_str(&format!(
-                "        let smelt_copy = {name}(::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default())));\n"
+                "        let smelt_copy = {name}({fresh});\n",
+                fresh = crate::record_cell::new_shared_cell(&format!("{name}Inner::default()"))
             ));
         }
         text.push_str("        memo.insert(smelt_key, &smelt_copy);\n");
