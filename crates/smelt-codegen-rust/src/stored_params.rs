@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::Mir;
 
-use crate::generic_bindings::collect_type_param_occurrences;
+use crate::generic_bindings::{collect_type_param_occurrences, visit_type_params};
 
 /// What a missing value is one of: a type parameter, or nothing the types say, as
 /// in an erased place.
@@ -39,6 +39,18 @@ pub(crate) struct StoredKinds<'mir> {
     /// What the fields of each record store, as the record declares its parameters.
     /// One that has more than its declared fields is not here.
     own: HashMap<Symbol, HashSet<Kind>>,
+    /// What was asked of each type before.
+    known: elsa::FrozenMap<TypeId, Box<Contents>>,
+}
+
+/// What a value of one type can have in it.
+struct Contents {
+    /// See [`StoredKinds::of_type`].
+    stored: HashSet<Kind>,
+    /// Whether the type names a type parameter.
+    names_param: bool,
+    /// See [`may_hold_function`].
+    holds_function: bool,
 }
 
 impl<'mir> StoredKinds<'mir> {
@@ -66,13 +78,13 @@ impl<'mir> StoredKinds<'mir> {
         let mut kinds = Self {
             mir,
             own: own.collect(),
+            known: elsa::FrozenMap::new(),
         };
         let mut grows = true;
         while grows {
             grows = false;
             for (name, fields) in &records {
-                let found: HashSet<Kind> =
-                    fields.iter().flat_map(|ty| kinds.of_type(*ty)).collect();
+                let found: HashSet<Kind> = fields.iter().flat_map(|ty| kinds.read(*ty)).collect();
                 let stored = kinds.own.entry(*name).or_default();
                 let known = stored.len();
                 stored.extend(found);
@@ -84,7 +96,36 @@ impl<'mir> StoredKinds<'mir> {
 
     /// The type parameters a value of type `ty` is of, or has values of in it, and
     /// `None` where it can have an erased one.
-    pub(crate) fn of_type(&self, ty: TypeId) -> HashSet<Kind> {
+    pub(crate) fn of_type(&self, ty: TypeId) -> &HashSet<Kind> {
+        &self.contents(ty).stored
+    }
+
+    /// Whether a value of type `ty` can be, or have in it, a function.
+    pub(crate) fn may_hold_function(&self, ty: TypeId) -> bool {
+        self.contents(ty).holds_function
+    }
+
+    /// Whether a missing value, or a function called with one, can be in a value of
+    /// type `ty`.
+    pub(crate) fn is_followed(&self, ty: TypeId) -> bool {
+        let contents = self.contents(ty);
+        contents.names_param || contents.holds_function
+    }
+
+    /// What a value of type `ty` can have in it, read once for each type.
+    fn contents(&self, ty: TypeId) -> &Contents {
+        self.known.get(&ty).unwrap_or_else(|| {
+            let contents = Contents {
+                stored: self.read(ty),
+                names_param: visit_type_params(self.mir, ty, &mut |_| true),
+                holds_function: may_hold_function(self.mir, ty),
+            };
+            self.known.insert(ty, Box::new(contents))
+        })
+    }
+
+    /// [`Self::of_type`], while the records are still being read.
+    fn read(&self, ty: TypeId) -> HashSet<Kind> {
         let mut stored = HashSet::new();
         self.add(ty, &mut stored);
         stored
@@ -189,7 +230,7 @@ mod tests {
             OriginalNameTable::default(),
         );
         mir.interfaces = records;
-        StoredKinds::of(&mir).of_type(asked)
+        StoredKinds::of(&mir).of_type(asked).clone()
     }
 
     /// `Nest<T> = { value: T; next?: Nest<T[]> }` has no last type argument, and stores

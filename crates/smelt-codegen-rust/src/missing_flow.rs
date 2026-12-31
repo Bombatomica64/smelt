@@ -39,10 +39,7 @@ use smelt_mir::{
     Terminator, rvalue_mints_fresh_list,
 };
 
-use crate::{
-    generic_bindings::visit_type_params,
-    stored_params::{Kind, StoredKinds, may_hold_function},
-};
+use crate::stored_params::{Kind, StoredKinds};
 
 /// A variable of one body of a function: its own, or a closure's.
 pub(crate) type Variable = (BodyOwner, LocalId);
@@ -252,7 +249,7 @@ impl MissingFlow {
         for param in declared {
             let own = Some(param.name);
             let bound = param.constraint.map(|ty| kinds.of_type(ty));
-            for of in bound.into_iter().flatten().flatten().map(Some) {
+            for of in bound.into_iter().flatten().flatten().copied().map(Some) {
                 self.ways.entry(own).or_default().insert(of);
                 self.ways.entry(of).or_default().insert(own);
             }
@@ -375,8 +372,7 @@ impl<'mir> Walk<'mir> {
     /// Walk `body`, asking once what the type of each local mentions.
     fn new(kinds: &'mir StoredKinds<'mir>, body: MirBody<'mir>) -> Self {
         let mir = kinds.mir;
-        let mentions =
-            |ty: &TypeId| visit_type_params(mir, *ty, &mut |_| true) || may_hold_function(mir, *ty);
+        let mentions = |ty: &TypeId| kinds.is_followed(*ty);
         let types = body.locals.iter().map(|decl| decl.ty);
         Self {
             mir,
@@ -397,9 +393,10 @@ impl<'mir> Walk<'mir> {
             };
             let stored = self.kinds.of_type(ty);
             if !stored.is_empty() {
-                flow.storing.insert((self.body.owner, local), stored);
+                flow.storing
+                    .insert((self.body.owner, local), stored.clone());
             }
-            if may_hold_function(self.mir, ty) {
+            if self.kinds.may_hold_function(ty) {
                 flow.calling.insert((self.body.owner, local));
             }
         }
@@ -498,7 +495,7 @@ impl<'mir> Walk<'mir> {
         let steps = self.kinds.of_type(taken);
         for kind in self.kinds.of_type(given) {
             if is_cast || kind.is_none() {
-                flow.ways.entry(kind).or_default().extend(&steps);
+                flow.ways.entry(*kind).or_default().extend(steps);
             }
         }
     }
