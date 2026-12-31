@@ -297,9 +297,12 @@ pub(crate) fn typed_read(
 /// one.
 fn instance_args(mir: &Mir, owner: Symbol) -> impl Iterator<Item = TypeId> {
     let kin: HashSet<_> = hierarchy(mir, owner).into_iter().chain([owner]).collect();
-    let args = mir.types.all().iter().filter_map(move |ty| match ty {
-        Type::Class { name, args } if kin.contains(name) => Some(args),
-        _ => None,
+    let args = mir.types.all().iter().filter_map(move |ty| {
+        if let Type::Class { name, args } = ty {
+            kin.contains(name).then_some(args)
+        } else {
+            None
+        }
     });
     args.flatten().copied()
 }

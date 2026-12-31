@@ -231,7 +231,7 @@ impl FunctionEmitter<'_> {
             ));
         }
         self.emit_mutable_local_preludes(out)?;
-        let tail = self.emit_region_flow(self.entry_block()?, out)?;
+        let tail = self.emit_blocks(out)?;
         // `block_eventually_terminates` walks the MIR CFG, which can keep a
         // phantom fall-through edge that the structured emitter never renders
         // (e.g. a `match` whose every arm returns). The recorded `Flow`
@@ -662,8 +662,7 @@ impl FunctionEmitter<'_> {
             let mut body = String::new();
             self.binding_uses.reset_self_owned();
             self.emit_shared_parameter_preludes(&mut body)?;
-            self.emit_block(self.entry_block()?, &mut body)?;
-            self.check_given_back()?;
+            self.emit_blocks(&mut body)?;
             if self.binding_uses.self_owned_used() {
                 out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
             }
@@ -683,8 +682,7 @@ impl FunctionEmitter<'_> {
                 out.push_str(&format!("    {prologue}\n"));
             }
             self.emit_mutable_local_preludes(out)?;
-            self.emit_block(self.entry_block()?, out)?;
-            self.check_given_back()?;
+            self.emit_blocks(out)?;
         }
         out.push_str("    }\n");
         Ok(())
@@ -797,8 +795,7 @@ impl FunctionEmitter<'_> {
         let mut body = String::new();
         self.binding_uses.reset_self_owned();
         self.emit_shared_parameter_preludes(&mut body)?;
-        self.emit_block(self.entry_block()?, &mut body)?;
-        self.check_given_back()?;
+        self.emit_blocks(&mut body)?;
         if self.binding_uses.self_owned_used() {
             out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
         }

@@ -750,7 +750,16 @@ impl FunctionEmitter<'_> {
                 }
                 Some(value) => rendered.push(self.given_to(function, param, value)),
                 None => {
-                    if let Some(value) = self.handle_argument(kind, function, args, index)? {
+                    let optional = if let StaticArgumentKind::AtType(ty)
+                    | StaticArgumentKind::Coerced { target_ty: ty } = kind
+                    {
+                        self.present_argument((function, param), arg, *ty)?
+                    } else {
+                        None
+                    };
+                    if let Some(value) = optional {
+                        rendered.push(value);
+                    } else if let Some(value) = self.handle_argument(kind, function, args, index)? {
                         rendered.push(value);
                     } else {
                         let value =

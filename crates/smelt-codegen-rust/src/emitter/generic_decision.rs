@@ -62,6 +62,15 @@ impl GenericDecision {
         self.lifted.len()
     }
 
+    /// Whether `function` declares its type parameter `name`, and not as a Rust generic.
+    pub(crate) fn erases(&self, function: &MirFunction, name: Symbol) -> bool {
+        function.type_params.iter().any(|param| param.name == name)
+            && !self
+                .lifted
+                .get(&function.id)
+                .is_some_and(|lifted| lifted.contains(&name))
+    }
+
     /// The uses that keep type parameters erased.
     pub(crate) const fn uses(&self) -> &TypeParamUses {
         &self.uses

@@ -6840,3 +6840,23 @@ fn number_remainder() -> TestResult {
 fn unused_receivers() -> TestResult {
     verified_program("unused_receivers", &[]).map(drop)
 }
+
+/// The value a `Map` has for a key, with the `Map` written in each way and by each
+/// name before and after its last use.
+#[test]
+fn map_value_in_place() -> TestResult {
+    verified_program("map_value_in_place", &[]).map(drop)
+}
+
+/// A test for `undefined` or `null` with the absent value on the left.
+#[test]
+fn absence_on_the_left() -> TestResult {
+    verified_program("absence_on_the_left", &[]).map(drop)
+}
+
+/// A list and a `Map` written right after a choice whose branches use a value in them
+/// last.
+#[test]
+fn last_use_in_a_branch() -> TestResult {
+    verified_program("last_use_in_a_branch", &[]).map(drop)
+}

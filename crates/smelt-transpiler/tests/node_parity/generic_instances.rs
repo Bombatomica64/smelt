@@ -745,6 +745,14 @@ fn a_missing_element_becomes_one_of_another_parameter() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against Node: a function that erases its type parameter takes a record
+/// literal, whose type the checker names for it, and leaves a missing element there.
+#[test]
+fn a_literal_is_built_for_an_erased_parameter() -> TestResult {
+    verified_program("literals_for_an_erased_parameter", &[])?;
+    Ok(())
+}
+
 /// Behaviour, against Node: a test finds a missing element only where one was put
 /// in the variable before: around a loop, through a `catch`, a closure, a caller,
 /// a default, a record that an earlier call filled.

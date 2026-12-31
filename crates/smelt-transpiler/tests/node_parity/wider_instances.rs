@@ -15,6 +15,13 @@ fn a_property_holds_what_a_wider_type_wrote() -> TestResult {
     verify_node_parity("written_through_a_wider_instance")
 }
 
+/// The same through a type that shares no value with the object's own: only an untyped
+/// name can hand the object on as that.
+#[test]
+fn a_property_holds_what_an_untyped_name_let_in() -> TestResult {
+    verify_node_parity("written_through_an_untyped_name")
+}
+
 /// Rule: a generic function called at `unknown` with an object made at another type
 /// argument sees that object, not one of its own type.
 #[test]

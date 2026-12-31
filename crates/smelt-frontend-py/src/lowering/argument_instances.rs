@@ -554,7 +554,7 @@ impl ModuleBuilder<'_> {
 
     /// Run `lower` with the type parameters `params` in scope.
     fn with_type_params<T>(&mut self, params: Vec<String>, lower: impl FnOnce(&mut Self) -> T) -> T {
-        let enclosing = std::mem::replace(&mut self.function_type_params, params);
+        let enclosing = std::mem::replace(&mut self.function_type_params, ScopedParams::of(params));
         let result = lower(self);
         self.function_type_params = enclosing;
         result
