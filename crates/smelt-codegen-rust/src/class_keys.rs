@@ -20,7 +20,7 @@
 use std::collections::HashSet;
 
 use smelt_hir::{Language, Symbol, Type, TypeId};
-use smelt_mir::{FuncId, Mir, MirClassProtocol};
+use smelt_mir::{Mir, MirClass, MirClassProtocol, MirFunction};
 use smelt_stdlib::StdlibClass;
 
 use crate::EmitError;
@@ -90,24 +90,22 @@ pub(crate) fn keyed(mir: &Mir) -> Keyed {
                 ) {
                     pending.extend(args);
                 }
-                let below = mir
-                    .classes
-                    .iter()
-                    .filter(|class| mir.class_mro(class.name).contains(name));
-                for class in below {
+                for class in classes_at(mir, *name) {
                     keyed.classes.insert(class.name);
-                    pending.extend(
-                        compared_fields(mir, class.name)
-                            .into_iter()
-                            .flatten()
-                            .map(|field| field.ty),
-                    );
+                    let fields = compared_fields(mir, class.name).into_iter().flatten();
+                    pending.extend(fields.map(|field| field.ty));
                 }
             }
             _ => {}
         }
     }
     keyed
+}
+
+/// The classes whose instances a slot of the class `name` holds.
+fn classes_at(mir: &Mir, name: Symbol) -> impl Iterator<Item = &MirClass> {
+    let classes = mir.classes.iter();
+    classes.filter(move |class| mir.class_derives_from(class.name, name))
 }
 
 /// Whether a value of type `ty` is a key by a rule of its own, asking nothing
@@ -159,78 +157,62 @@ fn python_key_is_typed(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> boo
         Some(Type::Class { name, args }) if !mir.has_class(*name) => {
             use smelt_stdlib::PyLibraryClass as Library;
             match stdlib_class_of_class_symbol(mir, *name) {
-                Some(StdlibClass::PyException) => true,
-                Some(StdlibClass::PyLibrary(library)) => matches!(
-                    library,
-                    Library::Path
+                Some(StdlibClass::PyTuple) => {
+                    args.iter().all(|item| python_key_is_typed(mir, *item, seen))
+                }
+                // The set in a frozen set is asked about by itself, and each of the
+                // other collections says itself whether it has a hash.
+                Some(
+                    StdlibClass::PyException
+                    | StdlibClass::PyFrozenSet
+                    | StdlibClass::PyDictView
+                    | StdlibClass::PyDeque
+                    | StdlibClass::PyCounter
+                    | StdlibClass::PyDefaultDict
+                    | StdlibClass::PyOrderedDict
+                    | StdlibClass::PyLibrary(
+                        Library::Path
                         | Library::Bytes
                         | Library::TextFile
                         | Library::BinaryFile
                         | Library::Stat
                         | Library::Pattern
-                        | Library::Match
-                ),
-                Some(StdlibClass::PyTuple) => {
-                    args.iter().all(|item| python_key_is_typed(mir, *item, seen))
-                }
-                // The set that holds its members is asked about by itself.
-                Some(StdlibClass::PyFrozenSet) => true,
-                // Each says itself whether it has a hash.
-                Some(
-                    StdlibClass::PyDictView
-                    | StdlibClass::PyDeque
-                    | StdlibClass::PyCounter
-                    | StdlibClass::PyDefaultDict
-                    | StdlibClass::PyOrderedDict,
+                        | Library::Match,
+                    ),
                 ) => true,
                 _ => false,
             }
         }
         // An instance is hashed by its `__hash__`, by which object it is, or by
         // the fields it compares.
-        Some(Type::Class { name, .. }) => {
-            mir.classes
-                .iter()
-                .filter(|class| mir.class_mro(class.name).contains(name))
-                .all(|class| {
-                    class.type_params.is_empty()
-                        && (hash_protocol(class).is_some()
-                            || compared_fields(mir, class.name)
-                                .into_iter()
-                                .flatten()
-                                .all(|field| python_key_is_typed(mir, field.ty, seen)))
-                })
-        }
+        Some(Type::Class { name, .. }) => classes_at(mir, *name).all(|class| {
+            let mut fields = compared_fields(mir, class.name).into_iter().flatten();
+            class.type_params.is_empty()
+                && (hash_protocol(mir, class).is_some()
+                    || fields.all(|field| python_key_is_typed(mir, field.ty, seen)))
+        }),
         _ => false,
     }
 }
 
 /// What a class says of its own hash.
 #[derive(Clone, Copy)]
-enum SaidHash {
+enum SaidHash<'a> {
     /// The answer of this method.
-    Method(FuncId),
+    Method(&'a MirFunction),
     /// That it has none.
     Missing,
 }
 
 /// What `class` says of its hash, where it says anything.
-fn hash_protocol(class: &smelt_mir::MirClass) -> Option<SaidHash> {
+fn hash_protocol<'a>(mir: &'a Mir, class: &MirClass) -> Option<SaidHash<'a>> {
     class.protocols.iter().find_map(|protocol| {
-        if let MirClassProtocol::Hash { method } = protocol {
-            Some(method.map_or(SaidHash::Missing, SaidHash::Method))
-        } else {
-            None
-        }
+        let MirClassProtocol::Hash { method } = protocol else {
+            return None;
+        };
+        let written = method.and_then(|id| mir.function(id));
+        Some(written.map_or(SaidHash::Missing, SaidHash::Method))
     })
-}
-
-/// The method by which `said` answers a hash; `None` where there is none.
-fn said_method(mir: &Mir, said: SaidHash) -> Option<&smelt_mir::MirFunction> {
-    match said {
-        SaidHash::Method(id) => mir.function(id),
-        SaidHash::Missing => None,
-    }
 }
 
 /// The name of the builtin container that `ty` is, which has no hash.
@@ -356,8 +338,7 @@ pub(crate) fn hash_methods(context: &EmitContext, hash: &str) -> String {
 
 /// The hash of an instance of exactly `class`, as `hash_methods` takes it.
 fn own_hash(mir: &Mir, context: &EmitContext, class: Symbol) -> Result<String, EmitError> {
-    let found = find_class(mir, class);
-    let said = found.and_then(hash_protocol);
+    let said = find_class(mir, class).and_then(|found| hash_protocol(mir, found));
     let name = crate::class_identity::python_class_name(mir, class);
     let can_fail = context.demand().has(Need::PyUnhashable);
     let answer = |hash: &str| {
@@ -367,12 +348,13 @@ fn own_hash(mir: &Mir, context: &EmitContext, class: Symbol) -> Result<String, E
             format!("Some({hash})")
         }
     };
-    if let Some(protocol) = said {
-        let Some(method) = said_method(mir, protocol) else {
-            return Ok(format!("Err([{name:?}, {name:?}])"));
-        };
-        let call = protocol_method_call(mir, context, method, ("self", ""))?;
-        return Ok(answer(&format!("smelt_js_hash_one(&{call})")));
+    match said {
+        Some(SaidHash::Missing) => return Ok(format!("Err([{name:?}, {name:?}])")),
+        Some(SaidHash::Method(method)) => {
+            let call = protocol_method_call(mir, context, method, ("self", ""))?;
+            return Ok(answer(&format!("smelt_js_hash_one(&{call})")));
+        }
+        None => {}
     }
     let Some(fields) = compared_fields(mir, class) else {
         return Ok(answer(
@@ -434,17 +416,17 @@ fn holds_dynamic_value(mir: &Mir, ty: TypeId) -> bool {
 pub(crate) fn dynamic_hash(
     mir: &Mir,
     context: &EmitContext,
-    class: &smelt_mir::MirClass,
+    class: &MirClass,
 ) -> Result<String, EmitError> {
-    let said = hash_protocol(class);
-    if let Some(protocol) = said {
-        let Some(method) = said_method(mir, protocol) else {
-            return Ok("|_| SmeltPyHashed::Unhashable".to_owned());
-        };
-        let call = protocol_method_call(mir, context, method, ("smelt_value", ""))?;
-        return Ok(format!(
-            "|smelt_value| SmeltPyHashed::Answer(SmeltPyTyped::into_py_value({call}))"
-        ));
+    match hash_protocol(mir, class) {
+        Some(SaidHash::Missing) => return Ok("|_| SmeltPyHashed::Unhashable".to_owned()),
+        Some(SaidHash::Method(method)) => {
+            let call = protocol_method_call(mir, context, method, ("smelt_value", ""))?;
+            return Ok(format!(
+                "|smelt_value| SmeltPyHashed::Answer(SmeltPyTyped::into_py_value({call}))"
+            ));
+        }
+        None => {}
     }
     let is_reference = context.is_reference_class(class.name);
     if let Some(fields) = compared_fields(mir, class.name) {
@@ -476,11 +458,10 @@ pub(crate) fn hashing_can_raise(mir: &Mir) -> bool {
             .classes
             .iter()
             .filter(|class| keyed.classes.contains(&class.name))
-            .flat_map(|class| &class.protocols)
-            .any(|protocol| {
-                matches!(protocol, MirClassProtocol::Hash { method } if method
-                    .and_then(|id| mir.function(id))
-                    .is_none_or(|function| function.can_throw))
+            .any(|class| match hash_protocol(mir, class) {
+                Some(SaidHash::Method(method)) => method.can_throw,
+                Some(SaidHash::Missing) => true,
+                None => false,
             })
 }
 
