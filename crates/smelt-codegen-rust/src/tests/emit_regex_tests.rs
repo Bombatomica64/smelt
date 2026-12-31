@@ -221,9 +221,10 @@ export function cloneRe(obj: unknown): RegExp {
     assert_eq!(
         rust_fn(&source, "clone_re"),
         r"fn clone_re(obj: SmeltUnknown) -> Result<SmeltRegExp, Box<dyn std::error::Error>> {
-let reg_exp: SmeltRegExp = <SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(obj);
-let _smelt_tmp_3: SmeltRegExp = smelt_regexp_compile(JsString::from(&*reg_exp.source), JsString::from(&*reg_exp.flags))?;
-return Ok(_smelt_tmp_3);
+let _smelt_tmp_3: SmeltUnknown = match obj { SmeltUnknown::Null => smelt_throw_absent("Cannot read properties of null (reading 'source')"), SmeltUnknown::Undefined => smelt_throw_absent("Cannot read properties of undefined (reading 'source')"), smelt_value => smelt_value };
+let reg_exp: SmeltRegExp = <SmeltRegExp as SmeltFromUnknown>::smelt_from_unknown(_smelt_tmp_3);
+let _smelt_tmp_5: SmeltRegExp = smelt_regexp_compile(JsString::from(&*reg_exp.source), JsString::from(&*reg_exp.flags))?;
+return Ok(_smelt_tmp_5);
 }"
     );
 }

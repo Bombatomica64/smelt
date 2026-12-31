@@ -7,6 +7,7 @@
 
 use std::collections::HashSet;
 
+use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Language, Symbol, Type, TypeId};
 
 use super::{Name, Path, Translation, is_handle, named_element, place_ty, yield_edges};
@@ -108,30 +109,39 @@ impl Translation<'_, '_> {
         })
     }
 
+    /// The operand `value` gives as it is, and its type. A check that an optional is
+    /// there gives what the optional holds.
+    fn whole_read<'v>(&self, value: &'v Rvalue) -> Option<(&'v Operand, TypeId)> {
+        let (operand, is_check) = match value {
+            Rvalue::Use(operand) => (operand, false),
+            Rvalue::PresentValue { value: operand, .. } => (operand, true),
+            _ => return None,
+        };
+        let ty = place_ty(self.source.mir, self.body, operand.place()?)?;
+        let held = peel_optional(&self.source.mir.types, ty).0;
+        match (is_check, held == ty) {
+            (false, _) => Some((operand, ty)),
+            (true, false) => Some((operand, held)),
+            // The absence is in the value itself, which the check looks at.
+            (true, true) => None,
+        }
+    }
+
     /// What `value` reads, if it only reads a part of a variable.
     pub(super) fn value_read<'v>(&mut self, value: &'v Rvalue) -> Option<PartRead<'v>> {
-        let Rvalue::Use(operand) = value else {
+        let Some((operand, ty)) = self.whole_read(value) else {
             return self.item_read(value);
         };
-        let place = operand.place()?;
-        Some(PartRead {
-            operand,
-            ty: place_ty(self.source.mir, self.body, place)?,
-            part: self.part_at(place)?,
-        })
+        let part = self.part_at(operand.place()?)?;
+        Some(PartRead { operand, part, ty })
     }
 
     /// Whether `dest = value` gives `dest` what a variable of the model holds, or a
     /// part of it, as it is.
     fn names_part(&self, dest: LocalId, value: &Rvalue) -> bool {
-        let (read, ty) = if let Rvalue::Use(operand) = value {
-            let ty = operand
-                .place()
-                .and_then(|place| place_ty(self.source.mir, self.body, place));
-            (Some(operand), ty)
-        } else {
-            self.item_of(value).map(|(it, _, ty)| (it, ty)).unzip()
-        };
+        let whole = self.whole_read(value);
+        let item = || self.item_of(value).map(|(it, _, ty)| (it, ty));
+        let (read, ty) = whole.or_else(item).unzip();
         let within = read
             .and_then(Operand::place)
             .and_then(|place| self.within(place));

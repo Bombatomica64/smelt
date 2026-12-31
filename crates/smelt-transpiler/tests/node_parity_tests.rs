@@ -6844,6 +6844,13 @@ fn cast_read_later() -> TestResult {
     verified_program("cast_read_later", &[]).map(drop)
 }
 
+/// So does one that holds a cast to a list, an object, a map or a function, which is the same
+/// object under both names whenever it is converted.
+#[test]
+fn cast_object_read_later() -> TestResult {
+    verified_program("cast_object_read_later", &[]).map(drop)
+}
+
 /// Every kind of value cast to a list (`value as T`), in each kind of use.
 #[test]
 fn cast_to_list() -> TestResult {

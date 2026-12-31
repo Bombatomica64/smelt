@@ -19,8 +19,8 @@ use crate::rust::RustExpr;
 struct PartOf {
     /// The local it is read out of.
     base: LocalId,
-    /// The text of the read, if it is a place and nothing else.
-    text: Option<RustExpr>,
+    /// The reference to it, if the read is a place and nothing else.
+    reference: Option<RustExpr>,
 }
 
 impl FunctionEmitter<'_> {
@@ -80,7 +80,7 @@ impl FunctionEmitter<'_> {
             };
             let mut through = views.iter().chain([&local]);
             let lasts = through.all(|it| self.outlives(part.base, *it));
-            if part.text.is_none() || !lasts {
+            if part.reference.is_none() || !lasts {
                 return Ok(false);
             }
         }
@@ -125,12 +125,16 @@ impl FunctionEmitter<'_> {
             Place::Global { .. } => return Ok(None),
         };
         // A read that converts what it finds, or runs code, reads as something else.
+        let held = self.place_ty(place)?;
         let is_place = self.place_expr(place)?.inspected().as_str() == whole.as_str();
         Ok(Some(PartOf {
             base,
-            text: is_place.then(|| match item {
-                Some(index) => whole.part(index),
-                None => whole,
+            reference: is_place.then(|| match (item, value) {
+                (_, Rvalue::PresentValue { message, .. }) => {
+                    self.present_reference((&whole, held), message)
+                }
+                (Some(index), _) => whole.part(index).lent(),
+                (None, _) => whole.lent(),
             }),
         }))
     }
@@ -145,8 +149,9 @@ impl FunctionEmitter<'_> {
         if !self.refers_to_a_part(local) {
             return Ok(None);
         }
-        let text = self.part_read(value)?.and_then(|part| part.text);
-        text.map(|place| Some(place.lent()))
+        let reference = self.part_read(value)?.and_then(|part| part.reference);
+        reference
+            .map(Some)
             .ok_or_else(|| EmitError::new("a reference is given a value that is no place"))
     }
 

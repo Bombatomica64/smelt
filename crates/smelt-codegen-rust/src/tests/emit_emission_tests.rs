@@ -2378,10 +2378,10 @@ console.log(label({}, 'a', 'x'));
     );
 
     let body = emitted_function_body(&source, "fn label(");
-    // The write takes another handle on the slot, which the read then consumes.
+    // The write looks at the handle where it is, and the read then consumes it.
     for (receiver, message) in [
         (
-            "slot.clone()",
+            "slot.as_ref()",
             "Cannot set properties of undefined (setting 'label')",
         ),
         (

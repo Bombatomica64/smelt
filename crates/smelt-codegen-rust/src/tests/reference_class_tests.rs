@@ -674,7 +674,8 @@ function run(): boolean {
         "{source}"
     );
     assert!(
-        source.contains("::std::rc::Rc::as_ptr(&(back).0) as *const () as usize"),
+        source.contains("back == Some(Some(c))")
+            && source.contains("::std::rc::Rc::ptr_eq(&self.0, &other.0)"),
         "{source}"
     );
 }

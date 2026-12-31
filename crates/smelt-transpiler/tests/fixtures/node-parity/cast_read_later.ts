@@ -80,3 +80,31 @@ attempt(() => chosen(rows[0], true));
 const held = rows[1].text as string;
 if (rows[1].text !== null) console.log(held.trim());
 console.log(shown.join());
+
+// The same off a value of type `any`, and an element of a list of them.
+function labelAny(row: any): string {
+  const name = row.name as string;
+  const size = row.size as number;
+  if (row.name === null || row.name === undefined) return "none";
+  return name.toUpperCase() + ":" + (size * 2);
+}
+function pickAny(row: any, wanted: boolean): string {
+  const text = row.text as string;
+  const show = () => text + "!";
+  if (!wanted) return "skipped";
+  return show();
+}
+function laterAny(row: any): number {
+  const s = row.s as string;
+  if (typeof row.s !== "string") return -1;
+  return take(s) + take(s);
+}
+console.log(labelAny({ name: "a", size: 3 }), labelAny({ name: null }), labelAny({}));
+console.log(pickAny({ text: null }, false), pickAny({}, false), pickAny({ text: "t" }, true));
+console.log(laterAny({ s: "abc" }), laterAny({ s: null }), laterAny({}), laterAny({ s: 5 }));
+function first(rows: any[]): string {
+  const text = rows[0] as string;
+  if (rows.length === 0) return "empty";
+  return text.trim();
+}
+console.log(first([]), first([" a "]));

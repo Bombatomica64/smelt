@@ -36,9 +36,10 @@ impl Definitions {
     }
 }
 
-/// The operand that `value` reads, and the item of a tuple it takes out of it.
+/// The operand that `value` reads, and the item of a tuple it takes out of it. A check
+/// that an optional is there reads what the optional holds.
 pub(super) fn read_of(value: &Rvalue) -> Option<(&Place, Option<usize>)> {
-    if let Rvalue::Use(operand) = value {
+    if let Rvalue::Use(operand) | Rvalue::PresentValue { value: operand, .. } = value {
         return Some((operand.place()?, None));
     }
     let Rvalue::TupleIndex { tuple, index } = value else {
