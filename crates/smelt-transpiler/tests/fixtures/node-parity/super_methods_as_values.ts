@@ -40,12 +40,12 @@ class Counter {
 }
 class Loud extends Counter {
   override add(by: number): number { return super.add(by * 2); }
-  above(): (by: number) => number { return super.add; }
+  hold(): void { Held.run = super.add; }
 }
 class Held {
   static run: (by: number) => number = (by) => by;
 }
-Held.run = new Loud().above();
+new Loud().hold();
 function outer(this: Counter, by: number): number { return Held.run(by) + this.count; }
 const around = new Counter();
 console.log(outer.call(around, 3), around.count);
