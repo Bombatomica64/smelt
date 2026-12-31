@@ -2181,6 +2181,33 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// Whether `call` only claims what a type parameter of its callee is, by its source
+    /// name: `None` without facts or a signature to read. Nothing the call is given says
+    /// it: no parameter of the callee names it, and none of a function it answers
+    /// (`<T>() => (value: T) => T[]`). The callee answers some value all the same:
+    /// `emptyOf<T>(): T[]` that returns `[]` answers none.
+    pub(in crate::lowering) fn checker_callee_claims(
+        &self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<impl Fn(&str) -> bool + use<>> {
+        use oxc::span::GetSpan as _;
+        let names = self.checker_callee_parameters_name(call)?;
+        let facts = self.ts_facts?;
+        let callee = call.callee.span();
+        let callee = facts.type_id_at(&self.path, callee.start, callee.end)?;
+        let mut taken = TypeParameterNames::default();
+        for signature in callee_signatures(facts, callee, false, 0)? {
+            let answered = callee_signatures(facts, signature.return_type, false, 0);
+            for parameter in answered.iter().flatten().flat_map(|own| &own.parameters) {
+                collect_type_parameter_names(facts, parameter.ty, &mut taken, 0);
+            }
+        }
+        let answers_nothing = facts
+            .instantiation(&self.path, call.span.start, call.span.end)
+            .is_some_and(|instance| instance.answers_nothing);
+        Some(move |name: &str| !answers_nothing && !names(name) && !taken.found.contains(name))
+    }
+
     /// Whether the checker leaves part of the type written at `start..end` open
     /// until its type parameters are known.
     pub(in crate::lowering) fn type_node_is_deferred(&self, start: u32, end: u32) -> bool {
@@ -3702,6 +3729,8 @@ pub(in crate::lowering) fn checker_type_children(
 /// - an object type or a callable interface: its call or construct signatures;
 /// - an intersection (`F & { mock: .. }`): the signatures of the members that
 ///   have any, since the call resolves among all of them;
+/// - a value that may be absent (`store?.read` of an optional `store`): the
+///   signatures of the one member that is there, which alone is called;
 /// - anything else, or a callable type with no signature of the asked kind:
 ///   `None`.
 fn callee_signatures(
@@ -3725,6 +3754,18 @@ fn callee_signatures(
             .filter_map(|member| callee_signatures(facts, *member, construct, depth + 1))
             .flatten()
             .collect(),
+        TsTypeKind::Union { members, .. } => {
+            let mut present = members.iter().filter(|member| {
+                !matches!(
+                    facts.types.get(**member).map(|ty| &ty.kind),
+                    Some(TsTypeKind::Undefined | TsTypeKind::Null)
+                )
+            });
+            let (Some(only), None) = (present.next(), present.next()) else {
+                return None;
+            };
+            return callee_signatures(facts, *only, construct, depth + 1);
+        }
         _ => return None,
     };
     (!signatures.is_empty()).then_some(signatures)

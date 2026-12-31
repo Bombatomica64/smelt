@@ -122,8 +122,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// `ty`, the type of the parameter `index` of the callback at `start`, or that of what
-    /// the callback is passed, where it is a property of an open record: one the
-    /// record's type does not declare is no `ty`. Each read of the parameter claims
+    /// the callback is passed, where it is a property of an open record or what a promise
+    /// settled with: one that the type does not declare is no `ty`. Each read of the parameter claims
     /// that it is ([`super::super::claimed_results`]).
     fn open_record_parameter(
         &mut self,

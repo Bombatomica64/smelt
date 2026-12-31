@@ -249,12 +249,17 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let element = &chain.expression;
         self.note_optional_receivers(element);
-        if let Some(expr) = self.chain_after_optional_call(element, body, &mut |this, arena| {
+        let after_call = self.chain_after_optional_call(element, body, &mut |this, arena| {
             this.chain_element(element, arena)
-        })? {
-            return Ok(expr);
-        }
-        self.chain_element(element, body)
+        })?;
+        let value = match after_call {
+            Some(value) => value,
+            None => self.chain_element(element, body)?,
+        };
+        Ok(match element {
+            ChainElement::CallExpression(call) => self.claimed_call(call, call.span, value, body),
+            _ => value,
+        })
     }
 
     /// Lower the last link of an optional chain, and through it the others.
@@ -301,7 +306,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         match element {
-            ChainElement::CallExpression(call) => self.call_expression(call, body),
+            ChainElement::CallExpression(call) => self.answered_call(call, body),
             ChainElement::StaticMemberExpression(member) => self.static_member(member, body),
             ChainElement::ComputedMemberExpression(member) => {
                 self.computed_member_value(member, None, body)

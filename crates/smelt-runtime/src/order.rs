@@ -49,6 +49,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_py_call_held"),
     Entry::Item("SmeltPyTuple"),
     Entry::Item("SmeltPyFrozenSet"),
+    Entry::Item("SmeltPyViewed"),
+    Entry::Item("SmeltPyView"),
     Entry::Item("SmeltPyEncoding"),
     Entry::Item("SmeltPyBytes"),
     Entry::Item("SmeltPyPath"),

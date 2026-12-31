@@ -42,6 +42,7 @@ Records live in `smelt_hir::Crate::erasures` (frontends) and are returned by
 | `runtime-narrowing` | legitimate | TS guards | the value is inspected through runtime narrowing (Bun's can-throw) |
 | `test-harness` | legitimate | TS testing | `vi.fn()`, matchers: compared dynamically by the test runtime |
 | `dynamic-metadata` | legitimate | Python/TS specialization | dynamic metadata the source language makes dynamic |
+| `endless-instances` | legitimate | all frontends | a type parameter of a record or class that holds itself at a larger type argument each time (`interface Nest<T> { next?: Nest<T[]> }`), which has no finite set of Rust types |
 | `erased-generic` | avoidable | codegen | a type parameter no Rust generic carries here; the detail names whose parameter it is and why it did not lift (see "Demotion reasons") |
 | `erased-union` | avoidable | codegen | a union that is not a concrete generated union |
 | `unresolved-class` | avoidable | codegen | a class type naming no lowered class |

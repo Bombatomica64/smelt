@@ -1,0 +1,12 @@
+True True False False True
+[Version(major=0, minor=0, label=''), Version(major=1, minor=2, label='b'), Version(major=1, minor=3, label='a')] Version(major=1, minor=2, label='b') Version(major=1, minor=3, label='a')
+[Patch(major=1, minor=2, label='', fix=3), Patch(major=1, minor=2, label='', fix=1), Patch(major=0, minor=9, label='', fix=0)]
+TypeError '<' not supported between instances of 'Patch' and 'Version'
+TypeError '<' not supported between instances of 'Version' and 'Patch'
+['x', 'y', 'z']
+False True
+True False True
+['o', 'n'] Version(major=1, minor=2, label='b')
+TypeError '<' not supported between instances of 'NoneType' and 'Version'
+(2, Version(major=1, minor=2, label='b'))
+bbb 3

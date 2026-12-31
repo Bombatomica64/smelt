@@ -598,7 +598,7 @@ impl ModuleBuilder<'_> {
                     continue;
                 };
                 let name = binding.name.as_str();
-                let (None, Some(init)) = (&declarator.type_annotation, &declarator.init) else {
+                let Some(init) = &declarator.init else {
                     continue;
                 };
                 let Some(&recorded) = self.module_globals.get(name) else {
@@ -611,7 +611,8 @@ impl ModuleBuilder<'_> {
                 {
                     self.view_claim_in_slot(item, recorded, init);
                 }
-                if matches!(init, Expression::ArrowFunctionExpression(_))
+                if declarator.type_annotation.is_some()
+                    || matches!(init, Expression::ArrowFunctionExpression(_))
                     || !is_unknown(self, recorded)
                 {
                     continue;

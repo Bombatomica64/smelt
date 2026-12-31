@@ -149,3 +149,42 @@ fn claimed_answers_in_place() -> TestResult {
         format!("the answer is held before it is read in:\n{upper}"),
     )
 }
+
+/// Rule: `get<T>(key: string): T` was given nothing of type `T`, so what its caller names
+/// is a claim too: of a function, a method, a static method and an arrow, handed on by
+/// another function, awaited, `T | undefined`, in a list or a property, and in a variable
+/// or a module `const`, annotated or not.
+///
+/// Behaviour, against Node: a missing value is `undefined` and a text called a `number` is
+/// that text, wherever any value will do.
+///
+/// Type preservation: a use that needs the text takes one out, and an object is still of
+/// the type its caller names.
+///
+/// Planted defects (2026-12-30, each restored after): the call states the type its caller
+/// names (`state_claims` does nothing), seen by all but `claimed_objects_by_the_caller`; a
+/// promise of a claim taken for the claim (`answered` in `call_generics.rs`), seen by
+/// `claimed_by_the_caller_and_awaited`.
+#[test]
+fn claimed_by_the_caller() -> TestResult {
+    for name in [
+        "claimed_by_the_caller_of_a_method",
+        "claimed_by_the_caller_of_the_caller",
+        "claimed_by_the_caller_and_awaited",
+        "claimed_by_the_caller_or_absent",
+        "claimed_by_the_caller_in_a_list",
+        "claimed_by_the_caller_at_a_slot",
+    ] {
+        verified_program(name, &[])?;
+    }
+    let program = verified_program("claimed_by_the_caller", &[])?;
+    ensure(
+        program.contains("SmeltUnknown::String(smelt_value) => smelt_value"),
+        "a use that needs the text does not take one",
+    )?;
+    let objects = verified_program("claimed_objects_by_the_caller", &[])?;
+    ensure(
+        objects.contains("p: Point"),
+        format!("the object lost its type in:\n{objects}"),
+    )
+}

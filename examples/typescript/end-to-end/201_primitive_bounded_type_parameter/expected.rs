@@ -5565,6 +5565,7 @@ macro_rules! smelt_variants {
         }
         impl SmeltJsStrictEq for $name { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
         impl SmeltJsKeyEq for $name { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+        impl SmeltToPropKey for $name { fn smelt_to_prop_key(&self) -> SmeltPropKey { self.text().smelt_to_prop_key() } }
         impl serde::Serialize for $name {
             fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer { serializer.serialize_str(self.as_str()) }
         }
@@ -6342,7 +6343,7 @@ impl SmeltFromUnknown for SmeltRecord55750ecd7df14898 {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Mode {
     A,
     B,
@@ -6350,7 +6351,7 @@ pub enum Mode {
 smelt_variants!(Mode { A = "a", B = "b" });
 fn main() {
     let same: JsString;
-    let modes: SmeltList<JsString>;
+    let modes: SmeltList<Mode>;
     let t: SmeltRecord55750ecd7df14898;
     let color: JsString;
     let level: f64;
@@ -6369,7 +6370,7 @@ fn main() {
     let _smelt_tmp_58: JsString;
     let mode: Mode = Mode::B;
     let _smelt_tmp_60: JsString = mode.text();
-    let _smelt_tmp_9: JsString = echo(_smelt_tmp_60.clone());
+    let _smelt_tmp_9: JsString = echo(_smelt_tmp_60);
     same = _smelt_tmp_9;
     let _smelt_tmp_10: JsString = describe(&same);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
@@ -6379,10 +6380,11 @@ fn main() {
     let _smelt_tmp_15: JsString = pick(smelt_text!("a").clone(), smelt_text!("b").clone(), false);
     let _smelt_tmp_16: JsString = describe(&_smelt_tmp_15);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    let _smelt_tmp_18: SmeltList<JsString> = wrap(mode);
+    let _smelt_tmp_18: SmeltList<Mode> = wrap(mode);
     modes = _smelt_tmp_18;
-    _smelt_tmp_20 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-    let _smelt_tmp_1: JsString = describe(&closure_arg_0);
+    _smelt_tmp_20 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Mode| {
+    let _smelt_tmp_2: JsString = closure_arg_0.text();
+    let _smelt_tmp_1: JsString = describe(&_smelt_tmp_2);
     _smelt_tmp_1
     }); modes.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone()) }).collect::<Vec<_>>() });
     _smelt_tmp_21 = JsString::join(_smelt_tmp_20.borrow().iter(), smelt_text!(","));
@@ -6450,10 +6452,8 @@ pub(crate) fn pick(first: JsString, second: JsString, use_first: bool) -> JsStri
     return _smelt_tmp_3;
 }
 
-pub(crate) fn wrap(text: Mode) -> SmeltList<JsString> {
-    let _smelt_tmp_2: JsString = text.text();
-    let _smelt_tmp_3: JsString = text.text();
-    let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_2.clone(), _smelt_tmp_3.clone()]; smelt_list_items });
+pub(crate) fn wrap(text: Mode) -> SmeltList<Mode> {
+    let _smelt_tmp_1: SmeltList<Mode> = SmeltList::from({ let smelt_list_items: Vec<Mode> = vec![text, text]; smelt_list_items });
     return _smelt_tmp_1;
 }
 

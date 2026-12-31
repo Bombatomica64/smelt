@@ -6349,7 +6349,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_2: Square = Square::new(3.0);
     let _smelt_tmp_3: JsString = describe(SmeltUnion4::M1(_smelt_tmp_2));
     let _smelt_tmp_4: JsString = describe(SmeltUnion4::M2(smelt_text!("hex").clone()));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Text(&_smelt_tmp_3), SmeltFormatArg::Text(&_smelt_tmp_4)]); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_1, _smelt_tmp_3, _smelt_tmp_4)); };
     let _smelt_tmp_6: Circle = Circle::new(1.0);
     let _smelt_tmp_7: f64 = area(Some(SmeltUnion6::M0(_smelt_tmp_6)));
     let _smelt_tmp_8: Square = Square::new(4.0);
