@@ -81,7 +81,7 @@ pub(crate) struct JsonField {
     /// The Rust field identifier.
     pub rust_name: String,
     /// The field has a `Cell` of its own (`crate::record_cell`).
-    pub own_cell: bool,
+    pub own_cell: Option<String>,
     /// The field's type.
     pub ty: TypeId,
     /// The field holds `null` when its `Option` is empty, and the record's
@@ -281,7 +281,11 @@ pub(crate) fn record_json_fields(
         written.push(JsonField {
             key,
             rust_name: context.names().field(mir, field.name).into_string(),
-            own_cell: context.cell_fields().holds(owner, field.name),
+            own_cell: context.cell_fields().path(
+                owner,
+                field.name,
+                &context.names().field_text(mir, field.name),
+            ),
             // A nullable field writes its present value through its own impl.
             ty: match mir.types.get(field.ty) {
                 Some(Type::Optional(inner, _)) if nullable => *inner,
@@ -416,7 +420,9 @@ pub(crate) fn record_write_method_text(
         )),
         (JsonRecordStorage::Value { .. }, None) => text.push_str("    let _ = smelt_key;\n"),
     }
-    if matches!(storage, JsonRecordStorage::Live) && !fields.iter().all(|field| field.own_cell) {
+    if matches!(storage, JsonRecordStorage::Live)
+        && !fields.iter().all(|field| field.own_cell.is_some())
+    {
         text.push_str("    let smelt_inner = self.0.borrow();\n");
     }
     text.push_str("    out.push('{');\n    let mut smelt_first = true;\n");
@@ -426,8 +432,8 @@ pub(crate) fn record_write_method_text(
         } else {
             "smelt_json_field"
         };
-        let place = if field.own_cell {
-            format!("&self.0.{}.get()", field.rust_name)
+        let place = if let Some(own) = &field.own_cell {
+            format!("&self.0.{own}.get()")
         } else if field.presence {
             format!("{receiver}.{}.value()", field.rust_name)
         } else {
@@ -482,7 +488,7 @@ mod tests {
                 JsonField {
                     key: "id".to_owned(),
                     rust_name: "id".to_owned(),
-                    own_cell: false,
+                    own_cell: None,
                     ty: TypeId(0),
                     nullable: false,
                     presence: false,
@@ -490,7 +496,7 @@ mod tests {
                 JsonField {
                     key: "note".to_owned(),
                     rust_name: "note".to_owned(),
-                    own_cell: false,
+                    own_cell: None,
                     ty: TypeId(0),
                     nullable: true,
                     presence: false,

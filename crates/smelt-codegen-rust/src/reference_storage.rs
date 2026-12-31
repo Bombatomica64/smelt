@@ -754,11 +754,13 @@ pub(crate) fn emit_reference_record_storage(
                         // The record the object was built as prints itself.
                         fn_writer.line("self.0.smelt_debug(formatter)");
                     } else if type_param_names.is_empty() {
-                        fn_writer.line(if context.cell_fields().splits(*declared_name) {
-                            "::std::fmt::Debug::fmt(&*self.0, formatter)"
-                        } else {
-                            "::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)"
-                        });
+                        fn_writer.line(
+                            if layout.is_none() && context.cell_fields().splits(*declared_name) {
+                                "::std::fmt::Debug::fmt(&*self.0, formatter)"
+                            } else {
+                                "::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)"
+                            },
+                        );
                     } else {
                         fn_writer.line(format!(
                             "formatter.debug_struct({name:?}).finish_non_exhaustive()"

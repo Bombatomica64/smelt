@@ -519,20 +519,24 @@ impl FunctionEmitter<'_> {
     /// from where the record stores it (`crate::record_cell`).
     pub(super) fn stored_field_read(&self, base_ty: TypeId, cell: &str, field: Symbol) -> String {
         let name = self.context.names().field_text(self.mir, field);
-        if self.has_own_cell(base_ty, field) {
-            format!("{cell}.{name}.get()")
+        if let Some(own) = self.own_cell_path(base_ty, field) {
+            format!("{cell}.{own}.get()")
         } else {
             format!("{cell}.borrow().{name}")
         }
     }
 
-    /// Whether the property `field` of a record of type `base_ty` has a `Cell` of its
-    /// own (`crate::record_cell`).
-    fn has_own_cell(&self, base_ty: TypeId, field: Symbol) -> bool {
-        matches!(
-            self.mir.types.get(base_ty),
-            Some(Type::Class { name, .. }) if self.context.cell_fields().holds(*name, field)
-        ) && !self.is_view_target_type(base_ty)
+    /// The way from the cell of a record of type `base_ty` to the `Cell` its property
+    /// `field` has of its own (`crate::record_cell`), if it has one.
+    fn own_cell_path(&self, base_ty: TypeId, field: Symbol) -> Option<String> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty) else {
+            return None;
+        };
+        let text = self.context.names().field_text(self.mir, field);
+        self.context
+            .cell_fields()
+            .path(*name, field, &text)
+            .filter(|_| !self.is_view_target_type(base_ty))
     }
 
     /// Where the property `field` of the reference record `base_text`, which reads the
@@ -544,11 +548,10 @@ impl FunctionEmitter<'_> {
         base_ty: TypeId,
         field: Symbol,
     ) -> Result<PlaceTarget, EmitError> {
-        if self.has_own_cell(base_ty, field) {
-            let name = self.context.names().field_text(self.mir, field);
+        if let Some(own) = self.own_cell_path(base_ty, field) {
             return Ok(PlaceTarget::OwnCell {
                 cell: RustExpr::chain(format!(
-                    "{}.{name}",
+                    "{}.{own}",
                     self.field_cell(base_text, base_ty, field, true)?
                 )),
                 acts: self.stray_field(base_ty, field).is_some(),

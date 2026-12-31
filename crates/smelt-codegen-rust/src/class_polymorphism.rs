@@ -86,6 +86,7 @@ pub(crate) fn cell_trait_name(type_name: &str) -> String {
 
 /// The companion name suffixes a reference class claims beside its own name.
 pub(crate) const REFERENCE_COMPANIONS: &[&str] = &[
+    "Cells",
     "Inner",
     "Shared",
     "SmeltCell",
@@ -276,6 +277,8 @@ pub(crate) struct CellImpl {
     pub(crate) trait_ref: String,
     /// The ancestor's inner record at those arguments (`BaseInner<JsString>`).
     pub(crate) inner_view: String,
+    /// The `Cell`s of its fields (`crate::record_cell`), if some have one.
+    pub(crate) cells_view: Option<String>,
     /// The upcasts to each polymorphic strict ancestor of the trait's class and
     /// to each view of it, in the implementing class's scope.
     pub(crate) upcasts: Vec<Upcast>,
@@ -607,6 +610,7 @@ pub(crate) fn class_layout(
             } else {
                 format!("{trait_type}Inner{trait_args}")
             },
+            cells_view: crate::record_cell::seen_cells_type(mir, context, trait_class)?,
             upcasts,
             closure_check: crate::emitter::weak_receiver::closure_check_impl(
                 mir,
@@ -661,6 +665,11 @@ pub(crate) fn cell_trait_declaration(
         "fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>;".to_owned(),
         "fn smelt_class_name(&self) -> &'static str;".to_owned(),
     ];
+    methods.extend(
+        crate::record_cell::seen_cells_type(mir, context, class.name)?
+            .as_deref()
+            .map(crate::record_cell::cells_method),
+    );
     methods.extend(
         crate::emitter::weak_receiver::closure_check_declaration(mir, context, class.name)
             .as_ref()
@@ -758,6 +767,7 @@ pub(crate) fn cell_impl_text(
     let CellImpl {
         trait_ref,
         inner_view,
+        cells_view,
         upcasts,
         closure_check,
         fields_impl: _,
@@ -782,6 +792,11 @@ pub(crate) fn cell_impl_text(
                 .replace("RefCell::borrow(&self)", "RefCell::borrow(self)")
         ),
     ];
+    methods.extend(
+        cells_view
+            .as_deref()
+            .map(crate::record_cell::cells_method_impl),
+    );
     methods.extend(closure_check.as_ref().map(Method::item));
     if let Some(erase_call) = erase {
         methods.push(format!(
@@ -1206,12 +1221,14 @@ pub(crate) fn inner_literal(
         if context.is_widened_class(class) {
             flat_parts.push(slot_part);
         }
+        let name = type_name(class)?;
+        let inner = |rest: Vec<String>| format!("{name}Inner {{ {} }}", rest.join(", "));
         return Ok(crate::record_cell::literal(
             mir,
             context,
-            class,
-            &type_name(class)?,
+            &[(class, name.clone())],
             &flat_parts,
+            inner,
         ));
     }
     // Levels from the class itself up to the topmost nested base.
@@ -1250,23 +1267,31 @@ pub(crate) fn inner_literal(
             bucket.push(slot_part.clone());
         }
     }
-    for part in parts {
-        let name = part_name(part);
-        let index = owner_of.get(&name).copied().unwrap_or(0);
-        if let Some(bucket) = level_parts.get_mut(index) {
-            bucket.push(part.clone());
+    let levels = levels
+        .into_iter()
+        .map(|level| Ok((level, type_name(level)?)))
+        .collect::<Result<Vec<_>, crate::EmitError>>()?;
+    let inner = |rest: Vec<String>| {
+        for part in rest {
+            let index = owner_of.get(&part_name(&part)).copied().unwrap_or(0);
+            if let Some(bucket) = level_parts.get_mut(index) {
+                bucket.push(part);
+            }
         }
-    }
-    let mut literal = String::new();
-    for (index, level) in levels.iter().enumerate().rev() {
-        let mut fields = Vec::new();
-        if !literal.is_empty() {
-            fields.push(format!("{BASE_FIELD}: {literal}"));
+        let mut literal = String::new();
+        for ((_, name), own) in levels.iter().zip(level_parts).rev() {
+            let mut fields = Vec::new();
+            if !literal.is_empty() {
+                fields.push(format!("{BASE_FIELD}: {literal}"));
+            }
+            fields.extend(own);
+            literal = format!("{name}Inner {{ {} }}", fields.join(", "));
         }
-        fields.extend(level_parts.get(index).into_iter().flatten().cloned());
-        literal = format!("{}Inner {{ {} }}", type_name(*level)?, fields.join(", "));
-    }
-    Ok(format!("::std::cell::RefCell::new({literal})"))
+        literal
+    };
+    Ok(crate::record_cell::literal(
+        mir, context, &levels, parts, inner,
+    ))
 }
 
 /// The inherent method holding a polymorphic class's generated field

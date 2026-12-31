@@ -1106,26 +1106,19 @@ impl EmitContext {
     /// The plan of the fields that have a `Cell` of their own, over the shared records
     /// whose handle holds that record's cell and no other.
     fn split_cells(&self, mir: &Mir) -> crate::record_cell::CellFields {
-        let records = self
-            .reference_classes
-            .iter()
-            .copied()
-            .filter(|record| {
-                !self.widened_classes.contains(record)
-                    && !crate::class_polymorphism::in_polymorphic_hierarchy(
-                        mir,
-                        &self.polymorphic_classes,
-                        *record,
-                    )
-            })
-            .map(|record| {
-                let params = crate::structural_views::record_type_params(mir, record).len();
-                let has_more = self.carries_class_identity(record)
-                    || self.carries_function_identity(record)
-                    || self.type_param_elision.emits_phantom(record, params);
-                (record, has_more)
-            });
-        crate::record_cell::CellFields::plan(mir, records)
+        let records = self.reference_classes.iter().copied().map(|record| {
+            let params = crate::structural_views::record_type_params(mir, record).len();
+            let has_more = self.carries_class_identity(record)
+                || self.carries_function_identity(record)
+                || self.type_param_elision.emits_phantom(record, params);
+            (record, has_more)
+        });
+        crate::record_cell::CellFields::plan(
+            mir,
+            &self.polymorphic_classes,
+            &|class| self.widened_classes.contains(&class),
+            records,
+        )
     }
 
     /// The fields of a shared record that have a `Cell` of their own

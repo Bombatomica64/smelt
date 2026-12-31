@@ -16,13 +16,26 @@
 //! `Copy` field is that `RefCell` alone (`type ItemShared = RefCell<ItemInner>`), and
 //! one with only `Copy` fields has none.
 //!
+//! An object of a class hierarchy is seen through each of its classes
+//! (`crate::class_polymorphism`), so its `Cell`s nest as its `RefCell` content does, and
+//! every handle reaches the ones of its own class with `smelt_cells()`:
+//!
+//! ```text
+//! struct ShapeCells { x: Cell<f64> }
+//! struct SquareCells { side: Cell<f64>, __smelt_base: ShapeCells }   // + Deref to ShapeCells
+//! struct SquareShared { smelt_cells: SquareCells, smelt_rest: RefCell<SquareInner> }
+//! trait ShapeSmeltCell { fn smelt_cells(&self) -> &ShapeCells; .. }
+//! ```
+//!
 //! [`CellFields`] decides which fields have a cell of their own, and [`read_place`],
 //! [`held_place`] and [`store`] spell the access.
 //!
 //! A field is `Copy` when its type is, whatever the type arguments of the record are:
 //! one of a type parameter `T` stays in the `RefCell`, since `T` may be anything, and
 //! an optional number is `Copy` as `Option<f64>` is. A field that is more than its value
-//! (stored with its presence, or an accessor) stays there too.
+//! (stored with its presence, or an accessor) stays there too, and so does one that a
+//! handle may reach in another object than its own cell: a field of a widened class
+//! (`crate::class_widening`) and of a class with several bases, whose record is flat.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "crate-visible items are shared with the crate root and the emitter shards"
@@ -41,6 +54,16 @@ use crate::type_substitution::TypeSubstitution;
 /// The field of a split cell that shares one `RefCell` among the fields that are not
 /// `Copy`.
 const REST: &str = "smelt_rest";
+
+/// The field of a hierarchy's split cell that holds its `Cell`s, and the method of each
+/// cell of the hierarchy that answers them.
+const CELLS: &str = "smelt_cells";
+
+/// The Rust type of the `Cell`s of the hierarchy class named `name`. It has no type
+/// parameters: what mentions one is not `Copy`.
+fn cells_type(name: &str) -> String {
+    format!("{name}Cells")
+}
 
 /// The Rust type of the cell of the record `name` at the arguments `args` (`<T>`, or
 /// nothing).
@@ -82,6 +105,8 @@ pub(crate) fn is_copy(mir: &Mir, ty: TypeId) -> bool {
 struct Split {
     /// The fields with a `Cell` of their own.
     cells: HashSet<Symbol>,
+    /// Whether the `Cell`s nest, in a class hierarchy.
+    nests: bool,
     /// Whether anything else is in the record.
     has_rest: bool,
 }
@@ -91,16 +116,50 @@ struct Split {
 pub(crate) struct CellFields(HashMap<Symbol, Split>);
 
 impl CellFields {
-    /// Those of the `records`, each with whether it carries more than its fields.
-    pub(crate) fn plan(mir: &Mir, records: impl Iterator<Item = (Symbol, bool)>) -> Self {
+    /// Those of the `records`, each with whether it carries more than its fields. The
+    /// classes `polymorphic` have subclasses; `is_moved` tells the ones whose handle may
+    /// stand for an object that is not the cell it holds.
+    pub(crate) fn plan(
+        mir: &Mir,
+        polymorphic: &HashSet<Symbol>,
+        is_moved: &dyn Fn(Symbol) -> bool,
+        records: impl Iterator<Item = (Symbol, bool)>,
+    ) -> Self {
         Self(
             records
                 .filter_map(|(record, has_more)| {
                     let fields = record_fields(mir, record)?;
+                    let nests = crate::class_polymorphism::in_polymorphic_hierarchy(
+                        mir,
+                        polymorphic,
+                        record,
+                    );
+                    if nests && mir.in_multiple_inheritance_hierarchy(record) {
+                        return None;
+                    }
+                    // Whether the class that stores the field, at the type it stores,
+                    // has it in a `Cell`.
+                    let stays = |field: &MirField| {
+                        let level = crate::class_polymorphism::storing_level(
+                            mir,
+                            polymorphic,
+                            record,
+                            field.name,
+                        )
+                        .unwrap_or(record);
+                        !is_moved(record)
+                            && !crate::class_polymorphism::concrete_classes(mir, polymorphic, level)
+                                .into_iter()
+                                .any(is_moved)
+                            && record_fields(mir, level)
+                                .into_iter()
+                                .flatten()
+                                .any(|stored| stored.name == field.name && is_copy(mir, stored.ty))
+                    };
                     let cells: HashSet<Symbol> = fields
                         .iter()
                         .filter(|field| {
-                            is_copy(mir, field.ty)
+                            stays(field)
                                 && !crate::presence_storage::is_presence_field(
                                     mir, record, field.name,
                                 )
@@ -110,8 +169,15 @@ impl CellFields {
                         })
                         .map(|field| field.name)
                         .collect();
-                    let has_rest = has_more || cells.len() < fields.len();
-                    (!cells.is_empty()).then_some((record, Split { cells, has_rest }))
+                    let has_rest = has_more || nests || cells.len() < fields.len();
+                    (!cells.is_empty()).then_some((
+                        record,
+                        Split {
+                            cells,
+                            nests,
+                            has_rest,
+                        },
+                    ))
                 })
                 .collect(),
         )
@@ -122,6 +188,24 @@ impl CellFields {
         self.0
             .get(&record)
             .is_some_and(|split| split.cells.contains(&field))
+    }
+
+    /// The way from the cell of a `record` to the `Cell` of its property `field`, whose
+    /// Rust name is `name`; `None` for one that is in the `RefCell`.
+    pub(crate) fn path(&self, record: Symbol, field: Symbol, name: &str) -> Option<String> {
+        let split = self.0.get(&record)?;
+        split.cells.contains(&field).then(|| {
+            if split.nests {
+                format!("{CELLS}().{name}")
+            } else {
+                name.to_owned()
+            }
+        })
+    }
+
+    /// Whether the `Cell`s of `record` nest, in a class hierarchy.
+    fn nests(&self, record: Symbol) -> bool {
+        self.0.get(&record).is_some_and(|split| split.nests)
     }
 
     /// Whether some field of `record` has a `Cell` of its own.
@@ -174,8 +258,8 @@ pub(crate) fn held_place(
     field: Symbol,
 ) -> String {
     let name = context.names().field_text(mir, field);
-    if context.cell_fields().holds(record, field) {
-        format!("{cell}.{name}.get()")
+    if let Some(own) = context.cell_fields().path(record, field, &name) {
+        format!("{cell}.{own}.get()")
     } else {
         format!("{guard}.{name}")
     }
@@ -200,22 +284,27 @@ pub(crate) fn store(
     (field, value): (Symbol, &str),
 ) -> String {
     let name = context.names().field_text(mir, field);
-    if context.cell_fields().holds(record, field) {
-        format!("{cell}.{name}.set({value});")
+    if let Some(own) = context.cell_fields().path(record, field, &name) {
+        format!("{cell}.{own}.set({value});")
     } else {
         format!("{cell}.borrow_mut().{name} = {value};")
     }
 }
 
 /// The cell of a new `record` of the type `name`, from the initializers of its fields
-/// (`"name: value"`).
+/// (`"name: value"`). `levels` are the classes whose records nest in it, its own first,
+/// and `inner` renders what is in the `RefCell`.
 pub(crate) fn literal(
     mir: &Mir,
     context: &EmitContext,
-    record: Symbol,
-    name: &str,
+    levels: &[(Symbol, String)],
     parts: &[String],
+    inner: impl FnOnce(Vec<String>) -> String,
 ) -> String {
+    let Some((record, name)) = levels.first() else {
+        return String::new();
+    };
+    let record = *record;
     let cells = context.cell_fields();
     let names: HashSet<String> = cells
         .0
@@ -228,10 +317,9 @@ pub(crate) fn literal(
         part.split_once(':')
             .is_some_and(|(field, _)| names.contains(field.trim()))
     });
-    let rest = rest.into_iter().map(String::as_str).collect::<Vec<_>>();
     let rest = format!(
-        "::std::cell::RefCell::new({name}Inner {{ {} }})",
-        rest.join(", ")
+        "::std::cell::RefCell::new({})",
+        inner(rest.into_iter().cloned().collect())
     );
     if names.is_empty() {
         return rest;
@@ -241,10 +329,90 @@ pub(crate) fn literal(
         .filter_map(|part| part.split_once(':'))
         .map(|(field, value)| format!("{field}: ::std::cell::Cell::new({})", value.trim()))
         .collect();
+    if cells.nests(record) {
+        let content = nested_cells(mir, context, levels, &fields);
+        return format!("{name}Shared {{ {CELLS}: {content}, {REST}: {rest} }}");
+    }
     if cells.has_rest(record) {
         fields.push(format!("{REST}: {rest}"));
     }
     format!("{name}Shared {{ {} }}", fields.join(", "))
+}
+
+/// The `Cell`s of an object of the hierarchy `levels`, from the `initializers` of all of
+/// them.
+fn nested_cells(
+    mir: &Mir,
+    context: &EmitContext,
+    levels: &[(Symbol, String)],
+    initializers: &[String],
+) -> String {
+    let mut content = String::new();
+    for (level, name) in levels.iter().rev() {
+        let own = own_level(mir, context, *level);
+        if own.is_empty() {
+            continue;
+        }
+        let names: HashSet<String> = own
+            .iter()
+            .map(|field| context.names().field_text(mir, field.name))
+            .collect();
+        let mut parts: Vec<String> = initializers
+            .iter()
+            .filter(|part| {
+                part.split_once(':')
+                    .is_some_and(|(field, _)| names.contains(field))
+            })
+            .cloned()
+            .collect();
+        if !content.is_empty() {
+            parts.push(format!(
+                "{}: {content}",
+                crate::class_polymorphism::BASE_FIELD
+            ));
+        }
+        content = format!("{} {{ {} }}", cells_type(name), parts.join(", "));
+    }
+    content
+}
+
+/// The fields with a `Cell` of their own that the hierarchy class `record` stores itself.
+fn own_level(mir: &Mir, context: &EmitContext, record: Symbol) -> Vec<MirField> {
+    crate::classes::find_class(mir, record)
+        .map(|class| {
+            crate::class_polymorphism::level_fields(mir, context.polymorphic_classes(), class)
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|field| context.cell_fields().holds(record, field.name))
+        .collect()
+}
+
+/// The type of the `Cell`s a handle of the hierarchy class `record` reaches: those of the
+/// nearest class with some. `None` when no field of it has one.
+pub(crate) fn seen_cells_type(
+    mir: &Mir,
+    context: &EmitContext,
+    record: Symbol,
+) -> Result<Option<String>, EmitError> {
+    let mut level = context.cell_fields().splits(record).then_some(record);
+    while let Some(found) = level {
+        if !own_level(mir, context, found).is_empty() {
+            return Ok(Some(cells_type(context.names().type_name(found)?.as_str())));
+        }
+        level = crate::class_polymorphism::nested_base(mir, context.polymorphic_classes(), found);
+    }
+    Ok(None)
+}
+
+/// The method of a cell trait that answers the `Cell`s of the type `cells`.
+pub(crate) fn cells_method(cells: &str) -> String {
+    format!("fn {CELLS}(&self) -> &{cells};")
+}
+
+/// That method of the cell of a class at or below the trait's.
+pub(crate) fn cells_method_impl(cells: &str) -> String {
+    format!("fn {CELLS}(&self) -> &{cells} {{ &self.{CELLS} }}")
 }
 
 /// How the cycle collector (`crate::cycle_collection`) goes through the split cell of the
@@ -293,6 +461,9 @@ pub(crate) fn emit_items(
         ));
         return Ok(());
     }
+    if plan.nests(record) {
+        return emit_nested_items(writer, mir, context, shape);
+    }
     let has_rest = plan.has_rest(record);
     let mut declared = Vec::new();
     let mut defaults = Vec::new();
@@ -304,19 +475,9 @@ pub(crate) fn emit_items(
             printed.push(format!(".field({text:?}, &smelt_rest.{text})"));
             continue;
         }
-        let substitution = TypeSubstitution::lexical(scope);
-        let ty = FunctionEmitter::type_text_for_with_scoped_type_params(
-            mir,
-            context,
-            field.ty,
-            &substitution,
-        )?;
-        let value = FunctionEmitter::absent_member_value_for(mir, context, field, &substitution)?;
-        declared.push(format!("{text}: ::std::cell::Cell<{ty}>,"));
-        defaults.push(format!(
-            "{text}: ::std::cell::Cell::new({})",
-            value.delimited()
-        ));
+        let (declaration, default) = cell_items(mir, context, field, scope)?;
+        declared.push(declaration);
+        defaults.push(default);
         copied.push(format!("self.{text}.swap(&smelt_other.{text});"));
         printed.push(format!(".field({text:?}, &self.{text}.get())"));
     }
@@ -355,5 +516,92 @@ pub(crate) fn emit_items(
             printed.concat()
         ));
     }
+    Ok(())
+}
+
+/// The declaration and the default of the `Cell` of `field`.
+fn cell_items(
+    mir: &Mir,
+    context: &EmitContext,
+    field: &MirField,
+    scope: &HashSet<Symbol>,
+) -> Result<(String, String), EmitError> {
+    let text = context.names().field_text(mir, field.name);
+    let substitution = TypeSubstitution::lexical(scope);
+    let ty = FunctionEmitter::type_text_for_with_scoped_type_params(
+        mir,
+        context,
+        field.ty,
+        &substitution,
+    )?;
+    let value = FunctionEmitter::absent_member_value_for(mir, context, field, &substitution)?;
+    Ok((
+        format!("{text}: ::std::cell::Cell<{ty}>,"),
+        format!("{text}: ::std::cell::Cell::new({})", value.delimited()),
+    ))
+}
+
+/// [`emit_items`] for a class of a hierarchy: the `Cell`s it adds to those of its base, and
+/// its cell.
+fn emit_nested_items(
+    writer: &mut CodeWriter,
+    mir: &Mir,
+    context: &EmitContext,
+    shape: &Shape<'_>,
+) -> Result<(), EmitError> {
+    let Shape {
+        record,
+        name,
+        generics: (params, args, impl_params),
+        scope,
+        ..
+    } = *shape;
+    let base = crate::class_polymorphism::nested_base(mir, context.polymorphic_classes(), record)
+        .map(|base| seen_cells_type(mir, context, base))
+        .transpose()?
+        .flatten();
+    let own = own_level(mir, context, record);
+    if !own.is_empty() {
+        let cells = cells_type(name);
+        let base_field = crate::class_polymorphism::BASE_FIELD;
+        let mut declared = Vec::new();
+        let mut defaults = Vec::new();
+        for field in &own {
+            let (declaration, default) = cell_items(mir, context, field, scope)?;
+            declared.push(declaration);
+            defaults.push(default);
+        }
+        if let Some(base) = &base {
+            declared.push(format!("{base_field}: {base},"));
+            defaults.push(format!("{base_field}: ::std::default::Default::default()"));
+        }
+        writer.line("#[derive(Debug)]");
+        writer.line("#[allow(dead_code)]");
+        writer.block(format!("struct {cells}"), |block| {
+            for line in declared {
+                block.line(line);
+            }
+        });
+        writer.line(format!(
+            "impl Default for {cells} {{ fn default() -> Self {{ Self {{ {} }} }} }}",
+            defaults.join(", ")
+        ));
+        if let Some(base) = &base {
+            writer.line(format!("impl ::std::ops::Deref for {cells} {{ type Target = {base}; fn deref(&self) -> &Self::Target {{ &self.{base_field} }} }}"));
+        }
+    }
+    let Some(cells) = seen_cells_type(mir, context, record)? else {
+        return Ok(());
+    };
+    let inner = format!("{name}Inner{args}");
+    writer.line("#[allow(dead_code)]");
+    writer.line(format!(
+        "struct {name}Shared{params} {{ {CELLS}: {cells}, {REST}: ::std::cell::RefCell<{inner}> }}"
+    ));
+    writer.line(format!("impl{impl_params} ::std::ops::Deref for {name}Shared{args} {{ type Target = ::std::cell::RefCell<{inner}>; fn deref(&self) -> &Self::Target {{ &self.{REST} }} }}"));
+    writer.line(format!("impl{impl_params} Default for {name}Shared{args} {{ fn default() -> Self {{ Self {{ {CELLS}: ::std::default::Default::default(), {REST}: ::std::default::Default::default() }} }} }}"));
+    writer.line(format!("impl{params} ::std::fmt::Debug for {name}Shared{args} {{ fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ ::std::fmt::Debug::fmt(&self.{CELLS}, formatter)?; ::std::fmt::Debug::fmt(&*self.{REST}.borrow(), formatter) }} }}"));
+    // The methods of the class's own cell come before those that see it as a base.
+    writer.line(format!("#[allow(dead_code)]\nimpl{impl_params} {name}Shared{args} {{ fn {CELLS}(&self) -> &{cells} {{ &self.{CELLS} }} fn borrow(&self) -> ::std::cell::Ref<'_, {inner}> {{ self.{REST}.borrow() }} fn borrow_mut(&self) -> ::std::cell::RefMut<'_, {inner}> {{ self.{REST}.borrow_mut() }} fn try_borrow(&self) -> Result<::std::cell::Ref<'_, {inner}>, ::std::cell::BorrowError> {{ self.{REST}.try_borrow() }} }}"));
     Ok(())
 }

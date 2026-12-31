@@ -115,7 +115,7 @@ pub(crate) struct InspectField {
     /// getter is drawn as `[Getter]` and not run.
     pub accessor: bool,
     /// The field has a `Cell` of its own (`crate::record_cell`).
-    pub own_cell: bool,
+    pub own_cell: Option<String>,
 }
 
 /// The generics of a generated type's inspect impl.
@@ -385,24 +385,22 @@ pub(crate) fn struct_impl_text(
             text.push_str(&format!("        let smelt_lent_{index} = {getter};\n"));
         }
     }
-    let has_guard = fields.iter().any(|field| !field.own_cell) || instance.contents.is_some();
+    let has_guard =
+        fields.iter().any(|field| field.own_cell.is_none()) || instance.contents.is_some();
     if identity.is_some() && view.is_none() && has_guard {
         text.push_str("        let __smelt_inner = self.0.borrow();\n");
     }
     // The entries borrow what is drawn, so the value of a `Cell` is bound first.
-    for (index, field) in fields
-        .iter()
-        .enumerate()
-        .filter(|(_, field)| field.own_cell)
-    {
-        text.push_str(&format!(
-            "        let smelt_copied_{index} = self.0.{}.get();\n",
-            field.rust_name
-        ));
+    for (index, field) in fields.iter().enumerate() {
+        if let Some(own) = &field.own_cell {
+            text.push_str(&format!(
+                "        let smelt_copied_{index} = self.0.{own}.get();\n"
+            ));
+        }
     }
     // Where a field is read: the record's own, or lent by the view.
     let place_of = |index: usize, field: &InspectField| {
-        if field.own_cell {
+        if field.own_cell.is_some() {
             format!("smelt_copied_{index}")
         } else if view.is_some() && field.accessor {
             format!("smelt_lent_{index}")
@@ -607,7 +605,7 @@ mod tests {
                     inspector: None,
                     presence: false,
                     accessor: false,
-                    own_cell: false,
+                    own_cell: None,
                 },
                 InspectField {
                     key: "label".to_owned(),
@@ -616,7 +614,7 @@ mod tests {
                     inspector: None,
                     presence: false,
                     accessor: false,
-                    own_cell: false,
+                    own_cell: None,
                 },
             ],
             None,
@@ -647,7 +645,7 @@ mod tests {
                 inspector: None,
                 presence: false,
                 accessor: false,
-                own_cell: false,
+                own_cell: None,
             }],
             Some("cell_id(&self.0)"),
             None,
@@ -684,7 +682,7 @@ mod tests {
                 inspector: Some(param_inspector_name(0)),
                 presence: false,
                 accessor: false,
-                own_cell: false,
+                own_cell: None,
             }],
             None,
             None,

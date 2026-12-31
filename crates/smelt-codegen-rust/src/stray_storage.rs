@@ -1098,7 +1098,7 @@ pub(crate) struct StrayField<'text> {
     /// The Rust field.
     pub(crate) stored: &'text str,
     /// Whether it has a `Cell` of its own (`crate::record_cell`).
-    pub(crate) own_cell: bool,
+    pub(crate) own_cell: Option<&'text str>,
     /// Whether the record stores its presence (`crate::presence_storage`).
     pub(crate) source_keyed: bool,
     /// Whether the record is a class, whose instances have the property from the
@@ -1167,13 +1167,12 @@ impl StrayField<'_> {
 
     /// The assignment of `value`, a value of the stored type, to the field of `cell`.
     fn assign(&self, cell: &ViewedCell, value: &str) -> String {
-        if self.own_cell {
+        if let Some(own) = self.own_cell {
             return format!(
-                "smelt_stray_clear({}, {}); {}.{}.set({value});",
+                "smelt_stray_clear({}, {}); {}.{own}.set({value});",
                 address(cell.place),
                 key_text(self.crossing.mir, self.name),
-                cell.object,
-                self.stored
+                cell.object
             );
         }
         let present = presented(value.to_owned(), self.source_keyed);

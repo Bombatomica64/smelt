@@ -2291,6 +2291,19 @@ fn class_instance_views() -> TestResult {
     verify_node_parity("class_instance_views")
 }
 
+/// Fields that copy have a `Cell` of their own: the order of reads and writes, a
+/// generic field, unions, tuples, cycles and every walk over the record.
+#[test]
+fn cell_fields() -> TestResult {
+    verify_node_parity("cell_fields")
+}
+
+/// The same in a class hierarchy, whose `Cell`s every class of the object reaches.
+#[test]
+fn cell_fields_in_a_hierarchy() -> TestResult {
+    verify_node_parity("cell_fields_in_a_hierarchy")
+}
+
 /// A typed list at an `unknown[]` slot is the same array there: index
 /// stores, `push`, `splice` and `length` through either handle are read
 /// through the other, and identity holds (`docs/design/record-identity.md`,

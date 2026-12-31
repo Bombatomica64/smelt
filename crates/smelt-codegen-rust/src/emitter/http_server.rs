@@ -205,18 +205,28 @@ impl FunctionEmitter<'_> {
                     "`server.address()` needs the AddressInfo record the frontend declares",
                 )
             })?;
-        let fields = format!(
-            "address: JsString::from({address}), family: JsString::from({family}), port: {port}"
-        );
+        let fields = [
+            format!("address: JsString::from({address})"),
+            format!("family: JsString::from({family})"),
+            format!("port: {port}"),
+        ];
         if self.context.is_reference_class(interface.name) {
             let cell = crate::structural_views::cases::new_cell(
                 self.context,
                 interface.name,
-                &format!("AddressInfoInner {{ {fields} }}"),
+                &crate::class_polymorphism::inner_literal(
+                    self.mir,
+                    self.context,
+                    interface.name,
+                    &fields,
+                )?,
             )?;
             return Ok(RustExpr::chain(format!("AddressInfo({cell})")));
         }
-        Ok(RustExpr::loose(format!("AddressInfo {{ {fields} }}")))
+        Ok(RustExpr::loose(format!(
+            "AddressInfo {{ {} }}",
+            fields.join(", ")
+        )))
     }
 
     /// Wrap a source listening callback into the runtime's `Rc<dyn Fn() -> ..>`.

@@ -737,8 +737,14 @@ pub(crate) fn emit_console_inspect_support(
                 let omitted =
                     record.is_shape && crate::presence_storage::omits_empty(mir, *symbol, field);
                 Ok(InspectField {
-                    own_cell: context.cell_fields().holds(*symbol, field.name)
-                        && !context.structural_views().is_target(*symbol),
+                    own_cell: context
+                        .cell_fields()
+                        .path(
+                            *symbol,
+                            field.name,
+                            &context.names().field_text(mir, field.name),
+                        )
+                        .filter(|_| !context.structural_views().is_target(*symbol)),
                     presence,
                     accessor,
                     key: mir
