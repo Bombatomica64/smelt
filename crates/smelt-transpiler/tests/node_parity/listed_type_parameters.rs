@@ -79,3 +79,12 @@ fn a_function_value_and_its_body_have_one_type() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: a value given to a function that is generic itself is one of any type there.
+///
+/// Behaviour, against Node: values of a literal union, alone, in a list, in an object
+/// and as the keys of a map, go through such functions and stay the texts they are.
+#[test]
+fn literal_unions_go_through_generic_function_values() -> TestResult {
+    verified_program("own_kinds", &[]).map(drop)
+}
