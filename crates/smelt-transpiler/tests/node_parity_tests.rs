@@ -7109,6 +7109,12 @@ fn inferred_result_identity() -> TestResult {
 fn inferred_result_members() -> TestResult {
     verify_node_parity_with(
         "inferred_result_members",
-        &["unknown.ts", "this.ts", "generic.ts", "copied.ts"],
+        &[
+            "unknown.ts",
+            "this.ts",
+            "generic.ts",
+            "copied.ts",
+            "parameters_of.ts",
+        ],
     )
 }

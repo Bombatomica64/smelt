@@ -12,3 +12,8 @@
 1 { v: 's', n: 1 }
 [{"x":1,"twice":5,"t":1}]
 {"x":1,"twice":2,"t":3} {"x":1,"twice":2,"t":3} { x: 1, twice: 5, t: 1 }
+{"item":"y","n":5} true
+{"item":"x","n":6} true
+{"n":9,"item":"x"} true
+7 {"n":7,"a":"o"}
+1 {"a":"l","n":3}

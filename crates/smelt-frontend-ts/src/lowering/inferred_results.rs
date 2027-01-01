@@ -27,6 +27,9 @@
 //!   knows ([`answers`]): a struct lists its keys in one order;
 //! - a record stands beside a value of a declared type with its properties: to hold both,
 //!   one of the two would be copied;
+//! - a part names a type parameter, of a class or of a function around this one: a record
+//!   with type arguments is copied into a slot of type `unknown`
+//!   (`smelt-codegen-rust/src/emitter/live_view.rs`), and a write to either is lost;
 //! - a part has no name here (see `checker_types`), or the checker cut it off.
 //!
 //! What is done to the object afterwards does not matter to the rule: a key that the
@@ -79,6 +82,7 @@ impl ModuleBuilder<'_> {
         taken
             .then(|| self.checker_return_spelled(start, end, true, |_, _| true))
             .flatten()
+            .filter(|result| !self.type_mentions_type_param(*result))
     }
 
     /// The record in `result`, a result type: itself, or what a promise of it gives or
