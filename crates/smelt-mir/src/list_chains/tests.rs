@@ -397,11 +397,74 @@ fn unknown_code_may_run_in_one_of_them() -> Result<(), String> {
             "return xs.map((x) => g(x)).filter((x) => x > 1).length;",
             (2, 0),
         ),
-        // The source is through with `xs` when it calls `g`.
+        // Nobody here gives `f` a `g` that adds to `xs`.
         (
             "(xs: number[], g: (x: number) => number): number",
             "return xs.filter((x) => x > 1).map((x) => g(x)).length;",
+            (2, 0),
+        ),
+        // Here `h` does, and the source is through with `xs` when it calls `g`.
+        (
+            "(xs: number[], g: (x: number) => number): number",
+            "return xs.filter((x) => x > 1).map((x) => g(x)).length; } \
+             export function h(ns: number[]): number { \
+             return f(ns, (x) => { ns.push(x); return x; });",
             (1, 0),
+        ),
+    ])
+}
+
+#[test]
+fn a_record_keyed_by_name_may_be_an_object() -> Result<(), String> {
+    let by_name = "Record<string, number>";
+    let rows = "xs.filter((r) => r.qty > 1)";
+    let sums = format!("const sums: {by_name} = {{}}; for (const r of {rows}) ");
+    let takes = format!("(xs: Row[], o: {by_name}): void");
+    let gives = format!("(xs: Row[]): {by_name}");
+    let keep = "const all: (() => void)[] = [];";
+    check(&[
+        // `o` may be one of the rows.
+        (
+            &takes,
+            &format!("for (const r of {rows}) o[r.name] = 1;"),
+            (0, 0),
+        ),
+        (
+            &takes,
+            &format!("const n = o; for (const r of {rows}) n[r.name] = 1;"),
+            (0, 0),
+        ),
+        // `sums` is none of them.
+        (
+            &gives,
+            &format!("{sums} sums[r.name] = r.qty; return sums;"),
+            (1, 1),
+        ),
+        (
+            &gives,
+            &format!("{sums} sums[r.name] = (sums[r.name] ?? 0) + r.qty; return sums;"),
+            (1, 1),
+        ),
+        (
+            &gives,
+            &format!(
+                "const sums: {by_name} = {{}}; {rows}.forEach((r) => {{ sums[r.name] = 1; }}); return sums;"
+            ),
+            (1, 1),
+        ),
+        // Unless it gets another name.
+        (
+            &takes,
+            &format!("{sums} sums[r.name] = 1; xs.push(sums as unknown as Row);"),
+            (0, 0),
+        ),
+        (
+            &gives,
+            &format!(
+                "const sums: {by_name} = {{}}; {keep} all.push(() => {{ sums.a = 1; }}); \
+                 for (const r of {rows}) sums[r.name] = 1; all[0](); return sums;"
+            ),
+            (0, 0),
         ),
     ])
 }

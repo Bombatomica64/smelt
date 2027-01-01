@@ -9,8 +9,10 @@
 //! # What is counted
 //!
 //! The kinds ([`Cells`]) are coarse: lists are told apart by what sort of items they
-//! have ([`Items`]), maps, sets and records keyed by name are one kind, and a field of an object is
-//! told apart by its name alone. So two pieces that only share the kind are taken
+//! have ([`Items`]), maps and sets are one kind, records keyed by name another, and a
+//! field of an object is told apart by its name alone. A record keyed by name may be an
+//! object with fields seen another way, unless only one variable names it
+//! ([`own_records`]). So two pieces that only share the kind are taken
 //! to share the storage. A variable that closures share is told apart by the body that
 //! declares it. One that the code itself declares is new for each call, and not
 //! counted.
@@ -35,6 +37,8 @@
     reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
 )]
 
+mod own_records;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
@@ -47,7 +51,7 @@ use crate::opt::{Effects, capture_types};
 use crate::stored_fields::StoredFields;
 use crate::{
     BasicBlock, BodyOwner, BuiltinFn, Callee, ClosureId, IndexBounds, LocalId, LocalInit,
-    LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
+    LocalKind, Mir, MirBody, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// Kinds of storage that code outside a piece of code can reach too.
@@ -57,8 +61,12 @@ pub(crate) struct Cells {
     any: bool,
     /// The buffers of the lists with such items.
     lists: Items,
-    /// The entries of a map, a set or a record keyed by name.
+    /// The entries of a map or a set.
     entries: bool,
+    /// The entries of a record keyed by name, which may be the fields of an object.
+    records: bool,
+    /// The entries of the records that only one variable names, by that variable.
+    own_records: HashSet<Variable>,
     /// The fields of objects, by name.
     fields: HashSet<Symbol>,
     /// The variables that closures capture, by the body that declares them.
@@ -120,16 +128,22 @@ impl Cells {
         !self.any
             && self.lists == Items::NONE
             && !self.entries
+            && !self.records
+            && self.own_records.is_empty()
             && self.fields.is_empty()
             && self.variables.is_empty()
     }
 
     /// Whether something may be in both.
     pub(crate) fn meet(&self, other: &Self) -> bool {
+        let has_objects = |cells: &Self| cells.records || !cells.fields.is_empty();
         (self.any && !other.is_empty())
             || (other.any && !self.is_empty())
             || (self.lists.0 & other.lists.0) != 0
             || (self.entries && other.entries)
+            || (self.records && has_objects(other))
+            || (other.records && has_objects(self))
+            || !self.own_records.is_disjoint(&other.own_records)
             || !self.fields.is_disjoint(&other.fields)
             || !self.variables.is_disjoint(&other.variables)
     }
@@ -139,6 +153,8 @@ impl Cells {
         self.any |= other.any;
         self.lists.0 |= other.lists.0;
         self.entries |= other.entries;
+        self.records |= other.records;
+        self.own_records.extend(other.own_records.iter().copied());
         self.fields.extend(other.fields.iter().copied());
         self.variables.extend(other.variables.iter().copied());
     }
@@ -151,7 +167,7 @@ impl Cells {
         }
     }
 
-    /// Any map, set or record keyed by name.
+    /// Any map or set.
     fn of_entries() -> Self {
         Self {
             entries: true,
@@ -270,6 +286,8 @@ pub(crate) struct Footprints<'a> {
     creators: HashMap<BodyOwner, BodyOwner>,
     /// The variables that closures capture.
     captured: HashSet<Variable>,
+    /// The variables that are the only name of a record keyed by name.
+    own_records: HashSet<Variable>,
     /// Which variables closures put another value in.
     writes: &'a ListWrites,
     /// The bodies asked for. One that is still worked out may do anything.
@@ -292,6 +310,7 @@ impl<'a> Footprints<'a> {
         let has_getters = makes_erased_getters(mir);
         let mut descriptors = mir.classes.iter().flat_map(|class| &class.descriptors);
         Self {
+            own_records: own_records::of(mir, &creators),
             creators,
             captured,
             writes,
@@ -336,6 +355,7 @@ impl<'a> Footprints<'a> {
         }
         for cells in [&mut found.reads, &mut found.writes] {
             cells.variables.retain(|(owner, _)| *owner != body.owner);
+            cells.own_records.retain(|(owner, _)| *owner != body.owner);
         }
         self.known.borrow_mut().insert(body.owner, found.clone());
         found
@@ -403,7 +423,26 @@ impl<'a> Footprints<'a> {
                 found.add(&self.stored(body, place));
                 found
             }
-            Statement::DictEntryUpdate { .. } => Footprint::anything(),
+            Statement::DictEntryUpdate {
+                base,
+                index,
+                default,
+                current,
+                value,
+            } => {
+                let mut found = self.value(body, Some(*current), value);
+                found.add(&self.operand(body, index));
+                found.add(&self.operand(body, default));
+                found.add(&Footprint::reading(self.record(body, *base)));
+                let entry = Place::Index {
+                    base: *base,
+                    index: Box::new(index.clone()),
+                    negative: NegativeIndex::OutOfRange,
+                    bounds: IndexBounds::Total,
+                };
+                found.add(&self.stored(body, &entry));
+                found
+            }
         }
     }
 
@@ -426,11 +465,38 @@ impl<'a> Footprints<'a> {
                         matches!(ty, Type::Dict(..))
                     }) =>
             {
-                Footprint::writing(Cells::of_entries())
+                Footprint::writing(self.record(body, *base))
             }
             Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
                 Footprint::anything()
             }
+        }
+    }
+
+    /// The entries of the record keyed by name that `local` of `body` holds.
+    fn record(&self, body: MirBody<'a>, local: LocalId) -> Cells {
+        let variable = declared(self.mir, &self.creators, (body.owner, local));
+        if self.own_records.contains(&variable) {
+            return Cells {
+                own_records: HashSet::from([variable]),
+                ..Cells::default()
+            };
+        }
+        Cells {
+            records: true,
+            ..Cells::default()
+        }
+    }
+
+    /// The entries of what `container` holds: of a map or a set, or of a record.
+    fn entries_of(&self, body: MirBody<'a>, container: &Operand) -> Cells {
+        match (self.type_of(body, container), container.local()) {
+            (Some(Type::JsMap(..) | Type::Set(_)), _) => Cells::of_entries(),
+            (_, Some(local)) => self.record(body, local),
+            (_, None) => Cells {
+                records: true,
+                ..Cells::default()
+            },
         }
     }
 
@@ -474,8 +540,10 @@ impl<'a> Footprints<'a> {
                 }
                 _ => Footprint::anything(),
             },
-            // It may show the whole of any object it is given.
-            Callee::Builtin(BuiltinFn::ConsoleLog { .. }) if !self.has_getters => {
+            // It may show the whole of any object it is given. Python asks the object.
+            Callee::Builtin(BuiltinFn::ConsoleLog { .. })
+                if !self.has_getters && !self.is_python(body) =>
+            {
                 let mut found = Footprint::showing();
                 found.add(&Footprint::reading(Footprint::anything().reads));
                 found
@@ -622,7 +690,7 @@ impl<'a> Footprints<'a> {
                         || (matches!(ty, Type::Dict(..)) && !self.has_getters)
                 }) =>
             {
-                Footprint::reading(Cells::of_entries())
+                Footprint::reading(self.entries_of(body, dict))
             }
             // Nothing there answers `undefined`, as nothing to look in does.
             Rvalue::OptionalIndex {
@@ -632,7 +700,7 @@ impl<'a> Footprints<'a> {
                     Some(Type::String) => Footprint::default(),
                     Some(Type::List(_)) => Footprint::reading(Cells::of_lists(Items::ANY)),
                     Some(Type::Dict(..)) if !self.has_getters => {
-                        Footprint::reading(Cells::of_entries())
+                        Footprint::reading(self.entries_of(body, receiver))
                     }
                     _ => Footprint::anything(),
                 }
@@ -787,7 +855,7 @@ impl<'a> Footprints<'a> {
                     ) && !self.has_getters
                         && !self.is_python(body) =>
                 {
-                    Footprint::reading(Cells::of_entries())
+                    Footprint::reading(self.record(body, *base))
                 }
                 _ => Footprint::anything(),
             },

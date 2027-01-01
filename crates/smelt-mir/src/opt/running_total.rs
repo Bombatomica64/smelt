@@ -12,7 +12,7 @@
 //! and no list.
 //!
 //! Adding two integers of Python, or one to a count, answers and does nothing else: it
-//! cannot overflow or throw. So nobody can tell when it happens, and the values the loop
+//! cannot overflow or throw, and a count in a float is exact. So nobody can tell when it happens, and the values the loop
 //! makes, with all their effects, stay where they are. The list must be seen by nobody:
 //! it is given the empty list, and read by pushes and by one sum or length.
 //!
@@ -38,8 +38,10 @@ pub struct RunningTotal;
 enum Total {
     /// The sum of its items.
     Sum,
-    /// How many there are, as the type that the length is read at.
+    /// How many there are, as the integer type that the length is read at.
     Count(TypeId),
+    /// How many there are, as a number of JavaScript.
+    FloatCount(TypeId),
 }
 
 impl Total {
@@ -48,6 +50,7 @@ impl Total {
         Operand::Const(match self {
             Self::Sum => Constant::PyInt(value.to_string()),
             Self::Count(_) => Constant::Int(value.into()),
+            Self::FloatCount(_) => Constant::Float(value.into()),
         })
     }
 }
@@ -66,7 +69,7 @@ impl Pass for RunningTotal {
                 if let Some(decl) = body.locals.get_mut(index) {
                     decl.ty = match total {
                         Total::Sum => integer,
-                        Total::Count(count) => *count,
+                        Total::Count(count) | Total::FloatCount(count) => *count,
                     };
                 }
             }
@@ -108,11 +111,14 @@ fn only_totalled(mir: &Mir, body: MirBody<'_>) -> BTreeMap<LocalId, Total> {
                 wanted.extend(list.local().map(|list| (list, Total::Sum)));
             }
             Rvalue::Len { operand } => {
-                let counted = body.local_decl(*dest).map(|decl| decl.ty);
-                let as_integer = counted
-                    .filter(|ty| matches!(types.get(*ty), Some(Type::Int | Type::FixedInt(_))));
-                let list = operand.local().zip(as_integer);
-                wanted.extend(list.map(|(list, ty)| (list, Total::Count(ty))));
+                let total = body
+                    .local_decl(*dest)
+                    .and_then(|decl| match types.get(decl.ty)? {
+                        Type::Int | Type::FixedInt(_) => Some(Total::Count(decl.ty)),
+                        Type::Float => Some(Total::FloatCount(decl.ty)),
+                        _ => None,
+                    });
+                wanted.extend(operand.local().zip(total));
             }
             _ => {}
         }
@@ -135,10 +141,10 @@ fn only_totalled(mir: &Mir, body: MirBody<'_>) -> BTreeMap<LocalId, Total> {
         Operand::Copy(Place::Index {
             base,
             index,
-            bounds: IndexBounds::Total,
+            bounds,
             ..
         }) => {
-            language == Some(Language::TypeScript)
+            (language == Some(Language::TypeScript) || *bounds == IndexBounds::ProvenInBounds)
                 && matches!(type_of(*base), Some(Type::List(_)))
                 && is_bound(*base)
                 && index.local().is_some_and(is_bound)
@@ -157,7 +163,7 @@ fn only_totalled(mir: &Mir, body: MirBody<'_>) -> BTreeMap<LocalId, Total> {
             matches!(type_of(list), Some(Type::List(item)) if types.get(*item) == Some(&Type::PyInt))
                 && items.iter().all(|item| is_integer(item))
         }
-        Total::Count(_) => {
+        Total::Count(_) | Total::FloatCount(_) => {
             matches!(type_of(list), Some(Type::List(_))) && items.iter().all(|item| is_plain(item))
         }
     };
@@ -196,7 +202,7 @@ fn add_up(statement: &mut Statement, totals: &BTreeMap<LocalId, Total>) {
             };
             let more = match total {
                 Total::Sum => item.clone(),
-                Total::Count(_) => total.constant(1),
+                Total::Count(_) | Total::FloatCount(_) => total.constant(1),
             };
             *value = Rvalue::Binary {
                 op: BinOp::Add,

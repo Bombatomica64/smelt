@@ -146,6 +146,7 @@ function more(xs: Row[], o: Record<string, number>, g: (x: number) => number): v
   console.log(["a", undefined, "b"].filter(Boolean).map((x) => x).join("+"));
   console.log(new Set(xs.map((r) => r.qty % 2)).size, new Set(xs.map((r) => r.name[0])).has("b"));
   console.log(xs.map((r) => g(r.qty)).filter((q) => q > 4).length, xs.length);
+  console.log(xs.filter((r) => r.id > 0).map((r) => g(r.qty)).length, xs.length);
   const ns = [1, 2, 3, 4, 5];
   const pops = (x: number): number => { ns.pop(); return x; };
   console.log(ns.map((x) => pops(x)).map((x) => x * 2).length, ns);
@@ -163,6 +164,18 @@ function more(xs: Row[], o: Record<string, number>, g: (x: number) => number): v
   console.log(xs.slice(1).map(function () { return arguments.length; }).join());
 }
 
+// A row seen as a record keyed by name is still the row, and a new record is not one.
+function byName(xs: Row[]): Record<string, number> {
+  const view = xs[1] as unknown as Record<string, number>;
+  xs.filter((r) => r.qty > 1).forEach((r) => { view["qty"] = 0; console.log(r.id); });
+  console.log(xs.map((r) => r.qty).join());
+  const sums: Record<string, number> = {};
+  for (const r of xs.filter((r) => r.qty > 0)) sums[r.name] = (sums[r.name] ?? 0) + r.qty;
+  let list = [1, 2, 3];
+  console.log(list.map((x) => { list = [7]; return x; }).map((x) => x * 2).join(), list);
+  return sums;
+}
+
 ends(rows(), 2);
 order(rows());
 writes();
@@ -170,4 +183,5 @@ throws(rows());
 console.log(loops(rows()));
 holes();
 const given = rows();
-more(given, { a: 1, b: 2, c: 3 }, (x) => { if (given.length < 6) given.push(given[0]); return x; });
+more(given, { a: 1, b: 2, c: 3 }, (x) => { if (given.length < 20) given.push(given[0]); return x; });
+console.log(byName(rows()));
