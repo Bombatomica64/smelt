@@ -32,13 +32,13 @@ program, and 2276 against 592 for the second (another, busier run).
 
 1. **Match on the enum.** *Built.* `item[key]` with an enum key is a `match` with one arm for
    each text of the enum and no other, for a read and for a write.
-2. **`keyof T` is a noted set in an instance.** HIR keeps `string`; the names stand beside it
+2. **`keyof T` is a noted set in an instance.** *Built.* HIR keeps `string`; the names stand beside it
    as a note of literal texts (`smelt_hir::literal_texts`), which the MIR makes an enum of
    (`smelt_mir::literal_variants`). Instances at two types share source positions, so a note
    names its body too. A list `["price", "id"]` becomes a list of the enum.
 3. **When a function gets an instance.** A generic function asks for one when its body reads
    or writes a `T` by a key.
-4. **`T[K]`.** The read has the type that the call's signature gives (`number` for `"qty"`),
+4. **`T[K]`.** *Built.* The read has the type that the call's signature gives (`number` for `"qty"`),
    and matches only the fields of that type. That type is in the key of the instance already,
    so `K` need not be.
 5. **Callbacks or names.** A parameter with `unknown` inside is instantiated at the type of
@@ -49,12 +49,13 @@ program, and 2276 against 592 for the second (another, busier run).
 ## A key that names no field
 
 `JSON.parse(text) as keyof Row` can be any text. JavaScript then reads `undefined` and a write
-adds a property, and so must Smelt. When the program cannot be shown to use only names of
-fields there, it is lowered again with that call erased, as for records that may have
-undeclared properties. One key from JSON is checked at the call: the name of a field goes to
-the typed body, any other text to the erased one.
+adds a property, and so must Smelt. Where a call of a generic function is not shown to give the
+name of a field, it tests its key (`smelt-mir/src/lower/passes/tested_keys.rs`): the name of a
+field of the type that the call reads goes to the typed body, any other text to the erased one.
+A list of names is not tested item by item, because a later write may add another, so such a
+call goes to the erased body.
 
-In a body that is reached all the same:
+In a function that is not generic there is one body, so the read and the write answer:
 
 - A read gives `undefined` where its type has room for it. Where it has none it throws a
   `TypeError`; Node reads `undefined` there.

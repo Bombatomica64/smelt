@@ -121,24 +121,29 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let read_ty = match union {
-            Some(_) => self.common_type(&fields).unwrap_or(read_ty),
+            Some(_) => self.named_read_type(&fields, read_ty),
             None => read_ty,
         };
         Ok(Some(ClassKeyedRead { read_ty, fields }))
     }
 
-    /// The one type of `fields`, or that of the one that may be absent where the others are
-    /// never.
-    fn common_type(&self, fields: &[MirField]) -> Option<TypeId> {
+    /// What a read of one of `fields`, some of those that `whole` is the join of, gives: the
+    /// one type they have, where all but an absence is alike, and else `whole`, which is
+    /// absent only where one of them may be.
+    fn named_read_type(&self, fields: &[MirField], whole: TypeId) -> TypeId {
         let present = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
-        let widest = fields
-            .iter()
-            .map(|field| field.ty)
-            .max_by_key(|ty| present(*ty) != *ty)?;
-        fields
-            .iter()
-            .all(|field| field.ty == widest || field.ty == present(widest))
-            .then_some(widest)
+        let may_be_absent = |ty: &TypeId| present(*ty) != *ty;
+        let mut types = fields.iter().map(|field| field.ty);
+        let Some(widest) = types.clone().max_by_key(may_be_absent) else {
+            return whole;
+        };
+        if types.all(|ty| ty == widest || ty == present(widest)) {
+            widest
+        } else if may_be_absent(&widest) {
+            whole
+        } else {
+            present(whole)
+        }
     }
 
     /// Render the decided read of `base[index]`: a match on the key over the record's

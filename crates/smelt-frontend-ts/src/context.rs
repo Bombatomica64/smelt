@@ -1345,7 +1345,7 @@ impl HirCtx {
     pub(crate) fn declares_type_elsewhere(
         &self,
         name: smelt_hir::Symbol,
-        at: smelt_hir::Span,
+        at: Span,
     ) -> bool {
         self.type_declarations
             .declares_type_elsewhere(&self.krate.items, name, at)

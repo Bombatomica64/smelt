@@ -54,6 +54,7 @@ pub mod Sum
 pub mod Table
 pub mod Tuples
 pub mod Turns
+pub mod TestedKeys
 pub mod TypeTests
 pub mod Unread
 pub mod Variants

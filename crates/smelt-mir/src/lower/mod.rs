@@ -513,9 +513,10 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         return Err(errors);
     }
     mir.functions = slots.finish()?;
+    let declared = passes::tested_keys::declarations(krate, &item_functions);
     tried_records::drop_unmentioned(krate, &mut mir);
     name_own_params_alike(krate, &mut mir);
-    run_finalization_passes(&mut mir, &mut facts).map_err(|error| vec![error])?;
+    run_finalization_passes(&mut mir, &mut facts, &declared).map_err(|error| vec![error])?;
     mir.presence_fields = crate::presence::observed_fields(&mir);
     mir.json_extras_records = crate::json_extras::extras_records(&mir);
     Ok(mir)
@@ -1276,7 +1277,11 @@ fn name_own_params_alike(krate: &smelt_hir::Crate, mir: &mut Mir) {
 /// # Errors
 ///
 /// The throwing fixpoint did not converge within its round cap.
-fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(), LowerError> {
+fn run_finalization_passes(
+    mir: &mut Mir,
+    facts: &mut LoweringFacts,
+    declared: &HashMap<FuncId, passes::tested_keys::Declared>,
+) -> Result<(), LowerError> {
     // Requires: nothing. Establishes: no branch is on a literal, except the
     // exit test of an infinite loop, so no analysis below follows an arm that
     // never runs. Block ids and statement positions stay as `facts` hold them.
@@ -1333,6 +1338,11 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // this one shifts. Establishes: a literal that spreads a record takes from it
     // what it held where the spread stands.
     passes::spread_reads::read_spreads_in_order(mir)?;
+    // Requires: no later pass reads the statement positions or the handlers `facts`
+    // hold, which the blocks this one adds have none of. Establishes: a body made for
+    // the names of some properties is called with one of them. Before the throwing
+    // fixpoint, because the other body it calls may throw.
+    passes::tested_keys::test_keys(mir, declared)?;
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);

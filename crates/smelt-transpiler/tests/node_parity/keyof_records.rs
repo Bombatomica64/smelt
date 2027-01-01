@@ -115,16 +115,46 @@ fn keyof_wrong_keys() -> TestResult {
 /// Behaviour, against Node: generic readers and writers of `T[K]`, each at two record
 /// types and at fields of several types, and a key that names fields of two types.
 ///
-/// Type preservation, on the same source: no body reads an erased record.
+/// Type preservation, on the same source: each body matches the names of the fields that have the
+/// type it reads, and no others.
 #[test]
 fn keyof_typed_columns() -> TestResult {
     let program = verified_program("keyof_typed_columns", &[])?;
-    for name in ["column", "pluck", "swap"] {
+    for (name, arms) in [
+        (
+            "column_at_0",
+            "IdOrQty::Id => closure_arg_0.0.borrow().id, IdOrQty::Qty =>",
+        ),
+        ("column_at_1", "{ Name::Name =>"),
+        ("column_at_2", "{ NameOrNote::Name =>"),
+        ("column_at_3", "{ People::People =>"),
+        ("column_at_4", "{ IdOrName::Name =>"),
+        (
+            "swap_at_0",
+            "IdOrQty::Id => { row.0.borrow_mut().id = smelt_keyed_value; }",
+        ),
+    ] {
         let text = generated_fn(&program, name)?;
         ensure(
-            !text.contains("SmeltUnknown"),
-            format!("`{name}` reads an erased record:\n{text}"),
+            text.contains(arms) && !text.contains("SmeltUnknown") && !text.contains("_ =>"),
+            format!("`{name}` does not read the fields of one type:\n{text}"),
         )?;
     }
     Ok(())
+}
+
+/// Behaviour, against Node: a key from JSON given to a generic function, which names a field
+/// of the type the call claims, one of another type, or none: a read, a write, two keys at
+/// once, and a call inside a `try`.
+///
+/// Type preservation, on the same source: the call tests the key, the name of a field of
+/// that type goes to the typed body as its enum, and any other text to the erased one.
+#[test]
+fn keyof_keys_tested_at_calls() -> TestResult {
+    let program = verified_program("keyof_keys_tested_at_calls", &[])?;
+    let text = generated_fn(&program, "first")?;
+    ensure(
+        text.contains("IdOrQty::Id") && text.contains("column_at_") && text.contains("column("),
+        format!("the key is not tested at the call:\n{text}"),
+    )
 }

@@ -66,8 +66,13 @@ impl<'krate> Notes<'krate> {
     /// what it states everywhere if there is no such note.
     #[must_use]
     pub fn at(&self, body: BodyId, span: Span) -> Option<&'krate LiteralTexts> {
-        let own = self.0.get(&(NotedBody::One(body), span)).copied();
-        own.or_else(|| self.declared(span))
+        self.only_in(body, span).or_else(|| self.declared(span))
+    }
+
+    /// What the declaration at `span` states in `body` and nowhere else.
+    #[must_use]
+    pub fn only_in(&self, body: BodyId, span: Span) -> Option<&'krate LiteralTexts> {
+        self.0.get(&(NotedBody::One(body), span)).copied()
     }
 
     /// What the declaration at `span`, which is in no body, states.
