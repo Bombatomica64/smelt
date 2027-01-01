@@ -67,7 +67,7 @@ for (const pattern of [/./gu, /./yu, /(?:)/gu, /\ud83d/gu, /\ude00/yv]) {
 
 // Without `u` or `v` letters fold one by one: the Kelvin sign is not a k.
 console.log(/k/i.test("\u212a"), /k/iu.test("\u212a"), /\w/i.test("\u212a"), /\w/iu.test("\u212a"));
-console.log(/^\u{3}$/.test("uuu"), /^\u{61}$/u.test("a"));
+console.log(new RegExp("^\\u{3}$").test("uuu"), /^\u{61}$/u.test("a"));
 
 // A loop whose body can match nothing, inside another loop.
 console.log(/(?:(?:(?:[a-z\u00e9]|(?!b))){0,3})*\B/m.exec("ab cd")?.index);
