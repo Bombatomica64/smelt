@@ -2,11 +2,9 @@
 //! module variable starts, which method answers for which, and what code outside can
 //! put where.
 
-use std::collections::HashMap;
-
-use smelt_hir::literal_texts::LiteralTexts;
+use smelt_hir::literal_texts::{LiteralTexts, Notes as StatedTexts};
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{MethodSig, Span, Symbol, Type, TypeId};
+use smelt_hir::{MethodSig, Symbol, Type, TypeId};
 
 use super::{Definitions, Follow, of_constant};
 use crate::places::{PlaceId, Seen, Slot, Way};
@@ -19,8 +17,8 @@ use crate::{
 struct Notes<'mir> {
     /// The program.
     mir: &'mir Mir,
-    /// By the span of a declaration.
-    spans: HashMap<Span, &'mir LiteralTexts>,
+    /// By the body and the declaration.
+    stated: StatedTexts<'mir>,
 }
 
 impl<'mir> Notes<'mir> {
@@ -28,11 +26,7 @@ impl<'mir> Notes<'mir> {
     fn of(mir: &'mir Mir) -> Self {
         Self {
             mir,
-            spans: mir
-                .literal_texts
-                .iter()
-                .map(|(span, noted)| (*span, noted))
-                .collect(),
+            stated: StatedTexts::of(&mir.literal_texts),
         }
     }
 
@@ -43,9 +37,10 @@ impl<'mir> Notes<'mir> {
 
     /// That of the parameter `local` of `function`.
     fn parameter(&self, function: &MirFunction, local: LocalId) -> Option<&'mir LiteralTexts> {
-        self.spans
-            .get(&function.locals.get(local.index())?.span)
-            .copied()
+        self.stated.at(
+            function.origin.body(),
+            function.locals.get(local.index())?.span,
+        )
     }
 }
 
@@ -87,25 +82,29 @@ impl<'mir> Definitions<'mir> {
         }
         for (record, field) in fields(mir) {
             let place = self.places.slot(Slot::Field(record, field.name), field.ty);
-            self.expose(
-                mir,
-                (place, field.ty),
-                notes.spans.get(&field.span).copied(),
-            );
+            self.expose(mir, (place, field.ty), notes.stated.declared(field.span));
         }
     }
 
     /// Adds the unions that the declarations state.
     fn state(&mut self, mir: &'mir Mir, notes: &Notes<'mir>) {
-        if notes.spans.is_empty() {
+        if notes.stated.is_empty() {
             return;
         }
-        for body in mir.bodies() {
-            for (local, index) in body.locals.iter().zip(0..) {
+        let functions = mir.functions.iter().map(|own| {
+            let owner = BodyOwner::Function(own.id);
+            (owner, own.origin.body(), &own.locals)
+        });
+        let closures = mir.closures.iter().map(|own| {
+            let owner = BodyOwner::Closure(own.id);
+            (owner, own.body, &own.locals)
+        });
+        for (owner, body, locals) in functions.chain(closures) {
+            for (local, index) in locals.iter().zip(0..) {
                 if local.kind != LocalKind::Temp
-                    && let Some(noted) = notes.spans.get(&local.span)
+                    && let Some(noted) = notes.stated.at(body, local.span)
                 {
-                    let slot = Slot::Local(body.owner, LocalId(index));
+                    let slot = Slot::Local(owner, LocalId(index));
                     let place = self.places.slot(slot, local.ty);
                     self.note(place, noted);
                 }
@@ -118,7 +117,7 @@ impl<'mir> Definitions<'mir> {
             }
         }
         for closure in &mir.closures {
-            let noted = notes.spans.get(&closure.span).copied();
+            let noted = notes.stated.at(closure.body, closure.span);
             let answer = if closure.is_async {
                 part_note(noted, 0)
             } else {
@@ -131,7 +130,7 @@ impl<'mir> Definitions<'mir> {
             }
         }
         for (record, field) in fields(mir) {
-            if let Some(noted) = notes.spans.get(&field.span) {
+            if let Some(noted) = notes.stated.declared(field.span) {
                 let place = self.places.slot(Slot::Field(record, field.name), field.ty);
                 self.note(place, noted);
             }
@@ -143,7 +142,7 @@ impl<'mir> Definitions<'mir> {
         let of_interfaces = mir.interfaces.iter().map(|own| (own.name, &own.methods));
         for (record, methods) in of_classes.chain(of_interfaces) {
             for method in methods {
-                let noted = notes.spans.get(&method.span).copied();
+                let noted = notes.stated.declared(method.span);
                 for (position, ty) in signature_types(method).enumerate() {
                     if let Some(own) = part_note(noted, position) {
                         let slot = Slot::Signature(record, method.name, position);

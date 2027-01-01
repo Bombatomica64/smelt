@@ -111,6 +111,11 @@ pub struct Crate {
     /// type declares, each read as written. An object of one must own just those.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub listed_records: Vec<Symbol>,
+    /// The records of those whose objects may own properties that the type does not
+    /// declare. They are there for reads at a key that is an enum of names of the declared
+    /// ones; a read at any other text asks the object.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_keyed_records: Vec<Symbol>,
     /// Function items a frontend lowered from a source construct that is a
     /// CONSTRUCTOR in JavaScript (a plain `function` declaration or
     /// expression). Only these own a `prototype` object as a value; an arrow,
@@ -279,6 +284,26 @@ impl Crate {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether `object[key]`, read as a `read`, is the read of the field that the key names:
+    /// the record `object` is read at the names of its fields, and `read` is the type of all
+    /// of them or of some.
+    #[must_use]
+    pub fn reads_a_named_field(&self, object: crate::TypeId, read: crate::TypeId) -> bool {
+        let arms = |ty: &crate::TypeId| {
+            let present = crate::type_normalize::peel_optional(&self.types, *ty).0;
+            match self.types.get(present) {
+                Some(crate::Type::Union(arms)) => arms.clone(),
+                _ => vec![present],
+            }
+        };
+        let of_object = |entry: &&(_, crate::TypeId)| entry.0 == object;
+        let mut reads = self.keyed_record_reads.iter().filter(of_object);
+        reads.any(|(_, whole)| {
+            let known = arms(whole);
+            *whole == read || arms(&read).iter().all(|arm| known.contains(arm))
+        })
     }
 
     /// Adds a module to the crate and returns its ID.

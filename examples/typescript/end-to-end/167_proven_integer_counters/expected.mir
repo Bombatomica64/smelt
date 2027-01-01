@@ -223,7 +223,6 @@ fn flip (FuncId(6)) -> Float
     %4 temp: Float
     %5 temp: Float
     %6 temp: Float
-    %7 temp: Float
   bb0:
     %1 = 1.0
     %2 = 0
@@ -232,15 +231,14 @@ fn flip (FuncId(6)) -> Float
     %3 = copy %2 < 4
     switch move %3 ? bb2 : bb4
   bb2:
-    %4 = -1.0
-    %1 = move %1 * move %4
+    %1 = move %1 * -1.0
     goto bb3
   bb3:
     %2 = move %2 + 1
     goto bb1
   bb4:
-    %7 = move %1 + move %0
-    return move %7
+    %6 = move %1 + move %0
+    return move %6
 
 fn halve (FuncId(7)) -> Float
   locals
@@ -383,27 +381,27 @@ fn main (FuncId(11)) -> None
     %43 temp: Float
     %44 temp: Float
     %45 temp: Float
-    %46 temp: Float
-    %47 temp: None
-    %48 temp: Bool
+    %46 temp: None
+    %47 temp: Bool
+    %48 temp: String
     %49 temp: String
-    %50 temp: String
-    %51 temp: i64
-    %52 temp: String
-    %53 temp: Float
-    %54 temp: None
+    %50 temp: i64
+    %51 temp: String
+    %52 temp: Float
+    %53 temp: None
+    %54 temp: Float
     %55 temp: Float
-    %56 temp: Float
-    %57 temp: Bool
+    %56 temp: Bool
+    %57 temp: Float
     %58 temp: Float
     %59 temp: Float
     %60 temp: Float
-    %61 temp: Float
-    %62 temp: None
-    %63 temp: Bool
+    %61 temp: None
+    %62 temp: Bool
+    %63 temp: Float
     %64 temp: Float
-    %65 temp: Float
-    %66 temp: None
+    %65 temp: None
+    %66 temp: Float
     %67 temp: Float
     %68 temp: Float
     %69 temp: Float
@@ -412,7 +410,6 @@ fn main (FuncId(11)) -> None
     %72 temp: Float
     %73 temp: Float
     %74 temp: Float
-    %75 temp: Float
   bb0:
     %4 = [1.0, 2.0, 3.0, 4.0]
     %5 = call fn0(move %4) -> bb1
@@ -480,29 +477,28 @@ fn main (FuncId(11)) -> None
   bb24:
     %44 = call fn10(2.5) -> bb25
   bb25:
-    %45 = -1.0
-    %46 = call fn10(move %45) -> bb26
+    %45 = call fn10(-1.0) -> bb26
   bb26:
-    %47 = call @console_log(move %43, move %44, move %46) -> bb27
+    %46 = call @console_log(move %43, move %44, move %45) -> bb27
   bb27:
     %0 = 0
     goto bb28
   bb28:
-    %48 = copy %0 < 3
-    switch move %48 ? bb29 : bb31
+    %47 = copy %0 < 3
+    switch move %47 ? bb29 : bb31
   bb29:
+    %67 = primitive_cast_float copy %0
+    %48 = "i=" + move %67
     %68 = primitive_cast_float copy %0
-    %49 = "i=" + move %68
+    %49 = "t" + move %68
+    %50 = copy %0 - 1
     %69 = primitive_cast_float copy %0
-    %50 = "t" + move %69
-    %51 = copy %0 - 1
+    %51 = primitive_cast_string move %69
     %70 = primitive_cast_float copy %0
-    %52 = primitive_cast_string move %70
+    %52 = move %70 / 2.0
     %71 = primitive_cast_float copy %0
-    %53 = move %71 / 2.0
-    %72 = primitive_cast_float copy %0
-    %73 = primitive_cast_float move %51
-    %54 = call @console_log(move %72, move %49, move %50, move %73, move %52, move %53) -> bb32
+    %72 = primitive_cast_float move %50
+    %53 = call @console_log(move %71, move %48, move %49, move %72, move %51, move %52) -> bb32
   bb30:
     %0 = move %0 + 1
     goto bb28
@@ -511,30 +507,30 @@ fn main (FuncId(11)) -> None
   bb32:
     goto bb30
   bb33:
-    %56 = global_get #0
-    %57 = move %56 > 0.0
-    switch move %57 ? bb34 : bb35
+    %55 = global_get #0
+    %56 = move %55 > 0.0
+    switch move %56 ? bb34 : bb35
   bb34:
-    %58 = global_get #0
-    %59 = move %58 - 2.0
-    %60 = global_set #0 = move %59
+    %57 = global_get #0
+    %58 = move %57 - 2.0
+    %59 = global_set #0 = move %58
     goto bb33
   bb35:
-    %61 = global_get #0
-    %62 = call @console_log(move %61) -> bb36
+    %60 = global_get #0
+    %61 = call @console_log(move %60) -> bb36
   bb36:
     %1 = 0.0
     %2 = 0
     goto bb37
   bb37:
-    %63 = copy %2 < 2
-    switch move %63 ? bb38 : bb40
+    %62 = copy %2 < 2
+    switch move %62 ? bb38 : bb40
   bb38:
     %3 = copy %2 - 1
-    %74 = primitive_cast_float move %3
-    %75 = primitive_cast_float copy %2
-    %1 = move %74 * move %75
-    %66 = call @console_log(move %1) -> bb41
+    %73 = primitive_cast_float move %3
+    %74 = primitive_cast_float copy %2
+    %1 = move %73 * move %74
+    %65 = call @console_log(move %1) -> bb41
   bb39:
     %2 = move %2 + 1
     goto bb37

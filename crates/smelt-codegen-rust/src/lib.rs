@@ -90,6 +90,7 @@ pub(crate) mod classify;
 pub(crate) mod closure_frame;
 pub(crate) mod columns;
 mod console_inspect_prelude;
+mod constant_tables;
 mod container_classes;
 mod contract;
 mod crate_builder;

@@ -3,7 +3,7 @@
 //! (`smelt-runtime`'s `error.rs`).
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{Operand, Place};
+use smelt_mir::{HirOrigin, LocalId, Operand, Place};
 
 use super::FunctionEmitter;
 use crate::EmitError;
@@ -61,6 +61,39 @@ impl FunctionEmitter<'_> {
             .map(RustExpr::owned)
     }
 
+    /// The object that [`Self::fill_error_stack`] completes where a constructor returns
+    /// `made`, with the names of its `stack`, `name` and `message`.
+    pub(super) fn filled_error_stack(&self, made: &Operand) -> Option<(LocalId, [Symbol; 3])> {
+        if !matches!(self.function.origin, HirOrigin::ClassConstructor { .. }) {
+            return None;
+        }
+        let (Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base))) = made else {
+            return None;
+        };
+        let Some(Type::Class { name: of, .. }) =
+            self.mir.types.get(self.local_decl(*base).ok()?.ty)
+        else {
+            return None;
+        };
+        let class = crate::classes::find_class(self.mir, *of)?;
+        if self.is_base_initializer_receiver(*base)
+            || !smelt_mir::presence::has_built_in_base(self.mir, class)
+        {
+            return None;
+        }
+        let fields = crate::classes::effective_class_fields(self.mir, class);
+        let slot = |wanted: &str| {
+            let named = |field: &&smelt_mir::MirField| {
+                self.symbol_source_name(field.name)
+                    .is_ok_and(|own| own == wanted)
+            };
+            fields.iter().find(named).map(|field| field.name)
+        };
+        // An accessor may answer the name, which has no slot then.
+        let name = slot("name").or_else(|| self.mir.symbols.lookup_rendered("name", "name"))?;
+        Some((*base, [slot("stack")?, name, slot("message")?]))
+    }
+
     /// Writes the `stack` of an error of the program's own class, `made`, where it is
     /// still the empty text its built-in base gave it.
     ///
@@ -71,40 +104,14 @@ impl FunctionEmitter<'_> {
         made: &Operand,
         out: &mut String,
     ) -> Result<(), EmitError> {
-        let (Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base))) = made else {
-            return Ok(());
-        };
-        let Some(Type::Class { name: of, .. }) = self.mir.types.get(self.operand_ty(made)?) else {
-            return Ok(());
-        };
-        let Some(class) = crate::classes::find_class(self.mir, *of) else {
-            return Ok(());
-        };
-        if self.is_base_initializer_receiver(*base)
-            || !smelt_mir::presence::has_built_in_base(self.mir, class)
-        {
-            return Ok(());
-        }
-        let fields = crate::classes::effective_class_fields(self.mir, class);
-        let slot = |wanted: &str| {
-            let named = |field: &&smelt_mir::MirField| {
-                self.symbol_source_name(field.name)
-                    .is_ok_and(|own| own == wanted)
-            };
-            fields.iter().find(named).map(|field| field.name)
-        };
-        let place = |field| Place::Field { base: *base, field };
-        // An accessor may answer the name, which has no slot then.
-        let answers_name =
-            slot("name").or_else(|| self.mir.symbols.lookup_rendered("name", "name"));
-        let (Some(stack_slot), Some(name_slot), Some(message_slot)) =
-            (slot("stack"), answers_name, slot("message"))
+        let Some((base, [stack_slot, name_slot, message_slot])) = self.filled_error_stack(made)
         else {
             return Ok(());
         };
+        let place = |field| Place::Field { base, field };
         let stack = place(stack_slot);
         let held = self.place_expr(&stack)?;
-        let text = |field| match self.descriptor_getter_expr(*base, field)? {
+        let text = |field| match self.descriptor_getter_expr(base, field)? {
             Some(read) => Ok(read),
             None => self.place_expr(&place(field)),
         };

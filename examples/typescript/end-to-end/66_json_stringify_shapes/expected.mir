@@ -22,26 +22,25 @@ fn main (FuncId(1)) -> None
     %11 temp: None
     %12 temp: String
     %13 temp: None
-    %14 temp: Float
-    %15 temp: String
-    %16 temp: None
-    %17 temp: Float
-    %18 temp: String
-    %19 temp: None
-    %20 temp: String
-    %21 temp: None
-    %22 temp: Float
-    %23 temp: String
-    %24 temp: None
-    %25 temp: List<Float>
-    %26 temp: String
-    %27 temp: None
-    %28 temp: String
-    %29 temp: None
-    %30 temp: String
-    %31 temp: None
-    %32 temp: String
-    %33 temp: None
+    %14 temp: String
+    %15 temp: None
+    %16 temp: Float
+    %17 temp: String
+    %18 temp: None
+    %19 temp: String
+    %20 temp: None
+    %21 temp: Float
+    %22 temp: String
+    %23 temp: None
+    %24 temp: List<Float>
+    %25 temp: String
+    %26 temp: None
+    %27 temp: String
+    %28 temp: None
+    %29 temp: String
+    %30 temp: None
+    %31 temp: String
+    %32 temp: None
   bb0:
     %2 = call fn0(7.0) -> bb1
   bb1:
@@ -63,33 +62,32 @@ fn main (FuncId(1)) -> None
     %12 = json_stringify 4.0
     %13 = call @console_log(move %12) -> bb8
   bb8:
-    %14 = -0.0
-    %15 = json_stringify move %14
-    %16 = call @console_log(move %15) -> bb9
+    %14 = json_stringify -0.0
+    %15 = call @console_log(move %14) -> bb9
   bb9:
-    %17 = 0.0 / 0.0
-    %18 = json_stringify move %17
-    %19 = call @console_log(move %18) -> bb10
+    %16 = 0.0 / 0.0
+    %17 = json_stringify move %16
+    %18 = call @console_log(move %17) -> bb10
   bb10:
-    %20 = json_stringify 1000000000000000000000.0
-    %21 = call @console_log(move %20) -> bb11
+    %19 = json_stringify 1000000000000000000000.0
+    %20 = call @console_log(move %19) -> bb11
   bb11:
-    %22 = 1.0 / 3.0
-    %23 = json_stringify move %22
-    %24 = call @console_log(move %23) -> bb12
+    %21 = 1.0 / 3.0
+    %22 = json_stringify move %21
+    %23 = call @console_log(move %22) -> bb12
   bb12:
     %1 = [1.0, 2.5, 1000000000000000000000.0]
-    %26 = json_stringify move %1
-    %27 = call @console_log(move %26) -> bb13
+    %25 = json_stringify move %1
+    %26 = call @console_log(move %25) -> bb13
   bb13:
-    %28 = json_stringify "seven"
-    %29 = call @console_log(move %28) -> bb14
+    %27 = json_stringify "seven"
+    %28 = call @console_log(move %27) -> bb14
   bb14:
-    %30 = json_stringify true
-    %31 = call @console_log(move %30) -> bb15
+    %29 = json_stringify true
+    %30 = call @console_log(move %29) -> bb15
   bb15:
-    %32 = json_stringify none
-    %33 = call @console_log(move %32) -> bb16
+    %31 = json_stringify none
+    %32 = call @console_log(move %31) -> bb16
   bb16:
     return undefined
 

@@ -15,6 +15,8 @@
 //! the property holds a value. The type of an erased value or of a record does not
 //! say whether the property has an accessor: its write gets the operation
 //! ([`Rvalue::KeyedAccessorSet`]) when the program declares one of that name.
+//! So does a write at a text key of a declared object, which may name no field of it, and
+//! a read at one gets the edge.
 //! A class seen as an object refuses a value its static cannot hold
 //! ([`StrayProperties::write_can_throw`]), which is a setter that throws.
 //!
@@ -338,11 +340,27 @@ impl GuardedBody<'_> {
             });
         }
         self.keyed_accessor(place)
+            .or_else(|| self.unbounded_key(place))
             .map(|key| Rvalue::KeyedAccessorSet {
                 receiver,
                 key,
                 value,
             })
+    }
+
+    /// The key of `place`, a property of a declared object, when it is a text: one that
+    /// names no field throws where the object, or the type of the read, has no room for it.
+    fn unbounded_key(&self, place: &Place) -> Option<Operand> {
+        let Place::Index { base, index, .. } = place else {
+            return None;
+        };
+        let held = |local: LocalId| self.types.get(self.locals.get(local.index())?.ty);
+        let is_object = matches!(held(*base), Some(Type::Class { .. } | Type::Union(_)));
+        let is_text = matches!(
+            index.local().and_then(held),
+            Some(Type::String | Type::PropKey | Type::TypeParam { .. })
+        );
+        (is_object && is_text).then(|| index.as_ref().clone())
     }
 
     /// The key of `place`, a property of an erased value or of a record, when the
@@ -537,7 +555,10 @@ impl GuardedBody<'_> {
                             || self.has_accessor(*base, *field)
                     }
                     Place::Index { base, index, .. } => {
-                        self.is_erased(*base) || self.may_compute(*base) || self.can_throw(index)
+                        self.is_erased(*base)
+                            || self.may_compute(*base)
+                            || self.unbounded_key(place).is_some()
+                            || self.can_throw(index)
                     }
                     Place::Local(_) | Place::Global { .. } => false,
                 }

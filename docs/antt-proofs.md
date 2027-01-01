@@ -84,6 +84,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Plain` | `is_plain` and `marked_places` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 | `Added` | `Groups::settle_calls` in `added_properties.rs`: where is an object seen that code without its type adds a property to? | `written_sound`: with the marks of the functions taken up to their callers first and down into the functions after, every place such an object is seen at is marked, whatever the calls hand on and give back. That the statements of one function join what they move is tested, not proved |
 | `Variants` | `held_texts` and `holds_only` in `literal_variants.rs`, `Places` in `places.rs` and the `moves` lines of the op table: which variables, properties, list elements, map keys, parameters and results of a union of string literals may be a Rust enum | `variants_sound`: where the plan answers `variants`, whatever is stored there, under any other name it has, is one of the texts of its union, at every point of every run, for any run-time data and whatever order the statements run in and however often. `decide_sound`: the same for the texts the compiler finds. `grouped_sound`: the same for the groups of places it finds, where a place is a position in a type and a group is what holds the same storage. `line_covers`: what an operation such as `push` stores is among the definitions its line in the op table stands for. `taken_covers`: where a union is told apart, what is in an arm that enters the other type is among the definitions there. `viewed_follows`: an object that goes through a record that does not declare the property is still followed, however many records come before it. A text a program casts, reads from outside or writes through a wider type is not taken on trust: it makes the variable a string. `spelled_back`: an enum value gives its text back, and `same_variant`: two are the same exactly where the texts are, so `===`, `switch` and keys may use the enum |
+| `TestedKeys` | `test_keys` in `lower/passes/tested_keys.rs` and `names_read_as` in `ty/bound_access.rs`: which calls may reach a body that reads `item[key]` only from the properties of one type | `picked_sound`: a body that matches only some properties reads at the name of one of them what the whole object has there. `tested_keys_sound`: where both bodies answer alike for each of the names, the call that tests its key answers as the erased body does for any text. `read_sound`: the two together, for a read. `untested_differs`: without the test the typed body can miss a property |
 | `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels. `found_sound`, for `asserts_class` in `asserted_classes.rs`: after a true `v instanceof C` and no write of `v`, it is an instance of `C` and of each class above |
 | `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
@@ -129,6 +130,7 @@ There is no axiom and no hole. Notes on the edges:
 | `Places` | what the paths of fields add to `Sharing` | `whole_valid`, `whole_reads_same`: a program that names whole variables only is asked what the model without paths asked, so what was proved for it still holds. `beside_owned`, `beside_lent`: parts beside each other are never in each other's way. `overlap_owned`, `overlap_lent`: a part and one inside it always are, whichever way round. `stored_unused`: after a store into a part nothing uses what was there. `lent_part_changed`, `lent_part_stored`, `lent_part_moved`, `moved_part_read`, `stored_through`, `moved_through`: without the clash named, a program that reads a wrong value would pass, for any two paths that overlap |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 | `Objects` | `object_equality.rs`: what Python's `==` says of two values of different types where one is an instance of a class, so that no erased copy of the two is compared | `pair_sound`: what the classes of two objects say of them is so, whatever their `__eq__` returns, whichever is asked first. `decide_sound`: so is the verdict on two slots, for any objects of the classes below theirs. `never` means unequal, `object` equal exactly when they are one object, and `asks` says nothing. `inside_sound`: the same in a container, where one object equals itself. `itself_sound`: an object held by handle equals itself by its own `==`, unless `may_differ_from_itself` says it may not, so a search of a list needs no other test |
+| `Constant` | `ConstantTables::of` in `constant_tables.rs`: which module tables are a `match` | `table_answers`: where every variable that is given the table is only asked for a key, the table has at every moment what it had at the start, whatever the program does to other objects. `last_wins`: a key listed twice has its last value |
 | `Unread` | `void_results.rs` in `smelt-ts-types`: may a program drop what its functions answer through a type that says `void`? | `quiet_sound`: functions whose returns give nothing, or what another of them answers, answer nothing, however they call each other. `unread_sound`: where every call of type `void` that is read runs such a function, the program shows the same without the answers. `reading_differs`: one other read is enough for the two to differ. Which calls are read, and that a name holds the function it was declared with, are tested, not proved |
 | `Crossed` | what `for_each_erased_crossing` in `classify.rs` hands from one type to another, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all that a program hands on |
 
@@ -205,6 +207,8 @@ The proofs do not show that the Rust is correct. Trusted are:
   finitely many constructors (`same_label` counts a record the compiler made by the names of its fields), and that a
   record that holds itself is compared as embedded where the two are alike all the way round, which only ever refuses more.
   A mistake there is a compiler that does not stop; a use that gets no body of its own reaches the generic one;
+- for `TestedKeys`: that the two bodies are made from one function and differ only in which properties they match, and that a key comes
+  into a body only as an argument, in something an argument holds, or as what a callback answers (`takes_names`);
 - for `TypeTests`: what each type says (`truth`, `member` and `is_kind`), which is a table in the model. It says nothing of a
   property an object type does not declare, as an object can hold more than its type. Also trusted: that reading a property
   it answers for runs no code and does not throw, and that a statement or expression it does not list ends the search;
@@ -294,6 +298,10 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for the containers that keep an `Enum`'s members (`parted_containers.rs`, no theorem): that the flows of `classify.rs`
   name every place a container goes to. A place it misses is a copy, where a write is lost. A library call is not one of
   them: it is given a container to read;
+- for `Constant`: that `reads_past_lookups` takes every use of a variable that is no lookup for one that may write it or give it another
+  name, a capture and a call's operation included; that an initializer of one literal of constants does nothing anybody can
+  see; and that the generated `match` finds a key where the container would: a string by its UTF-16 units, a number by its
+  whole value, `-0` as `0`, `NaN` and a fraction never. A mistake there reads an old value: a **wrong value**;
 - for `Objects`: the class table (`class_mro`, `class_derives_from`), and what `OwnEquality::declared` says of each class.
   Which classes of Python's library are of which builtin kind (`ValueKind::of_library`), and that two of different
   kinds are never equal.
@@ -756,6 +764,19 @@ answer, and asks both searches.
   a value is kept beside the record. `"direct"` where the file says `"checked"` is a **wrong value**.
 
 The Rust test is `a_named_property_of_an_open_record_is_checked` in `stray_properties/tests.rs`.
+
+### `constants.json`
+
+```json
+{"name": "has_another_name", "uses": ["asks", "shares"], "answer": "container"}
+```
+
+- `uses`: what a function does, in order: `"asks"` the table for a key, `"shares"` it by giving it to another variable,
+  `"writes"` a key of it, or writes a key of another object (`"other_written"`).
+- `answer`: `"match"` if the table may be a `match`, else `"container"`. `"match"` where the file says `"container"` is a
+  **wrong value**.
+
+The Rust test is `a_table_is_a_match_where_it_is_only_asked` in `constant_tables/tests.rs`.
 
 ### `names.json`
 

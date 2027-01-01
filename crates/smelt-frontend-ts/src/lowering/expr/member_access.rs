@@ -2161,10 +2161,15 @@ impl ModuleBuilder<'_> {
         // `o?.[key]` of a declared record is the read of the present record,
         // and `undefined` without one.
         let index_ty = Self::expr_ty(body, index);
+        let bound = self.bound_access_read(member.object.span(), member.expression.span());
+        let is_named = self.is_by_key_parameter(member);
         let declared = optional_access
-            .then(|| self.keyof_record_read_type(access_receiver_ty, index_ty))
-            .flatten();
-        let is_record = declared.is_some() || self.is_open_record(access_receiver_ty);
+            .then(|| self.keyed_read_type((access_receiver_ty, index_ty), is_named))
+            .flatten()
+            .map(|read| bound.unwrap_or(read));
+        let is_record = declared.is_some()
+            || self.is_open_record(access_receiver_ty)
+            || self.is_declared_record(access_receiver_ty);
         if optional_access && is_record && access_receiver_ty != receiver_ty {
             let ty = match declared {
                 Some(ty) => ty,
@@ -2299,7 +2304,8 @@ impl ModuleBuilder<'_> {
                 span: self.span(member.span.start, member.span.end),
             }));
         }
-        if let Some(ty) = self.keyof_record_read_type(access_receiver_ty, index_ty) {
+        if let Some(read) = self.keyed_read_type((access_receiver_ty, index_ty), is_named) {
+            let ty = bound.unwrap_or(read);
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::Index { receiver, index },
                 ty,
@@ -2315,6 +2321,20 @@ impl ModuleBuilder<'_> {
         let read = self.record_lookup(read, body);
         let read = self.open_record_read(read, (access_receiver_ty, index_ty), body);
         Ok(self.checker_tuple_element_read(member.span, member.object.span(), read, body))
+    }
+
+    /// What a record reads at a key that is typed as its keys, and is one of them where
+    /// `is_named`.
+    fn keyed_read_type(
+        &mut self,
+        (object, key): (smelt_hir::TypeId, smelt_hir::TypeId),
+        is_named: bool,
+    ) -> Option<smelt_hir::TypeId> {
+        if is_named {
+            self.named_record_read_type(object, key)
+        } else {
+            self.keyof_record_read_type(object, key)
+        }
     }
 
     /// Lower `receiver[KEY]` as a member read when `KEY` names a static member.
