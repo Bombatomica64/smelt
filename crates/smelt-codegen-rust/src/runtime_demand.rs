@@ -3071,9 +3071,11 @@ fn may_hold_a_builtin(mir: &Mir, locals: &[LocalDecl], local: LocalId) -> bool {
 /// The type of `local` where it is present.
 fn present_type<'a>(mir: &'a Mir, locals: &[LocalDecl], local: LocalId) -> Option<&'a Type> {
     let declared = locals.get(usize::try_from(local.0).ok()?)?;
-    match mir.types.get(declared.ty)? {
-        Type::Optional(present, _) => mir.types.get(*present),
-        other => Some(other),
+    let held = mir.types.get(declared.ty)?;
+    if let Type::Optional(present, _) = held {
+        mir.types.get(*present)
+    } else {
+        Some(held)
     }
 }
 
