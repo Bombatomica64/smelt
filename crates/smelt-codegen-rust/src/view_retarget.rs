@@ -102,6 +102,26 @@ pub(crate) fn wrapped_records(mir: &Mir) -> HashSet<Symbol> {
     records
 }
 
+/// Whether each property a wrapper of `record` is handed the conversions of has a type at
+/// other type arguments. A union over one of its parameters does not: with that arm
+/// replaced it would be another enum, which no phase planned
+/// ([`substituted_type_id_interning`](crate::generic_bindings::substituted_type_id_interning)).
+pub(crate) fn is_typed_at_any_arguments(mir: &Mir, record: Symbol) -> bool {
+    fn has_open_union(mir: &Mir, ty: TypeId, params: &[Symbol]) -> bool {
+        mir.types.get(ty).is_some_and(|kind| {
+            matches!(kind, Type::Union(_))
+                && visit_type_params(mir, ty, &mut |param| params.contains(&param))
+                || kind
+                    .children()
+                    .any(|child| has_open_union(mir, child, params))
+        })
+    }
+    let params = structural_views::record_type_params(mir, record);
+    handed_properties(mir, record)
+        .iter()
+        .all(|(_, ty)| !has_open_union(mir, *ty, &params))
+}
+
 /// Leave out of `records` each for which `stays` is false, asked again once others are out.
 fn retain_settled(records: &mut HashSet<Symbol>, stays: impl Fn(&HashSet<Symbol>, Symbol) -> bool) {
     loop {

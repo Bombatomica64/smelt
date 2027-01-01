@@ -210,6 +210,18 @@ fn a_record_that_a_generic_class_holds_is_seen_through_the_class() -> TestResult
     verify_node_parity("records_held_by_generic_classes")
 }
 
+/// Rule: a record with a function over `I | V` has no type for it at other type
+/// arguments. A record that holds or gives one is converted as a whole where the one
+/// inside cannot be written there and nobody could tell; a class, which spells the
+/// function by how the union is stored, sees the record in place.
+///
+/// Behaviour, against Node: what is read through the wider type is right, and a write
+/// through a class reaches the record.
+#[test]
+fn a_record_with_a_function_over_an_open_union_is_reached_at_other_arguments() -> TestResult {
+    verify_node_parity("records_with_open_unions")
+}
+
 /// Rule: an optional function whose key the program looks for is converted
 /// inside the option that key is kept in.
 ///
