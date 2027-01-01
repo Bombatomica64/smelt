@@ -131,9 +131,10 @@ const DESCRIBED_FUNCTION: &str = "__smelt_function";
 const GIVEN_ARGUMENT: &str = "__smelt_builtin_arg_";
 
 impl ModuleBuilder<'_> {
-    /// Whether the program calls a function value with unpacked arguments.
+    /// Whether the program calls a function value with unpacked arguments,
+    /// or a value of no static type with arguments that only the function can bind.
     fn describes_functions(&self) -> bool {
-        self.program_classes.held_calls.makes_held_calls()
+        self.program_classes.held_calls.makes_held_calls() || self.program_classes.is_asked_of_values("()")
     }
 
     /// `f(*items, **names)` for the `called` f, with what a partial of it
@@ -156,10 +157,10 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` holds a future, which only its own type reads.
     fn answers_future(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| match kind {
-            Type::Future(_) => true,
-            Type::Function(_) => false,
-            _ => kind.children().any(|child| self.answers_future(child)),
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::Future(_) => Step::Found,
+            Type::Function(_) => Step::Past,
+            _ => Step::Into,
         })
     }
 
@@ -225,13 +226,14 @@ impl ModuleBuilder<'_> {
         body.push_expr(HirExpr { kind: ExprKind::Block(block), ty, span })
     }
 
-    /// The value `closure` of the function `item` of the program, described.
-    fn described_item(&mut self, closure: smelt_hir::ExprId, item: ItemId, body: &mut Body) -> smelt_hir::ExprId {
+    /// The value `closure` of the function `item` of the program, described. `receiver` is
+    /// what it takes first, for a method.
+    fn described_item(&mut self, closure: smelt_hir::ExprId, (item, receiver): (ItemId, Option<&Expr>), body: &mut Body) -> smelt_hir::ExprId {
         const TARGET: &str = "__smelt_described";
         let Some(shape) = self.call_shape_of(item).filter(|_| self.describes_functions()) else {
             return closure;
         };
-        let Some(call) = Self::passing_all(TARGET, (&[], &[]), TextRange::default()) else {
+        let Some(call) = Self::passing_all(TARGET, (receiver.map_or(&[], std::slice::from_ref), &[]), TextRange::default()) else {
             return closure;
         };
         self.items.insert(TARGET.to_owned(), item);
@@ -304,6 +306,27 @@ impl ModuleBuilder<'_> {
         method.unwrap_or_else(|| if self.items.contains_key(&name) { format!("{}.{name}", self.module_name()) } else { name })
     }
 
+    /// The copy, for the types it is given, that the closure `value` calls
+    /// (`argument_instances.rs`), and whether it is one of a method. `None` when it
+    /// calls no copy.
+    fn copy_called(&self, value: smelt_hir::ExprId, body: &Body) -> Option<(ItemId, bool)> {
+        let ExprKind::Closure(closure) = Self::expr_kind(body, value)? else {
+            return None;
+        };
+        let own = &self.ctx.krate.bodies[usize::try_from(closure.body.0).ok()?];
+        let ExprKind::Call { callee, .. } = Self::expr_kind(own, own.blocks.first()?.tail?)? else {
+            return None;
+        };
+        let ExprKind::Item(item, _) = *Self::expr_kind(own, *callee)? else {
+            return None;
+        };
+        let Item::Function(function) = self.item_ref(item) else {
+            return None;
+        };
+        let name = self.ctx.krate.symbols.get(function.name)?;
+        self.written_function_of(name).map(|written| (item, written.contains(METHOD_OF)))
+    }
+
     /// The closure `value` of `lambda`, described. `frozen` is the parameters
     /// it takes past those its context passes, each with the local that holds
     /// its default.
@@ -321,6 +344,10 @@ impl ModuleBuilder<'_> {
         // so has its body.
         let is_written = lambda.range != lambda.body.range();
         if let Some(call) = Self::stands_for(lambda).filter(|_| !is_written) {
+            if let Some((copy, is_method)) = self.copy_called(value, body) {
+                let receiver = call.as_call_expr().and_then(|whole| whole.func.as_attribute_expr()).filter(|_| is_method);
+                return Ok(self.described_item(value, (copy, receiver.map(|method| method.value.as_ref())), body));
+            }
             let callee = self.name_of_callable(lambda, body);
             return Ok(self.described_value(value, (callee, Described::Named(call)), body));
         }
@@ -390,10 +417,9 @@ impl ModuleBuilder<'_> {
         Self::block_result(Some(block), tail, body)
     }
 
-    /// `f(*xs, **extra)` for the function value `callee`: the call packs its
-    /// arguments, and the function binds them. `None` when the call shows what
-    /// it passes.
-    fn held_call(&mut self, callee: smelt_hir::ExprId, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+    /// What `call` passes by position, a list, and by name, a list of dictionaries, where
+    /// only the run tells how many. `None` when the call shows what it passes.
+    fn unpacked_arguments(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<(smelt_hir::ExprId, smelt_hir::ExprId)>, SmeltError> {
         let spread = self.spread_tuples(call, body);
         let displayed = Self::spread_displays(spread.as_ref().unwrap_or(call));
         let shown = displayed.as_ref().or(spread.as_ref()).unwrap_or(call);
@@ -401,12 +427,7 @@ impl ModuleBuilder<'_> {
         if !arguments.args.iter().any(Expr::is_starred_expr) && arguments.keywords.iter().all(|keyword| keyword.arg.is_some()) {
             return Ok(None);
         }
-        let ty = Self::expr_ty(body, callee);
-        let Some(function) = self.callable_type(ty).cloned() else {
-            return Ok(None);
-        };
         let (span, range) = (self.span(call.range()), call.range());
-        let block = body.push_block(span);
         let any = self.intern_type(Type::PyValue);
         let string = self.intern_type(Type::PyStr);
         let (list_ty, dict_ty) = (self.intern_type(Type::List(any)), self.intern_type(Type::Dict(string, any)));
@@ -426,6 +447,22 @@ impl ModuleBuilder<'_> {
         }
         let groups_ty = self.intern_type(Type::List(dict_ty));
         let names = body.push_expr(HirExpr { kind: ExprKind::ListLit(groups), ty: groups_ty, span });
+        Ok(Some((items, names)))
+    }
+
+    /// `f(*xs, **extra)` for the function value `callee`: the call packs its
+    /// arguments, and the function binds them. `None` when the call shows what
+    /// it passes.
+    fn held_call(&mut self, callee: smelt_hir::ExprId, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let ty = Self::expr_ty(body, callee);
+        let Some(function) = self.callable_type(ty).cloned() else {
+            return Ok(None);
+        };
+        let Some((items, names)) = self.unpacked_arguments(call, body)? else {
+            return Ok(None);
+        };
+        let (span, range) = (self.span(call.range()), call.range());
+        let block = body.push_block(span);
         // What its type says it takes, for a value nothing describes.
         let count = function.params.len();
         let callback = LocalCallback {

@@ -695,6 +695,11 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The function that `name`, one of its copies, is made from.
+    fn written_function_of(&self, name: &str) -> Option<String> {
+        self.program_classes.made_copies.borrow().values().find(|copy| copy.name.as_deref() == Ok(name)).map(|copy| copy.function.clone())
+    }
+
     /// What asks for `function` at `solution`, wherever the call is.
     fn instance_key_of(&mut self, function: &StmtFunctionDef, solution: &CallSolution) -> InstanceKey {
         let written = |this: &mut Self, name: &str| Definition::Written { module: this.file_id, name: this.intern_name(name) };
@@ -868,11 +873,9 @@ impl ModuleBuilder<'_> {
 
     /// Add the names of the type parameters in `ty` to `found`.
     fn free_type_params(&self, ty: TypeId, found: &mut std::collections::BTreeSet<String>) {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { name }) => found.extend(self.ctx.krate.symbols.get(*name).map(str::to_owned)),
-            Some(kind) => kind.children().for_each(|child| self.free_type_params(child, found)),
-            None => {}
-        }
+        self.ctx.krate.types.for_each_part(ty, |_, kind| {
+            found.extend(kind.param().and_then(|name| self.ctx.krate.symbols.get(name)).map(str::to_owned));
+        });
     }
 
     /// The names of the parameters that take a `ParamSpec`'s arguments, in

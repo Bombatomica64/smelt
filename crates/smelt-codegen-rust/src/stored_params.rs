@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Step, Symbol, Type, TypeId};
 use smelt_mir::Mir;
 
 use crate::generic_bindings::{collect_type_param_occurrences, visit_type_params};
@@ -24,14 +24,16 @@ pub(crate) type Kind = Option<Symbol>;
 /// Whether a value of type `ty` can be, or have in it, a function: one of its type
 /// says so, or it is a record or an erased value, as one of a type parameter that a
 /// function type lists as its own is.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub(crate) fn may_hold_function(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::Function(_) | Type::Class { .. } | Type::Unknown | Type::Mapped(_)) | None => {
-            true
-        }
-        Some(Type::TypeParam { name }) => name.is_own_param(),
-        Some(other) => other.children().any(|child| may_hold_function(mir, child)),
-    }
+    mir.types.holds(ty, |kind| match kind {
+        Type::Function(_) | Type::Class { .. } | Type::Unknown | Type::Mapped(_) => true,
+        Type::TypeParam { name } => name.is_own_param(),
+        _ => false,
+    })
 }
 
 /// What the values of each type of a program are of.
@@ -134,22 +136,27 @@ impl<'mir> StoredKinds<'mir> {
     }
 
     /// Add what a value of type `ty` stores.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn add(&self, ty: TypeId, stored: &mut HashSet<Kind>) {
-        match self.mir.types.get(ty) {
-            Some(Type::TypeParam { name }) => {
+        self.mir.types.search(ty, |_, kind| match kind {
+            Type::TypeParam { name } => {
                 stored.insert(Some(*name).filter(|param| !param.is_own_param()));
+                Step::Past
             }
-            Some(Type::Unknown) => {
+            Type::Unknown => {
                 stored.insert(None);
+                Step::Past
             }
-            Some(Type::Function(_)) | None => {}
-            Some(Type::Class { name, args }) => self.add_record(*name, args, stored),
-            Some(other) => {
-                for child in other.children() {
-                    self.add(child, stored);
-                }
+            Type::Function(_) => Step::Past,
+            Type::Class { name, args } => {
+                self.add_record(*name, args, stored);
+                Step::Past
             }
-        }
+            _ => Step::Into,
+        });
     }
 
     /// [`Self::add`] for the record `name` at the type arguments `args`.

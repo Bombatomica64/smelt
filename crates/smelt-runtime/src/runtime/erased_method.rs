@@ -190,12 +190,9 @@ fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
         return smelt_erased_to_js_string(&primitive).to_string();
     }
 // @smelt:end
-    if let Some(class) = object.get("__smelt_error") {
-        let name = match (object.get("name"), class) {
-            (Some(SmeltUnknown::String(name)), _) | (_, SmeltUnknown::String(name)) => name.to_string(),
-            _ => "Error".to_owned(),
-        };
-        let message = match object.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() };
+    if object.contains_key("__smelt_error") {
+        let text = |property: &str, absent: &str| match smelt_get_object_field(object, property) { SmeltUnknown::Undefined => absent.to_owned(), held => smelt_erased_to_js_string(&held).to_string() };
+        let (name, message) = (text("name", "Error"), text("message", ""));
         return if message.is_empty() { name } else if name.is_empty() { message } else { format!("{name}: {message}") };
     }
 // @smelt:if date_timezone_context
@@ -327,7 +324,7 @@ fn smelt_unbound_prototype_method(family: SmeltPrototypeFamily, receiver: &Smelt
 }
 
 /// A JavaScript `TypeError` value from a prototype method called on the wrong receiver.
-fn smelt_prototype_type_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_prototype_type_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("TypeError", message)) }
 
 /// Run `family.prototype[name]` with `receiver` as its `this`.
 //~
@@ -583,7 +580,7 @@ fn smelt_string_prototype_apply(text: impl SmeltJsText, name: &str, args: Vec<Sm
 //~ so a `catch` sees `e instanceof TypeError` and `e.message` exactly as for a
 //~ source-level throw.
 /// Throw a JavaScript error of builtin class `class` through the error channel.
-fn smelt_throw_builtin_error(class: &str, message: String) -> ! { smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(class.into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+fn smelt_throw_builtin_error(class: &str, message: String) -> ! { smelt_panic_throw(smelt_throw(smelt_error_object(class, message))) }
 /// Throw JavaScript's `TypeError: <callee> is not a function`.
 //~
 //~ `callee` is the source spelling of what was called (`x.map`), as V8 words it.
@@ -601,7 +598,7 @@ fn smelt_value_not_callable() -> ! { smelt_throw_not_callable("value") }
 //~ it: the `Object.prototype` member of that name, else `undefined`. The
 //~ conversion of a lazy result reads every optional field, most absent, and
 //~ that read re-looked the key up and re-probed the markers per field.
-fn smelt_erased_member(object: &SmeltObject, key: &str) -> Option<SmeltUnknown> { match object.get(key) { Some(SmeltUnknown::Undefined) => None, Some(SmeltUnknown::Object(accessor)) if smelt_is_accessor(&accessor) => Some(smelt_resolve_accessor(SmeltUnknown::Object(accessor), || SmeltUnknown::Object(object.clone()))), Some(value) => Some(value), None if !object.store.borrow().has_internal_keys() => match smelt_plain_object_field(None, key, || SmeltUnknown::Undefined) { SmeltUnknown::Undefined => None, value => Some(value) }, None => match smelt_get_unknown_field(&SmeltUnknown::Object(object.clone()), key) { SmeltUnknown::Undefined => None, value => Some(value) } } }
+fn smelt_erased_member(object: &SmeltObject, key: &str) -> Option<SmeltUnknown> { if key == "stack" && let Some(stack) = smelt_first_stack(object) { return Some(stack); } match object.get(key) { Some(SmeltUnknown::Undefined) => None, Some(SmeltUnknown::Object(accessor)) if smelt_is_accessor(&accessor) => Some(smelt_resolve_accessor(SmeltUnknown::Object(accessor), || SmeltUnknown::Object(object.clone()))), Some(value) => Some(value), None if !object.store.borrow().has_internal_keys() => match smelt_plain_object_field(None, key, || SmeltUnknown::Undefined) { SmeltUnknown::Undefined => None, value => Some(value) }, None => match smelt_get_unknown_field(&SmeltUnknown::Object(object.clone()), key) { SmeltUnknown::Undefined => None, value => Some(value) } } }
 /// [`smelt_erased_member`] on a string-keyed record view of an erased object.
 fn smelt_erased_record_member(record: &SmeltRecord<JsString, SmeltUnknown>, key: &str) -> Option<SmeltUnknown> { smelt_erased_member(&SmeltObject::from_unknown_record(record.clone()), key) }
 /// The placeholder an erased class view holds for a method it cannot bridge

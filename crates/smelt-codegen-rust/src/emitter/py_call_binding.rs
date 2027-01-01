@@ -35,6 +35,10 @@ impl FunctionEmitter<'_> {
                 "smelt_py_describe_function"
             }
             PyCallStep::Held => "smelt_py_call_held",
+            PyCallStep::Method { method } => {
+                rendered.push(format!("{method:?}"));
+                "smelt_py_call_unpacked"
+            }
         };
         // The function that takes the arguments packed is the last operand.
         let packed = matches!(step, PyCallStep::Describe { .. } | PyCallStep::Held);
@@ -103,6 +107,9 @@ impl FunctionEmitter<'_> {
         step: &PyCallStep,
         args: &[Operand],
     ) -> Result<TypeId, EmitError> {
+        if matches!(step, PyCallStep::Method { .. }) {
+            return self.type_id(Type::PyValue);
+        }
         let made = args.last().filter(|_| *step == PyCallStep::Held);
         match made
             .map(|otherwise| self.operand_ty(otherwise))

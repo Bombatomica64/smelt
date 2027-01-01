@@ -26,7 +26,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Absence, Symbol, Type, TypeId};
+use smelt_hir::{Absence, Step, Symbol, Type, TypeId};
 use smelt_mir::{
     BasicBlock, BodyOwner, Callee, Constant, LocalId, Mir, MirFunction, Operand, Place, Rvalue,
     Statement, Terminator,
@@ -110,24 +110,32 @@ impl SeamTypes<'_> {
     /// erased as live views of themselves (`super::live_view`,
     /// [`Self::erases_live`]), so only what they hold can be copied.
     fn erasing_copies(&self, ty: TypeId, name: Symbol) -> bool {
-        match self.past_optional(ty) {
-            None | Some(Type::Function(_) | Type::Future(_) | Type::TypeParam { .. }) => false,
-            Some(Type::Union(arms)) => arms.iter().any(|arm| self.erasing_copies(*arm, name)),
-            Some(Type::Dict(_, value)) => self.erasing_copies(*value, name),
-            Some(kind @ (Type::List(_) | Type::Set(_) | Type::JsMap(..)))
-                if self.erases_live(kind) =>
-            {
-                kind.children().any(|held| self.erasing_copies(held, name))
-            }
-            Some(Type::Class { name: class, args }) if self.is_viewed(*class) => {
-                args.iter().any(|arg| self.erasing_copies(*arg, name))
-                    || (args
+        self.mir
+            .types
+            .search(ty, |part, _| match self.past_optional(part) {
+                None | Some(Type::Function(_) | Type::Future(_) | Type::TypeParam { .. }) => {
+                    Step::Past
+                }
+                Some(Type::Union(arms)) => Step::each(arms),
+                Some(Type::Dict(_, value)) => Step::Each(vec![*value]),
+                Some(kind @ (Type::List(_) | Type::Set(_) | Type::JsMap(..)))
+                    if self.erases_live(kind) =>
+                {
+                    Step::Each(kind.children().collect())
+                }
+                Some(Type::Class { name: class, args }) if self.is_viewed(*class) => {
+                    let copies = args
                         .iter()
                         .any(|arg| type_param_occurs(self.mir, *arg, name))
-                        && self.holds_containers(*class, &mut HashSet::new()))
-            }
-            Some(_) => type_param_occurs(self.mir, ty, name),
-        }
+                        && self.holds_containers(*class, &mut HashSet::new());
+                    if copies {
+                        Step::Found
+                    } else {
+                        Step::each(args)
+                    }
+                }
+                Some(_) => Step::found(type_param_occurs(self.mir, part, name)),
+            })
     }
 
     /// Whether a container of type `kind` is erased as a live view of itself
@@ -231,12 +239,9 @@ impl SeamTypes<'_> {
     /// `name`. An erased call gives and takes one list of erased values, which
     /// no tuple of unknown length is.
     fn takes_as_arguments(&self, ty: TypeId, name: Symbol) -> bool {
-        self.mir.types.get(ty).is_some_and(|kind| {
+        self.mir.types.holds(ty, |kind| {
             matches!(kind, Type::Function(function)
                 if argument_list_slot(self.mir, function).is_some_and(|(_, list)| list == name))
-                || kind
-                    .children()
-                    .any(|child| self.takes_as_arguments(child, name))
         })
     }
 

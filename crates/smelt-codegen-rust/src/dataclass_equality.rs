@@ -18,7 +18,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Symbol, TypeId};
+use smelt_hir::{Step, Symbol, TypeId};
 use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::EmitError;
@@ -38,7 +38,7 @@ pub(crate) fn compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>>
     declared_compared_fields(mir, class).filter(|compared| {
         compared
             .iter()
-            .all(|field| type_has_value_equality(mir, field.ty, 0))
+            .all(|field| type_has_value_equality(mir, field.ty))
     })
 }
 
@@ -473,24 +473,20 @@ pub(crate) fn holds_class(mir: &Mir, ty: TypeId, class: Symbol) -> bool {
 /// Whether values of `ty` compare by value with `==` in generated Rust: no
 /// callable and no erased value anywhere in the type. One of a type parameter
 /// compares as its type argument does, which the impl's `where` clause asks.
-fn type_has_value_equality(mir: &Mir, ty: TypeId, depth: u32) -> bool {
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
+fn type_has_value_equality(mir: &Mir, ty: TypeId) -> bool {
     use smelt_hir::Type;
-    if depth > 32 {
-        return false;
-    }
-    match mir.types.get(ty) {
-        Some(Type::Function(_) | Type::Unknown | Type::Future(_) | Type::Generator { .. })
-        | None => false,
-        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
-            type_has_value_equality(mir, *item, depth.saturating_add(1))
-        }
-        Some(Type::Dict(key, value)) => {
-            type_has_value_equality(mir, *key, depth.saturating_add(1))
-                && type_has_value_equality(mir, *value, depth.saturating_add(1))
-        }
-        Some(Type::Tuple(items) | Type::Union(items)) => items
-            .iter()
-            .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
-        Some(_) => true,
-    }
+    !mir.types.search(ty, |_, kind| match kind {
+        Type::Function(_) | Type::Unknown | Type::Future(_) | Type::Generator { .. } => Step::Found,
+        Type::List(_)
+        | Type::Set(_)
+        | Type::Optional(..)
+        | Type::Dict(..)
+        | Type::Tuple(_)
+        | Type::Union(_) => Step::Into,
+        _ => Step::Past,
+    })
 }

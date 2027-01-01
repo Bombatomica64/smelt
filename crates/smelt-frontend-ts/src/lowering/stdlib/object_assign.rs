@@ -657,7 +657,7 @@ impl ModuleBuilder<'_> {
 
     /// Lower `Object.assign(target, ...sources)` onto an erased target: a value
     /// of a type parameter whose constraint is not a function
-    /// (`pattern: p extends Matcher`).
+    /// (`pattern: p extends Matcher`), or an error.
     ///
     /// JavaScript writes each source's own properties INTO the target and
     /// returns that same object, so everything else that holds it sees them.
@@ -684,9 +684,11 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let mark = self.speculation_mark(body);
-        let target = self.expression(target_expression, body)?;
-        let target = self.assigned_array(target, body);
+        let assigned = self.expression(target_expression, body)?;
+        let mut target = self.assigned_array(assigned, body);
         let target_ty = Self::expr_ty(body, target);
+        // An error keeps any property, and is the same object where its type is not known.
+        let is_error = self.is_object_handle(target_ty);
         // An `unknown`/`any` target is erased storage too: es-toolkit's
         // `clone` merges into `Object.create(Object.getPrototypeOf(obj))`,
         // whose class prototype has to survive the merge
@@ -702,9 +704,21 @@ impl ModuleBuilder<'_> {
             ),
             _ => false,
         };
-        if !erased {
+        if !erased && !is_error {
             self.roll_back_to(mark, body);
             return Ok(None);
+        }
+        // not a new erasure: the object an error is keeps its properties erased
+        let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
+        if is_error {
+            target = body.push_expr(Expr {
+                kind: ExprKind::UnknownCast {
+                    value: target,
+                    target: ty,
+                },
+                ty,
+                span: self.span(target_arg.span().start, target_arg.span().end),
+            });
         }
         let mut sources = Vec::with_capacity(source_args.len());
         for source_arg in source_args {
@@ -714,8 +728,6 @@ impl ModuleBuilder<'_> {
         // (`p & { optional, .. }`): typed `p`, a caller instantiating `p`
         // would project it back to `p`'s own members and drop the added ones.
         // It is the erased object itself, so it is typed as the carrier.
-        // not a new erasure: the target already renders as the erased carrier
-        let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::DictAssign {
                 target,

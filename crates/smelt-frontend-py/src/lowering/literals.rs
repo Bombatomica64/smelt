@@ -299,22 +299,17 @@ impl ModuleBuilder<'_> {
 
     /// Whether a value of type `ty` holds a value of no static type.
     pub(crate) fn holds_python_value(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| {
-            matches!(kind, Type::PyValue) || kind.children().any(|child| self.holds_python_value(child))
-        })
+        self.ctx.krate.types.holds(ty, |kind| matches!(kind, Type::PyValue))
     }
 
     /// Whether `ty` mentions a type parameter the function being lowered does
     /// not declare: the parameter of a callee, which its call has yet to bind.
     fn holds_free_type_param(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| match kind {
-            Type::TypeParam { name } => !self
-                .ctx
-                .krate
-                .symbols
-                .get(*name)
-                .is_some_and(|text| self.function_type_params.names.iter().any(|param| param == text)),
-            _ => kind.children().any(|child| self.holds_free_type_param(child)),
+        self.ctx.krate.types.holds(ty, |kind| {
+            kind.param().is_some_and(|name| {
+                let text = self.ctx.krate.symbols.get(name);
+                !text.is_some_and(|own| self.function_type_params.names.iter().any(|param| param == own))
+            })
         })
     }
 
@@ -886,7 +881,8 @@ impl ModuleBuilder<'_> {
         let empty_tuple = matches!(item, Expr::Call(call)
             if call.arguments.args.is_empty() && call.arguments.keywords.is_empty()
                 && expr_simple_name(&call.func) == Some("tuple") && !self.program_binds_name("tuple"));
-        let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
+        let is_function = matches!(item, Expr::Name(name) if !self.scope.locals.contains_key(name.id.as_str()) && self.items.get(name.id.as_str()).is_some_and(|named| matches!(self.item_ref(*named), Item::Function(_))));
+        let calls = slot.is_some_and(|wanted| self.takes_functions(wanted) || is_function && self.dynamic_slot(wanted).is_some());
         self.note_item_use(item, slot);
         let value = if displays {
             self.callable_operand(item, body, slot)?
@@ -898,7 +894,9 @@ impl ModuleBuilder<'_> {
                 let whole = self.tuple_at_slot(value, slot, body)?;
                 let held = self.at_class_bound(whole, slot, body);
                 let read = self.tested_read_for(held, slot, body);
-                self.number_parts_at_slot(read, slot, body)
+                let fitted = self.number_parts_at_slot(read, slot, body)?;
+                self.require_none(Self::expr_ty(body, fitted), slot, self.span(item.range()))?;
+                Ok(fitted)
             }
             _ => Ok(self.whole_tuple(value, body)),
         }
@@ -2054,6 +2052,10 @@ impl ModuleBuilder<'_> {
         let local = body.push_local(self.synthetic_local(name, ty, false, span));
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
+        // It holds the same value, so the same members of a union.
+        if let Some(proved) = self.proved_type(value, body) {
+            self.scope.narrowed.prove(&[(NarrowKey::Local(local), Fact::sure(proved))]);
+        }
         local
     }
 
@@ -2072,6 +2074,9 @@ impl ModuleBuilder<'_> {
             && matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::Union(_)))
         {
             return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_expression(member, attr, inner));
+        }
+        if self.is_python_value(receiver_ty) {
+            return self.untyped_attribute(receiver, attr, body);
         }
         if let Some(read) = self.range_attribute(receiver, attr.attr.as_str(), span, body) {
             return Ok(read);
@@ -2492,7 +2497,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether a value of type `ty` has a `float` in it.
     fn holds_float(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| matches!(kind, Type::Float) || kind.children().any(|child| self.holds_float(child)))
+        self.ctx.krate.types.holds(ty, |kind| matches!(kind, Type::Float))
     }
 
     /// The value `d[k] += 1` reads: the item under the key equal to `k`, which
@@ -2583,7 +2588,7 @@ impl ModuleBuilder<'_> {
         let mut proven: Vec<(NarrowKey, Fact)> = Vec::new();
         let mut previous = first;
         for value in rest {
-            let facts = self.narrowing_facts(previous, body);
+            let facts = self.with_narrowings(&proven, |this| this.narrowing_facts(previous, body));
             if self.runs_program_code(previous) {
                 for (_, fact) in &mut proven {
                     fact.is_doubtful = true;
@@ -3076,8 +3081,9 @@ impl ModuleBuilder<'_> {
         // The items of a tuple are compared where they are, unless only the running
         // program knows how: one of a type parameter, or an item of type `Any`.
         let (tuple_ty, wanted_ty) = (Self::expr_ty(body, text), Self::expr_ty(body, wanted));
+        let has_param = [tuple_ty, wanted_ty].into_iter().any(|ty| self.ctx.krate.types.holds(ty, |kind| kind.param().is_some()));
         let is_among = matches!(self.ctx.krate.types.get(tuple_ty), Some(Type::Tuple(items))
-            if items.contains(&wanted_ty) || !self.is_python_value(wanted_ty) && !self.holds_type_param(tuple_ty) && !self.holds_type_param(wanted_ty));
+            if items.contains(&wanted_ty) || !self.is_python_value(wanted_ty) && !has_param);
         let listed = if is_among { text } else { self.listed_tuple(text, body) };
         let searched_ty = Self::expr_ty(body, listed);
         let sought = match self.ctx.krate.types.get(searched_ty) {

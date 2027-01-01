@@ -23,7 +23,7 @@
 
 mod op_needs;
 
-use smelt_hir::{PyEnumData, Type};
+use smelt_hir::{PyEnumData, Step, Type};
 use smelt_mir::{
     BasicBlock, Callee, ConsoleArgs, Constant, LocalDecl, LocalId, Mir, Operand, Place, Read,
     Rvalue, Statement, Terminator,
@@ -92,6 +92,9 @@ declare_needs! {
     Slots,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
+    /// The text of an error's `stack` (`smelt_error_stack`), which an untyped read asks
+    /// for and a constructor the emitter writes ([`EMITTED_NEEDS`]).
+    ErrorStack,
     /// An error the runtime raises itself, with no thrown value behind it
     /// (`smelt_panic_raise`).
     PanicRaise,
@@ -274,6 +277,10 @@ declare_needs! {
     UrlSearchParams,
     /// `URL`.
     Url,
+    /// A value typed `Error`.
+    Error,
+    /// A value typed `AbortController` or `AbortSignal`.
+    Abort,
     /// A throwing `new URL(..)` or `href` write.
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
@@ -814,6 +821,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::ListOrder, &[Need::SmeltList]),
     // The key index hashes with the record store's hasher.
     (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
+    // A `Counter`, a `defaultdict` and an `OrderedDict` find a key as a dict does.
+    (Need::PyCollections, &[Need::JsKeyed]),
     (Need::OptionalKeys, &[Need::JsKeyed]),
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
@@ -1055,6 +1064,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::Unknown, &[Need::ErrorStack]),
+    (Need::ErrorStack, &[Need::JsString]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::ClaimedRead, &[Need::Unknown]),
@@ -1212,6 +1223,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ObjectIds, Need::HostOrigins],
     ),
     (Need::Url, &[Need::UrlSearchParams, Need::HostOrigins]),
+    (Need::Abort, &[Need::Unknown, Need::ObjectIds]),
+    (Need::Error, &[Need::Unknown, Need::ObjectIds, Need::Typeof]),
     (
         Need::UrlSearchParams,
         &[Need::ObjectIds, Need::HostOrigins, Need::DepUrl],
@@ -1521,12 +1534,7 @@ fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
 
 /// Whether `ty` is, or holds, a type `wanted` accepts.
 pub(crate) fn type_holds(mir: &Mir, ty: &Type, wanted: impl Fn(&Type) -> bool + Copy) -> bool {
-    wanted(ty)
-        || ty.children().any(|child| {
-            mir.types
-                .get(child)
-                .is_some_and(|found| type_holds(mir, found, wanted))
-        })
+    wanted(ty) || ty.children().any(|child| mir.types.holds(child, wanted))
 }
 
 /// Proof that the closed demand holds a need: only [`RuntimeDemand::require`]
@@ -1586,6 +1594,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::CallableHandleOf,
     Need::DateFromParts,
     Need::TimeValue,
+    Need::Typeof,
 ];
 
 /// The closed set of everything one program demands of the runtime.
@@ -1876,6 +1885,9 @@ impl RuntimeDemand {
             demand.add(Need::JsKeyed);
             demand.add(Need::SmeltList);
         }
+        for ty in crate::class_keys::keyed(mir).types {
+            demand.function_keys(mir, ty);
+        }
         if crate::class_keys::hashes_dynamic_values(mir) {
             demand.add(Need::PyObjectHash);
         }
@@ -2055,7 +2067,6 @@ impl RuntimeDemand {
 
     /// The demand of a program that needs exactly `needs`, closed over
     /// [`REQUIRES`]: what the per-need closure check renders.
-    #[cfg(test)]
     pub(crate) fn closed_over(needs: &[Need]) -> Self {
         let mut demand = Self::default();
         for need in needs {
@@ -2320,8 +2331,9 @@ impl RuntimeDemand {
             }
             // A typed structured clone of a record that keeps undeclared JSON
             // properties copies those erased values with the erased helper. So does one of a
-            // dictionary that has a value of another type.
+            // dictionary that has a value of another type, and an error.
             if (self.has(Need::JsonExtras)
+                || self.has(Need::Error)
                 || self.has(Need::Strays)
                 || self.has(Need::MixedEntries))
                 && self.has(Need::StructuredCloneTyped)
@@ -2365,6 +2377,14 @@ impl RuntimeDemand {
         // `instanceof` need the class-value runtime.
         if mir.classes.iter().any(|class| class.statics_of.is_some()) {
             self.add(Need::EvaluationClasses);
+        }
+        // The constructor of an error class writes the `stack` (`emitter::errors`).
+        let has_stack = |class: &smelt_mir::MirClass| {
+            (class.fields.iter()).any(|field| mir.symbols.get(field.name) == Some("stack"))
+                && smelt_mir::presence::has_built_in_base(mir, class)
+        };
+        if mir.classes.iter().any(has_stack) {
+            self.add(Need::ErrorStack);
         }
         if mir
             .classes
@@ -2603,15 +2623,18 @@ impl RuntimeDemand {
 
     /// Records what a key of type `ty` is found by where it is, or holds, a
     /// function: which one it is.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn function_keys(&mut self, mir: &Mir, ty: smelt_hir::TypeId) {
-        let kind = mir.types.get(mir.types.stored(ty));
-        if matches!(kind, Some(Type::Function(_))) {
+        let holds_function = mir.types.search(ty, |_, kind| match kind {
+            Type::Function(_) => Step::Found,
+            Type::Mapped(_) | Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+            _ => Step::Past,
+        });
+        if holds_function {
             self.add(Need::FunctionIdentity);
-        }
-        if let Some(Type::Optional(..) | Type::Tuple(_) | Type::Union(_)) = kind {
-            for child in kind.into_iter().flat_map(Type::children) {
-                self.function_keys(mir, child);
-            }
         }
     }
 
@@ -2653,6 +2676,8 @@ impl RuntimeDemand {
             ClassRuntime::UrlSearchParams => self.add(Need::UrlSearchParams),
             ClassRuntime::Date => self.add(Need::Date),
             ClassRuntime::Url => self.add(Need::Url),
+            ClassRuntime::Error => self.add(Need::Error),
+            ClassRuntime::Abort => self.add(Need::Abort),
             ClassRuntime::CryptoKey => self.add(Need::CryptoKey),
             ClassRuntime::HostConstructor => self.add(Need::HostConstructor),
             ClassRuntime::FormData => self.add(Need::FormData),

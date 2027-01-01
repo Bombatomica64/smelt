@@ -53,11 +53,12 @@
     reason = "Ruff AST statement matches group all non-block variants in one fallback arm"
 )]
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod check;
 pub(crate) mod db;
 mod slots;
+mod untyped;
 
 pub use check::{
     CheckDiagnostic, CheckSeverity, CheckSource, check_sources, resolve_program_types,
@@ -69,7 +70,7 @@ use ruff_db::parsed::parsed_module;
 use ruff_db::system::SystemPathBuf;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{Expr, ExprContext, Stmt, StmtFunctionDef};
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 use ty_python_core::semantic_index;
 use ty_python_semantic::types::{Type, TypeDefinition, TypeDetail};
 use ty_python_semantic::{HasType, ProgramEnvironment, SemanticModel};
@@ -107,15 +108,37 @@ pub struct ResolvedModuleTypes {
     /// display that is neither a literal nor another display → its resolved
     /// type spelling.
     display_items: HashMap<u32, String>,
+    /// Start offset of the name `rows` in `table.rows`, a container that is given something
+    /// or another name → the resolved type spelling of `table`.
+    attribute_owners: HashMap<u32, String>,
     /// Start offset of a dict display → the resolved spelling of its type, that of
     /// the slot it is written in where it fits there.
     dict_displays: HashMap<u32, String>,
     /// Start offset of an annotation that is an abstract collection → the types of
     /// all that reaches what it annotates ([`slots`]).
     slots: slots::SlotTypes,
+    /// The names of the attributes that the module reads or stores by name on a value
+    /// it has no type for, as `getattr` does.
+    untyped_attributes: BTreeSet<String>,
+    /// What each call of a `Callable[..., R]` answers, by where the call stands.
+    open_answers: HashMap<TextRange, String>,
 }
 
 impl ResolvedModuleTypes {
+    /// The type that the call at `range` answers, one of a function whose type says that
+    /// and not what it takes.
+    #[must_use]
+    pub fn open_answer_at(&self, range: TextRange) -> Option<&str> {
+        self.open_answers.get(&range).map(String::as_str)
+    }
+
+    /// The names of the attributes that the module asks of a value with no type of its
+    /// own, an `Any` or an `object`.
+    #[must_use]
+    pub const fn untyped_attributes(&self) -> &BTreeSet<String> {
+        &self.untyped_attributes
+    }
+
     /// Return the resolved return-type spelling for the function whose
     /// definition starts at byte `offset`, if `ty` resolved one.
     ///
@@ -176,6 +199,16 @@ impl ResolvedModuleTypes {
     #[must_use]
     pub fn display_item_type_at(&self, offset: u32) -> Option<&str> {
         self.display_items.get(&offset).map(String::as_str)
+    }
+
+    /// Return the resolved type spelling of `table` in `table.rows`, whose name `rows`
+    /// starts at byte `offset`, if something is put in that container or it is given
+    /// another name, and `ty` resolved one.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn attribute_owner_type_at(&self, offset: u32) -> Option<&str> {
+        self.attribute_owners.get(&offset).map(String::as_str)
     }
 
     /// Return the resolved type spelling of the dict display that starts at byte
@@ -281,6 +314,7 @@ fn file_types(
             file: index,
         },
         flow,
+        called: HashSet::new(),
         resolved: ResolvedModuleTypes::default(),
     };
     collector.collect_stmts(&parsed.syntax().body);
@@ -306,6 +340,8 @@ struct TypeCollector<'a, 'db> {
     reader: slots::Reader<'a, 'db>,
     /// What reaches the abstract collections of the program.
     flow: &'a slots::Flow,
+    /// Where the attributes stand that the module calls.
+    called: HashSet<TextRange>,
     /// Accumulated resolved return/parameter type spellings.
     resolved: ResolvedModuleTypes,
 }
@@ -359,6 +395,14 @@ impl TypeCollector<'_, '_> {
             Expr::List(list) if list.ctx == ExprContext::Load => list.elts.iter().collect(),
             Expr::Tuple(tuple) if tuple.ctx == ExprContext::Load => tuple.elts.iter().collect(),
             Expr::Set(set) => set.elts.iter().collect(),
+            Expr::ListComp(made) => vec![&*made.elt],
+            Expr::SetComp(made) => vec![&*made.elt],
+            Expr::DictComp(made) => made
+                .key
+                .as_deref()
+                .into_iter()
+                .chain([&*made.value])
+                .collect(),
             Expr::Dict(dict) => dict
                 .items
                 .iter()
@@ -408,15 +452,41 @@ impl TypeCollector<'_, '_> {
                         self.record_item(&keyword.value);
                     }
                 }
+                // `Row(given)`, and `dict.fromkeys(given)`.
+                let called = match call.func.as_ref() {
+                    Expr::Attribute(method) => &method.value,
+                    class => class,
+                };
                 if !call.arguments.args.is_empty()
                     && matches!(
-                        call.func.inferred_type(self.model),
+                        called.inferred_type(self.model),
                         Some(Type::ClassLiteral(_) | Type::GenericAlias(_))
                     )
                 {
                     for given in &call.arguments.args {
                         self.record_item(given);
                     }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Record whose attribute the container is that `place` reads: `table` for
+    /// `table.rows`, `table.rows[key]` and `table.rows.setdefault(key, [])`.
+    fn record_owner(&mut self, place: &Expr) {
+        match place {
+            Expr::Subscript(part) => self.record_owner(&part.value),
+            Expr::Call(call) => {
+                if let Expr::Attribute(method) = call.func.as_ref() {
+                    self.record_owner(&method.value);
+                }
+            }
+            Expr::Attribute(attribute) => {
+                if let Some(spelling) = self.reader.known_spelling(self.flow, &attribute.value) {
+                    self.resolved
+                        .attribute_owners
+                        .insert(attribute.attr.start().to_u32(), spelling);
                 }
             }
             _ => {}
@@ -442,6 +512,10 @@ impl TypeCollector<'_, '_> {
                 | "setdefault"
         ) {
             return;
+        }
+        self.record_owner(&method.value);
+        for keyword in &call.arguments.keywords {
+            self.record_item(&keyword.value);
         }
         for given in &call.arguments.args {
             match given {
@@ -532,9 +606,11 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
             if let Expr::Subscript(place) = target {
                 self.record_item(&place.slice);
             }
+            self.record_owner(target);
         }
         if let Some(stored) = value {
             self.record_item(stored);
+            self.record_owner(stored);
         }
         if let Stmt::AugAssign(aug) = stmt {
             self.visit_expr(&aug.value);
@@ -551,6 +627,13 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
             self.resolved
                 .attribute_stores
                 .insert(expr.start().to_u32(), spelling);
+        }
+        self.record_untyped_attribute(expr);
+        self.record_open_answer(expr);
+        if let Expr::Call(call) = expr
+            && let Expr::Attribute(called) = call.func.as_ref()
+        {
+            self.called.insert(called.range());
         }
         if let Expr::Call(call) = expr
             && !call.arguments.keywords.is_empty()
@@ -713,8 +796,17 @@ fn displayable_type<'db>(
     if matches!(ty, Type::Dynamic(_) | Type::Never | Type::Divergent(_)) {
         return None;
     }
-    let spelling = spelling_with_class_paths(db, environment, ty);
-    normalize_spelling(&without_exclusions(&spelling))
+    normalize_spelling(&whole_spelling(db, environment, ty))
+}
+
+/// How `ty` displays a type, one that is no annotation included, without what a test
+/// proved the value is not.
+fn whole_spelling<'db>(
+    db: &'db SmeltTyDb,
+    environment: &ProgramEnvironment<'db>,
+    ty: Type<'db>,
+) -> String {
+    without_exclusions(&spelling_with_class_paths(db, environment, ty))
 }
 
 /// `spelling` without what a test proved a value is not (`list[str] & ~AlwaysFalsy`

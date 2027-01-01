@@ -121,25 +121,6 @@ pub(crate) fn held_value_text(
     value_text(mir, context, mir.class_named(*name)?, member)
 }
 
-/// The arms of the `match` that hashes a value of the Python union of `arms` by the
-/// number or text it is, as two that are equal have to be. `None` for a union of
-/// anything else.
-pub(crate) fn union_hash_text(mir: &Mir, context: &EmitContext, arms: &[TypeId]) -> Option<String> {
-    let mut text = String::new();
-    for (index, arm) in arms.iter().enumerate() {
-        let read = held_value_text(mir, context, *arm, "value")
-            .map_or_else(|| "value".to_owned(), |held| format!("(&{held})"));
-        let key = match member_data(mir, *arm)? {
-            PyEnumData::Int => format!("{read}.number_key()"),
-            PyEnumData::Str => read,
-        };
-        text.push_str(&format!(
-            "            Self::M{index}(value) => ::std::hash::Hash::hash(&{key}, state),\n"
-        ));
-    }
-    Some(text)
-}
-
 /// The arms of the `match` that orders two values of the Python union of `arms`, by
 /// the number or text each is: `int | float`, `int | Level`, `str | Color`. `None`
 /// for a union of anything else, which Python orders only by asking the values.

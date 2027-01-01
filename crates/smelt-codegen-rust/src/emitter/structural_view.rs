@@ -817,10 +817,42 @@ impl FunctionEmitter<'_> {
                 value,
             )?
         };
+        let between = (
+            self.without_unspelled(own_record, spelled)?,
+            self.without_unspelled(target, spelled)?,
+        );
         if crate::view_retarget::holds_itself(self.mir, *to) {
-            return self.view_by_function(&own, (own_record, target), *to, spelled);
+            return self.view_by_function(&own, between, *to, spelled);
         }
-        self.retarget_text(&own, (own_record, target), spelled)
+        self.retarget_text(&own, between, spelled)
+    }
+
+    /// The record type `record` as it is spelled where only the type parameters `spelled`
+    /// are in scope: any other is erased, also in the types of its properties.
+    fn without_unspelled(
+        &self,
+        record: TypeId,
+        spelled: &HashSet<Symbol>,
+    ) -> Result<TypeId, EmitError> {
+        let mut unspelled = Vec::new();
+        crate::generic_bindings::visit_type_params(self.mir, record, &mut |param| {
+            if !spelled.contains(&param) {
+                unspelled.push(param);
+            }
+            false
+        });
+        if unspelled.is_empty() {
+            return Ok(record);
+        }
+        let erased = self.type_id(Type::Unknown)?;
+        let mut bindings = CalleeTypeParamBindings::unbound(unspelled.iter().copied());
+        for param in unspelled {
+            bindings.state(param, erased);
+        }
+        Ok(
+            crate::generic_bindings::substituted_type_id_interning(self.mir, record, &bindings)
+                .unwrap_or(record),
+        )
     }
 
     /// `own`, a record of type `own_record`, at the type arguments of `target`.
@@ -894,7 +926,7 @@ impl FunctionEmitter<'_> {
             });
         }
         let bounds = crate::classes::view_param_bounds(self.mir, self.context, name);
-        let generics = params
+        let declared = params
             .into_iter()
             .filter_map(|param| self.mir.symbols.get(param))
             .map(|param| {
@@ -904,10 +936,10 @@ impl FunctionEmitter<'_> {
                 )
             })
             .collect::<Vec<_>>();
-        let generics = if generics.is_empty() {
+        let generics = if declared.is_empty() {
             String::new()
         } else {
-            format!("<{}>", generics.join(", "))
+            format!("<{}>", declared.join(", "))
         };
         let signature = format!(
             "{generics}(smelt_value: {}) -> {}",
@@ -1495,10 +1527,10 @@ impl FunctionEmitter<'_> {
 
 /// Whether `null` is part of the type `ty`.
 fn mentions_null(mir: &Mir, ty: TypeId) -> bool {
-    mir.types.get(ty).is_some_and(|kind| {
+    mir.types.holds(ty, |kind| {
         matches!(
             kind,
             Type::Optional(_, Absence::Null) | Type::None(Absence::Null)
-        ) || kind.children().any(|child| mentions_null(mir, child))
+        )
     })
 }

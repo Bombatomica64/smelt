@@ -1391,6 +1391,7 @@ impl<'builder> ModuleBuilder<'builder> {
             Self::dispatch_headers_method,
             Self::dispatch_url_search_params_method,
             Self::dispatch_form_data_method,
+            Self::dispatch_abort_method,
             Self::dispatch_text_encoder_method,
             Self::dispatch_text_decoder_method,
             Self::dispatch_node_hash_method,
@@ -1548,9 +1549,9 @@ impl<'builder> ModuleBuilder<'builder> {
             | RuleId::TsCryptoSign
             | RuleId::TsCryptoVerify => self.crypto_call(rule, call, body),
             RuleId::TsResponseStatic => self.response_static_call(call, body),
-            RuleId::TsAbortSignalAbort | RuleId::TsAbortSignalTimeout => {
-                self.abort_signal_static_call(rule, call, body)
-            }
+            RuleId::TsAbortSignalAbort
+            | RuleId::TsAbortSignalTimeout
+            | RuleId::TsAbortSignalAny => self.abort_signal_static_call(rule, call, body),
             _ => Ok(None),
         }
     }

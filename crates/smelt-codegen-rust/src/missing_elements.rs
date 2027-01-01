@@ -1170,11 +1170,16 @@ impl<'mir> Search<'mir> {
 
     /// Whether a callee can leave a missing value in `operand`, or call it with
     /// one: a container or a function that mentions a type parameter, not a bare
-    /// value of one. One that can hold none is no part of the flow.
+    /// value of one. One that can hold none is no part of the flow. An element
+    /// (`same(items[i], value)`) is given without the list it is in, so it is one only
+    /// where it is such a value itself (`rows[i]`).
     fn fillable(&self, body: MirBody<'_>, operand: &Operand) -> bool {
         let Some(place) = operand.place() else {
             return false;
         };
+        if let Some(given) = crate::place_types::settled_ty(self.mir, body.locals, place) {
+            return self.is_fillable(given);
+        }
         let mut found = false;
         place.read_locals(&mut |local| {
             let decl = body.local_decl(local);

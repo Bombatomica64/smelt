@@ -453,6 +453,9 @@ impl ModuleBuilder<'_> {
         let Some(ty_kind) = self.ctx.krate.types.get(ty).cloned() else {
             return false;
         };
+        if self.ctx.krate.types.is_part_of_itself(ty) && !seen.serializable.insert(ty) {
+            return true;
+        }
         match ty_kind {
             Type::Bool
             | Type::Int

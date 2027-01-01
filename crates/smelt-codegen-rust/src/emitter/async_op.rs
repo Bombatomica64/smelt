@@ -385,7 +385,7 @@ impl FunctionEmitter<'_> {
     fn promise_reaction(
         &self,
         (handler, handler_text): (&Operand, &str),
-        (given, given_ty): (&RustExpr, Option<TypeId>),
+        (given, given_ty): (&RustExpr, TypeId),
         output_ty: TypeId,
         passed: &str,
     ) -> Result<String, EmitError> {
@@ -404,10 +404,7 @@ impl FunctionEmitter<'_> {
         };
         match self.promise_handler(ty) {
             Handler::Typed { function, absences } => {
-                let argument = match given_ty {
-                    Some(source_ty) => self.promised_argument(function, given, source_ty)?,
-                    None => given.clone(),
-                };
+                let argument = self.promised_argument(function, given, given_ty)?;
                 let called = if absences == 0 {
                     handler_text
                 } else {
@@ -430,10 +427,7 @@ impl FunctionEmitter<'_> {
                 })
             }
             Handler::Untyped => {
-                let argument = match given_ty {
-                    Some(source_ty) => self.erase_rendered(given, source_ty)?,
-                    None => given.clone(),
-                };
+                let argument = self.erase_rendered(given, given_ty)?;
                 let answer = answered(
                     &self.untyped_handler_call(&argument)?,
                     self.type_id(Type::Unknown)?,
@@ -1313,42 +1307,28 @@ impl FunctionEmitter<'_> {
         } else {
             output_ty
         };
-        let resolve_input_text = self.signature_type(resolve_input_ty)?;
-        // The executor's declared `resolve` type goes through
-        // `function_type_param`, so a list-typed resolver argument is
-        // spelled `&SmeltList<..>` there. This synthesized resolver has to
-        // match that spelling exactly or the executor call does not type-check,
-        // and its body then needs an owned value to store into the result slot.
-        let resolve_by_ref = self.synthesized_callback_param_is_shared_reference(resolve_input_ty);
-        let resolve_input_text = if resolve_by_ref {
-            format!("&{resolve_input_text}")
-        } else {
-            resolve_input_text.into_string()
-        };
-        let resolve_source = if resolve_by_ref {
-            RustExpr::path("smelt_value").cloned_value()
-        } else {
-            RustExpr::path("smelt_value")
-        };
+        let (resolve_input_text, resolve_source) =
+            self.settler_parameter("smelt_value", resolve_input_ty)?;
         let resolve_value = self.rendered_at_type(
             &resolve_source,
             resolve_input_ty,
             output_ty,
             &self.render_scope(),
         )?;
-        // `reject` is synthesized the same way `resolve` is, and its
-        // parameter is always the erased rejection reason. Once
-        // `SmeltUnknown` is a by-shared-reference callback parameter the
-        // executor's declared `reject` is spelled `&SmeltUnknown`, so the
-        // synthesized closure has to match it and clone the reason out
-        // before handing it to the throw adapter.
-        let reject_by_ref =
-            self.synthesized_callback_param_is_shared_reference(self.type_id(Type::Unknown)?);
-        let (reject_input_text, reject_value) = if reject_by_ref {
-            ("&SmeltUnknown", "smelt_error.clone()")
-        } else {
-            ("SmeltUnknown", "smelt_error")
-        };
+        // `reject` takes what the executor says it passes on: `(reason: Error) => void`
+        // is as common as the declared `(reason?: any) => void`.
+        let unknown_ty = self.type_id(Type::Unknown)?;
+        let reject_input_ty = self
+            .declared_settler_input(executor, 1)?
+            .unwrap_or(unknown_ty);
+        let (reject_input_text, reject_source) =
+            self.settler_parameter("smelt_error", reject_input_ty)?;
+        let reject_value = self.rendered_at_type(
+            &reject_source,
+            reject_input_ty,
+            unknown_ty,
+            &self.render_scope(),
+        )?;
         // `reject(value)` is a `throw` that crosses a future boundary, so
         // it enters the error channel through the same payload-preserving
         // adapter as `Terminator::Throw` (see `crate::thrown`). The
@@ -1358,7 +1338,51 @@ impl FunctionEmitter<'_> {
             "{{ let (smelt_promise, smelt_settle) = SmeltFuture::<{output_text}>::with_resolvers(); let smelt_resolve_result = smelt_settle.clone(); let smelt_reject_result = smelt_settle; let smelt_resolve: ::std::rc::Rc<dyn Fn({resolve_input_text}) -> ()> = ::std::rc::Rc::new(move |smelt_value: {resolve_input_text}| {{ smelt_resolve_result.smelt_settle(Ok({resolve_value})); }}); let smelt_reject: ::std::rc::Rc<dyn Fn({reject_input_text}) -> ()> = ::std::rc::Rc::new(move |smelt_error: {reject_input_text}| {{ smelt_reject_result.smelt_settle_result(Err({throw_fn}({reject_value}))); }}); {executor_call} smelt_promise }}",
             throw_fn = crate::thrown::THROW_FN,
             resolve_value = resolve_value.delimited(),
+            reject_value = reject_value.delimited(),
         )))
+    }
+
+    /// The parameter type of the settling callback an executor takes at `position`, when it
+    /// declares that callback as a function of one value.
+    fn declared_settler_input(
+        &self,
+        executor: &Operand,
+        position: usize,
+    ) -> Result<Option<TypeId>, EmitError> {
+        let types = &self.mir.types;
+        let Some(Type::Function(declared)) = types.get(self.operand_ty(executor)?) else {
+            return Ok(None);
+        };
+        if declared.rest.is_some() {
+            return Ok(None);
+        }
+        let parameter = declared.params.get(position).and_then(|ty| types.get(*ty));
+        if let Some(Type::Function(settler)) = parameter
+            && settler.rest.is_none()
+            && let [input] = settler.params[..]
+        {
+            return Ok(Some(input));
+        }
+        Ok(None)
+    }
+
+    /// How a synthesized settling callback spells its parameter `name` of type `input`, and the
+    /// owned value its body reads. The spelling has to match the callback type the executor
+    /// declares, which takes some types by shared reference.
+    fn settler_parameter(
+        &self,
+        name: &'static str,
+        input: TypeId,
+    ) -> Result<(String, RustExpr), EmitError> {
+        let text = self.signature_type(input)?;
+        let value = RustExpr::path(name);
+        Ok(
+            if self.synthesized_callback_param_is_shared_reference(input) {
+                (format!("&{text}"), value.cloned_value())
+            } else {
+                (text.into_string(), value)
+            },
+        )
     }
 
     /// `.then`.
@@ -1383,7 +1407,7 @@ impl FunctionEmitter<'_> {
         let value = RustExpr::path("smelt_value");
         let fulfilled = self.promise_reaction(
             (callback, &callback_expr),
-            (&value, Some(*value_ty)),
+            (&value, *value_ty),
             *output_ty,
             &self.passed_value(callback, *value_ty, *output_ty)?,
         )?;
@@ -1394,7 +1418,7 @@ impl FunctionEmitter<'_> {
                 (on_rejected, &rejected_expr),
                 (
                     &crate::thrown::thrown_value_expr(&RustExpr::path("smelt_error")),
-                    None,
+                    self.type_id(Type::Unknown)?,
                 ),
                 *output_ty,
                 "Err(smelt_error)",
@@ -1485,7 +1509,7 @@ impl FunctionEmitter<'_> {
             (callback, &callback_expr),
             (
                 &crate::thrown::thrown_value_expr(&RustExpr::path("smelt_error")),
-                None,
+                self.type_id(Type::Unknown)?,
             ),
             *output_ty,
             "Err(smelt_error)",

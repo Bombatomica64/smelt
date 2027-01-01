@@ -81,23 +81,19 @@ impl<T: PartialEq> SmeltPyTuple<T> {
     fn equals(&self, other: &Self) -> bool { self.items == other.items }
 }
 
-// @smelt:if py_typed_params
-//~ The same, where the items are values of a type parameter: its type argument
-//~ compares them.
+//~ The same by a test of two items, for those that have no `==` in Rust.
 #[allow(dead_code)]
-impl<T: SmeltPyTyped> SmeltPyTuple<T> {
-    fn typed_position(&self, item: &T) -> Option<usize> { self.items.borrow().iter().position(|candidate| candidate.smelt_is_or_eq(item)) }
-    fn typed_contains(&self, item: &T) -> bool { self.typed_position(item).is_some() }
-    fn typed_count(&self, item: &T) -> SmeltPyInt { SmeltPyInt::from(self.items.borrow().iter().filter(|candidate| candidate.smelt_is_or_eq(item)).count()) }
-    fn typed_index(&self, item: &T) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
-        self.typed_position(item).map(SmeltPyInt::from).ok_or_else(|| smelt_py_value_error("tuple.index(x): x not in tuple"))
+impl<T> SmeltPyTuple<T> {
+    fn contains_by(&self, is_item: impl Fn(&T) -> bool) -> bool { self.items.borrow().iter().any(is_item) }
+    fn count_by(&self, is_item: impl Fn(&T) -> bool) -> SmeltPyInt { SmeltPyInt::from(self.items.borrow().iter().filter(|item| is_item(item)).count()) }
+    fn index_by(&self, is_item: impl Fn(&T) -> bool) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
+        self.items.borrow().iter().position(is_item).map(SmeltPyInt::from).ok_or_else(|| smelt_py_value_error("tuple.index(x): x not in tuple"))
     }
-    fn typed_equals(&self, other: &Self) -> bool {
+    fn equals_by(&self, other: &Self, is_same: impl Fn(&T, &T) -> bool) -> bool {
         let (left, right) = (self.items.borrow(), other.items.borrow());
-        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left.smelt_is_or_eq(right))
+        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| is_same(left, right))
     }
 }
-// @smelt:end
 
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyTuple<T> {
     fn py_repr(&self) -> String {

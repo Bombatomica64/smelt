@@ -167,7 +167,10 @@ impl ModuleBuilder<'_> {
             _ => Ok(false),
         };
         self.pop_type_parameter_scope();
-        let ty = result?;
+        let mut ty = result?;
+        if type_params.is_empty() {
+            ty = self.ctx.krate.types.close_recursion(name, ty);
+        }
         let names_brand_class = names_brand_class?;
         if is_callable_object {
             self.types.mark_callable_object_alias(name);

@@ -39,6 +39,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.dynamic_method_call(call, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.attribute_by_name(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.member_value_method(call, body, type_hint)? {
             return Ok(expr);
         }
@@ -77,6 +80,9 @@ impl ModuleBuilder<'_> {
         }
         if let Some(expr) = self.functools_reduce_call(call, body)? {
             return Ok(expr);
+        }
+        if let Some(made) = self.keyed_alike(call) {
+            return self.keyed_alike_expression(&made, call.range(), type_hint, body);
         }
         if let Some(expr) = self.generator_send_call_expression(call, body)? {
             return Ok(expr);
@@ -2006,7 +2012,7 @@ impl ModuleBuilder<'_> {
                         continue;
                     };
                     let expected = self.instantiate(param, instantiation);
-                    let received = ready.and_then(|_| self.callable_type(expected)).map(|function| function.params.clone());
+                    let received = ready.and_then(|_| self.received_at(item, expected));
                     let closure = self.function_item_closure(item, arg, received.as_deref(), body)?;
                     args[index] = Some(closure);
                     if ready.is_none() {

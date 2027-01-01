@@ -168,6 +168,18 @@ fn see_dynamic<'mir>(
             step: PyCallStep::Held,
             ..
         } => found.push(pass(None)),
+        Rvalue::PyCallBinding {
+            step: PyCallStep::Method { method },
+            args,
+        } => {
+            if STORING_METHODS.contains(&method.as_str())
+                && let Some(receiver) = args.first()
+            {
+                found.push(write(receiver, PropertyKey::Computed));
+            }
+            found.push(pass(None));
+            found.extend(taken_by_method(mir, method).map(|ty| pass(Some(ty))));
+        }
         Rvalue::PyValueRead {
             value: read,
             target,

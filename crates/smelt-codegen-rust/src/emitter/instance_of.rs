@@ -107,12 +107,20 @@ impl FunctionEmitter<'_> {
     }
 
     /// [`Self::instance_of_expr`] for a value with at most one optional layer.
-    fn single_absence_instance_of_expr(
+    pub(super) fn single_absence_instance_of_expr(
         &self,
         value: &RustExpr,
         value_ty: TypeId,
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
+        // Which class an error is of belongs to the value, not to its type.
+        if self.is_object_handle_type(value_ty) {
+            return self.single_absence_instance_of_expr(
+                &RustExpr::reference(value.postfix(".value()").into_string()),
+                self.type_id(Type::Unknown)?,
+                class,
+            );
+        }
         let class_name = self.symbol_name(class)?;
         if let Some(check) = self.union_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
@@ -593,15 +601,10 @@ impl FunctionEmitter<'_> {
                 ),
             )));
         }
-        // `AbortController`/`AbortSignal` erase to marker-bearing records (see
-        // `abort_controller_constructor_expression`). They are recognized by
-        // their `__smelt_abortcontroller` / `__smelt_abortsignal` markers on the
-        // erased object, whether the static value type is dynamic (`unknown`,
-        // generics, unions) or the erased abort class itself.
         // Marker-only host builtins (WeakMap/WeakSet/DataView/SharedArrayBuffer/
         // File) erase to records carrying a dedicated identity marker (see
         // `marker_only_builtin_constructor_expression` in the frontend). They
-        // share the abort-marker recognition path: a dynamic or erased-class
+        // are recognized by that marker: a dynamic or erased-class
         // value resolves `instanceof X` through its marker key.
         // Boxed primitive wrappers (`Boolean`/`String`) share the same marker
         // recognition path: a primitive `true`/`"a"` erases to `SmeltUnknown::Bool`
@@ -609,7 +612,7 @@ impl FunctionEmitter<'_> {
         // correct `false`, while a boxed wrapper object carrying the dedicated
         // marker resolves to `true`.
         // Every modeled host object and boxed primitive wrapper — including the
-        // helper-backed AbortController/AbortSignal entries — resolves its marker
+        // abort classes, whose typed handle holds such a record — resolves its marker
         // through the shared `smelt_stdlib::host_object` registry, so this `instanceof` path
         // cannot drift from the frontend construction path or the runtime for-in
         // filter. (`ArrayBuffer`/`Blob`/`Number` are already handled by dedicated
@@ -1068,7 +1071,7 @@ impl FunctionEmitter<'_> {
 /// the set from the tag keeps the subclass relation in the registry rather than
 /// hard-coded at this call site, and returns `None` for names that are not
 /// modeled host objects so the caller falls through to its class dispatch.
-fn host_instance_markers(class_name: &str) -> Option<Vec<&'static str>> {
+pub(super) fn host_instance_markers(class_name: &str) -> Option<Vec<&'static str>> {
     let markers = smelt_stdlib::HOST_OBJECTS
         .iter()
         .filter(|entry| entry.class_name == class_name || entry.to_string_tag == class_name)

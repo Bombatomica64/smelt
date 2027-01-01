@@ -28,6 +28,7 @@ fn a_class_method_is_of_the_class_called_on() -> TestResult {
 #[test]
 fn a_property_stands_for_an_attribute_of_a_base() -> TestResult {
     for name in [
+        "property_beside_own_attributes",
         "property_of_a_narrower_type",
         "property_of_a_second_base",
         "property_over_an_unset_attribute",

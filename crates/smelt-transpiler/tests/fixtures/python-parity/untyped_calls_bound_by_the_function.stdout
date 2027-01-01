@@ -1,0 +1,17 @@
+120
+123
+210
+TypeError add() missing 1 required positional argument: 'a'
+TypeError add() takes from 1 to 2 positional arguments but 3 were given
+TypeError add() got multiple values for argument 'a'
+TypeError add() got an unexpected keyword argument 'z'
+(1, 2) {'x': 'y'}
+HI BOB (1, 2) {'Z': 1}
+TypeError Greeter.__call__() missing 1 required positional argument: 'name'
+6
+3
+YO ANN (1, 2) {}
+yo bo yo bo
+__main__.add() got multiple values for keyword argument 'b'
+6 15 6
+129 () {'x': 'q'}

@@ -21,7 +21,7 @@
     reason = "the crate root exposes this seam to the lowering builder"
 )]
 
-use ruff_text_size::TextSize;
+use ruff_text_size::{TextRange, TextSize};
 
 /// Types resolved by `ty` for the module currently being lowered.
 ///
@@ -112,6 +112,39 @@ impl ResolvedTypes {
         }
     }
 
+    /// The type that the call at `range` answers, one of a function whose type says that
+    /// and not what it takes (`Callable[..., R]`).
+    #[must_use]
+    pub(crate) fn open_answer_at(&self, range: TextRange) -> Option<&str> {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()
+                .and_then(|inner| inner.open_answer_at(range))
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, range);
+            None
+        }
+    }
+
+    /// Whether the module asks a value with no type of its own for the attribute `name`.
+    #[must_use]
+    pub(crate) fn asks_untyped_for(&self, name: &str) -> bool {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|types| types.untyped_attributes().contains(name))
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, name);
+            false
+        }
+    }
+
     /// Return the spellings of the types that reach what the annotation at `offset`,
     /// an abstract collection, annotates; none where one is not known.
     #[must_use]
@@ -186,6 +219,23 @@ impl ResolvedTypes {
         #[cfg(feature = "ty")]
         {
             self.inner.as_ref()?.display_item_type_at(offset.to_u32())
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, offset);
+            None
+        }
+    }
+
+    /// Return the `ty`-resolved type spelling of the object whose attribute, a
+    /// container that is given something, has its name at `offset`.
+    #[must_use]
+    pub(crate) fn attribute_owner_type_at(&self, offset: TextSize) -> Option<&str> {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()?
+                .attribute_owner_type_at(offset.to_u32())
         }
         #[cfg(not(feature = "ty"))]
         {

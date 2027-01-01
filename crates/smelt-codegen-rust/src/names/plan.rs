@@ -94,6 +94,8 @@ pub(crate) struct RustNames {
     fields: HashMap<Symbol, RustIdent>,
     /// The enums of the literal unions, by their number.
     variants: Vec<VariantNames>,
+    /// The enums of the unions that are part of themselves.
+    recursive: HashMap<TypeId, RustName>,
 }
 
 impl RustNames {
@@ -136,6 +138,11 @@ impl RustNames {
             .iter()
             .map(|union| VariantNames::claim(union, &mut types_scope))
             .collect();
+        let mut recursive = HashMap::new();
+        for (union, declared) in mir.types.recursive_unions() {
+            let name = types_scope.claim(symbol_text(mir, *declared)?);
+            recursive.insert(*union, name);
+        }
 
         let functions = plan_free_functions(mir, none_ty)?;
         let functions_by_name = functions
@@ -150,6 +157,7 @@ impl RustNames {
                 .values()
                 .chain(types.values())
                 .chain(variants.iter().map(|union| &union.name))
+                .chain(recursive.values())
                 .map(RustName::as_str),
         );
         let fields = plan_fields(mir)?;
@@ -163,6 +171,7 @@ impl RustNames {
             body_visible,
             fields,
             variants,
+            recursive,
         })
     }
 
@@ -171,6 +180,11 @@ impl RustNames {
         self.types
             .get(&symbol)
             .ok_or_else(|| EmitError::new("type name requested for an undeclared type"))
+    }
+
+    /// The Rust name of `union`, a union that is part of itself.
+    pub(crate) fn recursive_union(&self, union: TypeId) -> Option<&RustName> {
+        self.recursive.get(&union)
     }
 
     /// The names of the literal union with the number `union`.

@@ -44,7 +44,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use smelt_hir::{Absence, DictProjectionOp, Symbol, Type, TypeId};
+use smelt_hir::{Absence, DictProjectionOp, Step, Symbol, Type, TypeId};
 
 use crate::{
     BasicBlock, Callee, LocalDecl, LocalId, Mir, MirInterface, Operand, Place, Rvalue, Statement,
@@ -146,6 +146,20 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             observation.deep,
         )) {
             continue;
+        }
+        // An error made without a `cause` has none, whatever type it is asked through.
+        if observation.key.as_deref().is_none_or(|key| key == "cause") {
+            for class in mir
+                .classes
+                .iter()
+                .filter(|class| has_built_in_base(mir, class))
+            {
+                let cause = class.fields.iter().find(|field| {
+                    program.source_name(field.name) == Some("cause")
+                        && program.admits_undefined(field)
+                });
+                marked.extend(cause.map(|field| (class.name.0, field.name.0)));
+            }
         }
         let mut records = Vec::new();
         let erased_receiver = if observation.deep {
@@ -500,30 +514,21 @@ impl<'a> Program<'a> {
     /// types, an erased slot. A record's own fields are not looked into (a
     /// record value is converted as a whole where it meets one), nor a
     /// function signature.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn holds_erased_slot(&self, ty: TypeId) -> bool {
         if let Some(found) = self.erased.borrow().get(&ty) {
             return *found;
         }
-        let found = self.holds_erased_slot_at(ty, 0);
+        let found = self.mir.types.search(ty, |_, kind| match kind {
+            _ if is_erased_type(Some(kind)) => Step::Found,
+            Type::Class { .. } | Type::Function(_) => Step::Past,
+            _ => Step::Into,
+        });
         self.erased.borrow_mut().insert(ty, found);
         found
-    }
-
-    /// [`Self::holds_erased_slot`] at recursion depth `depth`.
-    fn holds_erased_slot_at(&self, ty: TypeId, depth: usize) -> bool {
-        if depth > MAX_DEPTH {
-            return false;
-        }
-        let found = self.mir.types.get(ty);
-        if is_erased_type(found) {
-            return true;
-        }
-        match found {
-            Some(Type::Class { .. } | Type::Function(_)) | None => false,
-            Some(other) => other
-                .children()
-                .any(|child| self.holds_erased_slot_at(child, depth.saturating_add(1))),
-        }
     }
 
     /// Every record a value of type `ty` holds at any depth: its own, those

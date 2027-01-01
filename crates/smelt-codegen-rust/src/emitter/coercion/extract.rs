@@ -574,9 +574,9 @@ impl FunctionEmitter<'_> {
                 taken.delimited()
             ));
             if has_boxes && matches!(kind, "Number" | "String") {
-                let read = RustExpr::atom("smelt_value");
-                let taken = self.rendered_at_type(&read, *member, target, &scope)?;
-                arms.push_str(&boxed_arm(kind, taken.delimited()));
+                let unboxed = RustExpr::atom("smelt_value");
+                let converted = self.rendered_at_type(&unboxed, *member, target, &scope)?;
+                arms.push_str(&boxed_arm(kind, converted.delimited()));
             }
         }
         for (admitted, absence) in [

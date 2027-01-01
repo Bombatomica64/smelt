@@ -198,6 +198,7 @@ pub const TYPESCRIPT_CALLS: &[CallRecognition] = &[
     static_call("Response", "redirect", RuleId::TsResponseStatic),
     static_call("Response", "error", RuleId::TsResponseStatic),
     static_call("AbortSignal", "timeout", RuleId::TsAbortSignalTimeout),
+    static_call("AbortSignal", "any", RuleId::TsAbortSignalAny),
     free("randomUUID", RuleId::TsCryptoRandomUuid),
     free("getRandomValues", RuleId::TsCryptoGetRandomValues),
 ];

@@ -460,7 +460,7 @@ fn smelt_hash_algorithm(name: &str) -> Option<SmeltHashAlgorithm> {
 /// `createHash(algorithm)`: a fresh hash, or Node's `Digest method not supported`.
 #[allow(dead_code)]
 fn smelt_hash_create(algorithm: &(impl SmeltHostText + ?Sized)) -> Result<SmeltHash, Box<dyn ::std::error::Error>> { let algorithm = algorithm.host_text(); let algorithm: &str = &algorithm;
-    let Some(algorithm) = smelt_hash_algorithm(algorithm) else { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("Error".into())), ("message".to_owned(), SmeltUnknown::String("Digest method not supported".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) };
+    let Some(algorithm) = smelt_hash_algorithm(algorithm) else { return Err(smelt_throw(smelt_error_object("Error", "Digest method not supported"))) };
     Ok(SmeltHash { id: smelt_next_object_id(), state: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltHashState::Open { algorithm, data: Vec::new() })) })
 }
 
@@ -469,7 +469,7 @@ fn smelt_hash_create(algorithm: &(impl SmeltHostText + ?Sized)) -> Result<SmeltH
 fn smelt_hash_update_bytes(hash: &SmeltHash, bytes: &[u8]) -> Result<SmeltHash, Box<dyn ::std::error::Error>> {
     match &mut *hash.state.borrow_mut() {
         SmeltHashState::Open { data, .. } => data.extend_from_slice(bytes),
-        SmeltHashState::Finalized => return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("Error".into())), ("message".to_owned(), SmeltUnknown::String("Digest already called".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))),
+        SmeltHashState::Finalized => return Err(smelt_throw(smelt_error_object("Error", "Digest already called"))),
     }
     Ok(hash.clone())
 }
@@ -477,7 +477,7 @@ fn smelt_hash_update_bytes(hash: &SmeltHash, bytes: &[u8]) -> Result<SmeltHash, 
 /// `hash.update(text, inputEncoding)`.
 #[allow(dead_code)]
 fn smelt_hash_update_text(hash: &SmeltHash, text: &(impl SmeltHostText + ?Sized), encoding: &(impl SmeltHostText + ?Sized)) -> Result<SmeltHash, Box<dyn ::std::error::Error>> { let text = text.host_text(); let text: &str = &text; let encoding = encoding.host_text(); let encoding: &str = &encoding;
-    let Some(bytes) = smelt_encoded_text_bytes(text, encoding) else { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("The argument 'encoding' is invalid for data of odd length. Received 'hex'".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) };
+    let Some(bytes) = smelt_encoded_text_bytes(text, encoding) else { return Err(smelt_throw(smelt_error_object("TypeError", "The argument 'encoding' is invalid for data of odd length. Received 'hex'"))) };
     smelt_hash_update_bytes(hash, &bytes)
 }
 
@@ -486,7 +486,7 @@ fn smelt_hash_update_text(hash: &SmeltHash, text: &(impl SmeltHostText + ?Sized)
 fn smelt_hash_digest_bytes(hash: &SmeltHash) -> Result<Vec<u8>, Box<dyn ::std::error::Error>> {
     use sha2::Digest as _;
     let state = ::std::mem::replace(&mut *hash.state.borrow_mut(), SmeltHashState::Finalized);
-    let SmeltHashState::Open { algorithm, data } = state else { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("Error".into())), ("message".to_owned(), SmeltUnknown::String("Digest already called".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) };
+    let SmeltHashState::Open { algorithm, data } = state else { return Err(smelt_throw(smelt_error_object("Error", "Digest already called"))) };
     Ok(match algorithm {
         SmeltHashAlgorithm::Md5 => md5::Md5::digest(&data).to_vec(),
         SmeltHashAlgorithm::Sha1 => sha1::Sha1::digest(&data).to_vec(),
@@ -532,7 +532,7 @@ fn smelt_hash_bytes_text(bytes: &[u8], encoding: &str) -> Option<String> {
 #[allow(dead_code)]
 fn smelt_hash_digest_text(hash: &SmeltHash, encoding: &(impl SmeltHostText + ?Sized)) -> Result<String, Box<dyn ::std::error::Error>> { let encoding = encoding.host_text(); let encoding: &str = &encoding;
     let bytes = smelt_hash_digest_bytes(hash)?;
-    match smelt_hash_bytes_text(&bytes, encoding) { Some(text) => Ok(text), None => Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("The digest encoding answers a Buffer, not a string".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+    match smelt_hash_bytes_text(&bytes, encoding) { Some(text) => Ok(text), None => Err(smelt_throw(smelt_error_object("TypeError", "The digest encoding answers a Buffer, not a string"))) }
 }
 
 // @smelt:item-end

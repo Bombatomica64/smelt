@@ -360,7 +360,9 @@ return_ty,
         let item_id = self.ctx.krate.push_item(item);
         self.items.insert(name_str.to_owned(), item_id);
         self.exports.insert(name_str.to_owned(), item_id);
-        self.record_call_shape(item_id, CallShape { parameters: call_shape((self.module_name(), name_str.to_owned()), &func.parameters), variadics });
+        // A copy is the function it is made from.
+        let callee = self.written_function_of(name_str).unwrap_or_else(|| name_str.to_owned());
+        self.record_call_shape(item_id, CallShape { parameters: call_shape((self.module_name(), callee), &func.parameters), variadics });
         Ok(item_id)
     }
 

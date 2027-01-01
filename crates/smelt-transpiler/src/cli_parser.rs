@@ -83,6 +83,13 @@ pub enum Command {
     #[command(hide = true)]
     Serve,
 
+    /// Write the runtime each need brings alone, as `<folder>/<need>.rs`
+    #[command(hide = true)]
+    RuntimeByNeed {
+        /// Folder to write to. A file that already has the text is left alone.
+        folder: String,
+    },
+
     /// Scaffold a new smelt project in a directory of that name
     New {
         /// Project name

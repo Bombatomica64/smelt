@@ -726,7 +726,7 @@ fn smelt_promise_any<T: Clone + 'static>(entries: Vec<SmeltFuture<T>>) -> SmeltF
     any
 }
 /// The `AggregateError` `Promise.any` rejects with when every entry rejected.
-fn smelt_aggregate_error(reasons: Vec<SmeltUnknown>) -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("AggregateError".into())), ("message".to_owned(), SmeltUnknown::String("All promises were rejected".into())), ("errors".to_owned(), SmeltUnknown::Array(reasons.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+fn smelt_aggregate_error(reasons: Vec<SmeltUnknown>) -> SmeltUnknown { let made = smelt_error_object("AggregateError", "All promises were rejected"); if let SmeltUnknown::Object(object) = &made { object.insert("errors".to_owned(), SmeltUnknown::Array(reasons.into())); } made }
 
 // @smelt:item-end
 

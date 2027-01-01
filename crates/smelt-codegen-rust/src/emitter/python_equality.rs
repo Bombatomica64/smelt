@@ -6,7 +6,7 @@
 //! the others: their items are compared one by one, each pair by the rule of its
 //! two types, so no item is erased and no number is rounded.
 
-use smelt_hir::{BinOp, Language, PyEnumData, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Language, PyEnumData, Step, Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClassProtocol, Operand};
 
 use super::object_equality::{
@@ -20,8 +20,8 @@ use crate::rust::RustExpr;
 /// How two containers of different Python types compare, item by item.
 ///
 /// The tree is finite: it follows both types only as deep as they differ, and
-/// two types that name themselves are one Rust type or have an `__eq__` of
-/// their own.
+/// two classes that name themselves are one Rust type or have an `__eq__` of
+/// their own. Two unions that are part of themselves compare as Python values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ContainerEquality {
     /// No value of the one type equals one of the other.
@@ -227,16 +227,19 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether every part of `ty` that `==` reads has a type of its own.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn is_compared_typed(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            None | Some(Type::Unknown | Type::TypeParam { .. }) => false,
-            Some(Type::Union(_)) => self
-                .concrete_union_members(ty)
-                .is_some_and(|members| members.iter().all(|item| self.is_compared_typed(*item))),
-            // A callable and a class carry their own storage.
-            Some(Type::Function(_) | Type::Class { .. }) => true,
-            Some(kind) => kind.children().all(|child| self.is_compared_typed(child)),
-        }
+        !self.mir.types.search(ty, |part, kind| match kind {
+            Type::Unknown | Type::TypeParam { .. } => Step::Found,
+            Type::Union(_) => self
+                .concrete_union_members(part)
+                .map_or(Step::Found, Step::each),
+            Type::Function(_) | Type::Class { .. } => Step::Past,
+            _ => Step::Into,
+        })
     }
 
     /// The body of `eq` of the enum of a Python union of `members`: the two held
@@ -339,7 +342,10 @@ impl FunctionEmitter<'_> {
             self.find_component(ty, |found| matches!(found, Type::Function(_)).then_some(()))
                 .is_some()
         };
-        if place == Place::Inside && (is_any(left) || is_any(right)) {
+        let is_recursive = |ty| self.mir.types.is_part_of_itself(ty);
+        if place == Place::Inside && (is_any(left) || is_any(right))
+            || is_recursive(left) && is_recursive(right)
+        {
             let is_comparable = !holds_function(left) && !holds_function(right);
             return is_comparable.then_some(ContainerEquality::Dynamic);
         }

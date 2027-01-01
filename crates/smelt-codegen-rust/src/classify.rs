@@ -80,7 +80,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{PyInstanceTarget, Symbol, Type};
+use smelt_hir::{PyInstanceTarget, Step, Symbol, Type};
 use smelt_mir::{
     Constant, HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
 };
@@ -522,35 +522,36 @@ impl<'a> ByValueGraph<'a> {
 
     /// Collect the by-value shapes of `ty` into `shapes`, and the type
     /// parameters it holds by value into `params`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn collect(&self, ty: smelt_hir::TypeId, shapes: &mut Vec<Symbol>, params: &mut Vec<Symbol>) {
-        match self.mir.types.get(ty) {
-            Some(Type::Optional(inner, _)) => self.collect(*inner, shapes, params),
-            Some(Type::Tuple(items) | Type::Union(items)) => {
-                for item in items {
-                    self.collect(*item, shapes, params);
-                }
+        self.mir.types.search(ty, |_, kind| match kind {
+            Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+            Type::TypeParam { name } => {
+                params.push(*name);
+                Step::Past
             }
-            Some(Type::TypeParam { name, .. }) => params.push(*name),
-            Some(Type::Class { name, args }) => {
+            Type::Class { name, args } => {
                 let Some((declared, _)) = self.shapes.get(name) else {
-                    return;
+                    return Step::Past;
                 };
                 if self.references.contains(name) {
-                    return;
+                    return Step::Past;
                 }
                 shapes.push(*name);
-                // A type argument is stored by value exactly where the shape
-                // stores its parameter by value (`Box<T> { v: T }`, not
-                // `Holder<T> { items: T[] }`).
                 let held = self.held.get(name);
-                for (param, arg) in declared.iter().zip(args) {
-                    if held.is_some_and(|stored| stored.contains(param)) {
-                        self.collect(*arg, shapes, params);
-                    }
-                }
+                let is_held = |param| held.is_some_and(|stored| stored.contains(param));
+                let given = declared.iter().zip(args);
+                Step::each(
+                    given
+                        .filter(|(param, _)| is_held(*param))
+                        .map(|(_, arg)| arg),
+                )
             }
-            _ => {}
-        }
+            _ => Step::Past,
+        });
     }
 }
 
@@ -1063,7 +1064,7 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
             (None, None) => continue,
         };
         for field in fields {
-            for_each_held_record(mir, field.ty, 0, &mut |held| {
+            for_each_held_record(mir, field.ty, |held| {
                 if liftable(held) {
                     viewed.push(held);
                 }
@@ -1132,41 +1133,35 @@ fn writes_typed_dictionaries(mir: &Mir) -> bool {
 /// Call `held(record)` for every record type a value of type `ty` holds by
 /// value: `ty` itself or, at any depth, its element types. A function's
 /// signature is not looked into.
-fn for_each_held_record(
-    mir: &Mir,
-    ty: smelt_hir::TypeId,
-    depth: usize,
-    held: &mut impl FnMut(Symbol),
-) {
-    if depth > 8 {
-        return;
-    }
-    match mir.types.get(ty) {
-        Some(Type::Class { name, .. }) => held(*name),
-        Some(Type::Function(_)) | None => {}
-        Some(other) => {
-            for child in other.children() {
-                for_each_held_record(mir, child, depth.saturating_add(1), held);
-            }
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
+fn for_each_held_record(mir: &Mir, ty: smelt_hir::TypeId, mut held: impl FnMut(Symbol)) {
+    mir.types.search(ty, |_, kind| match kind {
+        Type::Class { name, .. } => {
+            held(*name);
+            Step::Past
         }
-    }
+        Type::Function(_) => Step::Past,
+        _ => Step::Into,
+    });
 }
 
 /// Whether a value of type `ty` holds, at any depth of its element types, a
 /// slot an object crosses into erased: `unknown`/`any`, a type parameter, or a
 /// dictionary. A record's own fields are not looked into (a record is a
 /// record), nor a function's signature (a call is judged at the call).
-fn holds_erased_slot(mir: &Mir, ty: smelt_hir::TypeId, depth: usize) -> bool {
-    if depth > 8 {
-        return false;
-    }
-    match mir.types.get(ty) {
-        Some(Type::Unknown | Type::TypeParam { .. } | Type::Dict(_, _)) => true,
-        Some(Type::Class { .. } | Type::Function(_)) | None => false,
-        Some(other) => other
-            .children()
-            .any(|child| holds_erased_slot(mir, child, depth.saturating_add(1))),
-    }
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
+fn holds_erased_slot(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    mir.types.search(ty, |_, kind| match kind {
+        Type::Unknown | Type::TypeParam { .. } | Type::Dict(_, _) => Step::Found,
+        Type::Class { .. } | Type::Function(_) => Step::Past,
+        _ => Step::Into,
+    })
 }
 
 /// Call `beside(record)` for every record value an operation reads next to an
@@ -1211,7 +1206,7 @@ fn for_each_record_beside_an_erased_container(mir: &Mir, mut beside: impl FnMut(
             let mut records = Vec::new();
             let mut erased = match statement {
                 Statement::Assign { dest, .. } => {
-                    local_ty(locals, *dest).is_some_and(|ty| holds_erased_slot(mir, ty, 0))
+                    local_ty(locals, *dest).is_some_and(|ty| holds_erased_slot(mir, ty))
                 }
                 // A projected target's container is visited below as the
                 // statement's base read, and a fused entry update's `current`
@@ -1235,7 +1230,7 @@ fn for_each_record_beside_an_erased_container(mir: &Mir, mut beside: impl FnMut(
                     Some(Type::Class { name, .. }) if is_record_type_symbol(mir, *name) => {
                         records.push(*name);
                     }
-                    _ => erased |= holds_erased_slot(mir, ty, 0),
+                    _ => erased |= holds_erased_slot(mir, ty),
                 }
             });
             if erased {

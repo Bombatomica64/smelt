@@ -1499,7 +1499,7 @@ fn with_erased_unions(
     use smelt_hir::Type;
     match mir.types.get(declared) {
         Some(Type::Union(_))
-            if crate::deep_equality::mentions_type_param(mir, declared, 0)
+            if mir.types.mentions_type_param(declared)
                 && !context.is_stored_union(mir, declared) =>
         {
             mir.types.intern_late(Type::Unknown)
