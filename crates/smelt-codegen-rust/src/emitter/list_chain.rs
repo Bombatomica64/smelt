@@ -13,7 +13,7 @@
 //! iterator too, and needs no index.
 //!
 //! The items are those the list would have: a number list keeps the holes `map` leaves
-//! and has none after `filter`, as [`FunctionEmitter::hole_skip`] says.
+//! and has none after `filter`.
 
 use super::*;
 use crate::rust::RustExpr;
@@ -28,6 +28,8 @@ pub(super) struct ListChain {
     pub(super) items: String,
     /// Whether it gives references to the items of a list that exists.
     pub(super) is_lent: bool,
+    /// Whether an item may be the hole of a `number[]`.
+    pub(super) has_holes: bool,
     /// How many callbacks are bound.
     count: usize,
 }
@@ -120,6 +122,7 @@ impl FunctionEmitter<'_> {
                     list_read_expr(&self.operand_borrow_expr(list)?).tight()
                 ),
                 is_lent: true,
+                has_holes: self.may_hold_holes(item_ty),
                 count: 0,
             },
         };
@@ -139,12 +142,11 @@ impl FunctionEmitter<'_> {
         let arguments = self.item_arguments(function_ty, item_ty, is_given)?;
         let call = self.callback_answer(&name, function_ty, &arguments);
         let takes_index = function_ty.params.len() > 1;
-        let has_holes = self.indexes_utf16() && self.mir.types.get(item_ty) == Some(&Type::Float);
         let items = &before.items;
         let (step, is_lent) = match op {
             ListCallbackOp::Filter => {
                 let kept = self.callback_truth(&call, function_ty)?;
-                let test = if has_holes {
+                let test = if before.has_holes {
                     format!("!smelt_is_number_hole(*smelt_item) && {}", kept.delimited())
                 } else {
                     kept.into_string()
@@ -166,7 +168,7 @@ impl FunctionEmitter<'_> {
                     let value = self.mapped_value(&call, function_ty, dest_item_ty)?;
                     // A hole stays one, and is not given to the callback.
                     let keeps_holes =
-                        has_holes && self.mir.types.get(dest_item_ty) == Some(&Type::Float);
+                        before.has_holes && self.mir.types.get(dest_item_ty) == Some(&Type::Float);
                     let answer = if keeps_holes {
                         format!(
                             "if smelt_is_number_hole({item}) {{ {hole} }} else {{ {value} }}",
@@ -209,6 +211,8 @@ impl FunctionEmitter<'_> {
             steps,
             items: format!("{items}{step}"),
             is_lent,
+            // `filter` skips them.
+            has_holes: op != ListCallbackOp::Filter && self.may_hold_holes(dest_item_ty),
             count,
         })
     }

@@ -15,7 +15,9 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::Type;
 
 use super::{Analysis, BodyFacts, HazardRoute, Site, for_each_site, site_value};
-use crate::{BodyKey, LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator};
+use crate::{
+    BodyKey, BodyOwner, LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
+};
 
 /// One statement that reads captured variables the code it runs may write.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,7 +158,7 @@ pub(super) fn written_captures(mir: &Mir) -> HashSet<(BodyKey, LocalId)> {
     loop {
         let before = written.len();
         for closure in &mir.closures {
-            let Some(creator) = creators.get(&BodyKey::Closure(closure.id)) else {
+            let Some(creator) = creators.get(&BodyOwner::Closure(closure.id)) else {
                 continue;
             };
             for capture in &closure.captures {
@@ -164,7 +166,7 @@ pub(super) fn written_captures(mir: &Mir) -> HashSet<(BodyKey, LocalId)> {
                     continue;
                 };
                 let inside = (BodyKey::Closure(closure.id), target);
-                let outside = (*creator, capture.source_local);
+                let outside = (BodyKey::from(*creator), capture.source_local);
                 if written.contains(&inside) || written.contains(&outside) {
                     written.insert(inside);
                     written.insert(outside);
@@ -192,20 +194,12 @@ const fn stored_through(statement: &Statement) -> Option<LocalId> {
 }
 
 /// The body that builds each closure.
-fn closure_creators(mir: &Mir) -> HashMap<BodyKey, BodyKey> {
-    let functions = mir
-        .functions
-        .iter()
-        .map(|function| (BodyKey::Function(function.id), &function.blocks));
-    let closures = mir
-        .closures
-        .iter()
-        .map(|closure| (BodyKey::Closure(closure.id), &closure.blocks));
+pub(crate) fn closure_creators(mir: &Mir) -> HashMap<BodyOwner, BodyOwner> {
     let mut creators = HashMap::new();
-    for (key, blocks) in functions.chain(closures) {
-        for_each_site(blocks, |_, statement, terminator| {
+    for body in mir.bodies() {
+        for_each_site(body.blocks, |_, statement, terminator| {
             if let Some(Rvalue::Closure { id, .. }) = site_value(statement, terminator) {
-                creators.insert(BodyKey::Closure(*id), key);
+                creators.insert(BodyOwner::Closure(*id), body.owner);
             }
         });
     }

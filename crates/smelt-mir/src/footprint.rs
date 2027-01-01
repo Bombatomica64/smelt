@@ -8,11 +8,12 @@
 //!
 //! # What is counted
 //!
-//! The kinds ([`Cells`]) are coarse: the buffers of all lists are one kind, those
-//! of all maps, sets and records keyed by name another, and a field of an object is
+//! The kinds ([`Cells`]) are coarse: lists are told apart by what sort of items they
+//! have ([`Items`]), maps, sets and records keyed by name are one kind, and a field of an object is
 //! told apart by its name alone. So two pieces that only share the kind are taken
-//! to share the storage. The variables that closures share are not counted here:
-//! a closure's captures name them ([`crate::list_chains`]).
+//! to share the storage. A variable that closures share is told apart by the body that
+//! declares it. One that the code itself declares is new for each call, and not
+//! counted.
 //!
 //! # What is known
 //!
@@ -24,8 +25,10 @@
 //! * does not throw. A throw is not rare in itself, but a piece that throws has
 //!   to be the only one that does anything, which [`Footprint::is_quiet`] is asked.
 //!
-//! A static call is as its callee does, and a list method as its callback does. A
-//! function that comes to call itself, and a loop, may not end.
+//! A static call is as its callee does, and a list method as its callback does. So is
+//! a call of a variable that only ever holds the one closure, as the `many` of
+//! `const many = (r: Row) => r.qty > 2`. A function that comes to call itself, and a
+//! loop, may not end.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -35,15 +38,16 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Language, PrimitiveCastOp, Symbol, Type, TypeId, type_normalize};
+use smelt_hir::{Language, PrimitiveCastOp, Symbol, Type, TypeId, TypeInterner, type_normalize};
 
 use crate::getters::makes_erased_getters;
+use crate::list_borrow::{ListWrites, closure_creators};
 use crate::list_escape::overridable_methods;
 use crate::opt::{Effects, capture_types};
 use crate::stored_fields::StoredFields;
 use crate::{
-    BasicBlock, BodyOwner, BuiltinFn, Callee, ClosureId, IndexBounds, LocalId, LocalInit, Mir,
-    MirBody, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BodyOwner, BuiltinFn, Callee, ClosureId, IndexBounds, LocalId, LocalInit,
+    LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// Kinds of storage that code outside a piece of code can reach too.
@@ -51,41 +55,98 @@ use crate::{
 pub(crate) struct Cells {
     /// Any storage at all.
     any: bool,
-    /// The buffer of a list.
-    lists: bool,
+    /// The buffers of the lists with such items.
+    lists: Items,
     /// The entries of a map, a set or a record keyed by name.
     entries: bool,
     /// The fields of objects, by name.
     fields: HashSet<Symbol>,
+    /// The variables that closures capture, by the body that declares them.
+    variables: HashSet<Variable>,
 }
+
+/// What sort of items a list has, one bit for each that it may be. A list of one sort
+/// is never a list of another: what gives a list another type copies it. A list of `any`
+/// may be all of them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Items(u8);
+
+impl Items {
+    /// No list.
+    const NONE: Self = Self(0);
+    /// Numbers.
+    const NUMBERS: Self = Self(1);
+    /// Strings.
+    const TEXTS: Self = Self(2);
+    /// Booleans.
+    const TRUTHS: Self = Self(4);
+    /// Objects, lists among them.
+    const OBJECTS: Self = Self(8);
+    /// Any of them.
+    const ANY: Self = Self(15);
+
+    /// Those of a list of the type `list`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a type that is not named may hold any item"
+    )]
+    fn of(types: &TypeInterner, list: Option<&Type>) -> Self {
+        let Some(Type::List(item)) = list else {
+            return Self::ANY;
+        };
+        match types.get(*item) {
+            Some(Type::Int | Type::PyInt | Type::Float | Type::FixedInt(_)) => Self::NUMBERS,
+            Some(Type::String | Type::PyStr | Type::Variants(_)) => Self::TEXTS,
+            Some(Type::Bool) => Self::TRUTHS,
+            Some(
+                Type::Class { .. }
+                | Type::List(_)
+                | Type::Tuple(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+                | Type::Set(_),
+            ) => Self::OBJECTS,
+            _ => Self::ANY,
+        }
+    }
+}
+
+/// A variable, by the body that declares it.
+type Variable = (BodyOwner, LocalId);
 
 impl Cells {
     /// Whether there are none.
     pub(crate) fn is_empty(&self) -> bool {
-        !self.any && !self.lists && !self.entries && self.fields.is_empty()
+        !self.any
+            && self.lists == Items::NONE
+            && !self.entries
+            && self.fields.is_empty()
+            && self.variables.is_empty()
     }
 
     /// Whether something may be in both.
     pub(crate) fn meet(&self, other: &Self) -> bool {
         (self.any && !other.is_empty())
             || (other.any && !self.is_empty())
-            || (self.lists && other.lists)
+            || (self.lists.0 & other.lists.0) != 0
             || (self.entries && other.entries)
             || !self.fields.is_disjoint(&other.fields)
+            || !self.variables.is_disjoint(&other.variables)
     }
 
     /// Adds those of `other`.
     fn add(&mut self, other: &Self) {
         self.any |= other.any;
-        self.lists |= other.lists;
+        self.lists.0 |= other.lists.0;
         self.entries |= other.entries;
         self.fields.extend(other.fields.iter().copied());
+        self.variables.extend(other.variables.iter().copied());
     }
 
-    /// Any list.
-    fn of_lists() -> Self {
+    /// Any list with such items.
+    fn of_lists(items: Items) -> Self {
         Self {
-            lists: true,
+            lists: items,
             ..Self::default()
         }
     }
@@ -94,6 +155,14 @@ impl Cells {
     fn of_entries() -> Self {
         Self {
             entries: true,
+            ..Self::default()
+        }
+    }
+
+    /// The variable, if closures capture it.
+    fn of_variable(variable: Option<Variable>) -> Self {
+        Self {
+            variables: variable.into_iter().collect(),
             ..Self::default()
         }
     }
@@ -195,14 +264,33 @@ pub(crate) struct Footprints<'a> {
     overridable: HashSet<usize>,
     /// Whether an object without a declared class may have a getter.
     has_getters: bool,
+    /// The body that makes each closure.
+    creators: HashMap<BodyOwner, BodyOwner>,
+    /// The variables that closures capture.
+    captured: HashSet<Variable>,
+    /// Which variables closures put another value in.
+    writes: &'a ListWrites,
     /// The bodies asked for. One that is still worked out may do anything.
     known: RefCell<HashMap<BodyOwner, Footprint>>,
 }
 
 impl<'a> Footprints<'a> {
-    /// What the code of `mir` does, worked out as it is asked.
-    pub(crate) fn of(mir: &'a Mir) -> Self {
+    /// What the code of `mir` does, worked out as it is asked. `writes` knows which
+    /// variables its closures put another value in.
+    pub(crate) fn of(mir: &'a Mir, writes: &'a ListWrites) -> Self {
+        let creators = closure_creators(mir);
+        let captures = mir.closures.iter().flat_map(|closure| {
+            let creator = creators.get(&BodyOwner::Closure(closure.id)).copied();
+            let sources = closure.captures.iter().map(|it| it.source_local);
+            sources.filter_map(move |source| Some((creator?, source)))
+        });
+        let captured = captures
+            .map(|variable| declared(mir, &creators, variable))
+            .collect();
         Self {
+            creators,
+            captured,
+            writes,
             mir,
             captures: capture_types(&mir.closures),
             fields: StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
@@ -215,7 +303,11 @@ impl<'a> Footprints<'a> {
     /// What a call of the closure `id` does.
     pub(crate) fn closure(&self, id: ClosureId) -> Footprint {
         match self.mir.closure(id) {
-            Some(closure) if !closure.is_async && !closure.is_generator => {
+            Some(closure)
+                if !closure.is_async
+                    && !closure.is_generator
+                    && self.creators.contains_key(&BodyOwner::Closure(id)) =>
+            {
                 self.body(closure.as_mir_body())
             }
             _ => Footprint::anything(),
@@ -223,7 +315,7 @@ impl<'a> Footprints<'a> {
     }
 
     /// What one run of `body` does.
-    fn body(&self, body: MirBody<'a>) -> Footprint {
+    pub(crate) fn body(&self, body: MirBody<'a>) -> Footprint {
         if let Some(known) = self.known.borrow().get(&body.owner) {
             return known.clone();
         }
@@ -237,8 +329,43 @@ impl<'a> Footprints<'a> {
         if has_loop(body) {
             found.add(&Footprint::showing());
         }
+        for cells in [&mut found.reads, &mut found.writes] {
+            cells.variables.retain(|(owner, _)| *owner != body.owner);
+        }
         self.known.borrow_mut().insert(body.owner, found.clone());
         found
+    }
+
+    /// The variable `local` of `body`, if closures capture it.
+    fn variable(&self, body: MirBody<'a>, local: LocalId) -> Option<Variable> {
+        let variable = declared(self.mir, &self.creators, (body.owner, local));
+        self.captured.contains(&variable).then_some(variable)
+    }
+
+    /// The one closure that `local` of `body` ever holds.
+    pub(crate) fn held_closure(&self, body: MirBody<'_>, local: LocalId) -> Option<ClosureId> {
+        let mut variable = (body.owner, local);
+        // A name for another name, as the code that wraps a callback has; the names
+        // cannot go on for ever, or nothing is ever in them.
+        for _ in 0..8_u8 {
+            let decl = self.mir.body(variable.0)?.local_decl(variable.1)?;
+            if !matches!(decl.init, LocalInit::Definite) {
+                return None;
+            }
+            variable = declared(self.mir, &self.creators, variable);
+            let (owner, local) = variable;
+            if self.writes.is_rebound(owner, local) {
+                return None;
+            }
+            match only_value(self.mir.body(owner)?, local)? {
+                Rvalue::Closure { id, .. } => return Some(*id),
+                Rvalue::Use(
+                    Operand::Copy(Place::Local(other)) | Operand::Move(Place::Local(other)),
+                ) => variable = (owner, *other),
+                _ => return None,
+            }
+        }
+        None
     }
 
     /// What the statements and the terminator of `block` do, a return aside.
@@ -257,7 +384,11 @@ impl<'a> Footprints<'a> {
     fn statement(&self, body: MirBody<'a>, statement: &'a Statement) -> Footprint {
         match statement {
             Statement::StorageLive(_) => Footprint::default(),
-            Statement::Assign { dest, value } => self.value(body, Some(*dest), value),
+            Statement::Assign { dest, value } => {
+                let mut found = self.value(body, Some(*dest), value);
+                found.add(&self.stored(body, &Place::Local(*dest)));
+                found
+            }
             Statement::AssignPlace { place, value } => {
                 let dest = match place {
                     Place::Local(local) => Some(*local),
@@ -274,12 +405,14 @@ impl<'a> Footprints<'a> {
     /// What a store into `place` does.
     fn stored(&self, body: MirBody<'a>, place: &Place) -> Footprint {
         match place {
-            Place::Local(_) => Footprint::default(),
+            Place::Local(local) => {
+                Footprint::writing(Cells::of_variable(self.variable(body, *local)))
+            }
             Place::Field { base, field } if self.is_place(body, *base, *field) => {
                 Footprint::writing(Cells::of_field(*field))
             }
             Place::Index { base, .. } if self.is_list(body, *base) => {
-                Footprint::writing(Cells::of_lists())
+                Footprint::writing(self.items_of(body, &Operand::Copy(Place::Local(*base))))
             }
             Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
                 Footprint::anything()
@@ -305,6 +438,7 @@ impl<'a> Footprints<'a> {
                 ..
             } => {
                 found.add(&self.callee(body, callee, *dest));
+                found.add(&self.stored(body, &Place::Local(*dest)));
                 if unwind.is_some() {
                     found.add(&Footprint::showing());
                 }
@@ -337,8 +471,20 @@ impl<'a> Footprints<'a> {
                 found.add(&Footprint::showing());
                 found
             }
-            Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => Footprint::anything(),
+            Callee::Indirect(called) => self.called(body, called),
+            Callee::Builtin(_) | Callee::BaseInit(_) => Footprint::anything(),
         }
+    }
+
+    /// What a call of the function that `callee` holds does.
+    fn called(&self, body: MirBody<'a>, callee: &Operand) -> Footprint {
+        let held = callee.local().and_then(|it| self.held_closure(body, it));
+        held.map_or_else(Footprint::anything, |id| self.closure(id))
+    }
+
+    /// The items of `list`.
+    pub(crate) fn items_of(&self, body: MirBody<'a>, list: &Operand) -> Cells {
+        Cells::of_lists(Items::of(&self.mir.types, self.type_of(body, list)))
     }
 
     /// What working out `value` for `dest` does.
@@ -355,6 +501,9 @@ impl<'a> Footprints<'a> {
         reason = "an allowlist: an operation that is not named may do anything"
     )]
     fn operation(&self, body: MirBody<'a>, dest: Option<LocalId>, value: &'a Rvalue) -> Footprint {
+        if let Rvalue::ClosureCall { callee, .. } = value {
+            return self.called(body, callee);
+        }
         if value.is_fallible() {
             return Footprint::anything();
         }
@@ -362,6 +511,18 @@ impl<'a> Footprints<'a> {
         let only_scalars = || {
             let mut all = true;
             value.reads(|operand| all &= self.is_scalar(body, operand));
+            all
+        };
+        // An operator takes `undefined` and `null` too.
+        let only_scalars_or_none = || {
+            let mut all = true;
+            value.reads(|operand| {
+                all &= self.is_scalar(body, operand)
+                    || self.type_is(body, operand, |ty| match ty {
+                        Type::Optional(held, _) => self.mir.types.get(*held).is_some_and(is_scalar),
+                        _ => false,
+                    });
+            });
             all
         };
         match value {
@@ -372,7 +533,13 @@ impl<'a> Footprints<'a> {
                     .and_then(|local| body.local_decl(local))
                     .map(|it| it.ty);
                 let names_one = |ty| matches!(self.mir.types.get(ty), Some(Type::Variants(_)));
-                if slot == self.operand_type(body, operand)
+                let given = self.operand_type(body, operand);
+                let may_be_none = |ty| match self.mir.types.get(ty) {
+                    Some(Type::Optional(held, _)) => Some(*held) == given,
+                    _ => false,
+                };
+                if slot == given
+                    || slot.is_some_and(may_be_none)
                     || (self.is_scalar(body, operand) && !slot.is_some_and(names_one))
                 {
                     Footprint::default()
@@ -390,7 +557,9 @@ impl<'a> Footprints<'a> {
             Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } => {
                 match self.type_of(body, operand) {
                     Some(Type::String) => Footprint::default(),
-                    Some(Type::List(_) | Type::Tuple(_)) => Footprint::reading(Cells::of_lists()),
+                    Some(Type::List(_) | Type::Tuple(_)) => {
+                        Footprint::reading(self.items_of(body, operand))
+                    }
                     Some(Type::Set(_) | Type::JsMap(..)) => Footprint::reading(Cells::of_entries()),
                     _ => Footprint::anything(),
                 }
@@ -404,7 +573,7 @@ impl<'a> Footprints<'a> {
                 && self.holds_scalars(body, list)
                 && self.is_scalar(body, item) =>
             {
-                Footprint::reading(Cells::of_lists())
+                Footprint::reading(self.items_of(body, list))
             }
             Rvalue::ListSlice { list, start, end }
                 if self.type_is(body, list, |ty| matches!(ty, Type::List(_)))
@@ -413,7 +582,7 @@ impl<'a> Footprints<'a> {
                         .flatten()
                         .all(|bound| self.is_scalar(body, bound)) =>
             {
-                Footprint::reading(Cells::of_lists())
+                Footprint::reading(self.items_of(body, list))
             }
             Rvalue::SetContains { set, item }
                 if self.type_is(body, set, |ty| matches!(ty, Type::Set(_)))
@@ -435,10 +604,37 @@ impl<'a> Footprints<'a> {
             {
                 Footprint::reading(Cells::of_entries())
             }
+            // Nothing there answers `undefined`, as nothing to look in does.
+            Rvalue::OptionalIndex {
+                receiver, index, ..
+            } if self.is_typescript(&effects) && self.is_scalar(body, index) => {
+                match self.present_type(body, receiver).map(|(_, held)| held) {
+                    Some(Type::String) => Footprint::default(),
+                    Some(Type::List(_)) => Footprint::reading(Cells::of_lists(Items::ANY)),
+                    Some(Type::Dict(..)) if !self.has_getters => {
+                        Footprint::reading(Cells::of_entries())
+                    }
+                    _ => Footprint::anything(),
+                }
+            }
+            Rvalue::OptionalField { receiver, field }
+                if self.is_typescript(&effects)
+                    && self.present_type(body, receiver).is_some_and(|(ty, _)| {
+                        self.fields.are_places(&self.mir.types, ty, *field)
+                    }) =>
+            {
+                Footprint::reading(Cells::of_field(*field))
+            }
             Rvalue::ListPush { list, .. }
                 if self.type_is(body, list, |ty| matches!(ty, Type::List(_))) =>
             {
-                Footprint::writing(Cells::of_lists())
+                Footprint::writing(self.items_of(body, list))
+            }
+            // To `any`, every value goes as it is.
+            Rvalue::UnknownCast { target, .. }
+                if matches!(self.mir.types.get(*target), Some(Type::Unknown)) =>
+            {
+                Footprint::default()
             }
             Rvalue::OptionalCoalesce { .. }
             | Rvalue::OptionalDefault { .. }
@@ -463,15 +659,18 @@ impl<'a> Footprints<'a> {
             | Rvalue::NumericUnaryFunc { .. }
             | Rvalue::NumericPow { .. }
             | Rvalue::NumericAtan2 { .. }
-            | Rvalue::Binary { .. }
-            | Rvalue::Unary { .. }
                 if self.is_typescript(&effects) && only_scalars() =>
+            {
+                Footprint::default()
+            }
+            Rvalue::Binary { .. } | Rvalue::Unary { .. }
+                if self.is_typescript(&effects) && only_scalars_or_none() =>
             {
                 Footprint::default()
             }
             Rvalue::PrimitiveCast { op, .. }
                 if self.is_typescript(&effects)
-                    && (*op == PrimitiveCastOp::ToBool || only_scalars()) =>
+                    && (*op == PrimitiveCastOp::ToBool || only_scalars_or_none()) =>
             {
                 Footprint::default()
             }
@@ -483,7 +682,7 @@ impl<'a> Footprints<'a> {
             Rvalue::ListCopy { .. } | Rvalue::ListConcat { .. } | Rvalue::ListToSet { .. }
                 if dest.is_some_and(|local| effects.none(local, value)) =>
             {
-                Footprint::reading(Cells::of_lists())
+                Footprint::reading(Cells::of_lists(Items::ANY))
             }
             // What it is given is all it reads.
             _ if dest.is_some_and(|local| effects.none(local, value)) => Footprint::default(),
@@ -499,7 +698,7 @@ impl<'a> Footprints<'a> {
         callback: &Operand,
         others: &[Operand],
     ) -> Footprint {
-        let Some(id) = callback.local().and_then(|local| closure_in(body, local)) else {
+        let Some(id) = callback.local().and_then(|it| self.held_closure(body, it)) else {
             return Footprint::anything();
         };
         if !self.type_is(body, list, |ty| matches!(ty, Type::List(_)))
@@ -508,7 +707,7 @@ impl<'a> Footprints<'a> {
             return Footprint::anything();
         }
         let mut found = self.closure(id);
-        found.add(&Footprint::reading(Cells::of_lists()));
+        found.add(&Footprint::reading(self.items_of(body, list)));
         found
     }
 
@@ -521,7 +720,17 @@ impl<'a> Footprints<'a> {
             let decl = body.local_decl(base)?;
             matches!(decl.init, LocalInit::Definite).then(|| self.mir.types.get(decl.ty))?
         };
-        match place {
+        let variable = match place {
+            Place::Local(local)
+            | Place::Field { base: local, .. }
+            | Place::Index { base: local, .. } => self.variable(body, *local),
+            Place::Global { .. } => None,
+        };
+        let mut found = Footprint::reading(Cells::of_variable(variable));
+        if let Place::Index { index, .. } = place {
+            found.add(&self.operand(body, index));
+        }
+        let part = match place {
             // One that is not bound yet throws.
             Place::Local(local) if base_type(*local).is_some() => Footprint::default(),
             Place::Field { base, field }
@@ -536,7 +745,7 @@ impl<'a> Footprints<'a> {
                 ..
             } if self.is_scalar(body, index) => match (base_type(*base), bounds) {
                 (Some(Type::List(_)), IndexBounds::ProvenInBounds) => {
-                    Footprint::reading(Cells::of_lists())
+                    Footprint::reading(self.items_of(body, &Operand::Copy(Place::Local(*base))))
                 }
                 // Past the end it answers `undefined`, which a slot for an object
                 // cannot hold.
@@ -546,7 +755,7 @@ impl<'a> Footprints<'a> {
                         Some(Type::Float | Type::String | Type::Bool | Type::Optional(..))
                     ) && !self.is_python(body) =>
                 {
-                    Footprint::reading(Cells::of_lists())
+                    Footprint::reading(self.items_of(body, &Operand::Copy(Place::Local(*base))))
                 }
                 (Some(Type::String), IndexBounds::Total) if !self.is_python(body) => {
                     Footprint::default()
@@ -566,22 +775,28 @@ impl<'a> Footprints<'a> {
             Place::Local(_) | Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
                 Footprint::anything()
             }
-        }
+        };
+        found.add(&part);
+        found
     }
 
-    /// Whether `entries` fill a record of the interface `dest` has, each field
-    /// with a value of the field's own type.
+    /// Whether `entries` fill a record that `dest` holds: one of an interface, each
+    /// field with a value of the field's own type, or one keyed by name, with scalars.
     fn fills_record(
         &self,
         body: MirBody<'a>,
         dest: LocalId,
         entries: &[(Operand, Operand)],
     ) -> bool {
-        let Some(Type::Class { name, args }) = body
-            .local_decl(dest)
-            .and_then(|decl| self.mir.types.get(decl.ty))
-        else {
-            return false;
+        let slot = body.local_decl(dest).map(|decl| decl.ty);
+        let (name, args) = match slot.and_then(|ty| self.mir.types.get(ty)) {
+            Some(Type::Class { name, args }) => (name, args),
+            Some(Type::Dict(..)) => {
+                return entries
+                    .iter()
+                    .all(|(key, value)| self.is_scalar(body, key) && self.is_scalar(body, value));
+            }
+            _ => return false,
         };
         let Some(interface) = self.mir.interfaces.iter().find(|it| it.name == *name) else {
             return false;
@@ -659,6 +874,13 @@ impl<'a> Footprints<'a> {
         self.mir.types.get(self.operand_type(body, operand)?)
     }
 
+    /// The type of `operand` where it is not `undefined` or `null`.
+    fn present_type(&self, body: MirBody<'a>, operand: &Operand) -> Option<(TypeId, &'a Type)> {
+        let (ty, ..) =
+            type_normalize::peel_optional(&self.mir.types, self.operand_type(body, operand)?);
+        Some((ty, self.mir.types.get(ty)?))
+    }
+
     /// The type of the value `operand` reads; `None` for a constant.
     fn operand_type(&self, body: MirBody<'a>, operand: &Operand) -> Option<TypeId> {
         let (Operand::Copy(place) | Operand::Move(place)) = operand else {
@@ -697,18 +919,34 @@ const fn is_scalar(ty: &Type) -> bool {
     )
 }
 
-/// The closure that `local` of `body` holds, if it is given one value, a closure.
-pub(crate) fn closure_in(body: MirBody<'_>, local: LocalId) -> Option<ClosureId> {
+/// The variable that `variable` is, in the body that declares it: a capture is another
+/// name for a variable of the body that makes the closure.
+fn declared(
+    mir: &Mir,
+    creators: &HashMap<BodyOwner, BodyOwner>,
+    mut variable: Variable,
+) -> Variable {
+    while let (BodyOwner::Closure(id), local) = variable
+        && let Some(closure) = mir.closure(id)
+        && let Some(capture) = (closure.captures.iter()).find(|it| it.target_local == Some(local))
+        && let Some(creator) = creators.get(&variable.0)
+    {
+        variable = (*creator, capture.source_local);
+    }
+    variable
+}
+
+/// The value of `local` in `body`, if it is given one only and never read before.
+fn only_value(body: MirBody<'_>, local: LocalId) -> Option<&Rvalue> {
+    let decl = body.local_decl(local)?;
+    let has_another = matches!(decl.kind, LocalKind::Param { .. });
+    if has_another || !matches!(decl.init, LocalInit::Definite) {
+        return None;
+    }
     let mut found = None;
     for block in body.blocks {
         for statement in &block.statements {
-            if statement.defs() != Some(local) {
-                continue;
-            }
-            let Some(Rvalue::Closure { id, .. }) = statement.value() else {
-                return None;
-            };
-            if found.replace(*id).is_some() {
+            if statement.defs() == Some(local) && found.replace(statement.value()?).is_some() {
                 return None;
             }
         }
@@ -717,6 +955,14 @@ pub(crate) fn closure_in(body: MirBody<'_>, local: LocalId) -> Option<ClosureId>
         }
     }
     found
+}
+
+/// The closure that `local` of `body` holds, if it is given one value, a closure.
+pub(crate) fn closure_in(body: MirBody<'_>, local: LocalId) -> Option<ClosureId> {
+    match only_value(body, local)? {
+        Rvalue::Closure { id, .. } => Some(*id),
+        _ => None,
+    }
 }
 
 /// Whether the blocks of `body` that run may run again.

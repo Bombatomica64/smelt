@@ -23,7 +23,7 @@ def sums(rows: list[Row], xs: list[int]) -> None:
     print(sum(x * 10**18 for x in xs), sum(x for x in xs if x > 99))
     print(sum(x * y for x in xs for y in xs if x < y))
     print(sum(1 for r in rows if r.name != "b"), sum(3 for x in xs if x > 2))
-    print(sum((x for x in xs), 100), sum(x / 10 for x in xs))
+    print(sum((x for x in xs), 100), sum(x / 10 for x in [1, 2, *xs]))
     print(sum(shown(x) for x in xs) + sum([shown(x + 1) for x in xs]))
 
 
@@ -39,6 +39,17 @@ def kept(xs: list[int]) -> tuple[int, int]:
     return sum(doubled), len(doubled)
 
 
+def counts(rows: list[Row], xs: list[int]) -> None:
+    print(len([x for x in xs if x > 1]), len([r for r in rows if r.qty > 2]))
+    print(len([shown(x) for x in xs]), len([x for x in xs if x > 99]))
+    found: list[str] = []
+    for r in rows:
+        found.append(r.name)
+        if len(found) > 1:
+            break
+    print(len(found))
+
+
 def changes(xs: list[int]) -> int:
     return sum(xs.pop() for _ in range(2)) * 10 + len(xs)
 
@@ -47,6 +58,7 @@ def main() -> None:
     rows = [Row(3, "a"), Row(1, "b"), Row(7, "c")]
     sums(rows, [1, 2, 3, 4])
     sums([], [])
+    counts(rows, [1, 2, 3])
     print(in_a_loop([1, 2, 3]), kept([1, 2, 3]), changes([1, 2, 3, 4]))
     try:
         print(sum(strict(x) for x in [1, 5, 2]))

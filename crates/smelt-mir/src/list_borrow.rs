@@ -103,6 +103,7 @@ mod operation_code;
 mod record_stores;
 mod spread_reads;
 
+pub(crate) use captured_reads::closure_creators;
 pub use captured_reads::{CapturedReads, captured_reads, operand_base};
 pub use collection_walk::{CollectionStep, collection_walks_that_write, enumerations_that_delete};
 pub(crate) use list_writes::{ListWrites, looked_up_in};

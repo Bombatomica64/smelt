@@ -32,9 +32,9 @@
 //!
 //! * at most one piece is not quiet. Its runs stay in their order, and a quiet one
 //!   between them shows nothing;
-//! * that piece writes nothing the others read: no kind of storage of theirs
-//!   ([`Cells::meet`](crate::footprint::Cells::meet)), no variable they capture, and
-//!   not the list walked. The iterator holds that list for as long as the loop runs,
+//! * that piece writes nothing the others read: no kind of storage of theirs and no
+//!   variable they capture ([`Cells::meet`](crate::footprint::Cells::meet)), and not
+//!   the list walked. The iterator holds that list for as long as the loop runs,
 //!   so a write of it would fail too;
 //! * where the end can stop early (`some`, `every`, `find`, a loop that is left), that
 //!   piece is the last: items after the stop never reach the others, whose runs
@@ -56,7 +56,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use smelt_hir::{ListCallbackOp, Type};
 
-use crate::footprint::{Footprint, Footprints, closure_in};
+use crate::footprint::{Cells, Footprint, Footprints};
 use crate::list_borrow::ListWrites;
 use crate::{
     BasicBlock, BlockId, BodyOwner, Constant, LocalId, LocalKind, Mir, MirBody, Operand, Place,
@@ -106,8 +106,6 @@ impl ChainWalk {
 struct Piece {
     /// What it does.
     does: Footprint,
-    /// The variables of the enclosing body that it captures.
-    captures: BTreeSet<LocalId>,
     /// The statements that run it, by the block's position and their own.
     sites: Vec<(u32, u32)>,
 }
@@ -117,6 +115,8 @@ struct Piece {
 struct Chain {
     /// The list walked, where it is a variable.
     source: Option<LocalId>,
+    /// What a write of an item of that list writes.
+    items: Cells,
     /// The variables it is read from.
     read_from: Vec<LocalId>,
     /// The position of the first method in its block.
@@ -210,6 +210,7 @@ impl<'a> Step<'a> {
             }),
             Rvalue::Len { operand } => plain(operand, Takes::All, Vec::new()),
             Rvalue::IsEmpty { operand, .. } => plain(operand, Takes::Some, Vec::new()),
+            Rvalue::ListToSet { list } => plain(list, Takes::All, Vec::new()),
             // Making the text of an object can run its `toString`.
             Rvalue::StringJoin { items, separator }
                 if matches!(
@@ -244,7 +245,7 @@ impl ListChains {
         if !has_any {
             return found;
         }
-        let footprints = Footprints::of(mir);
+        let footprints = Footprints::of(mir, writes);
         for body in mir.bodies() {
             let is_generator = match body.owner {
                 BodyOwner::Function(id) => mir.function(id).is_none_or(|it| it.is_generator),
@@ -353,6 +354,7 @@ impl<'a> Finder<'a> {
                 } else {
                     Chain {
                         source: step.list.local(),
+                        items: self.footprints.items_of(self.body, step.list),
                         read_from: read_from(step.list).collect(),
                         first: at,
                         steps: BTreeSet::new(),
@@ -383,12 +385,11 @@ impl<'a> Finder<'a> {
         let Some(callback) = step.callback else {
             return Some(Piece {
                 does: Footprint::default(),
-                captures: BTreeSet::new(),
                 sites,
             });
         };
         let held = callback.local()?;
-        let id = closure_in(self.body, held)?;
+        let id = self.footprints.held_closure(self.body, held)?;
         let closure = self.mir.closure(id)?;
         let Some(Type::Function(called)) = self.mir.types.get(self.body.local_decl(held)?.ty)
         else {
@@ -402,7 +403,6 @@ impl<'a> Finder<'a> {
         }
         Some(Piece {
             does: self.footprints.closure(id),
-            captures: closure.captures.iter().map(|it| it.source_local).collect(),
             sites,
         })
     }
@@ -432,26 +432,27 @@ impl<'a> Finder<'a> {
     }
 
     /// Whether `pieces` may take turns over the list that `chain` walks. Besides what
-    /// their footprints say, they share the variables they capture and that list, which
-    /// the iterator holds.
+    /// their footprints say, they share that list, which the iterator holds.
     fn take_turns(&self, chain: &Chain, pieces: &[Piece], stops: bool) -> bool {
         let owner = self.body.owner;
         let footprints: Vec<&Footprint> = pieces.iter().map(|it| &it.does).collect();
         if !one_loop(&footprints, stops) {
             return false;
         }
-        let Some(loud) = pieces.iter().position(|it| !it.does.is_quiet()) else {
+        let Some(loud) = pieces.iter().find(|it| !it.does.is_quiet()) else {
             return true;
         };
-        let quiet = pieces.iter().enumerate().filter(|(at, _)| *at != loud);
-        let mut shared = quiet.flat_map(|(_, piece)| &piece.captures);
-        let writes_source = |source: LocalId| {
-            self.writes.is_rebound(owner, source)
-                || (pieces.get(loud).into_iter().flat_map(|it| &it.sites))
-                    .any(|site| self.writes.at(owner, *site).contains(&source))
-        };
-        !shared.any(|local| self.writes.is_rebound(owner, *local))
-            && chain.source.is_some_and(|source| !writes_source(source))
+        // What only prints or throws takes nothing away from the iterator.
+        if loud.does.writes.is_empty() {
+            return true;
+        }
+        chain.source.is_some_and(|source| {
+            let writes_items = || {
+                loud.does.writes.meet(&chain.items)
+                    && (loud.sites.iter()).any(|site| self.writes.code_writes(owner, *site, source))
+            };
+            !self.writes.is_rebound(owner, source) && !writes_items()
+        })
     }
 
     /// Whether the statements of `block` from the first method of `chain` up to `end`
@@ -517,17 +518,18 @@ impl<'a> Finder<'a> {
             ) {
                 return None;
             }
+            // The iterator holds the variables it reads from.
+            let defs = block.statements.iter().filter_map(Statement::defs);
+            if defs
+                .chain(block.terminator.as_ref().and_then(Terminator::defs))
+                .any(|local| chain.read_from.contains(&local))
+            {
+                return None;
+            }
             inside.does.add(&self.footprints.block(self.body, block));
             let count = u32::try_from(block.statements.len()).ok()?;
             let sites = (0..count).chain([u32::MAX]);
             inside.sites.extend(sites.map(|at| (position, at)));
-        }
-        // What the callbacks capture is a variable of this body, which the loop may
-        // write without a name for it in a footprint.
-        let captured = chain.pieces.iter().flat_map(|piece| &piece.captures);
-        let is_rebound = |local: &LocalId| self.writes.is_rebound(self.body.owner, *local);
-        if captured.chain(&chain.source).any(is_rebound) {
-            return None;
         }
         let mut pieces = chain.pieces.clone();
         pieces.push(inside);

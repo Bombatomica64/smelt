@@ -137,6 +137,11 @@ fn callbacks_that_only_answer_are_one_loop() -> Result<(), String> {
             (1, 0),
         ),
         (
+            "(xs: Row[]): number",
+            "return new Set(xs.map((r) => r.name)).size;",
+            (1, 0),
+        ),
+        (
             "(xs: number[][]): number[]",
             "return xs.flatMap((x) => x).filter((x) => x > 1);",
             (1, 0),
@@ -258,7 +263,7 @@ fn a_list_that_is_seen_is_made() -> Result<(), String> {
         (
             "(xs: number[]): number",
             "return xs.filter((x) => x > 2).map((x, i, all) => x + all.length).length;",
-            (1, 0),
+            (0, 0),
         ),
         (
             "(xs: number[]): number[]",
@@ -273,6 +278,113 @@ fn a_list_that_is_seen_is_made() -> Result<(), String> {
         (
             "(xs: number[], g: (x: number) => number): number",
             "return xs.map(g).filter((x) => x > 1).length;",
+            (1, 0),
+        ),
+    ])
+}
+
+#[test]
+fn a_callback_with_a_name_is_as_the_closure() -> Result<(), String> {
+    check(&[
+        (
+            "(xs: Row[], least: number): number[]",
+            "const many = (r: Row): boolean => r.qty > least; return xs.filter(many).map((r) => r.id);",
+            (1, 0),
+        ),
+        // What the closure it stands for captures is read too.
+        (
+            "(xs: Row[]): number[]",
+            "let n = 0; const many = (r: Row): boolean => r.qty > n; \
+             return xs.filter(many).map((r) => { n = r.id; return r.id; });",
+            (0, 0),
+        ),
+        // It may be another closure by then.
+        (
+            "(xs: Row[]): number[]",
+            "let many = (r: Row): boolean => r.qty > 2; many = (r) => log(r) > 2; \
+             return xs.filter(many).map((r) => log(r));",
+            (0, 0),
+        ),
+        (
+            "(xs: Row[], many: (r: Row) => boolean): number[]",
+            "return xs.filter(many).map((r) => r.id);",
+            (0, 0),
+        ),
+    ])
+}
+
+#[test]
+fn a_variable_of_the_callback_itself_is_not_shared() -> Result<(), String> {
+    check(&[(
+        "(xs: Row[], ids: number[]): number[]",
+        "return xs.filter((r) => { const id = r.id; return ids.some((x) => x === id); }) \
+         .map((r) => r.qty).filter((q) => q > 1);",
+        (2, 0),
+    )])
+}
+
+#[test]
+fn records_are_read_and_made() -> Result<(), String> {
+    check(&[
+        (
+            "(o: Record<string, number>): string",
+            "return Object.keys(o).filter((k) => o[k] > 1).map((k) => k + '=' + o[k]).join('&');",
+            (2, 0),
+        ),
+        (
+            "(xs: Row[]): number",
+            "return xs.map((r) => ({ key: r.name, total: r.qty })).length;",
+            (1, 0),
+        ),
+        // `total` is an `any` here, and comparing it may call a `valueOf`.
+        (
+            "(xs: Row[]): number",
+            "return xs.map((r) => ({ key: r.name, total: r.qty })).filter((r) => r.total > 50).length;",
+            (1, 0),
+        ),
+    ])
+}
+
+#[test]
+fn only_a_list_of_such_items_is_written() -> Result<(), String> {
+    check(&[
+        // `out` may be `xs`.
+        (
+            "(xs: Row[], out: Row[]): void",
+            "xs.filter((r) => r.qty > 2).forEach((r) => { out.push(r); });",
+            (0, 0),
+        ),
+        (
+            "(xs: Row[]): Row[]",
+            "const out: Row[] = []; xs.filter((r) => r.qty > 2).forEach((r) => { out.push(r); }); return out;",
+            (1, 1),
+        ),
+        (
+            "(xs: Row[], out: string[]): void",
+            "xs.filter((r) => out.length < 2).forEach((r) => { out.push(r.name); });",
+            (0, 0),
+        ),
+        // The loop puts another list in the variable.
+        (
+            "(xs: Row[]): number",
+            "for (const r of xs.filter((r) => r.qty > 2)) { xs = []; } return xs.length;",
+            (0, 0),
+        ),
+    ])
+}
+
+#[test]
+fn unknown_code_may_run_in_one_of_them() -> Result<(), String> {
+    check(&[
+        (
+            "(xs: number[], g: (x: number) => number): number",
+            "return xs.slice().map((x) => g(x)).filter((x) => x > 1).length;",
+            (2, 0),
+        ),
+        // `g` may add to `xs`.
+        (
+            "(xs: number[], g: (x: number) => number): number",
+            "return xs.map((x) => g(x)).filter((x) => x > 1).length;",
             (1, 0),
         ),
     ])

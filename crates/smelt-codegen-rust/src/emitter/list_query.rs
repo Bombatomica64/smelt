@@ -40,6 +40,8 @@ struct ListCallbackIterationParts {
     walk: ListWalk,
     /// Whether the walk gives the items themselves, and not references to them.
     is_given: bool,
+    /// Whether an item may be the hole of a `number[]`.
+    has_holes: bool,
 }
 
 impl ListCallbackIterationParts {
@@ -72,6 +74,20 @@ impl ListCallbackIterationParts {
             text.to_owned()
         }
     }
+
+    /// The iterator adapter that drops the holes of a `number[]` from an array
+    /// callback's iteration, or nothing.
+    ///
+    /// JavaScript's `forEach`, `map`, `filter`, `some` and `every` never call
+    /// their callback for a hole (`find`/`findIndex` do, with `undefined`). Placed
+    /// after `enumerate()`, so the callback still sees each element's own index.
+    const fn hole_skip(&self) -> &'static str {
+        match (self.has_holes, self.is_given) {
+            (false, _) => "",
+            (true, true) => ".filter(|smelt_entry| !smelt_is_number_hole(smelt_entry.1))",
+            (true, false) => ".filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1))",
+        }
+    }
 }
 
 /// What a `find` method answers about the entry it found.
@@ -85,6 +101,9 @@ enum FoundEntry {
 
 /// The variable that holds the callback of a list operation.
 const CALLBACK: &str = "smelt_callback";
+
+/// What `reduce` throws that has nothing to start from.
+const EMPTY_REDUCE: &str = "Reduce of empty array with no initial value";
 
 /// A block of `prefix` then `tail`.
 ///
@@ -347,7 +366,7 @@ impl FunctionEmitter<'_> {
         );
         let entries = list_iteration.entries();
         let borrows_snapshot = list_iteration.borrows_snapshot;
-        let skip = self.hole_skip(element_ty, list_iteration.is_given);
+        let skip = list_iteration.hole_skip();
         match op {
             smelt_hir::ListCallbackOp::Filter => {
                 if dest_ty != list_ty {
@@ -461,11 +480,7 @@ impl FunctionEmitter<'_> {
         source: CallbackWalk<'_>,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let CallbackWalk {
-            element_ty,
-            callback,
-            ..
-        } = source;
+        let CallbackWalk { callback, .. } = source;
         let Some(Type::List(dest_item_ty)) = self.mir.types.get(dest_ty) else {
             return Err(EmitError::new("array map destination must be a list"));
         };
@@ -484,11 +499,7 @@ impl FunctionEmitter<'_> {
         // callback with the hole, which reads as `undefined` text and as NaN in
         // arithmetic (a known limit: such a result has no hole to keep).
         let keeps_holes = self.mir.types.get(*dest_item_ty) == Some(&Type::Float);
-        let mapped_text = if self
-            .hole_skip(element_ty, list_iteration.is_given)
-            .is_empty()
-            || !keeps_holes
-        {
+        let mapped_text = if !list_iteration.has_holes || !keeps_holes {
             value_text
         } else {
             RustExpr::atom(format!(
@@ -529,11 +540,7 @@ impl FunctionEmitter<'_> {
         source: CallbackWalk<'_>,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let CallbackWalk {
-            element_ty,
-            callback,
-            ..
-        } = source;
+        let CallbackWalk { callback, .. } = source;
         if dest_ty != self.none_ty {
             return Err(EmitError::new("array forEach destination must be none"));
         }
@@ -550,7 +557,7 @@ impl FunctionEmitter<'_> {
             list_iteration.steps,
             list_iteration.prefix,
             list_iteration.entries(),
-            self.hole_skip(element_ty, list_iteration.is_given),
+            list_iteration.hole_skip(),
             list_iteration.over_item(&format!("let _ = {};", call_text.delimited())),
             closure_expr = closure_expr.delimited()
         )))
@@ -691,23 +698,10 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// The iterator adapter that drops the holes of a `number[]` from an array
-    /// callback's iteration, or nothing.
-    ///
-    /// JavaScript's `forEach`, `map`, `filter`, `some` and `every` never call
-    /// their callback for a hole (`find`/`findIndex` do, with `undefined`). Only
-    /// a TypeScript `number[]` stores holes (`smelt_number_hole`), so every other
-    /// list iterates unchanged. Placed after `enumerate()`, so the callback still
-    /// sees each element's own index.
-    fn hole_skip(&self, element_ty: TypeId, is_given: bool) -> &'static str {
-        if !self.indexes_utf16() || self.mir.types.get(element_ty) != Some(&Type::Float) {
-            return "";
-        }
-        if is_given {
-            ".filter(|smelt_entry| !smelt_is_number_hole(smelt_entry.1))"
-        } else {
-            ".filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1))"
-        }
+    /// Whether a list of `element_ty` may hold holes: only a TypeScript `number[]`
+    /// stores them (`smelt_number_hole`).
+    pub(super) fn may_hold_holes(&self, element_ty: TypeId) -> bool {
+        self.indexes_utf16() && self.mir.types.get(element_ty) == Some(&Type::Float)
     }
 
     /// Whether `ty` is `T | undefined` with `undefined` as its absent value.
@@ -848,6 +842,7 @@ impl FunctionEmitter<'_> {
                 borrow: ElementBorrow::Hold,
                 walk,
                 is_given: !chain.is_lent,
+                has_holes: chain.has_holes,
             });
         }
         let borrow = self.walk_borrow(list, callback);
@@ -877,6 +872,7 @@ impl FunctionEmitter<'_> {
             return Ok(ListCallbackIterationParts {
                 steps: String::new(),
                 is_given: borrow == ElementBorrow::Release,
+            has_holes: self.may_hold_holes(element_ty),
                 prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.named_for_a_look().delimited()),
                 iter_text: walked_array(borrow),
                 call_args: vec![self.carrier_format(self.carrier()?, format_args!(
@@ -983,6 +979,7 @@ impl FunctionEmitter<'_> {
         Ok(ListCallbackIterationParts {
             steps: String::new(),
             is_given: borrow == ElementBorrow::Release,
+            has_holes: self.may_hold_holes(element_ty),
             prefix,
             iter_text,
             call_args,
@@ -1451,29 +1448,28 @@ impl FunctionEmitter<'_> {
         takes_index: bool,
         next: &str,
     ) -> Result<RustExpr, EmitError> {
-        let (entries, entry) = if takes_index {
-            (".enumerate()", "(smelt_index, smelt_item)")
-        } else {
-            ("", "smelt_item")
-        };
-        let items = format!("{}{entries}", chain.items);
-        let copies = if chain.is_lent { ".clone()" } else { "" };
-        let item = if chain.is_lent {
-            "let smelt_item = smelt_item.clone(); "
-        } else {
-            ""
-        };
-        let step = format!("|smelt_acc, {entry}| {{ {item}{next} }}");
-        Ok(chain.answering(&match initial {
-            Some(initial) => format!(
-                "let {CALLBACK} = {callback}; {items}.fold({}, {step})",
-                self.operand_expr(initial)?.delimited()
+        let items = chain.owned_items();
+        let folded = match (initial, takes_index) {
+            (Some(initial), takes_index) => {
+                let (entries, entry) = if takes_index {
+                    (".enumerate()", "(smelt_index, smelt_item)")
+                } else {
+                    ("", "smelt_item")
+                };
+                format!(
+                    "{items}{entries}.fold({}, |smelt_acc, {entry}| {next})",
+                    self.operand_expr(initial)?.delimited()
+                )
+            }
+            (None, false) => {
+                format!("{items}.reduce(|smelt_acc, smelt_item| {next}).expect({EMPTY_REDUCE:?})")
+            }
+            // The index goes along with the value so far, which does not read it.
+            (None, true) => format!(
+                "{items}.enumerate().reduce(|(_, smelt_acc), (smelt_index, smelt_item)| (smelt_index, {next})).expect({EMPTY_REDUCE:?}).1"
             ),
-            None => format!(
-                "let {CALLBACK} = {callback}; let mut smelt_items = {items}; let {first} = smelt_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_items.fold(smelt_first{copies}, {step})",
-                first = if takes_index { "(_, smelt_first)" } else { "smelt_first" }
-            ),
-        }))
+        };
+        Ok(chain.answering(&format!("let {CALLBACK} = {callback}; {folded}")))
     }
 
     /// Converts a list count operation to Rust text.

@@ -33,6 +33,8 @@ pub(crate) struct ListWrites {
     /// By body, block position and statement, the terminator last. Each list
     /// once, in the order of the locals.
     written: HashMap<BodySite, Vec<LocalId>>,
+    /// Those that a statement only gives away: the code it runs writes none of them.
+    given: HashSet<(BodySite, LocalId)>,
     /// The variables that a closure puts another value in.
     rebound: HashSet<(BodyOwner, LocalId)>,
 }
@@ -47,8 +49,10 @@ impl ListWrites {
 
     /// The writes of every body of `mir`, which `analysis` solved the effects of.
     pub(super) fn of(analysis: &Analysis<'_>, mir: &Mir) -> Self {
+        let (written, given) = Self::found_by(analysis);
         Self {
-            written: Self::found_by(analysis),
+            written,
+            given,
             rebound: written_captures(mir)
                 .into_iter()
                 .map(|(body, local)| (body.into(), local))
@@ -68,7 +72,7 @@ impl ListWrites {
         }
         let mut analysis = Analysis::of(mir, Written::Collections);
         analysis.solve_effects();
-        for (site, maps) in Self::found_by(&analysis) {
+        for (site, maps) in Self::found_by(&analysis).0 {
             let known = self.written.entry(site).or_default();
             known.extend(maps);
             known.sort_unstable();
@@ -77,8 +81,14 @@ impl ListWrites {
     }
 
     /// By statement, what `analysis` finds written of the containers that are read.
-    fn found_by(analysis: &Analysis<'_>) -> HashMap<BodySite, Vec<LocalId>> {
+    fn found_by(
+        analysis: &Analysis<'_>,
+    ) -> (
+        HashMap<BodySite, Vec<LocalId>>,
+        HashSet<(BodySite, LocalId)>,
+    ) {
         let mut written: HashMap<BodySite, Vec<LocalId>> = HashMap::new();
+        let mut given = HashSet::new();
         // What the callers must keep to for a list to stay as it is.
         let mut waiting: Vec<Waiting> = Vec::new();
         for body in &analysis.bodies {
@@ -97,8 +107,20 @@ impl ListWrites {
                 let key = (BodyOwner::from(body.key), site);
                 let effect = analysis.site_effect(Frame::root(body), statement, terminator);
                 for list in &lists {
-                    if waits || replaces(statement, terminator, *list) {
+                    if waits || fills(statement, terminator, *list) {
                         written.entry(key).or_default().push(*list);
+                        continue;
+                    }
+                    if gives_away(statement, terminator, *list) {
+                        written.entry(key).or_default().push(*list);
+                        let writes = reachable.contains(list)
+                            && !matches!(
+                                Analysis::interpret(body, &effect, LocalTarget::Local(*list)),
+                                Ok(needed) if needed.is_empty()
+                            );
+                        if !writes {
+                            given.insert((key, *list));
+                        }
                         continue;
                     }
                     if !reachable.contains(list) {
@@ -125,13 +147,19 @@ impl ListWrites {
         for lists in written.values_mut() {
             lists.sort_unstable();
         }
-        written
+        (written, given)
     }
 
     /// Whether a closure may put another value in the variable `local`, one that
     /// `body` declares or captures.
     pub(crate) fn is_rebound(&self, body: BodyOwner, local: LocalId) -> bool {
         self.rebound.contains(&(body, local))
+    }
+
+    /// Whether the code that the statement at `site` of `body` runs, or its terminator,
+    /// may write an element of `list`. Giving the list away is no write.
+    pub(crate) fn code_writes(&self, body: BodyOwner, site: Site, list: LocalId) -> bool {
+        self.at(body, site).contains(&list) && !self.given.contains(&((body, site), list))
     }
 
     /// The lists and `Map`s that the statement at `site` of `body`, or its terminator,
@@ -225,10 +253,18 @@ const fn suspends(value: &Rvalue) -> bool {
     )
 }
 
-/// Whether the variable `list` gets another value here, or gives its value away.
-fn replaces(statement: Option<&Statement>, terminator: Option<&Terminator>, list: LocalId) -> bool {
-    let is_filled = statement.and_then(Statement::defs) == Some(list)
-        || terminator.and_then(Terminator::defs) == Some(list);
+/// Whether the variable `list` gets another value here.
+fn fills(statement: Option<&Statement>, terminator: Option<&Terminator>, list: LocalId) -> bool {
+    statement.and_then(Statement::defs) == Some(list)
+        || terminator.and_then(Terminator::defs) == Some(list)
+}
+
+/// Whether the variable `list` gives its value away here.
+fn gives_away(
+    statement: Option<&Statement>,
+    terminator: Option<&Terminator>,
+    list: LocalId,
+) -> bool {
     let mut is_moved = false;
     let mut read = |operand: &Operand| {
         is_moved |= matches!(operand, Operand::Move(Place::Local(_)))
@@ -244,5 +280,5 @@ fn replaces(statement: Option<&Statement>, terminator: Option<&Terminator>, list
     if let Some(found) = terminator {
         found.reads(&mut read);
     }
-    is_filled || is_moved
+    is_moved
 }

@@ -33,7 +33,7 @@ mod present_once;
 mod proven_unwrap;
 mod repeated_test;
 mod rest_call_fusion;
-mod running_sum;
+mod running_total;
 pub mod shared_locals;
 mod temp_copy_forwarding;
 mod tuple_parts;
@@ -65,7 +65,7 @@ pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
 pub use repeated_test::RepeatedTest;
 pub use rest_call_fusion::RestCallFusion;
-pub use running_sum::RunningSum;
+pub use running_total::RunningTotal;
 pub use temp_copy_forwarding::TempCopyForwarding;
 pub use tuple_parts::TupleParts;
 pub use undeclared_arguments::UndeclaredArguments;
@@ -193,7 +193,7 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// [`MethodWalkBound`] once, on the loops,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, [`TupleParts`] once, so that the rest sees the parts as locals, the
-/// fixpoint passes until a round changes nothing, then [`RunningSum`],
+/// fixpoint passes until a round changes nothing, then [`RunningTotal`],
 /// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
 /// [`CapturedOperands`], [`OwnedOnOneSide`], [`MoveOnLastUse::settled`],
 /// [`InBoundsReads`] and [`EmptyTests`] once each.
@@ -334,7 +334,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &PresentOnce)?;
     budget.run_pass(mir, &TupleParts)?;
     run_fixpoint(mir, &fixpoint_passes(), budget)?;
-    budget.run_pass(mir, &RunningSum)?;
+    budget.run_pass(mir, &RunningTotal)?;
     budget.run_pass(mir, &OverwrittenUndefined)?;
     // Reads the definitions of texts before the next pass appends to them in place.
     budget.run_pass(mir, &PlainText)?;

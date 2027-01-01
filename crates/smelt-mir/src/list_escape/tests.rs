@@ -227,7 +227,7 @@ fn confined_mutated_list_is_local_mutated() {
         "export function run(count: number): number {\n\
          \x20 const acc: number[] = [];\n\
          \x20 for (let index = 0; index < count; index++) { acc.push(index); }\n\
-         \x20 return acc.length;\n\
+         \x20 return acc.indexOf(3);\n\
          }\n",
         "run",
         "acc",
