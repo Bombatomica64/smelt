@@ -1,0 +1,298 @@
+//! Which loops marked `@parallel` can run on several cores.
+
+use std::collections::BTreeSet;
+
+use smelt_frontend_ts::{FrontendOptions, HirCtx, to_hir_with_options};
+use smelt_hir::{FileId, Type};
+use smelt_ts_types::{SourceInput, analyze};
+
+use super::{Better, Fold, SplitLoop, SplitLoops};
+use crate::testing::fail;
+use crate::{Mir, lower_hir, opt};
+
+/// What the programs below use.
+const SHARED: &str = "
+interface P { a: number; b: number }
+interface Named { a: number; name: string }
+class Cart { total = 0; items: number[] = []; get half(): number { return this.total / 2; } }
+let scale = 2;
+let calls = 0;
+const config = { limit: 3 };
+function score(x: number, limit: number): number { return x * 0.5 > limit ? x : limit; }
+function slow(x: number): number { let y = x; for (let k = 0; k < 20; k++) y = y * 0.5 + k; return y; }
+function walk(x: number): number { return x < 1 ? 0 : walk(x - 1) + 1; }
+function count(x: number): number { calls++; return x; }
+function sumOf(xs: number[], i: number): number { return xs[i] + 1; }
+function checked(x: number): number { if (x < 0) throw new Error('below'); return x; }
+scale = 3;
+";
+
+/// `body` after [`SHARED`], lowered with the checker's facts and optimized.
+fn program(body: &str) -> Mir {
+    const PATH: &str = "src/main.ts";
+    let source = format!("{SHARED}{body}");
+    let facts = analyze(vec![SourceInput::new(PATH, source.as_str())])
+        .unwrap_or_else(|error| fail(error.to_string()));
+    let mut ctx = HirCtx::new();
+    let options = FrontendOptions {
+        ts_facts: Some(&facts),
+        ..FrontendOptions::default()
+    };
+    let lowered = to_hir_with_options(&source, FileId(0), PATH, &mut ctx, options);
+    assert!(lowered.is_ok(), "HIR: {lowered:?}");
+    let mut mir = lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")));
+    opt::optimize(&mut mir);
+    mir
+}
+
+/// The answer for `body`, where the records named in `handles` are shared.
+fn answer(body: &str, handles: &[&str]) -> SplitLoops {
+    let mir = program(body);
+    let is_direct = |record| {
+        let name = mir.symbols.get(record).unwrap_or_default();
+        !handles.contains(&name) && name != "Cart"
+    };
+    SplitLoops::of(&mir, &is_direct)
+}
+
+/// The one loop of `body`, which is split.
+fn split(body: &str) -> SplitLoop {
+    let found = answer(body, &[]);
+    assert_eq!(found.refused, Vec::new(), "{body}");
+    let [one] = <[SplitLoop; 1]>::try_from(found.split)
+        .unwrap_or_else(|all| fail(format!("one loop: {all:?}\n{body}")));
+    one
+}
+
+/// Why the one loop of `body` stays on one core.
+fn reason_with(body: &str, handles: &[&str]) -> String {
+    let found = answer(body, handles);
+    assert_eq!(found.split, Vec::new(), "{body}");
+    let [refused] = found.refused.as_slice() else {
+        fail(format!("one reason: {found:?}\n{body}"));
+    };
+    let Some(stays) = &refused.stays else {
+        return "no loop".to_owned();
+    };
+    let inside = stays.callee.as_ref().map(|name| format!("{name}: "));
+    inside.unwrap_or_default() + &stays.why.text()
+}
+
+/// [`reason_with`], with every record stored directly.
+fn reason(body: &str) -> String {
+    reason_with(body, &[])
+}
+
+/// A function `f` with the parameters `params`, whose body is `before`, the marked `turns`
+/// and `after`.
+fn function(params: &str, before: &str, turns: &str, after: &str) -> String {
+    format!("export function f({params}) {{ {before}\n// @parallel\n{turns}\n{after} }}")
+}
+
+#[test]
+fn a_count_a_best_value_and_a_flag_are_folds() {
+    for (before, turn, is_it) in [
+        ("let n = 0;", "if (x > 1) n++;", "sum"),
+        ("let n = 0;", "if (x > 1) n += 3;", "sum"),
+        ("let n = 0;", "n += Math.floor(x);", "sum"),
+        ("let n = 0;", "n = Math.max(n, x);", "max"),
+        ("let n = -1;", "if (x > n) n = x;", "first largest"),
+        ("let n = -1;", "if (n >= x) n = x;", "last smallest"),
+        ("let n = false;", "if (x > 1) n = true;", "flag"),
+    ] {
+        let body = function(
+            "xs: number[]",
+            before,
+            &format!("for (const x of xs) {{ {turn} }}"),
+            "return n;",
+        );
+        let found = split(&body);
+        let kind = match found.folds.as_slice() {
+            [Fold::Sum(_)] => "sum",
+            [Fold::Flag(..)] => "flag",
+            [Fold::Best(_, Better::Max)] => "max",
+            [Fold::Best(_, Better::FirstLargest)] => "first largest",
+            [Fold::Best(_, Better::LastSmallest)] => "last smallest",
+            other => fail(format!("{other:?}: {turn}")),
+        };
+        assert_eq!(kind, is_it, "{turn}");
+        assert!(!found.can_stop, "{turn}");
+    }
+}
+
+#[test]
+fn lists_that_are_filled_are_folds() {
+    let pushed = function(
+        "xs: number[]",
+        "const out: number[] = [];",
+        "for (const x of xs) if (x > 1) out.push(x * 2);",
+        "return out;",
+    );
+    assert!(matches!(split(&pushed).folds.as_slice(), [Fold::Push(_)]));
+    let stored = function(
+        "ids: Uint8Array, n: number",
+        "const wide = new Uint16Array(n);",
+        "for (let i = 0; i < n; i++) wide[i] = ids[i] === 255 ? 65535 : ids[i];",
+        "return wide;",
+    );
+    assert!(matches!(split(&stored).folds.as_slice(), [Fold::Store(_)]));
+}
+
+#[test]
+fn methods_of_a_list_are_split() {
+    for (turns, stops) in [
+        ("return xs.map((x, i) => score(x, i));", false),
+        ("return xs.filter((x) => x % 2 === 0);", false),
+        ("return xs.some((x) => x > limit);", true),
+        ("return xs.findIndex((x) => score(x, limit) > 3);", true),
+        ("return xs.reduce((a, x) => Math.max(a, x), 0);", false),
+        ("return xs.map((x, i) => x * ys[i]);", false),
+    ] {
+        let body = function("xs: number[], ys: number[], limit: number", "", turns, "");
+        assert_eq!(split(&body).can_stop, stops, "{turns}");
+    }
+}
+
+#[test]
+fn a_loop_that_can_leave_early_says_so() {
+    for turns in [
+        "for (let i = 0; i < xs.length; i++) if (xs[i] > 3) return i;",
+        "for (const x of xs) { if (x > 3) break; n++; }",
+        "for (const x of xs) n += checked(x) > 2 ? 1 : 0;",
+        "for (const x of xs) { if (x < 0) throw new Error(`bad ${x}`); n++; }",
+    ] {
+        let body = function("xs: number[]", "let n = 0;", turns, "return n;");
+        assert!(split(&body).can_stop, "{turns}");
+    }
+}
+
+#[test]
+fn the_variables_of_the_module_that_a_turn_reads_are_known() {
+    let body = function(
+        "xs: number[]",
+        "let n = 0;",
+        "for (const x of xs) if (x > scale) n++;",
+        "return n;",
+    );
+    assert_eq!(split(&body).globals.len(), 1);
+}
+
+#[test]
+fn the_fields_of_an_object_are_read_once() {
+    let body = "class Grid { size = 4; ids = new Uint8Array(4);
+        wide(): Uint32Array { const out = new Uint32Array(this.size);
+        // @parallel
+        for (let i = 0; i < this.size; i++) out[i] = this.ids[i] | 256;
+        return out; } }
+        console.log(new Grid().wide().length);";
+    assert!(matches!(split(body).folds.as_slice(), [Fold::Store(_)]));
+}
+
+/// Every text of the table in `docs/design/multi-core.md` that TypeScript can give.
+#[test]
+fn a_loop_that_stays_on_one_core_says_why() {
+    let n = "let n = 0;";
+    for (params, before, turns, why) in [
+        ("xs: number[]", n, "while (n < xs[0]) { n = n * 2 + 1; }", "it does not count to an end, and walks no list"),
+        ("m: Map<string, number>", n, "for (const [, v] of m) if (v > 1) n++;", "it walks something other than a list"),
+        ("xs: number[]", n, "for (let i = 0; i < xs.length; i++) { n++; if (xs[i] > 2) xs.push(1); }", "a turn changes `xs`, which says how long the loop goes on"),
+        ("xs: number[]", "", "xs.sort((a, b) => a - b);", "a sort gains nothing on several cores"),
+        ("xs: number[], name: string", n, "for (const x of xs) if (x > name.length) n++;", "`name` is text, which cannot be used on several threads"),
+        ("names: string[]", n, "for (const s of names) if (s.length > 2) n++;", "`names` holds text, which cannot be used on several threads"),
+        ("grid: number[][]", n, "for (const row of grid) n += row.length;", "`grid` holds objects, which cannot be used on several threads"),
+        ("xs: unknown[]", n, "for (const x of xs) if (x === 1) n++;", "`xs` holds values without a type"),
+        ("xs: number[], cart: Cart", n, "for (const x of xs) if (x > cart.half) n++;", "`half` is a getter, which runs code"),
+        ("xs: number[], cart: Cart", "", "for (const x of xs) cart.total = x;", "a turn writes `cart`, which others can see"),
+        ("xs: number[]", "", "for (const x of xs) if (x > 2) calls++;", "a turn writes `calls`, a variable of the module"),
+        ("xs: number[]", "let last = 0;", "for (const x of xs) last = x;", "`last` goes from one turn to the next"),
+        ("xs: number[]", "let total = 0;", "for (const x of xs) total += x;", "`total` adds numbers that may not be whole, and such a sum depends on the order; a count or a largest value can be split"),
+        ("xs: number[]", "let total = 0;", "for (const x of xs) if (total < 9 && x > 1) total++;", "a turn reads `total`, which the turns add to"),
+        ("xs: number[]", "let state = 0;", "for (const x of xs) { if (x > 9) state = 0; else if (x > 3) state++; }", "`state` is changed in more than one way"),
+        ("xs: number[], out: number[]", "", "for (const x of xs) if (x > 2) out.push(x);", "`out` may be a list that is used elsewhere"),
+        ("out: number[]", "", "for (let i = 0; i < out.length; i++) out[i] = out[i] + 1;", "a turn reads `out`, which another turn may write"),
+        ("xs: number[]", "", "xs.map((x) => `${x}`);", "a turn gives text, which cannot leave its thread"),
+        ("xs: number[]", "", "xs.map((x) => [x]);", "a turn gives a list, which cannot leave its thread"),
+        ("xs: number[]", "", "xs.map((x) => ({ a: x, b: 1 }));", "a turn gives a new object, which cannot be split yet"),
+        ("xs: number[]", n, "for (const x of xs) { let y = x; while (y > 1) y = y / 2; if (y > 0.7) n++; }", "a loop in it may not end"),
+        ("xs: number[]", n, "for (const x of xs) if (walk(x) > 2) n++;", "walk: `walk` calls itself"),
+        ("xs: number[]", n, "for (const x of xs) { if (slow(x) > 2) break; n++; }", "the loop can stop early, and `slow` has a loop that could not be told to stop"),
+        ("xs: number[]", n, "for (const x of xs) if (x > Math.random()) n++;", "`numeric_random` is not known to work on several threads"),
+        ("xs: number[]", n, "for (const x of xs) if (x > config.limit) n++;", "`config` is a variable of the module that holds more than a number or a boolean"),
+        ("xs: number[], g: (x: number) => number", n, "for (const x of xs) if (g(x) > 2) n++;", "it calls a function that is not known here"),
+        ("xs: number[]", n, "for (const x of xs) if (count(x) > 2) n++;", "count: a turn writes `calls`, a variable of the module"),
+        ("xs: number[]", n, "for (let i = 0; i < xs.length; i++) if (sumOf(xs, i) > 2) n++;", "a turn gives the list `xs` to `sumOf`, which cannot be split yet"),
+    ] {
+        let found = reason(&function(params, before, turns, ""));
+        assert_eq!(found, why, "{turns}");
+    }
+}
+
+/// A record that several names reach is behind an `Rc`, and its numbers are in `Cell`s:
+/// neither may go to another thread. The same loop is split where the record is stored in
+/// the list itself.
+#[test]
+fn a_record_behind_a_handle_stays_on_its_thread() {
+    let body = function(
+        "ps: P[]",
+        "let n = 0;",
+        "for (const p of ps) if (p.a > p.b) n++;",
+        "return n;",
+    );
+    assert!(matches!(split(&body).folds.as_slice(), [Fold::Sum(_)]));
+    assert_eq!(
+        reason_with(&body, &["P"]),
+        "`ps` holds objects, which cannot be used on several threads"
+    );
+    let given = function("ps: P[]", "", "ps.map((p) => p);", "");
+    assert_eq!(
+        reason_with(&given, &["P"]),
+        "`ps` holds objects, which cannot be used on several threads"
+    );
+}
+
+#[test]
+fn a_record_with_text_in_it_stays_on_its_thread() {
+    let body = function(
+        "ps: Named[]",
+        "let n = 0;",
+        "for (const p of ps) if (p.a > 1) n++;",
+        "return n;",
+    );
+    assert_eq!(
+        reason(&body),
+        "`ps` holds text, which cannot be used on several threads"
+    );
+}
+
+#[test]
+fn a_mark_above_no_loop_says_so() {
+    assert_eq!(reason("// @parallel\nexport const a = 1;"), "no loop");
+}
+
+#[test]
+fn a_program_without_a_mark_is_not_read() {
+    let body = "export function f(xs: number[]) { let n = 0; for (const x of xs) n++; return n; }";
+    assert_eq!(answer(body, &[]), SplitLoops::default());
+}
+
+/// The types that a turn may use are those without a handle. A new type has to be put on
+/// one side or the other, and this says on which each is today.
+#[test]
+fn only_plain_types_are_read_on_several_threads() {
+    let mir = program("");
+    let reading = super::Reading::new(&mir, &|_| true);
+    let plain: BTreeSet<&str> = [
+        ("number", Type::Float),
+        ("boolean", Type::Bool),
+        ("text", Type::String),
+        ("no type", Type::Unknown),
+        ("big", Type::BigInt),
+    ]
+    .iter()
+    .filter_map(|(name, ty)| {
+        let ty = mir.types.lookup(ty)?;
+        (reading.plain(ty) == super::turn::Plain::Value).then_some(*name)
+    })
+    .collect();
+    assert_eq!(plain, BTreeSet::from(["boolean", "number"]));
+}

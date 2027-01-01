@@ -37,6 +37,7 @@ mod hir_cli_typescript_tests;
 mod literal_record_cli_tests;
 mod name_resolution_cli_tests;
 mod null_undefined_cli_tests;
+mod parallel_cli_tests;
 mod prerequisite_gate_tests;
 mod probe_diagnostics_tests;
 mod project_cli_tests;

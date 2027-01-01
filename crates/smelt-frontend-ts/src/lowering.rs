@@ -553,6 +553,8 @@ pub fn to_hir_with_options(
     let allocator = Allocator::default();
     let (mut program, shapes) =
         parse_module(&allocator, source, file_id, path, ctx.rewrites(path))?;
+    let marks = crate::parallel_marks::read(&program, source, file_id);
+    ctx.krate.parallel_marks.extend(marks);
     container_classes::declare_container_classes(&program, ctx)?;
     // `import X = A.B` reads `A.B` where its references stand, which is
     // what JavaScript's copy reads when `A.B` is a namespace object.

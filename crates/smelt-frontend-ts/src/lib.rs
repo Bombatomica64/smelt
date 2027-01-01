@@ -69,6 +69,7 @@ mod module_graph;
 mod module_references;
 mod module_requests;
 mod module_shapes;
+mod parallel_marks;
 mod program_facts;
 mod prototype_members;
 mod recursive_aliases;

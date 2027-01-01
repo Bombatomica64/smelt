@@ -39,6 +39,9 @@ pub enum DiagnosticCategory {
     /// could not run over it. Reported by `smelt check`, and by the type gate
     /// that stops `smelt build` before it lowers ill-typed source.
     TypeCheck,
+    /// A mark `@parallel` has no effect, or a loop of it stays on one core. The program is
+    /// as right either way, so it is always a warning.
+    Parallel,
 }
 
 impl DiagnosticCategory {
@@ -54,6 +57,7 @@ impl DiagnosticCategory {
             Self::Internal => "internal",
             Self::Erasure => "erasure",
             Self::TypeCheck => "type-check",
+            Self::Parallel => "parallel",
         }
     }
 
@@ -69,6 +73,7 @@ impl DiagnosticCategory {
             Self::Internal => "internal",
             Self::Erasure => "erasure",
             Self::TypeCheck => "type error",
+            Self::Parallel => "loop on one core",
         }
     }
 }

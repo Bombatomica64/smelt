@@ -102,6 +102,7 @@ use helpers::range_to_span;
 use lowering::ModuleBuilder;
 use ruff_python_ast::{Mod, ModModule};
 use ruff_python_parser::{Mode, ParseOptions, parse};
+use smelt_hir::marks::ParallelMark;
 use smelt_hir::{Crate as HirCrate, FileId, Language, Module, ModuleId, SourceFile, Span};
 use smelt_stdlib::DiagnosticCategory;
 
@@ -413,6 +414,14 @@ impl Default for HirCtx {
 /// # Errors
 /// Returns `Err` if the source has any syntax errors.
 pub fn parse_module(source: &str, file_id: FileId) -> Result<ModModule, Vec<SmeltError>> {
+    parse_marked_module(source, file_id).map(|(module, _)| module)
+}
+
+/// [`parse_module`], with the marks `@parallel` in its comments.
+fn parse_marked_module(
+    source: &str,
+    file_id: FileId,
+) -> Result<(ModModule, Vec<ParallelMark>), Vec<SmeltError>> {
     let parsed = parse(source, ParseOptions::from(Mode::Module)).map_err(|err| {
         vec![SmeltError::parse(
             range_to_span(file_id, err.location),
@@ -428,8 +437,12 @@ pub fn parse_module(source: &str, file_id: FileId) -> Result<ModModule, Vec<Smel
             .collect());
     }
 
+    let marks = match parsed.syntax() {
+        Mod::Module(module) => parallel_marks::read(&parsed, &module.body, source, file_id),
+        Mod::Expression(_) => Vec::new(),
+    };
     match parsed.into_syntax() {
-        Mod::Module(m) => Ok(m),
+        Mod::Module(m) => Ok((m, marks)),
         Mod::Expression(_) => Err(vec![SmeltError::parse(
             Span::new(file_id, 0, 0),
             "expected a module, got a bare expression",
@@ -487,7 +500,8 @@ pub fn to_hir_with_options(
     let program = std::rc::Rc::clone(&ctx.program_classes);
     let distinct = program.distinct_classes();
     let text = distinct.text_of(path, source);
-    let mut module_ast = parse_module(text, file_id)?;
+    let (mut module_ast, marks) = parse_marked_module(text, file_id)?;
+    ctx.krate.parallel_marks.extend(marks);
     chained_assignment::split(&mut module_ast.body);
     second_names::resolve(&mut module_ast.body);
     command_line::declare(&mut module_ast.body, &options_record(&ctx.krate));
@@ -540,6 +554,7 @@ pub(crate) mod kept_members;
 pub(crate) mod lowering;
 pub(crate) mod name_resolution;
 pub(crate) mod package_shims;
+mod parallel_marks;
 pub(crate) mod param_bounds;
 pub(crate) mod protocol_accessors;
 mod second_names;

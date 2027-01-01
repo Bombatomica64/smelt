@@ -541,6 +541,13 @@ impl PreparedProgram<'_> {
         self.plan.refused_columns()
     }
 
+    /// The marks `@parallel` that have no effect, and their loops that stay on one core,
+    /// each with the first reason found.
+    #[must_use]
+    pub fn refused_splits(&self) -> &[crate::RefusedSplit] {
+        self.plan.refused_splits()
+    }
+
     /// Measure how much of the program reaches Rust typed; see
     /// [`crate::measure_typedness`].
     ///

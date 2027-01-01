@@ -36,7 +36,7 @@ fn program(body: &str) -> Mir {
     };
     let lowered = to_hir_with_options(&source, FileId(0), PATH, &mut ctx, options);
     assert!(lowered.is_ok(), "HIR: {lowered:?}");
-    ctx.krate.column_marks = smelt_hir::column_marks::read(&ctx.krate, |_| Some(source.as_str()));
+    ctx.krate.column_marks = smelt_hir::marks::read_columns(&ctx.krate, |_| Some(source.as_str()));
     let mut mir = lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")));
     opt::optimize(&mut mir);
     mir

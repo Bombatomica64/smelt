@@ -13,7 +13,7 @@ use smelt_hir::format_compact;
 use crate::type_gate::TypeErrorPolicy;
 use crate::{
     config::{Allocator, Config, OutputKind, ReleaseProfile},
-    erasure, file_sections, lowering,
+    erasure, file_sections, lowering, parallel_report,
     source_files::resolve_manifest_path,
     stubs, timing, typedness_report,
 };
@@ -153,6 +153,12 @@ pub(crate) fn build_rust_crate_with_erasure(
     )?;
     let denied = erasure::print_diagnostics(&erasures);
     print_refused_columns(&krate, &sources, program.refused_columns(), manifest_dir);
+    parallel_report::print(&parallel_report::warnings(
+        &krate,
+        &sources,
+        program.refused_splits(),
+        manifest_dir,
+    ));
     if denied > 0 {
         return Err(erasure::denied_error(denied));
     }
@@ -216,6 +222,11 @@ pub(crate) fn check_manifest(
         settings,
     );
     let denied = erasure::print_diagnostics(&erasures);
+    parallel_report::print(&parallel_report::unbuilt_warnings(
+        &lowered.krate,
+        &lowered.sources,
+        manifest_dir,
+    ));
     if denied > 0 {
         return Err(erasure::denied_error(denied));
     }

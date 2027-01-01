@@ -248,7 +248,7 @@ impl Schema for ErasureSidecar {
 }
 
 /// Source text and display path per file id.
-struct SourceIndex<'run> {
+pub(crate) struct SourceIndex<'run> {
     /// File id -> (manifest-relative display path, the text it was lowered from).
     files: HashMap<smelt_hir::FileId, (PathBuf, Option<&'run str>)>,
 }
@@ -258,7 +258,11 @@ impl<'run> SourceIndex<'run> {
     /// lowered from. Spans index that text, so it is never re-read from disk:
     /// a typed version's file exists only in memory, and a file may have
     /// changed since it was lowered.
-    fn new(krate: &smelt_hir::Crate, sources: &'run LoweredSources, manifest_dir: &Path) -> Self {
+    pub(crate) fn new(
+        krate: &smelt_hir::Crate,
+        sources: &'run LoweredSources,
+        manifest_dir: &Path,
+    ) -> Self {
         let files = krate
             .modules
             .iter()
@@ -274,7 +278,7 @@ impl<'run> SourceIndex<'run> {
     }
 
     /// The file, line and column where `span` begins.
-    fn place(&self, span: smelt_hir::Span) -> (PathBuf, u32, u32) {
+    pub(crate) fn place(&self, span: smelt_hir::Span) -> (PathBuf, u32, u32) {
         let unknown = || (PathBuf::from("<unknown>"), None);
         let (file, text) = self
             .files

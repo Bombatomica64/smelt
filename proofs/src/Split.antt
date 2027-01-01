@@ -1,0 +1,179 @@
+-- A loop whose turns run in pieces, on several threads, and give what the ordinary loop gives.
+--
+-- A turn is a function of what the turns add to. It goes on with a new value, or it stops: by `break`,
+-- `return` or `throw`. What a turn reads besides, its place and the lists, is part of the function. A
+-- worker runs the turns of its piece on a value of its own, and the main thread joins what the pieces
+-- give, in order. `split_loops.rs` decides which loops have turns as `Fits` asks.
+from Prim.Native.Nat use suc
+from native.Int use linear, ℤ, 𝟘, ◌+◌
+from std.Bool use Bool, cond, false, true
+from std.List use List, append-nil, append_assoc, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Out (A : Type 0) : Type 0 where
+  goes : A → Out A
+  stops : A → Out A
+
+abbrev pub Turn : Type 0 → Type 0
+Turn A = A → Out A
+
+-- ── The ordinary loop, and any cut of it
+unfoldable pub after : {A : Type 0} → Out A → (A → Out A) → Out A
+after (goes a) k = k a
+after (stops a) k = stops a
+
+unfoldable pub run : {A : Type 0} → List (Turn A) → A → Out A
+run [] a = goes a
+run (t ∷ ts) a = after (t a) (run ts)
+
+unfoldable pub whole : {A : Type 0} → List (List (Turn A)) → List (Turn A)
+whole [] = []
+whole (p ∷ ps) = p ++ whole ps
+
+after_twice : {A : Type 0} (o : Out A) (j k : A → Out A)
+    → after (after o j) k ≡ after o (λ a. after (j a) k)
+unfolding after
+after_twice (goes a) j k = refl
+after_twice (stops a) j k = refl
+
+pub cut_same : {A : Type 0} (p q : List (Turn A)) (a : A) → run (p ++ q) a ≡ after (run p a) (run q)
+unfolding run after
+cut_same [] q a = refl
+cut_same (t ∷ ts) q a = go (t a) (cut_same ts q)
+  where
+    go : (o : Out _) → ((b : _) → run (ts ++ q) b ≡ after (run ts b) (run q))
+        → after o (run (ts ++ q)) ≡ after (after o (run ts)) (run q)
+    go (goes b) same = same b
+    go (stops b) same = refl
+
+-- ── Folds
+-- What a worker adds up (`Part`), where it starts, and how the main thread puts it on the real value.
+-- `Fine` is what holds of every value that a worker comes to.
+pub record Fold (A P : Type 0) : Type 1 where
+  start : P
+  put : A → P → A
+  Fine : P → Type 0
+  start_fine : Fine start
+  start_same : (a : A) → put a start ≡ a
+
+-- the turn of the worker does to its own value what the real turn does to the real one
+abbrev pub Fits : {A P : Type 0} → Fold A P → Turn A → Turn P → Type 0
+Fits {P = P} f real own =
+    (a : _) (p q : P) → f.Fine p → own p ≡ goes q → (real (f.put a p) ≡ goes (f.put a q)) × f.Fine q
+
+-- a piece: the real turns, and those of the worker
+pub data Piece {A P : Type 0} (f : Fold A P) : List (Turn A) → List (Turn P) → Type 1 where
+  empty : Piece f [] []
+  more : {t : Turn A} {u : Turn P} {ts : List (Turn A)} {us : List (Turn P)}
+      → Fits f t u → Piece f ts us → Piece f (t ∷ ts) (u ∷ us)
+
+last : {A : Type 0} → Out A → A
+last (goes a) = a
+last (stops a) = a
+
+going : {A : Type 0} {a b : A} → goes a ≡ goes b → a ≡ b
+unfolding last
+going e = ap last e
+
+no_stop : {A : Type 0} {a b : A} → stops a ≡ goes b → ⊥
+no_stop e = grind_qf e
+
+piece_from : {A P : Type 0} (f : Fold A P) (ts : List (Turn A)) (us : List (Turn P)) → Piece f ts us
+    → (a : A) (p q : P) → f.Fine p → run us p ≡ goes q → (run ts (f.put a p) ≡ goes (f.put a q)) × f.Fine q
+unfolding run after
+piece_from f [] [] empty a p q h e = (ap (λ r. goes (f.put a r)) (going e), subst f.Fine (going e) h)
+piece_from f [] (u ∷ us) x a p q h e = elim x [ ]
+piece_from f (t ∷ ts) [] x a p q h e = elim x [ ]
+piece_from f (t ∷ ts) (u ∷ us) (more s r) a p q h e = go (u p) refl e (piece_from f ts us r a)
+  where
+    go : (o : Out _) → u p ≡ o → after o (run us) ≡ goes q
+        → ((r q : _) → f.Fine r → run us r ≡ goes q → (run ts (f.put a r) ≡ goes (f.put a q)) × f.Fine q)
+        → (after (t (f.put a p)) (run ts) ≡ goes (f.put a q)) × f.Fine q
+    go (stops b) i k rest = absurd (no_stop k)
+    go (goes b) i k rest =
+        let one = s a p b h i in
+        let all = rest b q one.1 k in
+        (ap (λ o. after o (run ts)) one.0 ∙ all.0, all.1)
+
+-- Where a worker came to the end of its piece, putting its value on the real one is what the turns do to it.
+pub piece_sound : {A P : Type 0} (f : Fold A P) (ts : List (Turn A)) (us : List (Turn P)) → Piece f ts us
+    → (q : P) → run us f.start ≡ goes q → (a : A) → run ts a ≡ goes (f.put a q)
+piece_sound f ts us r q e a =
+    subst (λ b. run ts b ≡ goes (f.put a q)) (f.start_same a) (piece_from f ts us r a f.start q f.start_fine e).0
+
+-- ── Putting the pieces together
+-- What the main thread has of a piece: what the worker added up, or nothing, because a turn stopped or
+-- threw there, or the worker gave up when an earlier piece had, or it never began.
+pub data Work {A P : Type 0} (f : Fold A P) : List (List (Turn A)) → List (Option P) → Type 1 where
+  nothing : Work f [] []
+  did : {ts : List (Turn A)} {us : List (Turn P)} {q : P} {ps : List (List (Turn A))} {qs : List (Option P)}
+      → Piece f ts us → run us f.start ≡ goes q → Work f ps qs → Work f (ts ∷ ps) (some q ∷ qs)
+  left : {ts : List (Turn A)} {ps : List (List (Turn A))} {qs : List (Option P)}
+      → Work f ps qs → Work f (ts ∷ ps) (none ∷ qs)
+
+-- The main thread joins the pieces up to the first without a value, and goes on from there as the
+-- ordinary loop, on the real value.
+unfoldable pub joined : {A P : Type 0} → Fold A P → List (List (Turn A)) → List (Option P) → A → Out A
+joined f [] qs a = goes a
+joined f (p ∷ ps) [] a = run (whole (p ∷ ps)) a
+joined f (p ∷ ps) (none ∷ qs) a = run (whole (p ∷ ps)) a
+joined f (p ∷ ps) (some q ∷ qs) a = joined f ps qs (f.put a q)
+
+-- For every cut, and whichever pieces have a value, it is the ordinary loop.
+pub split_sound : {A P : Type 0} (f : Fold A P) (ps : List (List (Turn A))) (qs : List (Option P)) → Work f ps qs
+    → (a : A) → joined f ps qs a ≡ run (whole ps) a
+unfolding joined whole run after
+split_sound f [] qs w a = refl
+split_sound f (p ∷ ps) [] w a = refl
+split_sound f (p ∷ ps) (none ∷ qs) w a = refl
+split_sound f (p ∷ ps) (some q ∷ qs) (did {us = us} r e w) a =
+    split_sound f ps qs w (f.put a q)
+    ∙ sym (cut_same p (whole ps) a ∙ ap (λ o. after o (run (whole ps))) (piece_sound f p us r q e a))
+
+-- ── What each turn adds
+-- A turn gives a term, or stops. The term does not depend on the value: a turn that reads it is refused.
+abbrev pub Term : Type 0 → Type 0
+Term = Option
+
+unfoldable pub adds : {A P : Type 0} → (A → P → A) → Term P → Turn A
+adds put (some x) a = goes (put a x)
+adds put none a = stops a
+
+-- Adding a term to what a piece has, and that to the real value, is adding both in turn.
+abbrev pub Joins : {A P : Type 0} → Fold A P → (P → P → P) → P → Type 0
+Joins {P = P} f mix x = (a : _) (p : P) → f.Fine p → (f.put (f.put a p) x ≡ f.put a (mix p x)) × f.Fine (mix p x)
+
+pub term_fits : {A P : Type 0} (f : Fold A P) (mix : P → P → P) (x : Term P)
+    → ((y : P) → x ≡ some y → Joins f mix y) → Fits f (adds f.put x) (adds mix x)
+unfolding adds
+term_fits f mix none j a p q h e = absurd (no_stop e)
+term_fits f mix (some y) j a p q h e =
+    let r = j y refl a p h in
+    (ap goes r.0 ∙ ap (λ z. goes (f.put a z)) (going e), subst f.Fine (going e) r.1)
+
+-- ── The folds of the table
+-- a count, and a sum of whole numbers
+pub count : Fold ℤ ℤ
+count = record { start = 𝟘; put = λ a p. a + p; Fine = λ p. Unit {0}; start_fine = tt; start_same = λ a. omega linear }
+
+pub count_fold : (x : ℤ) → Joins count (λ p q. p + q) x
+unfolding count
+count_fold x a p h = (omega linear, tt)
+
+-- a variable that gets one constant, or stays as it was
+pub flag : {A : Type 0} → A → Fold A Bool
+flag c = record { start = false; put = λ a p. cond p c a; Fine = λ p. Unit {0}; start_fine = tt; start_same = λ a. refl }
+
+pub flag_fold : {A : Type 0} (c : A) (x : Bool) → Joins (flag c) (λ p q. cond q true p) x
+unfolding flag
+flag_fold c true a p h = (refl, tt)
+flag_fold c false a p h = (refl, tt)
+
+-- elements at the end of a list
+pub append : {E : Type 0} → Fold (List E) (List E)
+append = record { start = []; put = λ a p. a ++ p; Fine = λ p. Unit {0}; start_fine = tt; start_same = append-nil }
+
+pub append_fold : {E : Type 0} (x : List E) → Joins append (λ p q. p ++ q) x
+unfolding append
+append_fold x a p h = (append_assoc a p x, tt)

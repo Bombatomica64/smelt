@@ -358,6 +358,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     mir.accessor_fields.clone_from(&krate.accessor_fields);
     mir.literal_texts.clone_from(&krate.literal_texts);
     mir.column_marks.clone_from(&krate.column_marks);
+    mir.parallel_marks.clone_from(&krate.parallel_marks);
     mir.container_classes.clone_from(&krate.container_classes);
     mir.has_module_states = krate
         .modules

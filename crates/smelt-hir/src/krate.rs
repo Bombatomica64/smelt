@@ -86,7 +86,10 @@ pub struct Crate {
     pub literal_texts: crate::literal_texts::LiteralTextNotes,
     /// The record types whose lists the program asks to store as one array for each field.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub column_marks: crate::column_marks::ColumnMarks,
+    pub column_marks: crate::marks::ColumnMarks,
+    /// The loops that the program asks to run on several cores.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parallel_marks: Vec<crate::marks::ParallelMark>,
     /// Record fields that some object literal supplies through a `get`
     /// accessor, as `(record name, field name)`.
     ///

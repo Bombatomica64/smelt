@@ -14,7 +14,7 @@
 //! that this module names. Any other keeps the type as rows, and is the reason given.
 //!
 //! Only a type that the program marks `@columns` is looked at
-//! ([`smelt_hir::column_marks`]): the arrays cost time where a list is short or read a few
+//! ([`smelt_hir::marks`]): the arrays cost time where a list is short or read a few
 //! times, and nothing in the program says how long it gets.
 
 #![expect(

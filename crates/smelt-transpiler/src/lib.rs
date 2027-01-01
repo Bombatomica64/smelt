@@ -53,6 +53,7 @@ mod list_escape_report;
 mod lowering;
 mod manifest;
 mod package_sources;
+mod parallel_report;
 mod pipeline;
 mod probe;
 mod python;

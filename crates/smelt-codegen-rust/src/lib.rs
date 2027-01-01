@@ -156,6 +156,7 @@ pub(crate) mod runtime_prelude;
 mod runtime_symbols_check;
 pub mod rust;
 pub(crate) mod self_holding;
+pub(crate) mod split_loops;
 pub(crate) mod startup;
 pub(crate) mod static_receiver;
 pub(crate) mod stdlib;
@@ -222,6 +223,7 @@ pub use options::{
 pub use parted_containers::parted_classes;
 pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of};
 pub use runtime_prelude::runtimes_by_need;
+pub use smelt_mir::split_loops::Refused as RefusedSplit;
 
 /// Measure how much of optimized MIR reaches Rust typed.
 ///

@@ -665,7 +665,7 @@ fn lower_prepared(
             lowering.krate_mut(),
         );
         lowering.krate_mut().drain_promises_at_exit();
-        let marks = smelt_hir::column_marks::read(lowering.krate_mut(), |file| sources.text(file));
+        let marks = smelt_hir::marks::read_columns(lowering.krate_mut(), |file| sources.text(file));
         lowering.krate_mut().column_marks = marks;
         let awaiting = importers_of_awaiting(&graph, &source_modules, lowering.krate_mut());
         mark_on_demand(&graph, &awaiting, &source_modules, lowering.krate_mut());
@@ -773,6 +773,11 @@ impl ReadyLowering<'_> {
             return Vec::new();
         };
         let mut found = erasure_diagnostics(krate, sources, &self.run.project_dir, settings);
+        found.extend(crate::parallel_report::unbuilt_warnings(
+            krate,
+            sources,
+            &self.run.project_dir,
+        ));
         found.extend(self.report.diagnostics());
         found
     }

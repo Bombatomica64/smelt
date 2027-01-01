@@ -59,6 +59,10 @@
 //!   `ExprKind::runs_code_or_stores` answers it, with `mutates`, for the
 //!   lowering's evaluation-order analysis (`volatile_locals`): a read before
 //!   such an op is taken where it is evaluated.
+//! * `any_thread(condition)`: on values of types that may be on any thread, the op does
+//!   the same on each: it prints nothing, and reads and writes no state that belongs to
+//!   one thread. [`op_any_thread!`] answers **no** without the fact, so a loop marked
+//!   `@parallel` that has a new op stays on one core until somebody has looked at the op.
 //! * `moves(line)`: how the op moves the values it is given, as the type of a
 //!   function says it ([`crate::moves`]). `None`, and no fact, is an op that may
 //!   do anything with them.
@@ -165,6 +169,15 @@ macro_rules! op_side_effect {
     () => { false };
     (side_effect ($flag:expr) $($rest:tt)*) => { $flag };
     ($other:ident $value:tt $($rest:tt)*) => { $crate::op_side_effect!($($rest)*) };
+}
+
+/// Expands to an entry's `any_thread` condition; an entry without one is not known to
+/// work on several threads.
+#[macro_export]
+macro_rules! op_any_thread {
+    () => { false };
+    (any_thread ($condition:expr) $($rest:tt)*) => { $condition };
+    ($other:ident $value:tt $($rest:tt)*) => { $crate::op_any_thread!($($rest)*) };
 }
 
 /// Hands `callback` every operation, the transcribed group then the custom one.
@@ -513,6 +526,7 @@ macro_rules! op_group_transcribed {
                 operand: one @RECV,
             }
                 moves(Some(Moves::new(&[READ], READ)))
+                any_thread(true)
                 => (format!("len {operand}"));
             // Whether a string, list or set has no element. No frontend
             // produces it: MIR's `EmptyTests` rewrites a comparison of a
@@ -524,6 +538,7 @@ macro_rules! op_group_transcribed {
                 negated: [bool],
             }
                 moves(Some(Moves::new(&[READ], READ)))
+                any_thread(true)
                 => (format!("{} {operand}", if *negated { "is_not_empty" } else { "is_empty" }));
             // Read JavaScript `Function.prototype.name` off a function value.
             FunctionName {
@@ -546,6 +561,7 @@ macro_rules! op_group_transcribed {
                 // The numeric value.
                 operand: one,
             }
+                any_thread(true)
                 => (format!("numeric_abs {operand}"));
             // Round a floating-point value with a standard numeric operation.
             NumericRound {
@@ -554,6 +570,7 @@ macro_rules! op_group_transcribed {
                 // Numeric operand to round.
                 operand: one,
             }
+                any_thread(true)
                 => (format!("numeric_{op} {operand}"));
             // Compute the minimum or maximum of floating-point operands.
             NumericExtrema {
@@ -567,6 +584,7 @@ macro_rules! op_group_transcribed {
                 // this list with the scalar `args` using the same extrema operation.
                 spread: opt @RECV,
             }
+                any_thread(true)
                 => (
                     format!(
                         "numeric_{op} {}{}",
@@ -579,6 +597,7 @@ macro_rules! op_group_transcribed {
                 // Numeric operands to combine. A list is all its elements.
                 args: many,
             }
+                any_thread(true)
                 => (format!("numeric_hypot {}", args.join(", ")));
             // Test a numeric value with a numeric predicate.
             NumericPredicate {
@@ -587,6 +606,7 @@ macro_rules! op_group_transcribed {
                 // Numeric operand to test.
                 operand: one @READ,
             }
+                any_thread(true)
                 => (format!("numeric_{op} {operand}"));
             // Apply a direct unary numeric function.
             NumericUnaryFunc {
@@ -595,6 +615,7 @@ macro_rules! op_group_transcribed {
                 // Numeric operand to transform.
                 operand: one,
             }
+                any_thread(true)
                 => (format!("numeric_{op} {operand}"));
             // Raise a floating-point base to a floating-point exponent.
             NumericPow {
@@ -603,6 +624,7 @@ macro_rules! op_group_transcribed {
                 // Exponent operand.
                 exponent: one,
             }
+                any_thread(true)
                 => (format!("numeric_pow {base}, {exponent}"));
             // Compute the arctangent of two numeric coordinates.
             NumericAtan2 {
@@ -611,6 +633,7 @@ macro_rules! op_group_transcribed {
                 // X coordinate.
                 x: one,
             }
+                any_thread(true)
                 => (format!("numeric_atan2 {y}, {x}"));
             // Generate a pseudo-random floating-point value in the half-open range `[0, 1)`.
             NumericRandom
@@ -664,6 +687,15 @@ macro_rules! op_group_transcribed {
                 operand: one,
             }
                 moves(Some(Moves::new(&[READ], READ)))
+                any_thread(matches!(
+                    op,
+                    $crate::PrimitiveCastOp::ToBool
+                        | $crate::PrimitiveCastOp::ToInt
+                        | $crate::PrimitiveCastOp::ToFloat
+                        | $crate::PrimitiveCastOp::ToInt32
+                        | $crate::PrimitiveCastOp::BoolAtInt
+                        | $crate::PrimitiveCastOp::BoolBesideInt
+                ))
                 => (format!("primitive_cast_{op} {operand}"));
             // Change the case of a string value.
             StringCase {
@@ -727,6 +759,7 @@ macro_rules! op_group_transcribed {
                 message: [$crate::AbsentMessage],
             }
                 moves(Some(Moves::new(&[T], T)))
+                any_thread(true)
                 => (format!("present {value} else {message}"));
             // Evaluate a `Symbol(d)` call: a symbol no other evaluation returns.
             //
@@ -1110,6 +1143,7 @@ macro_rules! op_group_transcribed {
                 item: one @READ,
             }
                 moves(Some(Moves::new(&[LIST, T], READ)))
+                any_thread(true)
                 => (format!("list_contains {list}, {item}"));
             // Test whether a set contains an item.
             SetContains {
@@ -1345,6 +1379,7 @@ macro_rules! op_group_transcribed {
                 // Operation arguments (a range, a value, a source view, or none).
                 args: many,
             }
+                any_thread(matches!(op, $crate::ByteArrayOp::Length | $crate::ByteArrayOp::ByteLength))
                 => (format!("byte_array_{} {bytes}{}", op.name(), tail(" ", " ", &args)));
             // Apply a `URLSearchParams` operation to a concrete receiver.
             UrlSearchParamsOp {
@@ -1730,6 +1765,7 @@ macro_rules! op_group_transcribed {
                 from_index: opt @READ,
             }
                 moves(Some(Moves::new(&[LIST, T, READ], READ)))
+                any_thread(true)
                 => (
                     {
                         let base = format!("list_{op} {list}, {item}");
@@ -1772,6 +1808,7 @@ macro_rules! op_group_transcribed {
                         | $crate::ListCallbackOp::Filter
                         | $crate::ListCallbackOp::FlatMap
                 ))
+                any_thread(true)
                 => (format!("list_{op} {list}, {callback}{}", if matches!(walk, $crate::ListWalk::Iterator) { " iterator" } else { "" }));
             // Build a sparse-like unknown list from a numeric length.
             ListFromLength {
@@ -1782,6 +1819,7 @@ macro_rules! op_group_transcribed {
                 length_checked: [bool],
             }
                 fresh(true)
+                any_thread(true)
                 => (format!("list_from_length {length}{}", if *length_checked { " checked" } else { "" }));
             // An EMPTY list with room reserved for `capacity` elements. No
             // frontend produces it: MIR's `ListAscendingFill` rewrites a
@@ -1795,6 +1833,7 @@ macro_rules! op_group_transcribed {
                 capacity_checked: [bool],
             }
                 fresh(true)
+                any_thread(true)
                 => (format!("list_with_capacity {capacity}{}", if *capacity_checked { " checked" } else { "" }));
             // The length of `new Array(length)`: `length` itself, or the
             // `RangeError` for one that no array has. No frontend produces it:
@@ -1804,6 +1843,7 @@ macro_rules! op_group_transcribed {
                 // Numeric length source.
                 length: one @READ,
             }
+                any_thread(true)
                 => (format!("array_length {length}"));
             // Build a list by invoking a mapper for indexes from zero to length.
             ListFromLengthMap {
@@ -1833,6 +1873,7 @@ macro_rules! op_group_transcribed {
                 }))
                 // The seed flows into the result and through the callback, and `reduce`
                 // passes the array as the reducer's fourth argument.
+                any_thread(true)
                 => (
                     format!(
                         "{} {}, {}, {}",
@@ -1961,12 +2002,14 @@ macro_rules! op_group_transcribed {
                 item: one @READ,
             }
                 moves(Some(Moves::new(&[LIST, T], READ)))
+                any_thread(true)
                 => (format!("list_count {list}, {item}"));
             // Sum numeric items in a list.
             ListSum {
                 // List value to reduce.
                 list: one @RECV,
             }
+                any_thread(true)
                 => (format!("list_sum {list}"));
             // Fold boolean items in a list with `all` or `any` semantics.
             ListBoolFold {
@@ -1975,6 +2018,7 @@ macro_rules! op_group_transcribed {
                 // Boolean list value to reduce.
                 list: one @RECV,
             }
+                any_thread(true)
                 => (format!("list_{op} {list}"));
             // Return a sorted copy of a list.
             ListSorted {
@@ -3342,6 +3386,7 @@ macro_rules! op_group_transcribed {
                 // Zero-based tuple item index.
                 index: [usize],
             }
+                any_thread(true)
                 => (format!("tuple_index {tuple}, {index}"));
             // Build a tuple from a statically-known slice of another tuple.
             TupleSlice {
@@ -3424,6 +3469,7 @@ macro_rules! op_group_transcribed {
             }
                 fallible(*divisor_checked)
                 call("@python_division".to_owned())
+                any_thread(true)
                 => (format!("python_division {lhs} {} {rhs} checked={divisor_checked:?}", op.source_text()));
             // Raise the source language's error unless a binding whose storage
             // can be unassigned (`smelt_mir::LocalInit::MaybeUnbound`) is
@@ -3443,6 +3489,7 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call(format!("@binding_check_{}", unbound.name()))
                 moves(Some(Moves::new(&[READ], READ)))
+                any_thread(true)
                 => (format!("binding_check {binding} or {}", unbound.name()));
             // A check, before a use of a typed list inside a `try`, that the
             // list holds no value its element cannot: an erased view of it
@@ -3457,6 +3504,7 @@ macro_rules! op_group_transcribed {
                 moves(Some(Moves::new(&[READ], READ)))
                 fallible(true)
                 call("@list_check".to_owned())
+                any_thread(true)
                 => (format!("list_check {list}"));
             // A check, before a write of a member of an erased value inside a
             // `try`, that the value can hold the member: an absent or a
@@ -3707,6 +3755,7 @@ macro_rules! op_group_transcribed {
                 moves(Some(Moves::new(&[LIST, READ], T)))
                 fallible(true)
                 call("@python_list_read".to_owned())
+                any_thread(true)
                 => (format!("python_list_read {list}, {index}"));
             // The `count` items of a list or a generator, as a tuple: Python's
             // `a, b = items`. Raises `ValueError` for any other number of
@@ -3906,6 +3955,7 @@ macro_rules! op_group_transcribed {
                 fresh(false)
                 fallible(ctor.fallible())
                 call(format!("@py_collection_new_{ctor}"))
+                any_thread(matches!(ctor, $crate::PyCollectionCtor::Range | $crate::PyCollectionCtor::RangeChecked))
                 => (format!("py_collection_new {ctor} [{}]", args.join(", ")));
             // One method of a Python `collections` container. The container is a
             // shared handle, so a method that changes it does so behind the
@@ -3923,6 +3973,12 @@ macro_rules! op_group_transcribed {
                 side_effect(method.has_effect())
                 fallible(method.fallible())
                 call(format!("@py_collection_{method}"))
+                any_thread(matches!(
+                    method,
+                    $crate::PyCollectionMethod::RangeHasNext
+                        | $crate::PyCollectionMethod::RangeNext
+                        | $crate::PyCollectionMethod::RangeLen
+                ))
                 => (format!("py_collection_{method} {receiver}{}", tail(", ", ", ", &args)));
             // A function of Python's standard library, by its row in
             // `smelt_stdlib::py_library`.
@@ -4188,6 +4244,25 @@ macro_rules! op_group_transcribed {
             }
                 fallible(op.can_raise())
                 call(format!("@{}", op.name()))
+                any_thread(matches!(
+                    op,
+                    $crate::PyNumericOp::FromFloat
+                        | $crate::PyNumericOp::ToFloat
+                        | $crate::PyNumericOp::TrueDiv
+                        | $crate::PyNumericOp::FloorDiv
+                        | $crate::PyNumericOp::Mod
+                        | $crate::PyNumericOp::Pow
+                        | $crate::PyNumericOp::PowFloat
+                        | $crate::PyNumericOp::PowMod
+                        | $crate::PyNumericOp::FloatPow
+                        | $crate::PyNumericOp::Shl
+                        | $crate::PyNumericOp::Shr
+                        | $crate::PyNumericOp::ToIndex
+                        | $crate::PyNumericOp::ToSize
+                        | $crate::PyNumericOp::RoundToInt
+                        | $crate::PyNumericOp::RoundFloat
+                        | $crate::PyNumericOp::RoundInt
+                ))
                 => (format!("{} {}", op.name(), args.join(" ")));
             // `new URL(input, base?)`: a parsed WHATWG URL value, which throws a
             // catchable `TypeError` when the input (resolved against the base) is not
@@ -4289,6 +4364,7 @@ macro_rules! op_group_custom {
             }
                 moves(Some(Moves::new(&[T, T], T)))
                 // Both arms may become the result.
+                any_thread(true)
                 => (format!("{optional} ?? {fallback}"));
             // Return an optional value, or a fallback when it is `undefined`:
             // a parameter default, which keeps a `null`.
@@ -4300,6 +4376,7 @@ macro_rules! op_group_custom {
             }
                 moves(Some(Moves::new(&[T, T], T)))
                 // Both arms may become the result.
+                any_thread(true)
                 => (format!("{optional} default {fallback}"));
             // Push one item into a list and return the new length.
             ListPush {
@@ -4310,6 +4387,7 @@ macro_rules! op_group_custom {
             }
                 moves(Some(Moves::new(&[LIST, T], READ)))
                 mutates(Some(list))
+                any_thread(true)
                 => (format!("list_push {list}, {item}"));
             // Extend a list with items from another list and return `None`.
             ListExtend {
@@ -4506,6 +4584,7 @@ macro_rules! op_group_custom {
                 moves(Some(Moves::new(&[LIST], T)))
                 mutates(Some(list))
                 fallible(*raises_when_empty)
+                any_thread(true)
                 => (format!("list_pop {list}{}", if *raises_when_empty { " raises" } else { "" }));
             // Python's `format(value, spec)` (an f-string's `{value:spec}`) over an
             // `int`, a `float`, a `str` or a dynamic value, with `CPython`'s

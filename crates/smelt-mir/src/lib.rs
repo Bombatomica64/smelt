@@ -92,6 +92,8 @@ pub mod seen_at;
 /// Which types share their storage when a value of them is copied.
 pub mod shared_storage;
 pub mod sharing;
+/// Which loops marked `@parallel` can run on several cores.
+pub mod split_loops;
 /// Properties that may hold a value their declared type does not have.
 mod stored_fields;
 pub mod stray_properties;

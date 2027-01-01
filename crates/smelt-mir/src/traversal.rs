@@ -232,6 +232,57 @@ macro_rules! define_rvalue_is_fallible {
 
 smelt_hir::for_each_op!(define_rvalue_is_fallible);
 
+/// Generates [`Rvalue::works_on_any_thread`] from the op table's `any_thread` facts.
+macro_rules! define_rvalue_any_thread {
+    ($(
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $($fact:ident $fact_value:tt)*
+        => $display:tt;
+    )*) => {
+        impl Rvalue {
+            /// Whether this does the same on every thread, given values of types that may be
+            /// on any: it prints nothing and uses no state that belongs to one thread.
+            #[must_use]
+            #[expect(
+                unused_variables,
+                reason = "each arm binds every field; a fact reads the ones it needs"
+            )]
+            pub const fn works_on_any_thread(&self) -> bool {
+                match self {
+                    $(
+                        Self::$name $({ $($field,)* })? => {
+                            smelt_hir::op_any_thread!($($fact $fact_value)*)
+                        }
+                    )*
+                    // The hand-written variants. Listed, not `_`, so a new one must say it.
+                    Self::Use(..)
+                    | Self::StoreBack(..)
+                    | Self::List(..)
+                    | Self::Tuple(..)
+                    | Self::Binary { .. }
+                    | Self::Unary { .. }
+                    | Self::Struct { .. }
+                    | Self::Closure { .. }
+                    | Self::GlobalGet { .. } => true,
+                    Self::DictEntryPush { .. }
+                    | Self::GeneratorYield { .. }
+                    | Self::Set(..)
+                    | Self::Dict(..)
+                    | Self::UnionMethod { .. }
+                    | Self::BoundMethod { .. }
+                    | Self::BoundField { .. }
+                    | Self::ExternalClassInstance { .. }
+                    | Self::GlobalSet { .. }
+                    | Self::GlobalTextPush { .. }
+                    | Self::Await(..) => false,
+                }
+            }
+        }
+    };
+}
+
+smelt_hir::for_each_op!(define_rvalue_any_thread);
+
 /// Generates [`Rvalue::mutated_receiver`] from the op table's `mutates` facts.
 macro_rules! define_rvalue_mutated_receiver {
     ($(

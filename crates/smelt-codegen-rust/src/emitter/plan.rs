@@ -22,6 +22,7 @@ use std::rc::Rc;
 
 use smelt_hir::Symbol;
 use smelt_mir::sharing::{Facts, References};
+use smelt_mir::split_loops::{Refused as RefusedSplit, SplitLoops};
 use smelt_mir::{HirOrigin, Mir, MirFunction};
 
 use super::EmitContext;
@@ -70,6 +71,8 @@ pub(crate) struct RepresentationPlan {
     references: Rc<References>,
     /// How lists of records are stored.
     columns: Rc<ListStorage>,
+    /// Which loops marked `@parallel` are split.
+    splits: Rc<SplitLoops>,
     /// What each call decided under that set.
     calls: Rc<CallDecisions>,
     /// The type parameters told which absent value their `None` is.
@@ -80,6 +83,11 @@ impl RepresentationPlan {
     /// The types marked `@columns` whose lists stay rows.
     pub(crate) fn refused_columns(&self) -> &[RefusedColumns] {
         self.columns.refused()
+    }
+
+    /// The marks `@parallel` and their loops that have no effect.
+    pub(crate) fn refused_splits(&self) -> &[RefusedSplit] {
+        &self.splits.refused
     }
 
     /// Decide the plan of `mir`, a settled program with these `views` and
@@ -214,6 +222,7 @@ impl RepresentationPlan {
             decided_calls = linked;
         }
         let stored_shapes = Rc::new(StoredShapes::of(mir, &context)?);
+        let splits = Rc::new(crate::split_loops::decide(mir, &context));
         let adopts_arguments = stored_shapes.needs_shared_erasure()
             || crate::class_proto::program_adopts_arguments(mir, &context);
         let calls = Rc::new(decided_calls);
@@ -236,6 +245,7 @@ impl RepresentationPlan {
             body_analyses: context.body_analyses,
             references: Rc::default(),
             columns: context.columns,
+            splits,
         })
     }
 

@@ -42,7 +42,6 @@ mod body;
 /// Where a Python `bool` is stored as an `int`.
 mod bool_at_int;
 /// The type parameters without an end of instances.
-pub mod column_marks;
 pub mod endless_params;
 /// Erasure reasons recorded where lowering chooses `Type::Unknown`.
 pub mod erasure;
@@ -63,6 +62,8 @@ mod krate;
 /// How the program asks for its lists of records to be stored.
 /// The texts a declared union of string literals admits.
 pub mod literal_texts;
+/// The marks `@columns` and `@parallel`.
+pub mod marks;
 /// Which calls may answer an element that is not there.
 pub mod missing_answers;
 pub mod moves;
