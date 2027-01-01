@@ -78,8 +78,8 @@ impl ruff_python_ast::visitor::transformer::Transformer for LoneBases<'_> {
         };
         self.around.borrow_mut().push(class.name.to_string());
         let name = self.around.borrow().join(".");
-        let base = lone_base(class.bases().iter().filter_map(|base| last_name(without_type_arguments(base)))).map(str::to_owned);
-        if let Some(base) = base.filter(|_| self.program.runs_one_base(&name)) {
+        let only = lone_base(class.bases().iter().filter_map(|base| last_name(without_type_arguments(base)))).map(str::to_owned);
+        if let Some(base) = only.filter(|_| self.program.runs_one_base(&name)) {
             for function in class.body.iter_mut().filter_map(Stmt::as_function_def_stmt_mut) {
                 call_base_as_super(function, &base);
             }

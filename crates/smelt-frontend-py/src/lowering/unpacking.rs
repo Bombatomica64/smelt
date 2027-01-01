@@ -337,7 +337,7 @@ impl ModuleBuilder<'_> {
         let (Some(Type::Tuple(held)), Some(Type::Tuple(wanted))) = (self.ctx.krate.types.get(ty).cloned(), self.ctx.krate.types.get(target).cloned()) else {
             return Err(SmeltError::unsupported(span, "internal error: expected two tuple types"));
         };
-        let at = |item: smelt_hir::ExprId, slot: TypeId, body: &mut Body| if Self::expr_ty(body, item) == slot { item } else { body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: item }, ty: slot, span }) };
+        let at = |item: smelt_hir::ExprId, slot: TypeId, within: &mut Body| if Self::expr_ty(within, item) == slot { item } else { within.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: item }, ty: slot, span }) };
         if let Some(ExprKind::TupleLit(items)) = Self::expr_kind(body, value).cloned() {
             let parts = items.into_iter().zip(wanted).map(|(item, slot)| at(item, slot, body)).collect();
             return Ok(body.push_expr(HirExpr { kind: ExprKind::TupleLit(parts), ty: target, span }));

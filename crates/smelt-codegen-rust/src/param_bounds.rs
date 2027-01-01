@@ -86,6 +86,10 @@ impl ParamAsks {
 
     /// What `value` asks if it compares values of a type parameter: by `==`, by `is`, or
     /// by the search `in` and `list.index` make.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only the operations that compare ask for an equality"
+    )]
     fn of_comparison(mir: &Mir, locals: &[LocalDecl], value: &Rvalue) -> Self {
         let holds_param = |operand: &Operand| reads_type_param(mir, locals, operand);
         let equal = |equality| Self {
@@ -307,6 +311,10 @@ fn has_text(mir: &Mir, as_objects: &HashSet<Symbol>, ty: &Type) -> bool {
 }
 
 /// Whether the runtime writes the instances of `class`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a class of the library with no text here keeps the wider bound"
+)]
 const fn library_class_has_text(class: StdlibClass) -> bool {
     match class {
         StdlibClass::PyLibrary(library) => !library.holds_options(),

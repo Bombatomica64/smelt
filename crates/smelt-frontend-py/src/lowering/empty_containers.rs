@@ -414,7 +414,7 @@ impl ModuleBuilder<'_> {
         }
         let item = self.put_union(items, span)?;
         let keys = match value {
-            Expr::Dict(dict) => dict.items.iter().map(|item| item.key.as_ref().and_then(|written| self.display_item_type(written))).collect::<Option<Vec<_>>>()?,
+            Expr::Dict(dict) => dict.items.iter().map(|entry| entry.key.as_ref().and_then(|written| self.display_item_type(written))).collect::<Option<Vec<_>>>()?,
             Expr::DictComp(dict) => vec![self.put_type(dict.key.as_ref()?, span)],
             Expr::Call(call) => vec![self.put_items(self.keyed_alike(call)?.keys, span)],
             _ => return Some(self.intern_type(Type::List(item))),
@@ -476,9 +476,9 @@ impl ModuleBuilder<'_> {
     /// `first`, from the values that `puts` give it later: with `size = 1` in one branch
     /// and `size = "all"` in another it holds either. After `best = None`, which says
     /// nothing of what comes later, a value that `ty` has no type for makes it an `Any`.
-    fn rebound_type(&mut self, (value, first): (Option<&Expr>, TypeId), puts: Option<&Vec<Put>>, span: Span) -> TypeId {
-        let Some(puts) = puts else { return first };
-        let written = value.and_then(|value| self.display_item_type(value));
+    fn rebound_type(&mut self, (value, first): (Option<&Expr>, TypeId), given: Option<&Vec<Put>>, span: Span) -> TypeId {
+        let Some(puts) = given else { return first };
+        let written = value.and_then(|expr| self.display_item_type(expr));
         let is_none = matches!(self.ctx.krate.types.get(first), Some(Type::None(_)));
         let mut held = vec![first];
         for put in puts {
@@ -487,7 +487,7 @@ impl ModuleBuilder<'_> {
                 Put::Part(later) if is_none => later,
                 _ => continue,
             };
-            if value.is_some_and(|value| later.range() == value.range()) {
+            if value.is_some_and(|expr| later.range() == expr.range()) {
                 continue;
             }
             let known = self.display_item_type(later).or_else(|| self.comprehension_type(later, span)).or_else(|| is_none.then(|| self.put_unknown(span)));
@@ -498,10 +498,10 @@ impl ModuleBuilder<'_> {
                 return ty;
             }
             // Beside a list of any values, one of `str`s is a list of any values too.
-            let is_wider = |this: &Self, known: TypeId| !this.is_python_value(ty) && this.holds_python_value(ty) && !this.holds_python_value(known) && this.is_shared_at(known, ty);
-            if let Some(narrower) = held.iter_mut().find(|known| is_wider(self, **known)) {
+            let is_wider = |this: &Self, than: TypeId| !this.is_python_value(ty) && this.holds_python_value(ty) && !this.holds_python_value(than) && this.is_shared_at(than, ty);
+            if let Some(narrower) = held.iter_mut().find(|each| is_wider(self, **each)) {
                 *narrower = ty;
-            } else if !held.iter().any(|known| self.is_stored_as(ty, *known)) {
+            } else if !held.iter().any(|each| self.is_stored_as(ty, *each)) {
                 held.push(ty);
             }
         }

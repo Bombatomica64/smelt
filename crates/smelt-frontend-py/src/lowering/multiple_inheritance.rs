@@ -104,7 +104,7 @@ impl ProgramClasses {
         let is_answered_below = || {
             let own = self.hierarchy().mro(class).iter().find_map(|above| self.sketches.get(above)?.initializer());
             let mut below = self.hierarchy().below(class).iter().filter_map(|name| self.sketches.get(name)?.initializer());
-            own.is_none_or(|own| below.all(|initializer| takes_the_arguments_of(initializer, own)))
+            own.is_none_or(|taken| below.all(|initializer| takes_the_arguments_of(initializer, taken)))
         };
         calls(|search| search.of_a_class) || calls(|search| search.of_the_instance) && is_answered_below()
     }

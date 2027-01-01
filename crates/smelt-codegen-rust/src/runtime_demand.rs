@@ -1726,11 +1726,11 @@ impl RuntimeDemand {
                 Some(Type::Union(arms)) => Some(arms.clone()),
                 _ => None,
             });
-            let arms = arms.map(|members| (members, true));
+            let members = arms.map(|items| (items, true));
             let sides = types_compared(mir).map(|sides| (sides, false));
             let handles = reference_classes;
             let polymorphic = crate::class_polymorphism::polymorphic_classes(mir, handles);
-            for (compared, are_items) in arms.chain(sides) {
+            for (compared, are_items) in members.chain(sides) {
                 match members_equality(mir, handles, &polymorphic, &compared, are_items) {
                     MembersEquality::Typed => {}
                     MembersEquality::Objects => demand.add(Need::PyValue),
