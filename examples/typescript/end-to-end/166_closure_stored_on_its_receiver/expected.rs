@@ -6425,18 +6425,19 @@ fn main() {
     let mut field: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
     let mut nested: ::std::rc::Rc<dyn Fn() -> JsString>;
     let mut _smelt_tmp_4: bool;
-    let mut _smelt_tmp_6: f64;
+    let mut _smelt_tmp_6: usize;
     let mut _smelt_tmp_11: JsString;
     let mut _smelt_tmp_12: JsString;
     let mut _smelt_tmp_16: f64;
-    let mut total: f64 = 0.0;
+    let mut _smelt_tmp_17: f64;
+    let mut total: usize = 0;
     let mut i: usize = 0;
     loop {
     _smelt_tmp_4 = i < 3;
     if !(_smelt_tmp_4) { break; }
     _smelt_tmp_16 = i as f64;
     let _smelt_tmp_5: JsString = use_once(_smelt_tmp_16);
-    _smelt_tmp_6 = _smelt_tmp_5.len() as f64;
+    _smelt_tmp_6 = _smelt_tmp_5.len();
     total = total + _smelt_tmp_6;
     i = i + 1;
     }
@@ -6446,7 +6447,8 @@ fn main() {
     nested = _smelt_tmp_10;
     _smelt_tmp_11 = (field)(smelt_text!("z").clone());
     _smelt_tmp_12 = (nested)();
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(total), _smelt_tmp_11, _smelt_tmp_12)); };
+    _smelt_tmp_17 = total as f64;
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_17), _smelt_tmp_11, _smelt_tmp_12)); };
     let _smelt_tmp_14: JsString = subclass_field();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
     return;

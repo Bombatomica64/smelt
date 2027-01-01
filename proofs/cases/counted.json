@@ -1,0 +1,19 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "one_step_a_turn", "starts": [0, 0], "steps": [{"adds": [1, 1], "clocks": [[0, 9]]}], "result": [0, 11]},
+    {"name": "no_loop", "starts": [5, 5], "steps": [{"adds": [1, 1], "clocks": []}], "result": [5, 6]},
+    {"name": "never_steps", "starts": [-3, 7], "steps": [], "result": [-3, 7]},
+    {"name": "two_places", "starts": [0, 0], "steps": [{"adds": [1, 1], "clocks": [[0, 3]]}, {"adds": [2, 2], "clocks": [[0, 3]]}], "result": [0, 15]},
+    {"name": "down", "starts": [10, 10], "steps": [{"adds": [-1, -1], "clocks": [[0, 3]]}], "result": [5, 10]},
+    {"name": "up_and_down", "starts": [0, 0], "steps": [{"adds": [1, 1], "clocks": [[0, 3]]}, {"adds": [-2, -2], "clocks": [[0, 3]]}], "result": [-10, 5]},
+    {"name": "either_way_in_one_place", "starts": [0, 0], "steps": [{"adds": [-1, 2], "clocks": [[0, 0]]}], "result": [-2, 4]},
+    {"name": "loops_multiply", "starts": [0, 0], "steps": [{"adds": [1, 1], "clocks": [[0, 3], [1, 2]]}], "result": [0, 15]},
+    {"name": "clock_below_zero", "starts": [0, 0], "steps": [{"adds": [1, 1], "clocks": [[-3, -1]]}], "result": [0, 4]},
+    {"name": "amount_of_one_sign", "starts": [0, 0], "steps": [{"adds": [2, 3], "clocks": [[0, 1]]}], "result": [0, 9]},
+    {"name": "up_to_two_to_the_53", "starts": [9007199254740990, 9007199254740990], "steps": [{"adds": [1, 1], "clocks": [[0, 0]]}], "result": [9007199254740990, 9007199254740992]},
+    {"name": "past_two_to_the_53", "starts": [9007199254740990, 9007199254740990], "steps": [{"adds": [1, 1], "clocks": [[0, 1]]}], "result": null},
+    {"name": "past_it_below", "starts": [-9007199254740990, 0], "steps": [{"adds": [-1, -1], "clocks": [[0, 1]]}], "result": null},
+    {"name": "steps_too_large", "starts": [0, 0], "steps": [{"adds": [4503599627370496, 4503599627370496], "clocks": [[0, 1]]}], "result": null}
+  ]
+}

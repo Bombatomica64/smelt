@@ -531,7 +531,11 @@ impl FunctionEmitter<'_> {
         &self,
         value: &RenderedValue,
     ) -> Result<RustExpr, EmitError> {
-        Ok(value.expr().converted_to(self.erased_text(value)?))
+        let erased = match self.columns_as_rows(value) {
+            Some(rows) => self.erased_text(&rows)?,
+            None => self.erased_text(value)?,
+        };
+        Ok(value.expr().converted_to(erased))
     }
 
     /// The text of [`Self::erase_value`].

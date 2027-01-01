@@ -43,6 +43,8 @@ pub mod capture_paths;
 mod claimed_answers;
 /// Closure construction sites, the source of capture `source_local`s.
 mod closure_sites;
+/// Which lists of records can be stored as one array per field.
+pub mod columns;
 /// Which converted lists are compared once and gone.
 mod compared_lists;
 /// The MIR stage as one call: lower, optimize, validate.

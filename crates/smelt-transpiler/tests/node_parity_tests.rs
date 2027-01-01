@@ -6841,6 +6841,39 @@ fn number_remainder() -> TestResult {
     verified_program("number_remainder", &[]).map(drop)
 }
 
+/// Lists of records marked `@columns`, stored as one array per field:
+/// every kind of loop, a list that grows while it is walked, a second name of one, and
+/// the same lists beside conversions, clones, classes and other types.
+#[test]
+fn record_columns() -> TestResult {
+    for (name, record) in [
+        ("record_columns", "Reading"),
+        ("record_columns_conversions", "Sample"),
+        ("record_columns_classes", "Hit"),
+        ("record_columns_marks", "Step"),
+        ("record_columns_strings", "Reading"),
+        ("record_columns_ends", "Row"),
+    ] {
+        let source = verified_program(name, &[])?;
+        ensure(
+            source.contains(&format!("SmeltColumns<{record}>")),
+            format!("{name}: the lists of `{record}` keep whole records"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Lists whose records are sorted, removed, copied, compared or given to a generic
+/// function keep whole records, marked or not.
+#[test]
+fn record_columns_kept_whole() -> TestResult {
+    let source = verified_program("record_columns_kept_whole", &[])?;
+    ensure(
+        !source.contains("SmeltColumns"),
+        "a list whose records are used whole is stored by field",
+    )
+}
+
 /// A call that answers its own receiver does the same with its answer unused.
 #[test]
 fn unused_receivers() -> TestResult {

@@ -6944,7 +6944,7 @@ fn main() {
     let mut key: JsString;
     let mut values: SmeltList<JsString>;
     let mut value_1: SmeltUnion6;
-    let mut present: f64;
+    let mut present: usize;
     let mut __for_each_entry_1: (JsString, SmeltUnion6);
     let mut value_2: SmeltUnion6;
     let mut key_1: JsString;
@@ -6990,6 +6990,7 @@ fn main() {
     let mut _smelt_tmp_76: JsString;
     let mut _smelt_tmp_78: usize;
     let mut _smelt_tmp_79: bool;
+    let mut _smelt_tmp_84: f64;
     let form: SmeltFormData = SmeltFormData::new();
     let _smelt_tmp_26: () = form.append(smelt_text!("a"), SmeltFormDataValue::Text((smelt_text!("1").clone()).to_string()));
     let _smelt_tmp_27: () = form.append(smelt_text!("b[]"), SmeltFormDataValue::Text((smelt_text!("2").clone()).to_string()));
@@ -7031,7 +7032,7 @@ fn main() {
     }
     _smelt_tmp_55 = JsString::join(values.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_55)); };
-    present = 0.0;
+    present = 0;
     _smelt_tmp_57 = Into::<Vec<_>>::into(SmeltList::new(form.entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) })).collect::<Vec<_>>()));
     _smelt_tmp_58 = 0;
     loop {
@@ -7043,13 +7044,14 @@ fn main() {
     key_1 = __for_each_entry_1.0;
     _smelt_tmp_63 = form.has(&key_1);
     if _smelt_tmp_63 {
-    present = present + 1.0;
+    present = present + 1;
     } else {
     }
     _smelt_tmp_58 = _smelt_tmp_58 + 1;
     continue;
     }
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(present))); };
+    _smelt_tmp_84 = present as f64;
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_84))); };
     map = SmeltJsMap::from([(smelt_text!("x").clone(), 1.0), (smelt_text!("y").clone(), 2.0)]);
     pairs = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_68 = map.smelt_next_slot(0);
