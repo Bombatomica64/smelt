@@ -308,6 +308,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::StringContains { .. }
             | Rvalue::StringSlice { .. }
             | Rvalue::PropertyKept { .. }
+            | Rvalue::EntriesKept { .. }
             | Rvalue::ListContains { .. }
             | Rvalue::SetContains { .. }
             | Rvalue::SetDisjoint { .. }

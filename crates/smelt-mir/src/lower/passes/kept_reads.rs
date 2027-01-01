@@ -20,7 +20,14 @@
 //!
 //! An entry of a `Map` or a dictionary is read by an operation, `m.get(k)`, which
 //! answers into a temporary. That one gets the type its uses take, and the code of
-//! the operation asks the map itself whether it holds its entries at another type.
+//! the operation asks the map itself whether it holds its entries at another type. Where
+//! the one use answers a scalar (`m.get(k) === 1`), the lookup and the use are written
+//! twice, as for a property ([`Rvalue::EntriesKept`]): no value of an ordinary map is
+//! made one of no type only to be looked at.
+//!
+//! An object is true, so `if (dogs.get(k))` asks only whether there is one. Of another
+//! value, which may be `0`, that is another question: such a lookup stays at its type,
+//! and throws.
 //!
 //! What a use takes is the question [`super::wide_reads`] answers for narrowed
 //! reads. A temporary that only hands such a value on (`c ? m.count : 1`) is
@@ -32,14 +39,14 @@ use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, BinOp, PrimitiveCastOp, Span, Symbol, Type, TypeId};
 
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, ClosureId, ExceptionHandler, LocalDecl, LocalId, Mir,
-    MirBody, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, ClosureId, Constant, ExceptionHandler, LocalDecl,
+    LocalId, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::checked_reads::push_temp;
 use super::wide_reads::{
     Arms, Asks, DeclaredTypes, HandedTo, KeptValues, Records, Slot, Uses, accepted_reads, body_mut,
-    result_type, tested_operand, tested_place, yielded_type,
+    result_type, tested_operand, yielded_type,
 };
 
 /// How a use takes what a property holds.
@@ -74,6 +81,7 @@ pub fn read_kept_values(mir: &mut Mir, kept: KeptValues<'_>) -> Result<bool, Str
     carry_held_values(mir, kept, erased);
     read_optional_chains(mir, kept, erased)?;
     let entries_moved = read_tested_entries(mir, kept, erased)?;
+    let entries_told = tell_entries_twice(mir, kept, erased)?;
     let found = {
         let program = &*mir;
         let records = Records::of(program);
@@ -85,7 +93,7 @@ pub fn read_kept_values(mir: &mut Mir, kept: KeptValues<'_>) -> Result<bool, Str
             })
             .collect::<Vec<_>>()
     };
-    let changed = entries_moved || !found.is_empty();
+    let changed = entries_moved || entries_told || !found.is_empty();
     let truth = mir.types.intern(Type::Bool);
     for (owner, reads, known) in found {
         if let Some((locals, blocks)) = body_mut(mir, owner) {
@@ -620,7 +628,8 @@ fn read_tested_entries(
 /// The entries of `blocks` that [`read_tested_entries`] changes, in program order.
 fn tested_entries(uses: &Uses<'_>, blocks: &[BasicBlock], erased: TypeId) -> Vec<TestedEntry> {
     let taken = |(dest, value): (LocalId, &Rvalue)| {
-        let (place, replaced) = tested_place(value).filter(|_| uses.reads_kept_entry(value))?;
+        let (tested, replaced) = tested_operand(value).filter(|_| uses.reads_kept_entry(value))?;
+        let place = tested.place()?;
         let answer = uses.locals.get(dest.index())?.ty;
         let ty = match uses.slot(answer, None) {
             Slot::Any => erased,
@@ -650,6 +659,112 @@ fn tested_entries(uses: &Uses<'_>, blocks: &[BasicBlock], erased: TypeId) -> Vec
         }) = &own.terminator
         {
             found.extend(taken((*dest, value)).map(|(place, ty)| ((block, None), place, ty)));
+        }
+    }
+    found
+}
+
+/// Where a body looks up an entry only to answer a scalar from it, and the type of the
+/// entry, or its absence.
+type ToldEntry = (Position, TypeId);
+
+/// Writes each lookup whose entry goes to one statement that answers a scalar
+/// (`m.get(k) === 1`) twice, with that statement: for a container that holds its entries
+/// at another type, and for one that does not, where both have the types of the source.
+///
+/// Answers whether there is one.
+fn tell_entries_twice(mir: &mut Mir, kept: KeptValues<'_>, erased: TypeId) -> Result<bool, String> {
+    let found = {
+        let program = &*mir;
+        let records = Records::of(program);
+        program
+            .bodies()
+            .filter_map(|body| {
+                let uses = uses_of(program, &records, body, kept)?;
+                let known = Known::of(program, body.locals);
+                let entries = told_entries(&uses, body.blocks, &known, erased);
+                (!entries.is_empty()).then_some((body.owner, entries, known))
+            })
+            .collect::<Vec<_>>()
+    };
+    let changed = !found.is_empty();
+    let truth = mir.types.intern(Type::Bool);
+    for (owner, entries, known) in found {
+        let Some((locals, blocks)) = body_mut(mir, owner) else {
+            continue;
+        };
+        let mut moved = MovedReads {
+            locals,
+            blocks,
+            erased,
+            truth,
+            known: &known,
+        };
+        for entry in entries.into_iter().rev() {
+            moved.tell_entry_twice(entry)?;
+        }
+    }
+    Ok(changed)
+}
+
+/// The lookups of `blocks` that [`tell_entries_twice`] changes, in program order.
+fn told_entries(
+    uses: &Uses<'_>,
+    blocks: &[BasicBlock],
+    known: &Known,
+    erased: TypeId,
+) -> Vec<ToldEntry> {
+    let mut reads: BTreeMap<LocalId, usize> = BTreeMap::new();
+    let mut entered: BTreeMap<BlockId, usize> = BTreeMap::new();
+    for block in blocks {
+        let mut count = |local: LocalId| {
+            let own = reads.entry(local).or_default();
+            *own = own.saturating_add(1);
+        };
+        for statement in &block.statements {
+            statement.read_locals(&mut count);
+        }
+        if let Some(terminator) = &block.terminator {
+            terminator.read_locals(&mut count);
+            for next in terminator.successors() {
+                let own = entered.entry(next).or_default();
+                *own = own.saturating_add(1);
+            }
+        }
+    }
+    // The type of what `value` looks up, if the next statement is the one use of it.
+    let told = |dest: LocalId, value: &Rvalue, next: Option<&Statement>| {
+        let statement = next?;
+        let answer = statement.assigned_local()?;
+        let mut is_read = false;
+        statement.read_locals(&mut |local| is_read |= local == dest);
+        let is_told = is_read
+            && tested_operand(value).is_none()
+            && uses.locals.get(dest.index())?.ty == erased
+            && reads.get(&dest) == Some(&1)
+            && known.scalars.contains(&answer);
+        is_told.then(|| uses.entry_type(value)).flatten()
+    };
+    let mut found = Vec::new();
+    for (block, own) in blocks.iter().enumerate() {
+        for (at, statement) in own.statements.iter().enumerate() {
+            if let Statement::Assign { dest, value } = statement {
+                let next = own.statements.get(at.saturating_add(1));
+                found.extend(told(*dest, value, next).map(|ty| ((block, Some(at)), ty)));
+            }
+        }
+        if let Some(Terminator::Call {
+            callee: Callee::Op(value, _),
+            dest,
+            target,
+            ..
+        }) = &own.terminator
+            && entered.get(target) == Some(&1)
+        {
+            let next = blocks
+                .get(target.index())
+                .and_then(|after| after.statements.first());
+            found.extend(told(*dest, value, next).map(|ty| ((block, None), ty)));
         }
     }
     found
@@ -803,6 +918,7 @@ fn carriers(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<LocalId> {
     let mut held = Vec::new();
     let mut handed: Vec<(LocalId, &Operand)> = Vec::new();
     let mut computed = HashSet::new();
+    let asked_presence = asked_presence(uses, blocks);
     for block in blocks {
         for statement in &block.statements {
             if statement.assigned_local().is_none() {
@@ -823,7 +939,9 @@ fn carriers(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<LocalId> {
         for (dest, value) in evaluated(block) {
             let mut operands = handed_operands(value).into_iter().flatten().peekable();
             if uses.reads_kept_entry(value) {
-                held.push(dest);
+                if !asked_presence.contains(&dest) {
+                    held.push(dest);
+                }
             } else if operands.peek().is_some() {
                 handed.extend(operands.map(|operand| (dest, operand)));
             } else if matches!(value, Rvalue::OptionalField { receiver, field }
@@ -854,6 +972,53 @@ fn carriers(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<LocalId> {
             return held;
         }
     }
+}
+
+/// The locals of `blocks` for an entry that is an object, if any, of which the program
+/// may ask by its presence whether it is true: `a.get(k) && b` and `if (a.get(k))` test
+/// it against `null`, and `a.get(k) || b` is a `??`.
+fn asked_presence(uses: &Uses<'_>, blocks: &[BasicBlock]) -> HashSet<LocalId> {
+    let is_object = |ty: TypeId| {
+        matches!(
+            uses.mir.types.get(peel_optional(&uses.mir.types, ty).0),
+            Some(
+                Type::Class { .. }
+                    | Type::List(_)
+                    | Type::Tuple(_)
+                    | Type::Dict(..)
+                    | Type::Set(_)
+                    | Type::JsMap(..)
+                    | Type::Function(_)
+            )
+        )
+    };
+    let mut asked = HashSet::new();
+    for (dest, value) in blocks.iter().flat_map(evaluated) {
+        let tested = if let Some((tested, _)) = tested_operand(value) {
+            tested
+        } else if let Rvalue::Binary {
+            op: BinOp::Eq | BinOp::NotEq,
+            lhs,
+            rhs: Operand::Const(Constant::None),
+        } = value
+        {
+            lhs
+        } else {
+            continue;
+        };
+        if let Some(Place::Index { .. }) = tested.place() {
+            let entry = tested.place().and_then(|place| uses.place_type(place));
+            asked.extend(entry.filter(|ty| is_object(*ty)).map(|_| dest));
+        } else if let Some(local) = tested.local()
+            && uses
+                .locals
+                .get(local.index())
+                .is_some_and(|own| is_object(own.ty))
+        {
+            asked.insert(local);
+        }
+    }
+    asked
 }
 
 /// The reads of `blocks` that [`read_kept_values`] moves.
@@ -1231,6 +1396,65 @@ impl MovedReads<'_> {
         .map(|_| ())
     }
 
+    /// Asks at the position, a lookup, whether the container holds its entries at another
+    /// type, and writes the lookup and the statement after it once for each answer.
+    fn tell_entry_twice(&mut self, (at, ty): ToldEntry) -> Result<(), String> {
+        let own = self.block(at.0)?;
+        let span = own.span;
+        let (found, lookup, edge, after) = match (at.1, &own.terminator) {
+            (Some(position), _) => match own.statements.get(position) {
+                Some(Statement::Assign { dest, value }) => (*dest, value.clone(), None, None),
+                _ => return Ok(()),
+            },
+            (
+                None,
+                Some(Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    dest,
+                    target,
+                    unwind,
+                    ..
+                }),
+            ) => (*dest, value.as_ref().clone(), *unwind, Some(*target)),
+            _ => return Ok(()),
+        };
+        let Some(container) = looked_up_in(&lookup).and_then(Operand::place).cloned() else {
+            return Ok(());
+        };
+        let cond = push_temp(self.locals, self.truth, span)?;
+        let question = Statement::Assign {
+            dest: cond,
+            value: Rvalue::EntriesKept {
+                container: Operand::Copy(container),
+            },
+        };
+        let branches = self.split(at, vec![question], cond)?;
+        // Both branches look it up and use it: what comes after them has neither.
+        let join = self.block(branches.join)?;
+        let taken = if let Some(target) = after {
+            join.terminator = Some(Terminator::Goto(target));
+            self.block(target.index())?.statements.remove(0)
+        } else {
+            join.statements.remove(0);
+            join.statements.remove(0)
+        };
+        let typed = push_temp(self.locals, ty, span)?;
+        let mut plainly_taken = taken.clone();
+        let entry = Operand::Move(Place::Local(typed));
+        read_as(&mut plainly_taken, &Place::Local(found), &entry);
+        let plain = Branches {
+            kept: branches.plain,
+            ..branches
+        };
+        let told = self.answer_kept(branches, (found, self.erased), lookup.clone(), edge)?;
+        self.block(told.kept)?.statements.push(taken);
+        let plainly_told = self.answer_kept(plain, (typed, ty), lookup, edge)?;
+        self.block(plainly_told.kept)?
+            .statements
+            .push(plainly_taken);
+        Ok(())
+    }
+
     /// Looks up the entry ahead of the position, which then takes what was found.
     fn move_entry(&mut self, (at, place, ty): TestedEntry) -> Result<(), String> {
         let Place::Index { base, index, .. } = &place else {
@@ -1468,6 +1692,18 @@ const fn asks(read: &HeldRead<'_>, dest: LocalId) -> Statement {
             object: Operand::Copy(Place::Local(read.base)),
             field: read.field,
         },
+    }
+}
+
+/// The container that `lookup` reads an entry of.
+fn looked_up_in(lookup: &Rvalue) -> Option<&Operand> {
+    if let Rvalue::DictGet { dict: receiver, .. }
+    | Rvalue::OptionalMethod { receiver, .. }
+    | Rvalue::OptionalIndex { receiver, .. } = lookup
+    {
+        Some(receiver)
+    } else {
+        None
     }
 }
 

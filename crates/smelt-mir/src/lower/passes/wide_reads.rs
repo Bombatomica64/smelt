@@ -735,13 +735,11 @@ type Binding = HashMap<Symbol, TypeId>;
 /// where one record type says it.
 type KeptProperty = (LocalId, Option<TypeId>);
 
-/// The place whose value a `??` or a default tests, and the absences it replaces.
-pub(super) fn tested_place(operation: &Rvalue) -> Option<(&Place, &'static [Absence])> {
-    tested_operand(operation).and_then(|(tested, replaced)| Some((tested.place()?, replaced)))
-}
+/// An operand that is tested for being there, and the absences that count as not.
+pub(super) type Tested<'mir> = (&'mir Operand, &'static [Absence]);
 
 /// What a `??` or a default tests, and the absences it replaces.
-pub(super) const fn tested_operand(operation: &Rvalue) -> Option<(&Operand, &'static [Absence])> {
+pub(super) const fn tested_operand(operation: &Rvalue) -> Option<Tested<'_>> {
     if let Rvalue::OptionalCoalesce { optional, .. } = operation {
         Some((optional, &ABSENCES))
     } else if let Rvalue::OptionalDefault { optional, .. } = operation {
@@ -1648,13 +1646,41 @@ impl Uses<'_> {
     pub(super) fn reads_kept_entry(&self, operation: &Rvalue) -> bool {
         let container = if let Rvalue::OptionalIndex { receiver, .. } = operation {
             self.operand_type(receiver)
-        } else if let Some((Place::Index { base, .. }, _)) = tested_place(operation) {
+        } else if let Some(Place::Index { base, .. }) =
+            tested_operand(operation).and_then(|(tested, _)| tested.place())
+        {
             self.local_type(*base)
         } else {
             super::map_entries::entry_read(self.mir, operation)
                 .and_then(|map| self.operand_type(map))
         };
         container.is_some_and(|ty| (self.kept.entries)(self.present(ty)))
+    }
+
+    /// The type of what `lookup`, one of [`Self::reads_kept_entry`], finds or does not
+    /// find, if the program has it.
+    pub(super) fn entry_type(&self, lookup: &Rvalue) -> Option<TypeId> {
+        if !self.reads_kept_entry(lookup) {
+            return None;
+        }
+        let container = if let Rvalue::OptionalIndex { receiver, .. } = lookup {
+            receiver
+        } else {
+            super::map_entries::entry_read(self.mir, lookup)?
+        };
+        let (Type::Dict(_, value) | Type::JsMap(_, value)) = self
+            .mir
+            .types
+            .get(self.present(self.operand_type(container)?))?
+        else {
+            return None;
+        };
+        if peel_optional(&self.mir.types, *value).1 {
+            return Some(*value);
+        }
+        self.mir
+            .types
+            .lookup(&Type::Optional(*value, Absence::Undefined))
     }
 
     /// The type the property `field` of the object `receiver` is declared at.

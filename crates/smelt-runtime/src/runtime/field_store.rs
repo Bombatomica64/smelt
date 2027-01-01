@@ -664,6 +664,9 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
 // @smelt:end
 // @smelt:if live_views
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltRecord<K, V> {
+    /// Whether this dictionary sees another object.
+    #[inline]
+    fn holds_elsewhere(&self) -> bool { self.store.live.borrow().is_some() }
     /// What the object this dictionary sees has for `key`, as it is, if it sees one.
     fn held_elsewhere<Q: SmeltPropertyKey + ?Sized>(&self, key: &Q) -> Option<SmeltUnknown> { let (object, name) = self.store.live_target(key)?; Some(smelt_live_get(&object, name).unwrap_or(SmeltUnknown::Undefined)) }
 }

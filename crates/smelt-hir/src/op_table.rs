@@ -3503,6 +3503,18 @@ macro_rules! op_group_transcribed {
             }
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("property_kept {object}, {field}"));
+            // Whether a `Map` or a dictionary holds its entries otherwise than at its
+            // type, because another name of it may have stored one of another type.
+            // Where the answer is `false`, a lookup answers what it holds.
+            //
+            // MIR passes write it (`lower::passes::kept_reads`) before a lookup whose
+            // use takes any value.
+            EntriesKept {
+                // The container, which may be absent: an absent one holds none.
+                container: one @READ,
+            }
+                moves(Some(Moves::new(&[READ], READ)))
+                => (format!("entries_kept {container}"));
             // What a call answered, at the type the checker claims for it, one that a
             // look at the value decides
             // ([`crate::type_normalize::is_checked_at_once`]). Any other value throws

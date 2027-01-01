@@ -503,6 +503,40 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether the program has containers of the type `container` that hold their entries
+    /// at another type.
+    fn may_hold_elsewhere(&self, container: TypeId) -> bool {
+        match self.mir.types.get(container) {
+            Some(Type::JsMap(..)) => {
+                crate::runtime_prelude::has_live_containers(self.context.demand())
+            }
+            Some(Type::Dict(key_ty, _)) => {
+                self.dict_uses_smelt_record(*key_ty)
+                    && crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `container`, which may be absent, holds its entries at another type than
+    /// its own ([`smelt_mir::Rvalue::EntriesKept`]).
+    pub(super) fn entries_kept(&self, container: &Operand) -> Result<RustExpr, EmitError> {
+        let (held_ty, undefined, null) =
+            peel_optional(&self.mir.types, self.operand_ty(container)?);
+        if !self.may_hold_elsewhere(held_ty) {
+            return Ok(RustExpr::atom("false"));
+        }
+        let receiver = self.operand_borrow_expr(container)?;
+        Ok(RustExpr::chain(if undefined || null {
+            format!(
+                "{}.as_ref().is_some_and(|smelt_own| smelt_own.holds_elsewhere())",
+                receiver.tight()
+            )
+        } else {
+            format!("{}.holds_elsewhere()", receiver.tight())
+        }))
+    }
+
     /// The entry of `container`, which may be absent, at `key` where the destination
     /// `dest_ty` takes more than a lookup answers (`smelt_mir::read_kept_values`): what
     /// the container holds, as it is where its entries are held at another type. `read`
@@ -531,14 +565,7 @@ impl FunctionEmitter<'_> {
         };
         let scope = self.render_scope();
         let typed = self.rendered_at_type(&read(found_ty)?, found_ty, dest_ty, &scope)?;
-        let is_map = matches!(types.get(held_ty), Some(Type::JsMap(..)));
-        let is_mixed = if is_map {
-            crate::runtime_prelude::has_live_containers(self.context.demand())
-        } else {
-            self.dict_uses_smelt_record(*key_ty)
-                && crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
-        };
-        if !is_mixed || self.is_untyped_key_of(key, *key_ty)? {
+        if !self.may_hold_elsewhere(held_ty) || self.is_untyped_key_of(key, *key_ty)? {
             return Ok(Some(typed));
         }
         let held = self.held_entry_at(dest_ty, held_ty, &scope)?;

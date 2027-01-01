@@ -797,6 +797,7 @@ impl FunctionEmitter<'_> {
                 }
             }
             Rvalue::PropertyKept { object, field } => self.property_kept(object, *field),
+            Rvalue::EntriesKept { container } => self.entries_kept(container),
             Rvalue::ClaimedRead {
                 value: answer,
                 target,
