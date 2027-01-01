@@ -362,7 +362,7 @@ mod map_and_set_family {
             [smelt_number_hole(), f64::NAN], [1e20, 1e20],
         ] {
             let set = SmeltJsSet::from_slice(&items);
-            assert!(matches!(set.store.borrow().index, SmeltSetIndex::General(_)), "general index for {items:?}");
+            assert!(matches!(set.store.borrow().index, SmeltSetIndex::Scanned), "no bitmap for {items:?}");
             assert!(items.iter().all(|v| set.contains(v)), "both members found in {items:?}");
         }
         let number = SmeltUnknown::Number(1.0);
@@ -392,7 +392,59 @@ mod map_and_set_family {
         assert!(set.contains(&130.0) && set.iter().last() == Some(1.0), "slots shifted in order");
         set.clear();
         assert!(set.insert(f64::from(i32::MIN)) && set.insert(f64::from(i32::MAX)), "extreme keys");
-        assert!(matches!(set.store.borrow().index, SmeltSetIndex::General(_)), "bounded allocation");
+        assert!(matches!(set.store.borrow().index, SmeltSetIndex::Scanned), "bounded allocation");
+    }
+
+    /// A container gets its table with the first entry past the limit, keeps it
+    /// afterwards, and answers as one that always had it. Every step is compared with
+    /// a plain list of entries.
+    #[test]
+    fn few_entries_have_no_table() {
+        let keys = (0..40).map(|n| JsString::from(format!("a long common beginning {}", n * 7))).collect::<Vec<_>>();
+        let (map, set) = (SmeltJsMap::<JsString, usize>::new(), SmeltJsSet::<JsString>::new());
+        let mut model: Vec<(JsString, usize)> = Vec::new();
+        let mut most = 0;
+        for step in 0..600_usize {
+            //~ Grows to 3, 11 and 40 entries in turn, and shrinks between.
+            let range = [3, 11, 40][step / 200];
+            let key = &keys[(step * 17 + step / 7) % range];
+            if step % 3 == 2 {
+                let at = model.iter().position(|(held, _)| held == key);
+                assert_eq!(map.remove(key), at.map(|at| model[at].1), "delete at step {step}");
+                assert_eq!(set.remove(key), at.is_some(), "delete of a member at step {step}");
+                if let Some(at) = at { model.remove(at); }
+            } else {
+                let at = model.iter().position(|(held, _)| held == key);
+                assert_eq!(map.insert(key.clone(), step), at.map(|at| model[at].1), "set at step {step}");
+                assert_eq!(set.insert(key.clone()), at.is_none(), "add at step {step}");
+                if let Some(at) = at { model[at].1 = step; } else { model.push((key.clone(), step)); }
+            }
+            most = most.max(model.len());
+            assert_eq!(map.iter().collect::<Vec<_>>(), model, "order at step {step}");
+            assert_eq!(set.iter().collect::<Vec<_>>(), model.iter().map(|(held, _)| held.clone()).collect::<Vec<_>>(), "order of members at step {step}");
+            assert!(keys.iter().all(|key| map.get(key) == model.iter().find(|(held, _)| held == key).map(|(_, value)| *value) && set.contains(key) == map.contains_key(key)), "look-ups at step {step}");
+            assert_eq!(matches!(map.store.borrow().index, SmeltMapIndex::Scanned), most <= SMELT_SLOT_SCAN_LIMIT, "table of the map at step {step}");
+            assert_eq!(matches!(set.store.borrow().index, SmeltSetIndex::Scanned), most <= SMELT_SLOT_SCAN_LIMIT, "table of the set at step {step}");
+        }
+        map.clear();
+        assert!(matches!(map.store.borrow().index, SmeltMapIndex::Scanned), "cleared");
+    }
+
+    /// A key that is not searched for is hashed before the map is borrowed: its hash
+    /// may run code that reads the same map. It has a table from the first entry on.
+    #[test]
+    fn a_key_with_a_hash_of_its_own_keeps_its_table() {
+        #[derive(Clone)]
+        struct Key(i64, SmeltJsMap<i64, usize>);
+        impl SmeltKey for Key {
+            fn same_key(&self, other: &Self) -> bool { assert_eq!(self.0 % 4, other.0 % 4, "compared only where the hashes are equal"); self.0 == other.0 }
+            fn key_hash(&self) -> Option<u64> { self.1.insert(self.0, 1); Some((self.0 % 4).unsigned_abs()) }
+        }
+        let hashed = SmeltJsMap::new();
+        let map = SmeltJsMap::new();
+        for n in 0..6 { map.insert(Key(n, hashed.clone()), n); }
+        assert!(matches!(map.store.borrow().index, SmeltMapIndex::General(_)), "a table");
+        assert_eq!((map.get(&Key(5, hashed.clone())), map.remove(&Key(1, hashed.clone())), map.len(), hashed.len()), (Some(5), Some(1), 5, 6), "found");
     }
 
     /// The ordered vector can answer a consecutive run without a hash table.
@@ -413,7 +465,7 @@ mod map_and_set_family {
         alias.clear();
         map.insert(f64::from(i32::MIN), 7);
         map.insert(f64::from(i32::MAX), 8);
-        assert!(matches!(alias.store.borrow().index, SmeltMapIndex::General(_)), "sparse keys");
+        assert!(matches!(alias.store.borrow().index, SmeltMapIndex::Scanned), "sparse keys");
         assert_eq!(map.get(&f64::from(i32::MIN)), Some(7), "no overflow");
         assert_eq!(alias.insert(f64::NAN, 9), None, "first NaN");
         assert_eq!(map.insert(f64::NAN, 10), Some(9), "SameValueZero after promotion");

@@ -26,3 +26,11 @@ fn map_keys_spelled_like_marks() -> TestResult {
         "a listing of a `Map` tests its keys",
     )
 }
+
+/// Behaviour, against Node: a `Map` and a `Set` answer alike below, at and above the
+/// size from which they have a hash table, for every kind of key. That covers `NaN` and
+/// both zeros, deletes and writes while they are walked, aliases and copies.
+#[test]
+fn small_maps_and_sets() -> TestResult {
+    verified_program("small_maps_and_sets", &[]).map(drop)
+}
