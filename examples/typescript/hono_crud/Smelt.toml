@@ -28,14 +28,6 @@ build = false
 
 [rust]
 edition = "2024"
-# A server allocates and frees a burst of small objects per request (the
-# Hono Context, its Request/Response, headers, route params), which is what a
-# thread-caching allocator is built for: libc, almost all of it malloc/free,
-# was ~28% of a served request's CPU samples
-# (hono-crud-perf-round1.md, in git history). This app already builds C
-# (rusqlite's bundled SQLite), so mimalloc's C build costs it nothing new. See `smelt_codegen_rust::GeneratedAllocator` for why Smelt leaves this
-# choice to the application.
-allocator = "mimalloc"
 # Fat LTO: also optimizes hyper/tokio/serde_json together with the generated
 # code. +3.4% requests/s on `GET /todos/abc` for ~25% more release build time,
 # a trade a long-running server takes (hono-crud-perf-round2.md, never committed).
