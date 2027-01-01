@@ -729,7 +729,7 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_body = {receiver}.body(); if smelt_body.is_empty() {{ None }} else {{ Some(smelt_body) }} }}", receiver = receiver.tight()
             )),
             smelt_hir::RequestOp::Clone => receiver.postfix(".tee()"),
-            smelt_hir::RequestOp::Signal => RustExpr::chain(format!("smelt_request_signal(&{receiver})", receiver = receiver.tight())),
+            smelt_hir::RequestOp::Signal => RustExpr::chain(format!("SmeltAbortSignal::smelt_from_unknown(smelt_request_signal(&{receiver}))", receiver = receiver.tight())),
             // A stored `RequestInit` member: a read-only getter over the value
             // the constructor kept, named after the member itself.
             smelt_hir::RequestOp::Init(member) => {

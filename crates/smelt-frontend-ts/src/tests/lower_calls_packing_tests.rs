@@ -8603,7 +8603,7 @@ function run() {
         &mut ctx,
     )?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_exprs!(&ctx, AbortSignalOp);
+    ensure_exprs!(&ctx, AbortOp);
     Ok(())
 }
 

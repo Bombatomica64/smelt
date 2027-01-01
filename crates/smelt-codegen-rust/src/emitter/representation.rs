@@ -165,6 +165,8 @@ const fn host_type(class: StdlibClass) -> Option<&'static str> {
         StdlibClass::Url => "SmeltUrl",
         // One type for every error class: the value says which it is.
         StdlibClass::Error => "SmeltError",
+        StdlibClass::AbortController => "SmeltAbortController",
+        StdlibClass::AbortSignal => "SmeltAbortSignal",
         StdlibClass::FormData => "SmeltFormData",
         StdlibClass::Response => "SmeltResponse",
         // The modeled `ReadableStream` is the generated body handle and

@@ -70,8 +70,7 @@ impl ErasedReceivers {
                     .get(*name)
                     .and_then(smelt_stdlib::typescript_stdlib_class)
                     .is_some_and(|class| {
-                        class.has_concrete_runtime_type()
-                            && class != smelt_stdlib::StdlibClass::Error
+                        class.has_concrete_runtime_type() && !class.is_object_handle()
                     })
             })
             .collect();

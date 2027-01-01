@@ -463,7 +463,9 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ inherit `name` from their prototype, so synthesize it when absent — from
     //~ the class name the marker records, which is what makes
     //~ `new TypeError('t').name` read `"TypeError"` rather than `"Error"`.
-    if field == "name" && !map.contains_key("name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
+    if field == "name" && !map.contains_key("name") && !map.contains_key("__smelt_method:name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
+    if field == "stack" && let Some(stack) = smelt_first_stack(map) { return stack; }
+    if field == "code" && !map.contains_key("code") && let Some(code) = smelt_dom_exception_code(map) { return code; }
     //~ A class instance answers `.constructor` with its interned per-class value.
     //~ An own `constructor` field still wins (source code can assign one), and a
     //~ plain object keeps `undefined` — which is what lets two plain objects pass
@@ -968,7 +970,7 @@ fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized))
         //~ the erased object carries as `__smelt_method:`/`__smelt_proto:`
         //~ entries (the same ones a property READ resolves through), so
         //~ `'getResponse' in err` is true for an erased `HTTPException`.
-        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || (key == "name" && map.contains_key("__smelt_error")) || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || /*@if class_value*/smelt_class_value_property(map, key).is_some() || /*@end*/smelt_is_object_prototype_name(key),
+        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || (key == "name" && map.contains_key("__smelt_error")) || (key == "code" && map.contains_key("__smelt_domexception")) || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || /*@if class_value*/smelt_class_value_property(map, key).is_some() || /*@end*/smelt_is_object_prototype_name(key),
         SmeltUnknown::Array(_) | SmeltUnknown::String(_) => key == "__smelt_symbol_iterator" || smelt_is_object_prototype_name(key),
         SmeltUnknown::Function(_) => matches!(key, "call" | "apply" | "bind") || smelt_is_object_prototype_name(key),
         _ => false,

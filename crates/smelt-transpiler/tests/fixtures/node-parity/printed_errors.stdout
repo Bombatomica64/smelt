@@ -1,0 +1,71 @@
+Error: boom
+    at <anonymous>
+TypeError
+    at <anonymous>
+Error
+    at <anonymous>
+HttpError: gone
+    at <anonymous> {
+  status: 404
+}
+Bare [Error]: b
+    at <anonymous>
+Odd [TypeError]: o
+    at <anonymous> {
+  info: { a: [ 1, 2 ] }
+}
+{
+  e: Error: in
+      at <anonymous>
+}
+[
+  RangeError: r
+      at <anonymous>
+]
+{
+  a: {
+    b: {
+      c: Error: deep
+          at <anonymous>
+    }
+  }
+}
+Error: outer
+    at <anonymous> {
+  [cause]: Error: inner
+      at <anonymous>
+}
+Error: c
+    at <anonymous> {
+  [cause]: 'why'
+}
+Bare [Error]: m
+    at <anonymous> {
+  [cause]: 1
+}
+AggregateError: many
+    at <anonymous> {
+  [errors]: [
+    Error: one
+        at <anonymous>,
+    2
+  ]
+}
+Error: x
+    at <anonymous> {
+  code: 'E1',
+  n: 2
+}
+Named: x
+    at <anonymous>
+[only text]
+[Error: x]
+text Error: arg
+    at <anonymous>
+Error: t
+Error: fmt
+    at <anonymous>|1
+HttpError: unknown
+    at <anonymous> {
+  status: 404
+}

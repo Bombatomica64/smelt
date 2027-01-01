@@ -190,7 +190,11 @@ pub(crate) fn emit_default_impl_for_storage_type(
             field_defaults.push((
                 field_name,
                 RustType::raw(crate::presence_storage::storage_type_text(stored.as_str())),
-                RustExpr::path(crate::presence_storage::unwritten(mir, presence_owner)),
+                RustExpr::path(crate::presence_storage::unwritten(
+                    mir,
+                    presence_owner,
+                    field,
+                )),
                 true,
             ));
             continue;

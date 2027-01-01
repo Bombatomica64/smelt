@@ -92,6 +92,9 @@ declare_needs! {
     Slots,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
+    /// The text of an error's `stack` (`smelt_error_stack`), which an untyped read asks
+    /// for and a constructor the emitter writes ([`EMITTED_NEEDS`]).
+    ErrorStack,
     /// An error the runtime raises itself, with no thrown value behind it
     /// (`smelt_panic_raise`).
     PanicRaise,
@@ -276,6 +279,8 @@ declare_needs! {
     Url,
     /// A value typed `Error`.
     Error,
+    /// A value typed `AbortController` or `AbortSignal`.
+    Abort,
     /// A throwing `new URL(..)` or `href` write.
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
@@ -1059,6 +1064,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::Unknown, &[Need::ErrorStack]),
+    (Need::ErrorStack, &[Need::JsString]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::ClaimedRead, &[Need::Unknown]),
@@ -1211,6 +1218,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ObjectIds, Need::HostOrigins],
     ),
     (Need::Url, &[Need::UrlSearchParams, Need::HostOrigins]),
+    (Need::Abort, &[Need::Unknown, Need::ObjectIds]),
     (Need::Error, &[Need::Unknown, Need::ObjectIds, Need::Typeof]),
     (
         Need::UrlSearchParams,
@@ -2365,6 +2373,14 @@ impl RuntimeDemand {
         if mir.classes.iter().any(|class| class.statics_of.is_some()) {
             self.add(Need::EvaluationClasses);
         }
+        // The constructor of an error class writes the `stack` (`emitter::errors`).
+        let has_stack = |class: &smelt_mir::MirClass| {
+            (class.fields.iter()).any(|field| mir.symbols.get(field.name) == Some("stack"))
+                && smelt_mir::presence::has_built_in_base(mir, class)
+        };
+        if mir.classes.iter().any(has_stack) {
+            self.add(Need::ErrorStack);
+        }
         if mir
             .classes
             .iter()
@@ -2656,6 +2672,7 @@ impl RuntimeDemand {
             ClassRuntime::Date => self.add(Need::Date),
             ClassRuntime::Url => self.add(Need::Url),
             ClassRuntime::Error => self.add(Need::Error),
+            ClassRuntime::Abort => self.add(Need::Abort),
             ClassRuntime::CryptoKey => self.add(Need::CryptoKey),
             ClassRuntime::HostConstructor => self.add(Need::HostConstructor),
             ClassRuntime::FormData => self.add(Need::FormData),

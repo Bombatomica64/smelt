@@ -431,7 +431,7 @@ impl FunctionEmitter<'_> {
             ));
         }
         // Whatever a program asserted to be an error may be absent: `(thrown as Error)?.message`.
-        if self.is_error_type(receiver_ty) {
+        if self.is_object_handle_type(receiver_ty) {
             return Ok((receiver_text.postfix(".present()"), receiver_ty, true));
         }
         // `?.` on a `T | null | undefined` (`Option<Option<T>>`) reads `T`

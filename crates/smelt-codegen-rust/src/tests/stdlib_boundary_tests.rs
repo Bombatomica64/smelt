@@ -62,7 +62,7 @@ export function isJson(value: string): boolean {
     // The thrown payload is the same record `new SyntaxError(m)` builds, so a
     // `catch` binding cannot tell the two apart.
     assert!(
-        source.contains("SmeltUnknown::String(\"SyntaxError\".into())"),
+        source.contains("smelt_error_object(\"SyntaxError\", "),
         "a parse failure must throw a `SyntaxError` record:\n{source}"
     );
 }
