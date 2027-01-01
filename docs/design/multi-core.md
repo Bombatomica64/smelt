@@ -138,7 +138,9 @@ A marked loop is split when all of this holds. Each line is one reason in the wa
    A sum of floats is refused, and so is sorting (see the numbers above). A condition at run time that does not hold gives
    the ordinary loop, without a word: it depends on the data.
 5. **A turn ends.** Loops inside it count to an end or walk a list; `while` is refused. Functions it calls do not
-   call themselves, by any way round. Later turns run that the ordinary loop would never reach.
+   call themselves, by any way round. Where the loop can stop early, a later piece may be in a turn that the ordinary loop
+   never reaches, and that turn may have years of work: see [Stopping the other pieces](#stopping-the-other-pieces).
+   There a turn may not call a function with a loop in it.
 6. **It does only what may be done on another thread**, and so does all it calls.
 
 **New plain objects.** Where `x` is an object literal or a record built in the turn, with only numbers and booleans in its
@@ -240,6 +242,7 @@ with ``it calls `score`, and there `` and the place is the one in that function.
 | 4g | The new object has another name in the turn | `the object that a turn gives is also used in the turn` |
 | 5a | `while` or another loop without a fixed end, inside | `a loop in it may not end` |
 | 5b | Recursion | `` `walk` calls itself `` |
+| 5c | The loop can stop early, and a turn calls a function with a loop in it | ``the loop can stop early, and `score` has a loop that could not be told to stop`` |
 | 6a | An operation without `any_thread` | `` `Date.now` is not known to work on several threads ``, with the operation's name |
 | 6b | A call whose function is not known | `it calls a function that is not known here` |
 | 6c | `await`, `yield` | `it waits for something` |
@@ -266,32 +269,76 @@ the main thread prints the error once, when it runs the piece again. A test comp
 are dropped, and those not yet started do not start. (The trial above ran only the failing turn again, which
 would have lost the folds.)
 
-**The clock stays.** The marked loop starts on the main thread, in order, in parts of 64 turns, then 128 and so on, and
-the rest is split only if the time so far says it will take 2 ms or more, in pieces of 50 us or more. The author knows
-that a loop can be large, not that it is so this time; waking the workers costs 200 to 300 us. The clock decides only
-where a turn runs, and the proof holds for every cut. In the trial it doubled the time of a cheap body, because the trial
-made a `Result` for each turn.
+**The clock stays.** The author knows that a loop can be large, not that it is so this time; waking the workers costs 200 to
+300 us. So the rest is split only if the time so far says it will take 2 ms or more, in pieces of 50 us or more. The clock
+decides only where a turn runs, and the proof holds for every cut. Three kinds of length:
 
-**Measured: pieces as above still cost a cheap body too much.** Generated code changed by hand, no split, processor time, the least
-of 137 to 4,000 runs in turns. Nanoseconds for the whole loop, today and in pieces with the clock:
+1. **Too few turns to take 2 ms: the loop of today, word for word**, after one comparison of the length. The limit is 2 ms divided by the
+   cost of the operations in a turn, each taken at the dearest we measured of its kind: 5 ns for a plain one (a read far from the last, 4.5),
+   9 for a new record (8.3), 120 for `%` and the functions of `Math` (`Math.tan` of a large number, 115). That is 100,000 turns for four plain operations.
+   These are derived, not tuned. A slower machine only reads the clock later.
+2. **Above that**: a first part of 1/64 of the limit, then parts 64 times as long, until the clock says to split or not.
+3. **A turn with a loop or a call, which nothing bounds**: with 1 or 2 turns, as 1. Else the clock is read after the first turn.
 
-| Turns | `map` | `push` | Count over records | Largest | Bytes into a wider array |
-| --- | --- | --- | --- | --- | --- |
-| 10 | 23, 17 | 75, 77 | 7, 9 | 3, 6 | 15, 15 |
-| 64 | 32, 28 | 106, 108 | 33, 49 | 16, 41 | 25, 25 |
-| 100 | 41, 82 | 201, 237 | 48, 134 | 28, 90 | 25, 73 |
-| 1,000 | 310, 453 | 1,011, 1,122 | 820, 1,083 | 423, 741 | 76, 211 |
-| 30,000 | 7,732, 8,127 | 22,690, 23,012 | 43,093, 37,960 | 13,665, 20,742 | 1,715, 2,000 |
-| 1,000,000 | 382,689, 382,220 | 880,449, 946,649 | not run | 506,789, 793,989 | 62,071, 62,970 |
+### What a loop pays that is not split
 
-Two causes, as far as the numbers tell:
+Generated code changed by hand, processor time, the least of 34 to 53,000 runs in turns. Nanoseconds for the whole loop, today
+and with the above, and in brackets the percent, in a second run too from 1,000 turns on. The limit is 80,000 turns for the
+count, 133,000 for the largest, 100,000 for `map`, `push` and the bytes:
 
-- The clock takes about 40 to 50 ns as soon as a loop has more than 64 turns, and up to some 140 ns at 1,000. That is a large part of a loop of 100 ns, and
-  nothing at 300,000 turns.
-- `max` is 50 % slower at every length. Probably its fold is kept in memory, through the closure of the piece, and no longer in a register.
+| Turns | `map` | `push` | Count over records | Largest | Bytes into a wider array | Inner loop of 3 rounds | Call |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10 | 26, 28 (+8.1) | 84, 83 (-1.5) | 8, 9 (+10.8) | 5, 6 (+13.9) | 18, 18 (-2.8) | 30, 96 (+215.1) | 21, 90 (+338.4) |
+| 100 | 59, 62 (+5.2) | 275, 279 (+1.2) | 51, 50 (-0.7) | 36, 38 (+4.1) | 37, 37 (+0.2) | 308, 441 (+43.2) | 275, 390 (+41.9) |
+| 1,000 | 354, 357 (+0.8; +0.4) | 1,074, 1,071 (-0.3; +0.4) | 873, 808 (-7.4; -0.9) | 510, 510 (+0.1; +0.2) | 116, 117 (+0.2; -0.4) | 2,470, 2,613 (+5.8; +12.7) | 2,975, 3,097 (+4.1; +4.0) |
+| 3,000 | 1,025, 1,029 (+0.4; +0.2) | 2,920, 2,926 (+0.2; +0.3) | 2,886, 2,814 (-2.5; -2.0) | 1,664, 1,664 (+0.0; +0.1) | 277, 278 (+0.3; +0.6) | 7,295, 7,417 (+1.7; +11.4) | 8,372, 8,488 (+1.4; +1.3) |
+| 10,000 | 2,982, 2,985 (+0.1; +0.2) | 9,372, 9,410 (+0.4; +1.0) | 9,310, 9,242 (-0.7; -1.9) | 5,382, 5,385 (+0.0; +0.0) | 820, 825 (+0.6; +0.9) | 24,435, 24,838 (+1.6; +10.9) | 29,635, 29,895 (+0.9; +0.5) |
+| 100,000 | 39,080, 40,370 (+3.3; +2.5) | 106,730, 112,850 (+5.7; +1.5) | 600,049, 628,239 (+4.7; +6.2) | 54,340, 54,380 (+0.1; +0.2) | 6,880, 7,180 (+4.4; +4.5) | 240,990, 225,850 (-6.3; +11.1) | 298,840, 299,519 (+0.2; +0.2) |
+| 300,000 | 99,070, 98,950 (-0.1; -8.1) | 286,900, 291,979 (+1.8; +6.2) | 1,884,607, 1,975,338 (+4.8; +5.3) | 163,510, 164,100 (+0.4; +0.3) | 20,350, 21,309 (+4.7; -12.4) | 911,679, 997,329 (+9.4; +19.9) | 895,289, 899,509 (+0.5; +0.5) |
+| 1,000,000 | 502,050, 526,980 (+5.0; +8.6) | 1,132,488, 1,184,538 (+4.6; +1.7) | 6,522,934, 6,896,163 (+5.7; +7.2) | 549,019, 555,140 (+1.1; +0.5) | 81,970, 81,520 (-0.5; +5.4) | 3,236,116, 3,595,207 (+11.1; +13.9) | 3,049,717, 3,065,286 (+0.5; +0.4) |
 
-Not tried yet: a piece copies the fold into a variable of its own and stores it back at its end; and a body without a loop
-or a call reads no clock below some 16,000 turns, as it cannot reach 2 ms there. The second costs one comparison of the length.
+- **Below the limit** the first five lose at most 1.0 % from 1,000 turns on, and at most 4 ns below.
+- **Above it** they lose up to 8.6 %, and most often 2 to 6 %. The count is the steadiest, 5 to 7 %. In time that is at most 0.1 ms, since a loop over 2 ms is
+  split. (The count at 1,000,000 would be.)
+- **With an inner loop or a call** a short loop pays 65 to 70 ns once, which for 3 turns is 7 ns against 72, the worst in percent, and up to 200 ns at 300 turns. From
+  1,000 turns on the call pays 0 to 4 %. The inner loop swings from -6 to +20 % between two runs of the same
+  program, and today's own time moves by 20 % as well. Its machine code is the same in both but for registers, so this is not understood.
+
+Found on the way, and the reason for the shape:
+
+- `max` carried its fold twice, once through a slow copy made of masks. With a variable of its own in the piece it is one `maxsd`, as today.
+- A clock in the same function as the loop makes `rustc` keep the fold in memory for the whole function, as no such register outlives a call.
+  So a piece is a function of its own, and so is the clock. That alone did not cure the count, which lost 17 to 36 %: below the
+  limit the loop of today in its own place did. What is left above the limit is not explained; two copies of today's
+  loop also differ by up to 8 % at 10,000 turns, as its branches depend on random data.
+- A list taken out of its variable is copied in a block, after which its pointer is read again at each `push`: 10 to 15 %. So a piece starts a
+  list of its own and copies the short front into it.
+- What a piece reads is copied into its locals first.
+
+### Stopping the other pieces
+
+The main thread must wait for every piece that has started, as they borrow its lists. If turn 5 throws while turn 900 counts
+to 10^15, a program that ended at once would hang. Only loops that can stop early have this: with a `break`, a `return`,
+`find`, `some`, `every`, or anything that may throw or panic. In all others the ordinary loop runs every turn too.
+
+So such a loop has one number that all pieces see: the first piece that stopped. A worker gives up its piece when that
+number is lower than its own. It looks between two turns, and in every loop inside the turn after each 1,024 rounds.
+Only workers look: the code for the main thread has no flag, so a loop that is not split pays nothing.
+
+What it costs in an inner loop, in percent of that loop without it, processor time:
+
+| Body, rounds | Every round, 32 | 1,000 | 100,000 | Each 1,024 rounds, 32 | 1,000 | 100,000 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sum | 59 | 1 | 0 | 1 | 0 | 0 |
+| Largest | 76 | 3 | 0 | 2 | 0 | 0 |
+| Count of bytes, as a float | 139 | 92 | 138 | 48 | 0 | 24 |
+| Count of bytes, as an integer | 45 | 57 | 58 | 0 | 0 | 0 |
+| `Math.sin` | 0 | 1 | not run | 0 | 0 | not run |
+
+Every round stops `rustc` from using the wide registers, so it is each 1,024 rounds. The 48 % are 3 ns.
+
+A function that is called cannot see the number without a second copy of it, so a turn that calls one with a loop is refused (5c), in
+loops that can stop early only. A second copy for workers would lift that, and is not planned.
 
 A marked loop reached inside a piece runs on its worker as an ordinary one.
 
@@ -347,8 +394,13 @@ stops (`throw`, `break`, `return`). Nothing is said of the values: lists, length
   reads the same on a worker that got the module variables it reads. On top of `Calls`. `missed_differs`: one variable that
   was not copied is enough for the two to differ.
 - `ends_sound`: a turn of counted loops and calls without a cycle has finitely many steps.
+- `quits_sound`: after a piece has stopped, each later piece ends within a fixed number of steps, which the source gives
+  and no counter does: 1,024 rounds for each depth of loop, multiplied, where a walk of a list in the runtime counts as one step. `unasked_differs`: without the look inside
+  the turn, no such number exists. **Taken for granted about time**: a step ends (a walk of a list is as long as what is in memory), and a worker sees the number some time after it was
+  written. Nothing is proved about seconds, and the result never depends on when it is seen.
 
 `proofs/cases/split.json` has the shared cases: bodies with the answer and the reason, and cuts with their result.
+Among them: turn 5 stops and a later turn has a loop of 10^15 rounds, in the turn (split, and ends) and in a function it calls (refused, 5c).
 Tested and not proved: that the operations marked `any_thread` do what the model says, that the clock only chooses a
 cut, and `rayon` itself.
 
@@ -376,7 +428,8 @@ job `corpus-identity` in CI checks that on the corpora, and a test on the comman
 ## Order of building
 
 It lands after #1102 and train 22. It is not built unless a marked loop that is not split loses no more than about 5 % on
-any of the five bodies above from 1,000 turns on, and a body that cannot reach 2 ms at its length reads no clock.
+any of the five bodies above from 1,000 turns on, and a body that cannot reach 2 ms at its length reads no clock. Measured:
+the second holds. The first holds up to the limit of 80,000 to 133,000 turns, and above it is missed by up to 4 points, so this waits for a decision.
 
 1. Mark, rule and warnings, nothing split.
 2. `Split.antt` with its shared cases.
