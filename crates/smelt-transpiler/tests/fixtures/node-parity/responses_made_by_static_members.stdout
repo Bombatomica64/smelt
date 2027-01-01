@@ -1,0 +1,49 @@
+200  default  false true [ [ 'content-type', 'application/json' ] ]
+404 no default  false false [ [ 'content-type', 'application/json' ], [ 'x-a', '1' ] ]
+200  default  false true [ [ 'content-type', 'text/x' ] ]
+TypeError Value is not JSON serializable
+TypeError Response constructor: Invalid response status code 204
+RangeError init["status"] must be in the range of 200 to 599, inclusive.
+RangeError init["status"] must be in the range of 200 to 599, inclusive.
+302  default  false false [ [ 'location', 'http://a/' ] ]
+301  default  false false [ [ 'location', 'http://a/%C3%A9?x=%C3%BC' ] ]
+TypeError Failed to parse URL from /rel
+RangeError Invalid status code 200
+308  default  false false [ [ 'location', 'http://b/c' ] ]
+0  error  false false []
+TypeError Response constructor: Invalid response status code 204
+204  default  false true []
+RangeError init["status"] must be in the range of 200 to 599, inclusive.
+TypeError immutable
+TypeError immutable
+ok
+TypeError immutable
+ok
+a=1; b=2; c [ [ 'cookie', 'a=1; b=2; c' ], [ 'x', '1, 2' ] ] Headers { cookie: 'a=1; b=2; c', x: '1, 2' }
+[ 200, 200 ]
+{ a: 1 } default Response {
+  status: 200,
+  statusText: '',
+  headers: Headers { 'content-type': 'application/json' },
+  body: ReadableStream { locked: false, state: 'readable', supportsBYOB: true },
+  bodyUsed: false,
+  ok: true,
+  redirected: false,
+  type: 'default',
+  url: ''
+} Response {
+  status: 0,
+  statusText: '',
+  headers: Headers {},
+  body: null,
+  bodyUsed: false,
+  ok: false,
+  redirected: false,
+  type: 'error',
+  url: ''
+}
+null null "é"
+default true false
+default true false
+default false 
+true

@@ -85,8 +85,7 @@ pub enum RuleId {
     TsFormDataRead,
     /// TypeScript `FormData` mutating method (`set`, `append`, `delete`).
     TsFormDataMutation,
-    /// TypeScript `FormData` projection (`keys`, `values`, `entries`,
-    /// `forEach`).
+    /// TypeScript `FormData` projection (`keys`, `values`, `entries`).
     TsFormDataProjection,
     /// TypeScript `AbortSignal.abort(reason?)`.
     TsAbortSignalAbort,
@@ -165,6 +164,8 @@ pub enum RuleId {
     /// *and* single-use: it answers a `Promise` and consumes the body, so a
     /// second call is the spec's `TypeError`. A data-property read does neither.
     TsResponseBodyRead,
+    /// TypeScript `Response.json`, `Response.redirect` and `Response.error`.
+    TsResponseStatic,
     /// TypeScript `Response.prototype.clone`.
     ///
     /// Its own rule because the spec gives the clone an independent unread

@@ -630,11 +630,13 @@ impl FunctionEmitter<'_> {
             }
             Rvalue::RequestOp { op, request, args } => self.request_op_expr(*op, request, args),
             Rvalue::ResponseNew {
+                op,
                 body,
                 status,
                 status_text,
                 headers,
             } => self.response_new_expr(
+                *op,
                 body.as_ref(),
                 status.as_ref(),
                 status_text.as_ref(),

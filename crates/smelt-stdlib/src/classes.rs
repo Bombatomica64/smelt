@@ -987,6 +987,9 @@ pub fn host_data_property(class: StdlibClass, member: &str) -> Option<HostDataPr
         (StdlibClass::Response, "status") => (Number, "status"),
         (StdlibClass::Response, "ok") => (Bool, "ok"),
         (StdlibClass::Response, "statusText" | "status_text") => (String, "status_text"),
+        (StdlibClass::Response, "url") => (String, "url"),
+        (StdlibClass::Response, "type") => (String, "kind"),
+        (StdlibClass::Response, "redirected") => (Bool, "redirected"),
         (StdlibClass::Response | StdlibClass::Request, "bodyUsed" | "body_used") => {
             (Bool, "body_used")
         }

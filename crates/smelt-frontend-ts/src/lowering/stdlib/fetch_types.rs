@@ -32,8 +32,8 @@ use crate::lowering::support::source_spelling;
 use oxc::ast::ast::Expression;
 use oxc::span::GetSpan;
 use smelt_hir::{
-    AsyncOp, Body, ErasureReason, Expr, ExprKind, HeadersOp, RequestInitMember, RequestOp,
-    ResponseOp, Type,
+    AsyncOp, Body, DictProjectionOp, ErasureReason, Expr, ExprKind, FormDataOp, HeadersOp,
+    RequestInitMember, RequestOp, ResponseMaking, ResponseOp, Type, UrlSearchParamsOp,
 };
 use smelt_stdlib::{FetchInitKey, REQUEST_INIT_KEYS, RESPONSE_INIT_KEYS, RuleId};
 
@@ -209,6 +209,55 @@ impl ModuleBuilder<'_> {
             }
             _ => answered,
         }))
+    }
+
+    /// What iterating `value` gives, where it holds headers, a query or a form: the
+    /// list its `entries()` is over, which is their `[Symbol.iterator]()`. `None` for
+    /// any other value.
+    pub(in crate::lowering) fn host_entries(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        self.host_items(DictProjectionOp::Entries, value, span, body)
+    }
+
+    /// The list of the entries of headers, a query or a form, or of their values where
+    /// `op` says so. `None` for any other `value`.
+    pub(in crate::lowering) fn host_items(
+        &mut self,
+        op: DictProjectionOp,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let held = Self::expr_ty(body, value);
+        let values = op == DictProjectionOp::Values;
+        let args = Vec::new();
+        let (kind, ty) = if self.is_modeled_class(held, smelt_stdlib::StdlibClass::Headers) {
+            let (all, headers) = (HeadersOp::Entries, value);
+            let op = if values { HeadersOp::Values } else { all };
+            let kind = ExprKind::HeadersOp { op, headers, args };
+            (kind, self.headers_op_result_type(op))
+        } else if self.is_modeled_class(held, smelt_stdlib::StdlibClass::UrlSearchParams) {
+            let (all, params) = (UrlSearchParamsOp::Entries, value);
+            let op = if values {
+                UrlSearchParamsOp::Values
+            } else {
+                all
+            };
+            let kind = ExprKind::UrlSearchParamsOp { op, params, args };
+            (kind, self.url_search_params_op_result_type(op))
+        } else if self.is_modeled_class(held, smelt_stdlib::StdlibClass::FormData) {
+            let (all, form) = (FormDataOp::Entries, value);
+            let op = if values { FormDataOp::Values } else { all };
+            let kind = ExprKind::FormDataOp { op, form, args };
+            (kind, self.form_data_op_result_type(op))
+        } else {
+            return None;
+        };
+        Some(body.push_expr(Expr { kind, ty, span }))
     }
 
     /// Dispatch a modeled `URLSearchParams` method on a concrete receiver.
@@ -598,8 +647,27 @@ impl ModuleBuilder<'_> {
             Some(argument) => Some(self.argument(argument, body)?),
             None => None,
         };
+        let span = self.span(new_expr.span.start, new_expr.span.end);
+        self.response_made(
+            ResponseMaking::New,
+            body_expr,
+            new_expr.arguments.get(1),
+            span,
+            body,
+        )
+    }
+
+    /// The `Response` that `op` makes from the lowered `content` and the init `init`.
+    fn response_made(
+        &mut self,
+        op: ResponseMaking,
+        content: Option<smelt_hir::ExprId>,
+        init: Option<&oxc::ast::ast::Argument<'_>>,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let mut fields = InitFields::default();
-        if let Some(init_argument) = new_expr.arguments.get(1) {
+        if let Some(init_argument) = init {
             self.lower_fetch_init(
                 init_argument,
                 &init_key_names(RESPONSE_INIT_KEYS),
@@ -608,22 +676,61 @@ impl ModuleBuilder<'_> {
                 body,
             )?;
         }
-        let (status, status_text, headers) = (
-            fields.take("status"),
-            fields.take("statusText"),
-            fields.take("headers"),
-        );
         let ty = self.response_type();
         Ok(body.push_expr(Expr {
             kind: ExprKind::ResponseNew {
-                body: body_expr,
-                status,
-                status_text,
-                headers,
+                op,
+                body: content,
+                status: fields.take("status"),
+                status_text: fields.take("statusText"),
+                headers: fields.take("headers"),
             },
             ty,
-            span: self.span(new_expr.span.start, new_expr.span.end),
+            span,
         }))
+    }
+
+    /// Lower `Response.json(data, init?)`, `Response.redirect(url, status?)` and
+    /// `Response.error()`.
+    pub(in crate::lowering) fn response_static_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return Ok(None);
+        };
+        let span = self.span(call.span.start, call.span.end);
+        let second = call.arguments.get(1);
+        let made = match (member.property.name.as_str(), call.arguments.first()) {
+            ("json", Some(data)) => {
+                let value = self.argument(data, body)?;
+                let text = self.json_text(data, value, None, span, body);
+                self.response_made(ResponseMaking::Json, Some(text), second, span, body)?
+            }
+            ("redirect", Some(target)) => {
+                let given = self.argument(target, body)?;
+                let url = self.url_href_of(given, span, body).unwrap_or(given);
+                let status = second
+                    .map(|argument| self.argument(argument, body))
+                    .transpose()?;
+                let ty = self.response_type();
+                body.push_expr(Expr {
+                    kind: ExprKind::ResponseNew {
+                        op: ResponseMaking::Redirect,
+                        body: Some(url),
+                        status,
+                        status_text: None,
+                        headers: None,
+                    },
+                    ty,
+                    span,
+                })
+            }
+            ("error", None) => self.response_made(ResponseMaking::Error, None, None, span, body)?,
+            _ => return Ok(None),
+        };
+        Ok(Some(made))
     }
 
     /// Dispatch a modeled `Response` method on a concrete `Response` receiver.
@@ -743,6 +850,9 @@ impl ModuleBuilder<'_> {
             "statusText" => Some(ResponseOp::StatusText),
             "headers" => Some(ResponseOp::Headers),
             "bodyUsed" => Some(ResponseOp::BodyUsed),
+            "url" => Some(ResponseOp::Url),
+            "type" => Some(ResponseOp::Type),
+            "redirected" => Some(ResponseOp::Redirected),
             // `body` is a `ReadableStream | null` that Smelt models as a body
             // handle: `ResponseOp::Body` reads it. A body is moved through
             // `await res.text()`, or by passing the response itself at the body
@@ -828,8 +938,12 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::TypeId {
         match op {
             ResponseOp::Status => self.ctx.krate.types.intern(Type::Float),
-            ResponseOp::Ok | ResponseOp::BodyUsed => self.ctx.krate.types.intern(Type::Bool),
-            ResponseOp::StatusText => self.ctx.krate.types.intern(Type::String),
+            ResponseOp::Ok | ResponseOp::BodyUsed | ResponseOp::Redirected => {
+                self.ctx.krate.types.intern(Type::Bool)
+            }
+            ResponseOp::StatusText | ResponseOp::Url | ResponseOp::Type => {
+                self.ctx.krate.types.intern(Type::String)
+            }
             ResponseOp::Headers => self.headers_type(),
             ResponseOp::Body => self.body_handle_type(),
             ResponseOp::Clone => self.response_type(),

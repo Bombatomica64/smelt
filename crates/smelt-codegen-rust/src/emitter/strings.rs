@@ -1123,7 +1123,23 @@ impl FunctionEmitter<'_> {
     /// conversion is not modeled here (a record, a user class) keeps the
     /// general path for the whole union.
     fn matched_text(&self, operand: &Operand) -> Result<Option<RustExpr>, EmitError> {
-        let mut layer = self.operand_ty(operand)?;
+        let ty = self.operand_ty(operand)?;
+        let held = |ty| match self.mir.types.get(ty) {
+            Some(Type::Optional(held, _)) => Some(*held),
+            _ => None,
+        };
+        let inner = held(ty);
+        if inner.and_then(held).is_none()
+            && self.concrete_union_members(inner.unwrap_or(ty)).is_none()
+        {
+            return Ok(None);
+        }
+        self.matched_text_of(&self.operand_borrow_expr(operand)?.looked_at(), ty)
+    }
+
+    /// [`Self::matched_text`] of the value of type `ty` that `value` is a reference to.
+    fn matched_text_of(&self, value: &RustExpr, ty: TypeId) -> Result<Option<RustExpr>, EmitError> {
+        let mut layer = ty;
         let mut arms = Vec::new();
         let (mut open, mut close) = (String::new(), String::new());
         while let Some(Type::Optional(inner, _)) = self.mir.types.get(layer) {
@@ -1145,31 +1161,54 @@ impl FunctionEmitter<'_> {
                     "{open}{enum_name}::M{index}(smelt_union_arm){close} => {conversion}"
                 ));
             }
-        } else if arms.len() < 2 {
-            return Ok(None);
         } else {
-            let conversion = match self.union_arm_text(layer)? {
-                Some(conversion) => Some(conversion),
-                None => self
-                    .object_string_text(&RustExpr::path("smelt_union_arm"), layer)?
-                    .map(|text| {
-                        if self.indexes_utf16() {
-                            self.text_from_string(&text.into_string())
-                        } else {
-                            text.into_string()
-                        }
-                    }),
-            };
-            let Some(text) = conversion else {
+            let Some(text) = self.held_text(layer)? else {
                 return Ok(None);
             };
             arms.push(format!("{open}smelt_union_arm{close} => {text}"));
         }
         Ok(Some(RustExpr::atom(format!(
             "match {} {{ {} }}",
-            self.operand_borrow_expr(operand)?.looked_at().delimited(),
+            value.delimited(),
             arms.join(", ")
         ))))
+    }
+
+    /// The text of a value of type `ty`, neither an optional nor a union, held by
+    /// reference as `smelt_union_arm`; `None` when its conversion is not modeled.
+    fn held_text(&self, ty: TypeId) -> Result<Option<String>, EmitError> {
+        if let Some(text) = self.union_arm_text(ty)? {
+            return Ok(Some(text));
+        }
+        let text = self.object_string_text(&RustExpr::path("smelt_union_arm"), ty)?;
+        Ok(text.map(|text| {
+            if self.indexes_utf16() {
+                self.text_from_string(&text.into_string())
+            } else {
+                text.into_string()
+            }
+        }))
+    }
+
+    /// `String(value)` of the value of any type `ty` that `smelt_union_arm` is a
+    /// reference to.
+    pub(super) fn text_of_held(&self, ty: TypeId) -> Result<String, EmitError> {
+        let value = RustExpr::path("smelt_union_arm");
+        let is_split = matches!(
+            self.mir.types.get(ty),
+            Some(Type::Optional(..) | Type::Union(_))
+        );
+        let typed = if is_split {
+            self.matched_text_of(&value, ty)?.map(RustExpr::into_string)
+        } else {
+            self.held_text(ty)?
+        };
+        if let Some(text) = typed {
+            return Ok(text);
+        }
+        let copy = self.erase_rendered(&value.cloned_value(), ty)?;
+        self.js_string_coercion_match_expr(&copy, self.absent_spelling(), self.indexes_utf16())
+            .map(RustExpr::into_string)
     }
 
     /// The text of a union arm of type `member`, held by reference as

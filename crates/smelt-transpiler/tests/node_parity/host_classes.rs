@@ -64,3 +64,26 @@ fn host_class_fields() -> TestResult {
         format!("a field is not of its built-in class:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: `Response.json`, `Response.redirect` and
+/// `Response.error`, what each refuses, and the `type`, `url` and `redirected` of a
+/// response, read at its type, as `any` and through `?.`. The headers of a redirect
+/// and of an error refuse a change. Cookies are joined with `; `.
+#[test]
+fn responses_made_by_static_members() -> TestResult {
+    verified_program("responses_made_by_static_members", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a spread, `Array.from`, a pattern and an `Iterable`
+/// parameter take the entries of headers, of a query and of a form. `Array.from` gave
+/// `[]` and a spread threw. A header's value may be of any type.
+///
+/// Type preservation, on the same source: the entries are pairs of texts.
+#[test]
+fn headers_queries_and_forms_iterated() -> TestResult {
+    let program = verified_program("headers_queries_and_forms_iterated", &[])?;
+    ensure(
+        !program.contains("smelt_untyped_items(smelt_not_null("),
+        format!("the entries are read from an erased value:\n{program}"),
+    )
+}

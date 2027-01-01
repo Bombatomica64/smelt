@@ -480,6 +480,13 @@ impl<T> SmeltFuture<T> {
         promise.smelt_settle(settled);
         promise
     }
+    //~ A promise settled now with what `compute` answers (the read of a body whose bytes
+    //~ are there): its effects happen at the call, and an `await` takes its one turn.
+    fn computed(compute: impl FnOnce() -> Result<T, Box<dyn std::error::Error>>) -> Self {
+        let promise = Self::with_state(SmeltFutureState::Running);
+        promise.smelt_settle_result(compute());
+        promise
+    }
     //~ `Promise.reject(reason)`: a promise rejected now with the thrown error.
     fn rejected(error: &(dyn std::error::Error + 'static)) -> Self { Self::settled(Err(smelt_thrown_value(error))) }
     //~ `new Promise(executor)`: a pending promise and the handle its `resolve`

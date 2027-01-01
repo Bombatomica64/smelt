@@ -1547,6 +1547,7 @@ impl<'builder> ModuleBuilder<'builder> {
             | RuleId::TsCryptoImportKey
             | RuleId::TsCryptoSign
             | RuleId::TsCryptoVerify => self.crypto_call(rule, call, body),
+            RuleId::TsResponseStatic => self.response_static_call(call, body),
             RuleId::TsAbortSignalAbort | RuleId::TsAbortSignalTimeout => {
                 self.abort_signal_static_call(rule, call, body)
             }

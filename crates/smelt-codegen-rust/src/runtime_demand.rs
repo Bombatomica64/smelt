@@ -1172,7 +1172,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // The host families.
     (
         Need::Response,
-        &[Need::Headers, Need::Body, Need::ObjectIds],
+        &[Need::Headers, Need::Body, Need::ObjectIds, Need::PanicRaise],
     ),
     (
         Need::Request,
@@ -1180,7 +1180,12 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (
         Need::Headers,
-        &[Need::ObjectIds, Need::HostOrigins, Need::ListedHost],
+        &[
+            Need::ObjectIds,
+            Need::HostOrigins,
+            Need::ListedHost,
+            Need::PanicRaise,
+        ],
     ),
     (Need::Body, &[Need::ObjectIds, Need::ListedHost]),
     (Need::BodyHostMethod, &[Need::JsonParse]),

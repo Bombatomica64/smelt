@@ -194,6 +194,9 @@ pub const TYPESCRIPT_CALLS: &[CallRecognition] = &[
     // The two `AbortSignal` statics. Both answer a signal; only `timeout`
     // needs the timer queue.
     static_call("AbortSignal", "abort", RuleId::TsAbortSignalAbort),
+    static_call("Response", "json", RuleId::TsResponseStatic),
+    static_call("Response", "redirect", RuleId::TsResponseStatic),
+    static_call("Response", "error", RuleId::TsResponseStatic),
     static_call("AbortSignal", "timeout", RuleId::TsAbortSignalTimeout),
     free("randomUUID", RuleId::TsCryptoRandomUuid),
     free("getRandomValues", RuleId::TsCryptoGetRandomValues),
@@ -422,11 +425,6 @@ pub const TYPESCRIPT_METHODS: &[MethodRecognition] = &[
     method(
         TypeScriptReceiverKind::FormData,
         "entries",
-        RuleId::TsFormDataProjection,
-    ),
-    method(
-        TypeScriptReceiverKind::FormData,
-        "forEach",
         RuleId::TsFormDataProjection,
     ),
     method(

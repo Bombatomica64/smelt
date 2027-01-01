@@ -58,21 +58,16 @@ impl FunctionEmitter<'_> {
                     init_text = init_text.tight()
                 )))
             }
-            // `Record<string, string | undefined>`: each own entry is one
-            // header, and WebIDL's record-to-ByteString conversion runs
-            // ToString on every value, so an `undefined` entry is the header
-            // value `"undefined"` (Node agrees). This is the shape a
-            // `{ 'Content-Type': contentType }` literal takes when its value's
-            // narrowing is not carried into the record type (Hono's
-            // `#cachedBody` rebuild).
+            // A record of any other values: WebIDL's conversion to a record of
+            // texts runs ToString on each, so `undefined` is the text
+            // `"undefined"` and `["a", "b"]` is `"a,b"`.
             Some(&Type::Dict(key, value))
-                if matches!(self.mir.types.get(key), Some(Type::String | Type::PyStr))
-                    && matches!(self.mir.types.get(value), Some(&Type::Optional(inner, _))
-                        if matches!(self.mir.types.get(inner), Some(Type::String | Type::PyStr))) =>
+                if matches!(self.mir.types.get(key), Some(Type::String | Type::PyStr)) =>
             {
                 Ok(RustExpr::atom(format!(
-                    "SmeltHeaders::from_pairs({init_text}.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone().map_or_else(|| \"undefined\".to_owned(), |smelt_value| smelt_value.to_string()))).collect::<Vec<_>>())",
-                    init_text = init_text.tight()
+                    "SmeltHeaders::from_pairs({init_text}.iter().map(|(smelt_name, smelt_union_arm)| (smelt_name.clone(), {text})).collect::<Vec<_>>())",
+                    init_text = init_text.tight(),
+                    text = self.text_of_held(value)?,
                 )))
             }
             // `[string, string][]`: pairs in order.
@@ -738,54 +733,89 @@ impl FunctionEmitter<'_> {
             // Same handle-clone-into-the-block shape as `Response::text`; see
             // the comment there for why the receiver is not moved.
             smelt_hir::RequestOp::Text => RustExpr::atom(format!(
-                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_request.take_text()?)) }})) }}", receiver = receiver.cloned_value().tight()
+                "{{ let smelt_request = {receiver}; SmeltFuture::computed(move || {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_request.take_text()?)) }}) }}", receiver = receiver.cloned_value().tight()
             )),
             // Same `text()` + fallible `JSON.parse` shape as `Response::json`.
             smelt_hir::RequestOp::Json => RustExpr::atom(format!(
-                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_request.take_text()?; {json}(&smelt_text) }})) }}",
+                "{{ let smelt_request = {receiver}; SmeltFuture::computed(move || {{ let smelt_text = smelt_request.take_text()?; {json}(&smelt_text) }}) }}",
                 json = crate::thrown::JSON_PARSE_FN, receiver = receiver.cloned_value().tight()
             )),
             // The same single-use reader, handing its bytes plus the request's
             // OWN `Content-Type` to the parser: the encoding (and a multipart
             // boundary) is a header, not a property of the bytes.
             smelt_hir::RequestOp::FormData => RustExpr::atom(format!(
-                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_content_type = smelt_request.headers().get(\"content-type\"); Ok::<_, {ERROR_BOX}>(smelt_form_data_from_body(smelt_content_type, smelt_request.body().take_bytes()?)?) }})) }}", receiver = receiver.cloned_value().tight()
+                "{{ let smelt_request = {receiver}; SmeltFuture::computed(move || {{ let smelt_content_type = smelt_request.headers().get(\"content-type\"); Ok::<_, {ERROR_BOX}>(smelt_form_data_from_body(smelt_content_type, smelt_request.body().take_bytes()?)?) }}) }}", receiver = receiver.cloned_value().tight()
             )),
             // The two BYTE readers; see the `Response` pair for why they are
             // two members rather than one.
             smelt_hir::RequestOp::ArrayBuffer => RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_request.body().take_bytes()?)) }})) }}", receiver = receiver.cloned_value().tight()
+                "{{ let smelt_request = {receiver}; SmeltFuture::computed(move || {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_request.body().take_bytes()?)) }}) }}", receiver = receiver.cloned_value().tight()
             ))),
             smelt_hir::RequestOp::Bytes => RustExpr::atom(format!(
-                "{{ let smelt_request = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_request.body().take_bytes()?)) }})) }}", receiver = receiver.cloned_value().tight()
+                "{{ let smelt_request = {receiver}; SmeltFuture::computed(move || {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_request.body().take_bytes()?)) }}) }}", receiver = receiver.cloned_value().tight()
             )),
         })
     }
 
-    /// Emit `new Response(body?, init?)` as a concrete `SmeltResponse`.
+    /// Emit `new Response(body?, init?)`, or the static call `op` of the class, as a
+    /// concrete `SmeltResponse`.
     ///
     /// Each init key is its own operand (see `Rvalue::ResponseNew`), so the
     /// value is assembled from typed parts. An absent key takes the spec's
     /// default: 200, an empty reason phrase, an empty header list.
     pub(super) fn response_new_expr(
         &self,
+        op: smelt_hir::ResponseMaking,
         body: Option<&Operand>,
         status: Option<&Operand>,
         status_text: Option<&Operand>,
         headers: Option<&Operand>,
     ) -> Result<RustExpr, EmitError> {
-        let status_text_expr = self.init_scalar_expr(status, &RustExpr::path("200.0"))?;
+        use smelt_hir::ResponseMaking;
+        let default_status = match op {
+            ResponseMaking::Error => return Ok(RustExpr::atom("SmeltResponse::error()")),
+            ResponseMaking::Redirect => "302.0",
+            ResponseMaking::New | ResponseMaking::Json => "200.0",
+        };
+        let status_text_expr = self.init_scalar_expr(status, &RustExpr::path(default_status))?;
+        if op == ResponseMaking::Redirect {
+            let url = body.ok_or_else(|| EmitError::new("a redirect names its URL"))?;
+            return Ok(RustExpr::atom(format!(
+                "SmeltResponse::redirect(&{url}, {status})",
+                url = self.operand_expr(url)?.tight(),
+                status = status_text_expr.delimited()
+            )));
+        }
         let phrase_expr = self.init_scalar_expr(status_text, &RustExpr::atom(self.text_empty()))?;
         // A `Response` has no source to inherit from, so both absent keys mean
         // the spec's own empty value.
         let headers_expr =
             self.init_headers_expr(headers, &RustExpr::atom("SmeltHeaders::new()"))?;
+        if op == ResponseMaking::Json {
+            let text = body.ok_or_else(|| EmitError::new("a JSON response has a text"))?;
+            let is_optional = matches!(
+                self.mir.types.get(self.operand_ty(text)?),
+                Some(Type::Optional(..))
+            );
+            let value = self.operand_expr(text)?;
+            let body_text = if is_optional {
+                value.delimited().to_string()
+            } else {
+                format!("Some({})", value.delimited())
+            };
+            return Ok(RustExpr::atom(format!(
+                "SmeltResponse::json({body_text}, {status}, {phrase}, {headers})",
+                status = status_text_expr.delimited(),
+                phrase = phrase_expr.delimited(),
+                headers = headers_expr.delimited(),
+            )));
+        }
         // A `Response`'s first argument is a `BodyInit`, not an init key:
         // a `Request` there is an ordinary body extraction, so it does NOT
         // take the sharing path.
         let body_expr = self.init_body_expr(body, &RustExpr::atom("SmeltBody::empty()"), false)?;
         Ok(RustExpr::atom(format!(
-            "SmeltResponse::from_parts({status_text_expr}, {phrase_expr}, {headers_expr}, {body_expr})",
+            "SmeltResponse::constructed({status_text_expr}, {phrase_expr}, {headers_expr}, {body_expr})",
             status_text_expr = status_text_expr.delimited(),
             phrase_expr = phrase_expr.delimited(),
             headers_expr = headers_expr.delimited(),
@@ -998,6 +1028,9 @@ impl FunctionEmitter<'_> {
             smelt_hir::ResponseOp::StatusText => receiver.postfix(".status_text()"),
             smelt_hir::ResponseOp::Headers => receiver.postfix(".headers()"),
             smelt_hir::ResponseOp::BodyUsed => receiver.postfix(".body_used()"),
+            smelt_hir::ResponseOp::Url => receiver.postfix(".url()"),
+            smelt_hir::ResponseOp::Type => receiver.postfix(".kind()"),
+            smelt_hir::ResponseOp::Redirected => receiver.postfix(".redirected()"),
             // The body HANDLE, or `None` when there is no body. A handle
             // read SHARES the body — the same `Rc` payload and the same
             // `bodyUsed` cell — so handing it to a constructor is the spec's
@@ -1022,28 +1055,28 @@ impl FunctionEmitter<'_> {
             // the body through the future is observable on the original, which
             // is exactly what the spec says happens.
             smelt_hir::ResponseOp::Text => RustExpr::atom(format!(
-                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_response.take_text()?)) }})) }}", receiver = receiver.cloned_value().tight()
+                "{{ let smelt_response = {receiver}; SmeltFuture::computed(move || {{ Ok::<_, {ERROR_BOX}>(JsString::from(smelt_response.take_text()?)) }}) }}", receiver = receiver.cloned_value().tight()
             )),
             // `json()` is `text()` followed by the fallible `JSON.parse`
             // adapter, so malformed text rejects with the same catchable
             // `SyntaxError` a source-level `JSON.parse` throws.
             smelt_hir::ResponseOp::Json => RustExpr::atom(format!(
-                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_response.take_text()?; {json}(&smelt_text) }})) }}",
+                "{{ let smelt_response = {receiver}; SmeltFuture::computed(move || {{ let smelt_text = smelt_response.take_text()?; {json}(&smelt_text) }}) }}",
                 json = crate::thrown::JSON_PARSE_FN, receiver = receiver.cloned_value().tight()
             )),
             // The two BYTE readers, one `take_bytes` apart: storage owns the
             // bytes, a view is an element window over them. Both consume the
             // body, like every other reader.
             smelt_hir::ResponseOp::ArrayBuffer => RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_response.body().take_bytes()?)) }})) }}", receiver = receiver.cloned_value().tight()
+                "{{ let smelt_response = {receiver}; SmeltFuture::computed(move || {{ Ok::<_, {ERROR_BOX}>(SmeltArrayBuffer::from_bytes(smelt_response.body().take_bytes()?)) }}) }}", receiver = receiver.cloned_value().tight()
             ))),
             smelt_hir::ResponseOp::Bytes => RustExpr::atom(format!(
-                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) }})) }}", receiver = receiver.cloned_value().tight()
+                "{{ let smelt_response = {receiver}; SmeltFuture::computed(move || {{ Ok::<_, {ERROR_BOX}>(SmeltTypedArray::from_bytes(smelt_response.body().take_bytes()?)) }}) }}", receiver = receiver.cloned_value().tight()
             )),
             // Same shape as `Request::formData`; see the comment there for why
             // the parser is handed the header rather than only the bytes.
             smelt_hir::ResponseOp::FormData => RustExpr::atom(format!(
-                "{{ let smelt_response = {receiver}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_content_type = smelt_response.headers().get(\"content-type\"); Ok::<_, {ERROR_BOX}>(smelt_form_data_from_body(smelt_content_type, smelt_response.body().take_bytes()?)?) }})) }}", receiver = receiver.cloned_value().tight()
+                "{{ let smelt_response = {receiver}; SmeltFuture::computed(move || {{ let smelt_content_type = smelt_response.headers().get(\"content-type\"); Ok::<_, {ERROR_BOX}>(smelt_form_data_from_body(smelt_content_type, smelt_response.body().take_bytes()?)?) }}) }}", receiver = receiver.cloned_value().tight()
             )),
         })
     }

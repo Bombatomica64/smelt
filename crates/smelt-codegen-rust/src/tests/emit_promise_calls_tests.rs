@@ -281,7 +281,7 @@ fn emits_fetch_as_a_response_assembling_future() {
         source.contains("reqwest::get(smelt_text!(\"https://example.com\").clone().to_string()"),
         "{source}"
     );
-    assert!(source.contains("SmeltResponse::from_parts"), "{source}");
+    assert!(source.contains("SmeltResponse::fetched"), "{source}");
     assert!(
         source.contains("canonical_reason()"),
         "the reason phrase must come from the response: {source}"

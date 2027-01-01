@@ -131,6 +131,7 @@ holds_no_types!(
     crate::GlobalPatternMethod,
     crate::RegexReplaceArg,
     crate::RequestOp,
+    crate::ResponseMaking,
     crate::ResponseOp,
     crate::ServerResponseOp,
     crate::SetBinaryOp,

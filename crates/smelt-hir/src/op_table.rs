@@ -1414,7 +1414,12 @@ macro_rules! op_group_transcribed {
             // lets codegen build the concrete `SmeltResponse` without re-deriving a
             // shape from an erased record at run time. An init that is not an object
             // literal cannot be split this way and is a named blocker in the frontend.
+            //
+            // `Response.json(..)`, `Response.redirect(..)` and `Response.error()` are
+            // the same value made in another way.
             ResponseNew {
+                // Which of them the source writes.
+                op: [$crate::ResponseMaking],
                 // The body argument, when the source passed one.
                 body: opt,
                 // `init.status`, when the init literal set it.
@@ -1424,6 +1429,8 @@ macro_rules! op_group_transcribed {
                 // `init.headers`, when the init literal set it.
                 headers: opt,
             }
+                fallible(status.is_some() || matches!(op, $crate::ResponseMaking::Json | $crate::ResponseMaking::Redirect))
+                call(format!("@response_{op}"))
                 => (
                     {
                         let mut parts = Vec::new();
@@ -1440,9 +1447,9 @@ macro_rules! op_group_transcribed {
                             parts.push(format!("headers={headers}"));
                         }
                         if parts.is_empty() {
-                            "response_new".to_owned()
+                            format!("response_{op}")
                         } else {
-                            format!("response_new {}", parts.join(" "))
+                            format!("response_{op} {}", parts.join(" "))
                         }
                     }
                 );
@@ -1667,6 +1674,8 @@ macro_rules! op_group_transcribed {
                 // Operation arguments (name, or name and value).
                 args: many,
             }
+                fallible(matches!(op, $crate::HeadersOp::Set | $crate::HeadersOp::Append | $crate::HeadersOp::Delete))
+                call(format!("@headers_{op}"))
                 => (format!("headers_{op} {}{}", headers, tail(", ", ", ", &args)));
             // Concatenate two lists into a new list.
             ListConcat {

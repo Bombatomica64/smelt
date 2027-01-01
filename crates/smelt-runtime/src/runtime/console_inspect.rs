@@ -933,7 +933,7 @@ impl SmeltInspect for SmeltResponse {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String {
         smelt_inspect_listed(ctx, "Response", "", &[
             ("status", &self.status()), ("statusText", &self.status_text()), ("headers", &self.headers()), ("body", &self.body()), ("bodyUsed", &self.body_used()),
-            ("ok", &self.ok()), ("redirected", &false), ("type", &"default".to_owned()), ("url", &String::new()),
+            ("ok", &self.ok()), ("redirected", &self.redirected()), ("type", &self.kind()), ("url", &self.url()),
         ])
     }
 }

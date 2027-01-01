@@ -1037,6 +1037,8 @@ impl ModuleBuilder<'_> {
                     span: self.span(call.span.start, call.span.end),
                 });
             }
+            let span = self.span(call.span.start, call.span.end);
+            value = self.host_entries(value, span, body).unwrap_or(value);
             // `Object.fromEntries` takes any iterable of entries: a generator,
             // a `Set`, an iterator such as `map.entries()`. It reads them as
             // `Array.from` does (`array_from_elements`), and the list of entries

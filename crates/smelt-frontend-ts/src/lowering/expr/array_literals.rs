@@ -701,7 +701,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = Self::arguments_elements(value, body);
-        let value = self.map_spread_entries(value, self.span(span.start, span.end), body);
+        let at = self.span(span.start, span.end);
+        let value = self.host_entries(value, at, body).unwrap_or(value);
+        let value = self.map_spread_entries(value, at, body);
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(

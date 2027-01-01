@@ -9,11 +9,11 @@ use super::{
     AbortSignalOp, AsyncOp, BlobOp, BoolFoldOp, CryptoOp, DictProjectionOp, ErasedPatternMethod,
     EventEmitterOp, FormDataOp, GlobalPatternMethod, HeadersOp, HttpServerOp, IncomingMessageOp,
     ListCallbackOp, ListProjectionOp, ListSearchOp, NumericExtremaOp, NumericPredicateOp,
-    NumericRoundOp, NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RequestOp, ResponseOp,
-    ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp, StringAffixOp,
-    StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp,
-    StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp,
-    UriTranscodeOp, UrlField, UrlSearchParamsOp,
+    NumericRoundOp, NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RequestOp, ResponseMaking,
+    ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp,
+    StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp,
+    StringReplaceOp, StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp,
+    TextEncoderOp, UriTranscodeOp, UrlField, UrlSearchParamsOp,
 };
 
 impl NumericRoundOp {
@@ -577,7 +577,6 @@ impl FormDataOp {
             Self::Keys => "keys",
             Self::Values => "values",
             Self::Entries => "entries",
-            Self::ForEach => "for_each",
         }
     }
 }
@@ -695,6 +694,25 @@ impl fmt::Display for RequestOp {
     }
 }
 
+impl ResponseMaking {
+    /// The operation's `dump` spelling.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Json => "json",
+            Self::Redirect => "redirect",
+            Self::Error => "error",
+        }
+    }
+}
+
+impl fmt::Display for ResponseMaking {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.text())
+    }
+}
+
 impl ResponseOp {
     /// The operation's `dump` spelling.
     #[must_use]
@@ -705,6 +723,9 @@ impl ResponseOp {
             Self::StatusText => "status_text",
             Self::Headers => "headers",
             Self::BodyUsed => "body_used",
+            Self::Url => "url",
+            Self::Type => "type",
+            Self::Redirected => "redirected",
             Self::Body => "body",
             Self::Text => "text",
             Self::Json => "json",

@@ -384,6 +384,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltBodyPayload"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltBody"),
     Entry::Item("SmeltResponse"),
+    Entry::Item("SmeltResponse_redirect"),
+    Entry::Item("SmeltResponse_fetched"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltResponse"),
     Entry::Item("SmeltRequestInit"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltRequest"),

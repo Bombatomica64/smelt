@@ -30,6 +30,15 @@ fn present_pattern(absences: usize) -> String {
 }
 
 impl FunctionEmitter<'_> {
+    /// The expression that runs `promise`, whose answer nothing takes, and reports its
+    /// rejection as an unhandled one.
+    pub(super) fn discarded_promise(promise: &str) -> String {
+        format!(
+            "{{ {}(Box::pin(async move {{ if let Err(smelt_error) = {promise}.await {{ smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); }} }})); () }}",
+            smelt_stdlib::runtime_symbols::timers::SPAWN_PROMISE_TASK
+        )
+    }
+
     /// Converts a runtime-backed async operation to Rust.
     fn async_op_expr(
         &self,
@@ -120,10 +129,8 @@ impl FunctionEmitter<'_> {
                     return Err(EmitError::new("spawn local requires one future operand"));
                 };
                 let future_text = self.await_operand_expr(future)?;
-                Ok(RustExpr::atom(format!(
-                    "{{ {spawn_promise_task}(Box::pin(async move {{ if let Err(smelt_error) = {future_text}.await {{ smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); }} }})); () }}",
-                    spawn_promise_task = smelt_stdlib::runtime_symbols::timers::SPAWN_PROMISE_TASK,
-                    future_text = future_text.tight(),
+                Ok(RustExpr::atom(Self::discarded_promise(
+                    &future_text.tight(),
                 )))
             }
             smelt_hir::AsyncOp::CreateTask => {
@@ -1569,7 +1576,7 @@ impl FunctionEmitter<'_> {
         // `text/plain;charset=UTF-8`, and a fetched response's content
         // type belongs to the server, not to how Smelt read it.
         Ok(RustExpr::atom(format!(
-            "SmeltFuture::from_future(Box::pin(async move {{ let _smelt_io = SmeltIoGuard::new();                      let smelt_http = reqwest::get({}.to_string()).await.expect(\"HTTP request failed\");                      let smelt_status = f64::from(smelt_http.status().as_u16());                      let smelt_reason = smelt_http.status().canonical_reason().unwrap_or_default().to_owned();                      let smelt_pairs: Vec<(String, String)> = smelt_http.headers().iter().map(|(smelt_name, smelt_value)| (smelt_name.as_str().to_owned(), smelt_value.to_str().unwrap_or_default().to_owned())).collect();                      let smelt_bytes = smelt_http.bytes().await.expect(\"HTTP response body read failed\").to_vec();                      Ok::<_, {ERROR_BOX}>(SmeltResponse::from_parts(smelt_status, smelt_reason, SmeltHeaders::from_pairs(smelt_pairs), SmeltBody::from_bytes(smelt_bytes))) }}))",
+            "SmeltFuture::from_future(Box::pin(async move {{ let _smelt_io = SmeltIoGuard::new();                      let smelt_asked = {}.to_string(); let smelt_http = reqwest::get(&smelt_asked).await.expect(\"HTTP request failed\"); let smelt_final = smelt_http.url().as_str().to_owned();                      let smelt_status = f64::from(smelt_http.status().as_u16());                      let smelt_reason = smelt_http.status().canonical_reason().unwrap_or_default().to_owned();                      let smelt_pairs: Vec<(String, String)> = smelt_http.headers().iter().map(|(smelt_name, smelt_value)| (smelt_name.as_str().to_owned(), smelt_value.to_str().unwrap_or_default().to_owned())).collect();                      let smelt_bytes = smelt_http.bytes().await.expect(\"HTTP response body read failed\").to_vec();                      Ok::<_, {ERROR_BOX}>(SmeltResponse::fetched(&smelt_asked, smelt_final, smelt_status, smelt_reason, SmeltHeaders::from_pairs(smelt_pairs), smelt_bytes)) }}))",
             self.operand_expr(url)?.tight()
         )))
     }

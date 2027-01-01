@@ -376,6 +376,9 @@ impl ModuleBuilder<'_> {
                 "statusText" | "status_text" => ResponseOp::StatusText,
                 "headers" => ResponseOp::Headers,
                 "bodyUsed" | "body_used" => ResponseOp::BodyUsed,
+                "url" => ResponseOp::Url,
+                "type" => ResponseOp::Type,
+                "redirected" => ResponseOp::Redirected,
                 _ => return Some(ArmRead::Absent),
             };
             let ty = self.response_op_result_type(op);

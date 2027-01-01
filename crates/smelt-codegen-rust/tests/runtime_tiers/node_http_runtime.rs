@@ -397,3 +397,79 @@ server.close();
         "{\"method\":\"PUT\",\"url\":\"/path?query=1\",\"custom\":\"sent\"}\n",
     );
 }
+
+/// `type`, `url` and `redirected` of a response the network gave: the `url` is that of
+/// the last request, without its fragment, and the headers refuse a change. The
+/// listening callback is an `async` function.
+#[test]
+#[ignore = "slow: emits, compiles and runs a generated server crate; run in CI via --ignored"]
+fn a_fetched_response_says_where_it_came_from() {
+    assert_program_output(
+        r##"
+import { createServer } from "node:http";
+const server = createServer((request, response) => {
+  if (request.url === "/r") { response.writeHead(302, { location: "/t?q=1#z" }); response.end(); }
+  else if (request.url === "/n") { response.writeHead(204); response.end(); }
+  else response.end("hi");
+});
+server.listen(0, async () => {
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  const base = `http://localhost:${port}`;
+  for (const path of ["/x#frag", "/r", "/n"]) {
+    const r = await fetch(base + path);
+    console.log(r.status, r.type, r.url.replace(base, ""), r.redirected, r.clone().url.replace(base, ""), r.body === null);
+    try { r.headers.set("a", "b"); } catch (error) { console.log((error as Error).message); }
+    const again = await fetch(new Request(base + path));
+    console.log(again.type, again.url.replace(base, ""), again.redirected, await again.text());
+  }
+  server.close();
+});
+"##,
+        "smelt_node_http_origin",
+        r"200 basic /x false /x false
+immutable
+basic /x false hi
+200 basic /t?q=1 true /t?q=1 false
+immutable
+basic /t?q=1 true hi
+204 basic /n false /n true
+immutable
+basic /n false 
+",
+    );
+}
+
+/// A number is its text, and each item of a list is a header of its own.
+#[test]
+#[ignore = "slow: emits, compiles and runs a generated server crate; run in CI via --ignored"]
+fn a_header_value_is_of_any_type() {
+    assert_program_output(
+        r##"
+import { createServer } from "node:http";
+const size: number = 2;
+const server = createServer((request, response) => {
+  if (request.url === "/r") { response.writeHead(200, { "content-length": 2 }); response.end("hi"); }
+  else if (request.url === "/m") { response.writeHead(200, { "content-length": size, "x-a": "b" }); response.end("hi"); }
+  else if (request.url === "/c") { response.setHeader("X-L", "old"); response.writeHead(200, { "set-cookie": ["a=1", "b=2"], "x-l": ["p", "q"], "x-n": 3 }); response.end("hi"); }
+  else if (request.url === "/n") { response.writeHead(204, {}); response.end(); }
+  else response.end("hi");
+});
+server.listen(0, async () => {
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  for (const path of ["/r", "/m", "/c", "/n"]) {
+    const r = await fetch(`http://localhost:${port}${path}`);
+    console.log(r.status, r.headers.get("content-length"), r.headers.get("x-a"), r.headers.getSetCookie(), r.headers.get("x-l"), r.headers.get("x-n"), await r.text());
+  }
+  server.close();
+});
+"##,
+        "smelt_node_http_header_values",
+        r"200 2 null [] null null hi
+200 2 b [] null null hi
+200 null null [ 'a=1', 'b=2' ] p, q 3 hi
+204 null null [] null null 
+",
+    );
+}
