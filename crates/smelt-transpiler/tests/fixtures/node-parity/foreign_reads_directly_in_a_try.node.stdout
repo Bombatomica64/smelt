@@ -1,0 +1,25 @@
+sum x1
+variable string
+fallback x1
+chain caught true
+compound 2
+branch under
+another entry 2 undefined
+walks 14 2 one odd
+record undefined
+record's part undefined
+list caught true
+first
+finally x11
+nested x11
+inner
+handler x11
+loop one 2
+loop odd x11
+loop one 2
+method 2 x1
+optional map x
+item NaN
+property NaN
+destructured NaN
+end
