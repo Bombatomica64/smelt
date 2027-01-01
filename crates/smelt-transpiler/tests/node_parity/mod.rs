@@ -78,6 +78,7 @@ mod generic_members;
 mod generic_union_arguments;
 mod generic_union_containers;
 mod generic_value_text;
+mod given_collections;
 mod given_up_values;
 mod held_borrows;
 mod host_classes;

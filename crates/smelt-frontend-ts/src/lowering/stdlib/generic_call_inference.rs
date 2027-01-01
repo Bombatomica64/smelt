@@ -864,6 +864,10 @@ impl ModuleBuilder<'_> {
             (
                 Some(Type::Dict(expected_key, expected_value)),
                 Some(Type::Dict(actual_key, actual_value)),
+            )
+            | (
+                Some(Type::JsMap(expected_key, expected_value)),
+                Some(Type::JsMap(actual_key, actual_value)),
             ) => {
                 self.infer_overload_type(expected_key, actual_key, substitutions)
                     && self.infer_overload_type(expected_value, actual_value, substitutions)
