@@ -429,7 +429,7 @@ pub(crate) fn emit_reference_record_storage(
             type_args,
             *declared_name,
             &level_fields,
-        ));
+        )?);
         if collected_root && weak_fields.is_empty() {
             writer.line(crate::cycle_collection::root_drop_impl(name));
         }

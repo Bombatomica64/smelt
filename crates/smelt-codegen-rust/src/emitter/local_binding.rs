@@ -7,7 +7,7 @@
 //! a shared cell, which cell, is this a closure parameter) is answered from the
 //! binding, and Rust text is only produced on the way out.
 
-use crate::rust::{Lending, RustExpr};
+use crate::rust::{Lending, RustExpr, may_act};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -212,11 +212,13 @@ impl PlaceTarget {
             Self::Direct(text) | Self::SharedCell { text, .. } => {
                 format!("{} = {value}", text.delimited())
             }
-            Self::OwnCell { cell, acts: false } => format!("{}.set({value})", cell.tight()),
-            Self::OwnCell { cell, acts: true } => format!(
+            // Rust evaluates a receiver before the argument, and naming this one may
+            // borrow a variable or an object that the value writes.
+            Self::OwnCell { cell, acts } if *acts || may_act(value) => format!(
                 "{{ let smelt_next_value = {value}; {}.set(smelt_next_value) }}",
                 cell.tight()
             ),
+            Self::OwnCell { cell, .. } => format!("{}.set({value})", cell.tight()),
         }
     }
 

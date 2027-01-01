@@ -2316,6 +2316,13 @@ fn cell_fields_in_a_hierarchy() -> TestResult {
     verify_node_parity("cell_fields_in_a_hierarchy")
 }
 
+/// The object a write goes to is chosen before its value is computed, and the fields of a
+/// literal are computed in the order written, whichever of them have a `Cell`.
+#[test]
+fn cell_fields_order() -> TestResult {
+    verify_node_parity("cell_fields_order")
+}
+
 /// The same written through a wider type of the object, which may leave a value of
 /// another type there: a wider instance of a generic class, a union, an interface and
 /// a base class. Every read that takes any value finds it, also where the field is not

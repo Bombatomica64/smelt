@@ -2,7 +2,7 @@
 //! and the dispatch of a call on a value only known at runtime to be callable.
 
 use super::*;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// The function a callable object of type `ty` holds in its call slot.
@@ -552,7 +552,7 @@ impl FunctionEmitter<'_> {
                     "callable object construction is missing a value for required field `{raw_name}`"
                 )));
             };
-            field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+            field_text.push(FieldInit::new(field_name, value.delimited()));
         }
         self.callable_record_literal(field_text, type_symbol, type_args.len())
             .map(Some)
@@ -561,7 +561,7 @@ impl FunctionEmitter<'_> {
     /// The struct literal of a callable record, from its rendered `fields`.
     pub(super) fn callable_record_literal(
         &self,
-        mut fields: Vec<String>,
+        mut fields: Vec<FieldInit>,
         class: Symbol,
         type_arg_count: usize,
     ) -> Result<RustExpr, EmitError> {
@@ -580,7 +580,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(RustExpr::loose(format!(
             "{type_name} {{ {} }}",
-            fields.join(", ")
+            FieldInit::list(&fields)
         )))
     }
 }

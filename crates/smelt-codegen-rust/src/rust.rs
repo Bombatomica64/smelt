@@ -971,6 +971,68 @@ pub fn erased_string(value: &RustExpr) -> RustExpr {
     ))
 }
 
+/// One `name: value` of a struct literal.
+#[derive(Clone, Debug)]
+pub struct FieldInit {
+    /// The Rust name of the field.
+    pub name: String,
+    /// The Rust text of its value.
+    pub value: String,
+}
+
+impl FieldInit {
+    /// The initializer that gives the field `name` the `value`.
+    pub fn new(name: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            value: value.into(),
+        }
+    }
+
+    /// The `fields` as a struct literal lists them.
+    #[must_use]
+    pub fn list(fields: &[Self]) -> String {
+        let texts: Vec<String> = fields.iter().map(ToString::to_string).collect();
+        texts.join(", ")
+    }
+
+    /// [`may_act`] of the value.
+    #[must_use]
+    pub fn acts(&self) -> bool {
+        may_act(&self.value)
+    }
+}
+
+/// Whether evaluating the expression `text` may run code of the program or throw: a read
+/// of an untyped value does both, a name, a constant, a copy and a new closure do neither.
+/// It answers `true` where the text does not tell.
+#[must_use]
+pub fn may_act(text: &str) -> bool {
+    const QUIET: [&str; 8] = [
+        "::std::default::Default::default()",
+        "JsString::new()",
+        "smelt_text!(",
+        "Some(",
+        ".to_owned()",
+        ".borrow()",
+        ".clone()",
+        ".get()",
+    ];
+    let is_closure = text
+        .strip_prefix("::std::rc::Rc::new(")
+        .is_some_and(|made| made.starts_with('|') || made.starts_with("move |"));
+    let rest = QUIET
+        .iter()
+        .fold(text.to_owned(), |left, quiet| left.replace(quiet, ""));
+    !is_closure && rest.contains(['(', '?', '['])
+}
+
+impl std::fmt::Display for FieldInit {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.name, self.value)
+    }
+}
+
 /// A line-oriented writer for Rust source with indentation support.
 #[derive(Debug, Default, Clone)]
 pub struct CodeWriter {

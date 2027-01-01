@@ -16,7 +16,7 @@
 //! error the source could raise.
 
 use super::*;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// Emit `createServer(handler)`.
@@ -206,9 +206,9 @@ impl FunctionEmitter<'_> {
                 )
             })?;
         let fields = [
-            format!("address: JsString::from({address})"),
-            format!("family: JsString::from({family})"),
-            format!("port: {port}"),
+            FieldInit::new("address", format!("JsString::from({address})")),
+            FieldInit::new("family", format!("JsString::from({family})")),
+            FieldInit::new("port", port.to_string()),
         ];
         if self.context.is_reference_class(interface.name) {
             let cell = crate::structural_views::cases::new_cell(
@@ -225,7 +225,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(RustExpr::loose(format!(
             "AddressInfo {{ {} }}",
-            fields.join(", ")
+            FieldInit::list(&fields)
         )))
     }
 

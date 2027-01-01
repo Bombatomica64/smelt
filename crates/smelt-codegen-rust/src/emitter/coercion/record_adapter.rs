@@ -9,6 +9,7 @@ use super::record_plan::{
     PropertySource, RecordCopy,
 };
 use super::*;
+use crate::rust::FieldInit;
 use crate::structural_views::cases;
 
 impl FunctionEmitter<'_> {
@@ -110,10 +111,9 @@ impl FunctionEmitter<'_> {
             && !self.mir.has_class(*name)
             && let Some(token) = self.instance_token(source)
         {
-            field_text.push(format!(
-                "{}: {}::{token}",
+            field_text.push(FieldInit::new(
                 crate::function_identity::FUNCTION_IDENTITY_FIELD,
-                crate::function_identity::FUNCTION_TOKEN_TYPE
+                format!("{}::{token}", crate::function_identity::FUNCTION_TOKEN_TYPE),
             ));
         }
         self.push_function_identity_field(&mut field_text, *name, Some((source, identity_source)));
@@ -144,7 +144,7 @@ impl FunctionEmitter<'_> {
                 None => cell,
             }
         } else {
-            format!("{target_name} {{ {} }}", field_text.join(", "))
+            format!("{target_name} {{ {} }}", FieldInit::list(&field_text))
         };
         let kept = match &copy.kept {
             KeptInstance::None => None,
@@ -220,7 +220,7 @@ impl FunctionEmitter<'_> {
         record: &RustExpr,
         (source, target): (TypeId, TypeId),
         scope: &RenderScope,
-    ) -> Result<String, EmitError> {
+    ) -> Result<FieldInit, EmitError> {
         let field = &property.field;
         let stored = match &property.from {
             PropertySource::WithPresence(from) => {
@@ -281,10 +281,9 @@ impl FunctionEmitter<'_> {
                 self.stored_property(absent, property, target)?
             }
         };
-        Ok(format!(
-            "{field_name}: {stored}",
-            field_name = self.context.names().field_text(self.mir, field.name),
-            stored = stored.delimited()
+        Ok(FieldInit::new(
+            self.context.names().field_text(self.mir, field.name),
+            stored.delimited(),
         ))
     }
 
@@ -511,16 +510,17 @@ impl FunctionEmitter<'_> {
                 }
                 None => RustExpr::path("None"),
             };
-            field_text.push(format!(
-                "{field_name}: {stored}",
-                field_name = self.context.names().field_text(self.mir, target_field.name),
-                stored = self
-                    .accessor_storage(*name, target_field, value, has_key)
-                    .delimited()
+            field_text.push(FieldInit::new(
+                self.context.names().field_text(self.mir, target_field.name),
+                self.accessor_storage(*name, target_field, value, has_key)
+                    .delimited(),
             ));
         }
         if !args.is_empty() {
-            field_text.push("_smelt_phantom: ::std::marker::PhantomData".to_owned());
+            field_text.push(FieldInit::new(
+                "_smelt_phantom",
+                "::std::marker::PhantomData",
+            ));
         }
         self.push_class_identity_field(&mut field_text, *name, None);
         self.push_function_identity_field(&mut field_text, *name, None);
@@ -541,7 +541,7 @@ impl FunctionEmitter<'_> {
                 cases::new_cell(self.context, *name, &inner)?
             )
         } else {
-            format!("{target_name} {{ {} }}", field_text.join(", "))
+            format!("{target_name} {{ {} }}", FieldInit::list(&field_text))
         };
         Ok(RustExpr::atom(format!(
             "{{ let smelt_host_value = {value_text}; {record} }}",
@@ -588,14 +588,13 @@ impl FunctionEmitter<'_> {
         self.push_phantom_field(&mut field_text, *name, args.len());
         // An erased instance names its class in its `__smelt_class` marker.
         if record.is_erased && self.context.carries_class_identity(*name) {
-            field_text.push(format!(
-                "{}: {}",
+            field_text.push(FieldInit::new(
                 crate::class_identity::CLASS_IDENTITY_FIELD,
                 crate::class_identity::identity_from_marker_expr(
                     self.mir,
                     *name,
-                    "smelt_record_map.get_text(\"__smelt_class\")"
-                )
+                    "smelt_record_map.get_text(\"__smelt_class\")",
+                ),
             ));
         } else {
             self.push_class_identity_field(&mut field_text, *name, None);
@@ -616,7 +615,7 @@ impl FunctionEmitter<'_> {
         if record.object == BuiltObject::Struct {
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_record_map = {value_text}; {target_name} {{ {} }} }}",
-                field_text.join(", "),
+                FieldInit::list(&field_text),
                 value_text = value_text.cloned_value().tight()
             )));
         }
@@ -742,7 +741,7 @@ impl FunctionEmitter<'_> {
         entries: &Entries,
         target: TypeId,
         scope: &RenderScope,
-    ) -> Result<String, EmitError> {
+    ) -> Result<FieldInit, EmitError> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(target) else {
             return Err(EmitError::new("internal: an entry of no record"));
         };
@@ -767,10 +766,13 @@ impl FunctionEmitter<'_> {
         // source carries the key as an own property, even holding
         // `undefined` (which the member read answers as missing).
         if crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
-            return Ok(format!(
-                "{field_name}: if smelt_record_map.get_text({key:?}).is_some() {{ {} }} else {{ {} }}",
-                crate::presence_storage::present_expr(&at_abi).delimited(),
-                crate::presence_storage::ABSENT
+            return Ok(FieldInit::new(
+                field_name,
+                format!(
+                    "if smelt_record_map.get_text({key:?}).is_some() {{ {} }} else {{ {} }}",
+                    crate::presence_storage::present_expr(&at_abi).delimited(),
+                    crate::presence_storage::ABSENT
+                ),
             ));
         }
         // A field a subclass redeclares is stored at its declaring level's
@@ -786,10 +788,7 @@ impl FunctionEmitter<'_> {
         } else {
             plain
         };
-        Ok(format!(
-            "{field_name}: {stored}",
-            stored = stored.delimited()
-        ))
+        Ok(FieldInit::new(field_name, stored.delimited()))
     }
 
     /// The value of `property`, at its type, from the `entries` of
