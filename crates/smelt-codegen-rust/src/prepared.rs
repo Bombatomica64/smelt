@@ -576,7 +576,7 @@ impl<'mir> PreparedProgram<'mir> {
         if found.0.moves_parts() {
             found.0.give_up_parts(mir.to_mut());
         }
-        let plan = RepresentationPlan::decide(&mir, views, found)?;
+        let plan = RepresentationPlan::decide(&mir, views, found, kind)?;
         Ok(Self { mir, plan })
     }
 }
@@ -591,6 +591,13 @@ impl PreparedProgram<'_> {
     /// The final plan.
     pub(crate) const fn plan(&self) -> &RepresentationPlan {
         &self.plan
+    }
+
+    /// The record types that the program marks `@columns` and whose lists stay rows, each
+    /// with what prevents it.
+    #[must_use]
+    pub fn refused_columns(&self) -> &[crate::RefusedColumns] {
+        self.plan.refused_columns()
     }
 
     /// Measure how much of the program reaches Rust typed; see

@@ -262,6 +262,9 @@ impl FunctionEmitter<'_> {
             // `&T` has to be bound as `&T` here too or the cast does not compile.
             MutablePrefix::Ignore => {
                 let param_text = self.rust_type(param, false, substitution)?;
+                if self.has_columns(param) {
+                    return Ok(Self::row_type(&param_text).into_string());
+                }
                 if self.callback_param_is_shared_reference(function, index, param) {
                     Ok(format!("&{param_text}"))
                 } else {

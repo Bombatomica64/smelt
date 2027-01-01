@@ -1,0 +1,67 @@
+//! Ends the program, with a message, on a processor without AVX2.
+//!
+//! This program is built for x86-64-v3, which `.cargo/config.toml` asks for. Without this check
+//! an older processor would stop at the first such instruction with "Illegal instruction". The
+//! check runs before `main` and is assembly, because Rust code built here may use AVX2 itself.
+
+unsafe extern "C" {
+    fn write(file: i32, text: *const ::core::ffi::c_void, length: usize) -> isize;
+    fn _exit(status: i32) -> !;
+}
+
+static MESSAGE: [u8; 153] = *b"This program needs a processor with AVX2, which this one does not have: build it with `avx2 = false` under `[rust]` in Smelt.toml to run it on this one.\n";
+
+#[used]
+#[cfg_attr(not(target_vendor = "apple"), unsafe(link_section = ".init_array.00001"))]
+#[cfg_attr(target_vendor = "apple", unsafe(link_section = "__DATA,__mod_init_func,mod_init_funcs"))]
+static BEFORE_MAIN: unsafe extern "C" fn() = check;
+
+/// Ends the program unless the processor and the system support every part of x86-64-v3.
+#[unsafe(naked)]
+unsafe extern "C" fn check() {
+    ::core::arch::naked_asm!(
+        "push rbx",
+        "xor eax, eax",
+        "cpuid",
+        "cmp eax, 7",
+        "jb 2f",
+        // FMA, MOVBE, OSXSAVE, AVX and F16C.
+        "mov eax, 1",
+        "cpuid",
+        "and ecx, 0x38401000",
+        "cmp ecx, 0x38401000",
+        "jne 2f",
+        // The system keeps the wide registers.
+        "xor ecx, ecx",
+        "xgetbv",
+        "and eax, 6",
+        "cmp eax, 6",
+        "jne 2f",
+        // BMI1, AVX2 and BMI2.
+        "mov eax, 7",
+        "xor ecx, ecx",
+        "cpuid",
+        "and ebx, 0x128",
+        "cmp ebx, 0x128",
+        "jne 2f",
+        // LZCNT.
+        "mov eax, 0x80000001",
+        "cpuid",
+        "test ecx, 0x20",
+        "jz 2f",
+        "pop rbx",
+        "ret",
+        "2:",
+        "mov edi, 2",
+        "lea rsi, [rip + {message}]",
+        "mov edx, {length}",
+        "call {write}",
+        "mov edi, 1",
+        "call {exit}",
+        "ud2",
+        message = sym MESSAGE,
+        length = const MESSAGE.len(),
+        write = sym write,
+        exit = sym _exit,
+    )
+}

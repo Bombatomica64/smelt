@@ -13,7 +13,8 @@ fn count_positive(values: &SmeltList<f64>) -> f64 {
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: bool;
-    let mut count: f64 = 0.0;
+    let mut _smelt_tmp_8: f64;
+    let mut count: usize = 0;
     let mut _smelt_tmp_3: usize = 0;
     loop {
     _smelt_tmp_4 = values.len();
@@ -22,13 +23,14 @@ fn count_positive(values: &SmeltList<f64>) -> f64 {
     value = values.borrow()[_smelt_tmp_3];
     _smelt_tmp_6 = value > 0.0;
     if _smelt_tmp_6 {
-    count = count + 1.0;
+    count = count + 1;
     } else {
     }
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
     continue;
     }
-    return count;
+    _smelt_tmp_8 = count as f64;
+    return _smelt_tmp_8;
 }
 
 fn main() {
