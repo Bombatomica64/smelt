@@ -356,6 +356,50 @@ fn an_object_is_made_of_what_is_read() -> Result<(), String> {
 }
 
 #[test]
+fn a_method_reads_what_it_makes_items_of() -> Result<(), String> {
+    check(&[
+        // `flatMap` reads the lists it is answered, which its callback does not.
+        (
+            "(xs: string[][]): string[]",
+            "return xs.flatMap((l) => l).map((t) => { xs[1][0] = 'w'; return t; });",
+            0,
+        ),
+        (
+            "(xs: number[], a: string[]): string[]",
+            "return xs.flatMap((i) => a).map((t) => { a[0] = 'w'; return t; });",
+            0,
+        ),
+        (
+            "(xs: number[], a: string[]): string[]",
+            "return xs.flatMap((i): string | string[] => a).map((t) => { a[0] = 'w'; return t; });",
+            0,
+        ),
+        // A list of numbers is none of them.
+        (
+            "(xs: string[][], n: number[]): string[]",
+            "return xs.flatMap((l) => l).map((t) => { n[0] = 1; return t; });",
+            1,
+        ),
+        // As `any`, a row or a list is a copy of all it holds.
+        (
+            "(xs: Row[]): unknown[]",
+            "return xs.map((r) => { r.qty = 0; return r; }).map((r: unknown) => r);",
+            0,
+        ),
+        (
+            "(xs: Row[]): unknown[]",
+            "return xs.map((r): unknown => r).map((v) => { xs[0].qty = 0; return v; });",
+            0,
+        ),
+        (
+            "(xs: number[], out: number[]): unknown[]",
+            "return xs.map((x): unknown => x).filter((v) => { out[0] = 1; return true; });",
+            1,
+        ),
+    ])
+}
+
+#[test]
 fn only_a_list_of_such_items_is_written() -> Result<(), String> {
     check(&[
         // `out` may be `xs`.

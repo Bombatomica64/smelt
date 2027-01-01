@@ -36,7 +36,9 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Language, PrimitiveCastOp, Symbol, Type, TypeId, TypeInterner, type_normalize};
+use smelt_hir::{
+    Absence, Language, PrimitiveCastOp, Symbol, Type, TypeId, TypeInterner, type_normalize,
+};
 
 use crate::getters::makes_erased_getters;
 use crate::list_borrow::{ListWrites, closure_creators};
@@ -385,19 +387,24 @@ impl<'a> Footprints<'a> {
         let mut found = Footprint::default();
         terminator.reads(|operand| found.add(&self.operand(body, operand)));
         match terminator {
-            Terminator::Goto(_)
-            | Terminator::Switch { .. }
-            | Terminator::Match { .. }
-            | Terminator::Return(_) => {}
+            Terminator::Goto(_) | Terminator::Switch { .. } | Terminator::Match { .. } => {}
+            Terminator::Return(answer) => {
+                let slot = match body.owner {
+                    BodyOwner::Function(id) => self.mir.function(id).map(|it| it.return_ty),
+                    BodyOwner::Closure(id) => self.mir.closure(id).map(|it| it.return_ty),
+                };
+                found.add(&self.given(body, answer, slot));
+            }
             Terminator::Throw(_) => found.add(&Footprint::showing()),
             Terminator::Await { .. } => return Footprint::anything(),
             Terminator::Call {
                 callee,
+                args,
                 dest,
                 unwind,
                 ..
             } => {
-                found.add(&self.callee(body, callee, *dest));
+                found.add(&self.callee(body, callee, args, *dest));
                 found.add(&self.stored(body, &Place::Local(*dest)));
                 if unwind.is_some() {
                     found.add(&Footprint::showing());
@@ -407,16 +414,29 @@ impl<'a> Footprints<'a> {
         found
     }
 
-    /// What calling `callee` does.
-    fn callee(&self, body: MirBody<'a>, callee: &'a Callee, dest: LocalId) -> Footprint {
+    /// What calling `callee` with `args` for `dest` does.
+    fn callee(
+        &self,
+        body: MirBody<'a>,
+        callee: &'a Callee,
+        args: &[Operand],
+        dest: LocalId,
+    ) -> Footprint {
         match callee {
             Callee::Static(id, _) => match self.mir.function(*id) {
                 Some(function)
                     if !function.is_async
                         && !function.is_generator
-                        && !self.overridable.contains(&id.index()) =>
+                        && !self.overridable.contains(&id.index())
+                        && function.rest.is_none() =>
                 {
-                    self.body(function.as_mir_body())
+                    let called = function.as_mir_body();
+                    let mut found = self.body(called);
+                    for (arg, param) in args.iter().zip(called.params) {
+                        found.add(&self.given(body, arg, type_of(called, *param)));
+                    }
+                    found.add(&self.converted(Some(function.return_ty), type_of(body, dest)));
+                    found
                 }
                 _ => Footprint::anything(),
             },
@@ -479,26 +499,12 @@ impl<'a> Footprints<'a> {
             all
         };
         match value {
-            // What it reads is told by its operand. Between two types the value is
-            // converted, which a scalar takes without a complaint.
+            // What it reads is told by its operand.
             Rvalue::Use(operand) => {
                 let slot = dest
                     .and_then(|local| body.local_decl(local))
                     .map(|it| it.ty);
-                let names_one = |ty| matches!(self.mir.types.get(ty), Some(Type::Variants(_)));
-                let given = self.operand_type(body, operand);
-                let may_be_none = |ty| match self.mir.types.get(ty) {
-                    Some(Type::Optional(held, _)) => Some(*held) == given,
-                    _ => false,
-                };
-                if slot == given
-                    || slot.is_some_and(may_be_none)
-                    || (self.is_scalar(body, operand) && !slot.is_some_and(names_one))
-                {
-                    Footprint::default()
-                } else {
-                    Footprint::anything()
-                }
+                self.given(body, operand, slot)
             }
             Rvalue::Len { operand } | Rvalue::IsEmpty { operand, .. } => {
                 match self.type_of(body, operand) {
@@ -607,6 +613,80 @@ impl<'a> Footprints<'a> {
         found
     }
 
+    /// What putting the value of `operand` in a slot of the type `slot` does, beside
+    /// reading the operand.
+    pub(crate) fn given(
+        &self,
+        body: MirBody<'a>,
+        operand: &Operand,
+        slot: Option<TypeId>,
+    ) -> Footprint {
+        let names_one =
+            slot.is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::Variants(_))));
+        if matches!(operand, Operand::Const(_)) && !names_one && self.is_scalar(body, operand) {
+            return Footprint::default();
+        }
+        self.converted(self.operand_type(body, operand), slot)
+    }
+
+    /// What turning a value of the type `given` into one of the type `slot` does. A
+    /// container of another type is a copy, made of all that the value holds at that
+    /// moment. A scalar takes it without a complaint.
+    pub(crate) fn converted(&self, given: Option<TypeId>, slot: Option<TypeId>) -> Footprint {
+        let types = &self.mir.types;
+        let kind = |ty: Option<TypeId>| types.get(ty?);
+        match (kind(given), kind(slot)) {
+            _ if given == slot => Footprint::default(),
+            (_, Some(Type::Optional(held, _))) if Some(*held) == given => Footprint::default(),
+            (Some(held), target)
+                if is_scalar(held) && !matches!(target, Some(Type::Variants(_))) =>
+            {
+                Footprint::default()
+            }
+            // Seen as `any`, it may be read whole.
+            (Some(Type::Class { .. } | Type::List(_)), Some(Type::Unknown)) => self.read_whole(),
+            _ => Footprint::anything(),
+        }
+    }
+
+    /// What reading all that a value holds does: a getter is code of the program.
+    fn read_whole(&self) -> Footprint {
+        if self.has_getters {
+            return Footprint::anything();
+        }
+        Footprint::reading(Footprint::anything().reads)
+    }
+
+    /// What `flatMap` does with the `answer` of its callback to make items of the type
+    /// `item` of it: it reads the list that the answer is, or may be.
+    pub(crate) fn flattened(&self, answer: TypeId, item: TypeId) -> Footprint {
+        let types = &self.mir.types;
+        match types.get(answer) {
+            Some(list @ Type::List(held)) => {
+                let mut found = self.converted(Some(*held), Some(item));
+                let items = Items::of(types, Some(list));
+                found.add(&Footprint::reading(Cells::of_lists(items)));
+                found
+            }
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+                if types.get(item) == Some(&Type::Unknown) =>
+            {
+                self.read_whole()
+            }
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_)) => Footprint::anything(),
+            _ => self.converted(Some(answer), Some(item)),
+        }
+    }
+
+    /// What asking whether the `answer` of a callback of `body` is true does. Python asks
+    /// an object, and a container for its length.
+    pub(crate) fn truth(&self, body: MirBody<'a>, answer: TypeId) -> Footprint {
+        if self.mir.types.get(answer) == Some(&Type::Bool) || !self.is_python(body) {
+            return Footprint::default();
+        }
+        Footprint::anything()
+    }
+
     /// What filling the new object in `dest` with `entries` does. `None` where a value is
     /// converted in a way that may do more than read it.
     fn new_object(
@@ -631,18 +711,7 @@ impl<'a> Footprints<'a> {
                 }
                 _ => return None,
             };
-            let given = self.operand_type(body, value);
-            if given == Some(slot) || matches!(value, Operand::Const(_)) {
-                continue;
-            }
-            match (types.get(slot)?, types.get(given?)?) {
-                (Type::Unknown, held) if is_scalar(held) => {}
-                // Seen as `any`, it may be read whole.
-                (Type::Unknown, Type::Class { .. } | Type::List(_)) if !self.has_getters => {
-                    found.add(&Footprint::reading(Footprint::anything().reads));
-                }
-                _ => return None,
-            }
+            found.add(&self.given(body, value, Some(slot)));
         }
         Some(found)
     }
@@ -691,11 +760,12 @@ impl<'a> Footprints<'a> {
     }
 
     /// The type of the value `operand` reads; `None` for a constant.
-    fn operand_type(&self, body: MirBody<'a>, operand: &Operand) -> Option<TypeId> {
+    pub(crate) fn operand_type(&self, body: MirBody<'a>, operand: &Operand) -> Option<TypeId> {
         let (Operand::Copy(place) | Operand::Move(place)) = operand else {
             return None;
         };
-        let type_of = |local: LocalId| body.local_decl(local).map(|decl| decl.ty);
+        let types = &self.mir.types;
+        let type_of = |local: LocalId| type_of(body, local);
         match place {
             Place::Local(local) => type_of(*local),
             Place::Field { base, field } => {
@@ -708,7 +778,10 @@ impl<'a> Footprints<'a> {
                 let (_, fields) = owners.next()?;
                 args.is_empty().then_some(())?;
                 let found = fields.iter().find(|it| it.name == *field)?;
-                (!found.optional).then_some(found.ty)
+                if !found.optional || matches!(types.get(found.ty), Some(Type::Optional(..))) {
+                    return Some(found.ty);
+                }
+                types.lookup(&Type::Optional(found.ty, Absence::Undefined))
             }
             Place::Index { base, .. } => {
                 let held = self.mir.types.get(type_of(*base)?)?;
@@ -720,6 +793,11 @@ impl<'a> Footprints<'a> {
             Place::Global { .. } => None,
         }
     }
+}
+
+/// The type of `local` in `body`.
+fn type_of(body: MirBody<'_>, local: LocalId) -> Option<TypeId> {
+    body.local_decl(local).map(|decl| decl.ty)
 }
 
 /// Whether `ty` is a number, a string or a boolean of JavaScript.

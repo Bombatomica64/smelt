@@ -189,6 +189,27 @@ function objects(xs: Row[]): void {
   console.log(xs.filter((r) => r.qty > 2).map((r) => { r.qty = 1; return { id: r.id, qty: r.qty }; }), xs.map((r) => r.qty));
 }
 
+// `flatMap` reads the list it is answered, whoever writes it later. So does what turns an
+// item or an answer into `any`.
+function flattened(xs: Row[]): void {
+  const few = ["p"];
+  const many = ["q", "r"];
+  const pick = (r: Row): string[] => (r.id === 1 ? few : many);
+  console.log(xs.flatMap(pick).map((t) => { many[0] = "w"; return t; }), many);
+  console.log(xs.flatMap(pick).map((t) => { many.push("x"); return t; }), many.length);
+  const lists = [["a"], ["b"]];
+  console.log(lists.flatMap((l) => l).map((t) => { lists[1].push("c"); return t; }), lists);
+  console.log(lists.flatMap((l) => l).map((t) => { lists[1][0] = "d"; return t; }), lists);
+  console.log(xs.flatMap((r) => r.tags).map((t) => { xs[2].tags.push("e"); return t; }), xs[2].tags.length);
+  console.log(xs.map((r) => { xs[0].tags[0] = r.name; return r; }).flatMap((r) => r.tags).length);
+  console.log(xs.flatMap((r) => r.tags).map((t) => t.toUpperCase()).filter((t) => t !== "E").join());
+  console.log(xs.flatMap((r): string | string[] => (r.id === 1 ? "one" : many)).map((t) => { many[1] = "y"; return t; }));
+  const rest: unknown[] = lists.map((l): unknown => l).map((l) => { lists[1][0] += "!"; return l; });
+  console.log(rest);
+  console.log(lists.map((l) => { lists[0][0] += "?"; return l; }).map((l: unknown) => l));
+  console.log(lists.map((l) => { lists[1][0] += "?"; return l; }).reduce((all: unknown[], l) => all.concat(l), lists));
+}
+
 // A list of numbers with holes.
 function holes(): void {
   const xs: number[] = [1, 2];
@@ -248,6 +269,7 @@ throws(rows());
 calls(rows(), new Scale());
 calls(rows(), new Emptying());
 objects(rows());
+flattened(rows());
 holes();
 const given = rows();
 more(given, { a: 1, b: 2, c: 3 }, (x) => { if (given.length < 20) given.push(given[0]); return x; });

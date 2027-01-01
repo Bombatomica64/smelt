@@ -26,7 +26,9 @@
 //! # Turns nobody can tell
 //!
 //! The pieces of a chain are the callbacks of its methods. What a piece does is its
-//! [`Footprint`], and that of a function it calls is part of it. A piece is *quiet* when
+//! [`Footprint`]. That of a function it calls is part of it, and so is what the method
+//! reads of the item and of the answer: `flatMap` reads the list it is answered, and a
+//! value turned into another type is read whole. A piece is *quiet* when
 //! it writes nothing, shows nothing and ends. The chain is one loop if
 //! (`proofs/src/Chain.antt`):
 //!
@@ -50,7 +52,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use smelt_hir::{ListCallbackOp, ListWalk, Type};
+use smelt_hir::{FunctionType, ListCallbackOp, ListWalk, Type, TypeId};
 
 use crate::footprint::{Footprint, Footprints};
 use crate::list_borrow::ListWrites;
@@ -296,7 +298,7 @@ impl Finder<'_> {
                 let Some(step) = Step::of(self.mir, self.body, value) else {
                     continue;
                 };
-                let Some(piece) = self.piece(&step, (position, at)) else {
+                let Some(piece) = self.piece(&step, (*dest, value), (position, at)) else {
                     continue;
                 };
                 let before = step.list.local().filter(|list| single.contains(list));
@@ -330,9 +332,15 @@ impl Finder<'_> {
         }
     }
 
-    /// What `step`, the statement at `(block, at)`, runs for each item. `None` if it
-    /// cannot be part of a chain: the code is not known, or is given the list.
-    fn piece(&self, step: &Step<'_>, (block, at): (usize, usize)) -> Option<Piece> {
+    /// What `step`, the statement at `(block, at)` that gives `dest` the `value`, runs for
+    /// each item. `None` if it cannot be part of a chain: the code is not known, or is
+    /// given the list.
+    fn piece(
+        &self,
+        step: &Step<'_>,
+        (dest, value): (LocalId, &Rvalue),
+        (block, at): (usize, usize),
+    ) -> Option<Piece> {
         let sites = vec![(u32::try_from(block).ok()?, u32::try_from(at).ok()?)];
         let Some(callback) = step.callback else {
             return Some(Piece {
@@ -353,8 +361,75 @@ impl Finder<'_> {
         {
             return None;
         }
-        let does = self.footprints.closure(id);
+        let mut does = self.footprints.closure(id);
+        // A closure can be seen as a function of other types.
+        let params = closure.params.iter().zip(&called.params);
+        for (own, given) in params {
+            let own = closure.as_mir_body().local_decl(*own)?.ty;
+            does.add(&self.footprints.converted(Some(*given), Some(own)));
+        }
+        let answer = Some(called.return_ty);
+        does.add(&self.footprints.converted(Some(closure.return_ty), answer));
+        does.add(&self.method(step, called, (dest, value))?);
         (!step.goes_on || does.writes.is_empty()).then_some(Piece { does, sites })
+    }
+
+    /// What the method of `step`, whose `value` is for `dest`, does for each item beside its
+    /// callback `called`: it gives it the item, and makes something of the answer. What it
+    /// turns into another type it copies.
+    fn method(
+        &self,
+        step: &Step<'_>,
+        called: &FunctionType,
+        (dest, value): (LocalId, &Rvalue),
+    ) -> Option<Footprint> {
+        let types = &self.mir.types;
+        let type_of = |local: LocalId| self.body.local_decl(local).map(|it| it.ty);
+        let item_of = |list: Option<TypeId>| match types.get(list?)? {
+            Type::List(item) => Some(*item),
+            _ => None,
+        };
+        let item = item_of(self.footprints.operand_type(self.body, step.list))?;
+        let (made, answer) = (type_of(dest)?, called.return_ty);
+        let turned = |from, to| self.footprints.converted(Some(from), Some(to));
+        let mut params = called.params.iter().copied();
+        let mut found = Footprint::default();
+        let Rvalue::ListCallback { op, .. } = value else {
+            // `reduce`, whose callback has the result so far in front.
+            found.add(&turned(answer, made));
+            if let Some(so_far) = params.next() {
+                found.add(&turned(made, so_far));
+            }
+            for initial in &step.others {
+                found.add(&self.footprints.given(self.body, initial, Some(made)));
+            }
+            found.add(
+                &params
+                    .next()
+                    .map_or_else(Footprint::default, |it| turned(item, it)),
+            );
+            return Some(found);
+        };
+        found.add(
+            &params
+                .next()
+                .map_or_else(Footprint::default, |it| turned(item, it)),
+        );
+        found.add(&match op {
+            ListCallbackOp::Map => turned(answer, item_of(Some(made))?),
+            ListCallbackOp::FlatMap => self.footprints.flattened(answer, item_of(Some(made))?),
+            // It hands on the item as it is.
+            ListCallbackOp::Filter if item_of(Some(made)) != Some(item) => return None,
+            ListCallbackOp::ForEach => Footprint::default(),
+            ListCallbackOp::Filter
+            | ListCallbackOp::Find
+            | ListCallbackOp::FindIndex
+            | ListCallbackOp::FindLast
+            | ListCallbackOp::FindLastIndex
+            | ListCallbackOp::Some
+            | ListCallbackOp::Every => self.footprints.truth(self.body, answer),
+        });
+        Some(found)
     }
 
     /// Whether `step` of `block`, at the position `at` with the callback `piece`, may
