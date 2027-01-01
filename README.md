@@ -396,7 +396,7 @@ label.
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
 | `smelt-codegen-rust` | 95.00% | 92.47% | 84.22% |
-| `smelt-frontend-py` | 94.34% | 91.23% | 82.64% |
+| `smelt-frontend-py` | 94.34% | 91.23% | 82.63% |
 | `smelt-frontend-ts` | 95.37% | 91.12% | 81.36% |
 | `smelt-hir` | 92.72% | 88.00% | 80.46% |
 | `smelt-mir` | 96.56% | 95.60% | 86.63% |
@@ -408,6 +408,7 @@ label.
 | `smelt-ts-model` | 97.06% | 95.50% | 84.62% |
 | `smelt-ts-types` | 95.19% | 95.98% | 91.51% |
 <!-- COVERAGE:END -->
+
 
 
 
