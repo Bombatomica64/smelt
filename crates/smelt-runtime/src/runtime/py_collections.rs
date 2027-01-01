@@ -552,7 +552,7 @@ impl<K: Clone + SmeltKey, V: Clone> SmeltPyDefaultDict<K, V> {
     fn equals(&self, other: &Self) -> bool where V: PartialEq {
         let left = self.store.borrow();
         let right = other.store.borrow();
-        left.len() == right.len() && left.iter().all(|(key, value)| right.get(key) == Some(value))
+        left.len() == right.len() && left.iter().all(|(key, value)| Some(value) == right.get(key))
     }
 }
 

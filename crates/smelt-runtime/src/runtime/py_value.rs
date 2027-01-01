@@ -189,7 +189,7 @@ impl PartialEq for SmeltPyParts {
         if let (Some(left), Some(right)) = (self.members(), other.members()) { return left.len() == right.len() && left.iter().all(|item| right.contains(item)); }
         match (self, other) {
             (Self::List(left), Self::List(right)) | (Self::Tuple(left), Self::Tuple(right)) /*@if py_collections*/| (Self::Deque(left, _), Self::Deque(right, _)) /*@end*/=> left == right,
-            (Self::Dict(left), Self::Dict(right)) => left.len() == right.len() && left.iter().all(|entry| right.contains(entry)),
+            (Self::Dict(left), Self::Dict(right)) => left.len() == right.len() && left.iter().all(|entry| right.iter().any(|other| entry == other)),
             // @smelt:if py_range_object
             (Self::Range(left), Self::Range(right)) => left == right,
             // @smelt:end

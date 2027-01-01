@@ -153,3 +153,10 @@ fn exceptions_beside_other_values() -> TestResult {
         "a union of exceptions is compared untyped",
     )
 }
+
+/// Behaviour, against `CPython`: `==` of two dictionaries asks the value of the one on
+/// the left, which need not agree with the other.
+#[test]
+fn dicts_ask_the_left_value_first() -> TestResult {
+    verified_program("dicts_ask_the_left_value_first").map(drop)
+}

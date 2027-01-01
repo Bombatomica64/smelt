@@ -300,7 +300,7 @@ mod smelt_prop_key {
     impl<V> FromIterator<(SmeltPropKey, V)> for SmeltPropKeyRecord<V> { fn from_iter<I: IntoIterator<Item = (SmeltPropKey, V)>>(entries: I) -> Self { let mut record = Self::new(); record.extend(entries); record } }
     impl<V, const N: usize> From<[(SmeltPropKey, V); N]> for SmeltPropKeyRecord<V> { fn from(entries: [(SmeltPropKey, V); N]) -> Self { entries.into_iter().collect() } }
     impl<V: Clone> IntoIterator for SmeltPropKeyRecord<V> { type Item = (SmeltPropKey, V); type IntoIter = ::std::vec::IntoIter<(SmeltPropKey, V)>; fn into_iter(self) -> Self::IntoIter { self.iter() } }
-    impl<V: Clone + PartialEq> PartialEq for SmeltPropKeyRecord<V> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|(key, value)| other.get(&key).is_some_and(|found| found == value)) } }
+    impl<V: Clone + PartialEq> PartialEq for SmeltPropKeyRecord<V> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|(key, value)| other.get(&key).is_some_and(|found| value == found)) } }
     impl<V: Clone + Eq> Eq for SmeltPropKeyRecord<V> {}
     impl<V: Clone + ::std::fmt::Debug> ::std::fmt::Debug for SmeltPropKeyRecord<V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltPropKeyRecord").field("id", &self.record.id).field("entries", &self.iter().collect::<Vec<_>>()).finish() } }
     //~ The erasure adapters copy, since `V` changes representation; the
