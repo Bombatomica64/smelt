@@ -1349,14 +1349,14 @@ impl FunctionEmitter<'_> {
         if declared.rest.is_some() {
             return Ok(None);
         }
-        let settler = declared.params.get(position).and_then(|ty| types.get(*ty));
-        Ok(match settler {
-            Some(Type::Function(settler)) if settler.rest.is_none() => match settler.params[..] {
-                [input] => Some(input),
-                _ => None,
-            },
-            _ => None,
-        })
+        let parameter = declared.params.get(position).and_then(|ty| types.get(*ty));
+        if let Some(Type::Function(settler)) = parameter
+            && settler.rest.is_none()
+            && let [input] = settler.params[..]
+        {
+            return Ok(Some(input));
+        }
+        Ok(None)
     }
 
     /// How a synthesized settling callback spells its parameter `name` of type `input`, and the

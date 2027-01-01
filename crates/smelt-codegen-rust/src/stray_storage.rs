@@ -119,28 +119,31 @@ fn asserts_errors(mir: &Mir) -> bool {
                 })
         };
         let moved = body.blocks.iter().flat_map(|block| &block.statements);
-        let is_moved = moved.into_iter().any(|statement| match statement {
-            Statement::Assign {
+        let is_moved = moved.into_iter().any(|statement| {
+            let Statement::Assign {
                 dest,
                 value: Rvalue::Use(value),
-            } => crate::classify::declared_local_type(body.locals, *dest)
-                .is_some_and(|target| from_untyped(value, target)),
-            _ => false,
+            } = statement
+            else {
+                return false;
+            };
+            crate::classify::declared_local_type(body.locals, *dest)
+                .is_some_and(|target| from_untyped(value, target))
         });
+        let takes_error = |reaction: &Operand| {
+            has_type(reaction, &|ty| {
+                matches!(mir.types.get(ty), Some(Type::Function(function))
+                    if function.params.first().is_some_and(|given| holds_error(*given)))
+            })
+        };
         let mut values = body.blocks.iter().flat_map(smelt_mir::BasicBlock::values);
         is_moved
-            || values.any(|value| match value {
-                Rvalue::UnknownCast { value, target } => from_untyped(value, *target),
-                Rvalue::AsyncOp {
-                    op: AsyncOp::Then | AsyncOp::Catch,
-                    args,
-                } => args.iter().any(|reaction| {
-                    has_type(reaction, &|ty| {
-                        matches!(mir.types.get(ty), Some(Type::Function(function))
-                        if function.params.first().is_some_and(|given| holds_error(*given)))
-                    })
-                }),
-                _ => false,
+            || values.any(|computed| {
+                if let Rvalue::UnknownCast { value, target } = computed {
+                    return from_untyped(value, *target);
+                }
+                matches!(computed, Rvalue::AsyncOp { op: AsyncOp::Then | AsyncOp::Catch, args }
+                    if args.iter().any(takes_error))
             })
     })
 }
@@ -485,9 +488,11 @@ impl StrayPlan {
             return;
         }
         let classes: Vec<Symbol> = (mir.types.all().iter())
-            .filter_map(|ty| match ty {
-                Type::Class { name, .. } if is_error(mir, *name) => Some(*name),
-                _ => None,
+            .filter_map(|ty| {
+                let Type::Class { name, .. } = ty else {
+                    return None;
+                };
+                is_error(mir, *name).then_some(*name)
             })
             .collect();
         let Some(text) = mir

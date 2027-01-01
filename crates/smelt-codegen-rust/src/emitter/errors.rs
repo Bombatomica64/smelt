@@ -28,17 +28,17 @@ impl FunctionEmitter<'_> {
         names: &[String],
         values: &[Operand],
     ) -> Result<RustExpr, EmitError> {
-        let message = self.value_at_type(message, self.type_id(Type::String)?)?;
+        let text = self.value_at_type(message, self.type_id(Type::String)?)?;
         let made = RustExpr::chain(format!(
             "SmeltError::new({class_name:?}, {})",
-            message.delimited()
+            text.delimited()
         ));
         names
             .iter()
             .zip(values)
             .try_fold(made, |error, (name, value)| {
-                let value = self.erase(value)?;
-                Ok(error.postfix(format!(".with({name:?}, {})", value.delimited())))
+                let held = self.erase(value)?;
+                Ok(error.postfix(format!(".with({name:?}, {})", held.delimited())))
             })
             .map(RustExpr::owned)
     }
