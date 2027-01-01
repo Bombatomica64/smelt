@@ -69,13 +69,13 @@ fn allocator_and_avx2_are_on_for_programs_and_can_be_turned_off() -> TestResult 
     Ok(())
 }
 
-/// A first build without a network says how to do without the download, and
-/// with that setting the same program builds.
+/// A build without a C compiler says how to do without one, and with that
+/// setting the same program builds.
 #[test]
-fn a_build_without_a_network_names_the_way_back() -> TestResult {
+fn a_build_without_a_c_compiler_names_the_way_back() -> TestResult {
     let smelt = common::smelt_bin::smelt_bin()?;
     for (settings, builds) in [("", false), ("\n[rust]\nallocator = \"system\"\n", true)] {
-        let (temp, home) = (TempProject::new()?, TempProject::new()?);
+        let temp = TempProject::new()?;
         write_project(
             temp.path(),
             "console.log(\"on\");\n",
@@ -84,8 +84,7 @@ fn a_build_without_a_network_names_the_way_back() -> TestResult {
         let output = Command::new(smelt)
             .current_dir(temp.path())
             .arg("build")
-            .env("CARGO_NET_OFFLINE", "true")
-            .env("CARGO_HOME", home.path())
+            .env("CC", temp.path().join("no-c-compiler"))
             .env_remove("CARGO_TARGET_DIR")
             .output()?;
         let errors = String::from_utf8_lossy(&output.stderr);
