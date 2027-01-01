@@ -198,7 +198,8 @@ impl ModuleBuilder<'_> {
             ScopeHook::AfterAll => "after_all",
             ScopeHook::AfterEach => "after_each",
         };
-        let name = self.intern_source_name(&format!("{prefix}_hook_{}", body_id.0));
+        let index = self.body_number(body_id);
+        let name = self.intern_source_name(&format!("{prefix}_hook_{index}"));
         let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         self.ctx.krate.push_item(Item::Function(Function {
             name,

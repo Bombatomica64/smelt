@@ -181,3 +181,54 @@ fn keyof_missing_fields() -> TestResult {
         format!("`get_at_0` is not the body for the fields that are there:\n{text}"),
     )
 }
+
+/// Rule: a function that reads or writes a record of its type parameter at a `keyof` of it
+/// has a body for each record type, though its calls are typed without.
+///
+/// Behaviour, against Node: a total of number, boolean, text and absent fields, a key and a
+/// list of keys, a copied field, a key from JSON that names one or none, and a getter.
+///
+/// Type preservation, on the same source: the total of number fields adds numbers, with a
+/// `match` on the key and nothing erased, and a copy writes the field itself.
+#[test]
+fn keyof_totals() -> TestResult {
+    let program = verified_program("keyof_totals", &[])?;
+    for (name, arm) in [
+        ("total_at_0", "IdOrPriceOrQty::Qty => "),
+        ("total_at_1", "::Seconds =>"),
+        ("copy_field_at_1", "IdOrPriceOrQty::Price => {"),
+    ] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            text.contains(arm) && !text.contains("SmeltUnknown"),
+            format!("`{name}` does not use the fields:\n{text}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: counts, sorts and partial copies by a key, each of two record
+/// types.
+///
+/// Type preservation, on the same source: each function has one body for a record type,
+/// however often it is called with it.
+#[test]
+fn keyof_two_records() -> TestResult {
+    let program = verified_program("keyof_two_records", &[])?;
+    for (name, rows) in [
+        ("count_by_at_0", "&SmeltList<Sale>"),
+        ("count_by_at_1", "&SmeltList<Person>"),
+        ("sort_rows_at_0", "-> SmeltList<Sale>"),
+        ("sort_rows_at_1", "-> SmeltList<Person>"),
+    ] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            text.contains(rows) && !text.contains(": SmeltUnknown"),
+            format!("`{name}` is not the body for `{rows}`:\n{text}"),
+        )?;
+    }
+    ensure(
+        !program.contains("count_by_at_2(") && !program.contains("sort_rows_at_2("),
+        "calls at one record type do not share its body",
+    )
+}

@@ -522,7 +522,7 @@ export function hasLong(parts: { value: string }[]): boolean {
     ensure_signature(
         &ctx,
         "has_long",
-        "has_long(parts: List<SmeltRecord4df27c45672c87f8>) -> Bool",
+        "has_long(parts: List<SmeltRecord9fa3b83dfd113dbc>) -> Bool",
     )?;
     ensure_exprs!(&ctx, ListContains, ListCallback);
     Ok(())

@@ -105,6 +105,21 @@ impl TypeInterner {
         self.tried.only_tried.contains(&id.0)
     }
 
+    /// The type `id` as a type argument names it, in a program that spells of the types
+    /// that only tries asked for no other than `is_spelled` says: one of the rest, or one
+    /// made of them, is mentioned ([`Self::set_mentioning`]).
+    pub fn without_tried(&mut self, id: TypeId, is_spelled: &impl Fn(TypeId) -> bool) -> TypeId {
+        let is_left = |types: &Self, id| types.is_only_tried(id) && !is_spelled(id);
+        if Self::is_mentioned(id) || !is_left(self, id) {
+            return id;
+        }
+        let Some(ty) = self.get(id).cloned() else {
+            return id;
+        };
+        let parts = ty.try_map_children(|part| Some(self.without_tried(part, is_spelled)));
+        parts.map_or(id, |ty| self.mention(ty))
+    }
+
     /// Take out of the table the types that only tries asked for and the program
     /// does not name (`is_named`), and number the others without them. Each of those
     /// taken out is [`Type::Never`] from then on.
@@ -158,5 +173,102 @@ impl TypeInterner {
             .get(id.0 as usize)
             .copied()
             .unwrap_or_else(|| id.0.saturating_sub(self.tried.gone))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The name the backend gives each union of `types`, in the order it declares them.
+    fn unions(types: &TypeInterner) -> Vec<(u32, usize)> {
+        let all = types.in_order().into_iter();
+        all.filter_map(|id| match types.get(id) {
+            Some(Type::Union(arms)) => Some((types.number(id), arms.len())),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// `number | string`, and with `boolean` too.
+    fn two_and_three(types: &mut TypeInterner) -> (TypeId, TypeId) {
+        let arms = [Type::Float, Type::String, Type::Bool].map(|arm| types.intern(arm));
+        let two = types.intern(Type::Union(arms[..2].to_vec()));
+        (two, types.intern(Type::Union(arms.to_vec())))
+    }
+
+    /// A table as the program without a try has it: a `bigint`, the two unions, and a
+    /// list of the second.
+    fn plain() -> TypeInterner {
+        let mut types = TypeInterner::default();
+        types.intern(Type::BigInt);
+        let (_, three) = two_and_three(&mut types);
+        types.intern(Type::List(three));
+        types
+    }
+
+    #[test]
+    fn what_a_refused_try_asked_for_has_no_place() {
+        let mut types = TypeInterner::default();
+        types.begin_try();
+        let (_, three) = two_and_three(&mut types);
+        let refused = types.intern(Type::List(three));
+        types.end_try(false);
+        types.intern(Type::BigInt);
+        types.drop_tried(|_| false);
+        assert_eq!(unions(&types), []);
+        assert_eq!(types.get(refused), Some(&Type::Never));
+        assert_eq!(
+            types.lookup(&Type::BigInt).map(|id| types.number(id)),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn a_type_asked_for_after_a_refused_try_is_numbered_from_there() {
+        let mut types = TypeInterner::default();
+        types.begin_try();
+        // In another order than the program asks for them in.
+        types.intern(Type::String);
+        two_and_three(&mut types);
+        types.end_try(false);
+        types.intern(Type::BigInt);
+        let (_, three) = two_and_three(&mut types);
+        let list = types.intern(Type::List(three));
+        types.drop_tried(|_| false);
+        let expected = plain();
+        assert_eq!(unions(&types), unions(&expected));
+        assert_eq!(types.number(list), 6);
+        let late = types.intern_late(Type::List(list));
+        assert_eq!(types.number(late), 7, "a later type comes after them");
+    }
+
+    #[test]
+    fn a_kept_try_changes_nothing_and_a_refused_one_inside_it_goes() {
+        let mut types = TypeInterner::default();
+        types.begin_try();
+        types.intern(Type::BigInt);
+        types.begin_try();
+        types.intern(Type::PyInt);
+        types.end_try(false);
+        let (_, three) = two_and_three(&mut types);
+        types.intern(Type::List(three));
+        types.end_try(true);
+        types.drop_tried(|_| false);
+        assert_eq!(unions(&types), unions(&plain()));
+        assert_eq!(types.lookup(&Type::PyInt), None);
+    }
+
+    #[test]
+    fn a_type_the_program_names_keeps_its_parts() {
+        let mut types = TypeInterner::default();
+        types.begin_try();
+        let (two, three) = two_and_three(&mut types);
+        let list = types.intern(Type::List(three));
+        types.end_try(false);
+        types.drop_tried(|id| id == list);
+        assert_eq!(types.get(two), Some(&Type::Never));
+        assert_eq!(unions(&types), [(3, 3)]);
+        assert_eq!(types.number(list), 4);
     }
 }

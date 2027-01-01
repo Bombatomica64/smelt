@@ -879,7 +879,8 @@ impl TypeInterner {
             self.indexed = self.types.len();
         }
         if let Some(&id) = self.index.get(&ty) {
-            if !self.tried.is_idle() {
+            // A type argument does not make it one the program spells.
+            if !self.tried.is_idle() && !self.mentioning {
                 self.tried.note_asked(id, id_index(self.types.len()));
             }
             return id;
@@ -1048,7 +1049,7 @@ impl TypeInterner {
     }
 
     /// The id of `ty` among the mentioned types, adding it if needed.
-    fn mention(&mut self, ty: Type) -> TypeId {
+    pub(crate) fn mention(&mut self, ty: Type) -> TypeId {
         let id_at = |index| TypeId(MENTIONED | id_index(index));
         if self.mentioned_index.len() != self.mentioned.len() {
             // Never holds a duplicate: this function is its only writer.

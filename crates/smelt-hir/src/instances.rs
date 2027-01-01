@@ -714,6 +714,14 @@ impl Instances {
             .collect()
     }
 
+    /// How many instances of the same declaration were asked for before `id`.
+    #[must_use]
+    pub fn requests_before(&self, id: InstanceId) -> usize {
+        let item = self.key_of(id).and_then(InstanceKey::item);
+        let before = self.all.iter().take(id.0 as usize);
+        before.filter(|own| own.key.item() == item).count()
+    }
+
     /// How many instances of `declaration` were asked for.
     #[must_use]
     pub fn requests_of(&self, declaration: ItemId) -> usize {

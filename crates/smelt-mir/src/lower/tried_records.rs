@@ -6,7 +6,7 @@
 //! body is taken back. A program has no struct for an object type that nothing
 //! in it mentions, and no enum for a union that only such a body named.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Item, Symbol, Type, TypeId};
 
@@ -37,18 +37,15 @@ pub(super) fn drop_unmentioned(krate: &smelt_hir::Crate, mir: &mut Mir) {
         .interfaces
         .extract_if(.., |record| tried.contains(&record.name))
         .collect();
-    let mut pending: Vec<TypeId> = mir.named_types().into_iter().collect();
-    pending.extend(
-        mir.keyed_record_reads
-            .iter()
-            .flat_map(|(record, read)| [*record, *read]),
-    );
+    let mut pending = Vec::new();
+    mir.visit_types(&mut |ty| pending.push(ty));
     let unions = (0..).map(TypeId).zip(mir.types.all());
     pending.extend(
         unions
             .filter(|(id, ty)| matches!(ty, Type::Union(_)) && !mir.types.is_only_tried(*id))
             .map(|(id, _)| id),
     );
+    let mut named = Vec::new();
     let mut seen = HashSet::new();
     while let Some(ty) = pending.pop() {
         if !seen.insert(ty) {
@@ -63,15 +60,35 @@ pub(super) fn drop_unmentioned(krate: &smelt_hir::Crate, mir: &mut Mir) {
         {
             let record = left.swap_remove(at);
             record.visit_types(&mut |held| pending.push(held));
-            mir.interfaces.push(record);
+            named.push(record);
         }
     }
-    mir.types.drop_tried(|ty| seen.contains(&ty));
-    if tried.is_empty() {
+    let reads = mir.keyed_record_reads.iter();
+    seen.extend(reads.flat_map(|(record, read)| [*record, *read]));
+    let is_spelled = |ty| seen.contains(&ty);
+    mir.map_type_arguments(|types, ty| types.without_tried(ty, &is_spelled));
+    mir.types.drop_tried(is_spelled);
+    put_where_asked_for(named, mir);
+}
+
+/// Put each of `records` among those of `mir` where it is without the try that made it:
+/// after the last one that the program asked for before it.
+fn put_where_asked_for(mut records: Vec<MirInterface>, mir: &mut Mir) {
+    if records.is_empty() {
         return;
     }
-    // As HIR has them.
-    let order: Vec<Symbol> = krate.items.iter().filter_map(record_name).collect();
-    let place = |record: &MirInterface| order.iter().position(|name| *name == record.name);
-    mir.interfaces.sort_by_key(place);
+    let mut asked: HashMap<Symbol, u32> = HashMap::new();
+    for id in mir.types.in_order() {
+        if let Some(Type::Class { name, .. }) = mir.types.get(id) {
+            asked.entry(*name).or_insert_with(|| mir.types.number(id));
+        }
+    }
+    let place = |record: &MirInterface| asked.get(&record.name).copied();
+    records.sort_by_key(place);
+    for record in records {
+        let before = |known: &MirInterface| place(known) < place(&record) && place(known).is_some();
+        let last = mir.interfaces.iter().rposition(before);
+        let at = last.map_or(0, |last| last.saturating_add(1));
+        mir.interfaces.insert(at, record);
+    }
 }

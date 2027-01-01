@@ -675,6 +675,11 @@ pub struct HirCtx {
     /// before it: a discarded speculative lowering removes the slots it
     /// created (`lowering::speculation`).
     pub identity_slot_log: Vec<(IdentitySlotKey, usize)>,
+    /// The items declared for bodies that were lowered and not kept
+    /// (`lowering/speculation.rs`), as ranges of their indexes.
+    pub(crate) tried_items: Vec<std::ops::Range<usize>>,
+    /// Such bodies.
+    pub(crate) tried_bodies: Vec<std::ops::Range<usize>>,
     /// Module-level `let`/`var` bindings lifted to a mutable global: the
     /// bindings a module namespace VALUE cannot copy, since a later
     /// reassignment would not reach the copy (`lowering::namespace_value`).
@@ -1134,6 +1139,8 @@ impl HirCtx {
             object_consts: Published::default(),
             identity_slots: HashMap::new(),
             identity_slot_log: Vec::new(),
+            tried_items: Vec::new(),
+            tried_bodies: Vec::new(),
             reassignable_globals: HashSet::new(),
             assertion_view_slots: HashMap::new(),
             nested_written_globals: HashSet::new(),

@@ -652,6 +652,8 @@ impl ModuleBuilder<'_> {
                     }
                     Attempt::DoesNotSettle => {
                         self.take_back_function(item);
+                        let index = usize::try_from(item.0).unwrap_or(usize::MAX);
+                        self.ctx.tried_items.push(index..index.saturating_add(1));
                         let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
                         again |= self.ctx.krate.instances.settle(id, dropped);
                     }
@@ -820,7 +822,10 @@ impl ModuleBuilder<'_> {
         signature.keeps_arity = !Self::takes_instances(function);
         signature.bindings = key.binding().to_vec();
         Some(RequestedBody {
-            name: format!("{name}_bound_{}", id.index()),
+            name: format!(
+                "{name}_bound_{}",
+                self.ctx.krate.instances.requests_before(id)
+            ),
             function: name,
             signature,
             kept: None,

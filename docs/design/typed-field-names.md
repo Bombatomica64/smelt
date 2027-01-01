@@ -36,8 +36,9 @@ program, and 2276 against 592 for the second (another, busier run).
    as a note of literal texts (`smelt_hir::literal_texts`), which the MIR makes an enum of
    (`smelt_mir::literal_variants`). Instances at two types share source positions, so a note
    names its body too. A list `["price", "id"]` becomes a list of the enum.
-3. **When a function gets an instance.** A generic function asks for one when its body reads
-   or writes a `T` by a key.
+3. **When a function gets an instance.** *Built.* A generic function asks for one when its body
+   reads or writes a `T` at a `keyof T`, also where its calls are typed without (`total<T>(rows:
+   T[], key: keyof T): number`). A call asks for none where `T` is a dictionary: it has no fields.
 4. **`T[K]`.** *Built.* The read has the type that the call's signature gives (`number` for `"qty"`),
    and matches only the fields of that type. That type is in the key of the instance already,
    so `K` need not be.
@@ -45,6 +46,23 @@ program, and 2276 against 592 for the second (another, busier run).
    the argument. With names only, the callback branch goes. With both, the list is an enum of
    a name or a callback with its real result. Where the body adds to the list there is no
    instance.
+
+## What step 3 costs
+
+Three functions called with two record types: 3 bodies became 7 at 10 calls and 8 at 100 and at
+400. Where each of 400 calls has a record type of its own, there are 400 bodies, and the compiler
+takes 4.45 s of CPU time instead of 2.90 (one run each).
+
+Three libraries gain no body: es-toolkit, remeda and radash. Their functions that newly ask
+(`pick`, `sortKeys` and the like) build an object key by key, and their bodies are refused. The
+compiler executes 0.09 % more instructions for es-toolkit and 1.1 % more for radash.
+
+A wider rule, any access to a `T` by a key that is not a number, asked for 18 more bodies in
+es-toolkit and gained none, there or in the fixtures. It was left out.
+
+A refused body leaves nothing in the program. Its types are not declared and do not count in the
+numbers of generated names (`smelt-hir/src/tried_types.rs`), and a record without a name is named
+by how its types are spelled.
 
 ## A key that names no field
 

@@ -1632,12 +1632,12 @@ function setDefaultOptions(newOptions: DefaultOptions): void {
     ensure_signature(
         &ctx,
         "get_default_options",
-        "get_default_options() -> SmeltRecord8dd1077f24f09d4e",
+        "get_default_options() -> SmeltRecord39d68e3a48ffbf5e",
     )?;
     ensure_signature(
         &ctx,
         "set_default_options",
-        "set_default_options(new_options: SmeltRecord8dd1077f24f09d4e) -> None",
+        "set_default_options(new_options: SmeltRecord39d68e3a48ffbf5e) -> None",
     )?;
     ensure_exprs!(&ctx, GlobalGet, GlobalSet);
     Ok(())
@@ -2560,7 +2560,7 @@ function resolve(value: TokenValue, count: number): string {
     ensure_signature(
         &ctx,
         "resolve",
-        "resolve(value: String | SmeltRecord81acbad593b96377, count: Float) -> String",
+        "resolve(value: String | SmeltRecord36c5a647ae45a9ca, count: Float) -> String",
     )?;
     ensure_exprs!(&ctx, UnknownIs);
     ensure!(crate_has_field(&ctx, "one"), "no read of field `one`");
@@ -2624,7 +2624,7 @@ function format(tokenValue: FormatDistanceTokenValue, count: number): string {
     ensure_signature(
         &ctx,
         "format",
-        "format(token_value: String | SmeltRecord81acbad593b96377, count: Float) -> String",
+        "format(token_value: String | SmeltRecord36c5a647ae45a9ca, count: Float) -> String",
     )?;
     ensure_exprs!(&ctx, StringReplace);
     ensure!(crate_has_field(&ctx, "one"), "no read of field `one`");
@@ -3653,7 +3653,7 @@ function buildLocalizeFn<
     ensure_signature(
         &ctx,
         "build_localize_fn",
-        "build_localize_fn<Value, ArgCallback>(args: BuildLocalizeFnArgs<Value, ArgCallback>) -> fn(Value, Optional<SmeltRecord384787a3823ba812>) -> String",
+        "build_localize_fn<Value, ArgCallback>(args: BuildLocalizeFnArgs<Value, ArgCallback>) -> fn(Value, Optional<SmeltRecord81746a4ad3aca978>) -> String",
     )?;
     ensure_exprs!(&ctx, OptionalField);
     ensure!(
