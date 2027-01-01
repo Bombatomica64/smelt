@@ -894,7 +894,7 @@ impl FunctionEmitter<'_> {
             });
         }
         let bounds = crate::classes::view_param_bounds(self.mir, self.context, name);
-        let generics = params
+        let declared = params
             .into_iter()
             .filter_map(|param| self.mir.symbols.get(param))
             .map(|param| {
@@ -904,10 +904,10 @@ impl FunctionEmitter<'_> {
                 )
             })
             .collect::<Vec<_>>();
-        let generics = if generics.is_empty() {
+        let generics = if declared.is_empty() {
             String::new()
         } else {
-            format!("<{}>", generics.join(", "))
+            format!("<{}>", declared.join(", "))
         };
         let signature = format!(
             "{generics}(smelt_value: {}) -> {}",

@@ -117,8 +117,8 @@ pub(crate) fn handed_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, TypeI
 /// wrapper is handed the conversions of: those then have themselves inside.
 pub(crate) fn holds_itself(mir: &Mir, target: Symbol) -> bool {
     let mut pending: Vec<TypeId> = Vec::new();
-    let open = |record: Symbol, pending: &mut Vec<TypeId>| {
-        pending.extend(handed_properties(mir, record).into_iter().map(|(_, ty)| ty));
+    let open = |record: Symbol, found: &mut Vec<TypeId>| {
+        found.extend(handed_properties(mir, record).into_iter().map(|(_, ty)| ty));
     };
     open(target, &mut pending);
     let mut seen = HashSet::new();
