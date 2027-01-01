@@ -8,7 +8,9 @@ use std::{
     time::Duration,
 };
 
-use smelt_codegen_rust::{CrateKind, EmitOptions, emit_crate};
+use smelt_codegen_rust::{
+    CrateKind, EmitOptions, PlannedMir, emit_crate, settle_class_receivers, with_facts_of,
+};
 use smelt_frontend_ts::{FrontendOptions, HirCtx, SourceTrust, to_hir_with_options};
 use smelt_hir::FileId;
 use smelt_mir::{Mir, opt};
@@ -81,7 +83,8 @@ pub(crate) fn check(sources: &[Source]) -> (TsTypeFacts, Vec<(String, String)>) 
     (facts, errors)
 }
 
-/// Lowers `source` to MIR no pass has run on; the error is Smelt's diagnostic,
+/// Lowers `source` to MIR no pass has run on, a second time where the program tells
+/// something its types do not, as the compiler does; the error is Smelt's diagnostic,
 /// with names and numbers left out so equal causes read equal.
 pub(crate) fn lower(source: &Source, facts: &TsTypeFacts) -> Result<Mir, String> {
     let mut ctx = HirCtx::new();
@@ -96,10 +99,19 @@ pub(crate) fn lower(source: &Source, facts: &TsTypeFacts) -> Result<Mir, String>
             format!("{}: {}", error.code, normalized(&error.message))
         })
     })?;
-    smelt_mir::lower_hir(&ctx.krate).map_err(|errors| {
-        let message = errors.first().map_or("", |error| error.message.as_str());
-        format!("MIR lowering: {}", normalized(message))
-    })
+    let lowered = |krate: &smelt_hir::Crate| {
+        smelt_mir::lower_hir(krate).map_err(|errors| {
+            let message = errors.first().map_or("", |error| error.message.as_str());
+            format!("MIR lowering: {}", normalized(message))
+        })
+    };
+    let first = PlannedMir::from(lowered(&ctx.krate)?);
+    let mut mir = match with_facts_of(&ctx.krate, &first) {
+        Some(told) => lowered(&told)?,
+        None => first.into_mir(),
+    };
+    settle_class_receivers(&mut mir);
+    Ok(mir)
 }
 
 /// `message` with every run of digits replaced by `#`.

@@ -23,7 +23,9 @@ use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use smelt_hir::{Absence, BinOp, PrimitiveCastOp, Span, Type, TypeId, TypeInterner};
+use smelt_hir::{
+    Absence, BinOp, NumericRoundOp, PrimitiveCastOp, Span, Type, TypeId, TypeInterner,
+};
 use smelt_mir::{
     AbsentSpelling, BasicBlock, BlockId, BuiltinFn, Callee, ConsoleArgs, Constant, LocalDecl,
     LocalId, LocalInit, LocalKind, Mir, MirBody, Operand, Place, ReadMut, Rvalue, Statement,
@@ -357,6 +359,16 @@ impl<'a> Checks<'a> {
                 let number = self.kinds.float;
                 // The operands may be the destination: the sum comes first.
                 let new = self.next_local(0);
+                let raw = read(self.next_local(2));
+                // An integer quotient is one the program rounds: never negative, so
+                // `Math.floor`, `Math.trunc` and `| 0` agree on it.
+                let whole = match op {
+                    BinOp::Div => Rvalue::NumericRound {
+                        op: NumericRoundOp::Floor,
+                        operand: raw,
+                    },
+                    _ => Rvalue::Use(raw),
+                };
                 self.found.push(Check {
                     block,
                     at,
@@ -364,6 +376,7 @@ impl<'a> Checks<'a> {
                         self.as_number(lhs),
                         self.as_number(rhs),
                         (binary(*op, read(new), read(self.next_local(1))), number),
+                        (whole, number),
                     ],
                     message: None,
                 });
