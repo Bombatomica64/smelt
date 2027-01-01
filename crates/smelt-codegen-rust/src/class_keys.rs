@@ -311,8 +311,7 @@ fn keyed_methods(
             }
             let name = context.names().type_name(concrete)?.as_str();
             hash.push_str(&format!(
-                "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner>>() {{ Ok(smelt_cell) => return {name}(smelt_cell).{method}(), Err(smelt_other) => smelt_other }}; "
-            ));
+                "let smelt_any = match smelt_any.downcast::<{record_cell}>() {{ Ok(smelt_cell) => return {name}(smelt_cell).{method}(), Err(smelt_other) => smelt_other }}; ", record_cell = crate::record_cell::cell_type(name, "")));
         }
         if !hash.is_empty() {
             hash = format!("let smelt_any = self.0.clone().smelt_any(); {hash}let _ = smelt_any; ");
@@ -371,19 +370,26 @@ fn own_hash(mir: &Mir, context: &EmitContext, class: Symbol) -> Result<String, E
     let hashes = fields
         .iter()
         .map(|field| {
-            let part = context.names().field_text(mir, field.name);
+            let part = crate::record_cell::held_place(
+                mir,
+                context,
+                class,
+                ("self.0", "smelt_held"),
+                field.name,
+            );
             if can_fail {
                 format!(
-                    "match smelt_held.{part}.checked_hash() {{ Ok(Some(smelt_hash)) => smelt_hash, Ok(None) => return Ok(None), Err([_, smelt_part]) => return Err([{name:?}, smelt_part]) }}"
+                    "match {part}.checked_hash() {{ Ok(Some(smelt_hash)) => smelt_hash, Ok(None) => return Ok(None), Err([_, smelt_part]) => return Err([{name:?}, smelt_part]) }}"
                 )
             } else {
-                format!("smelt_held.{part}.key_hash()?")
+                format!("{part}.key_hash()?")
             }
         })
         .collect::<Vec<_>>()
         .join(", ");
     Ok(format!(
-        "let smelt_held = self.0.borrow(); let smelt_hashes: [u64; {}] = [{hashes}]; {}",
+        "{} let smelt_hashes: [u64; {}] = [{hashes}]; {}",
+        crate::record_cell::hold(context, class, "self.0", "smelt_held"),
         fields.len(),
         answer("smelt_js_hash_one(&smelt_hashes)")
     ))
@@ -429,15 +435,21 @@ pub(crate) fn dynamic_hash(
     let is_reference = context.is_reference_class(class.name);
     if let Some(fields) = compared_fields(mir, class.name) {
         let held = if is_reference {
-            "let smelt_value = smelt_value.0.borrow(); "
+            crate::record_cell::hold(context, class.name, "smelt_value.0", "smelt_held")
         } else {
-            ""
+            "let smelt_held = smelt_value; ".to_owned()
         };
         let values = fields
             .iter()
             .map(|field| {
-                let name = context.names().field_text(mir, field.name);
-                format!("SmeltPyTyped::into_py_value(smelt_value.{name}.clone())")
+                let place = crate::record_cell::held_place(
+                    mir,
+                    context,
+                    class.name,
+                    ("smelt_value.0", "smelt_held"),
+                    field.name,
+                );
+                format!("SmeltPyTyped::into_py_value({place}.clone())")
             })
             .collect::<Vec<_>>()
             .join(", ");

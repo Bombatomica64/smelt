@@ -125,8 +125,7 @@ pub(crate) fn object_text_impl_text(
             .iter()
             .map(|crate::class_polymorphism::DescendantHandle { name, args, .. }| {
                 format!(
-                    "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner{args}>>() {{ Ok(smelt_cell) => return SmeltPyRepr::{method}(&{name}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
-                )
+                    "let smelt_any = match smelt_any.downcast::<{record_cell}>() {{ Ok(smelt_cell) => return SmeltPyRepr::{method}(&{name}(smelt_cell)), Err(smelt_other) => smelt_other }}; ", record_cell = crate::record_cell::cell_type(name, args))
             })
             .collect::<Vec<_>>()
             .concat();
@@ -240,9 +239,9 @@ pub(crate) fn python_exception_impl_text(
             );
             let mut probes = String::new();
             for candidate in concrete.iter().rev().filter(|found| **found != class) {
-                let inner = format!("{}Inner", emitter.type_rust_name(*candidate)?);
+                let cell = crate::record_cell::cell_type(&emitter.type_rust_name(*candidate)?, "");
                 probes.push_str(&format!(
-                    "if smelt_any.is::<::std::cell::RefCell<{inner}>>() {{ return {}; }} ",
+                    "if smelt_any.is::<{cell}>() {{ return {}; }} ",
                     answer(*candidate)?
                 ));
             }

@@ -2368,10 +2368,9 @@ fn view_trait_text(
                 own_impl_generics_text(mir, context, *concrete)?,
                 instance_args_text(mir, context, *concrete, target)?
             ),
-            &format!(
-                "::std::cell::RefCell<{}Inner{}>",
+            &crate::record_cell::cell_type(
                 name.as_str(),
-                own_generics_text(mir, context, *concrete)?
+                &own_generics_text(mir, context, *concrete)?,
             ),
             &methods,
         ));
@@ -2419,7 +2418,7 @@ fn cases_text(
             (Form::Case(&name), erases),
         )?;
         found.push(Case {
-            cell: format!("::std::cell::RefCell<{name}Inner>"),
+            cell: crate::record_cell::cell_type(&name, ""),
             name,
             methods,
         });
@@ -2728,6 +2727,7 @@ fn record_methods(
         let slot = ViewedSlot {
             cell: &cell,
             stored: &stored,
+            own_cell: context.cell_fields().path(concrete, field.name, &stored),
             source_keyed: crate::presence_storage::is_presence_field(mir, concrete, field.name),
             target_keyed: crate::presence_storage::is_presence_field(mir, target, field.name),
         };
@@ -2803,12 +2803,15 @@ fn record_methods(
             held: (held, &held_text),
             wanted: (wanted, &wanted_text),
             stored: &stored,
+            own_cell: slot.own_cell.as_deref(),
             source_keyed: slot.source_keyed,
             always_owned: crate::classes::find_class(mir, concrete).is_some(),
             target_keyed: slot.target_keyed,
         };
         let (read_place, write_place) = match access {
-            Some(FieldAccess::Lent) if read == LENT_READ => (lend_read, lend_write),
+            Some(FieldAccess::Lent) if read == LENT_READ || slot.own_cell.is_some() => {
+                (lend_read, lend_write)
+            }
             Some(FieldAccess::Lent) => (
                 format!("SmeltFieldRead::Cell({lend_read})"),
                 format!("SmeltFieldWrite::Cell({lend_write})"),
@@ -2865,7 +2868,11 @@ fn record_methods(
     methods.push(Method::new(ANY_METHOD.to_owned(), taken.to_owned()));
     methods.push(Method::new(
         DEBUG_METHOD.to_owned(),
-        format!("::std::fmt::Debug::fmt(&{}, formatter)", cell.borrows.0),
+        if context.cell_fields().splits(concrete) {
+            format!("::std::fmt::Debug::fmt({}, formatter)", cell.place)
+        } else {
+            format!("::std::fmt::Debug::fmt(&{}, formatter)", cell.borrows.0)
+        },
     ));
     methods.extend(crate::emitter::weak_receiver::closure_check_impl(
         mir,
@@ -3194,6 +3201,8 @@ struct ViewedSlot<'text> {
     cell: &'text cases::ViewedCell,
     /// The Rust field.
     stored: &'text str,
+    /// Whether it has a `Cell` of its own (`crate::record_cell`).
+    own_cell: Option<String>,
     /// Whether the source stores its presence.
     source_keyed: bool,
     /// Whether the target's accessors answer it.
@@ -3208,6 +3217,13 @@ impl ViewedSlot<'_> {
     /// answers it: a target that keeps no presence sees the value alone.
     fn lent(&self) -> (String, String) {
         let (cell, stored) = (self.cell, self.stored);
+        if let Some(path) = &self.own_cell {
+            let own = format!("{}.{path}", cell.object);
+            return (
+                format!("SmeltFieldRead::Owned({own}.get())"),
+                format!("SmeltFieldWrite::Copied(Some({own}.get()), &{own})"),
+            );
+        }
         let (shared, mutable) = if self.source_keyed && !self.target_keyed {
             (
                 format!("smelt_inner.{stored}.value()"),
@@ -3233,6 +3249,17 @@ impl ViewedSlot<'_> {
 
     /// The property as the target sees it, its value converted by `widen`.
     fn seen(&self, widen: &Convert<'_>) -> Result<String, crate::EmitError> {
+        if let Some(own) = &self.own_cell {
+            let value = widen(&format!("{}.{own}.get()", self.cell.object))?;
+            return Ok(if self.target_keyed {
+                format!(
+                    "{}::Present({value})",
+                    crate::presence_storage::PRESENCE_TYPE
+                )
+            } else {
+                value
+            });
+        }
         let held = format!("{}.{}", self.cell.borrows.0, self.stored);
         Ok(match (self.source_keyed, self.target_keyed) {
             (true, true) => crate::presence_storage::mapped_text(
@@ -3260,6 +3287,12 @@ impl ViewedSlot<'_> {
             (false, true) => narrow("smelt_value.into_value()")?,
             (true | false, false) => narrow("smelt_value")?,
         };
+        if let Some(own) = &self.own_cell {
+            return Ok(format!(
+                "let smelt_stored = {value}; {}.{own}.set(smelt_stored);",
+                self.cell.object
+            ));
+        }
         let stored = format!("{}.{}", self.cell.borrows.1, self.stored);
         let place = if self.source_keyed && !self.target_keyed {
             format!("*{stored}.value_mut()")
@@ -3297,14 +3330,20 @@ const LENT_READ: &str = "::std::cell::Ref";
 /// with: the cell's own `Ref`/`RefMut` when every implementor stores the
 /// property at the target's type, the converting `SmeltFieldRead`/
 /// `SmeltFieldWrite` when one stores it narrower (which on a cell of the
-/// target's type are those same borrows).
+/// target's type are those same borrows) or in a `Cell` of its own, which lends
+/// nothing (`crate::record_cell`).
 pub(crate) fn guard_types(
     context: &crate::emitter::EmitContext,
     target: Symbol,
     field: Symbol,
 ) -> (&'static str, &'static str) {
     let views = context.structural_views();
-    if views.converts_field(target, field) || context.strays().stands_in_at(views, target, field) {
+    if views.converts_field(target, field)
+        || std::iter::once(&target)
+            .chain(views.implementors(target))
+            .any(|record| context.cell_fields().holds(*record, field))
+        || context.strays().stands_in_at(views, target, field)
+    {
         ("SmeltFieldRead", "SmeltFieldWrite")
     } else {
         (LENT_READ, "::std::cell::RefMut")
@@ -3558,8 +3597,9 @@ fn own_keys_text(
             || context.is_map_viewed_class(concrete)
         {
             format!(
-                "::std::rc::Rc::clone(&smelt_cell).downcast::<::std::cell::RefCell<{type_name}Inner{generics}>>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}({})))",
-                cases::held_text(context, concrete, concrete, "smelt_own")?
+                "::std::rc::Rc::clone(&smelt_cell).downcast::<{record_cell}>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}({})))",
+                cases::held_text(context, concrete, concrete, "smelt_own")?,
+                record_cell = crate::record_cell::cell_type(type_name, generics)
             )
         } else {
             "Vec::new()".to_owned()

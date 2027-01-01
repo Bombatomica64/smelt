@@ -17,9 +17,9 @@ use std::{
 
 use common::{
     NODE_ORACLE, TempProject, TestResult, build_generated_tests, cargo_run_manifest,
-    cargo_test_manifest, ensure, ensure_eq, ensure_program_prints, nested_cargo,
-    node_runs_typescript, output_within, program_run_limit, remembered, run_generated_tests,
-    smelt_in, tool_missing, workspace_root,
+    cargo_test_manifest, ensure, ensure_eq, ensure_program_prints, ensure_stores_among,
+    nested_cargo, node_runs_typescript, output_within, program_run_limit, remembered,
+    run_generated_tests, smelt_in, tool_missing, workspace_root,
 };
 
 /// The order of the import declarations of each module in `src`.
@@ -363,7 +363,7 @@ fn members_added_by_other_modules() -> TestResult {
         let types = rust.text(CRATE_ROOT)?;
         for (name, members) in [
             (
-                "Box_Inner<T>",
+                "Box_",
                 &[
                     "size: f64,",
                     "value: T,",
@@ -371,33 +371,18 @@ fn members_added_by_other_modules() -> TestResult {
                     "show: ::std::rc::Rc<dyn Fn(&T) -> JsString>,",
                 ][..],
             ),
+            ("Tree", &["items: SmeltList<T>,", "last: Option<T>,"]),
             (
-                "TreeInner<T>",
-                &["items: SmeltList<T>,", "last: Option<T>,"],
-            ),
-            (
-                "PointInner",
+                "Point",
                 &[
                     "x: f64,",
                     "label: Option<JsString>,",
                     "weight: Option<f64>,",
                 ],
             ),
-            (
-                "OptionsInner",
-                &["a: f64,", "extra: SmeltPresence<JsString>,"],
-            ),
+            ("Options", &["a: f64,", "extra: SmeltPresence<JsString>,"]),
         ] {
-            let declared = types
-                .split_once(&format!("struct {name} {{\n"))
-                .and_then(|(_, rest)| rest.split("\n}").next())
-                .ok_or_else(|| format!("no struct `{name}`"))?;
-            for member in members {
-                ensure(
-                    declared.lines().any(|line| line.trim() == *member),
-                    format!("`{name}` has no `{member}`:\n{declared}"),
-                )?;
-            }
+            ensure_stores_among(types, name, members)?;
         }
         Ok(())
     })

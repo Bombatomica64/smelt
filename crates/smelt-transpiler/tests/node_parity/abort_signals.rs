@@ -28,3 +28,10 @@ fn abort_signals_printed() -> TestResult {
 fn abort_edges() -> TestResult {
     verified_program("abort_edges", &[]).map(drop)
 }
+
+/// Rule: a signal keeps its listener, so a function parameter that one calls is owned;
+/// and a method the program puts in the place of the platform's is the one called.
+#[test]
+fn signal_methods_replaced() -> TestResult {
+    verified_program("signal_methods_replaced", &[]).map(drop)
+}

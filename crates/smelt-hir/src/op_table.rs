@@ -1360,8 +1360,9 @@ macro_rules! op_group_transcribed {
             AbortOp {
                 // Which operation it is.
                 op: [$crate::AbortOp],
-                // The instance a method is called on, then its arguments.
-                args: many,
+                // The instance a method is called on, then its arguments: a signal
+                // keeps its listeners, its reason and the signals it follows.
+                args: many @STORED,
             }
                 fallible(matches!(op, $crate::AbortOp::Check))
                 call(format!("@abort_{op}"))

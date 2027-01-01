@@ -9,7 +9,7 @@ use std::process::Command;
 use smelt_specialize::prereq::missing_prerequisite;
 
 use crate::common::{
-    NODE_ORACLE, TempProject, TestResult, ensure, ensure_build_prints, ensure_eq,
+    BUILD, NODE_ORACLE, TempProject, TestResult, ensure, ensure_build_prints, ensure_eq,
     node_runs_typescript, smelt_in, workspace_root,
 };
 use crate::verified_program;
@@ -182,7 +182,7 @@ fn importer_resolution() -> TestResult {
         fs::read_to_string(&left)?
     );
     fs::write(&left, wrong)?;
-    let Err(refused) = smelt_in(root, &["build"]) else {
+    let Err(refused) = smelt_in(root, BUILD) else {
         return Err("a number is accepted for a type of the module left out".into());
     };
     ensure(
@@ -211,7 +211,7 @@ fn untyped_declarations() -> TestResult {
     fs::create_dir_all(root.join("src"))?;
     fs::write(root.join("src/main.ts"), source)?;
     fs::write(root.join("Smelt.toml"), MANIFEST)?;
-    let Err(refused) = smelt_in(root, &["build"]) else {
+    let Err(refused) = smelt_in(root, BUILD) else {
         return Err("a strict project with untyped parameters is accepted".into());
     };
     ensure(refused.to_string().contains("TS7006"), refused.to_string())?;

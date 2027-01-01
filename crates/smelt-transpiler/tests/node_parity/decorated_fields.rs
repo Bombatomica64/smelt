@@ -40,7 +40,7 @@ fn a_decorated_getter_is_read_as_a_property() -> TestResult {
 fn an_accessor_field_reads_and_writes_its_own_value() -> TestResult {
     let program = verified_decorators("accessor_fields", &[])?;
     ensure(
-        program.contains("_accessor_plain_815: f64,"),
+        program.contains("_accessor_plain_815: ::std::cell::Cell<f64>,"),
         format!("the value of `plain` is not a field in:\n{program}"),
     )
 }
