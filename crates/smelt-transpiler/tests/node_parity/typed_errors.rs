@@ -146,7 +146,9 @@ fn errors_found_by_test() -> TestResult {
         .and_then(|(_, rest)| rest.split_once("\n}\n"))
         .map_or("", |(body, _)| body);
     ensure(
-        read.contains(".message()") && !read.contains(".property("),
+        read.contains(".name()")
+            && read.contains(".message()")
+            && !read.contains("smelt_get_unknown_field("),
         "the message of a tested error is read without its type",
     )
 }
