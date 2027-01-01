@@ -40,3 +40,10 @@ fn string_objects_own_their_characters() -> TestResult {
 fn string_object_characters_are_read_only() -> TestResult {
     verified_program("string_object_characters_are_read_only", &[]).map(drop)
 }
+
+/// `delete` of a character or of the `length` of a `String` object answers `false` and
+/// leaves it; it answered `true`.
+#[test]
+fn characters_of_a_string_object_are_not_deleted() -> TestResult {
+    verified_program("characters_of_a_string_object_are_not_deleted", &[]).map(drop)
+}

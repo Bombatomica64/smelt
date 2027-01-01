@@ -2201,10 +2201,15 @@ impl ModuleBuilder<'_> {
         } else {
             callee_ty
         };
+        // The slot of a base's `void` method loses what the receiver's own answers.
+        let resolved = self.resolve_method(receiver_ty, method, member.span).ok();
         if matches!(self.ctx.krate.types.get(read_ty), Some(Type::Function(_)))
-            && self.receiver_has_callable_storage_field(receiver_ty, method)
+            && let Some(stored) = self.callable_storage_field_answer(receiver_ty, method)
         {
-            return false;
+            let is_nothing = |ty| self.ctx.krate.types.get(ty) == Some(&Type::UNDEFINED);
+            if !is_nothing(stored) || resolved.is_none_or(|(answered, _)| is_nothing(answered)) {
+                return false;
+            }
         }
         // An `ItemId` answers this question when there is one, but its ABSENCE
         // does not answer it: `resolve_method` returns `ItemId(u32::MAX)` for
@@ -2238,14 +2243,9 @@ impl ModuleBuilder<'_> {
         // `receiver_declares_method` answers it for both kinds from the
         // registries that are populated before any method body is lowered. The
         // genuine callable-storage fields that must stay closure calls are
-        // already excluded by `receiver_has_callable_storage_field` above.
-        if self
-            .resolve_method(receiver_ty, method, member.span)
-            .is_ok_and(|(_, item)| item.0 != u32::MAX)
-        {
-            return true;
-        }
-        self.receiver_declares_method(receiver_ty, method)
+        // already excluded by `callable_storage_field_answer` above.
+        resolved.is_some_and(|(_, item)| item.0 != u32::MAX)
+            || self.receiver_declares_method(receiver_ty, method)
     }
 
     /// Whether `ty` is a class that declares or inherits `method` as abstract,
@@ -2273,34 +2273,30 @@ impl ModuleBuilder<'_> {
         false
     }
 
-    /// Return true when a class or inherited base explicitly stores a callable
-    /// field for the member. These fields model virtual dispatch slots and
-    /// must be invoked as closures instead of direct class methods.
-    pub(in crate::lowering) fn receiver_has_callable_storage_field(
+    /// What a call of the callable field answers that a class or inherited base
+    /// explicitly stores for the member, if one does. These fields model virtual
+    /// dispatch slots and must be invoked as closures instead of direct class methods.
+    pub(in crate::lowering) fn callable_storage_field_answer(
         &mut self,
         receiver_ty: smelt_hir::TypeId,
         field: smelt_hir::Symbol,
-    ) -> bool {
+    ) -> Option<smelt_hir::TypeId> {
         let Some(Type::Class { name, args }) = self.ctx.krate.types.get(receiver_ty).cloned()
         else {
-            return false;
+            return None;
         };
         let class_name = source_spelling(&self.ctx.krate, name).map(str::to_owned);
-        let is_callable_field = |fields: &[smelt_hir::Field]| {
-            fields
-                .iter()
-                .find(|item| item.name == field)
-                .is_some_and(|item| {
-                    matches!(self.ctx.krate.types.get(item.ty), Some(Type::Function(_)))
-                })
+        let answer_of = |fields: &[smelt_hir::Field]| {
+            let stored = fields.iter().find(|item| item.name == field)?;
+            match self.ctx.krate.types.get(stored.ty) {
+                Some(Type::Function(function)) => Some(function.return_ty),
+                _ => None,
+            }
         };
-        if class_name
+        let own = class_name
             .as_deref()
             .and_then(|class_name| self.classes.fields(class_name))
-            .is_some_and(|fields| is_callable_field(fields))
-        {
-            return true;
-        }
+            .and_then(|fields| answer_of(fields));
         // `self.classes` only records fields for classes lowered in THIS
         // module. A class imported from another module is known here only by
         // its lowered HIR item, which carries the same virtual-dispatch slots
@@ -2309,12 +2305,10 @@ impl ModuleBuilder<'_> {
         // method called on an imported abstract base lowered as a direct
         // method call that MIR cannot resolve (date-fns `setter.set(..)` on
         // `Setter` from `parse/_lib/Setter.ts`).
-        if self
-            .class_by_symbol(name)
-            .is_some_and(|class| is_callable_field(&class.fields))
-        {
-            return true;
-        }
+        let stored = own.or_else(|| {
+            self.class_by_symbol(name)
+                .and_then(|class| answer_of(&class.fields))
+        });
         let Some((base, base_args)) = self
             .class_by_symbol(name)
             .and_then(|class| class.base.map(|base| (base, class.base_args.clone())))
@@ -2323,7 +2317,7 @@ impl ModuleBuilder<'_> {
             // so a by-name base fallback can answer with the receiver itself.
             .or_else(|| self.classes.base_of_symbol(name).cloned())
         else {
-            return false;
+            return stored;
         };
         let substitutions = self
             .type_argument_substitution(
@@ -2346,6 +2340,8 @@ impl ModuleBuilder<'_> {
             name: base,
             args: base_args,
         });
-        self.receiver_has_callable_storage_field(base_ty, field)
+        // The farthest class that declares the field is the one that stores it.
+        self.callable_storage_field_answer(base_ty, field)
+            .or(stored)
     }
 }

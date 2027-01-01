@@ -4,6 +4,7 @@
 //! Tests appended to the end of `node_parity_tests.rs` on two branches merge
 //! into each other without a conflict; two modules do not.
 
+mod abort_signals;
 mod absent_callees;
 mod absent_class_parameters;
 mod absent_instances;
@@ -51,6 +52,7 @@ mod declared_types;
 mod decorated_classes;
 mod decorated_fields;
 mod decorated_methods;
+mod delegated_generators;
 mod deleted_list_slots;
 mod destination_instances;
 mod destructured_assignments;
@@ -61,6 +63,7 @@ mod erased_arrays;
 mod erased_cycles;
 mod erased_methods;
 mod erased_reads;
+mod erased_records;
 mod evaluated_imports;
 mod function_keys;
 mod function_lengths;
@@ -145,6 +148,7 @@ mod record_unions;
 mod records_in_containers;
 mod records_of_functions;
 mod recursive_aliases;
+mod recursive_enums;
 mod reflective_access;
 mod refused_writes;
 mod regexp_in_a_union;
@@ -169,6 +173,7 @@ mod super_members;
 mod text_appends;
 mod this_types;
 mod type_parameter_uses;
+mod typed_errors;
 mod typed_proxies;
 mod unchecked_nulls;
 mod undeclared_keys;

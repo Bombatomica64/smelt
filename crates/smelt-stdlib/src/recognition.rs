@@ -195,6 +195,7 @@ pub const TYPESCRIPT_CALLS: &[CallRecognition] = &[
     // needs the timer queue.
     static_call("AbortSignal", "abort", RuleId::TsAbortSignalAbort),
     static_call("AbortSignal", "timeout", RuleId::TsAbortSignalTimeout),
+    static_call("AbortSignal", "any", RuleId::TsAbortSignalAny),
     free("randomUUID", RuleId::TsCryptoRandomUuid),
     free("getRandomValues", RuleId::TsCryptoGetRandomValues),
 ];

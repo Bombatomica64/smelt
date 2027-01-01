@@ -35,7 +35,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use oxc::ast::ast::TSType;
-use smelt_hir::{FunctionType, Interface, Type, TypeParamDef};
+use smelt_hir::{FunctionType, Interface, Step, Type, TypeParamDef};
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
@@ -474,23 +474,21 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
         selected: &dyn Fn(smelt_hir::TypeId) -> bool,
     ) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { .. }) => selected(ty),
-            // A parameter a signature inside `ty` lists is no name of the callee's.
-            Some(Type::Function(signature)) if !signature.type_params.is_empty() => {
-                let types = &self.ctx.krate.types;
+        let types = &self.ctx.krate.types;
+        types.search(ty, |part, kind| match kind {
+            Type::TypeParam { .. } => Step::found(selected(part)),
+            Type::Function(signature) if !signature.type_params.is_empty() => {
                 let selected = |param| {
                     !matches!(types.get(param), Some(Type::TypeParam { name })
                         if signature.type_params.contains(name))
                         && selected(param)
                 };
                 let mut parts = signature.params.iter().chain([&signature.return_ty]);
-                parts.any(|part| self.type_mentions_type_param_where(*part, &selected))
+                Step::found(
+                    parts.any(|inside| self.type_mentions_type_param_where(*inside, &selected)),
+                )
             }
-            Some(other) => other
-                .children()
-                .any(|child| self.type_mentions_type_param_where(child, selected)),
-            None => false,
-        }
+            _ => Step::Into,
+        })
     }
 }

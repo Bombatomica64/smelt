@@ -1,0 +1,161 @@
+Headers { 'X-A': '1, 2', 'content-type': 'text/plain' } Headers {} [ Headers { 'X-A': '1, 2', 'content-type': 'text/plain' } ] { h: Headers { 'X-A': '1, 2', 'content-type': 'text/plain' } }
+URLSearchParams { 'a' => '1', 'b' => "it's", 'a' => '3' } URLSearchParams {} [ URLSearchParams { 'a' => '1', 'b' => "it's", 'a' => '3' } ] { q: { q: { q: [Object] } } }
+URLSearchParams {
+  'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' => '1',
+  'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' => '2',
+  'cccccccccccccccccccccccccccccccccccccccccccc' => '3' }
+FormData {}
+FormData {
+  a: [ '1', '2', '3' ],
+  'b b': 'x',
+  f: 'plain',
+  e: 'z'
+} [
+  FormData {
+    a: [ '1', '2', '3' ],
+    'b b': 'x',
+    f: 'plain',
+    e: 'z'
+  }
+] {
+  a: {
+    b: {
+      c: FormData {
+        a: [ '1', '2', '3' ],
+        'b b': 'x',
+        f: 'plain',
+        e: 'z'
+      }
+    }
+  }
+} { a: { b: { c: [Object] } } }
+Response {
+  status: 200,
+  statusText: '',
+  headers: Headers { 'content-type': 'text/plain;charset=UTF-8' },
+  body: ReadableStream { locked: false, state: 'readable', supportsBYOB: true },
+  bodyUsed: false,
+  ok: true,
+  redirected: false,
+  type: 'default',
+  url: ''
+} Response {
+  status: 204,
+  statusText: 'no',
+  headers: Headers { 'X-B': '1' },
+  body: null,
+  bodyUsed: false,
+  ok: true,
+  redirected: false,
+  type: 'default',
+  url: ''
+}
+Request {
+  method: 'POST',
+  url: 'http://a.b/c?d=1',
+  headers: Headers { 'X-C': 'd', 'content-type': 'text/plain;charset=UTF-8' },
+  destination: '',
+  referrer: 'about:client',
+  referrerPolicy: '',
+  mode: 'cors',
+  credentials: 'same-origin',
+  cache: 'default',
+  redirect: 'follow',
+  integrity: '',
+  keepalive: false,
+  isReloadNavigation: false,
+  isHistoryNavigation: false,
+  signal: AbortSignal { aborted: false }
+}
+Request {
+  method: 'GET',
+  url: 'http://a.b/',
+  headers: Headers {},
+  destination: '',
+  referrer: 'about:client',
+  referrerPolicy: 'origin',
+  mode: 'same-origin',
+  credentials: 'omit',
+  cache: 'no-store',
+  redirect: 'manual',
+  integrity: 'sha256-x',
+  keepalive: true,
+  isReloadNavigation: false,
+  isHistoryNavigation: false,
+  signal: AbortSignal { aborted: false }
+}
+{
+  a: {
+    r: Response {
+      status: 200,
+      statusText: '',
+      headers: Headers {},
+      body: null,
+      bodyUsed: false,
+      ok: true,
+      redirected: false,
+      type: 'default',
+      url: ''
+    }
+  }
+} {
+  a: {
+    b: {
+      r: Response {
+        status: 200,
+        statusText: '',
+        headers: Headers {},
+        body: null,
+        bodyUsed: false,
+        ok: true,
+        redirected: false,
+        type: 'default',
+        url: ''
+      }
+    }
+  }
+}
+{
+  a: { b: { h: Headers { 'X-A': '1, 2', 'content-type': 'text/plain' } } }
+} { a: { b: { c: [Object] } } }
+ReadableStream { locked: true, state: 'closed', supportsBYOB: true } true
+Request {
+  method: 'GET',
+  url: 'http://a/',
+  headers: Headers {},
+  destination: '',
+  referrer: 'about:client',
+  referrerPolicy: '',
+  mode: 'cors',
+  credentials: 'same-origin',
+  cache: 'default',
+  redirect: 'follow',
+  integrity: '',
+  keepalive: false,
+  isReloadNavigation: false,
+  isHistoryNavigation: false,
+  signal: AbortSignal { aborted: true }
+}
+FormData {
+  '1': 'b',
+  '2': 'a',
+  b: File { size: 2, type: '', name: 'n.txt', lastModified: 5 }
+}
+Headers { cookie: 'a=1; b=2', 'Set-Cookie': 'x, y', b: '2' }
+Headers { cookie: 'a=1; b=2', 'Set-Cookie': 'x, y', b: '3' } Headers { 'X-A': '1, 2', 'content-type': 'text/plain' } Headers { 'X-A': '1, 2', 'content-type': 'text/plain' }
+URLSearchParams { 'a' => 'xxxxxxxxxxx', 'b' => 'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy' }
+URLSearchParams { 'a' => 'xxxxxxxxxxxx', 'b' => 'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy' }
+URLSearchParams {
+  'a' => 'xxxxxxxxxxxxx',
+  'b' => 'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy' }
+URLSearchParams {
+  'a' => 'xxxxxxxxxxxxxx',
+  'b' => 'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy' }
+Headers { 'X-A': '1, 2', 'content-type': 'text/plain' } [ URLSearchParams { 'a' => '1', 'b' => "it's", 'a' => '3' } ] {
+  form: FormData {
+    a: [ '1', '2', '3' ],
+    'b b': 'x',
+    f: 'plain',
+    e: 'z'
+  }
+}

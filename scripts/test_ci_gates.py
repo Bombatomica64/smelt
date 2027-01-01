@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_ci_gates
 import ci_pin
+import check_runtime_needs
 import parity_manifest
 import parity_pick
 import publish_order
@@ -810,12 +811,57 @@ class ParityPick(unittest.TestCase):
 
     def test_the_picked_tests_have_every_piece(self):
         lines = ["a::one 1 2", "a::two 2 3 4", "a::one 5", "a::none", "b::all_known", "b::same 3 4"]
-        self.assertEqual(parity_pick.pick(lines), (["a::one", "a::two"], []))
-        self.assertEqual(parity_pick.pick([]), ([], []))
+        changed = ["a::none", "a::one", "a::two", "b::all_known", "b::same"]
+        self.assertEqual(parity_pick.pick(lines, changed, []), (["a::one", "a::two"], [], []))
+        self.assertEqual(parity_pick.pick(lines, changed, ["c::bad"])[0], ["c::bad", "a::one", "a::two"])
+        self.assertEqual(parity_pick.pick([], [], []), ([], [], []))
 
     def test_every_test_with_an_edited_runtime_item_runs(self):
         lines = ["a::one runtime:1", "a::two runtime:1 2", "b::three runtime:1", "b::four 2"]
-        self.assertEqual(parity_pick.pick(lines), (["a::two"], ["a::one", "b::three"]))
+        changed = ["a::one", "a::two", "b::four", "b::three"]
+        self.assertEqual(parity_pick.pick(lines, changed, []), (["a::two"], ["a::one", "b::three"], []))
+
+    def test_a_program_that_passed_does_not_stand_for_the_others(self):
+        """One program with the edited item passed, so the item is no new piece any more."""
+        changed = ["a::held", "a::ran", "b::compiled", "b::compiled_and_ran"]
+        ran = ["a::ran\trun or contain what changed", "b::compiled_and_ran\trun or contain what changed"]
+        still = [
+            "a::ran\trun or contain what changed",
+            "b::compiled\thave no record that still holds",
+            "b::compiled_and_ran\thave no record that still holds",
+        ]
+        self.assertEqual(
+            parity_pick.pick(changed, changed, [], (ran, still)),
+            (["b::compiled"], ["a::ran", "b::compiled_and_ran"], ["a::held"]),
+        )
+        self.assertEqual(
+            parity_pick.pick(["a::ran 1"], changed, [], (ran, still)),
+            (["a::ran"], ["b::compiled_and_ran"], ["a::held"]),
+        )
+
+
+class RuntimeNeeds(unittest.TestCase):
+    """`check_runtime_needs.py`."""
+
+    def test_what_earlier_runs_compiled_goes(self):
+        """Or the folder grows by every combination there ever was, to tens of gigabytes."""
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            check_runtime_needs.prepare(folder)
+            dependency = folder / "target/debug/build/serde/0a"
+            old = [
+                folder / "target/debug/build/runtime-needs/0b",
+                folder / "target/debug/incremental/Date-1a",
+                folder / "examples/Date",
+            ]
+            for one in [dependency, *old]:
+                one.mkdir(parents=True)
+            check_runtime_needs.prepare(folder)
+            self.assertTrue(dependency.exists())
+            self.assertEqual([one for one in old if one.exists()], [])
+            (folder / "target/made-with").write_text("another compiler", encoding="utf-8")
+            check_runtime_needs.prepare(folder)
+            self.assertFalse(dependency.exists())
 
 
 if __name__ == "__main__":

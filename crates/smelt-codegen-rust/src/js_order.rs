@@ -4,7 +4,7 @@
     reason = "crate-visible items are shared with the demand scan and the emitter"
 )]
 
-use smelt_hir::{Absence, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
+use smelt_hir::{Absence, Step, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
 use smelt_mir::{
     Callee, FuncId, HirOrigin, LocalDecl, Mir, MirBody, Operand, Rvalue, Statement, Terminator,
 };
@@ -59,10 +59,9 @@ pub(crate) fn a_parameter_may_be_undefined(mir: &Mir) -> bool {
 
 /// Whether `ty` is, or holds, a type that may be `undefined`.
 fn holds_undefined(types: &TypeInterner, ty: TypeId) -> bool {
-    may_be_undefined(types, ty)
-        || types
-            .get(ty)
-            .is_some_and(|kind| kind.children().any(|child| holds_undefined(types, child)))
+    types.search(ty, |part, _| {
+        Step::found_or_into(may_be_undefined(types, part))
+    })
 }
 
 /// Whether `body` calls a generic function with a value that may be or hold

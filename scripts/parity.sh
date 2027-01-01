@@ -6,16 +6,21 @@
 #
 #   suite    node_parity_tests, python_parity_tests, import_binding_tests, or cli: the
 #            command-line tests
-#   changed  what did my edit change? Generates the program of every test of the three
-#            suites and looks it up among those that passed, on main or on this
-#            machine. Of the tests whose program is not there it runs the fewest that
-#            together have every piece of generated code no passed program had
-#            (scripts/parity_pick.py). If those pass, it runs every other test whose
-#            program holds an edited item of the runtime, which can be over a thousand:
-#            run the tests of what you edited by name first, as in the first form.
-#            SMELT_PARITY_SAMPLE is the most tests to run, if set. It exits with status 3
-#            when tests are left out: those are not checked. Run it again for the next
-#            ones, or with --all for all of them. --list only prints the tests.
+#   changed  did my edit break a test? Runs the tests of the three suites that an edit
+#            can concern, on this machine or since main last passed, and no other:
+#            - an edit of the runtime concerns the programs that ran the edited code.
+#              Main's CI records what each program ran, and so does each run here
+#              (crates/smelt-parity-tests, "Which tests an edit of the runtime
+#              concerns"). The edited runtime is also compiled in each combination of
+#              items a program can need.
+#            - for an edit of anything else, every program is generated and looked up
+#              among those that passed. Of the ones not there it runs the fewest that
+#              together have every piece of generated code no passed program had
+#              (scripts/parity_pick.py).
+#            It says how many tests that is and why. SMELT_PARITY_SAMPLE is the most to
+#            run, if set. It exits with status 3 when something is left out: that is not
+#            checked. Run it again for the next ones, or with --all for all of them.
+#            --list only prints the tests. CI runs every test, whatever this one says.
 #
 # The suites build from `smelt-parity-tests`, which does not depend on the compiler,
 # so an edit to it rebuilds `smelt` alone. `cargo test -p smelt-transpiler`, which
@@ -37,12 +42,25 @@ case "${1:-}" in
   *) usage ;;
 esac
 
+runtime=crates/smelt-runtime/src/runtime
+# `smelt` reads the runtime where it is, so an edit there needs no rebuild of it.
+if [ "$1" = changed ]; then export SMELT_RUNTIME_DIR=${SMELT_RUNTIME_DIR:-$PWD/$runtime}; fi
+# Whether `smelt` was built from every source but the runtime as it is now.
+current() {
+  local source bin=${CARGO_TARGET_DIR:-target}/debug/smelt
+  [ -f "$bin.d" ] || return 1
+  for source in $(sed 's/^[^:]*: //' "$bin.d"); do
+    case "$source" in "$PWD/$runtime/"*) ;; *) [ "$bin" -nt "$source" ] || return 1 ;; esac
+  done
+}
 if [ -z "${SMELT_BIN:-}" ]; then
   # `changed` generates every program: barely optimized, `smelt` does that several
   # times faster, which repays its slower rebuild. A few named tests do not.
   level=0
   if [ "$1" = changed ]; then level=1; fi
-  "${cargo[@]}" build --config "profile.dev.opt-level=$level" -p smelt-transpiler --bin smelt
+  if [ "$1" != changed ] || ! current; then
+    "${cargo[@]}" build --config "profile.dev.opt-level=$level" -p smelt-transpiler --bin smelt
+  fi
   SMELT_BIN=${CARGO_TARGET_DIR:-target}/debug/smelt
 fi
 SMELT_BIN=$(realpath "$SMELT_BIN")
@@ -66,6 +84,7 @@ known_on_main() {
       python3 scripts/parity_manifest.py merge --out "$dir/$sha.txt" "$dir/$sha"/*/*.txt >&2
       # Runs from before there were pieces have none.
       find "$dir/$sha" -name '*.pieces' -exec sort -u -o "$dir/$sha.pieces" {} +
+      find "$dir/$sha" -name '*.records' -exec cat {} + >"$dir/$sha.records"
     fi
     echo "$dir/$sha.txt"
     return
@@ -78,9 +97,92 @@ if [ -z "${SMELT_PARITY_MANIFEST_READ:-}" ]; then
 fi
 export SMELT_PARITY_MANIFEST_READ
 log=$(mktemp)
-trap 'rm -f "$log" "$log.err" "$log.new" "$log.pick"' EXIT
+work=$(mktemp -d)
+trap 'rm -rf "$log" "$log".* "$work"' EXIT
+touch "$log.records" "$log.listed" "$log.run" "$log.asked" "$log.unbuilt"
+
+# What each program ran, for the checkout it did so in: of the last check here, or of
+# main. The first of them that only the runtime differs from, or else main's.
+kept=$PWD/target/parity/checked
+tree=$(cp "$(git rev-parse --git-path index)" "$log.index" && export GIT_INDEX_FILE=$log.index && git add -A && git write-tree)
+other_edits() {
+  git diff --name-only "$1" "$tree" -- . ":!$runtime" ':!crates/smelt-transpiler/tests/*.rs' ':!*.md' \
+    ':!docs' ':!crates/smelt-parity-tests' ':!scripts' ':!.github' ':!*_tests.rs' ':!crates/*/src/tests' | grep -q .
+}
+main=$(basename "${SMELT_PARITY_MANIFEST_READ:-none}" .txt)
+records='' base=''
+for from in "$(cat "$kept.tree" 2>/dev/null || true) $kept.records" "$main target/parity/$main.records"; do
+  if [ -s "${from#* }" ] && git cat-file -e "${from%% *}^{tree}" 2>/dev/null; then
+    base=${from%% *} records=${from#* }
+    other_edits "$base" || break
+  fi
+done
+tool() { "${CARGO_TARGET_DIR:-target}/debug/runtime-edit" "$@"; }
+only_runtime=
+if [ -n "$base" ]; then
+  "${cargo[@]}" build --quiet -p smelt-parity-tests --bin runtime-edit
+  mkdir "$work/old"
+  git archive "$base" "$runtime" crates/smelt-transpiler/tests | tar -x -C "$work/old"
+  other_edits "$base" || only_runtime=1
+fi
+# Compiles the edited runtime, and prints the tests to build for what no need of it has.
+compile_runtime() {
+  [ -n "$base" ] || return 0
+  tool checked "$work/old" "$PWD" >"$log.checked" || return 1
+  # What no program of the last check had is still not compiled.
+  if [ "$records" = "$kept.records" ]; then cat "$kept.unbuilt" >>"$log.checked" 2>/dev/null || true; fi
+  python3 scripts/check_runtime_needs.py --since "$work/old/$runtime" --covering "$log.checked" >&2 || return 1
+  tool holders "$records" "$log.unbuilt" <target/runtime-needs/left
+}
+# Runs the named tests.
+check() {
+  [ "$#" -gt 0 ] || return 0
+  printf '%s\n' "$@" >>"$log.asked"
+  SMELT_PARITY_RECORDS=$log.records run_tests --exact "$@" | tee -a "$log.run"
+}
+# Ends the check; says what it left out, of the $1 tests the edit concerns that it did
+# not run and of the code no program it knows has.
+finish() {
+  if [ "$1" -gt 0 ] || [ -s "$log.unbuilt" ]; then
+    sed 's/^/not compiled, as no known program calls it: /' "$log.unbuilt" >&2
+    echo "NOT A FULL PASS: $1 tests the edit concerns not run, $(wc -l <"$log.unbuilt") functions not compiled; for more tests run it again, or with --all" >&2
+    exit 3
+  fi
+  exit 0
+}
+keep() {
+  [ -n "$base" ] || return 0
+  sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' "$log.run" |
+    tool renew "$still" "$log.records" "$log.asked" "$work/old" "$PWD" >"$log.kept"
+  mv "$log.kept" "$kept.records"
+  cp "$log.unbuilt" "$kept.unbuilt"
+  echo "$tree" >"$kept.tree"
+}
+
+if [ -n "$only_runtime" ]; then
+  run_tests --list 2>/dev/null | sed -n 's/: test$//p' | sort -u >"$log.all"
+  tool pick "$records" "$work/old" "$PWD" <"$log.all" >"$log.picked"
+  mapfile -t picked < <(cut -f 1 "$log.picked")
+  count=${#picked[@]}
+  echo "only the runtime changed: $count of $(wc -l <"$log.all") tests to run"
+  cut -f 2 "$log.picked" | sort | uniq -c
+  if [ "${2:-}" = --list ]; then
+    printf '%s\n' "${picked[@]}"
+    exit
+  fi
+  if [ "${2:-}" != --all ]; then picked=("${picked[@]:0:${SMELT_PARITY_SAMPLE:-$count}}"); fi
+  left=$((count - ${#picked[@]}))
+  compile_runtime >"$log.built"
+  mapfile -t picked < <(printf '%s\n' "${picked[@]}" | cat - "$log.built" | sed '/^$/d' | awk '!seen[$0]++')
+  still=$records status=0
+  check "${picked[@]}" || status=$?
+  keep
+  [ "$status" -eq 0 ] || exit "$status"
+  finish "$left"
+fi
+
 # Apart, since a message in the middle of a result line hides that result.
-SMELT_PARITY_KNOWN_ONLY=1 SMELT_PARITY_NEW_PIECES=$log.new run_tests >"$log" 2>"$log.err" || true
+SMELT_PARITY_RECORDS=$log.listed SMELT_PARITY_KNOWN_ONLY=1 SMELT_PARITY_NEW_PIECES=$log.new run_tests >"$log" 2>"$log.err" || true
 total() { grep '^test result:' "$log" | grep -o "[0-9]* $1;" | awk '{ sum += $1 } END { print sum + 0 }'; }
 touch "$log.new"
 # A test may fail for another reason than its program, such as an error of its own.
@@ -95,33 +197,46 @@ fi
 grep -F "[parity-cache] manifest $SMELT_PARITY_MANIFEST_READ " "$log.err" | sort -u >&2 || true
 echo "looked at ${suites[*]}; no other suite, such as typescript_specialization_parity"
 echo "$count tests with a program not known to pass; $(($(total passed) + ${#failed[@]} - count)) tests with none"
-[ "$count" -gt 0 ] || exit 0
+if [ -n "$base" ]; then
+  still=$log.still
+  tool renew "$records" "$log.listed" /dev/null "$work/old" "$PWD" </dev/null >"$still"
+fi
 if [ "${2:-}" = --list ]; then
   printf '%s\n' "${changed[@]}"
   exit
 fi
+compile_runtime >"$log.built"
 
 picked=("${changed[@]}") after=()
 if [ "${2:-}" != --all ]; then
-  python3 scripts/parity_pick.py "$log.new" >"$log.pick"
-  mapfile -t picked < <({ printf '%s\n' "${failed[@]}"; sed '/^$/,$d' "$log.pick"; } | sed '/^$/d' | awk '!seen[$0]++')
-  mapfile -t after < <(sed '1,/^$/d' "$log.pick" | grep -vxFf <(printf '%s\n' "${picked[@]}") || true)
-  # Every piece passed somewhere already: the first of the changed ones.
-  if [ "${#picked[@]}" -eq 0 ]; then picked=("${changed[@]:0:24}"); fi
+  printf '%s\n' "${changed[@]}" | sed '/^$/d' >"$log.changed"
+  printf '%s\n' "${failed[@]}" | sed '/^$/d' >"$log.failed"
+  concerned=()
+  if [ -n "$base" ]; then
+    concerned=("$log.ran" "$log.ran_still")
+    tool pick "$records" "$work/old" "$PWD" <"$log.changed" 2>/dev/null >"$log.ran"
+    tool pick "$still" "$work/old" "$PWD" <"$log.changed" 2>/dev/null >"$log.ran_still"
+  fi
+  python3 scripts/parity_pick.py "$log.new" "$log.changed" "$log.failed" "${concerned[@]}" >"$log.pick"
+  mapfile -t picked < <(sed -n 's/^first\t//p' "$log.pick")
+  mapfile -t after < <(sed -n 's/^after\t//p' "$log.pick")
+  passes=$(grep -c '^passes' "$log.pick" || true)
+  count=$((count - passes))
+  echo "$passes of them hold an edited item of the runtime and did not run it: they pass as before"
   most=${SMELT_PARITY_SAMPLE:-$count}
   picked=("${picked[@]:0:most}")
   after=("${after[@]:0:most-${#picked[@]}}")
 fi
-sample=$((${#picked[@]} + ${#after[@]}))
+left=$((count - ${#picked[@]} - ${#after[@]}))
+mapfile -t picked < <(printf '%s\n' "${picked[@]}" | cat - "$log.built" | sed '/^$/d' | awk '!seen[$0]++')
 status=0
-run_tests --exact "${picked[@]}" || status=$?
-if [ "${#after[@]}" -gt 0 ]; then
-  [ "$status" -eq 0 ] || { echo "stopped: ${#after[@]} more tests hold a runtime item you edited" >&2; exit "$status"; }
-  echo "the runtime changed: ${#after[@]} more tests hold an edited item of it"
-  run_tests --exact "${after[@]}" || status=$?
+check "${picked[@]}" || status=$?
+if [ "$status" -eq 0 ] && [ "${#after[@]}" -gt 0 ]; then
+  echo "the runtime changed: ${#after[@]} more tests may have run an edited item of it"
+  check "${after[@]}" || status=$?
+elif [ "${#after[@]}" -gt 0 ]; then
+  echo "stopped: ${#after[@]} more tests may have run a runtime item you edited" >&2
 fi
-if [ "$sample" -lt "$count" ]; then
-  echo "NOT A FULL PASS: $((count - sample)) changed tests not run; run again for more, or with --all" >&2
-  [ "$status" -ne 0 ] || status=3
-fi
-exit "$status"
+keep
+[ "$status" -eq 0 ] || exit "$status"
+finish "$((left > 0 ? left : 0))"

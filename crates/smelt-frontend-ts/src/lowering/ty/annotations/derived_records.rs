@@ -20,7 +20,9 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::decls::types_iface::StructuralMembers;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
 use oxc::ast::ast::{Argument, CallExpression, Expression, TSType};
-use smelt_hir::{Field, FieldDecodeFacts, Item, Symbol, Type, TypeId, TypeParamDef, Visibility};
+use smelt_hir::{
+    Field, FieldDecodeFacts, Item, Step, Symbol, Type, TypeId, TypeParamDef, Visibility,
+};
 use smelt_ts_model::model::TsTupleElementKind;
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 use std::collections::HashMap;
@@ -635,13 +637,14 @@ impl ModuleBuilder<'_> {
     /// Append the type parameter names occurring in `ty`, without those a
     /// signature inside it lists as its own.
     pub(in crate::lowering) fn collect_type_params(&self, ty: TypeId, names: &mut Vec<Symbol>) {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { name }) => {
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::TypeParam { name } => {
                 if !names.contains(name) {
                     names.push(*name);
                 }
+                Step::Past
             }
-            Some(Type::Function(signature)) if !signature.type_params.is_empty() => {
+            Type::Function(signature) if !signature.type_params.is_empty() => {
                 let mut inside = Vec::new();
                 for part in signature.params.iter().chain([&signature.return_ty]) {
                     self.collect_type_params(*part, &mut inside);
@@ -651,13 +654,9 @@ impl ModuleBuilder<'_> {
                         names.push(name);
                     }
                 }
+                Step::Past
             }
-            Some(other) => {
-                for child in other.children() {
-                    self.collect_type_params(child, names);
-                }
-            }
-            None => {}
-        }
+            _ => Step::Into,
+        });
     }
 }

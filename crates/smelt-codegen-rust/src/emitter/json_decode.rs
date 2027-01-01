@@ -247,6 +247,9 @@ impl FunctionEmitter<'_> {
                     && self.dict_uses_smelt_record(*key)
                     && self.json_decodable(*value, position, judged)
             }
+            Some(Type::Union(_)) if self.mir.types.is_part_of_itself(ty) && !judged.insert(ty) => {
+                true
+            }
             Some(Type::Union(items)) => {
                 items.len() >= 2
                     && items
@@ -919,6 +922,10 @@ fn smelt_decode_throw(issue: SmeltDecodeIssue) -> Box<dyn ::std::error::Error> {
 
 /// Describe `ty` the way TypeScript spells it, for `expected …` messages.
 pub(crate) fn ts_type_text(mir: &Mir, ty: TypeId) -> String {
+    let declared = mir.types.recursion_name(ty);
+    if let Some(name) = declared.and_then(|name| mir.symbols.get(name)) {
+        return name.to_owned();
+    }
     match mir.types.get(ty) {
         Some(Type::Bool) => "boolean".to_owned(),
         Some(Type::Int) => "integer".to_owned(),

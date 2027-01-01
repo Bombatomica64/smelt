@@ -154,7 +154,7 @@ fn smelt_py_exit(program: impl FnOnce() -> Result<(), Box<dyn ::std::error::Erro
         Err(panic) => ::std::panic::resume_unwind(panic),
     };
     // @smelt:else
-    //= let ended = program();
+//=     let ended = program();
     // @smelt:end
     ended.map_or_else(|error| smelt_py_exit_status(&*error).into(), |()| ::std::process::ExitCode::SUCCESS)
 }

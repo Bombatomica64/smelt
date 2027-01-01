@@ -34,10 +34,7 @@ pub fn seen_in_place(
 /// Whether `ty` holds a callable anywhere.
 #[must_use]
 pub fn holds_callable(types: &TypeInterner, ty: TypeId) -> bool {
-    types.get(ty).is_some_and(|kind| {
-        matches!(kind, Type::Function(_))
-            || kind.children().any(|child| holds_callable(types, child))
-    })
+    types.holds(ty, |kind| matches!(kind, Type::Function(_)))
 }
 
 /// Whether a property stored at type `held` can be seen at the wider type

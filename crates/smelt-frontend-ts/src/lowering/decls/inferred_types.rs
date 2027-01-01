@@ -6,7 +6,7 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::{GeneratorYieldAccumulator, ModuleBuilder};
 use oxc::span::GetSpan;
-use smelt_hir::{Body, ErasureReason, ExprKind, Stmt, Type};
+use smelt_hir::{Body, ErasureReason, ExprKind, Step, Stmt, Type};
 
 impl ModuleBuilder<'_> {
     /// The type a closure body's `return` statements join to, if any.
@@ -208,23 +208,21 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` is or holds an erased (`Unknown`) part.
     pub(in crate::lowering) fn type_mentions_unknown(&self, ty: smelt_hir::TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Unknown) | None => true,
-            Some(other) => other
-                .children()
-                .any(|child| self.type_mentions_unknown(child)),
-        }
+        self.ctx
+            .krate
+            .types
+            .holds(ty, |kind| matches!(kind, Type::Unknown))
     }
 
     /// Whether `ty` holds a `void` (`undefined`) value that is not an optional's
     /// absence: TypeScript's `void` result is a value it declines to describe.
     /// What a function type returns is not a value held there.
     pub(in crate::lowering) fn type_mentions_void(&self, ty: smelt_hir::TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::None(_)) | None => true,
-            Some(Type::Function(_)) => false,
-            Some(other) => other.children().any(|child| self.type_mentions_void(child)),
-        }
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::None(_) => Step::Found,
+            Type::Function(_) => Step::Past,
+            _ => Step::Into,
+        })
     }
 
     /// Infer the concrete generator carrier produced by an unannotated body.
@@ -248,21 +246,6 @@ impl ModuleBuilder<'_> {
                 ExprKind::GeneratorYield { value }
                 | ExprKind::GeneratorYieldDelegated { value, .. } => {
                     Some(Self::expr_ty(body, *value))
-                }
-                ExprKind::GeneratorDelegate { generator } => {
-                    match self.ctx.krate.types.get(Self::expr_ty(body, *generator)) {
-                        Some(
-                            Type::Generator { yield_ty, .. }
-                            | Type::List(yield_ty)
-                            | Type::Set(yield_ty),
-                        ) => Some(*yield_ty),
-                        Some(Type::String) => Some(self.ctx.krate.types.intern(Type::String)),
-                        Some(Type::Tuple(items)) => {
-                            let items = items.clone();
-                            Some(self.joined_inferred_type(items))
-                        }
-                        _ => None,
-                    }
                 }
                 _ => None,
             };

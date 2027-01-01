@@ -103,7 +103,7 @@ impl ModuleBuilder<'_> {
             }
             let parameters = self.annotated_parameter_types(function);
             for store in of_function {
-                let ty = self.store_type(&store, &parameters);
+                let ty = self.store_type(&store, &parameters).or_else(|| self.attribute_container_type(class_name, store.name, store.value?));
                 if let Some(found) = ty.filter(|_| store.annotation.is_some()) {
                     declared.entry(store.name).or_insert(found);
                 }

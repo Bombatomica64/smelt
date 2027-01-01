@@ -3044,6 +3044,12 @@ fn structured_clone_typed() -> TestResult {
     verify_node_parity("structured_clone_typed")
 }
 
+/// `structuredClone` in a program that has no string.
+#[test]
+fn structured_clone_without_strings() -> TestResult {
+    verified_program("structured_clone_without_strings", &[]).map(drop)
+}
+
 /// A `static get`/`static set` pair runs on `Class.name` reads and on
 /// `Class.name = v`, `+=` and `++` writes. Static accessors were refused.
 #[test]

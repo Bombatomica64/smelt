@@ -30,6 +30,99 @@ pub(super) enum Source {
 
 /// Programs whose generic bodies need no erased runtime.
 const TYPED: &[(Source, &str)] = &[
+    // The class of an arm says what its `__eq__` answers for another arm, both as
+    // Python values.
+    (
+        Source::Py,
+        r"
+class Any:
+    def __eq__(self, other: object) -> bool:
+        return True
+
+
+class Stone:
+    pass
+
+
+def same(one: Any | Stone, other: Any | Stone) -> bool:
+    return one == other
+
+
+print(same(Stone(), Any()))
+",
+    ),
+    // So does the class of a part of an arm.
+    (
+        Source::Py,
+        r"
+class Metre:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Foot)
+
+
+class Foot:
+    pass
+
+
+def same(one: list[Metre] | list[Foot], other: list[Metre] | list[Foot]) -> bool:
+    return one == other
+
+
+print(same([Metre()], [Foot()]))
+",
+    ),
+    (
+        Source::Py,
+        r"
+class Metre:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Foot)
+
+
+class Foot:
+    pass
+
+
+def same(
+    one: list[Metre | None] | list[Foot | None],
+    other: list[Metre | None] | list[Foot | None],
+) -> bool:
+    return one == other
+
+
+print(same([Metre()], [Foot()]))
+",
+    ),
+    (
+        Source::Py,
+        r"
+from typing import NamedTuple
+
+
+class Metre:
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Foot)
+
+
+class Foot:
+    pass
+
+
+class Tall(NamedTuple):
+    height: Metre
+
+
+class Wide(NamedTuple):
+    width: Foot
+
+
+def same(one: Tall | Wide, other: Tall | Wide) -> bool:
+    return one == other
+
+
+print(same(Tall(Metre()), Wide(Foot())))
+",
+    ),
     // Moves, and the two outcomes of a branch.
     (
         Source::Ts,
@@ -748,98 +841,6 @@ const ERASED: &[(Source, &str)] = &[
     (
         Source::Ts,
         "class Sub { v: string = 'a'; }\nclass Box<T> { v: T; constructor(v: T) { this.v = v; } take(v: T): T { return v; } }\nclass Text extends Box<string> { take(v?: string): string { return v ?? this.v; } }\nexport function f<T>(box: Box<T>, v: T): T { return box.take(v); }\nconsole.log(f(new Text('a'), 'b'));\n",
-    ),
-    // Only the class of an arm knows what its `__eq__` answers for another arm.
-    (
-        Source::Py,
-        r"
-class Any:
-    def __eq__(self, other: object) -> bool:
-        return True
-
-
-class Stone:
-    pass
-
-
-def same(one: Any | Stone, other: Any | Stone) -> bool:
-    return one == other
-
-
-print(same(Stone(), Any()))
-",
-    ),
-    // So does only the class of a part of an arm.
-    (
-        Source::Py,
-        r"
-class Metre:
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, Foot)
-
-
-class Foot:
-    pass
-
-
-def same(one: list[Metre] | list[Foot], other: list[Metre] | list[Foot]) -> bool:
-    return one == other
-
-
-print(same([Metre()], [Foot()]))
-",
-    ),
-    (
-        Source::Py,
-        r"
-class Metre:
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, Foot)
-
-
-class Foot:
-    pass
-
-
-def same(
-    one: list[Metre | None] | list[Foot | None],
-    other: list[Metre | None] | list[Foot | None],
-) -> bool:
-    return one == other
-
-
-print(same([Metre()], [Foot()]))
-",
-    ),
-    (
-        Source::Py,
-        r"
-from typing import NamedTuple
-
-
-class Metre:
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, Foot)
-
-
-class Foot:
-    pass
-
-
-class Tall(NamedTuple):
-    height: Metre
-
-
-class Wide(NamedTuple):
-    width: Foot
-
-
-def same(one: Tall | Wide, other: Tall | Wide) -> bool:
-    return one == other
-
-
-print(same(Tall(Metre()), Wide(Foot())))
-",
     ),
     // Nothing prints a tuple of so many items.
     (

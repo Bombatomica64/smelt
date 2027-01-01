@@ -749,6 +749,20 @@ impl ModuleBuilder<'_> {
                     if let Some(items) = self.list_as_record(source, body) {
                         source = items;
                     }
+                    // Which arm a union holds, and so what it has to copy, its value says.
+                    let held = smelt_hir::type_normalize::peel_optional(
+                        &self.ctx.krate.types,
+                        Self::expr_ty(body, source),
+                    )
+                    .0;
+                    if matches!(self.ctx.krate.types.get(held), Some(Type::Union(_))) {
+                        let ty = self.erase_with(ErasureReason::DynamicOperator, "object spread");
+                        source = body.push_expr(Expr {
+                            kind: ExprKind::TypeAssert { value: source },
+                            ty,
+                            span: self.span(spread.span.start, spread.span.end),
+                        });
+                    }
                     let source_ty = Self::expr_ty(body, source);
                     spread_types.push((
                         source_ty,

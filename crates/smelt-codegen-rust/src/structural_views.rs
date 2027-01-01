@@ -182,10 +182,12 @@ pub(crate) mod cases;
 mod code;
 pub(crate) mod instance_of;
 mod nested;
+mod param_slots;
 
 use cases::{Case, Declared, Form, Method};
 pub(crate) use code::Code;
 pub(crate) use nested::params_of;
+use param_slots::ParamSlots;
 
 /// The Rust name of the view trait of a view target whose handle type is
 /// named `type_name`; claimed with the type
@@ -835,14 +837,17 @@ pub(crate) fn stored_arms<'mir>(mir: &'mir Mir, ty: &'mir TypeId) -> Option<&'mi
 /// or the same position inside matching `Optional`, array, tuple and
 /// dictionary-value types, or a union's arm and the arm it enters
 /// (`crate::union_arm_fit`). A generic record at two sets of type arguments is
-/// paired with itself.
+/// paired with itself, and in a slot over type parameters where `at_params` says so.
 fn for_each_record_pair(
     mir: &Mir,
     facts: &RecordFacts,
     source: TypeId,
     slot: TypeId,
     depth: u8,
-    pair: &mut impl FnMut(Symbol, Symbol),
+    (at_params, pair): (
+        &mut impl FnMut(TypeId, TypeId) -> bool,
+        &mut impl FnMut(Symbol, Symbol),
+    ),
 ) {
     if depth > 8 || source == slot {
         return;
@@ -861,23 +866,24 @@ fn for_each_record_pair(
         {
             pair(*from, *to);
         }
-        // A slot naming a type parameter is bound from the value instead.
-        (Some(Type::Class { name, .. }), Some(Type::Class { args, .. }))
-            if !args.iter().any(|arg| {
-                crate::generic_bindings::visit_type_params(mir, *arg, &mut |_| true)
-            }) =>
-        {
-            pair(*name, *name);
+        (Some(Type::Class { name, .. }), Some(Type::Class { args, .. })) => {
+            let is_param =
+                |arg: &TypeId| crate::generic_bindings::visit_type_params(mir, *arg, &mut |_| true);
+            // A slot naming a type parameter is bound from the value where that is a
+            // generic.
+            if !args.iter().any(is_param) || at_params(held, wanted) {
+                pair(*name, *name);
+            }
         }
         (Some(Type::List(from)), Some(Type::List(to))) => {
-            for_each_record_pair(mir, facts, *from, *to, deeper, pair);
+            for_each_record_pair(mir, facts, *from, *to, deeper, (at_params, pair));
         }
         (Some(Type::Dict(_, from)), Some(Type::Dict(_, to))) => {
-            for_each_record_pair(mir, facts, *from, *to, deeper, pair);
+            for_each_record_pair(mir, facts, *from, *to, deeper, (at_params, pair));
         }
         (Some(Type::Tuple(from)), Some(Type::Tuple(to))) if from.len() == to.len() => {
             for (from_item, to_item) in from.iter().zip(to) {
-                for_each_record_pair(mir, facts, *from_item, *to_item, deeper, pair);
+                for_each_record_pair(mir, facts, *from_item, *to_item, deeper, (at_params, pair));
             }
         }
         (Some(Type::Union(_)), _) | (_, Some(Type::Union(_))) => {
@@ -891,7 +897,7 @@ fn for_each_record_pair(
                     continue;
                 }
                 for fit in crate::union_arm_fit::fitting_arms(mir, facts, *arm, to) {
-                    for_each_record_pair(mir, facts, *arm, fit.arm, deeper, pair);
+                    for_each_record_pair(mir, facts, *arm, fit.arm, deeper, (at_params, pair));
                 }
             }
         }
@@ -1284,6 +1290,8 @@ pub(crate) struct StructuralViews {
     other_names: OtherNames,
     /// The records some object of which may have properties they do not declare.
     untyped_records: UntypedRecords,
+    /// The slots a record is handed to that it may cross to other type arguments in.
+    param_slots: ParamSlots,
 }
 
 /// The answer of [`crate::untyped_records`] for one program, found when it is asked for:
@@ -1542,6 +1550,12 @@ impl StructuralViews {
     /// Plan the views of `mir`: one `source -> target` conversion per value
     /// flow between two shapes that [`shares`].
     pub(crate) fn plan(mir: &Mir) -> Self {
+        Self::plan_at(mir, &HashSet::new())
+    }
+
+    /// [`Self::plan`], where the type parameters `erased` are known to be no Rust generics
+    /// ([`param_slots`]).
+    pub(crate) fn plan_at(mir: &Mir, erased: &HashSet<Symbol>) -> Self {
         let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new();
         // Every record type in declaration order: the object shapes, then
         // the classes a view can be built over that are not also listed as a
@@ -1574,8 +1588,10 @@ impl StructuralViews {
         let facts = RecordFacts::default();
         let assigned = code::Assigned::of(mir);
         let wrapped = crate::view_retarget::wrapped_records(mir);
+        let mut param_slots = ParamSlots::of(wrapped.clone());
         let mut see_flow = |source: TypeId, slot: TypeId| {
-            for_each_record_pair(mir, &facts, source, slot, 0, &mut |from, to| {
+            let mut at_params = |held, wanted| param_slots.crosses(mir, (held, wanted), erased);
+            let mut see_pair = |from: Symbol, to: Symbol| {
                 if !judged.insert((from, to)) {
                     return;
                 }
@@ -1619,7 +1635,9 @@ impl StructuralViews {
                         }
                     }
                 }
-            });
+            };
+            let see = (&mut at_params, &mut see_pair);
+            for_each_record_pair(mir, &facts, source, slot, 0, see);
         };
         crate::classify::for_each_value_flow_into_parts(mir, &mut see_flow);
         for_each_generic_closure_flow(mir, &mut see_flow);
@@ -1835,6 +1853,7 @@ impl StructuralViews {
             closed,
             other_names,
             untyped_records,
+            param_slots,
         };
         crate::view_retarget::settle(mir, &views, &mut retargets);
         for target in &retargets {
@@ -1844,6 +1863,24 @@ impl StructuralViews {
         }
         views.retargets = retargets;
         views
+    }
+
+    /// The types that a record is seen at because a function erases the type parameters
+    /// its slot names.
+    pub(crate) fn erased_instances(&self) -> impl Iterator<Item = TypeId> + '_ {
+        self.param_slots.crossed()
+    }
+
+    /// Whether a record is handed to a slot over a type parameter that would need a
+    /// crossing this plan does not have if the parameter were no Rust generic.
+    pub(crate) fn has_waiting(&self, mir: &Mir) -> bool {
+        self.param_slots.has_waiting(mir)
+    }
+
+    /// Whether a record is handed to a slot that has other type arguments with the type
+    /// parameters `erased`, and this plan does not know.
+    pub(crate) fn waits_for(&self, mir: &Mir, erased: &HashSet<Symbol>) -> bool {
+        self.param_slots.wait_for(mir, erased)
     }
 
     /// Whether a container is stored to at another type than its own.

@@ -1,0 +1,21 @@
+{'b': [1, 2.5, {'c': None}], 'a': 'x', 'n': -3, 't': True} 2.5
+True False True
+{'b': [[2.5], 2.5, {'c': None}, 'new'], 'a': {'deep': {'er': [True]}}, 't': True} False
+{"b": [[2.5], 2.5, {"c": null}, "new"], "a": {"deep": {"er": [true]}}, "t": true} {
+  "b": [
+    1,
+    2.5,
+    {
+      "c": null
+    }
+  ],
+  "a": "x",
+  "n": -3,
+  "t": true
+}
+{'k': [1, None, 's', 1.5]} 3.5
+c [1, [2]] 3.0
+none; bool; int 2; float 0.75; S; list 1; dict a
+False True 4 2
+[[1, 2], [1, 2]] [[1, 2], [1, 2]]
+900

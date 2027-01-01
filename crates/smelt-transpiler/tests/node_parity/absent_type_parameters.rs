@@ -35,3 +35,10 @@ fn a_returned_type_parameter_keeps_its_absence() -> TestResult {
 fn only_a_value_that_can_be_absent_is_asked() -> TestResult {
     verify_node_parity("absent_type_parameter_values")
 }
+
+/// A missing value that a generic function asserts to be its `T` came back as `NaN`, and
+/// not as `undefined`, where `T` is `number`.
+#[test]
+fn a_missing_number_of_a_type_parameter_stays_missing() -> TestResult {
+    verify_node_parity("missing_number_of_a_type_parameter")
+}

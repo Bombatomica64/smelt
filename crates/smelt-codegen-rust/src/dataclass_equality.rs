@@ -18,7 +18,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Symbol, TypeId};
+use smelt_hir::{Step, Symbol, TypeId};
 use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::EmitError;
@@ -38,7 +38,7 @@ pub(crate) fn compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>>
     declared_compared_fields(mir, class).filter(|compared| {
         compared
             .iter()
-            .all(|field| type_has_value_equality(mir, field.ty, 0))
+            .all(|field| type_has_value_equality(mir, field.ty))
     })
 }
 
@@ -278,7 +278,7 @@ pub(crate) fn object_equality(
     own_type: &str,
 ) -> Result<String, EmitError> {
     let Some(method) = equality_method(mir, class) else {
-        return Ok("|_, _| None".to_owned());
+        return Ok("|_, _| SmeltPyAsked::Unwritten".to_owned());
     };
     let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin else {
         return Err(EmitError::new("a Python `==` is not an instance method"));
@@ -313,16 +313,41 @@ pub(crate) fn object_equality(
                 mir.types.get(function.return_ty),
                 Some(smelt_hir::Type::Optional(..))
             ) {
-                call
+                format!("{call}.map_or(SmeltPyAsked::Declined, SmeltPyAsked::Answer)")
             } else {
-                format!("Some({call})")
+                format!("SmeltPyAsked::Answer({call})")
             }
         }
-        None => "None".to_owned(),
+        None => "SmeltPyAsked::Unwritten".to_owned(),
     };
     Ok(format!(
-        "|smelt_value, smelt_other| {{ if let Some(smelt_right) = <{related} as SmeltPyTyped>::from_py_value(smelt_other) {{ let smelt_left = {left}; return Some({compared}); }} {other} }}"
+        "|smelt_value, smelt_other| {{ if let Some(smelt_right) = <{related} as SmeltPyTyped>::from_py_value(smelt_other) {{ let smelt_left = {left}; return SmeltPyAsked::Answer({compared}); }} {other} }}"
     ))
+}
+
+/// The named tuple that `class` is, or is below.
+pub(crate) fn named_tuple_of(mir: &Mir, class: Symbol) -> Option<&MirClass> {
+    let order = mir.class_mro(class);
+    let mut classes = order.iter().filter_map(|name| mir.class_named(*name));
+    classes.find(|above| {
+        let mut protocols = above.protocols.iter();
+        protocols.any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyNamedTuple))
+    })
+}
+
+/// Whether some class of the program is a named tuple.
+pub(crate) fn has_named_tuple(mir: &Mir) -> bool {
+    let mut classes = mir.classes.iter();
+    classes.any(|class| named_tuple_of(mir, class.name).is_some())
+}
+
+/// Whether some named tuple, or enum whose members are `int`s or `str`s, writes an
+/// `__eq__`.
+pub(crate) fn writes_a_builtin_equality(mir: &Mir) -> bool {
+    mir.classes.iter().any(|class| {
+        (crate::int_enums::enum_data(class).is_some() || named_tuple_of(mir, class.name).is_some())
+            && equality_method(mir, class.name).is_some()
+    })
 }
 
 /// The method two instances of `class` compare with, when `==` runs one.
@@ -448,24 +473,20 @@ pub(crate) fn holds_class(mir: &Mir, ty: TypeId, class: Symbol) -> bool {
 /// Whether values of `ty` compare by value with `==` in generated Rust: no
 /// callable and no erased value anywhere in the type. One of a type parameter
 /// compares as its type argument does, which the impl's `where` clause asks.
-fn type_has_value_equality(mir: &Mir, ty: TypeId, depth: u32) -> bool {
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
+fn type_has_value_equality(mir: &Mir, ty: TypeId) -> bool {
     use smelt_hir::Type;
-    if depth > 32 {
-        return false;
-    }
-    match mir.types.get(ty) {
-        Some(Type::Function(_) | Type::Unknown | Type::Future(_) | Type::Generator { .. })
-        | None => false,
-        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
-            type_has_value_equality(mir, *item, depth.saturating_add(1))
-        }
-        Some(Type::Dict(key, value)) => {
-            type_has_value_equality(mir, *key, depth.saturating_add(1))
-                && type_has_value_equality(mir, *value, depth.saturating_add(1))
-        }
-        Some(Type::Tuple(items) | Type::Union(items)) => items
-            .iter()
-            .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
-        Some(_) => true,
-    }
+    !mir.types.search(ty, |_, kind| match kind {
+        Type::Function(_) | Type::Unknown | Type::Future(_) | Type::Generator { .. } => Step::Found,
+        Type::List(_)
+        | Type::Set(_)
+        | Type::Optional(..)
+        | Type::Dict(..)
+        | Type::Tuple(_)
+        | Type::Union(_) => Step::Into,
+        _ => Step::Past,
+    })
 }

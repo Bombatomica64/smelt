@@ -142,6 +142,12 @@ fn library_shutil() -> TestResult {
     verified_program("library_shutil").map(drop)
 }
 
+/// A path of `shutil` that is a literal, in a program that needs nothing else of it.
+#[test]
+fn library_shutil_literal_paths() -> TestResult {
+    verified_program("library_shutil_literal_paths").map(drop)
+}
+
 /// Behaviour, against `CPython`: a change of `os.environ` reaches `shutil.which`, the
 /// folder of `tempfile`, the width of a help text and a program that is run.
 #[test]

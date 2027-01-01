@@ -159,11 +159,11 @@ jobs:
             --messages clippy.json --cargo-status "$status"
 
       # The feature set README.md recommends besides the default, a
-      # TypeScript-only CLI. Deny-level lints (dead code behind a feature) fail
+      # TypeScript-only CLI, linted as `scripts/check.sh --ts` does. Deny-level lints fail
       # it; nothing else builds it.
       - name: Feature sets compile (no Python)
         if: ${{ !cancelled() }}
-        run: cargo check -p smelt-transpiler --lib --no-default-features
+        run: cargo clippy -p smelt-transpiler --lib --no-default-features
 
       # `scripts/parity.sh` builds the parity suites from smelt-parity-tests,
       # which depends on no compiler crate. Nothing else here builds them so.
@@ -360,7 +360,9 @@ jobs:
 
       - name: Record this run's parity passes
         if: ${{ github.event_name != 'pull_request' }}
-        run: echo "SMELT_PARITY_MANIFEST_WRITE=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.txt" >> "$GITHUB_ENV"
+        run: |
+          echo "SMELT_PARITY_MANIFEST_WRITE=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.txt" >> "$GITHUB_ENV"
+          echo "SMELT_PARITY_RECORDS=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.records" >> "$GITHUB_ENV"
 
       - name: Tests (nextest partition)
         env:
@@ -387,6 +389,7 @@ jobs:
           path: |
             target/parity/keys-${{ matrix.shard }}.txt
             target/parity/keys-${{ matrix.shard }}.pieces
+            target/parity/keys-${{ matrix.shard }}.records
           retention-days: 3
           if-no-files-found: error
 

@@ -10,7 +10,7 @@
 //! A bare number never comes here: `a == b` of two numbers is IEEE equality in
 //! JavaScript too.
 
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Language, Type, TypeId};
 
 use super::super::{FunctionEmitter, list_read_expr};
 use crate::EmitError;
@@ -38,6 +38,8 @@ pub(super) enum ContentsRule {
     Dict(TypeId),
     /// Two values of this type, either of which may be absent.
     Optional(TypeId),
+    /// Two containers of Python's library, by their items of this type.
+    Collection(TypeId),
 }
 
 impl FunctionEmitter<'_> {
@@ -62,8 +64,52 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(key, value)) if self.has_property_keys(*key) => {
                 ContentsRule::Dict(*value)
             }
+            Some(Type::Dict(_, value)) if self.nests_function(*value) => ContentsRule::Dict(*value),
             Some(Type::Optional(inner, _)) => ContentsRule::Optional(*inner),
+            Some(Type::Class { .. }) => match self.compared_collection_item(ty) {
+                Some(item) if self.nests_function(item) => ContentsRule::Collection(item),
+                _ => ContentsRule::Native,
+            },
             _ => ContentsRule::Native,
+        }
+    }
+
+    /// The test that `left` and `right`, references to two Python values of type
+    /// `ty`, are one item of a container, for a type Rust has no `==` for: a type
+    /// parameter asks its argument, and a function is equal to itself only.
+    pub(in crate::emitter) fn item_test(
+        &self,
+        ty: TypeId,
+        left: &RustExpr,
+        right: &RustExpr,
+    ) -> Result<Option<String>, EmitError> {
+        if self.asks_argument_equality(ty) {
+            return Ok(Some(format!(
+                "{}.smelt_is_or_eq({})",
+                left.tight(),
+                right.delimited()
+            )));
+        }
+        if self.function.language != Language::Python || !self.nests_function(ty) {
+            return Ok(None);
+        }
+        let test = self.structural_leaf_equality_in(left, right, ty, Scope::Body)?;
+        Ok(Some(test.delimited().to_owned()))
+    }
+
+    /// Whether `ty` is a function, or holds one where [`ContentsRule`] walks
+    /// down to it.
+    fn nests_function(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Function(_)) => true,
+            Some(Type::List(item) | Type::Optional(item, _) | Type::Dict(_, item)) => {
+                self.nests_function(*item)
+            }
+            Some(Type::Tuple(items)) => items.iter().any(|item| self.nests_function(*item)),
+            Some(Type::Class { .. }) => self
+                .compared_collection_item(ty)
+                .is_some_and(|item| self.nests_function(item)),
+            _ => false,
         }
     }
 
@@ -132,9 +178,10 @@ impl FunctionEmitter<'_> {
             ContentsRule::Record | ContentsRule::Number => true,
             ContentsRule::Function | ContentsRule::LiveRecord => false,
             ContentsRule::Tuple(items) => items.iter().all(|item| self.contents_stay_typed(*item)),
-            ContentsRule::List(item) | ContentsRule::Dict(item) | ContentsRule::Optional(item) => {
-                self.contents_stay_typed(item)
-            }
+            ContentsRule::List(item)
+            | ContentsRule::Dict(item)
+            | ContentsRule::Optional(item)
+            | ContentsRule::Collection(item) => self.contents_stay_typed(item),
         }
     }
 
@@ -209,6 +256,14 @@ impl FunctionEmitter<'_> {
                 RustExpr::loose(format!(
                     "{left_receiver}.len() == {right_receiver}.len() && {left_receiver}.iter().all(|(smelt_key, smelt_left_value)| {right_receiver}.get(&smelt_key).is_some_and(|smelt_right_value| {value_equal}))",
                     value_equal = value_equal.delimited()
+                ))
+            }
+            ContentsRule::Collection(item) => {
+                let item_equal = inside("smelt_left_item", "smelt_right_item", item)?;
+                RustExpr::loose(format!(
+                    "{left_receiver}.equals_by({}, |smelt_left_item, smelt_right_item| {})",
+                    right.looked_at().delimited(),
+                    item_equal.delimited()
                 ))
             }
             ContentsRule::Optional(inner) => {

@@ -1,0 +1,16 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    { "name": "a_list_of_itself", "pairs": { "A-B": ["all", true, "A-B"] }, "asks": [["A-B", "relates"]] },
+    { "name": "an_arm_without_a_place", "pairs": { "B-A": ["all", "B-A", false] }, "asks": [["B-A", "refused"], ["B-A", "refused"]] },
+    { "name": "through_each_other", "pairs": { "A-B": "C-D", "C-D": "A-B" }, "asks": [["A-B", "relates"], ["C-D", "relates"]] },
+    { "name": "taken_back_with_what_it_rests_on", "pairs": { "A-B": ["all", "C-D", false], "C-D": "A-B" }, "asks": [["A-B", "refused"], ["C-D", "refused"]] },
+    { "name": "asked_again_and_still_right", "pairs": { "A-B": ["all", "C-D", false], "C-D": ["any", "A-B", true] }, "asks": [["A-B", "refused"], ["C-D", "relates"]] },
+    { "name": "the_first_choice_rests_on_a_refused_pair", "pairs": { "A-B": ["any", ["all", "C-D", false], "E-F"], "C-D": "E-F", "E-F": ["all", "C-D", false] }, "asks": [["A-B", "refused"], ["E-F", "refused"], ["C-D", "refused"]] },
+    { "name": "the_second_arm_takes_it", "pairs": { "A-B": ["any", "C-D", ["all", true, "A-B"]], "C-D": ["all", "A-B", false] }, "asks": [["A-B", "relates"], ["C-D", "refused"]] },
+    { "name": "a_refusal_inside_stays", "pairs": { "A-B": ["any", "C-D", true], "C-D": false }, "asks": [["A-B", "relates"], ["C-D", "refused"]] },
+    { "name": "three_deep", "pairs": { "A-B": "C-D", "C-D": "E-F", "E-F": ["all", "C-D", "G-H"], "G-H": ["any", false, "A-B"] }, "asks": [["A-B", "relates"], ["G-H", "relates"]] },
+    { "name": "three_deep_with_one_unlike_part", "pairs": { "A-B": "C-D", "C-D": "E-F", "E-F": ["all", "C-D", "G-H"], "G-H": ["all", "A-B", false] }, "asks": [["A-B", "refused"], ["E-F", "refused"], ["C-D", "refused"]] },
+    { "name": "no_cycle", "pairs": { "A-B": ["all", "C-D", true], "C-D": true }, "asks": [["C-D", "relates"], ["A-B", "relates"]] }
+  ]
+}

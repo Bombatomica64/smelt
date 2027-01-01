@@ -103,10 +103,10 @@ impl<K: Clone + Eq + ::std::hash::Hash + 'static, V: Clone + 'static> SmeltPyVie
 }
 // @smelt:end
 // @smelt:if py_collections
-//~ The three mappings of `collections`, one `IndexMap` each.
+//~ The three mappings of `collections`, one `SmeltPyKeyed` each.
 macro_rules! smelt_py_viewed_mapping {
     ($($mapping:ident<K $(, $value:ident)?> of $held:ty, $ordered:literal;)*) => { $(
-        impl<K: Clone + Eq + ::std::hash::Hash + 'static $(, $value: Clone + 'static)?> SmeltPyViewedDict for $mapping<K $(, $value)?> {
+        impl<K: Clone + SmeltKey + 'static $(, $value: Clone + 'static)?> SmeltPyViewedDict for $mapping<K $(, $value)?> {
             type Key = K;
             type Value = $held;
             const ORDERED: bool = $ordered;

@@ -10,7 +10,7 @@ use super::render_scope::RenderScope;
 use super::*;
 use crate::rust::RustExpr;
 use crate::union_arm_fit::{ArmFit, LiteralTest};
-use smelt_hir::type_normalize::peel_optional;
+use smelt_hir::{Step, type_normalize::peel_optional};
 
 /// How a value goes into a union, or a union becomes a value of another type.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +93,8 @@ enum ArmTest {
     Length(usize),
     /// It is an empty array.
     Empty,
+    /// It is an instance of this class, below the one of its arm.
+    InstanceOf(Symbol),
 }
 
 /// How the value of an arm is converted.
@@ -318,6 +320,12 @@ impl FunctionEmitter<'_> {
                 return Ok(Some(index));
             }
         }
+        if let Some(index) = members
+            .iter()
+            .position(|member| self.fits_as_tuple(source, *member))
+        {
+            return Ok(Some(index));
+        }
         // An enum of string literals is a text.
         if matches!(types.get(source), Some(Type::Variants(_)))
             && let Some(index) = only(&|member| types.get(member).is_some_and(Type::is_text))
@@ -502,6 +510,21 @@ impl FunctionEmitter<'_> {
                 settled = true;
                 continue;
             }
+            let below = self.arms_below(held, wanted);
+            if !below.is_empty() {
+                projected
+                    .arms
+                    .extend(below.into_iter().map(|(into, class)| ProjectedArm {
+                        from,
+                        held,
+                        test: ArmTest::InstanceOf(class),
+                        into: Some(into),
+                        how: ArmConversion::Converted,
+                    }));
+                projected.excluded.push(from);
+                settled = true;
+                continue;
+            }
             // A string-keyed RECORD arm (`cond ? { .. } : SKIP_ITEM`) is an
             // object literal the target can still hold: it goes in the way a
             // lone record would.
@@ -628,6 +651,56 @@ impl FunctionEmitter<'_> {
         });
         let found = below.next()?;
         below.next().is_none().then_some(found)
+    }
+
+    /// The arms of `wanted` that are classes below `held`, each with its class, where
+    /// an instance names its own; empty where it does not.
+    fn arms_below(&self, held: TypeId, wanted: &[TypeId]) -> Vec<(usize, Symbol)> {
+        let class_of = |ty| match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => Some(*name),
+            _ => None,
+        };
+        let Some(above) = class_of(held) else {
+            return Vec::new();
+        };
+        let below = wanted.iter().enumerate().filter_map(|(index, arm)| {
+            let class = class_of(*arm).filter(|_| self.is_class_below(*arm, held))?;
+            self.tagged_instance_check(above, class)
+                .is_some()
+                .then_some((index, class))
+        });
+        below.collect()
+    }
+
+    /// Whether every value of the tuple type `source` is one of the tuple type
+    /// `target` in Python, item by item: `(True, None)` of `tuple[int, str | None]`.
+    pub(super) fn fits_as_tuple(&self, source: TypeId, target: TypeId) -> bool {
+        crate::stdlib::is_python(self.mir)
+            && matches!(
+                (self.mir.types.get(source), self.mir.types.get(target)),
+                (Some(Type::Tuple(from)), Some(Type::Tuple(to)))
+                    if from.len() == to.len()
+                        && from.iter().zip(to).all(|(one, other)| self.fits_as_item(*one, *other))
+            )
+    }
+
+    /// Whether every value of `source` is one of `target`, for the items of a tuple.
+    fn fits_as_item(&self, source: TypeId, target: TypeId) -> bool {
+        if source == target {
+            return true;
+        }
+        match (self.mir.types.get(source), self.mir.types.get(target)) {
+            (Some(Type::Union(arms)), _) => arms.iter().all(|arm| self.fits_as_item(*arm, target)),
+            (Some(Type::Optional(from, _)), Some(Type::Optional(to, _))) => {
+                self.fits_as_item(*from, *to)
+            }
+            (Some(Type::None(_)), Some(Type::Optional(..)))
+            | (Some(Type::Bool), Some(Type::PyInt | Type::Float))
+            | (Some(Type::PyInt), Some(Type::Float)) => true,
+            (_, Some(Type::Optional(to, _))) => self.fits_as_item(source, *to),
+            (_, Some(Type::Union(arms))) => arms.iter().any(|arm| self.fits_as_item(source, *arm)),
+            _ => self.is_class_below(source, target) || self.fits_as_tuple(source, target),
+        }
     }
 
     /// The ways from the arms `members` of a union to a value of `target`, no
@@ -844,27 +917,31 @@ impl FunctionEmitter<'_> {
     /// value is one of any optional.
     fn elements_may_agree(&self, held: TypeId, wanted: TypeId) -> bool {
         let types = &self.mir.types;
-        let (from, to) = (peel_optional(types, held).0, peel_optional(types, wanted).0);
-        if from == to || to != wanted && matches!(types.get(from), Some(Type::None(_))) {
-            return true;
-        }
-        match (types.get(from), types.get(to)) {
-            (Some(Type::Union(arms)), _) => {
-                arms.iter().any(|arm| self.elements_may_agree(*arm, to))
+        types.search_pairs((held, wanted), |(own, other), _, _| {
+            let (from, to) = (peel_optional(types, own).0, peel_optional(types, other).0);
+            if from == to || to != other && matches!(types.get(from), Some(Type::None(_))) {
+                return Step::Found;
             }
-            (_, Some(Type::Union(arms))) => {
-                arms.iter().any(|arm| self.elements_may_agree(from, *arm))
+            match (types.get(from), types.get(to)) {
+                (Some(Type::Union(arms)), _) => {
+                    Step::Each(arms.iter().map(|arm| (*arm, to)).collect())
+                }
+                (_, Some(Type::Union(arms))) => {
+                    Step::Each(arms.iter().map(|arm| (from, *arm)).collect())
+                }
+                (Some(Type::List(from_item)), Some(Type::List(to_item))) => {
+                    Step::Each(vec![(*from_item, *to_item)])
+                }
+                (Some(Type::Tuple(_)), Some(Type::Tuple(_))) => {
+                    Step::found(self.as_another_array(from, to).is_some())
+                }
+                (Some(Type::Bool), Some(Type::PyInt | Type::Float))
+                | (Some(Type::PyInt), Some(Type::Float)) => {
+                    Step::found(crate::stdlib::is_python(self.mir))
+                }
+                _ => Step::found(self.is_class_below(from, to)),
             }
-            (Some(Type::List(from_item)), Some(Type::List(to_item))) => {
-                self.elements_may_agree(*from_item, *to_item)
-            }
-            (Some(Type::Tuple(_)), Some(Type::Tuple(_))) => {
-                self.as_another_array(from, to).is_some()
-            }
-            (Some(Type::Bool), Some(Type::PyInt | Type::Float))
-            | (Some(Type::PyInt), Some(Type::Float)) => crate::stdlib::is_python(self.mir),
-            _ => self.is_class_below(from, to),
-        }
+        })
     }
 
     /// The single arm of `targets` that instantiates the same named class or
@@ -1152,6 +1229,15 @@ impl FunctionEmitter<'_> {
             }
             ArmTest::Length(items) => format!(" if value.len() == {items}"),
             ArmTest::Empty => " if value.is_empty()".to_owned(),
+            ArmTest::InstanceOf(class) => {
+                let Some(Type::Class { name: above, .. }) = self.mir.types.get(arm.held) else {
+                    return Err(EmitError::new("internal: an instance is of no class"));
+                };
+                let is_one = self
+                    .tagged_instance_check(*above, *class)
+                    .ok_or_else(|| EmitError::new("internal: an instance names no class"))?;
+                format!(" if {}", is_one("value"))
+            }
         };
         let converted = match arm.how {
             ArmConversion::Moved => value,

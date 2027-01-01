@@ -41,7 +41,7 @@ use crate::own_params::listed;
 use crate::static_calls::{closures_of, returned_values, stored_values};
 use crate::{
     BinOp, Body, BodyId, ClosureExpr, Crate, ExprId, ExprKind, FunctionType, Item, Literal,
-    LocalId, Span, Stmt, Type, TypeId,
+    LocalId, Span, Step, Stmt, Type, TypeId,
 };
 
 /// Whether a call in `body`, or in a closure it makes, may answer a missing
@@ -142,12 +142,14 @@ fn declared_signature(krate: &Crate, body: &Body, callee: ExprId) -> Option<Func
 
 /// Whether a container of type `ty` holds an `item`.
 fn holds(krate: &Crate, ty: TypeId, item: TypeId) -> bool {
-    let kind = krate.types.get(ty);
-    kind.is_some_and(|kind| {
-        !matches!(kind, Type::Function(_))
-            && kind
-                .children()
-                .any(|part| part == item || holds(krate, part, item))
+    krate.types.search(ty, |part, kind| {
+        if part == item && part != ty {
+            Step::Found
+        } else if matches!(kind, Type::Function(_)) {
+            Step::Past
+        } else {
+            Step::Into
+        }
     })
 }
 
