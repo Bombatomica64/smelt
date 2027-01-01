@@ -184,9 +184,15 @@ fn a_loop_takes_the_items_as_they_come() -> Result<(), String> {
             (1, 1),
         ),
         (
+            "(xs: Row[]): string[]",
+            "const out: string[] = []; xs.filter((r) => r.qty > 2).forEach((r) => { out.push(r.name); }); return out;",
+            (1, 1),
+        ),
+        // `ListWrites` takes two parameters to be maybe one list, whatever their items.
+        (
             "(xs: Row[], out: string[]): void",
             "xs.filter((r) => r.qty > 2).forEach((r) => { out.push(r.name); });",
-            (1, 1),
+            (0, 0),
         ),
         // The callback reads what the loop writes.
         (
