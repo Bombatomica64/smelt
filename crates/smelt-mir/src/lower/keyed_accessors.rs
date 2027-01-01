@@ -38,13 +38,13 @@ pub(super) fn has_getter_alone(krate: &Crate, languages: &HashMap<FileId, Langua
         })
     });
     is_indexed
-        && krate.items.iter().any(|item| match item {
-            Item::Class(class) => {
-                let mut own = class.descriptors.iter();
-                language_of(languages, class.span) != Language::Python
-                    && own.any(|found| !found.is_static && found.setter.is_none())
-            }
-            _ => false,
+        && krate.items.iter().any(|item| {
+            let Item::Class(class) = item else {
+                return false;
+            };
+            let mut own = class.descriptors.iter();
+            language_of(languages, class.span) != Language::Python
+                && own.any(|found| !found.is_static && found.setter.is_none())
         })
 }
 
@@ -145,8 +145,8 @@ impl LoweringCtx<'_> {
         property: &str,
         span: Span,
     ) -> Result<(), LowerError> {
-        let owner = self.krate.names.get(class);
-        let owner = owner.or_else(|| self.krate.symbols.get(class));
+        let spelled = self.krate.names.get(class);
+        let owner = spelled.or_else(|| self.krate.symbols.get(class));
         let message = format!(
             "Cannot set property {property} of #<{}> which has only a getter",
             owner.unwrap_or_default()
@@ -183,9 +183,11 @@ impl LoweringCtx<'_> {
     fn accessors_of(&self, class: Symbol) -> Vec<(Symbol, String)> {
         let mut found: Vec<(Symbol, String)> = Vec::new();
         for own in self.class_mro(class) {
-            let declared = self.krate.items.iter().find_map(|item| match item {
-                Item::Class(one) if one.name == own => Some(one),
-                _ => None,
+            let declared = self.krate.items.iter().find_map(|item| {
+                let Item::Class(one) = item else {
+                    return None;
+                };
+                (one.name == own).then_some(one)
             });
             for descriptor in declared.into_iter().flat_map(|one| &one.descriptors) {
                 let name = descriptor.name;

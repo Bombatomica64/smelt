@@ -62,8 +62,8 @@ pub(in crate::lower) fn declarations(
     let mut found = HashMap::new();
     for (key, body) in krate.instances.bodies() {
         let declared = key.item().and_then(|item| functions.get(&item));
-        if let (Some(declared), Some(own)) = (declared, functions.get(&body)) {
-            found.insert(*own, (*declared, TypeArguments::resolved(key.binding())));
+        if let (Some(function), Some(own)) = (declared, functions.get(&body)) {
+            found.insert(*own, (*function, TypeArguments::resolved(key.binding())));
         }
     }
     found
@@ -205,12 +205,12 @@ fn untold_calls(mir: &Mir, declared: &HashMap<FuncId, Declared>) -> Vec<Call> {
             if given.is_empty() {
                 continue;
             }
-            let tested = given.into_iter().map(|own| match own {
+            let tested = given.into_iter().map(|argument| match argument {
                 Given::Tested(at, names) => Some((at, names)),
                 Given::Unknown => None,
             });
-            let answered = mir.function(declaration.0).map(|own| own.return_ty);
-            let asked = body.locals.get(dest.index()).map(|own| own.ty);
+            let answered = mir.function(declaration.0).map(|called| called.return_ty);
+            let asked = body.locals.get(dest.index()).map(|local| local.ty);
             found.push(Call {
                 is_claimed: answered.and_then(|ty| mir.types.get(ty)) == Some(&Type::Unknown)
                     && asked.is_some_and(|ty| is_checked_at_once(&mir.types, ty)),
@@ -231,9 +231,10 @@ fn takes_names(types: &TypeInterner, ty: TypeId, noted: &LiteralTexts) -> bool {
     let Some(own) = types.get(ty) else {
         return true;
     };
-    let callback = match own {
-        Type::Function(callback) => Some(callback),
-        _ => None,
+    let callback = if let Type::Function(function) = own {
+        Some(function)
+    } else {
+        None
     };
     let parts: Vec<TypeId> = own.children().collect();
     noted.own.is_some()
@@ -388,11 +389,11 @@ fn change_call(
         };
         split.end(split.current, made)?;
         split.current = after;
-        let given = Operand::Move(Place::Local(own));
+        let result = Operand::Move(Place::Local(own));
         if is_claimed {
-            split.claim(answer, given, unwind)?;
+            split.claim(answer, result, unwind)?;
         } else {
-            split.assign(answer, Rvalue::Use(given))?;
+            split.assign(answer, Rvalue::Use(result))?;
         }
         ends.push(split.current);
     }

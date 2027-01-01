@@ -150,16 +150,19 @@ impl FunctionEmitter<'_> {
             .any(|text| matches!(text, Constant::StringUnits(_)));
         let cells = texts
             .iter()
-            .map(|text| match text {
-                Constant::String(value) if has_units => {
-                    Some(format!("SmeltLiteral::Text({value:?})"))
+            .map(|text| {
+                if let Constant::String(value) = text {
+                    return Some(if has_units {
+                        format!("SmeltLiteral::Text({value:?})")
+                    } else {
+                        format!("{value:?}")
+                    });
                 }
-                Constant::String(value) => Some(format!("{value:?}")),
-                Constant::StringUnits(units) => {
-                    let listed: Vec<_> = units.iter().map(|unit| format!("0x{unit:04X}")).collect();
-                    Some(format!("SmeltLiteral::Units(&[{}])", listed.join(", ")))
-                }
-                _ => None,
+                let Constant::StringUnits(units) = text else {
+                    return None;
+                };
+                let listed: Vec<_> = units.iter().map(|unit| format!("0x{unit:04X}")).collect();
+                Some(format!("SmeltLiteral::Units(&[{}])", listed.join(", ")))
             })
             .collect::<Option<Vec<_>>>()?;
         let is_shared = self.indexes_utf16();
@@ -182,9 +185,11 @@ impl FunctionEmitter<'_> {
 fn small_int_column(numbers: &[&Constant]) -> Option<Column> {
     let cells = numbers
         .iter()
-        .map(|number| match number {
-            Constant::PyInt(digits) => digits.parse::<i64>().ok().map(|small| small.to_string()),
-            _ => None,
+        .map(|number| {
+            let Constant::PyInt(digits) = number else {
+                return None;
+            };
+            digits.parse::<i64>().ok().map(|small| small.to_string())
         })
         .collect::<Option<Vec<_>>>()?;
     Some(Column {
@@ -195,9 +200,9 @@ fn small_int_column(numbers: &[&Constant]) -> Option<Column> {
     })
 }
 
-/// The `parts` of one entry: the only one as it is, two as a pair.
-fn together(parts: impl IntoIterator<Item = String>) -> String {
-    let parts: Vec<_> = parts.into_iter().collect();
+/// The parts of one entry: the only one as it is, two as a pair.
+fn together(written: impl IntoIterator<Item = String>) -> String {
+    let parts: Vec<_> = written.into_iter().collect();
     match parts.as_slice() {
         [only] => only.clone(),
         _ => format!("({})", parts.join(", ")),

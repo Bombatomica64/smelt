@@ -167,7 +167,7 @@ impl<'mir> NotedPlaces<'mir> {
         });
         own && noted.inside.iter().all(|(position, part)| {
             let inside = graph.known_part(place, *position);
-            inside.is_some_and(|own| self.place_holds_only(own, part))
+            inside.is_some_and(|there| self.place_holds_only(there, part))
         })
     }
 }

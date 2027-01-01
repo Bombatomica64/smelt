@@ -472,9 +472,9 @@ impl FunctionEmitter<'_> {
         };
         // What builds the container: a call on its type.
         let constants = match dict_types {
-            Some((key_ty, value_ty)) => {
+            Some(types) => {
                 let pairs: Vec<_> = entries.iter().map(|(key, held)| [key, held]).collect();
-                self.constant_entries(&pairs, [key_ty, value_ty])?
+                self.constant_entries(&pairs, types.into())?
             }
             None => None,
         };

@@ -71,12 +71,12 @@ impl FunctionEmitter<'_> {
         }
         let key = self.bound_key(index)?;
         let object = self.local_value(base)?;
-        let write =
+        let to_field =
             self.keyed_field_write_match((base_ty, &object), value_operand, &key, |field| {
                 self.assignment_place_target(&Place::Field { base, field })
             })?;
-        let write = match write {
-            Some(write) => write,
+        let write = match to_field {
+            Some(stored) => stored,
             None => {
                 self.undeclared_key_write((base_ty, &object), self.operand_ty(value_operand)?)?
             }

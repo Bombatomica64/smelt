@@ -179,8 +179,8 @@ fn is_faster_as_match(entries: &BTreeMap<TableKey, Option<Constant>>) -> bool {
     let count = entries.len();
     let ends = (entries.first_key_value(), entries.last_key_value());
     if let (Some((TableKey::Whole(first), _)), Some((TableKey::Whole(last), _))) = ends {
-        let is_close = usize::try_from(last.abs_diff(*first) / CLOSE_TOGETHER)
-            .is_ok_and(|shortest| shortest < count);
+        let is_close = u64::try_from(count)
+            .is_ok_and(|all| last.abs_diff(*first) < all.saturating_mul(CLOSE_TOGETHER));
         count <= MOST_NUMBERS_APART || (is_close && count <= MOST_NUMBERS)
     } else {
         (1..=MOST_TEXTS).contains(&count)
