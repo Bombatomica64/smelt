@@ -29,3 +29,14 @@ z 1
 a 2
 5 7 half one
 -.zero I+ -+Fine -+ -. V. -. 
+< > ? true 1 2
+constructor,valueOf,a
+[
+  true, true,
+  true, true,
+  true, true,
+  true
+]
+1 2 true
+true true
+true true

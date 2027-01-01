@@ -80,6 +80,38 @@ fn negative_numbers_are_constants() {
     assert_eq!(tables(source), ["signs"]);
 }
 
+/// A table is a `match` only up to the size where that is as fast as the container: fewer
+/// numbers far apart than numbers close together.
+#[test]
+fn a_large_table_keeps_the_container() {
+    let of_texts = |count: usize| {
+        let entries: String = (0..count).map(|n| format!("k{n}: {n}, ")).collect();
+        format!(
+            "const TABLE: Record<string, number> = {{ {entries} }};\n\
+             export function f(key: string): number {{ return TABLE[key] ?? 0; }}\n"
+        )
+    };
+    let of_numbers = |count: usize, step: usize| {
+        let entries: String = (0..count)
+            .map(|n| format!("[{}, {n}], ", n * step))
+            .collect();
+        format!(
+            "const TABLE = new Map<number, number>([{entries}]);\n\
+             export function f(key: number): number {{ return TABLE.get(key) ?? 0; }}\n"
+        )
+    };
+    for (source, is_match) in [
+        (of_texts(200), true),
+        (of_texts(201), false),
+        (of_numbers(300, 8), true),
+        (of_numbers(300, 9), false),
+        (of_numbers(8, 1000), true),
+        (of_numbers(9, 1000), false),
+    ] {
+        assert_eq!(tables(&source) == ["table"], is_match, "{source}");
+    }
+}
+
 /// A local that is one table or the other keeps the container of both.
 #[test]
 fn a_local_of_two_tables_keeps_both() {

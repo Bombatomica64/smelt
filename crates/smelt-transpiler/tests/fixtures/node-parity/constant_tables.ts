@@ -1,4 +1,6 @@
 // Module tables that are only asked for a key are a `match` in the generated Rust.
+import { EXPORTED, sign, WRITTEN, written } from "./tables.ts";
+
 const PRECEDENCE: Record<string, number> = { "||": 1, "&&": 2, "+": 10, "": 0.1, "é*/": -0, "\u{1F600}": NaN };
 const STATUS = new Map<number, string>([[200, "OK"], [404, "Not Found"], [-1, "minus"], [0, "zero"], [200, "Fine"]]);
 const KEYWORDS = new Set<string>(["if", "else", "if"]);
@@ -55,3 +57,21 @@ function counted(): string {
   return text;
 }
 console.log(counted());
+
+// A table that another module exports.
+function opposite(name: string): string { return EXPORTED[name === "left" ? "right" : "left"] ?? "?"; }
+WRITTEN["b"] = 2;
+console.log(sign("left"), opposite("left"), sign("up"), "right" in EXPORTED, written("a"), written("b"));
+
+// Names that every object inherits. Two tables of the same entries answer alike, and the
+// second one keeps its container. One entry has such a name itself.
+const ASKED: Record<string, number> = { constructor: 1, valueOf: 2, a: 3 };
+const WALKED: Record<string, number> = { constructor: 1, valueOf: 2, a: 3 };
+function alike(name: string): boolean {
+  return (ASKED[name] ?? -1) === (WALKED[name] ?? -1) && (name in ASKED) === (name in WALKED);
+}
+console.log(Object.keys(WALKED).join());
+console.log(["constructor", "valueOf", "a", "toString", "__proto__", "hasOwnProperty", ""].map(alike));
+console.log(ASKED["constructor"], ASKED["valueOf"], "constructor" in ASKED);
+console.log((ASKED["toString"] ?? -1) === (WALKED["toString"] ?? -1), (ASKED["__proto__"] ?? -1) === (WALKED["__proto__"] ?? -1));
+console.log("toString" in ASKED === "toString" in WALKED, "__proto__" in ASKED === "__proto__" in WALKED);

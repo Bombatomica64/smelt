@@ -31,8 +31,39 @@ use crate::{
 };
 use smelt_hir::{Language, Type, TypeId, UnaryOp};
 
-/// The most entries a table has: a `match` is compiled arm by arm.
-const MOST_ENTRIES: usize = 1024;
+// The limits below are where a `match` stops being faster than the container. Nanoseconds
+// for one lookup that finds its key, `rustc -C opt-level=3`, the least of 25 runs:
+//
+// | keys | entries | container | `match` |
+// | --- | ---: | ---: | ---: |
+// | words of 2 to 16 letters | 50 | 20 | 13 |
+// | | 200 | 23 | 17 |
+// | | 1,000 | 27 | 28 |
+// | words of 8 letters | 50 | 18 | 14 |
+// | | 200 | 21 | 19 |
+// | | 1,000 | 26 | 29 |
+// | numbers, one in 2 to 10 of their range | 12 to 1,000 | 9 | 3 to 5 |
+// | numbers, one in 12 of their range | 50 | 9 | 16 |
+// | numbers far apart | 6 | 9 | 6 to 8 |
+// | | 8 | 9 | 8 |
+// | | 50 | 9 | 15 |
+// | | 1,000 | 9 | 31 |
+//
+// Numbers that fill a tenth of their range or more become a jump table, others a search by
+// halves.
+
+/// The most entries of a table of strings.
+const MOST_TEXTS: usize = 200;
+
+/// The most entries of a table of numbers close together; no larger one was measured.
+const MOST_NUMBERS: usize = 1000;
+
+/// The most entries of a table of numbers far apart.
+const MOST_NUMBERS_APART: usize = 8;
+
+/// Numbers are close together when at least one in this many of their range is a key. The
+/// jump table ends at one in ten.
+const CLOSE_TOGETHER: u64 = 8;
 
 /// The largest whole number with no neighbour that rounds to it.
 const LARGEST_EXACT: f64 = 9_007_199_254_740_991.0;
@@ -137,12 +168,23 @@ fn listed(mir: &Mir, global: &MirGlobal) -> Option<ConstantTable> {
         }
         _ => return None,
     }
-    (1..=MOST_ENTRIES)
-        .contains(&entries.len())
-        .then_some(ConstantTable {
-            entries,
-            initializer,
-        })
+    is_faster_as_match(&entries).then_some(ConstantTable {
+        entries,
+        initializer,
+    })
+}
+
+/// Whether a `match` finds a key of `entries` at least as fast as a container would.
+fn is_faster_as_match(entries: &BTreeMap<TableKey, Option<Constant>>) -> bool {
+    let count = entries.len();
+    let ends = (entries.first_key_value(), entries.last_key_value());
+    if let (Some((TableKey::Whole(first), _)), Some((TableKey::Whole(last), _))) = ends {
+        let is_close = usize::try_from(last.abs_diff(*first) / CLOSE_TOGETHER)
+            .is_ok_and(|shortest| shortest < count);
+        count <= MOST_NUMBERS_APART || (is_close && count <= MOST_NUMBERS)
+    } else {
+        (1..=MOST_TEXTS).contains(&count)
+    }
 }
 
 /// What an initializer makes, when that is all it does.
