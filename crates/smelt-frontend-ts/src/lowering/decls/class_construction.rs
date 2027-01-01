@@ -155,11 +155,15 @@ impl ModuleBuilder<'_> {
                 // an empty `message` and `name`.
                 let string_ty = this.ctx.krate.types.intern(Type::String);
                 // `ErrorOptions.cause` is `unknown`, and so are the options that
-                // may hold it.
-                let options_ty = this.erase_with(ErasureReason::SourceUnknown, "ErrorOptions");
+                // may hold it: taken only where the program gives them.
+                let mut slots = vec![("message", string_ty)];
+                if this.ctx.error_options == crate::ErrorOptions::MaybeGiven {
+                    let options = this.erase_with(ErasureReason::SourceUnknown, "ErrorOptions");
+                    slots.push(("options", options));
+                }
                 let mut params = Vec::new();
                 let mut given = Vec::new();
-                for (name, held) in [("message", string_ty), ("options", options_ty)] {
+                for (name, held) in slots {
                     let name = this.ctx.krate.symbols.intern(name);
                     let ty = Type::Optional(held, smelt_hir::Absence::Undefined);
                     let ty = this.ctx.krate.types.intern(ty);

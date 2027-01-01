@@ -1,0 +1,7 @@
+a Error false undefined
+b Error false undefined
+c TypeError false undefined
+d TypeError true wrapped
+made Error true 7
+made Error true 7
+4 true true true
