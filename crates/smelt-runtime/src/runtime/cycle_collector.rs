@@ -220,12 +220,12 @@ impl SmeltCcEdges {
         if let Some(at) = cell.smelt_cc_slot().map(|slot| slot.0.get()).filter(|at| *at != SMELT_CC_NO_SLOT) {
             self.to.push(at);
         } else {
-            let at = self.share(::std::ptr::from_ref(cell).cast::<()>() as usize, hold);
+            let at = self.shared_cell(::std::ptr::from_ref(cell).cast::<()>() as usize, hold);
             self.node(at);
         }
     }
     //~ The number of the shared cell at `address`, held for the rest of the collection.
-    fn share(&mut self, address: usize, hold: impl FnOnce() -> ::std::rc::Rc<dyn SmeltCcCell>) -> usize {
+    fn shared_cell(&mut self, address: usize, hold: impl FnOnce() -> ::std::rc::Rc<dyn SmeltCcCell>) -> usize {
         *self.shared_at.entry(address).or_insert_with(|| { self.shared.push(hold()); self.first_shared + self.shared.len() - 1 })
     }
     //~ An edge to the node numbered `at`. One past the numbers is not reported, which
@@ -392,15 +392,6 @@ fn smelt_cc_release<C: SmeltCcCell + 'static>(cell: &::std::rc::Rc<C>, owns: imp
     });
     if due == Ok(true) { smelt_cc_due(); }
 }
-
-//~ The most elements a release scans to prove a container edge-free; a
-//~ longer container stays a candidate, so a drop never costs O(n).
-const SMELT_CC_LEAF_SCAN: usize = 64;
-
-//~ Whether some of the `count` erased `values` may own a traced edge.
-fn smelt_cc_any_edges<'values>(count: usize, mut values: impl Iterator<Item = &'values SmeltUnknown>) -> bool {
-    count > SMELT_CC_LEAF_SCAN || values.any(|value| matches!(value, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_)))
-}
 // @smelt:end
 
 //~ Record the edges a closure's captures will own, before it is created.
@@ -478,7 +469,7 @@ impl SmeltCcGraph {
     fn discover(&mut self, state: &SmeltCcState) {
         self.edges.first_shared = state.slots.len() + state.closures.len();
 // @smelt:if erased_cycles
-        for (address, cell) in &state.candidates { if let Some(cell) = cell.upgrade() { self.edges.share(*address, || cell); } }
+        for (address, cell) in &state.candidates { if let Some(cell) = cell.upgrade() { self.edges.shared_cell(*address, || cell); } }
 // @smelt:end
         for entry in &state.slots {
             let object = if let SmeltCcEntry::Object(object) = entry { object.upgrade() } else { None };
@@ -682,6 +673,17 @@ impl SmeltCcTrace for SmeltUnknown {
         if matches!(self, Self::Object(_) | Self::Array(_) | Self::Function(_)) { sink.keep(::std::mem::replace(self, Self::Undefined)); }
     }
 }
+
+// @smelt:if erased_cycles
+//~ The most elements a release scans to prove a container edge-free; a
+//~ longer container stays a candidate, so a drop never costs O(n).
+const SMELT_CC_LEAF_SCAN: usize = 64;
+
+//~ Whether some of the `count` erased `values` may own a traced edge.
+fn smelt_cc_any_edges<'values>(count: usize, mut values: impl Iterator<Item = &'values SmeltUnknown>) -> bool {
+    count > SMELT_CC_LEAF_SCAN || values.any(|value| matches!(value, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_)))
+}
+// @smelt:end
 
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltFieldStore<K, V> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for entry in self.entries.iter() { entry.key.smelt_cc_edges(edges); entry.value.smelt_cc_edges(edges); } }
@@ -1117,6 +1119,28 @@ mod cycle_collector_tests {
         drop(root);
         smelt_cc_collect();
         assert!(child.upgrade().is_none());
+    }
+
+    /// An object that only garbage refers to is live while the list it owns is borrowed: the
+    /// count alone would not say so.
+    #[test]
+    fn a_borrowed_list_keeps_an_owner_that_only_garbage_refers_to() {
+        let (garbage, owner) = (node(), node());
+        garbage.0.borrow_mut().parent = Some(garbage.clone());
+        garbage.0.borrow().children.borrow_mut().push(owner.clone());
+        let is_live = || SMELT_CC.with(|state| {
+            let mut graph = SmeltCcGraph::default();
+            graph.discover(&state.borrow());
+            // The handles of this test are no references.
+            for held in [&garbage, &owner] { graph.outside[slot(held) as usize] -= 1; }
+            graph.mark_live();
+            [&garbage, &owner].map(|held| graph.live[slot(held) as usize])
+        });
+        assert_eq!(is_live(), [false, false]);
+        let inner = owner.0.borrow();
+        let borrowed = inner.children.borrow_mut();
+        assert_eq!(is_live(), [false, true]);
+        drop(borrowed);
     }
 
     /// A borrowed buffer is part of its owner, which is then live.

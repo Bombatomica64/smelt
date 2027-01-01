@@ -293,7 +293,9 @@ describe("outer", () => {
             else {
                 return false;
             };
-            name.starts_with("PersonSmeltSuiteF") && !name.ends_with("Inner")
+            name.starts_with("PersonSmeltSuiteF")
+                && !name.ends_with("Inner")
+                && !name.ends_with("Shared")
         })
         .count();
     assert_eq!(person_structs, 2, "{source}");

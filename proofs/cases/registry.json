@@ -28,6 +28,10 @@
      "object": "c", "answer": "freed"},
     {"name": "one_that_is_borrowed", "references": [["a", "b"], ["b", "a"]], "borrowed": ["a"],
      "object": "a", "answer": "kept"},
+    {"name": "a_borrowed_one_that_only_garbage_refers_to", "references": [["a", "a"], ["a", "b"]], "borrowed": ["b"],
+     "object": "b", "answer": "kept"},
+    {"name": "garbage_that_refers_to_a_borrowed_one", "references": [["a", "a"], ["a", "b"]], "borrowed": ["b"],
+     "object": "a", "answer": "freed"},
     {"name": "what_a_borrowed_one_refers_to", "references": [["a", "b", "hidden"], ["b", "a"]], "borrowed": ["a"],
      "object": "b", "answer": "kept"}
   ]

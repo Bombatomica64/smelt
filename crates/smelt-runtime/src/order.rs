@@ -453,6 +453,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_SmeltCcTrace_for_JsString"),
     Entry::Item("impl_SmeltCcTrace_for_JsNull"),
     Entry::Item("impl_SmeltCcTrace_for_SmeltList_T"),
+    Entry::Item("impl_SmeltCcTrace_for_SmeltJsSet_T"),
     Entry::Item("impl_SmeltCcTrace_for_SmeltBinding_T"),
     Entry::Item("impl_SmeltCcTrace_for_SmeltAccessor_T"),
     Entry::Item("impl_SmeltCcTrace_for_erased_values"),
