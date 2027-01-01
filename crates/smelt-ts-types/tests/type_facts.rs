@@ -1914,6 +1914,11 @@ fn a_void_answer_counts_where_it_is_read() -> Result<(), String> {
             "const again = (): void => again(); console.log(again());",
             false,
         ),
+        // A variable may hold another function by the time it is called.
+        (
+            "let log = (): void => {}; log = () => 3; console.log(log());",
+            true,
+        ),
     ] {
         let source = format!("{declared}{used}\n");
         assert_eq!(facts(&source)?.reads_void_results(), is_read, "{used}");
