@@ -120,7 +120,9 @@ A marked loop is split when all of this holds. Each line is one reason in the wa
 
 1. **It walks a list or counts** from a start to an end that the loop does not change.
 2. **What it reads is plain**: numbers, booleans, and lists of them or of records stored without a handle; also
-   columns. A list is borrowed once for the whole loop. Not text, not an object, not a list linked to an erased one.
+   columns and typed arrays. A list, or the buffer of a typed array, is borrowed once for the whole loop. Not text, not
+   an object, not a list linked to an erased one. A field of an object that holds a number or a boolean (`this.numTiles`) is
+   read once before the loop: no turn writes an object, so it stays the same. A getter is refused.
 3. **A turn writes only its own locals**, and the variables the loop folds into.
 4. **A fold can be cut**, and the turn does not read it otherwise:
 
@@ -130,14 +132,34 @@ A marked loop is split when all of this holds. Each line is one reason in the wa
 | `Math.max`, `Math.min` | -Infinity, Infinity | |
 | `if (x > best) best = x`, and `<`, `>=`, `<=` | -Infinity, Infinity | only the value, not its place beside it |
 | `found = constant` | not set | one constant |
-| `out.push(x)`, `map`, `filter` | an empty list | `x` is plain, and `out` is made in this body and has one name |
-| `out[i] = x`, `i` the turn | an empty list | the same, and at run time `out` has room for every turn |
+| `out.push(x)`, `map`, `filter` | an empty list | `x` is plain or a new plain object, and `out` is made in this body and has one name |
+| `out[i] = x`, `i` the turn, a list | an empty list | the same, and at run time `out` has room for every turn |
+| `out[i] = x`, `i` the turn, a typed array | an empty list | `out` is made in this body with a buffer of its own. A write past its end does nothing, as in JavaScript |
 
    A sum of floats is refused, and so is sorting (see the numbers above). A condition at run time that does not hold gives
    the ordinary loop, without a word: it depends on the data.
 5. **A turn ends.** Loops inside it count to an end or walk a list; `while` is refused. Functions it calls do not
    call themselves, by any way round. Later turns run that the ordinary loop would never reach.
 6. **It does only what may be done on another thread**, and so does all it calls.
+
+**New plain objects.** Where `x` is an object literal or a record built in the turn, with only numbers and booleans in its
+fields, the worker gives the fields and the main thread makes the objects, in order, so their ids are its own. Nothing else of the
+turn may name the object. Making a million of them takes about 0.3 s on the main thread ([columns](columns.md): 335 ns for
+a record of 8 fields), so this gains only where the turn itself takes longer than that. Every other result with a handle is refused.
+
+**Typed arrays.** Two views may share one buffer, with other element types and starts. So a loop that writes one is split
+only if the written one got its buffer in this body and no other view of it is made; else it is refused. A piece gives
+its elements and the main thread stores them.
+
+The two large loops of the count, in `ConnectedComponents.ts` of OpenFront, are test shapes:
+
+| Loop | Answer |
+| --- | --- |
+| `:318`, `newIds[i] = ids[i] === LAND_MARKER ? LAND_MARKER_WIDE : ids[i]` | split: `newIds` is made in the body, `ids` is only read, `this.numTiles` is read before |
+| `:298`, `ids32[i] = b0 \| (b1 << 8) ..` from `terrain32[i]` | **refused**: `ids32` is a view of the buffer of `ids`, a parameter, and `terrain32` may be another view of it |
+
+`:298` would be split if the buffers were compared at run time: one comparison of two pointers before the loop, and the
+ordinary loop where they are the same. That is open question 1.
 
 ### What is allowed
 
@@ -183,6 +205,46 @@ Other state of a thread in the runtime, which `Send` and `Sync` do not see eithe
 A test walks the runtime items that the allowed operations name, and fails if one of them reaches a `thread_local!` that
 is not in a list with its reason.
 
+### Every refusal and its text
+
+A warning is `warning[parallel]: <file>:<line>:<column of the mark>: ` and one of these. A reason comes as `the loop at <line>:<column> stays
+on one core: <reason> (<line>:<column> of what prevents it)`. Where that is in a function the loop calls, the reason begins
+with ``it calls `score`, and there `` and the place is the one in that function. The first reason found is given.
+
+| No. | Case | Text |
+| --- | --- | --- |
+| M1 | No loop, array method or comprehension in what is marked | `this mark stands above no loop` |
+| M2 | Nothing below the mark that can have one | ``this mark stands above no statement and no function`` |
+| 1a | `while`, `do`, a `for` that does not count | `it does not count to an end, and walks no list` |
+| 1b | `Map`, `Set`, text, an iterator | `it walks something other than a list` |
+| 1c | The body changes the counter, the end or the list | ``a turn changes `xs`, which says how long the loop goes on`` |
+| 1d | `sort`, `toSorted`, `sorted` | `a sort gains nothing on several cores` |
+| 2a | Text is read from outside the turn | `` `name` is text, which cannot be used on several threads `` |
+| 2b | An object is read other than by a field of 2. | `` `user` is an object, which cannot be used on several threads `` |
+| 2c | `any`, `unknown` | `` `x` has no type `` |
+| 2d | A type parameter kept as a generic | `` `x` is of type `T`, which may be an object `` |
+| 2e | A list linked to an erased one | `` `xs` is also used as a list without a type `` |
+| 2f | A getter | `` `total` is a getter, which runs code `` |
+| 3a | A write to an object, a list or a `Map` from outside the turn | ``a turn writes `cart`, which others can see`` |
+| 3b | A write to a module variable | ``a turn writes `calls`, a variable of the module`` |
+| 3c | A variable that is no fold, a place kept beside the best value | `` `last` goes from one turn to the next `` |
+| 4a | A sum with no proof that the terms are whole | `` `total` adds numbers that may not be whole, and such a sum depends on the order `` |
+| 4b | The turn reads the fold | ``a turn reads `total`, which the turns add to`` |
+| 4c | Two kinds of fold on one variable, two constants | `` `state` is changed in more than one way `` |
+| 4d | `out` comes from outside, or has another name | `` `out` may be a list that is used elsewhere `` |
+| 4e | A typed array whose buffer another view may have | `` `ids32` may share its buffer with another array `` |
+| 4f | The result is text, a list, a function or an object with one in it | `a turn gives text, which cannot leave its thread`, and so for `a list`, `a function`, `an object that holds more than numbers and booleans` |
+| 4g | The new object has another name in the turn | `the object that a turn gives is also used in the turn` |
+| 5a | `while` or another loop without a fixed end, inside | `a loop in it may not end` |
+| 5b | Recursion | `` `walk` calls itself `` |
+| 6a | An operation without `any_thread` | `` `Date.now` is not known to work on several threads ``, with the operation's name |
+| 6b | A call whose function is not known | `it calls a function that is not known here` |
+| 6c | `await`, `yield` | `it waits for something` |
+| 6d | A module variable that holds no number or boolean | `` `config` is a variable of the module that holds more than a number or a boolean `` |
+
+The texts say `turn` for one pass of the loop, and use the names of the source. Not a refusal, and without a word, since the data
+decides: a sum that could leave 2^53, a list too short for `out[i]`, less than 2 ms of work, one processor, and no threads to be had.
+
 ## How a loop is split
 
 **A piece is the ordinary loop over a part of the list.** Its code is the code of today with its own fold variables, so a
@@ -222,13 +284,13 @@ A marked loop reached inside a piece runs on its worker as an ordinary one.
 
 So a quota is followed, rounded down, and a container below 2 processors never splits. Control groups v1 were not tested.
 
-The proposal:
+Decided:
 
 - A pool of our own, made when the first loop is split: a program that never has 2 ms of work starts no thread. `rayon`'s
   shared pool panics if threads cannot be started; ours answers an error, and the loop then runs as an ordinary one.
 - The number is `available_parallelism`, but **at most 8**, since a container without a limit sees the whole
   machine. With 1, there is no pool. `RAYON_NUM_THREADS`, which `rayon` reads itself, replaces both.
-- It is asked once. A limit that is changed while the program runs is not noticed.
+- It is asked once, when the pool is made. A limit that is changed while the program runs is not noticed.
 - Nothing here sees how busy the other processors are. That is for the author to know, and the reason for a mark.
 
 ## The proof: `proofs/src/Split.antt`
@@ -245,6 +307,8 @@ stops (`throw`, `break`, `return`). Nothing is said of the values: lists, length
   of the ordinary loop, for every cut, whatever the later pieces do. No order of the pieces is assumed, as a turn reads nothing that another writes.
 - One instance of `Fold` for each line of the table: `count_fold`, `extreme_fold` (with NaN, and with 0 above -0 as
   `Math.max` has it), `first_best_fold` and `last_best_fold` (`>` keeps the first of equal values, `>=` the last), `flag_fold`, `append_fold`.
+- `objects_sound`: making the objects afterwards, in order, gives the ids that the ordinary loop gives, up to a renaming that no
+  comparison sees. `apart_sound`: a store into a buffer of its own changes no element another view reads; `shared_differs`.
 - `whole_sound`: with terms in `[lo, hi]`, a whole start and the test at run time, no sum on the way leaves 2^53, so the
   sum of doubles is the exact one. On top of `Integers`. `float_differs`: one sum of doubles that a cut changes.
 - `allowed_sound`: where a body and all it may call are made of allowed operations, a run of it writes only its own locals and
@@ -260,18 +324,18 @@ cut, and `rayon` itself.
 
 | File | Change | Lines, about |
 | --- | --- | --- |
-| `smelt-hir/src/marks.rs` (was `column_marks.rs`), `krate.rs`, `body.rs` | both marks, notes on loops, stray marks | 150 |
-| `smelt-hir/src/op_table.rs` | the fact `any_thread` and its macro | 100 |
+| `smelt-hir/src/marks.rs` (was `column_marks.rs`), `krate.rs`, `body.rs` | both marks, notes on loops, stray marks | 120 |
+| `smelt-hir/src/op_table.rs` | the fact `any_thread` and its macro | 70 |
 | `smelt-frontend-ts`, `smelt-frontend-py`: lowering of statements | ask for the mark, hand over the comments | 80 |
-| `smelt-mir/src/split_loops.rs` and its tests; `types.rs`, `lower/stmt.rs`, `traversal.rs` | the rule and its reasons, the note on the head of a loop, the hand-written variants | 950 |
-| `smelt-codegen-rust`: `split_loops.rs`, `emitter/control_flow.rs`, `emitter/list_query.rs`, `emitter/plan.rs`, `runtime_demand.rs` | what holds no handle, the answer in `RepresentationPlan`, a piece, the demand | 450 |
-| `smelt-runtime/src/runtime/split.rs`, `source.rs`, `lib.rs`, `order.rs`; `Cargo.toml` | clock, pool, pieces | 180 |
+| `smelt-mir/src/split_loops.rs` and its tests; `types.rs`, `lower/stmt.rs`, `traversal.rs` | the rule and its reasons, the note on the head of a loop, the hand-written variants | 900 |
+| `smelt-codegen-rust`: `split_loops.rs`, `emitter/control_flow.rs`, `emitter/list_query.rs`, `emitter/plan.rs`, `runtime_demand.rs` | what holds no handle, the answer in `RepresentationPlan`, a piece, new objects, typed arrays, the demand | 600 |
+| `smelt-runtime/src/runtime/split.rs`, `source.rs`, `lib.rs`, `order.rs`; `Cargo.toml` | clock, pool, pieces | 200 |
 | `smelt-stdlib/src/deps.rs` | `rayon`, only with the demand | 10 |
 | `smelt-transpiler`: `lowering.rs`, `pipeline.rs` | read the marks, print the warnings | 50 |
-| Fixtures and tests for Node, Python and the command line | each fold, each way to stop, each reason | 600 |
-| `proofs/src/Split.antt`, `proofs/cases/split.json`, `docs/antt-proofs.md` | | 450 |
+| Fixtures and tests for Node, Python and the command line | each fold, each way to stop, each reason | 550 |
+| `proofs/src/Split.antt`, `proofs/cases/split.json`, `docs/antt-proofs.md` | | 400 |
 
-About 3,000 lines, as many as `@columns`. It stands on the branch of that mark (#1102). `integer_range*`, `cycle_collector.rs`, `cycle_collection.rs`
+About 3,000 lines, which is also the limit. It stands on the branch of that mark (#1102). `integer_range*`, `cycle_collector.rs`, `cycle_collection.rs`
 and the `Drop` of handles are not touched; the range of a term is only asked for.
 
 Without a mark the pass returns at once, nothing else of the output depends on it, and `rayon` is not in `Cargo.toml`. The
@@ -279,6 +343,6 @@ job `corpus-identity` in CI checks that on the corpora, and a test on the comman
 
 ## Open questions
 
-1. At most 8 threads where a container has no limit: is that the right number?
-2. Typed arrays are refused at first: they are views of a shared buffer. The two large loops found in the count use them.
-3. New objects with a handle as results (`map` to objects that are shared later) stay refused. They would have to be made on the main thread.
+1. `ConnectedComponents.ts:298`: refuse, as the rule above does, or compare the two buffers at run time? The comparison is exact and
+   costs nothing that can be measured; refusing needs no more code but leaves out one of the two loops this is for.
+2. The prover of whole numbers is asked for the range of a term. Epic #702 and the work on `integer_range` may change what it answers.
