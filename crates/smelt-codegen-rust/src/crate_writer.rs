@@ -11,7 +11,7 @@ use crate::crate_builder::{FreeFunctionHome, emit_root};
 use crate::gates::assert_runtime_symbols_defined;
 use crate::module_map::emit_mapped_sources;
 use crate::prepared::{PreparedProgram, SettledProgram};
-use crate::{CrateKind, EmitOptions, deps};
+use crate::{CrateKind, EmitOptions, avx2, deps};
 
 /// Emits a complete Rust crate from the given MIR.
 ///
@@ -32,14 +32,16 @@ pub fn emit_crate(
         crate::startup::Startup::default(),
         |_function, _context| FreeFunctionHome::Root,
     )?;
-    let source = root.source();
+    let mut source = root.source();
     assert_runtime_symbols_defined([source.as_str()])?;
     write_if_changed(
         output_dir.join("Cargo.toml"),
         &deps::cargo_toml(&options.crate_name, &root.dependencies, allocator, options),
     )?;
+    let mut written = Vec::new();
+    write_avx2(output_dir, options, &mut source, &mut written)?;
     write_crate_root(&src_dir, options.crate_kind, &source)?;
-    remove_stale_modules(&src_dir, options.crate_kind, &[])?;
+    remove_stale_modules(&src_dir, options.crate_kind, &written)?;
     Ok(())
 }
 
@@ -95,7 +97,7 @@ impl PreparedProgram<'_> {
         let src_dir = output_dir.join("src");
         fs::create_dir_all(&src_dir)?;
         let allocator = options.effective_allocator();
-        let mapped = emit_mapped_sources(self, krate, modules, allocator)?;
+        let mut mapped = emit_mapped_sources(self, krate, modules, allocator)?;
         assert_runtime_symbols_defined(
             std::iter::once(mapped.root.as_str())
                 .chain(mapped.modules.iter().map(|module| module.source.as_str())),
@@ -109,8 +111,9 @@ impl PreparedProgram<'_> {
                 options,
             ),
         )?;
-        write_crate_root(&src_dir, options.crate_kind, &mapped.root)?;
         let mut written = Vec::with_capacity(mapped.modules.len());
+        write_avx2(output_dir, options, &mut mapped.root, &mut written)?;
+        write_crate_root(&src_dir, options.crate_kind, &mapped.root)?;
         for module in mapped.modules {
             let file_name = format!("{}.rs", module.name);
             write_if_changed(src_dir.join(&file_name), &module.source)?;
@@ -119,6 +122,45 @@ impl PreparedProgram<'_> {
         remove_stale_modules(&src_dir, options.crate_kind, &written)?;
         Ok(mapped.erasures)
     }
+}
+
+/// Writes what builds the crate with AVX2, when `options` ask for it: the Cargo
+/// flags and the module that checks the processor, declared in `root` and added
+/// to the `written` module files. Otherwise removes the flags of an earlier build.
+///
+/// A `.cargo/config.toml` without Smelt's header is the user's and stays as it
+/// is; the check is compiled only when AVX2 is on, so it fits any flags.
+fn write_avx2(
+    output_dir: &Path,
+    options: &EmitOptions,
+    root: &mut String,
+    written: &mut Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let config = output_dir.join(avx2::CONFIG_FILE);
+    let existing = fs::read_to_string(&config).ok();
+    let generated = existing
+        .as_ref()
+        .is_some_and(|text| text.starts_with(avx2::CONFIG_HEADER));
+    if !options.effective_avx2() {
+        if generated {
+            fs::remove_file(config)?;
+        }
+        return Ok(());
+    }
+    if generated || !config.exists() {
+        if let Some(folder) = config.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        write_if_changed(config, &avx2::config())?;
+    }
+    root.push_str(avx2::CHECK_DECLARATION);
+    let file_name = format!("{}.rs", avx2::CHECK_MODULE);
+    write_if_changed(
+        output_dir.join("src").join(&file_name),
+        &format!("{GENERATED_HEADER}\n{}", avx2::CHECK),
+    )?;
+    written.push(file_name);
+    Ok(())
 }
 
 /// The first line of every file the emitter writes, which marks a file in
@@ -198,8 +240,8 @@ fn write_if_changed(
 #[cfg(test)]
 #[expect(clippy::expect_used, reason = "a test fails fast on fixture setup")]
 mod tests {
-    use super::{GENERATED_HEADER, remove_stale_modules, write_if_changed};
-    use crate::CrateKind;
+    use super::{GENERATED_HEADER, remove_stale_modules, write_avx2, write_if_changed};
+    use crate::{CrateKind, EmitOptions, avx2};
 
     /// The crate root carries the header stale-module removal recognises, so
     /// a root left by an earlier build of the other crate kind is Smelt's.
@@ -232,6 +274,44 @@ mod tests {
             !src.join("stale.rs").exists(),
             "a stale generated module must be removed"
         );
+    }
+
+    /// The AVX2 files come and go with the setting, a library gets none, and a
+    /// `.cargo/config.toml` the user wrote is never touched.
+    #[test]
+    fn the_avx2_files_follow_the_setting() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        std::fs::create_dir_all(dir.path().join("src")).expect("src");
+        let config = dir.path().join(avx2::CONFIG_FILE);
+        let write = |options: &EmitOptions| {
+            let (mut root, mut written) = (String::new(), Vec::new());
+            write_avx2(dir.path(), options, &mut root, &mut written).expect("write");
+            (root, written)
+        };
+        let on = EmitOptions::default();
+        let (root, written) = write(&on);
+        assert!(root.contains("mod smelt_avx2_check;"), "{root}");
+        assert_eq!(written, ["smelt_avx2_check.rs"]);
+        assert_eq!(
+            std::fs::read_to_string(&config).expect("config"),
+            avx2::config()
+        );
+        for off in [
+            on.clone().with_avx2(false),
+            on.clone().with_crate_kind(CrateKind::Library),
+        ] {
+            write(&on);
+            assert_eq!(write(&off), (String::new(), Vec::new()));
+            assert!(!config.exists(), "the flags must be gone");
+        }
+        for options in [on.clone(), on.with_avx2(false)] {
+            std::fs::write(&config, "# mine\n").expect("user file");
+            write(&options);
+            assert_eq!(
+                std::fs::read_to_string(&config).expect("config"),
+                "# mine\n"
+            );
+        }
     }
 
     /// A generated file whose bytes did not change is left untouched, so

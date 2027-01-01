@@ -927,7 +927,7 @@ jobs:
         # (blocker-logs/globals-suite-failures.md section C). The pin fails on
         # any failure and on a change to the total.
         run: |
-          cargo test --manifest-path target/compat-repos/remeda/dist-smelt/Cargo.toml \
+          RUSTFLAGS=-Ctarget-cpu=x86-64-v3 cargo test --manifest-path target/compat-repos/remeda/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee remeda-tests.log || true
           grep -F "test result: ok. 1789 passed; 0 failed;" remeda-tests.log
 
@@ -1029,7 +1029,7 @@ jobs:
 
       - name: Compile and run generated Radash tests (regression gate)
         run: |
-          RUSTFLAGS=-Awarnings cargo test \
+          RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" cargo test \
             --manifest-path target/compat-repos/radash/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee radash-tests.log || true
           # Pinned-failure ratchet: rises as the failures real assertions exposed are
@@ -1098,7 +1098,7 @@ jobs:
 
       - name: Compile and run generated ts-pattern tests (regression gate)
         run: |
-          RUSTFLAGS=-Awarnings cargo test \
+          RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" cargo test \
             --manifest-path target/compat-repos/ts-pattern/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee ts-pattern-tests.log || true
           # A compile error prints no `test result` line, so it fails the pin too.
@@ -1150,7 +1150,7 @@ jobs:
 
       - name: Compile and run generated date-fns tests (regression gate)
         run: |
-          RUSTFLAGS=-Awarnings cargo test \
+          RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" cargo test \
             --manifest-path target/compat-repos/date-fns/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee date-fns-tests.log || true
           # A compile error prints no `test result` line, so it fails the pin too.
@@ -1208,7 +1208,7 @@ jobs:
         # (blocker-logs/hono-current.md), same bar as radash/remeda.
         run: |
           python3 scripts/ci_corpus.py generate hono
-          cargo check --manifest-path target/compat-repos/hono/dist-smelt/Cargo.toml
+          RUSTFLAGS=-Ctarget-cpu=x86-64-v3 cargo check --manifest-path target/compat-repos/hono/dist-smelt/Cargo.toml
 
       - name: Generated Hono test build (pinned error count)
         # The time limit keeps a slow test build (the test crate is ~90 MB of
@@ -1216,7 +1216,7 @@ jobs:
         timeout-minutes: 45
         run: |
           set +e
-          cargo test --manifest-path target/compat-repos/hono/dist-smelt/Cargo.toml \
+          RUSTFLAGS=-Ctarget-cpu=x86-64-v3 cargo test --manifest-path target/compat-repos/hono/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee hono-tests.log
           echo "cargo test exit status: ${PIPESTATUS[0]}"
           set -e
@@ -1340,7 +1340,7 @@ jobs:
       - name: Generated library compiles (cargo check, errors == 0)
         run: |
           set -o pipefail
-          CARGO_TERM_COLOR=never RUSTFLAGS=-Awarnings cargo check --message-format short \
+          CARGO_TERM_COLOR=never RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" cargo check --message-format short \
             --manifest-path target/compat-repos/es-toolkit/dist-smelt/Cargo.toml \
             2>&1 | tee /tmp/es-toolkit-libcheck.log
 
@@ -1350,7 +1350,7 @@ jobs:
       - name: Generated tests compile (cargo test --no-run, errors == 0)
         run: |
           set -o pipefail
-          CARGO_TERM_COLOR=never RUSTFLAGS=-Awarnings timeout 20m cargo test --no-run --message-format short \
+          CARGO_TERM_COLOR=never RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" timeout 20m cargo test --no-run --message-format short \
             --manifest-path target/compat-repos/es-toolkit/dist-smelt/Cargo.toml \
             2>&1 | tee /tmp/es-toolkit-testcheck.log
 
@@ -1359,7 +1359,7 @@ jobs:
       - name: Runtime ratchet (blocking)
         run: |
           set +e
-          RUSTFLAGS=-Awarnings timeout --signal=KILL 20m \
+          RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" timeout --signal=KILL 20m \
             cargo test \
             --manifest-path target/compat-repos/es-toolkit/dist-smelt/Cargo.toml \
             --no-fail-fast -- --test-threads=4 2>&1 | tee runtime-tests.log
