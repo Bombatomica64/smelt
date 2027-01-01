@@ -21,6 +21,7 @@
 //! functions answer. Where that ends at a value nothing is known of, it can be each
 //! class that the program uses as a value in a place that is not followed.
 
+use oxc::semantic::Reference;
 use oxc::span::GetSpan as _;
 
 use super::{
@@ -186,7 +187,7 @@ impl<'p> Search<'_, 'p> {
                     if let Some(symbol) = module.constant(&held.id) =>
                 {
                     let references = module.semantic.symbol_references(symbol);
-                    nodes.extend(references.map(|reference| reference.node_id()));
+                    nodes.extend(references.map(Reference::node_id));
                 }
                 _ => {
                     uses.loose.insert(function);
@@ -609,7 +610,7 @@ impl<'p> Search<'_, 'p> {
 
     /// Asks what the name `name`, or an item of it, is given anywhere.
     fn follow_name(
-        &mut self,
+        &self,
         unit: usize,
         name: &'p IdentifierReference<'p>,
         is_item: bool,
@@ -678,14 +679,15 @@ impl<'p> Search<'_, 'p> {
                 }
                 for site in sites {
                     match site {
-                        Site::Call(unit, call) => match given_at(call, index) {
-                            Some(given) => asked.push(Ask {
-                                unit: *unit,
-                                expression: given.ok()?,
-                                is_item,
-                            }),
-                            None => {}
-                        },
+                        Site::Call(unit, call) => {
+                            if let Some(given) = given_at(call, index) {
+                                asked.push(Ask {
+                                    unit: *unit,
+                                    expression: given.ok()?,
+                                    is_item,
+                                });
+                            }
+                        }
                         Site::Items(unit, list) if index == 0 && !is_item => asked.push(Ask {
                             unit: *unit,
                             expression: list,
@@ -754,64 +756,9 @@ impl<'p> Search<'_, 'p> {
                         _ => return None,
                     }
                 } else if is_item && !reference.is_type() {
-                    self.follow_item_writes(
-                        unit,
-                        (reference.node_id(), around, parent),
-                        &mut next,
-                    )?;
+                    follow_item_writes(unit, (reference.node_id(), around, parent), &mut next)?;
                 }
             }
-        }
-        Some(())
-    }
-
-    /// Asks what the mention of a list or an object at `node` writes to an item of it.
-    fn follow_item_writes(
-        &self,
-        unit: &super::Unit<'p>,
-        (node, around, parent): (NodeId, oxc::span::Span, AstKind<'p>),
-        next: &mut impl FnMut(&'p Expression<'p>, bool),
-    ) -> Option<()> {
-        match parent {
-            AstKind::StaticMemberExpression(_) | AstKind::ComputedMemberExpression(_) => {
-                let member = unit.outermost(node);
-                let (at, used) = unit.around(unit.semantic.nodes().parent_id(member));
-                match used {
-                    AstKind::AssignmentExpression(write) if write.left.span() == at => {
-                        next(&write.right, false);
-                    }
-                    AstKind::CallExpression(call) if call.callee.span() == at => {
-                        let (_, method) = method_of(&call.callee)?;
-                        if ADDS.contains(&method) {
-                            for argument in &call.arguments {
-                                match argument {
-                                    Argument::SpreadElement(more) => next(&more.argument, true),
-                                    own => next(own.as_expression()?, false),
-                                }
-                            }
-                        } else if matches!(method, "splice" | "fill" | "copyWithin") {
-                            return None;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            AstKind::ForOfStatement(each) if each.right.span() == around => {}
-            AstKind::SpreadElement(_)
-            | AstKind::ExportSpecifier(_)
-            | AstKind::TSTypeQuery(_)
-            | AstKind::BinaryExpression(_)
-            | AstKind::UnaryExpression(_) => {}
-            AstKind::CallExpression(call) => {
-                // `Object.values(all)` only reads it.
-                let (object, _) = method_of(&call.callee)?;
-                if !matches!(object.get_inner_expression(), Expression::Identifier(name)
-                    if name.name == "Object" && unit.symbol(name).is_none())
-                {
-                    return None;
-                }
-            }
-            _ => return None,
         }
         Some(())
     }
@@ -937,7 +884,7 @@ impl<'p> Search<'_, 'p> {
     /// The classes that the program uses as values where that is not followed: what
     /// something nothing is known of can be. `None` where it can also be a class that a
     /// call makes, or one without a name.
-    fn classes_used_as_values(&mut self) -> Option<Vec<Given>> {
+    fn classes_used_as_values(&self) -> Option<Vec<Given>> {
         let mut used = Vec::new();
         for (index, unit) in self.units.iter().enumerate() {
             for node in unit.semantic.nodes().iter() {
@@ -1043,6 +990,56 @@ fn given_at<'p>(
         return Some(Err(()));
     }
     Some(call.arguments.get(index)?.as_expression().ok_or(()))
+}
+
+/// Asks what the mention of a list or an object at `node` writes to an item of it.
+fn follow_item_writes<'p>(
+    unit: &super::Unit<'p>,
+    (node, around, parent): (NodeId, oxc::span::Span, AstKind<'p>),
+    next: &mut impl FnMut(&'p Expression<'p>, bool),
+) -> Option<()> {
+    match parent {
+        AstKind::StaticMemberExpression(_) | AstKind::ComputedMemberExpression(_) => {
+            let member = unit.outermost(node);
+            let (at, used) = unit.around(unit.semantic.nodes().parent_id(member));
+            match used {
+                AstKind::AssignmentExpression(write) if write.left.span() == at => {
+                    next(&write.right, false);
+                }
+                AstKind::CallExpression(call) if call.callee.span() == at => {
+                    let (_, method) = method_of(&call.callee)?;
+                    if ADDS.contains(&method) {
+                        for argument in &call.arguments {
+                            match argument {
+                                Argument::SpreadElement(more) => next(&more.argument, true),
+                                own => next(own.as_expression()?, false),
+                            }
+                        }
+                    } else if matches!(method, "splice" | "fill" | "copyWithin") {
+                        return None;
+                    }
+                }
+                _ => {}
+            }
+        }
+        AstKind::ForOfStatement(each) if each.right.span() == around => {}
+        AstKind::SpreadElement(_)
+        | AstKind::ExportSpecifier(_)
+        | AstKind::TSTypeQuery(_)
+        | AstKind::BinaryExpression(_)
+        | AstKind::UnaryExpression(_) => {}
+        AstKind::CallExpression(call) => {
+            // `Object.values(all)` only reads it.
+            let (object, _) = method_of(&call.callee)?;
+            if !matches!(object.get_inner_expression(), Expression::Identifier(name)
+                if name.name == "Object" && unit.symbol(name).is_none())
+            {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    Some(())
 }
 
 /// The expression that `arrow` answers.

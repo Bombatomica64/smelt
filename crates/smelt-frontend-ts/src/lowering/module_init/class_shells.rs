@@ -303,7 +303,7 @@ impl ModuleBuilder<'_> {
                 ConstFunction::Expression(function) => {
                     drop(self.only_declaring(|this| {
                         this.lower_function_declaration(function, name, None)
-                    }))
+                    }));
                 }
             }
         }

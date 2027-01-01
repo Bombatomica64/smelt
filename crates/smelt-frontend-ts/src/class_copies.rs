@@ -1211,16 +1211,15 @@ impl<'p> Search<'_, 'p> {
                 if is_inside {
                     continue;
                 }
-                match self.copy_of(index, call, None) {
-                    Some(copy) => followed.extend(
-                        Self::calls_of(&called, call, copy)
-                            .map(|(module, at, own)| (module.unwrap_or(index), at, own)),
-                    ),
-                    None => {
-                        self.unfollowed.push((called.maker, index, call));
-                        self.is_read(called.maker);
-                    }
-                }
+                let Some(copy) = self.copy_of(index, call, None) else {
+                    self.unfollowed.push((called.maker, index, call));
+                    self.is_read(called.maker);
+                    continue;
+                };
+                followed.extend(
+                    Self::calls_of(&called, call, copy)
+                        .map(|(module, at, own)| (module.unwrap_or(index), at, own)),
+                );
             }
         }
         followed
@@ -2123,6 +2122,7 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
                 taken.push((
                     std::mem::replace(&mut parameter.pattern, whole),
                     name.clone(),
+                    at,
                 ));
                 name
             };
@@ -2130,7 +2130,7 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
         }
         let rest = parameters.rest.as_ref().and_then(|rest| {
             let name = rest.rest.argument.get_identifier_name()?;
-            Some(name.to_string())
+            Some((name.to_string(), Span::empty(rest.span.start)))
         });
         Asked { names, rest, taken }
     }
@@ -2146,12 +2146,12 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
     ) {
         let after = std::mem::replace(statements, ArenaVec::new_in(&self.allocator));
         for arm in &choice.arms {
-            let given = (asked.names.as_slice(), asked.rest.as_deref());
+            let given = (asked.names.as_slice(), asked.rest.as_ref());
             let arm = self.arm(arm, given, own, span);
             statements.extend(arm);
         }
-        for (pattern, name) in asked.taken {
-            statements.push(self.take_apart(pattern, &name, span));
+        for (pattern, name, at) in asked.taken {
+            statements.push(self.take_apart(pattern, &name, at));
         }
         statements.extend(after);
     }
@@ -2176,7 +2176,7 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
     fn arm(
         &mut self,
         arm: &'c WrittenArm,
-        (parameters, rest): (&[String], Option<&str>),
+        (parameters, rest): (&[String], Option<&(String, Span)>),
         own: Option<&Expression<'a>>,
         span: Span,
     ) -> Vec<Statement<'a>> {
@@ -2195,29 +2195,37 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
         let callee = number(arm.call.name.as_deref().unwrap_or_default());
         let mut given: Vec<_> = (parameters.iter().enumerate())
             .filter_map(|(index, name)| {
-                match arm.call.named.iter().find(|left| left.index == index) {
-                    Some(left) => left.is_evaluated.then(|| "undefined".to_owned()),
-                    None => Some(number(name)),
-                }
+                (arm.call.named.iter().find(|left| left.index == index)).map_or_else(
+                    || Some(number(name)),
+                    |left| left.is_evaluated.then(|| "undefined".to_owned()),
+                )
             })
             .collect();
-        given.extend(rest.map(|rest| format!("...{}", number(rest))));
+        given.extend(rest.map(|(rest, _)| format!("...{}", number(rest))));
         let text = format!(
             "if ({}) return {callee}({});",
             tests.join(" && "),
             given.join(", ")
         );
         let mut written = self.statements(&text, &names, span);
-        if let (Some(copy), Some(own)) = (&arm.inline, own)
-            && let Some(Statement::IfStatement(asks)) = written.first_mut()
+        if let Some(Statement::IfStatement(asks)) = written.first_mut()
             && let Statement::ReturnStatement(answer) = &mut asks.consequent
             && let Some(Expression::CallExpression(call)) = &mut answer.argument
         {
-            let mut own = own.clone_in(self.allocator);
-            self.copy = Some((copy, Vec::new()));
-            self.visit_expression(&mut own);
-            self.copy = None;
-            call.callee = own;
+            // What is spread has to be iterable, which its place says: it is not that
+            // of what is compared.
+            if let Some((_, at)) = rest
+                && let Some(Argument::SpreadElement(more)) = call.arguments.last_mut()
+            {
+                Placed(*at).visit_expression(&mut more.argument);
+            }
+            if let (Some(copy), Some(own)) = (&arm.inline, own) {
+                let mut own = own.clone_in(self.allocator);
+                self.copy = Some((copy, Vec::new()));
+                self.visit_expression(&mut own);
+                self.copy = None;
+                call.callee = own;
+            }
         }
         written
     }
@@ -2322,10 +2330,11 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
 struct Asked<'a> {
     /// The name of each.
     names: Vec<String>,
-    /// That of the rest.
-    rest: Option<String>,
-    /// What those without a name of their own take apart, by the name they got.
-    taken: Vec<(BindingPattern<'a>, String)>,
+    /// That of the rest, and its place.
+    rest: Option<(String, Span)>,
+    /// What those without a name of their own take apart, by the name they got, and the
+    /// place of each.
+    taken: Vec<(BindingPattern<'a>, String, Span)>,
 }
 
 /// Writes each name `$0`, `$1` and so on as the one of that place.
@@ -2440,9 +2449,9 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
         {
             let span = class.span;
             let thrown = self.no_class(class);
-            let mut throws = self.statements("(() => {})()", &[], span);
-            if let Some(Statement::ExpressionStatement(throws)) = throws.pop() {
-                let mut throws = throws.unbox().expression;
+            let mut made = self.statements("(() => {})()", &[], span);
+            if let Some(Statement::ExpressionStatement(statement)) = made.pop() {
+                let mut throws = statement.unbox().expression;
                 if let Expression::CallExpression(call) = &mut throws
                     && let Expression::ParenthesizedExpression(callee) = &mut call.callee
                     && let Expression::ArrowFunctionExpression(arrow) = &mut callee.expression

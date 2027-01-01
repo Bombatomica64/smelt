@@ -2236,7 +2236,9 @@ impl ModuleBuilder<'_> {
             return Ok(value);
         };
         let span = Self::body_expr_span(body, value);
-        if self.class_symbol_is_abstract(owner) {
+        // A slot that takes any arguments (`new (...args: any[]) => Shape`) keeps the
+        // class itself beside the function, so it is still that class.
+        if self.class_symbol_is_abstract(owner) || self.takes_any_arguments(&expected) {
             let ty = self.erase_at(ErasureReason::DynamicOperator, span, "class value");
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::UnknownCast { value, target: ty },
@@ -2314,6 +2316,16 @@ impl ModuleBuilder<'_> {
                 }))
             },
         )
+    }
+
+    /// Whether the function type `function` says nothing of its arguments.
+    fn takes_any_arguments(&self, function: &crate::lowering::FunctionType) -> bool {
+        let types = &self.ctx.krate.types;
+        function.rest == Some(0)
+            && matches!(
+                function.params.first().and_then(|list| types.get(*list)),
+                Some(Type::List(item)) if matches!(types.get(*item), Some(Type::Unknown))
+            )
     }
 
     /// Whether the frame of the per-evaluation class `owner` has the static

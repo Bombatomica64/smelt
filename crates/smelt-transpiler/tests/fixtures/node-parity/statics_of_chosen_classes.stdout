@@ -1,0 +1,7 @@
+a#0-z 1 true 1 2 2 Louder
+b#1-z 1 true 12 24 13 Louder
+a#2-z 1 true 23 46 24 Louder
+false false true
+TypeError: Class extends value undefined is not a constructor or null
+TypeError: Class extends value 5 is not a constructor or null
+b!

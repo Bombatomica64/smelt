@@ -193,3 +193,27 @@ fn a_function_chooses_among_made_classes() -> TestResult {
 fn an_answered_function_chooses_the_class_it_is_given() -> TestResult {
     verify_node_parity_with("classes_chosen_by_answered_functions", &[])
 }
+
+/// Behaviour: each of the classes a function may choose has its statics, evaluated in
+/// the order of the calls, and its name.
+///
+/// Type preservation: the statics of each are fields of a type.
+#[test]
+fn each_chosen_class_has_its_statics() -> TestResult {
+    let program = verified_program("statics_of_chosen_classes", &[])?;
+    for copy in ["marked_a", "marked_b"] {
+        let made = generated_fn(&program, copy)?;
+        ensure(
+            made.contains("loud.set(true)") && made.contains("order.set("),
+            format!("`{copy}` evaluates no statics in:\n{made}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour: a class made at each evaluation is still that class in a variable or a
+/// list of a constructor type that takes any arguments.
+#[test]
+fn an_evaluated_class_is_itself_in_an_untyped_slot() -> TestResult {
+    verify_node_parity_with("evaluated_classes_at_untyped_slots", &[])
+}

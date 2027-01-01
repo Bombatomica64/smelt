@@ -113,7 +113,10 @@ impl ModuleBuilder<'_> {
         name: &smelt_hir::SynthesizedName,
     ) -> smelt_hir::Symbol {
         let symbol = self.ctx.krate.symbols.intern_synthesized(name);
-        self.ctx.krate.names.record(symbol, name.as_str());
+        // A class named already keeps the name the source gives it.
+        if self.ctx.krate.names.get(symbol).is_none() {
+            self.ctx.krate.names.record(symbol, name.as_str());
+        }
         symbol
     }
 
