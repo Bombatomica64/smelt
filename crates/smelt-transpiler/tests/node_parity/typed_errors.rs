@@ -126,3 +126,27 @@ fn error_descriptors() -> TestResult {
 fn all_property_descriptors() -> TestResult {
     verified_program("all_property_descriptors", &[]).map(drop)
 }
+
+/// Rule: `instanceof` finds what an error is, and only an assertion says it. So the
+/// texts of an error the program tests for are read at their type.
+///
+/// Planted: every conversion an assertion.
+#[test]
+fn errors_found_by_test() -> TestResult {
+    let source = verified_program("errors_found_by_test", &[])?;
+    let read = source
+        .split_once("fn read(")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map_or("", |(body, _)| body);
+    ensure(
+        read.contains(".message()") && !read.contains(".property("),
+        "the message of a tested error is read without its type",
+    )
+}
+
+/// Behaviour, against Node: the same beside an assertion, which a thrown value need not
+/// meet.
+#[test]
+fn errors_asserted_or_tested() -> TestResult {
+    verified_program("errors_asserted_or_tested", &[]).map(drop)
+}

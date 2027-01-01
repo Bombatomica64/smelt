@@ -34,6 +34,7 @@
 pub mod absent_locals;
 mod arm_entry;
 pub mod arm_fields;
+mod asserted_classes;
 pub mod borrow_region;
 /// What the branches a run took say of the locals.
 pub mod branch_facts;
@@ -111,6 +112,7 @@ mod unused_records;
 mod validate;
 pub mod written_parameters;
 
+pub use asserted_classes::asserts_class;
 pub use claimed_answers::answers_claimed_at_once;
 pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,
