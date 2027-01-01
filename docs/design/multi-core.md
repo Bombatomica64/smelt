@@ -133,8 +133,7 @@ A marked loop is split when all of this holds. Each line is one reason in the wa
 | `if (x > best) best = x`, and `<`, `>=`, `<=` | -Infinity, Infinity | only the value, not its place beside it |
 | `found = constant` | not set | one constant |
 | `out.push(x)`, `map`, `filter` | an empty list | `x` is plain or a new plain object, and `out` is made in this body and has one name |
-| `out[i] = x`, `i` the turn, a list | an empty list | the same, and at run time `out` has room for every turn |
-| `out[i] = x`, `i` the turn, a typed array | an empty list | `out` is made in this body with a buffer of its own. A write past its end does nothing, as in JavaScript |
+| `out[i] = x`, `i` the turn | an empty list | `x` is plain, and `out` is none of the lists that a turn reads (below). A list has room for every turn, asked at run time; past the end of a typed array a write does nothing, as in JavaScript |
 
    A sum of floats is refused, and so is sorting (see the numbers above). A condition at run time that does not hold gives
    the ordinary loop, without a word: it depends on the data.
@@ -147,19 +146,24 @@ fields, the worker gives the fields and the main thread makes the objects, in or
 turn may name the object. Making a million of them takes about 0.3 s on the main thread ([columns](columns.md): 335 ns for
 a record of 8 fields), so this gains only where the turn itself takes longer than that. Every other result with a handle is refused.
 
-**Typed arrays.** Two views may share one buffer, with other element types and starts. So a loop that writes one is split
-only if the written one got its buffer in this body and no other view of it is made; else it is refused. A piece gives
-its elements and the main thread stores them.
+**What is written is not what is read.** A loop that writes `out[i]` while a turn reads `xs` is split only if the two
+are different storage. For each such pair, of lists or typed arrays alike, there are three answers:
 
-The two large loops of the count, in `ConnectedComponents.ts` of OpenFront, are test shapes:
+- *Different*, known at compile time: one of them is made in this body and has no other name, or the two cannot be the same
+  kind of storage. Nothing is asked.
+- *The same*, known at compile time: `out[i] = out[i - 1] + 1`. The loop is refused.
+- *Not known*: the program compares the two before the loop, by the address of what they store in. For a typed array that is its
+  buffer, so two views of one buffer are the same whatever part they show. Different gives the split, the same gives the ordinary loop.
 
-| Loop | Answer |
+Two lists that are written are compared with each other in the same way. A piece gives its elements, and the main thread
+stores them, so a loop that stops early leaves what the ordinary one leaves.
+
+The two large loops of the count, in `ConnectedComponents.ts` of OpenFront, are test shapes, and both are split:
+
+| Loop | Why |
 | --- | --- |
-| `:318`, `newIds[i] = ids[i] === LAND_MARKER ? LAND_MARKER_WIDE : ids[i]` | split: `newIds` is made in the body, `ids` is only read, `this.numTiles` is read before |
-| `:298`, `ids32[i] = b0 \| (b1 << 8) ..` from `terrain32[i]` | **refused**: `ids32` is a view of the buffer of `ids`, a parameter, and `terrain32` may be another view of it |
-
-`:298` would be split if the buffers were compared at run time: one comparison of two pointers before the loop, and the
-ordinary loop where they are the same. That is open question 1.
+| `:318`, `newIds[i] = ids[i] === LAND_MARKER ? LAND_MARKER_WIDE : ids[i]` | `newIds` is made in the body, `ids` is only read, `this.numTiles` is read before the loop |
+| `:298`, `ids32[i] = b0 \| (b1 << 8) ..` from `terrain32[i]` | the buffers of `ids32` and `terrain32` are compared at run time |
 
 ### What is allowed
 
@@ -231,8 +235,8 @@ with ``it calls `score`, and there `` and the place is the one in that function.
 | 4a | A sum with no proof that the terms are whole | `` `total` adds numbers that may not be whole, and such a sum depends on the order `` |
 | 4b | The turn reads the fold | ``a turn reads `total`, which the turns add to`` |
 | 4c | Two kinds of fold on one variable, two constants | `` `state` is changed in more than one way `` |
-| 4d | `out` comes from outside, or has another name | `` `out` may be a list that is used elsewhere `` |
-| 4e | A typed array whose buffer another view may have | `` `ids32` may share its buffer with another array `` |
+| 4d | `out.push(x)`, and `out` comes from outside or has another name | `` `out` may be a list that is used elsewhere `` |
+| 4e | `out[i]` is written, and a turn reads `out` | ``a turn reads `out`, which another turn may write`` |
 | 4f | The result is text, a list, a function or an object with one in it | `a turn gives text, which cannot leave its thread`, and so for `a list`, `a function`, `an object that holds more than numbers and booleans` |
 | 4g | The new object has another name in the turn | `the object that a turn gives is also used in the turn` |
 | 5a | `while` or another loop without a fixed end, inside | `a loop in it may not end` |
@@ -243,7 +247,7 @@ with ``it calls `score`, and there `` and the place is the one in that function.
 | 6d | A module variable that holds no number or boolean | `` `config` is a variable of the module that holds more than a number or a boolean `` |
 
 The texts say `turn` for one pass of the loop, and use the names of the source. Not a refusal, and without a word, since the data
-decides: a sum that could leave 2^53, a list too short for `out[i]`, less than 2 ms of work, one processor, and no threads to be had.
+decides: a sum that could leave 2^53, a list too short for `out[i]`, a written list that is also one that is read, less than 2 ms of work, one processor, and no threads to be had.
 
 ## How a loop is split
 
@@ -329,7 +333,9 @@ stops (`throw`, `break`, `return`). Nothing is said of the values: lists, length
 - One instance of `Fold` for each line of the table: `count_fold`, `extreme_fold` (with NaN, and with 0 above -0 as
   `Math.max` has it), `first_best_fold` and `last_best_fold` (`>` keeps the first of equal values, `>=` the last), `flag_fold`, `append_fold`.
 - `objects_sound`: making the objects afterwards, in order, gives the ids that the ordinary loop gives, up to a renaming that no
-  comparison sees. `apart_sound`: a store into a buffer of its own changes no element another view reads; `shared_differs`.
+  comparison sees. 
+- `apart_sound`: for every pair of a written and a read storage that the decision or the comparison says differ, a turn reads nothing that
+  another turn writes. This is what `split_sound` takes for granted of a turn. `shared_differs`: with one storage for both, a cut changes the result.
 - `whole_sound`: with terms in `[lo, hi]`, a whole start and the test at run time, no sum on the way leaves 2^53, so the
   sum of doubles is the exact one. On top of `Integers`. `float_differs`: one sum of doubles that a cut changes.
 - `allowed_sound`: where a body and all it may call are made of allowed operations, a run of it writes only its own locals and
@@ -364,6 +370,4 @@ job `corpus-identity` in CI checks that on the corpora, and a test on the comman
 
 ## Open questions
 
-1. `ConnectedComponents.ts:298`: refuse, as the rule above does, or compare the two buffers at run time? The comparison is exact and
-   costs nothing that can be measured; refusing needs no more code but leaves out one of the two loops this is for.
-2. The prover of whole numbers is asked for the range of a term. Epic #702 and the work on `integer_range` may change what it answers.
+1. The prover of whole numbers is asked for the range of a term. Epic #702 and the work on `integer_range` may change what it answers.
