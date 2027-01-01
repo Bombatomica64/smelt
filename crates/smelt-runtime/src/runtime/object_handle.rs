@@ -5,9 +5,8 @@
 // the value is wherever its type is not known, so `===`, `instanceof` and a property
 // written on either side agree.
 
-// @smelt:item smelt_object_handle when unknown
+// @smelt:item smelt_object_handle when object_handles
 /// Makes a struct with one field, `value`, a handle on the object it holds.
-#[allow(unused_macros)]
 macro_rules! smelt_object_handle {
     ($name:ident) => {
         #[allow(dead_code)]

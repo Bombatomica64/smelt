@@ -394,6 +394,12 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "erased_callable" => {
             Some(demand.has(Need::ErasedCallable) || demand.has(Need::ArgumentAliases))
         }
+        // The program can make an abort signal: a request has one, where it can be erased.
+        "signals" => Some(
+            demand.has(Need::Abort) || demand.has(Need::Request) && demand.has(Need::Unknown),
+        ),
+        // The types that are a handle on a shared object.
+        "object_handles" => Some(demand.has(Need::Abort) || demand.has(Need::Error)),
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
         "crypto_any" => Some(

@@ -3,7 +3,7 @@
 // A value of either type is a typed handle on one shared record, so what
 // `controller.abort()` does is seen through every binding of the signal. The
 // functions on the record serve the handles and an untyped value alike.
-// @smelt:item smelt_abort_signal_object when unknown
+// @smelt:item smelt_abort_signal_object when signals
 /// Resolve the AbortSignal record behind an abort controller or signal object.
 fn smelt_abort_signal_object(object: &SmeltObject) -> Option<SmeltObject> { if object.contains_key("__smelt_abortsignal") { return Some(object.clone()); } match object.get("signal") { Some(SmeltUnknown::Object(signal)) if signal.contains_key("__smelt_abortsignal") => Some(signal), _ => None } }
 //~ The spec's two default reasons. Both are `DOMException`s, so the
