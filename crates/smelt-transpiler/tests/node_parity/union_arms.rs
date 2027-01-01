@@ -1,6 +1,6 @@
 //! A value of one union in a slot of another.
 
-use crate::common::{TestResult, ensure, generated_fn, generated_method};
+use crate::common::{TestResult, ensure, ensure_stores, generated_fn, generated_method};
 use crate::{build_fixture, run_in_zone, verified_program};
 
 /// Behaviour, against Node: an object enters the arm of another union that
@@ -43,8 +43,12 @@ fn a_value_enters_the_arm_typescript_assigns_it_to() -> TestResult {
 fn an_object_in_another_unions_arm_is_the_same_object() -> TestResult {
     let program = verified_program("union_arm_keeps_the_object", &[])?;
     ensure(
-        !program.contains("RoundInner { kind: smelt_struct_value")
-            && !program.contains("BlockInner { kind: smelt_struct_value"),
+        !["Round", "Block"].iter().any(|arm| {
+            program.contains(&format!("{arm}Inner {{ kind: smelt_struct_value"))
+                || program.contains(&format!(
+                    "{arm}Shared {{ kind: ::std::cell::Cell::new(smelt_struct_value"
+                ))
+        }),
         format!("no arm is copied:\n{program}"),
     )
 }
@@ -56,10 +60,7 @@ fn an_object_in_another_unions_arm_is_the_same_object() -> TestResult {
 #[test]
 fn an_object_enters_an_arm_with_a_property_it_lacks() -> TestResult {
     let program = verified_program("union_arm_lacks_a_property", &[])?;
-    ensure(
-        program.contains("struct S1Inner {\n    k: NOrS,\n    w: JsString,\n}"),
-        "`S1` stores what it declares",
-    )
+    ensure_stores(&program, "S1", "k: NOrS, w: JsString,")
 }
 
 /// An object that TypeScript assigns to an arm, but that was built with a

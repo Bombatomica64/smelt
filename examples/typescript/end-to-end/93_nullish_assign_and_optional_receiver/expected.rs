@@ -1844,7 +1844,9 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Bag(::std::rc::Rc<::std::cell::RefCell<BagInner>>);
+struct Bag(::std::rc::Rc<BagShared>);
+#[allow(dead_code)]
+type BagShared = ::std::cell::RefCell<BagInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct BagInner {
@@ -1863,7 +1865,7 @@ impl PartialEq for Bag {
 }
 impl Default for Bag {
     fn default() -> Self {
-        Bag(::std::rc::Rc::new(::std::cell::RefCell::new(BagInner::default())))
+        Bag(::std::rc::Rc::new(BagShared::default()))
     }
 }
 impl ::std::fmt::Debug for Bag {
@@ -1965,7 +1967,7 @@ fn main() {
 
 impl Bag {
     fn new() -> Self {
-    let this: Self = Bag(::std::rc::Rc::new(::std::cell::RefCell::new(BagInner { prepared: None::<SmeltHeaders>, current: None::<SmeltHeaders> })));
+    let this: Self = Bag(::std::rc::Rc::new(::std::cell::RefCell::new(BagInner { prepared: None, current: None })));
     return this;
     }
     fn write(&self, name: JsString, value: JsString) -> () {

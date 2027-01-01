@@ -74,6 +74,7 @@ python = true
 | `crate-name` | string | `project.name` (snake_cased) | Name of the generated Rust crate         |
 | `kind`       | string | `"program"`          | Output target kind: `"program"` or `"library"`   |
 | `build`      | bool   | `false`              | If true, run `cargo build` after emitting        |
+| `source-comments` | bool | `true`            | Start each generated module with `// source: <path>`, the file it comes from, relative to `Smelt.toml` (`../…` outside its folder). Nothing else depends on it. `smelt build --source-comments <true\|false>` decides for one run |
 
 ### `[rust]`
 

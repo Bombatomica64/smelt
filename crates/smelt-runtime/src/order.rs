@@ -500,6 +500,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("smelt_inspect_held"),
     Entry::Item("smelt_inspect_host"),
     Entry::Item("smelt_inspect_url"),
+    Entry::Item("smelt_inspect_erased_collection"),
     Entry::Item("smelt_inspect_error"),
     Entry::Item("smelt_inspect_class"),
     Entry::Item("impl_SmeltInspect_for_SmeltMatch"),

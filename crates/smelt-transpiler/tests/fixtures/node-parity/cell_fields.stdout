@@ -1,0 +1,30 @@
+1
+101
+101 103 103
+104
+11024 true 106 a
+7 null ab
+4 13
+18
+true 4 -1 undefined
+{"x":4,"y":-1,"hidden":true} [ 'x', 'y', 'hidden' ] { x: 4, y: -1, hidden: true }
+{ x: 4, y: -1, hidden: true } { x: 0, y: 9, hidden: true } { x: 4, y: -1, hidden: true }
+6 2 ww 2
+done [ 2, 3 ] 2 [ 'busy', 'done' ] true
+<ref *1> {
+  phase: 'done',
+  range: [ 2, 3 ],
+  notes: [ 'busy', 'done' ],
+  next: [Circular *1],
+  code: 2
+}
+false undefined
+[ 'b', 'a', 'd', 'c' ] [ 2, 'x', true, [ 1 ] ] [ [ 'b', 2 ], [ 'a', 'x' ], [ 'd', true ], [ 'c', [ 1 ] ] ]
+{"b":2,"a":"x","d":true,"c":[1]}
+b
+a
+d
+c
+4 2
+30 30 true
+false { b: 30, a: 'x', d: false, c: [ 1 ] }

@@ -15,6 +15,8 @@ pub struct EmitOptions {
     /// Whether the generated program is built with AVX2 on x86-64; see
     /// `crate::avx2`.
     pub avx2: bool,
+    /// Whether each module file names the source it lowers in a comment.
+    pub source_comments: bool,
     /// The generated crate's `[package]` metadata.
     pub package: PackageMetadata,
     /// Dependencies the project declares, as `(name, TOML value text)`. An entry
@@ -82,6 +84,7 @@ impl Default for EmitOptions {
             allocator: GeneratedAllocator::default(),
             release_profile: ReleaseProfile::default(),
             avx2: true,
+            source_comments: true,
             package: PackageMetadata::default(),
             dependencies: Vec::new(),
         }
@@ -136,6 +139,13 @@ impl EmitOptions {
     #[must_use]
     pub fn with_avx2(mut self, avx2: bool) -> Self {
         self.avx2 = avx2;
+        self
+    }
+
+    /// Sets whether each module file names the source it lowers in a comment.
+    #[must_use]
+    pub fn with_source_comments(mut self, source_comments: bool) -> Self {
+        self.source_comments = source_comments;
         self
     }
 

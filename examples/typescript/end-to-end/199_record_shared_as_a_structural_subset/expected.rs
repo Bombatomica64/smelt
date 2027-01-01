@@ -726,6 +726,27 @@ impl SmeltObjectKey for String { fn with_js_key<R>(&self, read: impl FnOnce(JsSt
 impl SmeltObjectKey for JsStr<'_> { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(*self) } }
 impl SmeltObjectKey for JsString { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { read(self.as_js_str()) } }
 impl<T: SmeltObjectKey + ?Sized> SmeltObjectKey for &T { fn with_js_key<R>(&self, read: impl FnOnce(JsStr<'_>) -> R) -> R { (**self).with_js_key(read) } fn smelt_marker_text(&self) -> Option<&str> { (**self).smelt_marker_text() } fn smelt_short_tag(&self) -> Option<u64> { (**self).smelt_short_tag() } }
+/// A field read through a handle that may be a converting view.
+#[allow(dead_code)]
+enum SmeltFieldRead<'a, T> {
+    Cell(::std::cell::Ref<'a, T>),
+    Owned(T),
+}
+impl<T> ::std::ops::Deref for SmeltFieldRead<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Owned(value) => value } } }
+/// A field written through a handle that may be a converting view.
+#[allow(dead_code)]
+enum SmeltFieldWrite<'a, T> {
+    Cell(::std::cell::RefMut<'a, T>),
+    Converted(Option<T>, Option<Box<dyn FnOnce(T) + 'a>>),
+    Copied(Option<T>, &'a ::std::cell::Cell<T>),
+}
+#[allow(dead_code)]
+impl<'a, T> SmeltFieldWrite<'a, T> {
+    fn converted(value: T, write_back: impl FnOnce(T) + 'a) -> Self { Self::Converted(Some(value), Some(Box::new(write_back))) }
+}
+impl<T> ::std::ops::Deref for SmeltFieldWrite<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_ref().expect("a field guard is read before its drop") } } }
+impl<T> ::std::ops::DerefMut for SmeltFieldWrite<'_, T> { fn deref_mut(&mut self) -> &mut T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_mut().expect("a field guard is written before its drop") } } }
+impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { match self { Self::Cell(_) => {} Self::Converted(value, write_back) => { if let (Some(value), Some(write_back)) = (value.take(), write_back.take()) { write_back(value); } } Self::Copied(value, cell) => { if let Some(value) = value.take() { cell.set(value); } } } } }
 /// What a string literal says.
 #[allow(dead_code)]
 #[derive(Clone, Copy)]
@@ -796,13 +817,14 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>);
-#[derive(Debug, Default)]
+struct Point(::std::rc::Rc<PointShared>);
 #[allow(dead_code)]
-struct PointInner {
-    x: f64,
-    y: f64,
+struct PointShared {
+    x: ::std::cell::Cell<f64>,
+    y: ::std::cell::Cell<f64>,
 }
+impl Default for PointShared { fn default() -> Self { Self { x: ::std::cell::Cell::new(0.0), y: ::std::cell::Cell::new(0.0) } } }
+impl ::std::fmt::Debug for PointShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("Point").field("x", &self.x.get()).field("y", &self.y.get()).finish() } }
 impl Clone for Point {
     fn clone(&self) -> Self {
         Point(::std::rc::Rc::clone(&self.0))
@@ -815,30 +837,31 @@ impl PartialEq for Point {
 }
 impl Default for Point {
     fn default() -> Self {
-        Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner::default())))
+        Point(::std::rc::Rc::new(PointShared::default()))
     }
 }
 impl ::std::fmt::Debug for Point {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 
 #[allow(dead_code)]
 struct SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView);
-#[derive(Debug, Default)]
 #[allow(dead_code)]
-struct SmeltRecord4accbc50f2f669fdInner {
-    x: f64,
+struct SmeltRecord4accbc50f2f669fdShared {
+    x: ::std::cell::Cell<f64>,
 }
+impl Default for SmeltRecord4accbc50f2f669fdShared { fn default() -> Self { Self { x: ::std::cell::Cell::new(0.0) } } }
+impl ::std::fmt::Debug for SmeltRecord4accbc50f2f669fdShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltRecord4accbc50f2f669fd").field("x", &self.x.get()).finish() } }
 #[derive(Clone)]
-enum SmeltRecord4accbc50f2f669fdSmeltView { SmeltRecord4accbc50f2f669fd(::std::rc::Rc<::std::cell::RefCell<SmeltRecord4accbc50f2f669fdInner>>), Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>) }
+enum SmeltRecord4accbc50f2f669fdSmeltView { SmeltRecord4accbc50f2f669fd(::std::rc::Rc<SmeltRecord4accbc50f2f669fdShared>), Point(::std::rc::Rc<PointShared>) }
 #[allow(dead_code, non_snake_case)]
 impl SmeltRecord4accbc50f2f669fdSmeltView {
-    fn x(&self) -> ::std::cell::Ref<'_, f64> { match self { Self::SmeltRecord4accbc50f2f669fd(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.x), Self::Point(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.x), } }
-    fn x_mut(&self) -> ::std::cell::RefMut<'_, f64> { match self { Self::SmeltRecord4accbc50f2f669fd(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.x), Self::Point(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.x), } }
+    fn x(&self) -> SmeltFieldRead<'_, f64> { match self { Self::SmeltRecord4accbc50f2f669fd(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.x.get()), Self::Point(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.x.get()), } }
+    fn x_mut(&self) -> SmeltFieldWrite<'_, f64> { match self { Self::SmeltRecord4accbc50f2f669fd(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.x.get()), &smelt_viewed.x), Self::Point(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.x.get()), &smelt_viewed.x), } }
     fn smelt_any(self) -> ::std::rc::Rc<dyn ::std::any::Any> { match self { Self::SmeltRecord4accbc50f2f669fd(smelt_viewed) => smelt_viewed, Self::Point(smelt_viewed) => smelt_viewed, } }
-    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::SmeltRecord4accbc50f2f669fd(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), } }
+    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::SmeltRecord4accbc50f2f669fd(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), } }
     fn smelt_address(&self) -> usize { match self { Self::SmeltRecord4accbc50f2f669fd(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, Self::Point(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, } }
 }
 impl Clone for SmeltRecord4accbc50f2f669fd {
@@ -853,7 +876,7 @@ impl PartialEq for SmeltRecord4accbc50f2f669fd {
 }
 impl Default for SmeltRecord4accbc50f2f669fd {
     fn default() -> Self {
-        SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::SmeltRecord4accbc50f2f669fd(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord4accbc50f2f669fdInner::default()))))
+        SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::SmeltRecord4accbc50f2f669fd(::std::rc::Rc::new(SmeltRecord4accbc50f2f669fdShared::default())))
     }
 }
 impl ::std::fmt::Debug for SmeltRecord4accbc50f2f669fd {
@@ -866,7 +889,7 @@ thread_local! {
     static SMELT_GLOBAL_LAST_0: ::std::cell::RefCell<SmeltRecord4accbc50f2f669fd> = ::std::cell::RefCell::new(smelt_global_init__last__2());
 }
 fn smelt_global_init__last__2() -> SmeltRecord4accbc50f2f669fd {
-    let _smelt_tmp_0: SmeltRecord4accbc50f2f669fd = SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::SmeltRecord4accbc50f2f669fd(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord4accbc50f2f669fdInner { x: 0.0 }))));
+    let _smelt_tmp_0: SmeltRecord4accbc50f2f669fd = SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::SmeltRecord4accbc50f2f669fd(::std::rc::Rc::new(SmeltRecord4accbc50f2f669fdShared { x: ::std::cell::Cell::new(0.0) })));
     return _smelt_tmp_0;
 }
 
@@ -878,7 +901,7 @@ fn main() {
 
 // ==== source_main.rs
 // @generated by smelt. Do not edit by hand.
-// source: <example>/src/main.ts
+// source: src/main.ts
 #![allow(dead_code, non_snake_case, unused_imports, unused_variables)]
 
 use super::*;
@@ -901,22 +924,22 @@ pub(crate) fn main__2() -> () {
     let mut _smelt_tmp_10: SmeltRecord4accbc50f2f669fd;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_15: SmeltRecord4accbc50f2f669fd;
-    let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, y: 2.0 })));
+    let mut point: Point = Point(::std::rc::Rc::new(PointShared { x: ::std::cell::Cell::new(1.0), y: ::std::cell::Cell::new(2.0) }));
     let _ = nudge(&SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(point.0.clone())));
     let _ = nudge(&SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(point.0.clone())));
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x), smelt_console_number(point.0.borrow().y))); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.x.get()), smelt_console_number(point.0.y.get()))); };
     let _smelt_tmp_7: SmeltRecord4accbc50f2f669fd = remember(SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(point.0.clone())));
     returned = _smelt_tmp_7;
-    point.0.borrow_mut().x = 40.0;
+    point.0.x.set(40.0);
     _smelt_tmp_8 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number((*_smelt_tmp_8.0.x())), smelt_console_number((*returned.0.x())))); };
     _smelt_tmp_10 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_11 = (*_smelt_tmp_10.0.x()) + 2.0;
     (*_smelt_tmp_10.0.x_mut()) = _smelt_tmp_11;
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.borrow().x))); };
-    other = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 100.0, y: 0.0 })));
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.x.get()))); };
+    other = Point(::std::rc::Rc::new(PointShared { x: ::std::cell::Cell::new(100.0), y: ::std::cell::Cell::new(0.0) }));
     let _ = nudge(&SmeltRecord4accbc50f2f669fd(SmeltRecord4accbc50f2f669fdSmeltView::Point(other.0.clone())));
     _smelt_tmp_15 = SMELT_GLOBAL_LAST_0.with(|smelt_value| smelt_value.borrow().clone());
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(other.0.borrow().x), smelt_console_number(point.0.borrow().x), smelt_console_number((*_smelt_tmp_15.0.x())))); };
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(other.0.x.get()), smelt_console_number(point.0.x.get()), smelt_console_number((*_smelt_tmp_15.0.x())))); };
     return;
 }

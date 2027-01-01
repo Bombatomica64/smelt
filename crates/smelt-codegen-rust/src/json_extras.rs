@@ -43,7 +43,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Constant, Mir, Operand, Place, Rvalue, Statement};
 
 use crate::emitter::EmitContext;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 
 /// The Rust name of the hidden field of a by-value record. A `_smelt` name,
 /// reserved for generated members (`names::escape`).
@@ -115,14 +115,14 @@ pub(crate) fn field_declaration() -> String {
 }
 
 /// The field initializer of a record built with no undeclared property.
-pub(crate) fn empty_field_init() -> String {
-    format!("{EXTRAS_FIELD}: ::std::default::Default::default()")
+pub(crate) fn empty_field_init() -> FieldInit {
+    FieldInit::new(EXTRAS_FIELD, "::std::default::Default::default()")
 }
 
 /// The field initializer of a record built with the undeclared properties
 /// `extras` (a `SmeltJsonExtras` expression).
-pub(crate) fn field_init(extras: &RustExpr) -> String {
-    format!("{EXTRAS_FIELD}: {}", extras.delimited())
+pub(crate) fn field_init(extras: &RustExpr) -> FieldInit {
+    FieldInit::new(EXTRAS_FIELD, extras.delimited())
 }
 
 /// The source spellings of the record named `name`'s declared properties, as

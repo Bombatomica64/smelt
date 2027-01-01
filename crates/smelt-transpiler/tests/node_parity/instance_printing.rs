@@ -105,7 +105,7 @@ fn getter_instance_identity() -> TestResult {
     let program = verified_program("getter_instance_identity", &[])?;
     for expected in [
         "fn __smelt_get_next(&self) -> Ring",
-        "struct Link(::std::rc::Rc<::std::cell::RefCell<LinkInner>>);",
+        "struct Link(::std::rc::Rc<LinkShared>);",
     ] {
         ensure(
             program.contains(expected),

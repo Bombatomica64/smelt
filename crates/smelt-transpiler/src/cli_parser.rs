@@ -53,6 +53,11 @@ pub enum Command {
         /// `[check] type-errors = "allow"`; errors print as warnings.
         #[arg(long)]
         allow_type_errors: bool,
+
+        /// Whether each generated module names the file it comes from in a
+        /// `// source:` comment; overrides `[output] source-comments`.
+        #[arg(long, value_name = "BOOL")]
+        source_comments: Option<bool>,
     },
     /// Build a program tuned to how it really runs
     #[command(long_about = "Build the project, run it once on your input while \
