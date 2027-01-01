@@ -2165,9 +2165,11 @@ impl ModuleBuilder<'_> {
         // `o?.[key]` of a declared record is the read of the present record,
         // and `undefined` without one.
         let index_ty = Self::expr_ty(body, index);
+        let bound = self.bound_access_read(member.object.span(), member.expression.span());
         let declared = optional_access
             .then(|| self.keyof_record_read_type(access_receiver_ty, index_ty))
-            .flatten();
+            .flatten()
+            .map(|read| bound.unwrap_or(read));
         let is_record = declared.is_some()
             || self.is_open_record(access_receiver_ty)
             || self.is_declared_record(access_receiver_ty);
@@ -2305,7 +2307,8 @@ impl ModuleBuilder<'_> {
                 span: self.span(member.span.start, member.span.end),
             }));
         }
-        if let Some(ty) = self.keyof_record_read_type(access_receiver_ty, index_ty) {
+        if let Some(read) = self.keyof_record_read_type(access_receiver_ty, index_ty) {
+            let ty = bound.unwrap_or(read);
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::Index { receiver, index },
                 ty,

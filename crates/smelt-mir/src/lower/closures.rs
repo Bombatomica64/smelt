@@ -237,6 +237,7 @@ impl LoweringCtx<'_> {
         self.closures.push(MirClosure {
             id: closure_id,
             span: closure.span,
+            body: closure.body,
             params: function.params,
             rest: closure.rest,
             required_params: closure.required_params,

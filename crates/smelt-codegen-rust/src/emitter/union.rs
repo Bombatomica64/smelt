@@ -2302,7 +2302,8 @@ impl FunctionEmitter<'_> {
             let keyed = if let Some((key_ty, item_ty)) = self.shared_dictionary_arm(*member) {
                 self.keyed_entry_write(*member, (key_ty, item_ty), written)?
             } else {
-                self.keyed_field_write_match(*member, written, &record_key, |field| {
+                let object = RustExpr::bound("smelt_union_arm");
+                self.keyed_field_write_match((*member, &object), written, &record_key, |field| {
                     self.union_arm_write_place(*member, field)
                 })?
             };

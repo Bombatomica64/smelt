@@ -155,7 +155,7 @@ fn declared_unions<'mir>(definitions: &Definitions<'mir>) -> HashMap<PlaceId, Te
 /// The name of each union that an alias names.
 fn union_names(mir: &Mir) -> BTreeMap<Vec<&str>, &str> {
     let mut names = BTreeMap::new();
-    let mut open: Vec<_> = mir.literal_texts.iter().map(|(_, noted)| noted).collect();
+    let mut open: Vec<_> = mir.literal_texts.iter().map(|noted| &noted.texts).collect();
     open.extend(mir.literal_answers.values());
     while let Some(noted) = open.pop() {
         open.extend(noted.inside.iter().map(|(_, inside)| inside));

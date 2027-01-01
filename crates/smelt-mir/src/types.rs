@@ -388,6 +388,8 @@ pub struct MirClosure {
     pub id: ClosureId,
     /// The expression that makes it, which [`Mir::literal_texts`] may say more of.
     pub span: Span,
+    /// The HIR body it was lowered from.
+    pub body: BodyId,
     /// Parameter local IDs.
     pub params: Vec<LocalId>,
     /// Index of the packed rest parameter, if this closure came from `...args`.
@@ -921,6 +923,19 @@ pub enum HirOrigin {
         /// The method body.
         body: BodyId,
     },
+}
+
+impl HirOrigin {
+    /// The body the function was lowered from.
+    #[must_use]
+    pub const fn body(self) -> BodyId {
+        match self {
+            Self::Body(body)
+            | Self::ClassConstructor { body, .. }
+            | Self::ClassMethod { body, .. }
+            | Self::ClassStaticMethod { body, .. } => body,
+        }
+    }
 }
 
 /// Declaration of a local variable.

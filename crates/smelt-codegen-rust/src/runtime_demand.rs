@@ -280,6 +280,9 @@ declare_needs! {
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
     GuardedWrite,
+    /// A record written at a text key, which may name none of its fields
+    /// (`emitter::class_keyed_write`).
+    KeptKeys,
     /// A class value that is converted to an interface which views the class.
     ClassSides,
     /// A property the value of a class keeps for a view of the class
@@ -758,6 +761,7 @@ const DEMAND_WORDS: usize = 3;
 /// a wholly typed program. Their helpers exist for an erased operand, which the
 /// type table already demands.
 const REQUIRES: &[(Need, &[Need])] = &[
+    (Need::KeptKeys, &[Need::Strays]),
     // The undeclared properties of a decoded record are erased values.
     (Need::JsonExtras, &[Need::Unknown]),
     // The length a function was created with is on its identity.
@@ -2764,6 +2768,12 @@ impl RuntimeDemand {
         let Some(value) = statement.value() else {
             return;
         };
+        // The object keeps what its type does not declare as an erased value.
+        if let Statement::AssignPlace { place, .. } = statement
+            && class_with_a_text_key(mir, locals, place)
+        {
+            self.add(Need::KeptKeys);
+        }
         let dest = match statement {
             Statement::Assign { dest, .. }
             | Statement::AssignPlace {
@@ -3729,6 +3739,21 @@ fn logs_a_value_where(
         };
         local_type(locals, *local).is_some_and(&is_wanted)
     })
+}
+
+/// Whether `place` is a property of a declared object at a text key that no set of texts
+/// bounds.
+fn class_with_a_text_key(mir: &Mir, locals: &[LocalDecl], place: &Place) -> bool {
+    let Place::Index { base, index, .. } = place else {
+        return false;
+    };
+    let held = |local: LocalId| local_type(locals, local).and_then(|ty| mir.types.get(ty));
+    let key = index.local().and_then(held);
+    matches!(held(*base), Some(Type::Class { .. } | Type::Union(_)))
+        && matches!(
+            key,
+            Some(Type::String | Type::PropKey | Type::TypeParam { .. })
+        )
 }
 
 /// Whether `place` reads a class value with a run-time string key

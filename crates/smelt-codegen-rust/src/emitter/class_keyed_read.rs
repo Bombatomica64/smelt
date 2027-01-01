@@ -34,13 +34,15 @@
 //! (`added_properties.rs`, `prepared::open_records`): there the key can name that
 //! property, and the read answers what the object holds. A key that still names no
 //! field here answers `undefined` where the read type has room for it, and throws a
-//! `TypeError` with the key where it has none.
+//! `TypeError` with the key where it has none. Where the program writes a record at a
+//! text key (`Need::KeptKeys`), a live object may have kept a property under it, and the
+//! read asks the object first.
 //!
 //! # A key that is an enum
 //!
 //! A key that is one of some texts is an enum (`smelt_mir::literal_variants`), and stays
 //! one here where each of them names a field: the match is then over those fields only,
-//! and has no other arm.
+//! and has no other arm. Where those fields have one type, so has the read.
 //!
 //! ```ts
 //! function get(s: S, k: "volume" | "name") { return s[k]; }
@@ -53,6 +55,7 @@ use smelt_hir::{Absence, Type, TypeId};
 use smelt_mir::{LocalId, MirField, Operand, Place};
 
 use super::{EmitError, FunctionEmitter};
+use crate::runtime_demand::Need;
 
 /// The decided read: the type it yields and the fields it dispatches over.
 pub(super) struct ClassKeyedRead {
@@ -117,7 +120,25 @@ impl FunctionEmitter<'_> {
         if union.is_some_and(|own| fields.len() != self.key_texts(own).len()) {
             return Ok(None);
         }
+        let read_ty = match union {
+            Some(_) => self.common_type(&fields).unwrap_or(read_ty),
+            None => read_ty,
+        };
         Ok(Some(ClassKeyedRead { read_ty, fields }))
+    }
+
+    /// The one type of `fields`, or that of the one that may be absent where the others are
+    /// never.
+    fn common_type(&self, fields: &[MirField]) -> Option<TypeId> {
+        let present = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0;
+        let widest = fields
+            .iter()
+            .map(|field| field.ty)
+            .max_by_key(|ty| present(*ty) != *ty)?;
+        fields
+            .iter()
+            .all(|field| field.ty == widest || field.ty == present(widest))
+            .then_some(widest)
     }
 
     /// Render the decided read of `base[index]`: a match on the key over the record's
@@ -142,11 +163,32 @@ impl FunctionEmitter<'_> {
             arms.push(format!("{arm} => {},", injected.delimited()));
         }
         if key.union.is_none() {
-            arms.push(if self.admits_absence(read.read_ty, Absence::Undefined) {
+            let absent = if self.admits_absence(read.read_ty, Absence::Undefined) {
                 let absent = self.absent_value_at(read.read_ty, Absence::Undefined)?;
-                format!("_ => {},", absent.delimited())
+                absent.delimited().to_owned()
             } else {
-                "smelt_key => smelt_throw_builtin_error(\"TypeError\", format!(\"`{smelt_key}` is not a declared key\")),".to_owned()
+                "smelt_throw_builtin_error(\"TypeError\", format!(\"`{smelt_key}` is not a declared key\"))".to_owned()
+            };
+            let base_ty = self.local_decl(base)?.ty;
+            arms.push(if self.context.demand().has(Need::KeptKeys)
+                && self.keeps_undeclared_keys(base_ty)
+            {
+                let view = self.erase_rendered(&self.local_value(base)?.cloned_value(), base_ty)?;
+                let present = RustExpr::atom("smelt_present");
+                let taken = self.extract_rendered(&present, read.read_ty, &scope)?;
+                let kept = crate::stray_storage::kept_at_text(
+                    self.mir,
+                    "&smelt_key",
+                    "smelt_kept",
+                    read.read_ty,
+                    taken.delimited(),
+                );
+                format!(
+                    "_ => match smelt_get_unknown_field(&{}, &smelt_key) {{ SmeltUnknown::Undefined => {absent}, smelt_kept => {kept} }},",
+                    view.tight()
+                )
+            } else {
+                format!("_ => {absent},")
             });
         }
         Ok(RustExpr::atom(format!(

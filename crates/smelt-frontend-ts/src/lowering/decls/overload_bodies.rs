@@ -59,6 +59,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::lowering::ModuleBuilder;
+use crate::lowering::ty::bound_access::NamedAccess;
 use crate::{CloserResults, OverloadSignature, SmeltError};
 use oxc::ast::ast::{BindingPattern, Declaration as Declared, Program, Statement};
 use smelt_hir::instances::{
@@ -797,6 +798,7 @@ impl ModuleBuilder<'_> {
     ) -> Option<(Function, Wanted)> {
         let (name, signature) = (&body.name, &body.signature);
         let erasures = self.ctx.krate.erasures.len();
+        let bodies = self.ctx.krate.bodies.len();
         self.push_instance_scope(function, signature);
         self.kept_return = body.kept;
         let outer = self.instance_wants.replace(Vec::new());
@@ -805,6 +807,10 @@ impl ModuleBuilder<'_> {
         self.lowered = LoweredBody::Declaration;
         let mut wants = std::mem::replace(&mut self.instance_wants, outer).unwrap_or_default();
         self.kept_return = None;
+        if let Ok(made) = &lowered {
+            self.note_instance_texts(function, &made.function, bodies);
+        }
+        self.named_accesses.clear();
         self.pop_type_parameter_scope();
         // A kept body holds no erased value, so what lowering it recorded
         // erased is not in the program.
@@ -830,12 +836,14 @@ impl ModuleBuilder<'_> {
         signature: &OverloadSignature,
     ) {
         let mut scope = HashMap::new();
+        let mut names = HashMap::new();
         for param in function
             .type_parameters
             .iter()
             .flat_map(|declared| &declared.params)
         {
             let name = self.intern_declared_type_param(param);
+            names.insert(name, param.name.name.to_string());
             let Some(&(_, bound)) = signature.bindings.iter().find(|(own, _)| *own == name) else {
                 continue;
             };
@@ -846,6 +854,14 @@ impl ModuleBuilder<'_> {
             };
             scope.insert(param.name.name.to_string(), bound);
         }
+        let accesses = signature.accesses.iter().filter_map(|own| {
+            Some(NamedAccess {
+                object: names.get(&own.object)?.clone(),
+                key: names.get(&own.key)?.clone(),
+                ty: own.ty,
+            })
+        });
+        self.named_accesses = accesses.collect();
         // The caller's own, which no name of the declaration means.
         for param in &signature.type_params {
             let ty = self

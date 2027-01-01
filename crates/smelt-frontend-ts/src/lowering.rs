@@ -2318,6 +2318,8 @@ struct ModuleBuilder<'ctx> {
     /// The instances that the function being lowered calls and that are not
     /// settled; `None` where nothing lowers it again once they are.
     instance_wants: Option<decls::overload_bodies::Wanted>,
+    /// What each `T[K]` is in the body being lowered (`ty/bound_access.rs`).
+    named_accesses: Vec<ty::bound_access::NamedAccess>,
     /// Whose body is being lowered.
     lowered: decls::overload_bodies::LoweredBody,
     /// The items a function expression was lifted to: each belongs to the body

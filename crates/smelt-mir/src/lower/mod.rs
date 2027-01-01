@@ -598,18 +598,17 @@ fn declared_answers(
     if krate.literal_texts.is_empty() {
         return std::collections::BTreeMap::new();
     }
-    let noted: HashMap<_, _> = krate
-        .literal_texts
-        .iter()
-        .map(|(at, own)| (at, own))
-        .collect();
+    let noted = smelt_hir::literal_texts::Notes::of(&krate.literal_texts);
     let items = krate.items.iter().zip(0_u32..);
     items
         .filter_map(|(item, index)| {
             let smelt_hir::Item::Function(function) = item else {
                 return None;
             };
-            let texts = noted.get(&function.span)?;
+            let texts = match function.body {
+                Some(body) => noted.at(body, function.span),
+                None => noted.declared(function.span),
+            }?;
             let answer = if function.is_async {
                 let (_, settled) = texts.inside.iter().find(|(part, _)| *part == 0)?;
                 settled

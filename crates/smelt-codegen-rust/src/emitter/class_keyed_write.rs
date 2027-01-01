@@ -11,10 +11,14 @@
 //! A class instance in generated Rust is a struct with one field per member,
 //! so the write is a dispatch on the key over the fields the value can be
 //! stored in — what a hand port would write as
-//! `match key { "get" => self.get = f, "post" => self.post = f, .. }`. A key
-//! that names no such field is an expando property the struct has no slot for,
-//! and is discarded. A property with an accessor is none of these: its write was handled
-//! before (`store_by_accessor` in `smelt_mir::lower`).
+//! `match key { "get" => self.get = f, "post" => self.post = f, .. }`. A property with an
+//! accessor is none of these: its write was handled before (`store_by_accessor` in
+//! `smelt_mir::lower`).
+//!
+//! No write is dropped. A key that names no field (`JSON.parse(text) as keyof Row`) adds a
+//! property in JavaScript. A live object (`emitter::live_view`) keeps it beside its
+//! fields, where its views and a read at a computed key find it. Any other object has no
+//! place for it, and the write throws a `TypeError`.
 //!
 //! A field is a candidate when the value can be one the field holds: the same
 //! type, a function value stored into a callable-interface field (a record
@@ -28,15 +32,17 @@
 //! function field of a DIFFERENT signature is not a candidate: the key's
 //! static type (a union of member names in the source) is erased to `string`
 //! here, and only the fields the value's own signature fits can be the ones
-//! that union named. Private (`#name`) fields are not reachable by a computed
+//! that union named, unless the value can be called as the field is
+//! (`() => void` for a `(n: number) => void`). Private (`#name`) fields are not reachable by a computed
 //! key and are never candidates.
 //!
 //! A key that is an enum (`class_keyed_read`) names fields only, so each of its texts has
 //! an arm, and the write there is the one `row.name = value` makes. A field that can hold
-//! no such value throws: TypeScript admits none (`row[key] = text as never`).
+//! no such value throws, whatever the key is: TypeScript admits none
+//! (`row[key] = text as never`).
 
 use crate::rust::RustExpr;
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{FunctionType, Symbol, Type, TypeId};
 use smelt_mir::{LocalId, Operand, Rvalue};
 use smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
 
@@ -47,7 +53,7 @@ use smelt_mir::Place;
 impl FunctionEmitter<'_> {
     /// Emit `base[index] = value` for a class-typed `base` as a match on the
     /// runtime key over the candidate fields (module docs). Returns `None`
-    /// when the value is not a plain operand or no field can hold it, leaving
+    /// when the value is not a plain operand or `base` declares no fields, leaving
     /// the caller's existing fallback.
     pub(super) fn class_keyed_field_write_expr(
         &self,
@@ -59,13 +65,21 @@ impl FunctionEmitter<'_> {
         let Rvalue::Use(value_operand) = value else {
             return Ok(None);
         };
-        let key = self.bound_key(index)?;
-        let Some(write) = self.keyed_field_write_match(base_ty, value_operand, &key, |field| {
-            let place = self.assignment_place_expr(&Place::Field { base, field })?;
-            Ok(place.delimited().to_owned())
-        })?
-        else {
+        if self.structural_record_fields(base_ty).is_none() {
             return Ok(None);
+        }
+        let key = self.bound_key(index)?;
+        let object = self.local_value(base)?;
+        let write =
+            self.keyed_field_write_match((base_ty, &object), value_operand, &key, |field| {
+                let place = self.assignment_place_expr(&Place::Field { base, field })?;
+                Ok(place.delimited().to_owned())
+            })?;
+        let write = match write {
+            Some(write) => write,
+            None => {
+                self.undeclared_key_write((base_ty, &object), self.operand_ty(value_operand)?)?
+            }
         };
         Ok(Some(RustExpr::atom(format!(
             "{{ let smelt_keyed_value = {}; {} {write} }}",
@@ -75,11 +89,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// The `match` on `key` that stores `smelt_keyed_value`, the value of
-    /// `value_operand`, in the property of a `record_ty` the key names. `place`
+    /// `value_operand`, in the property of `object`, a `record_ty`, the key names. `place`
     /// spells a property for writing. `None` when no property can hold it.
     pub(super) fn keyed_field_write_match(
         &self,
-        record_ty: TypeId,
+        (record_ty, object): (TypeId, &RustExpr),
         value_operand: &Operand,
         record_key: &RecordKey,
         place: impl Fn(Symbol) -> Result<String, EmitError>,
@@ -90,6 +104,7 @@ impl FunctionEmitter<'_> {
         let value_ty = self.operand_ty(value_operand)?;
         let scope = self.render_scope();
         let mut arms = Vec::new();
+        let mut takes_value = false;
         for field in fields {
             let key = self.symbol_source_name(field.name)?;
             if !self.key_can_be(record_key.union, key) {
@@ -97,13 +112,19 @@ impl FunctionEmitter<'_> {
             }
             let arm = self.key_arm(record_key.union, key)?;
             if !self.slot_takes(value_ty, field.ty) {
-                let both_call = [value_ty, field.ty]
-                    .iter()
-                    .all(|ty| matches!(self.mir.types.get(*ty), Some(Type::Function(_))));
-                if record_key.union.is_none() {
-                    continue;
-                }
-                if !both_call {
+                let converts = match (self.mir.types.get(value_ty), self.mir.types.get(field.ty)) {
+                    // TypeScript checked the value against each text of the enum.
+                    (Some(Type::Function(_)), Some(Type::Function(_)))
+                        if record_key.union.is_some() =>
+                    {
+                        true
+                    }
+                    (Some(Type::Function(given)), Some(Type::Function(asked))) => {
+                        self.is_called_as(given, asked)
+                    }
+                    _ => false,
+                };
+                if !converts {
                     let refused = format!("`{key}` cannot hold this value");
                     arms.push(format!(
                         "{arm} => smelt_throw_builtin_error(\"TypeError\", {refused:?}.to_owned()),"
@@ -111,6 +132,7 @@ impl FunctionEmitter<'_> {
                     continue;
                 }
             }
+            takes_value = true;
             let lvalue = place(field.name)?;
             let converted = self.rendered_at_type(
                 &RustExpr::path("smelt_keyed_value").given_up(),
@@ -124,16 +146,57 @@ impl FunctionEmitter<'_> {
             ));
         }
         if record_key.union.is_none() {
-            if arms.is_empty() {
+            if !takes_value {
                 return Ok(None);
             }
-            arms.push("_ => {}".to_owned());
+            let undeclared = self.undeclared_key_write((record_ty, object), value_ty)?;
+            arms.push(format!("_ => {undeclared}"));
         }
         Ok(Some(format!(
             "match {} {{ {} }}",
             record_key.matched,
             arms.join(" ")
         )))
+    }
+
+    /// The write of `smelt_keyed_value`, of type `value_ty`, at the text `smelt_key`, which
+    /// names no field of `object`, a `record_ty` (module docs).
+    fn undeclared_key_write(
+        &self,
+        (record_ty, object): (TypeId, &RustExpr),
+        value_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        if !self.keeps_undeclared_keys(record_ty) {
+            return Ok("smelt_throw_builtin_error(\"TypeError\", format!(\"cannot add property `{smelt_key}`: the type of the object has no place for it\"))".to_owned());
+        }
+        let view = self.erase_rendered(&object.cloned_value(), record_ty)?;
+        let value =
+            self.erase_rendered(&RustExpr::path("smelt_keyed_value").given_up(), value_ty)?;
+        Ok(format!(
+            "{{ let smelt_kept = {}; smelt_index_assign(&mut {}, smelt_key, smelt_kept); }}",
+            value.delimited(),
+            view.tight()
+        ))
+    }
+
+    /// Whether an object of type `record` keeps a property its type does not declare.
+    pub(super) fn keeps_undeclared_keys(&self, record: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(record),
+            Some(Type::Class { name, .. })
+                if self.context.is_live_record(*name) || self.context.is_live_class(*name)
+        )
+    }
+
+    /// Whether a function of type `given` can be called as one of type `asked`: it takes
+    /// the first of its parameters, and what it returns is not looked at or is the same.
+    fn is_called_as(&self, given: &FunctionType, asked: &FunctionType) -> bool {
+        given.rest.is_none()
+            && asked.rest.is_none()
+            && given.is_async == asked.is_async
+            && asked.params.starts_with(&given.params)
+            && (given.return_ty == asked.return_ty
+                || matches!(self.mir.types.get(asked.return_ty), Some(Type::None(_))))
     }
 
     /// The store of `smelt_keyed_value`, the value of `value_operand`, under
