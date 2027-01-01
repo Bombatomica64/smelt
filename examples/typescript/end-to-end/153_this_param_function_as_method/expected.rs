@@ -5475,20 +5475,6 @@ fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
     let held = smelt_held_text(held);
     smelt_throw_builtin_error("TypeError", format!("property '{key}' holds {held}, which its declared type does not allow"))
 }
-/// An access a placeholder for an object seen at other type arguments cannot
-/// answer: a callable slot over the class's parameters that takes its
-/// arguments by reference, an upcast or a conversion into an instantiation no
-/// view is built at. Reported instead of answering from the placeholder's
-/// empty record.
-#[allow(dead_code)]
-fn smelt_widened_view_storage(class: &str) -> ! { panic!("a `{class}` seen at other type arguments than it was built with cannot answer this access through its converting view") }
-/// Run a method's forward to a converting view out of line, so the method's
-/// direct path stays small enough to inline: a real cell only tests the
-/// `smelt_is_view` flag.
-#[cold]
-#[inline(never)]
-#[allow(dead_code)]
-fn smelt_widened_cold<R>(forward: impl FnOnce() -> R) -> R { forward() }
 
 /// Concatenate an erased `BlobPart` array into the bytes it contributes.
 fn smelt_blob_parts_bytes(parts: SmeltUnknown) -> Vec<u8> {

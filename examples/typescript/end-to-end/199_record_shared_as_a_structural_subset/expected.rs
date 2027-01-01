@@ -747,20 +747,6 @@ impl<'a, T> SmeltFieldWrite<'a, T> {
 impl<T> ::std::ops::Deref for SmeltFieldWrite<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_ref().expect("a field guard is read before its drop") } } }
 impl<T> ::std::ops::DerefMut for SmeltFieldWrite<'_, T> { fn deref_mut(&mut self) -> &mut T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_mut().expect("a field guard is written before its drop") } } }
 impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { match self { Self::Cell(_) => {} Self::Converted(value, write_back) => { if let (Some(value), Some(write_back)) = (value.take(), write_back.take()) { write_back(value); } } Self::Copied(value, cell) => { if let Some(value) = value.take() { cell.set(value); } } } } }
-/// An access a placeholder for an object seen at other type arguments cannot
-/// answer: a callable slot over the class's parameters that takes its
-/// arguments by reference, an upcast or a conversion into an instantiation no
-/// view is built at. Reported instead of answering from the placeholder's
-/// empty record.
-#[allow(dead_code)]
-fn smelt_widened_view_storage(class: &str) -> ! { panic!("a `{class}` seen at other type arguments than it was built with cannot answer this access through its converting view") }
-/// Run a method's forward to a converting view out of line, so the method's
-/// direct path stays small enough to inline: a real cell only tests the
-/// `smelt_is_view` flag.
-#[cold]
-#[inline(never)]
-#[allow(dead_code)]
-fn smelt_widened_cold<R>(forward: impl FnOnce() -> R) -> R { forward() }
 /// What a string literal says.
 #[allow(dead_code)]
 #[derive(Clone, Copy)]
