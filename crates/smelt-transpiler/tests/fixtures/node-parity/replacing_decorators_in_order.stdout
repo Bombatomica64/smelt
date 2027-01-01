@@ -1,0 +1,7 @@
+sub X class
+tag
+origin
+block true
+after origin 2 true
+noted Box Box, same Box, noted Box Tall
+Tall Tall { size: 1, wide: true, tall: 'Tall' }

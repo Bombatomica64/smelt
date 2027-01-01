@@ -1,0 +1,18 @@
+deque([1, 2, 3, 4, 5]) deque([1, 2, 3, 4, 5]) True
+20 5
+deque([1, 7]) deque([1, 2, 1, 2]) deque([1, 1]) deque([]) deque([1])
+deque([2, 3, 4, 5], maxlen=4) deque([3, 1, 2, 3], maxlen=4)
+deque([], maxlen=4) deque([1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5])
+OrderedDict({'a': 1, 'b': 2}) OrderedDict({'a': 0, 'b': 2, 'c': 3}) OrderedDict({'c': 3, 'a': 1, 'b': 2})
+defaultdict(<class 'int'>, {'a': 1, 'b': 2}) defaultdict(<class 'int'>, {'a': 1, 'b': 2, 'c': 3}) defaultdict(<class 'int'>, {'c': 3, 'a': 1, 'b': 2}) defaultdict(<class 'int'>, {'a': 1, 'b': 2})
+0 2
+Counter({'a': 2, 'b': 2, 'c': 1}) Counter({'a': 2, 'b': 2, 'c': 1})
+Counter({'b': 1, 'c': 1}) Counter({'b': 1, 'c': 1}) True
+Counter({'z': 2, 'b': 1, 'c': 1}) Counter({'z': 2, 'b': 1, 'c': 1})
+Counter({'b': 1, 'z': 1}) Counter({'b': 1, 'z': 1})
+Counter({'a': 2, 'b': 2, 'c': 1}) Counter({'a': 1, 'b': 1})
+Counter({'a': 1})
+Counter() Counter()
+deque([2, 3, 4], maxlen=3) Counter({'b': 2, 'a': 1})
+deque([1, 2]) {'a': deque([1, 2])}
+deque([1, 2]) deque([1, 2])

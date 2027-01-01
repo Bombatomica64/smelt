@@ -1583,7 +1583,7 @@ pub(crate) fn rewrite<'a>(program: &mut Program<'a>, uses: &MemberUses, allocato
     };
     writer.visit_program(program);
     let functions = std::mem::take(&mut writer.functions);
-    let imports = writer.imports();
+    let imports = imports(&uses.imports, allocator);
     let mut body = ArenaVec::from_iter_in(imports, &allocator);
     body.extend(std::mem::replace(
         &mut program.body,
@@ -1591,6 +1591,37 @@ pub(crate) fn rewrite<'a>(program: &mut Program<'a>, uses: &MemberUses, allocato
     ));
     body.extend(functions);
     program.body = body;
+}
+
+/// The imports `names` says: each name, by itself, from its specifier.
+pub(crate) fn imports<'a>(
+    names: &BTreeMap<String, String>,
+    allocator: &'a Allocator,
+) -> Vec<Statement<'a>> {
+    let span = Span::new(0, 0);
+    let builder = &AstBuilder::new(allocator);
+    let mut statements = Vec::new();
+    for (name, from) in names {
+        let name = allocator.alloc_str(name);
+        let imported = ImportDeclarationSpecifier::ImportSpecifier(ImportSpecifier::boxed(
+            span,
+            ModuleExportName::new_identifier_name(span, name, builder),
+            BindingIdentifier::new(span, name, builder),
+            ImportOrExportKind::Value,
+            builder,
+        ));
+        let source = StringLiteral::new(span, allocator.alloc_str(from), None, builder);
+        statements.push(Statement::ImportDeclaration(ImportDeclaration::boxed(
+            span,
+            Some(ArenaVec::from_array_in([imported], &allocator)),
+            source,
+            None,
+            None,
+            ImportOrExportKind::Value,
+            builder,
+        )));
+    }
+    statements
 }
 
 /// The visitor of [`rewrite`]: it writes each node after its children.
@@ -1606,34 +1637,6 @@ struct MemberWriter<'u, 'a> {
 }
 
 impl<'a> MemberWriter<'_, 'a> {
-    /// The imports of the functions of other modules.
-    fn imports(&self) -> Vec<Statement<'a>> {
-        let span = Span::new(0, 0);
-        let builder = &self.builder;
-        let mut statements = Vec::new();
-        for (function, from) in &self.uses.imports {
-            let name = self.allocator.alloc_str(function);
-            let imported = ImportDeclarationSpecifier::ImportSpecifier(ImportSpecifier::boxed(
-                span,
-                ModuleExportName::new_identifier_name(span, name, builder),
-                BindingIdentifier::new(span, name, builder),
-                ImportOrExportKind::Value,
-                builder,
-            ));
-            let source = StringLiteral::new(span, self.allocator.alloc_str(from), None, builder);
-            statements.push(Statement::ImportDeclaration(ImportDeclaration::boxed(
-                span,
-                Some(ArenaVec::from_array_in([imported], &self.allocator)),
-                source,
-                None,
-                None,
-                ImportOrExportKind::Value,
-                builder,
-            )));
-        }
-        statements
-    }
-
     /// The call of `callee` with `arguments` at `span`, the callee standing at
     /// `at`.
     fn call(
@@ -2063,7 +2066,7 @@ fn function_of<'e, 'a>(value: &'e mut Expression<'a>) -> Option<&'e mut Function
 }
 
 /// `text`, parsed.
-fn parse<'a>(text: &str, allocator: &'a Allocator) -> Program<'a> {
+pub(crate) fn parse<'a>(text: &str, allocator: &'a Allocator) -> Program<'a> {
     let source = SourceType::default().with_typescript(true);
     Parser::new(allocator, allocator.alloc_str(text), source)
         .parse()
@@ -2331,7 +2334,7 @@ impl<'a> VisitMut<'a> for StatedTypes<'_, 'a> {
 }
 
 /// Puts all it visits in one place.
-struct Placed(Span);
+pub(crate) struct Placed(pub(crate) Span);
 
 impl VisitMut<'_> for Placed {
     fn visit_span(&mut self, span: &mut Span) {

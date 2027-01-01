@@ -141,7 +141,7 @@ fn describe (FuncId(1)) -> None
     %38 = list_concat move %36, move %37
     %39 = len move %38
     %42 = move %5 == undefined
-    %43 = call @console_log(move %39, copy %44.field14, copy %44.field25, move %4, move %42) -> bb13
+    %43 = call @console_log(move %39, copy %44.field14, copy %44.field26, move %4, move %42) -> bb13
   bb9:
     %29 = "undefined"
     goto bb11

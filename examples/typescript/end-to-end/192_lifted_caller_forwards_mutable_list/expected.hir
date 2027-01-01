@@ -24,7 +24,7 @@ module examples/typescript/end-to-end/192_lifted_caller_forwards_mutable_list/in
     #15: List<String> = [#13, #14]
     #16: Float = 2.0
     #17: fn(String, String) -> Float = closure BodyId(4) captures 0 -> Float
-    #18: fn(List<T>, fn(T, T) -> Float, Float) -> List<T> = @6(smallest_first)<#17 = type 22>
+    #18: fn(List<T>, fn(T, T) -> Float, Float) -> List<T> = @6(smallest_first)<#17 = type 16>
     #19: List<String> = call #18(#15, #17, #16)
     #20: String = ","
     #21: String = string_join #19, #20
@@ -51,12 +51,12 @@ interned types
   t13 = List<T>
   t14 = fn(T, T) -> Float
   t15 = fn(List<T>, fn(T, T) -> Float, Float) -> List<T>
-  t16 = Bool
-  t17 = fn(List<T>, Float, fn(T, T) -> Float) -> None
-  t18 = fn(List<T>, fn(T, T) -> Float) -> None
-  t19 = List<Float>
-  t20 = fn(Float, Float) -> Float
-  t21 = fn(List<T>, fn(T, T) -> Float, Float) -> List<T>
-  t22 = String
+  t16 = String
+  t17 = Bool
+  t18 = fn(List<T>, Float, fn(T, T) -> Float) -> None
+  t19 = fn(List<T>, fn(T, T) -> Float) -> None
+  t20 = List<Float>
+  t21 = fn(Float, Float) -> Float
+  t22 = fn(List<T>, fn(T, T) -> Float, Float) -> List<T>
   t23 = List<String>
   t24 = fn(String, String) -> Float

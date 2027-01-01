@@ -981,6 +981,9 @@ impl FunctionEmitter<'_> {
                     self.mir, *target_ty, actual_ty, &bindings,
                 )
                 && !self.callback_answers_union(*target_ty, actual_ty, &bindings)
+                && self
+                    .record_with_erased_params(function, *target_ty, actual_ty, &bindings)?
+                    .is_none()
             {
                 return Ok(None);
             }
@@ -1041,6 +1044,37 @@ impl FunctionEmitter<'_> {
                     || self.record_fits(actual, target)
                     || self.is_one_object_at(actual, target)
             })
+    }
+
+    /// The record that the parameter `declared` of `function` takes at a call that
+    /// gives the type parameters `bindings`, where the function keeps some of them
+    /// and erases others that `declared` names: `Ctx<Person, unknown>` for the
+    /// `Ctx<This, V>` of a function that only prints its `V`. `None` where
+    /// `declared` names no erased one, or `actual` is no record of its kind.
+    ///
+    /// Behavior: the argument is converted as it is for a function that erases
+    /// them all. Type preservation: what the function keeps stays typed.
+    pub(super) fn record_with_erased_params(
+        &self,
+        function: &MirFunction,
+        declared: TypeId,
+        actual: TypeId,
+        bindings: &CalleeTypeParamBindings,
+    ) -> Result<Option<TypeId>, EmitError> {
+        let kept = self.context.lifted_type_params(function.id);
+        let own = function.type_params.iter().map(|param| param.name);
+        let erased: HashSet<Symbol> = own.filter(|name| !kept.contains(name)).collect();
+        if !self.type_mentions_any(declared, &erased)
+            || !self.is_one_type_at_other_arguments(actual, declared)
+        {
+            return Ok(None);
+        }
+        let mut given = bindings.clone();
+        given.declare_erased(erased);
+        let at = given.erased_pinned_to(self.type_id(Type::Unknown)?);
+        Ok(crate::generic_bindings::substituted_type_id_interning(
+            self.mir, declared, &at,
+        ))
     }
 
     /// The type a call site renders an argument at, for a callee parameter

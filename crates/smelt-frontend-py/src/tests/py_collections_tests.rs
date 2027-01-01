@@ -172,3 +172,22 @@ def shown(d: dict[str, int], c: Counter[str]) -> None:
         "each call makes a view and lists it",
     )
 }
+
+/// `d += items` takes any iterable and `d + items` only a deque. With type errors
+/// allowed, the sum with a list must not be the longer deque that `+=` makes.
+#[test]
+fn a_deque_and_a_list_have_no_sum() -> TestResult {
+    for (sum, is_extended) in [("d + d", true), ("d + other", false)] {
+        let source = format!(
+            "from collections import deque\ndef both(d: deque[int], other: list[int]) -> None:\n    print({sum})\n"
+        );
+        let mut ctx = HirCtx::new();
+        lower_module(&source, &mut ctx)?;
+        let lowered = format!("{:?}", ctx.krate.bodies);
+        ensure(
+            lowered.contains("Extend") == is_extended,
+            format!("`{sum}` extends a copy: {is_extended}"),
+        )?;
+    }
+    Ok(())
+}

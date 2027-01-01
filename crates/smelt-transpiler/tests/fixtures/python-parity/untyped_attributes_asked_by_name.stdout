@@ -1,0 +1,32 @@
+1 None
+7 Leaf(n=6, names=[])
+7 8
+1 z
+Tree(left=Leaf(n=7, names=[]), right=Leaf(n=6, names=['z']))
+'NoneType' object has no attribute 'n'
+'NoneType' object has no attribute 'n' and no __dict__ for setting new attributes
+none False False
+'int' object has no attribute 'n'
+'int' object has no attribute 'n' and no __dict__ for setting new attributes
+none False False
+'str' object has no attribute 'n'
+'str' object has no attribute 'n' and no __dict__ for setting new attributes
+none False False
+'list' object has no attribute 'n'
+'list' object has no attribute 'n' and no __dict__ for setting new attributes
+none False False
+'dict' object has no attribute 'n'
+'dict' object has no attribute 'n' and no __dict__ for setting new attributes
+none False False
+'float' object has no attribute 'n'
+'float' object has no attribute 'n' and no __dict__ for setting new attributes
+none False False
+'tuple' object has no attribute 'n'
+'tuple' object has no attribute 'n' and no __dict__ for setting new attributes
+none False False
+3 True False
+none False True
+1 RED Color.RED
+8 8 0
+12 5
+[Leaf(n=1, names=[]), Leaf(n=3, names=[])]

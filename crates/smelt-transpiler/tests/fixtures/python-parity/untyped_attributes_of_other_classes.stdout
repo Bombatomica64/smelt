@@ -1,0 +1,12 @@
+1 0 base
+base
+{'a': 4}
+raised no
+1 5 child base
+child base
+{'a': 4}
+raised no
+[3, 's'] s
+4
+3 Point(x=1, y=2)
+7 code 7

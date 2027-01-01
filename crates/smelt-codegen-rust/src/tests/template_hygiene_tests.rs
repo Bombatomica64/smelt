@@ -228,9 +228,9 @@ fn format_templates(dir: &Path, out: &mut Vec<(String, usize, String)>) {
 /// splices: every such binder carries a reserved prefix.
 #[test]
 fn template_binders_around_spliced_code_are_reserved() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = Path::new("src");
     let mut templates = Vec::new();
-    format_templates(&root, &mut templates);
+    format_templates(root, &mut templates);
     assert!(
         templates.len() > 500,
         "the scan must see the emitter's templates, saw {}",
@@ -265,9 +265,9 @@ fn template_binders_around_spliced_code_are_reserved() {
 /// fetch body-arm panic message).
 #[test]
 fn renamed_binders_leave_no_stale_inline_argument() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = Path::new("src");
     let mut templates = Vec::new();
-    format_templates(&root, &mut templates);
+    format_templates(root, &mut templates);
     let mut offenders = Vec::new();
     for (file, line, body) in &templates {
         let mut blanked = body.clone();

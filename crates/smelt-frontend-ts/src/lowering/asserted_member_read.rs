@@ -101,14 +101,7 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        let checked = body.push_expr(Expr {
-            kind: ExprKind::UnknownCast {
-                value,
-                target: result_ty,
-            },
-            ty: result_ty,
-            span,
-        });
+        let checked = body.push_written_cast(value, result_ty, span);
         // A local the program tests holds a missing member as the absence it is.
         let tested = self.presence_test_at(span).is_some_and(|test| {
             !matches!(test, PresenceTest::Object | PresenceTest::HandedOver)
@@ -121,6 +114,22 @@ impl ModuleBuilder<'_> {
         } else {
             checked
         }))
+    }
+
+    /// Whether `object` is a cast the source writes, or a `const` that holds one to a
+    /// primitive.
+    pub(in crate::lowering) fn is_written_cast(
+        &self,
+        object: &Expression<'_>,
+        body: &Body,
+    ) -> bool {
+        match peel(object, Wrappers::Parens) {
+            Expression::Identifier(view) => self
+                .scope
+                .lookup(view.name.as_str())
+                .is_some_and(|local| self.is_cast_view(local, body)),
+            cast => asserted_operand(cast).is_some(),
+        }
     }
 
     /// Whether `ty` names a class nothing declares a layout for (the lib's
@@ -204,11 +213,19 @@ impl ModuleBuilder<'_> {
             };
             // An absent `value` in `(value as T | undefined)?.member` is `?.`'s to test.
             let target = smelt_hir::type_normalize::peel_optional(&this.ctx.krate.types, target).0;
-            if !this.is_structural_object_type(target) {
-                return Ok(None);
-            }
-            let field = this.intern_source_name(member.property.name.as_str());
-            let Ok(field_ty) = this.class_field_type(target, field) else {
+            let name = member.property.name.as_str();
+            let field = this.intern_source_name(name);
+            let has_length = matches!(
+                this.ctx.krate.types.get(target),
+                Some(Type::String | Type::List(_))
+            );
+            let field_ty = if has_length && name == "length" {
+                this.ctx.krate.types.intern(Type::Float)
+            } else if let Ok(declared) = this.class_field_type(target, field)
+                && this.is_structural_object_type(target)
+            {
+                declared
+            } else {
                 return Ok(None);
             };
             // not a new erasure: compared against, and the receiver is already erased

@@ -164,7 +164,9 @@ fn takes_receiver(mir: &Mir, owner: BodyOwner) -> bool {
             let Some(closure) = mir.closure(id) else {
                 return true;
             };
-            // `super.method` runs on the instance that its call names.
+            // `super.method` runs on the instance that its call names. A class is
+            // none, so no output shows this until a method runs on a receiver that
+            // is no instance (`this: any`); it then has to be there.
             if super_method_of(mir, closure).is_some() {
                 return true;
             }

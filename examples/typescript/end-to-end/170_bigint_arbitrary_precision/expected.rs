@@ -1144,6 +1144,15 @@ impl<T> SmeltSlots<T> {
     fn to_vec(&self) -> Vec<T> where T: Clone { if self.holed().is_none() { self.values.clone() } else { self.iter().cloned().collect() } }
     fn into_vec(self) -> Vec<T> { match self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => moved.holed.into_iter().flatten().collect(), _ => self.values } }
 
+    #[allow(dead_code)]
+    fn same_places<R>(&self, mut read: impl FnMut(&T) -> R) -> SmeltSlots<R> {
+        let places = match &self.places {
+            SmeltSlotPlaces::Plain => SmeltSlotPlaces::Plain,
+            SmeltSlotPlaces::Near { first, kept } => SmeltSlotPlaces::Near { first: *first, kept: *kept },
+            SmeltSlotPlaces::Far(moved) => SmeltSlotPlaces::Far(Box::new(SmeltMovedSlots { holed: moved.holed.iter().map(|value| value.as_ref().map(&mut read)).collect(), live: moved.live, leading: moved.leading, runs: moved.runs.clone(), end: moved.end })),
+        };
+        SmeltSlots { values: self.values.iter().map(read).collect(), places }
+    }
     #[inline]
     fn push(&mut self, value: T) {
         match &mut self.places {
@@ -1693,13 +1702,13 @@ impl<F: ?Sized + 'static> SmeltFunctionOrigin for ::std::rc::Rc<F> {
 }
 
 /// Retain typed callback identity while it crosses an erased ABI.
-fn smelt_register_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>, origin: T) {
+fn smelt_register_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<impl ?Sized + 'static>, origin: T) {
     let record = origin.smelt_origin_record();
     smelt_update_callable(function, |meta| meta.wrapped = Some(record));
 }
 
 /// Recover a typed callback previously passed through an erased ABI.
-fn smelt_restore_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> Option<T> {
+fn smelt_restore_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<impl ?Sized + 'static>) -> Option<T> {
     smelt_read_callable(function, |meta| meta.wrapped.as_deref().and_then(T::smelt_from_origin_record))
 }
 
@@ -1723,6 +1732,21 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
 
+/// The erased value of the typed callable `function`, which `forward` makes a
+/// function for and `record_length` gives its length.
+#[allow(dead_code)]
+fn smelt_erase_function<F: ?Sized + 'static>(function: &::std::rc::Rc<F>, record_length: impl FnOnce(&SmeltDynCallable), forward: impl FnOnce() -> SmeltDynCallable) -> SmeltUnknown {
+    let erased = match smelt_lookup_callable_object(function) {
+        Some(SmeltUnknown::Function(wide)) => wide,
+        Some(object) => return object,
+        None => forward(),
+    };
+    smelt_link_function_identity(&erased, function);
+    record_length(&erased);
+    SmeltUnknown::Function(erased)
+}
+
+
 
 /// Whether two callables denote the same JavaScript function value.
 fn smelt_same_function_identity<L: ?Sized, R: ?Sized>(left: &::std::rc::Rc<L>, right: &::std::rc::Rc<R>) -> bool { let left_key = smelt_callable_object_key(left); let right_key = smelt_callable_object_key(right); left_key == right_key || smelt_function_identity_of(left_key) == smelt_function_identity_of(right_key) }
@@ -1738,6 +1762,7 @@ thread_local! {
 fn smelt_method_identity(key: &'static str) -> SmeltFunctionIdentity {
     SMELT_METHOD_IDENTITIES.with(|identities| identities.borrow_mut().entry(key).or_default().clone())
 }
+
 
 /// Record an erased callable's `Function.prototype.length`.
 fn smelt_register_function_length<T: ?Sized + 'static>(function: &::std::rc::Rc<T>, length: f64) { smelt_canonical_function_identity(function).0.length.set(Some(length)); }
@@ -1867,26 +1892,29 @@ pub struct SmeltJsMap<K, V> {
     store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsMapStore<K, V>>>,
 }
 
+#[repr(u8)]
 #[derive(Clone, Debug)]
 enum SmeltMapIndex {
     General(SmeltJsSlotIndex),
     Consecutive(i32),
+    Elsewhere,
 }
 
 #[derive(Clone, Debug)]
 struct SmeltJsMapStore<K, V> {
     entries: SmeltSlots<(K, V)>,
     index: SmeltMapIndex,
+    seen: Option<Box<SmeltSeenDict<K, V>>>,
 }
 
 impl<K, V> SmeltJsMapStore<K, V> {
-    fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltMapIndex::General(SmeltJsSlotIndex::new()) } }
+    fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltMapIndex::General(SmeltJsSlotIndex::new()), seen: None } }
 }
 
 impl<K: SmeltKey, V> SmeltJsMapStore<K, V> {
     fn hash_of(key: &K) -> Option<u64> { key.key_hash() }
     fn from_entries(entries: Vec<(K, V)>) -> Self {
-        let mut store = Self { entries: SmeltSlots::with_capacity(entries.len()), index: SmeltMapIndex::General(SmeltJsSlotIndex::new()) };
+        let mut store = Self { entries: SmeltSlots::with_capacity(entries.len()), index: SmeltMapIndex::General(SmeltJsSlotIndex::new()), seen: None };
         for (key, value) in entries {
             let hash = Self::hash_of(&key);
             if let Some(slot) = store.position(&key, hash) {
@@ -1905,6 +1933,7 @@ impl<K: SmeltKey, V> SmeltJsMapStore<K, V> {
                 let slot = first.abs_diff(key) as usize;
                 (key >= *first && slot < self.entries.slot_count()).then_some(slot)
             }
+            SmeltMapIndex::Elsewhere => None,
         }
     }
 
@@ -1947,34 +1976,41 @@ impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsMa
 impl<K, V> SmeltJsMap<K, V> {
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
+    fn smelt_next_position(&self, from: usize) -> usize { let found = self.store.borrow().entries.next_position(from); if found == usize::MAX && let Some(answer) = self.when_seen(|wide| wide.next(from)) { return answer; } found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_key_at(&self, position: usize) -> Option<K> where K: Clone { self.store.borrow().entries.at(position).map(|(key, _)| key.clone()) }
+    fn smelt_key_at(&self, position: usize) -> Option<K> where K: Clone { let found = self.store.borrow().entries.at(position).map(|(key, _)| key.clone()); if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.entries.smelt_key_at(position).and_then(|key| wide.key.walked(&key))) { return answer; } found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|(_, value)| value.clone()) }
+    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { let found = self.store.borrow().entries.at(position).map(|(_, value)| value.clone()); if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.entries.smelt_value_at(position).and_then(|value| wide.value.walked(&value))) { return answer; } found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.at(position).cloned() }
+    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { let found = self.store.borrow().entries.at(position).cloned(); if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.entries.smelt_entry_at(position).and_then(|entry| wide.entry(&entry))) { return answer; } found }
     fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
     #[allow(dead_code)]
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { if let Some(answer) = self.when_seen(|wide| wide.entries.clear()) { return answer; } let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
 }
 
 impl<K: SmeltKey + Clone, V: Clone> SmeltJsMap<K, V> {
-    fn len(&self) -> usize { self.store.borrow().entries.len() }
-    fn contains_key(&self, key: &K) -> bool { let hash = SmeltJsMapStore::<K, V>::hash_of(key); self.store.borrow().position(key, hash).is_some() }
-    fn get(&self, key: &K) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
-    fn insert(&self, key: K, value: V) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(&key); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&self, key: &K) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
-    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
-    fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
-    fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
+    fn len(&self) -> usize { let found = self.store.borrow().entries.len(); if found == 0 && let Some(answer) = self.when_seen(|wide| wide.entries.len()) { return answer; } found }
+    #[inline]
+    fn contains_key(&self, key: &K) -> bool { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); if matches!(store.index, SmeltMapIndex::Elsewhere) { let own = key.clone(); return self.answer_seen(store, move |wide| wide.entries.contains_key(&(wide.key.widen)(&own))).unwrap_or(false); } store.position(key, hash).is_some() }
+    #[inline]
+    fn get(&self, key: &K) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); if matches!(store.index, SmeltMapIndex::Elsewhere) { let own = key.clone(); store.find_seen(move |wide| wide.get_held(&(wide.key.widen)(&own))) } else { store.position(key, hash).and_then(|slot| store.entries.get(slot)).map(|(_, value)| value.clone()) } }
+    fn insert(&self, key: K, value: V) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(&key); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { if matches!(store.index, SmeltMapIndex::Elsewhere) { self.answer_seen(store, move |wide| wide.insert(&key, &value)); return None; } store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let mut store = self.store.borrow_mut(); let Some(slot) = store.position(key, hash) else { if matches!(store.index, SmeltMapIndex::Elsewhere) { drop(store); return self.when_seen(|wide| wide.remove_held(&(wide.key.widen)(key))).flatten(); } return None; }; Some(store.remove(slot, hash)) }
+    #[allow(dead_code)]
+    fn fresh_copy(&self) -> Self where K: 'static, V: 'static { if let Some(seen) = self.seen_dict() { let entries = ::std::rc::Rc::clone(&seen.entries); return Self::smelt_copied_over(seen, entries.iter()); } Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+    #[allow(dead_code)]
+    fn delete(&self, key: &K) -> bool { if let Some(answer) = self.when_seen(|wide| wide.entries.remove(&(wide.key.widen)(key))) { return answer; } self.remove(key).is_some() }
+    fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } self.store.borrow().entries.to_vec().into_iter() }
+    fn keys(&self) -> ::std::vec::IntoIter<K> { if let Some(answer) = self.when_seen(|wide| wide.entries.keys().filter_map(|key| wide.key.walked(&key)).collect::<Vec<_>>().into_iter()) { return answer; } self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
+    fn values(&self) -> ::std::vec::IntoIter<V> { if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter().map(|(_, value)| value).collect::<Vec<_>>().into_iter()) { return answer; } self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
     fn into_values(self) -> Vec<V> {
+        if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter().map(|(_, value)| value).collect()) { return answer; }
         match ::std::rc::Rc::try_unwrap(self.store) {
             Ok(cell) => cell.into_inner().entries.into_vec().into_iter().map(|(_, value)| value).collect(),
             Err(shared) => shared.borrow().entries.iter().map(|(_, value)| value.clone()).collect(),
@@ -2003,12 +2039,12 @@ impl<K: SmeltKey, V> ::std::iter::FromIterator<(K, V)> for SmeltJsMap<K, V> {
 impl<K: Clone, V: Clone> IntoIterator for SmeltJsMap<K, V> {
     type Item = (K, V);
     type IntoIter = ::std::vec::IntoIter<(K, V)>;
-    fn into_iter(self) -> Self::IntoIter { ::std::rc::Rc::try_unwrap(self.store).map(::std::cell::RefCell::into_inner).map_or_else(|shared| shared.borrow().entries.to_vec(), |store| store.entries.into_vec()).into_iter() }
+    fn into_iter(self) -> Self::IntoIter { if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } ::std::rc::Rc::try_unwrap(self.store).map(::std::cell::RefCell::into_inner).map_or_else(|shared| shared.borrow().entries.to_vec(), |store| store.entries.into_vec()).into_iter() }
 }
 
 impl<K, V> SmeltKey for SmeltJsMap<K, V> { fn same_key(&self, other: &Self) -> bool { self.id == other.id } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } }
 impl<K: SmeltKey + Clone, V: PartialEq + Clone> PartialEq for SmeltJsMap<K, V> {
-    fn eq(&self, other: &Self) -> bool { let store = self.store.borrow(); store.entries.len() == other.store.borrow().entries.len() && store.entries.iter().all(|(key, value)| other.get(key).is_some_and(|other_value| other_value == *value)) }
+    fn eq(&self, other: &Self) -> bool { if self.seen_dict().is_some() || other.seen_dict().is_some() { return self.len() == other.len() && self.iter().all(|(key, value)| other.seen_dict().map_or_else(|| other.get(&key), |wide| wide.entries.get(&(wide.key.widen)(&key)).and_then(|held| wide.value.walked(&held))).is_some_and(|held| held == value)); } let store = self.store.borrow(); store.entries.len() == other.store.borrow().entries.len() && store.entries.iter().all(|(key, value)| other.get(key).is_some_and(|other_value| other_value == *value)) }
 }
 impl<K: SmeltKey + Clone, V: Eq + Clone> Eq for SmeltJsMap<K, V> {}
 impl<K: IntoSmeltUnknown + Clone, V: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsMap<K, V> {
@@ -2017,7 +2053,7 @@ impl<K: IntoSmeltUnknown + Clone, V: IntoSmeltUnknown + Clone> IntoSmeltUnknown 
 }
 
 impl<K: Clone, V: Clone> SmeltJsMap<K, V> {
-    fn into_smelt_unknown_with(self, erase_key: &dyn Fn(K) -> SmeltUnknown, erase_value: &dyn Fn(V) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let pairs = self.store.borrow().entries.to_vec().into_iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakmap" } else { "__smelt_map" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), pairs)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
+    fn into_smelt_unknown_with(self, erase_key: &dyn Fn(K) -> SmeltUnknown, erase_value: &dyn Fn(V) -> SmeltUnknown) -> SmeltUnknown { if let Some(answer) = self.when_seen(|wide| smelt_erased_map_object(self.id, self.weak, &*wide.entries)) { return answer; } let id = self.id; let pairs = self.store.borrow().entries.to_vec().into_iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakmap" } else { "__smelt_map" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), pairs)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
 }
 
 pub struct SmeltJsSet<T> {
@@ -2088,10 +2124,11 @@ enum SmeltSetIndex {
 struct SmeltJsSetStore<T> {
     entries: SmeltSlots<T>,
     index: SmeltSetIndex,
+    seen: Option<Box<SmeltSeenMembers<T>>>,
 }
 
 impl<T> SmeltJsSetStore<T> {
-    fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltSetIndex::General(SmeltJsSlotIndex::new()) } }
+    fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltSetIndex::General(SmeltJsSlotIndex::new()), seen: None } }
 }
 
 impl<T: SmeltKey + Clone> SmeltJsSetStore<T> {
@@ -2115,7 +2152,7 @@ impl<T: SmeltKey + Clone> SmeltJsSetStore<T> {
                 entries.push(item.clone());
             }
         }
-        Some(Self { entries: SmeltSlots::from(entries), index: SmeltSetIndex::Dense { first: low, words } })
+        Some(Self { entries: SmeltSlots::from(entries), index: SmeltSetIndex::Dense { first: low, words }, seen: None })
     }
 
     fn try_append_dense(&mut self, value: &T) -> bool {
@@ -2171,10 +2208,10 @@ impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsSet<T> { fn fmt(&self, f
 impl<T> SmeltJsSet<T> {
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
+    fn smelt_next_position(&self, from: usize) -> usize { let found = self.store.borrow().entries.next_position(from); if found == usize::MAX && let Some(answer) = self.when_seen(|wide| wide.next(from)) { return answer; } found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { self.store.borrow().entries.at(position).cloned() }
+    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { let found = self.store.borrow().entries.at(position).cloned(); if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.members.smelt_member_at(position).and_then(|member| wide.member.walked(&member))) { return answer; } found }
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
@@ -2184,24 +2221,25 @@ impl<T> SmeltJsSet<T> {
     const fn into_weak(mut self) -> Self { self.weak = true; self }
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
-    fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
-    fn len(&self) -> usize { self.store.borrow().entries.len() }
-    fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
+    fn clear(&self) { if let Some(answer) = self.when_seen(|wide| wide.members.clear()) { return answer; } let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn len(&self) -> usize { let found = self.store.borrow().entries.len(); if found == 0 && let Some(answer) = self.when_seen(|wide| wide.members.len()) { return answer; } found }
+    fn is_empty(&self) -> bool { let found = self.store.borrow().entries.is_empty(); if found && let Some(answer) = self.when_seen(|wide| wide.members.is_empty()) { return answer; } found }
 }
 
 impl<T: SmeltKey + Clone> SmeltJsSet<T> {
     fn member_key(value: &T) -> Option<u64> { value.key_hash() }
-    fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+    fn fresh_copy(&self) -> Self where T: 'static { if let Some(seen) = self.seen_set() { let members = ::std::rc::Rc::clone(&seen.members); return Self::smelt_copied_over(seen, members.iter()); } Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
     #[allow(dead_code)]
     fn from_slice(items: &[T]) -> Self {
         let Some(store) = SmeltJsSetStore::dense(items) else { return items.iter().cloned().collect() };
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
-    fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
+    fn contains(&self, value: &T) -> bool { let store = self.store.borrow(); if matches!(store.index, SmeltSetIndex::General(_)) && store.seen.is_some() { let own = value.clone(); return self.answer_seen(store, move |wide| wide.contains(&own)).unwrap_or(false); } store.contains(value, || Self::member_key(value)) }
     fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
+        if store.seen.is_some() { drop(store); return self.when_seen(|wide| wide.insert(&value)).unwrap_or(false); }
         if !store.try_append_dense(&value) {
             let slot = store.entries.slot_count();
             store.writable_index().remember(slot, key.unwrap_or_else(|| Self::member_key(&value)));
@@ -2210,6 +2248,7 @@ impl<T: SmeltKey + Clone> SmeltJsSet<T> {
         true
     }
     fn remove(&self, value: &T) -> bool {
+        if let Some(answer) = self.when_seen(|wide| wide.remove(value)) { return answer; }
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -2218,7 +2257,7 @@ impl<T: SmeltKey + Clone> SmeltJsSet<T> {
         store.writable_index().renumber(&moves);
         true
     }
-    fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
+    fn iter(&self) -> ::std::vec::IntoIter<T> { if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } self.store.borrow().entries.to_vec().into_iter() }
     fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
@@ -2232,8 +2271,8 @@ impl<T: SmeltKey + Clone> SmeltJsSet<T> {
 impl<T> Default for SmeltJsSet<T> { fn default() -> Self { Self::new() } }
 impl<T: SmeltKey + Clone, const N: usize> From<[T; N]> for SmeltJsSet<T> { fn from(values: [T; N]) -> Self { values.into_iter().collect() } }
 impl<T: SmeltKey + Clone> ::std::iter::FromIterator<T> for SmeltJsSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { let mut set = Self::new(); set.extend(iter); set } }
-impl<T: Clone> IntoIterator for SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { smelt_js_set_into_members(self.store).into_iter() } }
-impl<T: Clone> IntoIterator for &SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.to_vec().into_iter() } }
+impl<T: Clone> IntoIterator for SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } smelt_js_set_into_members(self.store).into_iter() } }
+impl<T: Clone> IntoIterator for &SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } self.store.borrow().entries.to_vec().into_iter() } }
 impl<T> SmeltKey for SmeltJsSet<T> { fn same_key(&self, other: &Self) -> bool { self.id == other.id } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } }
 impl<T: SmeltKey + Clone> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
 
@@ -2245,7 +2284,7 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsSet<T> {
 }
 
 impl<T: Clone> SmeltJsSet<T> {
-    fn into_smelt_unknown_with(self, erase: &dyn Fn(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let members = smelt_js_set_into_members(self.store).into_iter().map(erase).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakset" } else { "__smelt_set" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), members)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
+    fn into_smelt_unknown_with(self, erase: &dyn Fn(T) -> SmeltUnknown) -> SmeltUnknown { if let Some(answer) = self.when_seen(|wide| smelt_erased_set_object(self.id, self.weak, &*wide.members)) { return answer; } let id = self.id; let members = smelt_js_set_into_members(self.store).into_iter().map(erase).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakset" } else { "__smelt_set" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), members)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
 }
 
 fn smelt_js_hash_one<H: ::std::hash::Hash>(value: &H) -> u64 { let mut hasher = SmeltFieldHasher::default(); value.hash(&mut hasher); ::std::hash::Hasher::finish(&hasher) }
@@ -2503,15 +2542,259 @@ fn smelt_drop_erased_values(mut pending: Vec<SmeltUnknown>) {
         }
     }
 }
+/// How one key, value or member crosses between its type and the erased carrier.
+struct SmeltSeenCrossing<T> { widen: ::std::rc::Rc<dyn Fn(&T) -> SmeltUnknown>, narrow: ::std::rc::Rc<dyn Fn(SmeltUnknown) -> T> }
+impl<T> Clone for SmeltSeenCrossing<T> { fn clone(&self) -> Self { Self { widen: ::std::rc::Rc::clone(&self.widen), narrow: ::std::rc::Rc::clone(&self.narrow) } } }
+impl<T: Clone> SmeltSeenCrossing<T> {
+    fn new(widen: impl Fn(T) -> SmeltUnknown + 'static, narrow: impl Fn(SmeltUnknown) -> T + 'static) -> Self { Self { widen: ::std::rc::Rc::new(move |value| widen(value.clone())), narrow: ::std::rc::Rc::new(narrow) } }
+}
+impl<T> SmeltSeenCrossing<T> {
+    /// `value` at this type, or the `TypeError` of an entry that is none.
+    fn read(&self, value: &SmeltUnknown) -> T {
+        if matches!(value, SmeltUnknown::Undefined) { return (self.narrow)(SmeltUnknown::Undefined); }
+        smelt_converted(|| (self.narrow)(value.clone())).ok().filter(|typed| smelt_entry_fits(value, &(self.widen)(typed), true)).unwrap_or_else(|| smelt_throw_builtin_error("TypeError", format!("an entry of this collection holds {}, which its declared type does not allow", smelt_held_text(Some(value)))))
+    }
+    /// `value`, met on a walk of the collection, at this type. A walk hands out every
+    /// entry, also one its loop does not look at: one that is no `T` is converted, and
+    /// one of which no `T` can be made is passed over.
+    fn walked(&self, value: &SmeltUnknown) -> Option<T> { smelt_converted(|| (self.narrow)(value.clone())).ok() }
+    /// `value` to be stored at this type, if it is one.
+    fn hold(&self, value: &SmeltUnknown) -> Option<T> {
+        smelt_converted(|| (self.narrow)(value.clone())).ok().filter(|typed| smelt_entry_fits(value, &(self.widen)(typed), false))
+    }
+    /// The key or member an erased one names, if it can be one of this type.
+    fn named(&self, value: &SmeltUnknown) -> Option<T> { smelt_converted(|| (self.narrow)(value.clone())).ok().filter(|typed| (self.widen)(typed).same_key(value)) }
+}
+
+impl<T: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static> SmeltSeenCrossing<T> {
+    /// The crossing of a type that has its conversions itself.
+    fn of() -> Self { Self::new(T::smelt_shared_erasure, T::smelt_from_unknown) }
+}
+
+/// The first position from `from` on that `is_walked` accepts, of those `next` finds.
+fn smelt_next_walked(from: usize, next: impl Fn(usize) -> usize, is_walked: impl Fn(usize) -> bool) -> usize {
+    let mut at = next(from);
+    while at != usize::MAX && !is_walked(at) { at = next(at + 1); }
+    at
+}
+
+/// A `Map` as its handles at other types reach it: with erased keys and values.
+trait SmeltErasedMap {
+    fn smelt_next_position(&self, from: usize) -> usize;
+    fn smelt_entry_at(&self, position: usize) -> Option<(SmeltUnknown, SmeltUnknown)>;
+    fn len(&self) -> usize;
+    fn contains_key(&self, key: &SmeltUnknown) -> bool;
+    fn get(&self, key: &SmeltUnknown) -> Option<SmeltUnknown>;
+    fn insert(&self, key: SmeltUnknown, value: SmeltUnknown);
+    fn remove(&self, key: &SmeltUnknown) -> bool;
+    fn clear(&self);
+    fn typed(&self) -> &dyn ::std::any::Any;
+}
+impl dyn SmeltErasedMap + '_ {
+    fn smelt_key_at(&self, position: usize) -> Option<SmeltUnknown> { self.smelt_entry_at(position).map(|(key, _)| key) }
+    fn smelt_value_at(&self, position: usize) -> Option<SmeltUnknown> { self.smelt_entry_at(position).map(|(_, value)| value) }
+    fn iter(&self) -> impl Iterator<Item = (SmeltUnknown, SmeltUnknown)> { let mut from = 0; ::std::iter::from_fn(move || { let at = self.smelt_next_position(from); from = at.checked_add(1)?; self.smelt_entry_at(at) }) }
+    fn keys(&self) -> impl Iterator<Item = SmeltUnknown> { self.iter().map(|(key, _)| key) }
+}
+
+/// A typed map with the crossings of its keys and values.
+struct SmeltSeenMap<K, V> { map: SmeltJsMap<K, V>, key: SmeltSeenCrossing<K>, value: SmeltSeenCrossing<V> }
+impl<K: SmeltKey + Clone + 'static, V: Clone + 'static> SmeltErasedMap for SmeltSeenMap<K, V> {
+    fn smelt_next_position(&self, from: usize) -> usize { if let Some(wide) = self.map.seen_dict() { return wide.entries.smelt_next_position(from); } self.map.smelt_next_position(from) }
+    fn smelt_entry_at(&self, position: usize) -> Option<(SmeltUnknown, SmeltUnknown)> { if let Some(wide) = self.map.seen_dict() { return wide.entries.smelt_entry_at(position); } self.map.smelt_entry_at(position).map(|(key, value)| ((self.key.widen)(&key), (self.value.widen)(&value))) }
+    fn len(&self) -> usize { self.map.len() }
+    fn contains_key(&self, key: &SmeltUnknown) -> bool { if let Some(wide) = self.map.seen_dict() { return wide.entries.contains_key(key); } self.key.named(key).is_some_and(|key| self.map.contains_key(&key)) }
+    fn get(&self, key: &SmeltUnknown) -> Option<SmeltUnknown> { if let Some(wide) = self.map.seen_dict() { return wide.entries.get(key); } self.map.get(&self.key.named(key)?).map(|value| (self.value.widen)(&value)) }
+    fn insert(&self, key: SmeltUnknown, value: SmeltUnknown) {
+        if let Some(wide) = self.map.seen_dict() { return wide.entries.insert(key, value); }
+        if let (Some(key), Some(value)) = (self.key.hold(&key), self.value.hold(&value)) { self.map.insert(key, value); return; }
+        self.map.widen(&self.key, &self.value).insert(key, value);
+    }
+    fn remove(&self, key: &SmeltUnknown) -> bool { if let Some(wide) = self.map.seen_dict() { return wide.entries.remove(key); } self.key.named(key).is_some_and(|key| self.map.remove(&key).is_some()) }
+    fn clear(&self) { self.map.clear(); }
+    fn typed(&self) -> &dyn ::std::any::Any { &self.map }
+}
+/// The store of untyped values itself.
+impl SmeltErasedMap for SmeltJsMap<SmeltUnknown, SmeltUnknown> {
+    fn smelt_next_position(&self, from: usize) -> usize { Self::smelt_next_position(self, from) }
+    fn smelt_entry_at(&self, position: usize) -> Option<(SmeltUnknown, SmeltUnknown)> { Self::smelt_entry_at(self, position) }
+    fn len(&self) -> usize { Self::len(self) }
+    fn contains_key(&self, key: &SmeltUnknown) -> bool { Self::contains_key(self, key) }
+    fn get(&self, key: &SmeltUnknown) -> Option<SmeltUnknown> { Self::get(self, key) }
+    fn insert(&self, key: SmeltUnknown, value: SmeltUnknown) { Self::insert(self, key, value); }
+    fn remove(&self, key: &SmeltUnknown) -> bool { Self::remove(self, key).is_some() }
+    fn clear(&self) { Self::clear(self); }
+    fn typed(&self) -> &dyn ::std::any::Any { self }
+}
+
+/// The map a handle answers from, with the crossings of the handle's own types.
+struct SmeltSeenDict<K, V> { entries: ::std::rc::Rc<dyn SmeltErasedMap>, key: SmeltSeenCrossing<K>, value: SmeltSeenCrossing<V> }
+impl<K, V> Clone for SmeltSeenDict<K, V> { fn clone(&self) -> Self { Self { entries: ::std::rc::Rc::clone(&self.entries), key: self.key.clone(), value: self.value.clone() } } }
+impl<K, V> SmeltSeenDict<K, V> {
+    fn get_held(&self, key: &SmeltUnknown) -> Option<V> { let value = self.entries.get(key)?; if matches!(value, SmeltUnknown::Undefined) { self.value.hold(&value) } else { Some(self.value.read(&value)) } }
+    fn remove_held(&self, key: &SmeltUnknown) -> Option<V> { let held = self.get_held(key); self.entries.remove(key); held }
+    fn insert(&self, key: &K, value: &V) { self.entries.insert((self.key.widen)(key), (self.value.widen)(value)); }
+    fn entry(&self, (key, value): &(SmeltUnknown, SmeltUnknown)) -> Option<(K, V)> { Some((self.key.walked(key)?, self.value.walked(value)?)) }
+    /// Every entry, for a walk over all of them.
+    fn walked(&self) -> Vec<(K, V)> { self.entries.iter().filter_map(|entry| self.entry(&entry)).collect() }
+    /// The first position from `from` on whose entry a walk hands out.
+    fn next(&self, from: usize) -> usize { smelt_next_walked(from, |at| self.entries.smelt_next_position(at), |at| self.entries.smelt_entry_at(at).is_some_and(|entry| self.entry(&entry).is_some())) }
+}
+impl<K, V> ::std::fmt::Debug for SmeltSeenDict<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltSeenDict") } }
+impl<K, V> SmeltJsMapStore<K, V> {
+    /// What `answer` finds where the entries are held at another type.
+    #[cold]
+    #[inline(never)]
+    fn find_seen(&self, answer: impl FnOnce(&SmeltSeenDict<K, V>) -> Option<V>) -> Option<V> { answer(self.seen.as_deref()?) }
+}
+impl<K, V> SmeltJsMap<K, V> {
+    /// What `answer` makes of the map this one answers from, if there is one. Kept
+    /// out of the accesses that ask, which are small enough to be compiled into a loop.
+    #[inline]
+    fn when_seen<R>(&self, answer: impl FnOnce(SmeltSeenDict<K, V>) -> R) -> Option<R> { if matches!(self.store.borrow().index, SmeltMapIndex::Elsewhere) { self.answer_seen((), answer) } else { None } }
+    #[cold]
+    #[inline(never)]
+    fn answer_seen<R>(&self, held: impl Sized, answer: impl FnOnce(SmeltSeenDict<K, V>) -> R) -> Option<R> { drop(held); self.seen_dict().map(answer) }
+    fn seen_dict(&self) -> Option<SmeltSeenDict<K, V>> { self.store.borrow().seen.as_deref().cloned() }
+}
+impl<K: SmeltKey + Clone + 'static, V: Clone + 'static> SmeltJsMap<K, V> {
+    /// The map `entries` as one of these types: the very one it is, if it has them.
+    fn smelt_over(entries: ::std::rc::Rc<dyn SmeltErasedMap>, (id, weak): (usize, bool), key: SmeltSeenCrossing<K>, value: SmeltSeenCrossing<V>) -> Self {
+        if let Some(own) = entries.typed().downcast_ref::<Self>() { return own.clone(); }
+        let mut seen = Self::new();
+        (seen.id, seen.weak) = (id, weak);
+        seen.answer_from(SmeltSeenDict { entries, key, value });
+        seen
+    }
+    /// A new map with the entries `each` makes of those of `seen`.
+    fn smelt_copied_over(seen: SmeltSeenDict<K, V>, entries: impl Iterator<Item = (SmeltUnknown, SmeltUnknown)>) -> Self { Self::smelt_over(::std::rc::Rc::new(entries.collect::<SmeltJsMap<_, _>>()), (smelt_next_object_id(), false), seen.key, seen.value) }
+    fn answer_from(&self, seen: SmeltSeenDict<K, V>) { let own = ::std::mem::replace(&mut *self.store.borrow_mut(), SmeltJsMapStore { seen: Some(Box::new(seen)), index: SmeltMapIndex::Elsewhere, ..SmeltJsMapStore::new() }); drop(own); }
+    /// This map with erased keys and values.
+    fn smelt_erased(&self, key: &SmeltSeenCrossing<K>, value: &SmeltSeenCrossing<V>) -> ::std::rc::Rc<dyn SmeltErasedMap> { self.seen_dict().map_or_else(|| ::std::rc::Rc::new(SmeltSeenMap { map: self.clone(), key: key.clone(), value: value.clone() }) as ::std::rc::Rc<dyn SmeltErasedMap>, |wide| wide.entries) }
+    /// This map as one of other types.
+    fn smelt_seen_at<A: SmeltKey + Clone + 'static, B: Clone + 'static>(self, (key, value): ((impl Fn(K) -> SmeltUnknown + 'static, impl Fn(SmeltUnknown) -> K + 'static), (impl Fn(V) -> SmeltUnknown + 'static, impl Fn(SmeltUnknown) -> V + 'static)), (seen_key, seen_value): (SmeltSeenCrossing<A>, SmeltSeenCrossing<B>)) -> SmeltJsMap<A, B> { SmeltJsMap::smelt_over(self.smelt_erased(&SmeltSeenCrossing::new(key.0, key.1), &SmeltSeenCrossing::new(value.0, value.1)), (self.id, self.weak), seen_key, seen_value) }
+    /// Move the entries, each in its place, to a store that holds any value.
+    fn widen(&self, key: &SmeltSeenCrossing<K>, value: &SmeltSeenCrossing<V>) -> ::std::rc::Rc<dyn SmeltErasedMap> {
+        let entries = self.store.borrow().entries.same_places(|(own, held)| ((key.widen)(own), (value.widen)(held)));
+        let mut index = SmeltJsSlotIndex::new();
+        for slot in 0..entries.slot_count() { if let Some((own, _)) = entries.get(slot) { index.remember(slot, own.key_hash()); } }
+        let mut wide = SmeltJsMap::<SmeltUnknown, SmeltUnknown>::new();
+        (wide.id, wide.weak) = (self.id, self.weak);
+        *wide.store.borrow_mut() = SmeltJsMapStore { entries, index: SmeltMapIndex::General(index), seen: None };
+        let entries: ::std::rc::Rc<dyn SmeltErasedMap> = ::std::rc::Rc::new(wide);
+        self.answer_from(SmeltSeenDict { entries: ::std::rc::Rc::clone(&entries), key: key.clone(), value: value.clone() });
+        entries
+    }
+}
+
+/// A `Set` as its handles at other types reach it: with erased members.
+trait SmeltErasedSet {
+    fn smelt_next_position(&self, from: usize) -> usize;
+    fn smelt_member_at(&self, position: usize) -> Option<SmeltUnknown>;
+    fn len(&self) -> usize;
+    fn contains(&self, member: &SmeltUnknown) -> bool;
+    fn insert(&self, member: SmeltUnknown) -> bool;
+    fn remove(&self, member: &SmeltUnknown) -> bool;
+    fn clear(&self);
+    fn typed(&self) -> &dyn ::std::any::Any;
+}
+impl dyn SmeltErasedSet + '_ {
+    fn is_empty(&self) -> bool { self.len() == 0 }
+    fn iter(&self) -> impl Iterator<Item = SmeltUnknown> { let mut from = 0; ::std::iter::from_fn(move || { let at = self.smelt_next_position(from); from = at.checked_add(1)?; self.smelt_member_at(at) }) }
+}
+/// The set a handle answers from, with the crossing of the handle's own members.
+struct SmeltSeenMembers<T> { members: ::std::rc::Rc<dyn SmeltErasedSet>, member: SmeltSeenCrossing<T> }
+impl<T> Clone for SmeltSeenMembers<T> { fn clone(&self) -> Self { Self { members: ::std::rc::Rc::clone(&self.members), member: self.member.clone() } } }
+impl<T> SmeltSeenMembers<T> {
+    fn contains(&self, value: &T) -> bool { self.members.contains(&(self.member.widen)(value)) }
+    fn insert(&self, value: &T) -> bool { self.members.insert((self.member.widen)(value)) }
+    fn remove(&self, value: &T) -> bool { self.members.remove(&(self.member.widen)(value)) }
+    /// Every member, for a walk over all of them.
+    fn walked(&self) -> Vec<T> { self.members.iter().filter_map(|member| self.member.walked(&member)).collect() }
+    /// The first position from `from` on whose member a walk hands out.
+    fn next(&self, from: usize) -> usize { smelt_next_walked(from, |at| self.members.smelt_next_position(at), |at| self.members.smelt_member_at(at).is_some_and(|member| self.member.walked(&member).is_some())) }
+}
+impl<T> ::std::fmt::Debug for SmeltSeenMembers<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltSeenMembers") } }
+/// A set of members `T`, whichever of the runtime's two it is.
+trait SmeltSetOf<T>: Sized { fn smelt_over_members(members: ::std::rc::Rc<dyn SmeltErasedSet>, object: (usize, bool), member: SmeltSeenCrossing<T>) -> Self; }
+/// A typed set with the crossing of its members.
+struct SmeltSeenSet<S, T> { set: S, member: SmeltSeenCrossing<T> }
+
+macro_rules! smelt_seen_set {
+    ($set:ident, $store:ident, [$($bound:tt)+]) => {
+        impl<T> $set<T> {
+            /// What `answer` makes of the set this one answers from, if there is one. Kept
+            /// out of the accesses that ask, which are small enough to be compiled into a loop.
+            #[inline]
+            fn when_seen<R>(&self, answer: impl FnOnce(SmeltSeenMembers<T>) -> R) -> Option<R> { if self.store.borrow().seen.is_some() { self.answer_seen((), answer) } else { None } }
+            #[cold]
+            #[inline(never)]
+            fn answer_seen<R>(&self, held: impl Sized, answer: impl FnOnce(SmeltSeenMembers<T>) -> R) -> Option<R> { drop(held); self.seen_set().map(answer) }
+            fn seen_set(&self) -> Option<SmeltSeenMembers<T>> { self.store.borrow().seen.as_deref().cloned() }
+        }
+        impl<T: $($bound)+ + 'static> SmeltErasedSet for SmeltSeenSet<$set<T>, T> {
+            fn smelt_next_position(&self, from: usize) -> usize { if let Some(wide) = self.set.seen_set() { return wide.members.smelt_next_position(from); } self.set.smelt_next_position(from) }
+            fn smelt_member_at(&self, position: usize) -> Option<SmeltUnknown> { if let Some(wide) = self.set.seen_set() { return wide.members.smelt_member_at(position); } self.set.smelt_member_at(position).map(|member| (self.member.widen)(&member)) }
+            fn len(&self) -> usize { self.set.len() }
+            fn contains(&self, member: &SmeltUnknown) -> bool { if let Some(wide) = self.set.seen_set() { return wide.members.contains(member); } self.member.named(member).is_some_and(|member| self.set.contains(&member)) }
+            fn insert(&self, member: SmeltUnknown) -> bool {
+                if let Some(wide) = self.set.seen_set() { return wide.members.insert(member); }
+                if let Some(member) = self.member.hold(&member) { return self.set.insert(member); }
+                self.set.widen(&self.member).insert(member)
+            }
+            fn remove(&self, member: &SmeltUnknown) -> bool { if let Some(wide) = self.set.seen_set() { return wide.members.remove(member); } self.member.named(member).is_some_and(|member| self.set.remove(&member)) }
+            fn clear(&self) { self.set.clear(); }
+            fn typed(&self) -> &dyn ::std::any::Any { &self.set }
+        }
+        impl<T: $($bound)+ + 'static> SmeltSetOf<T> for $set<T> { fn smelt_over_members(members: ::std::rc::Rc<dyn SmeltErasedSet>, object: (usize, bool), member: SmeltSeenCrossing<T>) -> Self { Self::smelt_over(members, object, member) } }
+        impl<T: $($bound)+ + 'static> $set<T> {
+            /// This set as one of other members.
+            fn smelt_seen_at<A, S: SmeltSetOf<A>>(self, (widen, narrow): (impl Fn(T) -> SmeltUnknown + 'static, impl Fn(SmeltUnknown) -> T + 'static), seen: SmeltSeenCrossing<A>) -> S { S::smelt_over_members(self.smelt_erased(&SmeltSeenCrossing::new(widen, narrow)), (self.id, Self::smelt_is_weak(&self)), seen) }
+            /// The set `members` as one of this type: the very one it is, if it has it.
+            fn smelt_over(members: ::std::rc::Rc<dyn SmeltErasedSet>, (id, weak): (usize, bool), member: SmeltSeenCrossing<T>) -> Self {
+                if let Some(own) = members.typed().downcast_ref::<Self>() { return own.clone(); }
+                let seen = Self::with_id(id).smelt_weak(weak);
+                seen.answer_from(SmeltSeenMembers { members, member });
+                seen
+            }
+            /// A new set with the `members` made of those of `seen`.
+            fn smelt_copied_over(seen: SmeltSeenMembers<T>, members: impl Iterator<Item = SmeltUnknown>) -> Self { Self::smelt_over(::std::rc::Rc::new(members.collect::<SmeltJsSet<_>>()), (smelt_next_object_id(), false), seen.member) }
+            fn answer_from(&self, seen: SmeltSeenMembers<T>) { let mut store = Self::with_id(0).store.borrow().clone(); store.seen = Some(Box::new(seen)); let own = ::std::mem::replace(&mut *self.store.borrow_mut(), store); drop(own); }
+            /// This set with erased members.
+            fn smelt_erased(&self, member: &SmeltSeenCrossing<T>) -> ::std::rc::Rc<dyn SmeltErasedSet> { self.seen_set().map_or_else(|| ::std::rc::Rc::new(SmeltSeenSet { set: self.clone(), member: member.clone() }) as ::std::rc::Rc<dyn SmeltErasedSet>, |wide| wide.members) }
+            /// Move the members, each in its place, to a store that holds any value.
+            fn widen(&self, member: &SmeltSeenCrossing<T>) -> ::std::rc::Rc<dyn SmeltErasedSet> {
+                let entries = self.store.borrow().entries.same_places(|own| (member.widen)(own));
+                let mut index = SmeltJsSlotIndex::new();
+                for slot in 0..entries.slot_count() { if let Some(own) = entries.get(slot) { index.remember(slot, own.key_hash()); } }
+                let wide = SmeltJsSet::<SmeltUnknown>::with_id(self.id);
+                *wide.store.borrow_mut() = SmeltJsSetStore { entries, index: SmeltSetIndex::General(index), seen: None };
+                let members: ::std::rc::Rc<dyn SmeltErasedSet> = ::std::rc::Rc::new(wide);
+                self.answer_from(SmeltSeenMembers { members: ::std::rc::Rc::clone(&members), member: member.clone() });
+                members
+            }
+        }
+    };
+}
+smelt_seen_set!(SmeltJsSet, SmeltJsSetStore, [SmeltKey + Clone]);
+/// The store of untyped members itself.
+impl SmeltErasedSet for SmeltJsSet<SmeltUnknown> {
+    fn smelt_next_position(&self, from: usize) -> usize { Self::smelt_next_position(self, from) }
+    fn smelt_member_at(&self, position: usize) -> Option<SmeltUnknown> { Self::smelt_member_at(self, position) }
+    fn len(&self) -> usize { Self::len(self) }
+    fn contains(&self, member: &SmeltUnknown) -> bool { Self::contains(self, member) }
+    fn insert(&self, member: SmeltUnknown) -> bool { Self::insert(self, member) }
+    fn remove(&self, member: &SmeltUnknown) -> bool { Self::remove(self, member) }
+    fn clear(&self) { Self::clear(self); }
+    fn typed(&self) -> &dyn ::std::any::Any { self }
+}
+impl<T> SmeltJsSet<T> { const fn smelt_weak(mut self, weak: bool) -> Self { self.weak = weak; self } const fn smelt_is_weak(set: &Self) -> bool { set.weak } }
 /// The marker-object key of the hook an erased `Map`/`Set` answers its live operations through.
 const SMELT_LIVE_HOOK: &str = "__smelt_method:__smelt_live";
 
 thread_local! {
     static SMELT_LIVE_HANDOFF: ::std::cell::RefCell<Option<Box<dyn ::std::any::Any>>> = const { ::std::cell::RefCell::new(None) };
 }
-
-/// The typed key an erased one names, when it round-trips to the same JavaScript key.
-fn smelt_live_key<K: SmeltFromUnknown + Clone>(key: &SmeltUnknown, erase: impl Fn(K) -> SmeltUnknown) -> Option<K> { let typed = K::smelt_from_unknown(key.clone()); erase(typed.clone()).same_key(key).then_some(typed) }
 
 /// The operation name and the first two operands of one live-hook call.
 fn smelt_live_args(args: Vec<SmeltUnknown>) -> (String, SmeltUnknown, SmeltUnknown) { let mut args = args.into_iter(); let op = match args.next() { Some(SmeltUnknown::String(op)) => op.to_string(), _ => String::new() }; let first = args.next().unwrap_or(SmeltUnknown::Undefined); let second = args.next().unwrap_or(SmeltUnknown::Undefined); (op, first, second) }
@@ -2525,7 +2808,7 @@ fn smelt_live_step(from: &SmeltUnknown, next: impl Fn(usize) -> usize, item: imp
     SmeltUnknown::Array(vec![SmeltUnknown::Number(f64::from(u32::try_from(at).unwrap_or(u32::MAX))), item].into())
 }
 
-/// Park `handle` for the `smelt_live_container_take` that asked for it.
+/// Park `handle` for the `smelt_live_container_seen` that asked for it.
 fn smelt_live_park<T: 'static>(handle: T) -> SmeltUnknown { SMELT_LIVE_HANDOFF.with(|slot| *slot.borrow_mut() = Some(Box::new(handle))); SmeltUnknown::Undefined }
 
 /// Stamp the live hook `hook` on the erased marker object `erased`.
@@ -2548,61 +2831,86 @@ fn smelt_live_container_refresh(object: &SmeltObject) { let Some(hook) = smelt_l
 /// Ask the live hook of `object` for one operation, when it is a live view.
 fn smelt_live_container_call(object: &SmeltObject, op: &str, args: Vec<SmeltUnknown>) -> Option<SmeltUnknown> { let hook = smelt_live_hook(object)?; let mut call = Vec::with_capacity(args.len() + 1); call.push(SmeltUnknown::String(op.into())); call.extend(args); hook(call).ok() }
 
-/// The typed container `object` is a live view of, when it is a `T`: the same handle, not a copy.
-fn smelt_live_container_take<T: 'static>(object: &SmeltObject) -> Option<T> { smelt_live_container_parked(object, "handoff") }
+/// The container `object` is a live view of, with erased entries or members.
+fn smelt_live_container_seen<T: ?Sized + 'static>(object: &SmeltObject) -> Option<::std::rc::Rc<T>> { smelt_live_container_parked(object, "seen") }
 
 /// What the live hook of `object` parks for the operation `op`, when it is a `T`.
 fn smelt_live_container_parked<T: 'static>(object: &SmeltObject, op: &str) -> Option<T> { smelt_live_container_call(object, op, Vec::new())?; SMELT_LIVE_HANDOFF.with(|slot| slot.borrow_mut().take()).and_then(|parked| parked.downcast::<T>().ok()).map(|parked| *parked) }
 
 impl<K: SmeltFromUnknown + SmeltKey + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltJsMap<K, V> {
     fn into_live_smelt_unknown(self) -> SmeltUnknown where K: IntoSmeltUnknown, V: IntoSmeltUnknown { self.into_live_smelt_unknown_with(K::into_smelt_unknown, V::into_smelt_unknown) }
-    fn into_live_smelt_unknown_with(self, erase_key: impl Fn(K) -> SmeltUnknown + 'static, erase_value: impl Fn(V) -> SmeltUnknown + 'static) -> SmeltUnknown {
-        let live = self.clone();
-        let snapshot = self.into_smelt_unknown_with(&erase_key, &erase_value);
-        smelt_live_stamp(snapshot, move |args: Vec<SmeltUnknown>| {
-            let mut map = live.clone();
+    fn into_live_smelt_unknown_with(self, erase_key: impl Fn(K) -> SmeltUnknown + 'static, erase_value: impl Fn(V) -> SmeltUnknown + 'static) -> SmeltUnknown { self.smelt_live(SmeltSeenCrossing::new(erase_key, K::smelt_from_unknown), SmeltSeenCrossing::new(erase_value, V::smelt_from_unknown)) }
+}
+
+impl<K: SmeltKey + Clone + 'static, V: Clone + 'static> SmeltJsMap<K, V> {
+    fn smelt_live(self, key: SmeltSeenCrossing<K>, value: SmeltSeenCrossing<V>) -> SmeltUnknown {
+        let seen = SmeltSeenMap { map: self, key, value };
+        smelt_live_stamp(smelt_erased_map_object(seen.map.id, seen.map.weak, &seen), move |args: Vec<SmeltUnknown>| {
+            let map: &dyn SmeltErasedMap = &seen;
             let (op, first, second) = smelt_live_args(args);
             Ok(match op.as_str() {
-                "get" => smelt_live_key::<K>(&first, &erase_key).and_then(|key| map.get(&key)).map_or(SmeltUnknown::Undefined, &erase_value),
-                "has" => SmeltUnknown::Bool(smelt_live_key::<K>(&first, &erase_key).is_some_and(|key| map.contains_key(&key))),
-                "set" => { map.insert(K::smelt_from_unknown(first), V::smelt_from_unknown(second)); SmeltUnknown::Undefined }
-                "delete" => SmeltUnknown::Bool(smelt_live_key::<K>(&first, &erase_key).is_some_and(|key| map.remove(&key).is_some())),
+                "get" => map.get(&first).unwrap_or(SmeltUnknown::Undefined),
+                "has" => SmeltUnknown::Bool(map.contains_key(&first)),
+                "set" => { map.insert(first, second); SmeltUnknown::Undefined }
+                "delete" => SmeltUnknown::Bool(map.remove(&first)),
                 "clear" => { map.clear(); SmeltUnknown::Undefined }
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(map.len()).unwrap_or(u32::MAX))),
-                "entries" => SmeltUnknown::Array(map.iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>().into()),
-                "next" => smelt_live_step(&first, |from| map.smelt_next_position(from), |at| map.smelt_entry_at(at).map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)])))),
-                "handoff" => smelt_live_park(map),
+                "entries" => SmeltUnknown::Array(smelt_erased_pairs(map).into()),
+                "next" => smelt_live_step(&first, |from| map.smelt_next_position(from), |at| map.smelt_entry_at(at).map(smelt_erased_pair)),
+                "seen" => smelt_live_park(seen.map.smelt_erased(&seen.key, &seen.value)),
                 
-                "id" => SmeltUnknown::Number(f64::from(u32::try_from(map.id).unwrap_or(u32::MAX))),
+                "id" => SmeltUnknown::Number(f64::from(u32::try_from(seen.map.id).unwrap_or(u32::MAX))),
                 _ => SmeltUnknown::Undefined,
             })
         })
     }
 }
 
-impl<T: SmeltKey + SmeltFromUnknown + Clone + 'static> SmeltJsSet<T> {
-    fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(T::into_smelt_unknown) }
-    fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltUnknown {
-        let live = self.clone();
-        let snapshot = self.into_smelt_unknown_with(&erase);
-        smelt_live_stamp(snapshot, move |args: Vec<SmeltUnknown>| {
-            let mut set = live.clone();
-            let (op, first, _) = smelt_live_args(args);
-            Ok(match op.as_str() {
-                "has" => SmeltUnknown::Bool(smelt_live_key::<T>(&first, &erase).is_some_and(|member| set.contains(&member))),
-                "add" => { set.insert(T::smelt_from_unknown(first)); SmeltUnknown::Undefined }
-                "delete" => SmeltUnknown::Bool(smelt_live_key::<T>(&first, &erase).is_some_and(|member| set.remove(&member))),
-                "clear" => { set.clear(); SmeltUnknown::Undefined }
-                "size" => SmeltUnknown::Number(f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX))),
-                "entries" => SmeltUnknown::Array(set.iter().map(&erase).collect::<Vec<_>>().into()),
-                "next" => smelt_live_step(&first, |from| set.smelt_next_position(from), |at| set.smelt_member_at(at).map(&erase)),
-                "handoff" => smelt_live_park(set),
-                
-                "id" => SmeltUnknown::Number(f64::from(u32::try_from(set.id).unwrap_or(u32::MAX))),
-                _ => SmeltUnknown::Undefined,
-            })
+/// An entry as an iterator over the map gives it.
+fn smelt_erased_pair((key, value): (SmeltUnknown, SmeltUnknown)) -> SmeltUnknown { SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![key, value])) }
+/// The entries `map` has now.
+fn smelt_erased_pairs(map: &dyn SmeltErasedMap) -> Vec<SmeltUnknown> { map.iter().map(smelt_erased_pair).collect() }
+/// The marker object of `map` (`SmeltJsMap::into_smelt_unknown_with`).
+fn smelt_erased_map_object(id: usize, weak: bool, map: &dyn SmeltErasedMap) -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::with_id(id, Vec::from([((if weak { "__smelt_weakmap" } else { "__smelt_map" }).to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), smelt_erased_pairs(map))))]))) }
+/// The marker object of `set` (`SmeltJsSet::into_smelt_unknown_with`).
+fn smelt_erased_set_object(id: usize, weak: bool, set: &dyn SmeltErasedSet) -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::with_id(id, Vec::from([((if weak { "__smelt_weakset" } else { "__smelt_set" }).to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), set.iter().collect())))]))) }
+
+/// The live view of a set of identity `id`, `sole` saying whether only the view holds it.
+fn smelt_live_members(set: ::std::rc::Rc<dyn SmeltErasedSet>, (id, weak): (usize, bool), sole: impl Fn() -> bool + 'static) -> SmeltUnknown {
+    smelt_live_stamp(smelt_erased_set_object(id, weak, &*set), move |args: Vec<SmeltUnknown>| {
+        let (op, first, _) = smelt_live_args(args);
+        Ok(match op.as_str() {
+            "has" => SmeltUnknown::Bool(set.contains(&first)),
+            "add" => { set.insert(first); SmeltUnknown::Undefined }
+            "delete" => SmeltUnknown::Bool(set.remove(&first)),
+            "clear" => { set.clear(); SmeltUnknown::Undefined }
+            "size" => SmeltUnknown::Number(f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX))),
+            "entries" => SmeltUnknown::Array(set.iter().collect::<Vec<_>>().into()),
+            "next" => smelt_live_step(&first, |from| set.smelt_next_position(from), |at| set.smelt_member_at(at)),
+            "seen" => smelt_live_park(::std::rc::Rc::clone(&set)),
+            "sole" => smelt_live_park(sole()),
+            "id" => SmeltUnknown::Number(f64::from(u32::try_from(id).unwrap_or(u32::MAX))),
+            _ => SmeltUnknown::Undefined,
         })
-    }
+    })
+}
+
+macro_rules! smelt_live_sets {
+    ($set:ident, [$($bound:tt)+]) => {
+        impl<T: $($bound)+ + 'static> $set<T> {
+            fn smelt_live(self, member: SmeltSeenCrossing<T>) -> SmeltUnknown {
+                let store = ::std::rc::Rc::downgrade(&self.store);
+                smelt_live_members(self.smelt_erased(&member), (self.id, Self::smelt_is_weak(&self)), move || store.strong_count() <= 1)
+            }
+        }
+        impl<T: SmeltFromUnknown + $($bound)+ + 'static> $set<T> {
+            fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltUnknown { self.smelt_live(SmeltSeenCrossing::new(erase, T::smelt_from_unknown)) }
+        }
+    };
+}
+smelt_live_sets!(SmeltJsSet, [SmeltKey + Clone]);
+impl<T: SmeltKey + Clone + SmeltFromUnknown + 'static> SmeltJsSet<T> {
+    fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(T::into_smelt_unknown) }
 }
 /// The typed list behind a live erased array, seen element by element as erased values.
 trait SmeltLiveList {
@@ -3721,7 +4029,14 @@ fn smelt_box_value(value: SmeltUnknown) -> SmeltUnknown { let (marker, boxed) = 
 
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
+#[inline]
 fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
+    if let SmeltUnknown::Number(value) = value { *value } else { smelt_untyped_other_number(value) }
+}
+
+/// [`smelt_untyped_number`] of a value that is seldom a number.
+#[inline(never)]
+fn smelt_untyped_other_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::Object(object) => match object.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN },
@@ -3893,6 +4208,26 @@ fn smelt_bigint_compare_number(value: &::num_bigint::BigInt, number: f64) -> Opt
 /// A JavaScript `RangeError` from a `Number.prototype` formatting method.
 fn smelt_number_range_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("RangeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
 
+/// `held` as an error names it: a number by its value, anything else by its
+/// kind. `None` is a missing property.
+fn smelt_held_text(held: Option<&SmeltUnknown>) -> String {
+    match held {
+        None | Some(SmeltUnknown::Undefined) => "undefined".to_owned(),
+        Some(SmeltUnknown::Null) => "null".to_owned(),
+        Some(SmeltUnknown::Bool(_)) => "a boolean".to_owned(),
+        Some(SmeltUnknown::Number(value)) => smelt_console_number(*value),
+        Some(SmeltUnknown::String(_)) => "a string".to_owned(),
+        Some(SmeltUnknown::Array(_)) => "an array".to_owned(),
+        Some(SmeltUnknown::Function(_)) => "a function".to_owned(),
+        Some(_) => "an object".to_owned(),
+    }
+}
+/// Throw for the property `key` read at a type that has no `held`; `None` when
+/// the property is missing.
+fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
+    let held = smelt_held_text(held);
+    smelt_throw_builtin_error("TypeError", format!("property '{key}' holds {held}, which its declared type does not allow"))
+}
 
 /// Concatenate an erased `BlobPart` array into the bytes it contributes.
 fn smelt_blob_parts_bytes(parts: SmeltUnknown) -> Vec<u8> {
@@ -4741,6 +5076,30 @@ fn smelt_throw_not_a_record(expected: &str, value: &SmeltUnknown) -> ! { let rec
 /// member read (see `smelt_get_unknown_field`).
 fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_unmodeled".to_owned(), SmeltUnknown::Bool(true)), ("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(|_smelt_args: Vec<SmeltUnknown>| Ok(smelt_unmodeled_import()))))]))) }
 
+/// The erased form a container of values of this type shows, which is the value itself.
+pub trait SmeltSharedErasure: Sized { fn smelt_shared_erasure(self) -> SmeltUnknown; }
+impl<T: SmeltFromUnknown + IntoSmeltUnknown> SmeltSharedErasure for T { fn smelt_shared_erasure(self) -> SmeltUnknown { self.smelt_into_shared_unknown() } }
+/// Whether `typed`, the erased form of what `value` was converted to, is `value` itself
+/// and not another object that says the same.
+fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
+    match (value, typed) {
+        (SmeltUnknown::Object(object), _) => object.contains_key(SMELT_LIVE_HOOK),
+        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => array.live_view().is_some() || ::std::rc::Rc::ptr_eq(&array.values, &list.values),
+        _ => true,
+    }
+}
+/// Whether `typed`, the erased form of what `value` was converted to, is what `value` is.
+/// Where typed code `reads` it, the text of a number or a boolean will do, which prints the
+/// same, and `false` for `null`, which a condition takes the same way.
+fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> bool {
+    match (value, typed) {
+        (SmeltUnknown::Number(_) | SmeltUnknown::Bool(_), SmeltUnknown::String(_)) | (SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,
+        (SmeltUnknown::Null, SmeltUnknown::Undefined) => true,
+        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held, false)) },
+        (SmeltUnknown::Object(_) | SmeltUnknown::Function(_), _) => matches!(typed, SmeltUnknown::Object(_) | SmeltUnknown::Function(_)),
+        _ => smelt_live_same_content(value, typed, 0),
+    }
+}
 /// Read a property off an erased JavaScript array (`arr.k` / `arr[k]`).
 fn smelt_get_array_field(values: &SmeltArray, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
     if field == "length" { return SmeltUnknown::Number(values.len() as f64); }
@@ -5149,7 +5508,14 @@ fn smelt_erased_operand_text(value: &SmeltUnknown) -> Option<JsString> {
     }
 }
 
+#[inline]
 fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
+    if let SmeltUnknown::Number(value) = value { *value } else { smelt_other_to_number(value) }
+}
+
+/// [`smelt_unknown_to_number`] of a value that is seldom a number.
+#[inline(never)]
+fn smelt_other_to_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         SmeltUnknown::BigInt(_) => smelt_bigint_type_error("Cannot convert a BigInt value to a number"),
@@ -5260,6 +5626,7 @@ impl SmeltFromUnknown for SmeltUnknown {
 
 /// `value`, taken where the program declares `expected`, which `null` is not:
 /// one that no check stopped on its way here throws.
+#[inline]
 fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown {
     let value = value.into_smelt_unknown();
     smelt_refuse_null(&value, expected);
@@ -5267,14 +5634,21 @@ fn smelt_not_null(value: impl IntoSmeltUnknown, expected: &str) -> SmeltUnknown 
 }
 
 /// [`smelt_not_null`] of a value that is only looked at.
+#[inline]
 fn smelt_seen_not_null<'a>(value: &'a SmeltUnknown, expected: &str) -> &'a SmeltUnknown {
     smelt_refuse_null(value, expected);
     value
 }
 
 /// Throws when `value`, taken where the program declares `expected`, is `null`.
+#[inline]
 fn smelt_refuse_null(value: &SmeltUnknown, expected: &str) {
-    if matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null")) }
+    if matches!(value, SmeltUnknown::Null) { smelt_refused_null(expected) }
+}
+
+#[cold]
+fn smelt_refused_null(expected: &str) -> ! {
+    smelt_throw_builtin_error("TypeError", format!("expected {expected}, got null"))
 }
 
 impl SmeltFromUnknown for bool {
@@ -5328,22 +5702,22 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
     }
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "object") { SmeltUnknown::Object(object) => { if let Some(dictionary) = (&object.smelt_shared_record() as &dyn ::std::any::Any).downcast_ref::<Self>() { return dictionary.clone(); } SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))) }, _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
 
-impl<K: SmeltFromUnknown + SmeltKey + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> {
+impl<K: SmeltFromUnknown + SmeltSharedErasure + SmeltKey + Clone + 'static, V: SmeltFromUnknown + SmeltSharedErasure + Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> {
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
         let mut erasure: Option<(fn(K) -> SmeltUnknown, fn(V) -> SmeltUnknown)> = None;
         Self::smelt_element_erasure(&mut erasure);
         match erasure { Some((key, value)) => self.into_live_smelt_unknown_with(key, value), None => self.into_smelt_unknown() }
     }
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "Map") { SmeltUnknown::Object(object) => { if let Some(map) = smelt_live_container_take::<Self>(&object) { return map; } smelt_live_container_refresh(&object); let weak = object.contains_key("__smelt_weakmap"); if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "Map") { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakmap"); if let Some(entries) = smelt_live_container_seen(&object) { return Self::smelt_over(entries, (object.id, weak), SmeltSeenCrossing::of(), SmeltSeenCrossing::of()); }  if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
 
 impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
-impl<T: SmeltFromUnknown + SmeltKey + Clone + 'static> SmeltFromUnknown for SmeltJsSet<T> {
+impl<T: SmeltFromUnknown + SmeltSharedErasure + SmeltKey + Clone + 'static> SmeltFromUnknown for SmeltJsSet<T> {
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
         let mut erasure: Option<fn(T) -> SmeltUnknown> = None;
         Self::smelt_element_erasure(&mut erasure);
         match erasure { Some(erase) => self.into_live_smelt_unknown_with(erase), None => self.into_smelt_unknown() }
     }
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "Set") { SmeltUnknown::Object(object) => { if let Some(set) = smelt_live_container_take::<Self>(&object) { return set; } smelt_live_container_refresh(&object); let weak = object.contains_key("__smelt_weakset"); if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "Set") { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakset"); if let Some(members) = smelt_live_container_seen(&object) { return Self::smelt_over(members, (object.id, weak), SmeltSeenCrossing::of()); }  if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
 
 impl<A: SmeltFromUnknown, B: SmeltFromUnknown> SmeltFromUnknown for (A, B) { fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match smelt_not_null(value, "array") { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)), B::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined))) } }
 impl<A: SmeltFromUnknown> SmeltFromUnknown for (A,) { fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match smelt_not_null(value, "array") { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)),) } }
@@ -6290,8 +6664,10 @@ impl<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone> SmeltInspect f
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_map_with(self, ctx, depth, &K::smelt_inspect, &V::smelt_inspect) }
 }
 
-/// A `Map`, each key and value drawn by `inspect_key`/`inspect_value`.
+/// A `Map`, each key and value drawn by `inspect_key`/`inspect_value`; one that is of
+/// another type is drawn as what it is.
 fn smelt_inspect_map_with<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, ctx: &mut SmeltInspectContext, depth: usize, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
+    if let Some(seen) = map.seen_dict() { let mut held = seen.entries.iter().collect::<SmeltJsMap<_, _>>(); held.id = map.id; return smelt_inspect_map_with(&held, ctx, depth, &SmeltUnknown::smelt_inspect, &SmeltUnknown::smelt_inspect); } 
     let pairs = map.iter().collect::<Vec<_>>();
     let drawn = pairs.iter().map(|(key, value)| (SmeltInspectWith { value: key, inspect: inspect_key }, SmeltInspectWith { value, inspect: inspect_value })).collect::<Vec<_>>();
     let entries = drawn.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
@@ -6304,6 +6680,7 @@ impl<T: SmeltInspect + Clone> SmeltInspect for SmeltJsSet<T> {
 
 /// A `Set` of non-primitives, each member drawn by `inspect`.
 fn smelt_inspect_set_with<T: SmeltInspect + Clone>(set: &SmeltJsSet<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+    if let Some(seen) = set.seen_set() { let mut held = seen.members.iter().collect::<SmeltJsSet<_>>(); held.id = set.id; return smelt_inspect_set_with(&held, ctx, depth, &SmeltUnknown::smelt_inspect); } 
     let members = set.into_iter().collect::<Vec<_>>();
     let drawn = members.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let entries = drawn.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();

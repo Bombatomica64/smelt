@@ -198,6 +198,12 @@ impl ModuleBuilder<'_> {
                 &base_name, &arguments, this_local, class_ty, class_text, span, body,
             );
         } else {
+            // The base ignores what it has no parameter for (`super(...args)`).
+            if arguments.len() > params.types.len() {
+                for ignored in arguments.split_off(params.types.len()) {
+                    body.push_stmt(Stmt::Expr(ignored));
+                }
+            }
             if let Some(frame) = base_frame {
                 arguments.insert(0, frame);
             }

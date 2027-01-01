@@ -59,4 +59,5 @@ interned types
   t4 = Counter
   t5 = fn() -> Counter
   t6 = Unknown
-  t7 = fn() -> Counter
+  t7 = String
+  t8 = fn() -> Counter

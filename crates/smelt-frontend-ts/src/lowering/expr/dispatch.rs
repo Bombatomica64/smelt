@@ -7,8 +7,8 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::peel::{Wrappers, peel};
 use oxc::ast::ast::Expression;
-use oxc::syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
-use smelt_hir::{BinOp, Body, Expr, ExprKind, Literal, Type, UnaryOp};
+use oxc::syntax::operator::{LogicalOperator, UnaryOperator};
+use smelt_hir::{Body, Expr, ExprKind, Literal, Type, UnaryOp};
 
 impl ModuleBuilder<'_> {
     /// Lower an expression while preserving a caller-supplied type hint when possible.
@@ -55,6 +55,9 @@ impl ModuleBuilder<'_> {
         // already the value at that type.
         if stored_ty == present_ty {
             return Some(read);
+        }
+        if self.ctx.krate.types.get(stored_ty) == Some(&Type::Unknown) {
+            return Some(body.push_written_cast(read, present_ty, span));
         }
         Some(body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value: read },
@@ -249,99 +252,13 @@ impl ModuleBuilder<'_> {
             Expression::ArrayExpression(array) => self.array_expression(array, body, type_hint),
             Expression::ObjectExpression(object) => self.object_expression(object, body, type_hint),
             Expression::BinaryExpression(binary) => {
-                if binary.operator == BinaryOperator::Instanceof {
-                    return self.instanceof_expression(binary, body);
-                }
-                if binary.operator == BinaryOperator::In {
-                    return self.in_expression(binary, body);
-                }
                 if let Some(expr) = self.unknown_typeof_comparison(binary, body)? {
                     return Ok(expr);
                 }
                 if let Some(expr) = self.unknown_null_comparison(binary, body)? {
                     return Ok(expr);
                 }
-                if binary.operator == BinaryOperator::Exponential {
-                    let base = self.expression(&binary.left, body)?;
-                    let exponent = self.expression(&binary.right, body)?;
-                    let span = self.span(binary.span.start, binary.span.end);
-                    return Ok(self.power(base, exponent, span, body));
-                }
-                let op = match binary.operator {
-                    BinaryOperator::Addition => BinOp::Add,
-                    BinaryOperator::Subtraction => BinOp::Sub,
-                    BinaryOperator::Multiplication => BinOp::Mul,
-                    BinaryOperator::Division => BinOp::Div,
-                    BinaryOperator::Remainder => BinOp::Rem,
-                    // `===`/`!==` carry JS reference-identity semantics for
-                    // erased objects (`BinOp::JsStrictEq`), distinct from `==`'s
-                    // structural/deep `BinOp::Eq` that the deep-equality matchers
-                    // and `isDeepEqual` rely on. (`x === null`, `typeof x === …`,
-                    // and the `=== || Object.is` idiom are intercepted earlier.)
-                    BinaryOperator::StrictEquality => BinOp::JsStrictEq,
-                    BinaryOperator::Equality => BinOp::Eq,
-                    BinaryOperator::StrictInequality => BinOp::JsStrictNotEq,
-                    BinaryOperator::Inequality => BinOp::NotEq,
-                    BinaryOperator::LessThan => BinOp::Lt,
-                    BinaryOperator::LessEqualThan => BinOp::Lte,
-                    BinaryOperator::GreaterThan => BinOp::Gt,
-                    BinaryOperator::GreaterEqualThan => BinOp::Gte,
-                    BinaryOperator::ShiftLeft => BinOp::Shl,
-                    BinaryOperator::ShiftRight => BinOp::Shr,
-                    BinaryOperator::ShiftRightZeroFill => BinOp::UShr,
-                    BinaryOperator::BitwiseAnd => BinOp::BitAnd,
-                    BinaryOperator::BitwiseOR => BinOp::BitOr,
-                    BinaryOperator::BitwiseXOR => BinOp::BitXor,
-                    BinaryOperator::Exponential
-                    | BinaryOperator::In
-                    | BinaryOperator::Instanceof => {
-                        return Err(SmeltError::unsupported(
-                            self.span(binary.span.start, binary.span.end),
-                            format!("binary operator is not lowered yet: {:?}", binary.operator),
-                        ));
-                    }
-                };
-                let (mut lhs, mut rhs) = self.binary_operands(op, binary, body)?;
-                // An absent `number` operand is `ToNumber(undefined)`, `NaN`,
-                // exactly as in `binary_expression`.
-                (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
-                let lhs_ty = Self::expr_ty(body, lhs);
-                let rhs_ty = Self::expr_ty(body, rhs);
-                let op = self.loose_equality_op(op, lhs_ty, rhs_ty);
-                // Erased operands say nothing about `+`; the checker's contextual
-                // types may know it concatenates, as in `binary_expression`.
-                let ty = if op == BinOp::Add
-                    && (self.checker_types_as_string(binary.span.start, binary.span.end)
-                        || type_hint.is_some_and(|hint| {
-                            self.ctx.krate.types.get(hint) == Some(&Type::String)
-                        }) && (self.is_string_compatible_type(lhs_ty)
-                            || self.is_string_compatible_type(rhs_ty)
-                            || self.type_contains_unknown(lhs_ty)
-                            || self.type_contains_unknown(rhs_ty)))
-                {
-                    self.ctx.krate.types.intern(Type::String)
-                } else if let Some(dynamic) = self.dynamic_addition_type(
-                    op,
-                    lhs_ty,
-                    rhs_ty,
-                    binary.span.start,
-                    binary.span.end,
-                ) {
-                    dynamic
-                } else {
-                    self.binary_result_type(op, lhs_ty, rhs_ty)
-                };
-                let span = self.span(binary.span.start, binary.span.end);
-                if let Some(call) = self.bigint_fallible_binary(op, lhs, rhs, span, body) {
-                    return Ok(call);
-                }
-                let answer = body.push_expr(Expr {
-                    kind: ExprKind::BinOp { op, lhs, rhs },
-                    ty,
-                    span,
-                });
-                Self::note_equality(answer, binary.operator, (lhs, rhs), body);
-                Ok(answer)
+                self.binary_expression(binary, body, type_hint)
             }
             Expression::LogicalExpression(logical) => {
                 // Fold the `(typeof X === 'object' && X) || ...` global-detection
