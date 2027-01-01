@@ -28,6 +28,7 @@ use sha2::{Digest as _, Sha256};
 use smelt_specialize::prereq::{locate_executable, missing_prerequisite};
 
 pub(crate) mod parity_cache;
+mod run_records;
 pub(crate) mod smelt_bin;
 mod smelt_server;
 
@@ -517,6 +518,7 @@ pub(crate) fn with_generated_binary(
         let manifest = project_root.join("dist/Cargo.toml");
         // `_build` holds the build slot until the runs are over.
         let (binary, _build) = build_generated_crate(&mut nested_cargo(), &manifest)?;
+        run_records::add(&manifest, Some(&binary), &run_records::Runs::InItsWay);
         check(&binary)
     })
 }
@@ -528,6 +530,7 @@ pub(crate) fn with_generated_binary(
 pub(crate) fn cargo_run_manifest_release(manifest: &Path) -> TestResult<String> {
     let mut build =
         build_generated_artifacts(nested_cargo().arg("build").arg("--release"), manifest)?;
+    run_records::add(manifest, None, &run_records::Runs::Unknown);
     let binary = build.executables.pop().ok_or_else(|| {
         io::Error::other(format!(
             "cargo built {} but reported no binary",
@@ -661,7 +664,11 @@ pub(crate) fn build_generated_tests(
     command: &mut Command,
     manifest: &Path,
 ) -> TestResult<GeneratedBuild> {
-    build_generated_artifacts(command.arg("test").arg("--no-run"), manifest)
+    let build = build_generated_artifacts(command.arg("test").arg("--no-run"), manifest)?;
+    for binary in build.executables() {
+        run_records::add(manifest, Some(binary), &run_records::Runs::InItsWay);
+    }
+    Ok(build)
 }
 
 /// Runs each test binary of `binaries` under [`program_run_limit`] (with
@@ -742,7 +749,7 @@ fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResu
 fn run_generated_crate_with(
     command: &mut Command,
     manifest: &Path,
-    configure: impl FnOnce(&mut Command),
+    configure: impl Fn(&mut Command),
 ) -> TestResult<String> {
     // `_build` holds the build slot until the run is over.
     let (binary, _build) = build_generated_crate(command, manifest)?;
@@ -757,6 +764,11 @@ fn run_generated_crate_with(
         ))
         .into());
     }
+    run_records::add(
+        manifest,
+        Some(&binary),
+        &run_records::Runs::Once(&configure),
+    );
 
     Ok(String::from_utf8(output.stdout)?)
 }
