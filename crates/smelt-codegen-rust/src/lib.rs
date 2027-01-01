@@ -71,6 +71,7 @@ pub(crate) mod absent_properties;
 mod accessor_prelude;
 mod added_properties;
 mod argument_lists;
+mod avx2;
 pub(crate) mod base_init;
 mod bigint_prelude;
 pub(crate) mod bound_traits;

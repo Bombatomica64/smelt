@@ -699,7 +699,10 @@ pub(crate) fn run_generated_tests(
 /// NOTE: Changes to build flags, `CARGO_INCREMENTAL`, or `BuildSlot` settings
 /// here affect generated binaries and MUST bump `CRATE_CACHE_SCHEMA` in
 /// `parity_cache.rs`.
-fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<GeneratedBuild> {
+pub(crate) fn build_generated_artifacts(
+    command: &mut Command,
+    manifest: &Path,
+) -> TestResult<GeneratedBuild> {
     parity_cache::stores().ensure_may_run()?;
     let mut slot = BuildSlot::acquire(manifest)?;
     slot.apply(command, manifest);

@@ -12,6 +12,9 @@ pub struct EmitOptions {
     pub allocator: GeneratedAllocator,
     /// The `[profile.release]` the generated crate carries.
     pub release_profile: ReleaseProfile,
+    /// Whether the generated program is built with AVX2 on x86-64; see
+    /// `crate::avx2`.
+    pub avx2: bool,
     /// The generated crate's `[package]` metadata.
     pub package: PackageMetadata,
     /// Dependencies the project declares, as `(name, TOML value text)`. An entry
@@ -78,6 +81,7 @@ impl Default for EmitOptions {
             crate_kind: CrateKind::Program,
             allocator: GeneratedAllocator::default(),
             release_profile: ReleaseProfile::default(),
+            avx2: true,
             package: PackageMetadata::default(),
             dependencies: Vec::new(),
         }
@@ -126,6 +130,20 @@ impl EmitOptions {
     pub fn with_release_profile(mut self, release_profile: ReleaseProfile) -> Self {
         self.release_profile = release_profile;
         self
+    }
+
+    /// Sets whether the generated program is built with AVX2 on x86-64.
+    #[must_use]
+    pub fn with_avx2(mut self, avx2: bool) -> Self {
+        self.avx2 = avx2;
+        self
+    }
+
+    /// Whether this crate asks for AVX2: only a program does. Cargo reads the
+    /// flags of the workspace it builds, never those of a dependency, so in a
+    /// library they would reach its own tests and nobody who uses it.
+    pub(crate) fn effective_avx2(&self) -> bool {
+        self.avx2 && self.crate_kind == CrateKind::Program
     }
 
     /// The allocator actually emitted for this crate.

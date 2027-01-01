@@ -206,6 +206,13 @@
         "release-profile": {
           "description": "`[profile.release]` the generated crate carries.",
           "$ref": "#/$defs/ReleaseProfile"
+        },
+        "avx2": {
+          "description": "Whether a generated program is built with AVX2 on x86-64 (`x86-64-v3`),\nwhich processors have had since about 2013; true when absent. On one\nwithout it the program stops at the start and says so.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "additionalProperties": false

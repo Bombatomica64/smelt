@@ -1,0 +1,136 @@
+//! How the generated crate is built: its allocator and AVX2.
+
+use crate::common;
+
+use std::{fs, path::Path, process::Command};
+
+use common::{
+    TempProject, TestResult, build_generated_artifacts, ensure, ensure_eq, ensure_node_agrees,
+    nested_cargo, output_within, program_run_limit, smelt_in,
+};
+
+/// Writes a project whose one source is `source`, with `settings` after the
+/// `[output]` keys, and builds it.
+fn project(root: &Path, source: &str, settings: &str) -> TestResult {
+    fs::create_dir_all(root.join("src"))?;
+    fs::write(root.join("src/main.ts"), source)?;
+    fs::write(
+        root.join("Smelt.toml"),
+        format!(
+            "[project]\nname = \"profiled\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n\
+             [output]\ntarget = \"./dist\"\n{settings}"
+        ),
+    )?;
+    smelt_in(root, &["build"]).map(drop)
+}
+
+/// A program gets mimalloc and the AVX2 flags with the check that goes with
+/// them; each has its way back, which also undoes an earlier build; a library
+/// leaves both choices to the program that uses it.
+#[test]
+fn allocator_and_avx2_are_on_for_programs_and_can_be_turned_off() -> TestResult {
+    let temp = TempProject::new()?;
+    let source =
+        "export function twice(x: number): number { return x * 2; }\nconsole.log(twice(2));\n";
+    for (settings, on) in [
+        ("", true),
+        ("\n[rust]\nallocator = \"system\"\navx2 = false\n", false),
+        ("", true),
+        ("kind = \"library\"\n", false),
+    ] {
+        project(temp.path(), source, settings)?;
+        let dist = temp.path().join("dist");
+        let root = dist.join(if settings.contains("library") {
+            "src/lib.rs"
+        } else {
+            "src/main.rs"
+        });
+        let (manifest, text) = (
+            fs::read_to_string(dist.join("Cargo.toml"))?,
+            fs::read_to_string(root)?,
+        );
+        for (what, found) in [
+            ("the mimalloc crate", manifest.contains("\nmimalloc = ")),
+            ("the allocator", text.contains("#[global_allocator]")),
+            ("the check's module", text.contains("mod smelt_avx2_check;")),
+            ("the check", dist.join("src/smelt_avx2_check.rs").exists()),
+            ("the flags", dist.join(".cargo/config.toml").exists()),
+        ] {
+            ensure_eq(&found, &on, format!("{what} with {settings:?}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Float results that one rounding less, or another order of additions, would
+/// change: a fused `a * b + c` prints 5.551115123125783e-17 first.
+const FLOATS: &str = "\
+function fused(a: number, b: number, c: number): number { return a * b + c; }
+function dot(a: number[], b: number[]): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
+  return sum;
+}
+const xs: number[] = [];
+const ys: number[] = [];
+for (let i = 1; i <= 2000; i++) {
+  xs.push(1 / i);
+  ys.push(Math.sqrt(i) * (i % 2 === 0 ? 0.1 : -0.3));
+}
+console.log(fused(0.1, 10, -1), fused(1 / 3, 3, -1), fused(1.1, 1.1, -1.21));
+console.log(dot(xs, ys), dot(ys, ys), dot(xs, xs));
+console.log(xs.map((x, i) => x * ys[i] - 0.7 * x + ys[i] / 3).reduce((a, b) => a + b, 0));
+let state = 0.5;
+for (let i = 0; i < 1000; i++) state = 3.9 * state * (1 - state) + 1e-9 * i;
+console.log(state);
+";
+
+/// Plain `cargo build` in the generated folder builds with AVX2, and every
+/// float prints as Node prints it, as it does without AVX2.
+#[test]
+fn avx2_changes_no_float_result() -> TestResult {
+    let mut printed = Vec::new();
+    for settings in ["", "\n[rust]\navx2 = false\n"] {
+        let temp = TempProject::new()?;
+        project(temp.path(), FLOATS, settings)?;
+        let dist = temp.path().join("dist");
+        let build = build_generated_artifacts(
+            nested_cargo()
+                .args(["build", "--release"])
+                .current_dir(&dist)
+                .env_remove("RUSTFLAGS")
+                .env_remove("CARGO_ENCODED_RUSTFLAGS"),
+            &dist.join("Cargo.toml"),
+        )?;
+        let binary = build.executables().last().ok_or("no program was built")?;
+        // The check is compiled only into a program that uses AVX2.
+        let checked = fs::read(binary)?
+            .windows(b"needs a processor with AVX2".len())
+            .any(|bytes| bytes == b"needs a processor with AVX2");
+        ensure_eq(
+            &checked,
+            &(settings.is_empty() && cfg!(all(unix, target_arch = "x86_64"))),
+            format!("AVX2 with {settings:?}"),
+        )?;
+        let output = output_within(
+            &mut Command::new(binary),
+            program_run_limit(),
+            "the generated program",
+        )?;
+        ensure(
+            output.status.success(),
+            String::from_utf8_lossy(&output.stderr),
+        )?;
+        printed.push(String::from_utf8(output.stdout)?);
+    }
+    let [with, without] = printed.as_slice() else {
+        return Err("two programs were to run".into());
+    };
+    ensure_eq(with, without, "the output with and without AVX2")?;
+    ensure_node_agrees(
+        &[("main.ts", FLOATS)],
+        "main.ts",
+        with,
+        "avx2_changes_no_float_result",
+    )
+}
