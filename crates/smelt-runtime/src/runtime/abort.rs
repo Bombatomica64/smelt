@@ -185,6 +185,9 @@ pub struct SmeltAbortSignal {
 impl SmeltAbortSignal {
     fn of(record: SmeltObject) -> Self { Self { value: SmeltUnknown::Object(record) } }
     fn record(&self) -> Option<SmeltObject> { match &self.value { SmeltUnknown::Object(object) => smelt_abort_signal_object(object), _ => None } }
+    //~ A program, or `vi.spyOn`, may put a function of its own in the place of a method.
+    /// The record, where `method` is still the platform's.
+    fn built_in(&self, method: &str) -> Option<SmeltObject> { self.record().filter(|own| !own.contains_key(method)) }
     fn call(&self, method: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown { smelt_call_erased(self.property(method), args, method) }
     /// `AbortSignal.abort(reason)`.
     pub fn aborted_with(reason: SmeltUnknown) -> Self { Self::of(smelt_abort_signal_record(Some(smelt_abort_reason_argument(&[reason])))) }
@@ -204,14 +207,14 @@ impl SmeltAbortSignal {
     /// `signal.onabort = listener`.
     pub fn set_onabort(&self, listener: SmeltUnknown) { if let Some(own) = self.record() { smelt_abort_signal_listen(&own, "abort", SmeltUnknown::Null); } self.set_property("onabort", listener); }
     /// `signal.addEventListener(kind, listener)`.
-    pub fn add_event_listener(&self, kind: &JsString, listener: SmeltUnknown) { match self.record() { Some(own) => smelt_abort_signal_listen(&own, &kind.to_string(), listener), None => { self.call("addEventListener", vec![SmeltUnknown::String(kind.clone()), listener]); } } }
+    pub fn add_event_listener(&self, kind: &JsString, listener: SmeltUnknown) { match self.built_in("addEventListener") { Some(own) => smelt_abort_signal_listen(&own, &kind.to_string(), listener), None => { self.call("addEventListener", vec![SmeltUnknown::String(kind.clone()), listener]); } } }
     /// `signal.removeEventListener(kind, listener)`.
-    pub fn remove_event_listener(&self, kind: &JsString, listener: SmeltUnknown) { match self.record() { Some(own) => smelt_abort_signal_unlisten(&own, &kind.to_string(), &listener), None => { self.call("removeEventListener", vec![SmeltUnknown::String(kind.clone()), listener]); } } }
+    pub fn remove_event_listener(&self, kind: &JsString, listener: SmeltUnknown) { match self.built_in("removeEventListener") { Some(own) => smelt_abort_signal_unlisten(&own, &kind.to_string(), &listener), None => { self.call("removeEventListener", vec![SmeltUnknown::String(kind.clone()), listener]); } } }
     /// `signal.dispatchEvent(event)`.
-    pub fn dispatch_event(&self, event: SmeltUnknown) -> bool { match self.record() { Some(own) => { smelt_abort_signal_dispatch(&own, Some(&event)); true } None => bool::smelt_from_unknown(self.call("dispatchEvent", vec![event])) } }
+    pub fn dispatch_event(&self, event: SmeltUnknown) -> bool { match self.built_in("dispatchEvent") { Some(own) => { smelt_abort_signal_dispatch(&own, Some(&event)); true } None => bool::smelt_from_unknown(self.call("dispatchEvent", vec![event])) } }
     /// `signal.throwIfAborted()`.
     pub fn throw_if_aborted(&self) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(own) = self.record() { return smelt_abort_signal_check(&own); }
+        if let Some(own) = self.built_in("throwIfAborted") { return smelt_abort_signal_check(&own); }
         match self.property("throwIfAborted") { SmeltUnknown::Function(own) => own(Vec::new()).map(drop), _ => smelt_throw_not_callable("throwIfAborted") }
     }
 }
@@ -229,7 +232,7 @@ impl SmeltAbortController {
     /// `controller.signal`.
     pub fn signal(&self) -> SmeltAbortSignal { SmeltAbortSignal { value: self.property("signal") } }
     /// `controller.abort(reason)`.
-    pub fn abort(&self, reason: SmeltUnknown) { match &self.value { SmeltUnknown::Object(object) if object.contains_key("__smelt_abortcontroller") => { if let Some(signal) = smelt_abort_signal_object(object) { smelt_abort_signal_fire(&signal, smelt_abort_reason_argument(&[reason])); } } _ => { smelt_call_erased(self.property("abort"), vec![reason], "abort"); } } }
+    pub fn abort(&self, reason: SmeltUnknown) { match &self.value { SmeltUnknown::Object(object) if object.contains_key("__smelt_abortcontroller") && !object.contains_key("abort") => { if let Some(signal) = smelt_abort_signal_object(object) { smelt_abort_signal_fire(&signal, smelt_abort_reason_argument(&[reason])); } } _ => { smelt_call_erased(self.property("abort"), vec![reason], "abort"); } } }
 }
 
 smelt_object_handle!(SmeltAbortController);
