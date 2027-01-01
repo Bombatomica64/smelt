@@ -1016,6 +1016,17 @@ For what is written through a handle (2026-12-31). Refused by the lemma under `w
 And in the Rust, by the shared cases: a copy that always counts as built (6 cases), and an assignment in a closure
 of a closure that is not seen (2).
 
+In `Counted` (2027-01-01). Each was refused by the theorem or lemma named; those marked `*` by a shared case too.
+
+| Planted | Refused at |
+| --- | --- |
+| a head that runs no more often than its clock steps `*` | `visits_of_sound` |
+| a step that counts by its smallest amount upwards `*` | `step_above` |
+| steps down that do not count `*` | `step_below` |
+| a range past 2^53 `*` | `stretched_sound` |
+| loops in loops that do not multiply `*` | `product_nonneg` |
+| a clock that may stand still | `seen` |
+
 In `Tuples` (2026-12-25). Each was refused by the theorem named; those marked `*` by a shared case too.
 
 | Planted | Refused at |

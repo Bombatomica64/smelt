@@ -33,6 +33,33 @@ fn loop_holds_its_iterable() -> TestResult {
     )
 }
 
+/// A counter that only the loops around it bound is an integer, and reads as Node's
+/// number does: divided, printed, past zero, and where the list grows or a step is
+/// left out. One that nothing bounds stops at 2^53, as there.
+#[test]
+fn counted_steps() -> TestResult {
+    let program = verified_program("counted_steps", &[])?;
+    for (function, local) in [
+        ("paid_share", "let mut count: usize"),
+        ("left", "let mut rest: i64"),
+        ("grows", "let mut count: usize"),
+        ("stands", "let mut steps: f64"),
+        ("past", "let mut count: f64"),
+        ("near", "let mut count: f64"),
+    ] {
+        let body = program
+            .split(&format!("fn {function}("))
+            .nth(1)
+            .and_then(|rest| rest.split("\nfn ").next())
+            .ok_or_else(|| format!("no `{function}` in the generated program"))?;
+        ensure(
+            body.contains(local),
+            format!("`{function}` must have `{local}`:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A counter whose guard reads the value the same block just stepped keeps the
 /// values below zero, and a guard on a `NaN` takes both its false edges.
 /// Type preservation: those counters are `i64`, not `usize`.
