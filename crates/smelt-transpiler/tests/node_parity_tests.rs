@@ -6675,7 +6675,8 @@ fn copies_of_a_dictionary_with_another_type() -> TestResult {
     verified_program("copies_of_a_dictionary_with_another_type", &[]).map(drop)
 }
 
-/// Such a value read at the dictionary's type throws a `TypeError` that `catch` gets.
+/// Such a value throws a `TypeError` that `catch` gets where the use needs the dictionary's
+/// type; printing it, `typeof`, `===` and a slot for any value take it as it is.
 #[test]
 fn typed_read_of_another_type_in_a_dictionary() -> TestResult {
     verify_decided_difference("typed_read_of_another_type_in_a_dictionary")

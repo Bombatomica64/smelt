@@ -1696,7 +1696,7 @@ const fn asks(read: &HeldRead<'_>, dest: LocalId) -> Statement {
 }
 
 /// The container that `lookup` reads an entry of.
-fn looked_up_in(lookup: &Rvalue) -> Option<&Operand> {
+const fn looked_up_in(lookup: &Rvalue) -> Option<&Operand> {
     if let Rvalue::DictGet { dict: receiver, .. }
     | Rvalue::OptionalMethod { receiver, .. }
     | Rvalue::OptionalIndex { receiver, .. } = lookup

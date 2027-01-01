@@ -1,4 +1,4 @@
-/** Read at the dictionary's type, a value of another type throws; Node hands it on. */
+/** Where a use needs the dictionary's type, a value of another type throws; Node hands it on. One read that any value will do for answers as Node's. */
 const d: Record<string, number> = { a: 1 }, o: any = d; o.a = "text"; o.n = null; const key = "a" + "", caught: string[] = [];
 const report = (f: () => unknown): void => { try { console.log("ok", f()); } catch (e) { console.log((e as Error).name, (e as Error).message); } };
 report(() => d.a); report(() => d[key] + 1); report(() => d.n); report(() => Object.values(d)); report(() => ({ ...d }).b); report(() => Object.keys(d)); report(() => d.none === undefined);
@@ -23,6 +23,6 @@ const words: Record<string, string> = {}; (words as any).k = null; each("null at
 const flags: Record<string, boolean> = {}; (flags as any).k = null; each("null at boolean", flags, () => flags.k, () => Object.values(flags), () => Object.entries(flags)); (flags as any).k = 1; each("number at boolean", flags, () => flags.k, () => Object.values(flags), () => Object.entries(flags));
 // A list is one object: it is not read as another list with "5" in it, which a typed write would go to.
 const lists2: Record<string, string[]> = { a: ["a"] }; (lists2 as any).a = [5, "x"]; each("number in a list", lists2, () => lists2.a.push("y"), () => Object.values(lists2), () => Object.entries(lists2)); console.log(JSON.stringify(lists2));
-// A number read as text is that text: `typeof`, `===` and a condition see it.
+// A list of the values has a number as text; `typeof`, `===` and a condition on one entry see the number.
 (words as any).k = 5; each("number at string", words, () => words.k, () => Object.values(words), () => Object.entries(words)); console.log(typeof words.k, words.k === ("5" as string)); (words as any).k = 0; console.log(words.k ? "yes" : "no");
 export {};

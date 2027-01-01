@@ -77,7 +77,14 @@ fn a_value_is_found_by_either_name() -> TestResult {
 /// dictionary, is read as it is where the use takes any value or has an arm for it:
 /// printing, `typeof`, `===`, a test of its truth, `??`, a text, a `switch`, a wider slot.
 /// Each such read threw.
+///
+/// On the same source: a `Map` without one compares the number it holds.
 #[test]
 fn a_foreign_entry_only_looked_at_is_read_as_it_is() -> TestResult {
-    verified_program("foreign_entry_only_looked_at", &[]).map(drop)
+    let program = verified_program("foreign_entry_only_looked_at", &[])?;
+    let body = generated_fn(&program, "is_one")?;
+    ensure(
+        body.contains(".holds_elsewhere()") && body.contains("== Some(1.0)"),
+        format!("`isOne` has no comparison of two numbers:\n{body}"),
+    )
 }

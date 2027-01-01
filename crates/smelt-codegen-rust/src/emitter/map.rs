@@ -555,18 +555,18 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let found_ty = if peel_optional(types, *value_ty).1 {
+        let lookup_ty = if peel_optional(types, *value_ty).1 {
             Some(*value_ty)
         } else {
             types.lookup(&Type::Optional(*value_ty, Absence::Undefined))
         };
-        let Some(found_ty) = found_ty.filter(|own| *own != dest_ty && dest_ty != *value_ty) else {
+        let Some(found_ty) = lookup_ty.filter(|own| *own != dest_ty && dest_ty != *value_ty) else {
             return Ok(None);
         };
         let scope = self.render_scope();
-        let typed = self.rendered_at_type(&read(found_ty)?, found_ty, dest_ty, &scope)?;
+        let looked_up = self.rendered_at_type(&read(found_ty)?, found_ty, dest_ty, &scope)?;
         if !self.may_hold_elsewhere(held_ty) || self.is_untyped_key_of(key, *key_ty)? {
-            return Ok(Some(typed));
+            return Ok(Some(looked_up));
         }
         let held = self.held_entry_at(dest_ty, held_ty, &scope)?;
         let receiver = self.operand_borrow_expr(container)?;
@@ -587,8 +587,8 @@ impl FunctionEmitter<'_> {
             )
         };
         Ok(Some(RustExpr::atom(format!(
-            "match {found} {{ Some(smelt_held) => {held}, None => {typed} }}",
-            typed = typed.delimited()
+            "match {found} {{ Some(smelt_held) => {held}, None => {plain} }}",
+            plain = looked_up.delimited()
         ))))
     }
 
@@ -618,15 +618,15 @@ impl FunctionEmitter<'_> {
             "smelt_typed.clone()"
         });
         let erased = self.erase_rendered(&typed, dest_ty)?;
-        let (taken, erased) = (taken.delimited(), erased.delimited());
+        let (from_held, to_held) = (taken.delimited(), erased.delimited());
         let own = self.rendered_type(dest_ty)?;
         Ok(if is_map {
             format!(
-                "SmeltSeenCrossing::<{own}>::new(|smelt_typed| {erased}, |smelt_value| {taken}).read(&smelt_held)"
+                "SmeltSeenCrossing::<{own}>::new(|smelt_typed| {to_held}, |smelt_value| {from_held}).read(&smelt_held)"
             )
         } else {
             format!(
-                "smelt_entry_as::<{own}>(&smelt_held, |smelt_value| {taken}, |smelt_typed| {erased})"
+                "smelt_entry_as::<{own}>(&smelt_held, |smelt_value| {from_held}, |smelt_typed| {to_held})"
             )
         })
     }

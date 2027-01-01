@@ -67,3 +67,9 @@ try {
 // An object seen as a dictionary of numbers.
 const seen: Record<string, number> = { a: 1, z: "text" } as any;
 console.log(seen.z, typeof seen.z, `${seen.z}`, seen.a, seen.z ?? 0, seen.none ?? 0);
+
+// The maps with no such entry are asked at their own type.
+function isOne(from: Map<string, number>, name: string): boolean {
+  return from.get(name) === 1;
+}
+console.log(isOne(ages, "ada"), isOne(ages, "k"), isOne(new Map([["k", 1]]), "k"));
