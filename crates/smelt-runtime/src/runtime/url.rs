@@ -35,9 +35,9 @@
 // Node's message for both is `Invalid URL`, and a program can read it.
 // @smelt:item smelt_url_new_throwing when url_throwing
 /// `new URL(input, base?)`, throwing a catchable `TypeError` for text that is not a URL.
-fn smelt_url_new_throwing(input: &(impl SmeltHostText + ?Sized), base: Option<&str>) -> Result<SmeltUrl, Box<dyn ::std::error::Error>> { let input = input.host_text(); let input: &str = &input; SmeltUrl::parse(input, base).ok_or_else(|| smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("Invalid URL".to_owned().into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+fn smelt_url_new_throwing(input: &(impl SmeltHostText + ?Sized), base: Option<&str>) -> Result<SmeltUrl, Box<dyn ::std::error::Error>> { let input = input.host_text(); let input: &str = &input; SmeltUrl::parse(input, base).ok_or_else(|| smelt_throw(smelt_error_object("TypeError", "Invalid URL".to_owned()))) }
 /// `url.href = value`, throwing a catchable `TypeError` for text that is not a URL.
-fn smelt_url_set_href_throwing(url: &SmeltUrl, value: impl SmeltHostText) -> Result<String, Box<dyn ::std::error::Error>> { let value = value.host_text().into_owned(); if url.set_href(&value) { Ok(value) } else { Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("Invalid URL".to_owned().into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) } }
+fn smelt_url_set_href_throwing(url: &SmeltUrl, value: impl SmeltHostText) -> Result<String, Box<dyn ::std::error::Error>> { let value = value.host_text().into_owned(); if url.set_href(&value) { Ok(value) } else { Err(smelt_throw(smelt_error_object("TypeError", "Invalid URL".to_owned()))) } }
 // @smelt:item-end
 
 // Emit the struct and the traits every generated value carries.

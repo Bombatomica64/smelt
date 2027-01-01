@@ -42,7 +42,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Known, Symbol, Type, TypeId, substituted};
 use smelt_mir::{FuncId, Mir};
 
 use crate::missing_elements::MissingElements;
@@ -477,33 +477,13 @@ impl RecordUnions {
 
 /// `ty` at `arguments`, when the program names that type.
 fn substitute(mir: &Mir, ty: TypeId, arguments: &HashMap<Symbol, TypeId>) -> Option<TypeId> {
-    let kind = mir.types.get(ty)?;
-    if let Type::TypeParam { name } = kind {
-        return Some(arguments.get(name).copied().unwrap_or(ty));
-    }
-    let mut rewritten = kind.try_map_children(|child| substitute(mir, child, arguments))?;
-    if rewritten == *kind {
-        return Some(ty);
-    }
-    if let Type::Union(arms) = &mut rewritten {
-        arms.sort_unstable_by_key(|arm| arm.0);
-    }
-    mir.types.lookup(&rewritten)
+    substituted(&mut Known(&mir.types), ty, arguments)
 }
 
 /// Add the type parameters `ty` mentions to `params`.
 fn collect_params(mir: &Mir, ty: TypeId, params: &mut HashSet<Symbol>) {
-    match mir.types.get(ty) {
-        Some(Type::TypeParam { name }) => {
-            params.insert(*name);
-        }
-        Some(kind) => {
-            for child in kind.children() {
-                collect_params(mir, child, params);
-            }
-        }
-        None => {}
-    }
+    mir.types
+        .for_each_part(ty, |_, kind| params.extend(kind.param()));
 }
 
 /// Whether `generic` is `instance` once each of its parameters stands for one

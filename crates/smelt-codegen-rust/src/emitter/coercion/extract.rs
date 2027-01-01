@@ -730,7 +730,14 @@ impl FunctionEmitter<'_> {
         let cast_text = if self.renders_erased(target)? {
             self.erase(unknown_value)?
         } else {
-            let extracted = self.extract(unknown_value, target, &self.render_scope())?;
+            // What a type parameter stands for may be an array, which stays the one
+            // object behind its erased view.
+            let extracted = if self.is_lifted_type_param(source) {
+                let erased = self.erase_rendered(&value_text.cloned_value(), source)?;
+                self.extract_rendered(&erased, target, &self.render_scope())?
+            } else {
+                self.extract(unknown_value, target, &self.render_scope())?
+            };
             // An extraction is an owned value at `target`: read there, it is
             // done. Re-rendering it as a same-type function copied the
             // freshly unwrapped callback a second time.
@@ -906,13 +913,14 @@ impl FunctionEmitter<'_> {
                 format_args!("{function}({value}, {convert})"),
             )?
         };
+        let listed = self.rows_as_columns(list, item);
         Ok(if holds_record {
             RustExpr::atom(format!(
                 "{{ let _smelt_conv_list = smelt_conv_enter_list(); {} }}",
-                list.delimited()
+                listed.delimited()
             ))
         } else {
-            list
+            listed
         })
     }
 

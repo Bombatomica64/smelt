@@ -5,6 +5,7 @@
     reason = "crate-visible items are shared with the crate root and the emitter shards"
 )]
 
+use smelt_hir::Step;
 use std::collections::HashSet;
 
 use smelt_mir::Mir;
@@ -72,6 +73,10 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
         writer.line(line);
     }
 
+    for line in emitter::emit_key_texts(mir, context)?.lines() {
+        writer.line(line);
+    }
+
     for line in crate::python_callables::typed_callable_impls_text(mir, context)?.lines() {
         writer.line(line);
     }
@@ -96,21 +101,24 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
 /// field's `Clone`/`Default`/`Debug`/`PartialEq` need the full generated bound
 /// set on the parameter, which a derive does not supply. A callback is held by
 /// a shared pointer, which asks nothing of the types it spells.
-fn nests_type_param_in_nominal(mir: &Mir, ty: smelt_hir::TypeId, inside_nominal: bool) -> bool {
-    match mir.types.get(ty) {
-        Some(smelt_hir::Type::TypeParam { .. }) => inside_nominal,
-        Some(smelt_hir::Type::Function(_)) => false,
-        Some(smelt_hir::Type::Class { args, .. }) => args
-            .iter()
-            .any(|arg| nests_type_param_in_nominal(mir, *arg, true)),
-        Some(smelt_hir::Type::Union(items)) => items
-            .iter()
-            .any(|item| nests_type_param_in_nominal(mir, *item, true)),
-        Some(other) => other
-            .children()
-            .any(|child| nests_type_param_in_nominal(mir, child, inside_nominal)),
-        None => false,
-    }
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
+fn nests_type_param_in_nominal(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    use smelt_hir::Type;
+    // A function's own type mentions its parameters nowhere a value is stored.
+    let stops = |kind: &Type| matches!(kind, Type::Function(_));
+    mir.types.search(ty, |part, kind| match kind {
+        Type::Class { .. } | Type::Union(_) => Step::found(mir.types.search(part, |_, held| {
+            if stops(held) {
+                return Step::Past;
+            }
+            Step::found_or_into(matches!(held, Type::TypeParam { .. }))
+        })),
+        _ if stops(kind) => Step::Past,
+        _ => Step::Into,
+    })
 }
 
 /// Emit how a value held at the Python protocol `interface` says which object it is.
@@ -238,7 +246,7 @@ fn emit_interface_type(
             .any(|field| accessor_prelude::is_accessor_field(mir, interface.name, field.name))
         && fields
             .iter()
-            .any(|field| nests_type_param_in_nominal(mir, field.ty, false));
+            .any(|field| nests_type_param_in_nominal(mir, field.ty));
     let needs_bounded_impls = needs_bounded_clone && !has_function_field;
     let mut serde_derived = false;
     if has_function_field {
@@ -264,6 +272,9 @@ fn emit_interface_type(
         .iter()
         .map(|param| param.name)
         .collect::<HashSet<_>>();
+    if context.stores_columns_of(interface.name) {
+        writer.line("#[derive(::soa_rs::Soars, ::soa_rs::SoaClone)]");
+    }
     writer.block(format!("struct {name}{type_params}"), |block_writer| {
         for field in &fields {
             let field_name = context.names().field(mir, field.name).into_string();
@@ -556,7 +567,7 @@ fn emit_class_type(
         || has_function_field
             && !fields
                 .iter()
-                .any(|field| nests_type_param_in_nominal(mir, field.ty, false));
+                .any(|field| nests_type_param_in_nominal(mir, field.ty));
     let mut serde_derived = false;
     if has_function_field {
         if derives_clone {
@@ -574,6 +585,9 @@ fn emit_class_type(
         writer.line(format!(
             "#[derive(Clone, Debug{default_derive}{partial_eq_derive})]"
         ));
+    }
+    if context.stores_columns_of(class.name) {
+        writer.line("#[derive(::soa_rs::Soars, ::soa_rs::SoaClone)]");
     }
     // The field types are kept as text as well: a hand-written `Clone` or
     // `PartialEq` bounds them in a `where` clause, which is the exact

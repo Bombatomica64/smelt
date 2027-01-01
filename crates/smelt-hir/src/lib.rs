@@ -42,6 +42,7 @@ mod body;
 /// Where a Python `bool` is stored as an `int`.
 mod bool_at_int;
 /// The type parameters without an end of instances.
+pub mod column_marks;
 pub mod endless_params;
 /// Erasure reasons recorded where lowering chooses `Type::Unknown`.
 pub mod erasure;
@@ -59,6 +60,7 @@ pub mod instances;
 mod item;
 /// Crate/module metadata and imports.
 mod krate;
+/// How the program asks for its lists of records to be stored.
 /// The texts a declared union of string literals admits.
 pub mod literal_texts;
 /// Which calls may answer an element that is not there.
@@ -78,6 +80,9 @@ pub mod mro;
 mod private_name;
 pub mod record_views;
 /// The records a value cannot be without.
+mod recursive_union;
+/// A yes-or-no question about two types that are part of themselves.
+mod relation;
 mod required_records;
 /// Calls whose callee settles statically at the call site.
 pub mod static_calls;
@@ -94,6 +99,8 @@ pub mod own_params;
 mod type_args;
 /// Shared type normalization helpers.
 pub mod type_normalize;
+/// The walk over the parts of a type.
+mod type_walk;
 /// HIR validation passes.
 mod validate;
 /// Every statement a block or an expression can run.
@@ -115,10 +122,10 @@ pub use erasure::{
     ErasureSeverity, line_col, normalize_erasures,
 };
 pub use expr::{
-    AbortSignalOp, AccessorHalf, AsyncOp, Base64Op, BigIntOp, BinOp, BlobOp, BoolFoldOp,
-    ByteArrayOp, CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, ConsoleDirective, CryptoOp,
-    DatePart, DateStringStyle, DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp,
-    Expr, ExprKind, FormDataOp, FunctionLength, GeneratorResumeKind, GlobalPatternMethod, HashOp,
+    AbortOp, AccessorHalf, AsyncOp, Base64Op, BigIntOp, BinOp, BlobOp, BoolFoldOp, ByteArrayOp,
+    CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, ConsoleDirective, CryptoOp, DatePart,
+    DateStringStyle, DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp, Expr,
+    ExprKind, FormDataOp, FunctionLength, GeneratorResumeKind, GlobalPatternMethod, HashOp,
     HeadersOp, HostModuleOp, HttpServerOp, IncomingMessageOp, IntegrityOp, ListCallbackOp,
     ListProjectionOp, ListSearchOp, ListSpliceItem, ListWalk, Literal, NumericExtremaOp,
     NumericFormatMethod, NumericPredicateOp, NumericRoundOp, NumericUnaryFuncOp, Param, PathOp,
@@ -154,6 +161,7 @@ pub use krate::{
     PyMethodParameters, REMOVE_PROTOTYPE_MEMBER_SYMBOL, SourceFile, TestPlan, TestScope,
 };
 pub use private_name::{declared_private_name, shared_private_name};
+pub use relation::Relation;
 pub use required_records::{collect_required_records, leads_back_to_itself};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.
@@ -161,5 +169,6 @@ pub use smelt_stdlib::{PyLibraryFunction, TypedArrayElement};
 pub use symbol::{OriginalNameTable, SymbolInterner, SymbolOrigin, SynthesizedName};
 pub use ty::{Absence, AbsentMessage, FunctionType, IntWidth, ParameterList, Type, TypeInterner};
 pub use type_args::{TypeArgument, TypeArgumentValue, TypeArguments, UnresolvedTypeArgument};
+pub use type_walk::{Known, Late, Rewrite, Step, Table, rewritten, rewritten_once, substituted};
 pub use validate::{ValidationError, validate};
 pub use walk::StmtParts;

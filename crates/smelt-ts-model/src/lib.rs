@@ -112,6 +112,8 @@ pub struct TsTypeFacts {
     /// The element reads of such tuples whose use is no plain use of the
     /// element's type, by path and end (see [`Self::tuple_read`]).
     tuple_reads: TupleReads,
+    /// See [`Self::reads_void_results`].
+    reads_void_results: bool,
 }
 
 /// By input path and end offset, a read of an element of a shared tuple.
@@ -273,6 +275,7 @@ impl TsTypeFacts {
             built_in_signatures: BuiltInSignatures::new(),
             shared_tuples: HashSet::new(),
             tuple_reads: HashMap::new(),
+            reads_void_results: false,
         }
     }
 
@@ -327,6 +330,21 @@ impl TsTypeFacts {
             .get(&(path.to_owned(), start))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Adds whether the program reads `void` results (see
+    /// [`Self::reads_void_results`]).
+    #[must_use]
+    pub const fn with_void_results(mut self, are_read: bool) -> Self {
+        self.reads_void_results = are_read;
+        self
+    }
+
+    /// Whether some call of a `() => void` is read as a value. Such a function type
+    /// takes a function that answers one, which the call then gives.
+    #[must_use]
+    pub const fn reads_void_results(&self) -> bool {
+        self.reads_void_results
     }
 
     /// Adds the members a value can lack (see [`Self::member_may_be_missing`]).

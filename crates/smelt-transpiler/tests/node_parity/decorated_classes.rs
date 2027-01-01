@@ -4,7 +4,7 @@
 //! Node runs the `<name>.mjs` beside each fixture, as for the decorated methods.
 
 use super::decorated_methods::verified_decorators;
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, some_record_stores};
 
 /// Behaviour: the decorators of a class are evaluated from the first to the
 /// last, before those of its members, and called from the last to the first,
@@ -17,7 +17,7 @@ use crate::common::{TestResult, ensure};
 fn a_class_calls_its_own_decorators() -> TestResult {
     let program = verified_decorators("decorated_classes", &[])?;
     ensure(
-        program.contains("x: f64") && program.contains("struct Box_<T>"),
+        some_record_stores(&program, "x: f64,") && program.contains("struct Box_<T>"),
         format!("a decorated class lost its types:\n{program}"),
     )
 }

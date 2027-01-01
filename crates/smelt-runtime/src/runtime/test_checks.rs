@@ -195,7 +195,7 @@ fn smelt_test_snapshot_text(value: &SmeltUnknown, indent: usize) -> String {
             if items.is_empty() { format!("{name} []") } else { format!("{name} [\n{}{outer}]", items.concat()) }
         }
         SmeltUnknown::Object(object) if object.contains_key("__smelt_error") => {
-            let name = match object.get("name") { Some(SmeltUnknown::String(name)) => name.to_string_lossy(), _ => "Error".to_owned() };
+            let name = match smelt_get_object_field(object, "name") { SmeltUnknown::String(name) => name.to_string_lossy(), _ => "Error".to_owned() };
             format!("[{name}: {}]", smelt_thrown_message(value))
         }
         SmeltUnknown::Object(object) if smelt_callable_of(value).is_none() => {

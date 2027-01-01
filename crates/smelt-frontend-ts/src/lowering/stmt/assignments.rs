@@ -334,8 +334,37 @@ impl ModuleBuilder<'_> {
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
         let private_use = PrivateUse::of_assignment(assign.operator);
         let target = self.assignment_target_expr(&assign.left, private_use, body)?;
+        let target = if assign.operator == AssignmentOperator::Assign {
+            Self::as_declared(target, body)
+        } else {
+            target
+        };
         let value = self.assignment_value(assign, target, body)?;
         Ok((target, value))
+    }
+
+    /// `target` at the type its variable is declared with, when it is one: what a test
+    /// found it to hold says nothing about the value it can take.
+    fn as_declared(target: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let mut place = target;
+        while let Some(&ExprKind::TypeAssert { value } | &ExprKind::UnknownCast { value, .. }) =
+            body.expr_at(place).map(|expr| &expr.kind)
+        {
+            place = value;
+        }
+        let Some(&ExprKind::Local(local)) = body.expr_at(place).map(|expr| &expr.kind) else {
+            return target;
+        };
+        let ty = Self::local_ty(body, local);
+        if Self::expr_ty(body, target) == ty {
+            return target;
+        }
+        let span = Self::body_expr_span(body, target);
+        body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty,
+            span,
+        })
     }
 
     /// Lower the value an assignment stores, given its already-lowered target.
@@ -767,6 +796,7 @@ impl ModuleBuilder<'_> {
         else {
             return Stmt::Assign { target, value };
         };
+        let list = self.proved_array(list, body);
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Stmt::Assign { target, value };
@@ -1604,28 +1634,13 @@ impl ModuleBuilder<'_> {
     /// the arms of its union apart, or those a test left there: what the test left
     /// says nothing about the value an assignment gives it.
     fn whole_union_place(&self, read: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
-        let mut place = read;
-        while let Some(ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. }) =
-            body.expr_at(place).map(|expr| &expr.kind)
-        {
-            place = *value;
+        let whole = Self::as_declared(read, body);
+        let is_apart = |place| self.arms_told_apart(Self::expr_ty(body, place));
+        if is_apart(whole) || is_apart(read) {
+            whole
+        } else {
+            read
         }
-        let Some((ExprKind::Local(local), span)) = body
-            .expr_at(place)
-            .map(|expr| (expr.kind.clone(), expr.span))
-        else {
-            return read;
-        };
-        let declared = Self::local_ty(body, local);
-        let is_apart = |ty| self.arms_told_apart(ty);
-        if !is_apart(declared) && !is_apart(Self::expr_ty(body, read)) {
-            return read;
-        }
-        body.push_expr(Expr {
-            kind: ExprKind::Local(local),
-            ty: declared,
-            span,
-        })
     }
 
     /// Convert assignment target to expression.

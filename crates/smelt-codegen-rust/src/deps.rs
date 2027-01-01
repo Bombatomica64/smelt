@@ -68,7 +68,10 @@ pub(crate) fn cargo_toml(
 /// `mimalloc` for a program that installs it as its global allocator.
 /// `default-features = false` drops mimalloc's secure and stats builds, which
 /// this workload does not use.
-const MIMALLOC: CrateRequirement = CrateRequirement::new("mimalloc", "0.1", false, &[]);
+///
+/// From 3.7 on it grows a large block in place. Earlier versions copy it, which
+/// made a program that fills long lists 30 to 40 % slower than with glibc.
+const MIMALLOC: CrateRequirement = CrateRequirement::new("mimalloc", "3.7", false, &[]);
 
 /// The crates `deps_needed` requires, in manifest order.
 ///

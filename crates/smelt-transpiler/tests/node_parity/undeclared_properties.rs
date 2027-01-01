@@ -1,6 +1,6 @@
 //! An object seen at a type with an optional property that its own does not declare.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, ensure_stores, ensure_stores_among};
 use crate::{verified_program, verify_decided_difference};
 
 /// Rule: `{ a: number }` handed to a slot of `{ a: number; b?: string }` is the
@@ -14,14 +14,11 @@ use crate::{verified_program, verify_decided_difference};
 fn a_property_an_object_does_not_declare_is_written_to_it() -> TestResult {
     let program = verified_program("record_view_absent_property", &[])?;
     for (record, fields) in [
-        ("Bare", "a: f64"),
-        ("Six", "n: f64"),
-        ("Sized_", "size: f64"),
+        ("Bare", "a: f64,"),
+        ("Six", "n: f64,"),
+        ("Sized_", "size: f64,"),
     ] {
-        ensure(
-            program.contains(&format!("struct {record}Inner {{\n    {fields},\n}}")),
-            format!("`{record}` stores what it declares"),
-        )?;
+        ensure_stores(&program, record, fields)?;
     }
     for record in ["Item", "Options", "Named"] {
         ensure(
@@ -39,10 +36,7 @@ fn a_property_an_object_does_not_declare_is_written_to_it() -> TestResult {
 #[test]
 fn a_property_held_at_another_type_is_not_read_as_declared() -> TestResult {
     let program = verified_program("record_view_property_held_otherwise", &[])?;
-    ensure(
-        program.contains("struct OptInner {\n    a: f64,\n    b: Option<JsString>,\n}"),
-        "`Opt` is a record of its own",
-    )
+    ensure_stores(&program, "Opt", "a: f64, b: Option<JsString>,")
 }
 
 /// So is one that untyped code or a second view gives the property at another type.
@@ -50,13 +44,11 @@ fn a_property_held_at_another_type_is_not_read_as_declared() -> TestResult {
 fn a_property_given_at_another_type_is_not_read_as_declared() -> TestResult {
     let program = verified_program("record_view_property_added_elsewhere", &[])?;
     // Untyped code writes a number to `b`, which a `Text` cannot hold: it shares the object.
-    for (record, stored, ty) in [("Text", "TextInner", "JsString"), ("Count", "Count", "f64")] {
-        ensure(
-            program.contains(&format!(
-                "struct {stored} {{\n    a: f64,\n    b: Option<{ty}>,"
-            )),
-            format!("`{record}` is a record of its own"),
-        )?;
+    for (record, b) in [
+        ("Text", "b: Option<JsString>,"),
+        ("Count", "b: Option<f64>,"),
+    ] {
+        ensure_stores_among(&program, record, &["a: f64,", b])?;
     }
     Ok(())
 }

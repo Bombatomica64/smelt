@@ -212,10 +212,7 @@ pub(crate) const fn looked_up_in(value: &Rvalue) -> Option<LocalId> {
 
 /// Whether other code runs before `value` is there.
 const fn suspends(value: &Rvalue) -> bool {
-    matches!(
-        value,
-        Rvalue::Await(_) | Rvalue::GeneratorYield { .. } | Rvalue::GeneratorDelegate { .. }
-    )
+    matches!(value, Rvalue::Await(_) | Rvalue::GeneratorYield { .. })
 }
 
 /// Whether the variable `list` gets another value here, or gives its value away.

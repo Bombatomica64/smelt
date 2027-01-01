@@ -11,6 +11,7 @@
 use super::adapter_plan::ArgumentSource;
 use super::*;
 use crate::generic_bindings::substitute_existing_type;
+use smelt_hir::Step;
 
 impl FunctionEmitter<'_> {
     /// Returns whether `source` can be coerced before wrapping into `Option`.
@@ -483,7 +484,7 @@ impl FunctionEmitter<'_> {
     /// a list: its link to a typed list lasts only as long as the typed list the
     /// record was built from.
     fn is_stored_as_declared(&self, ty: TypeId, substitutions: &HashMap<Symbol, TypeId>) -> bool {
-        if !crate::deep_equality::mentions_type_param(self.mir, ty, 0) {
+        if !self.mir.types.mentions_type_param(ty) {
             return false;
         }
         match self.mir.types.get(ty) {
@@ -492,7 +493,7 @@ impl FunctionEmitter<'_> {
                 self.is_stored_as_declared(*inner, substitutions)
             }
             Some(Type::Tuple(items)) => items.iter().all(|item| {
-                !crate::deep_equality::mentions_type_param(self.mir, *item, 0)
+                !self.mir.types.mentions_type_param(*item)
                     || self.is_stored_as_declared(*item, substitutions)
                     || self.is_function_over_erased_union(*item, substitutions)
             }),
@@ -509,7 +510,7 @@ impl FunctionEmitter<'_> {
     ) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::Function(function))
         if function.params.iter().chain([&function.return_ty]).all(|part| {
-            !crate::deep_equality::mentions_type_param(self.mir, *part, 0)
+            !self.mir.types.mentions_type_param(*part)
                 || self.is_stored_as_declared(*part, substitutions)
         }))
     }
@@ -533,35 +534,33 @@ impl FunctionEmitter<'_> {
     /// its handle is a `Box<f64>`, and code that is generic itself asks for a
     /// `Box<SmeltUnknown>`, which is built anew. The same goes for a `Map`, a
     /// `Set`, a dictionary and a function.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn stays_one_object_erased(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::PyInt
-                | Type::Float
-                | Type::FixedInt(_)
-                | Type::BigInt
-                | Type::Variants(_)
-                | Type::String
-                | Type::PyStr
-                | Type::Symbol
-                | Type::None(_)
-                | Type::Never
-                | Type::Unknown
-                | Type::TypeParam { .. },
-            ) => true,
-            Some(Type::Class { name, args }) => {
-                args.is_empty()
-                    && crate::structural_views::record_type_params(self.mir, *name).is_empty()
-            }
-            Some(Type::List(item)) => self.stays_one_object_erased(*item),
-            Some(Type::Optional(inner, _) | Type::Mapped(inner)) => {
-                self.stays_one_object_erased(*inner)
-            }
-            Some(Type::Union(arms)) => arms.iter().all(|arm| self.stays_one_object_erased(*arm)),
-            _ => false,
-        }
+        !self.mir.types.search(ty, |_, kind| match kind {
+            Type::Bool
+            | Type::Int
+            | Type::PyInt
+            | Type::Float
+            | Type::FixedInt(_)
+            | Type::BigInt
+            | Type::Variants(_)
+            | Type::String
+            | Type::PyStr
+            | Type::Symbol
+            | Type::None(_)
+            | Type::Never
+            | Type::Unknown
+            | Type::TypeParam { .. } => Step::Past,
+            Type::Class { name, args } => Step::found(
+                !args.is_empty()
+                    || !crate::structural_views::record_type_params(self.mir, *name).is_empty(),
+            ),
+            Type::List(_) | Type::Optional(..) | Type::Mapped(_) | Type::Union(_) => Step::Into,
+            _ => Step::Found,
+        })
     }
 
     /// Whether `ty` is a union without a generated enum.

@@ -6,27 +6,22 @@
 
 use std::collections::HashSet;
 
-use crate::{Symbol, Type, TypeId, TypeInterner};
+use crate::{Step, Symbol, Type, TypeId, TypeInterner};
 
 /// Adds the records a value of type `ty` is made of to `found`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub fn collect_required_records(types: &TypeInterner, ty: TypeId, found: &mut Vec<Symbol>) {
-    match types.get(ty) {
-        Some(Type::Class { name, args }) => {
+    types.search(ty, |_, kind| match kind {
+        Type::Class { name, .. } => {
             found.push(*name);
-            for arg in args {
-                collect_required_records(types, *arg, found);
-            }
+            Step::Into
         }
-        Some(Type::Tuple(items) | Type::Union(items)) => {
-            for item in items {
-                collect_required_records(types, *item, found);
-            }
-        }
-        Some(Type::Future(item) | Type::Mapped(item)) => {
-            collect_required_records(types, *item, found);
-        }
-        _ => {}
-    }
+        Type::Tuple(_) | Type::Union(_) | Type::Future(_) | Type::Mapped(_) => Step::Into,
+        _ => Step::Past,
+    });
 }
 
 /// Whether a value of `record` is made of a further value of `record`, by what

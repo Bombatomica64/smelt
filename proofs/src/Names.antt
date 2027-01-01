@@ -4,6 +4,9 @@
 -- What names an object is a number: a record type, a type parameter, a dictionary type. `label` puts the names in
 -- groups, and group 0 is that of the names whose objects may have one without a type. An object gets its names from
 -- what the program does with it: a value goes from a slot to another, is stored in a property, or is read from one.
+--
+-- The type of a `Map` or a `Set` is such a name too. `wider` asks whether an object of it may ever get another one
+-- (`Names::sees_containers_wider` there): the program then needs a runtime behind which one container answers at both.
 from Prim.Native.Nat use suc, zero, ℕ
 from native.Bool use eqb
 from native.List use get_or
@@ -42,6 +45,10 @@ inside label (p, (f, q)) = implied (eqb (label p) 0) (eqb (label q) 0)
 unfoldable pub one_place : (ℕ → ℕ) → ℕ × (ℕ × ℕ) → ℕ × (ℕ × ℕ) → Bool
 one_place label (p, (f, q)) (a, (g, b)) =
     implied (eqb (label p) (label a) && eqb f g) (eqb (label q) (label b))
+
+-- no other name is in the group of `c`
+unfoldable pub lone : (ℕ → ℕ) → ℕ → List ℕ → Bool
+lone label c names = all (λ p. implied (eqb (label p) (label c)) (eqb p c)) names
 
 unfoldable pub settled : Pairs → Properties → List ℕ → (ℕ → ℕ) → Bool
 settled meets properties untyped label =
@@ -164,6 +171,15 @@ mod _ (meets : Pairs) (properties : Properties) (untyped : List ℕ) (made_as : 
     unfolding Says
     typed_sound r l = says r ∙ says l
 
+    -- An object that has a name alone in its group never gets another, whatever the program did.
+    pub one_name : {o c p : ℕ} {names : List ℕ} → lone label c names ≡ true → In p names
+        → Run meets properties untyped made_as (has o c) → Run meets properties untyped made_as (has o p) → p ≡ c
+    unfolding Says lone
+    one_name {c = c} {p = p} e m r s =
+        same p c
+          (follows (of_all (λ q. implied (eqb (label q) (label c)) (eqb q c)) e m)
+            (equal (label p) (label c) (says s ∙ sym (says r))))
+
 -- How the groups are found does not matter to the theorem: `marked` checks them. Each name starts in its own.
 unfoldable pub at : List ℕ → ℕ → ℕ
 at labels p = get_or labels p 0
@@ -230,8 +246,36 @@ marked_sound n meets properties untyped made_as {p = p} e r l =
     let u = unmarked e in
     sym (equal (at labels p) 0 (typed_sound meets properties untyped made_as (at labels) u.0 r l)) ∙ u.1
 
+-- may an object of the container type `c` ever have another name of `names`, or one without a type?
+unfoldable pub wider : ℕ → Pairs → Properties → List ℕ → List ℕ → ℕ → Bool
+wider n meets properties untyped names c =
+    marked n meets properties untyped c
+      || not (lone (at (rounds n meets properties untyped (tabulate n suc))) c names)
+
+neither : {a b : Bool} → (a || not b) ≡ false → (a ≡ false) × (b ≡ true)
+neither {a = false} {b = true} e = (refl, refl)
+neither {a = false} {b = false} e = absurd (grind_qf e)
+neither {a = true} e = absurd (grind_qf e)
+
+-- Where the answer is no, whoever has the container has it at its own type.
+pub wider_sound : (n : ℕ) (meets : Pairs) (properties : Properties) (untyped names : List ℕ) (made_as : ℕ → Option ℕ)
+    {o c p : ℕ} → wider n meets properties untyped names c ≡ false → In p names
+    → Run meets properties untyped made_as (has o c) → Run meets properties untyped made_as (has o p) → p ≡ c
+unfolding wider marked
+wider_sound n meets properties untyped names made_as e m r s =
+    let labels = rounds n meets properties untyped (tabulate n suc) in
+    let both_no = neither e in
+    one_name meets properties untyped made_as (at labels) (unmarked both_no.0).0 both_no.1 m r s
+
+pub wider_typed : (n : ℕ) (meets : Pairs) (properties : Properties) (untyped names : List ℕ) (made_as : ℕ → Option ℕ)
+    {o c : ℕ} → wider n meets properties untyped names c ≡ false
+    → Run meets properties untyped made_as (has o c) → Run meets properties untyped made_as (loose o) → true ≡ false
+unfolding wider
+wider_typed n meets properties untyped names made_as e r l =
+    marked_sound n meets properties untyped made_as (neither e).0 r l
+
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
 unfolding all joined inside one_place settled implied at renamed smaller join loosen join_all loosen_all place_with
-    place_all rounds marked tabulate
+    place_all rounds marked tabulate lone wider
 runs = tt

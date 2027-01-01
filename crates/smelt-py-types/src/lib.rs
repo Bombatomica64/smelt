@@ -108,6 +108,9 @@ pub struct ResolvedModuleTypes {
     /// display that is neither a literal nor another display → its resolved
     /// type spelling.
     display_items: HashMap<u32, String>,
+    /// Start offset of the name `rows` in `table.rows`, a container that is given something
+    /// or another name → the resolved type spelling of `table`.
+    attribute_owners: HashMap<u32, String>,
     /// Start offset of a dict display → the resolved spelling of its type, that of
     /// the slot it is written in where it fits there.
     dict_displays: HashMap<u32, String>,
@@ -196,6 +199,16 @@ impl ResolvedModuleTypes {
     #[must_use]
     pub fn display_item_type_at(&self, offset: u32) -> Option<&str> {
         self.display_items.get(&offset).map(String::as_str)
+    }
+
+    /// Return the resolved type spelling of `table` in `table.rows`, whose name `rows`
+    /// starts at byte `offset`, if something is put in that container or it is given
+    /// another name, and `ty` resolved one.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn attribute_owner_type_at(&self, offset: u32) -> Option<&str> {
+        self.attribute_owners.get(&offset).map(String::as_str)
     }
 
     /// Return the resolved type spelling of the dict display that starts at byte
@@ -382,6 +395,14 @@ impl TypeCollector<'_, '_> {
             Expr::List(list) if list.ctx == ExprContext::Load => list.elts.iter().collect(),
             Expr::Tuple(tuple) if tuple.ctx == ExprContext::Load => tuple.elts.iter().collect(),
             Expr::Set(set) => set.elts.iter().collect(),
+            Expr::ListComp(made) => vec![&*made.elt],
+            Expr::SetComp(made) => vec![&*made.elt],
+            Expr::DictComp(made) => made
+                .key
+                .as_deref()
+                .into_iter()
+                .chain([&*made.value])
+                .collect(),
             Expr::Dict(dict) => dict
                 .items
                 .iter()
@@ -431,15 +452,41 @@ impl TypeCollector<'_, '_> {
                         self.record_item(&keyword.value);
                     }
                 }
+                // `Row(given)`, and `dict.fromkeys(given)`.
+                let called = match call.func.as_ref() {
+                    Expr::Attribute(method) => &method.value,
+                    class => class,
+                };
                 if !call.arguments.args.is_empty()
                     && matches!(
-                        call.func.inferred_type(self.model),
+                        called.inferred_type(self.model),
                         Some(Type::ClassLiteral(_) | Type::GenericAlias(_))
                     )
                 {
                     for given in &call.arguments.args {
                         self.record_item(given);
                     }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Record whose attribute the container is that `place` reads: `table` for
+    /// `table.rows`, `table.rows[key]` and `table.rows.setdefault(key, [])`.
+    fn record_owner(&mut self, place: &Expr) {
+        match place {
+            Expr::Subscript(part) => self.record_owner(&part.value),
+            Expr::Call(call) => {
+                if let Expr::Attribute(method) = call.func.as_ref() {
+                    self.record_owner(&method.value);
+                }
+            }
+            Expr::Attribute(attribute) => {
+                if let Some(spelling) = self.reader.known_spelling(self.flow, &attribute.value) {
+                    self.resolved
+                        .attribute_owners
+                        .insert(attribute.attr.start().to_u32(), spelling);
                 }
             }
             _ => {}
@@ -465,6 +512,10 @@ impl TypeCollector<'_, '_> {
                 | "setdefault"
         ) {
             return;
+        }
+        self.record_owner(&method.value);
+        for keyword in &call.arguments.keywords {
+            self.record_item(&keyword.value);
         }
         for given in &call.arguments.args {
             match given {
@@ -555,9 +606,11 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
             if let Expr::Subscript(place) = target {
                 self.record_item(&place.slice);
             }
+            self.record_owner(target);
         }
         if let Some(stored) = value {
             self.record_item(stored);
+            self.record_owner(stored);
         }
         if let Stmt::AugAssign(aug) = stmt {
             self.visit_expr(&aug.value);

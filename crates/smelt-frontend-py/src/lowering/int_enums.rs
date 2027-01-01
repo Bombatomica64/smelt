@@ -370,7 +370,9 @@ impl ModuleBuilder<'_> {
         let (left, right) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
         let (is_left, is_right) = (self.enum_value_type(left).is_some(), self.enum_value_type(right).is_some());
         let asks_identity = matches!(op, CmpOp::Is | CmpOp::IsNot) || (left == right && matches!(op, CmpOp::Eq | CmpOp::NotEq));
-        if asks_identity && (is_left || is_right) {
+        // An `__eq__` that the class writes is asked first.
+        let asks_a_method = matches!(op, CmpOp::Eq | CmpOp::NotEq) && (self.is_compared_by_method(left) || self.is_compared_by_method(right));
+        if asks_a_method || asks_identity && (is_left || is_right) {
             return (lhs, rhs);
         }
         if is_left && is_right {

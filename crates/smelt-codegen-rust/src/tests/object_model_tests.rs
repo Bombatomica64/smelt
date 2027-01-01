@@ -162,7 +162,7 @@ export function erase(): unknown {
 ",
     );
 
-    let body = emitted_function_body(&source, "fn erase");
+    let body = rust_items(&source, &["impl IntoSmeltUnknown for CustomTypeError"]);
     assert!(
         body.contains("(\"__smelt_error\".to_owned(), SmeltUnknown::String(\"TypeError\".into()))"),
         "the erased subclass instance must carry its builtin error base:\n{body}"
@@ -330,14 +330,13 @@ export function selfReferential(): number {
 ",
     );
 
-    // A recursive class is emitted through the shared-handle representation, so
-    // the fields live on its `…Inner` storage struct rather than on the newtype
-    // handle; the braced declaration is the one that carries them either way.
-    let storage = source
+    // A recursive class is a shared handle: the number has a `Cell` of its own in the
+    // cell, the others are in its `RefCell`.
+    let storage: String = source
         .split("struct Tree")
-        .find(|part| part.starts_with(" {") || part.starts_with("Inner {"))
-        .and_then(|part| part.split('}').next())
-        .unwrap_or_else(|| panic!("no braced `Tree` storage struct was emitted:\n{source}"));
+        .filter(|part| part.starts_with("Shared {") || part.starts_with("Inner {"))
+        .filter_map(|part| part.split('}').next())
+        .collect();
     for field in ["value", "children", "parent"] {
         assert!(
             storage.contains(field),

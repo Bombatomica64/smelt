@@ -308,6 +308,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/variants.rs"),
     },
     RuntimeModule {
+        name: "columns",
+        source: include_str!("runtime/columns.rs"),
+    },
+    RuntimeModule {
         name: "list",
         source: include_str!("runtime/list.rs"),
     },
@@ -582,6 +586,14 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "uri",
         source: include_str!("runtime/uri.rs"),
+    },
+    RuntimeModule {
+        name: "object_handle",
+        source: include_str!("runtime/object_handle.rs"),
+    },
+    RuntimeModule {
+        name: "error",
+        source: include_str!("runtime/error.rs"),
     },
     RuntimeModule {
         name: "url",
@@ -944,6 +956,8 @@ fn check_region(name: &'static str, text: &str) -> Result<(), MarkupError> {
             }
         } else if trimmed.starts_with(DIRECTIVE) && !trimmed.starts_with(SLOT) {
             return Err(unbalanced("an unknown `@smelt:` directive"));
+        } else if trimmed.starts_with(ALTERNATE) && !line.text.starts_with(ALTERNATE) {
+            return Err(unbalanced("an indented `//= ` is emitted as a comment"));
         }
         check_spans(line.text).map_err(unbalanced)?;
     }
@@ -1279,8 +1293,8 @@ mod tests {
     #[test]
     fn item_names_match_a_declaration_in_their_text() {
         for name in item_names() {
-            // A region can open with an `impl`, which declares no name of its own.
-            if name.starts_with("impl_") || name == "use_hash" {
+            // A region can open with an `impl` or a `use`, which declare no name of their own.
+            if name.starts_with("impl_") || name.starts_with("use_") {
                 continue;
             }
             let text = item_source(name).expect("indexed item must resolve");

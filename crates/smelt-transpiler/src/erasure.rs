@@ -40,6 +40,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use smelt_frontend_ts::project_relative;
 use smelt_hir::{ErasureReason, ErasureRecord, ErasureSeverity};
 
 use crate::config::{ErasureLayer, ErasureLevel};
@@ -47,7 +48,7 @@ use crate::erasure_sections::ErasureSections;
 use crate::file_sections::{SourceFiles, display_relative};
 use crate::lowering::LoweredSources;
 use crate::report::{Schema, SchemaVersion, push_fmt};
-use crate::source_files::{exclusion_base, manifest_relative_path, path_matches_glob};
+use crate::source_files::path_matches_glob;
 
 /// File name of the sidecar written next to the generated crate's `src/`.
 pub(crate) const SIDECAR_FILE_NAME: &str = "smelt-erasure.json";
@@ -258,20 +259,44 @@ impl<'run> SourceIndex<'run> {
     /// a typed version's file exists only in memory, and a file may have
     /// changed since it was lowered.
     fn new(krate: &smelt_hir::Crate, sources: &'run LoweredSources, manifest_dir: &Path) -> Self {
-        let base = exclusion_base(manifest_dir);
         let files = krate
             .modules
             .iter()
             .map(|module| {
-                let relative = manifest_relative_path(Path::new(&module.source.path), &base);
+                let relative = project_relative(manifest_dir, Path::new(&module.source.path));
                 (
                     module.source.file,
-                    (relative, sources.text(module.source.file)),
+                    (PathBuf::from(relative), sources.text(module.source.file)),
                 )
             })
             .collect();
         Self { files }
     }
+
+    /// The file, line and column where `span` begins.
+    fn place(&self, span: smelt_hir::Span) -> (PathBuf, u32, u32) {
+        let unknown = || (PathBuf::from("<unknown>"), None);
+        let (file, text) = self
+            .files
+            .get(&span.file)
+            .map_or_else(unknown, |(path, text)| (path.clone(), *text));
+        let (line, column) = text
+            .and_then(|text| smelt_hir::line_col(text, span.start))
+            .unwrap_or((1, 1));
+        (file, line, column)
+    }
+}
+
+/// `file:line:column` of `span`.
+pub(crate) fn place_text(
+    krate: &smelt_hir::Crate,
+    sources: &LoweredSources,
+    manifest_dir: &Path,
+    span: smelt_hir::Span,
+) -> String {
+    let index = SourceIndex::new(krate, sources, manifest_dir);
+    let (file, line, column) = index.place(span);
+    format!("{}:{line}:{column}", display_relative(&file))
 }
 
 /// Resolve, classify and sort every record of a run.
@@ -296,15 +321,7 @@ pub(crate) fn resolve(
                 .map(|record| (record, ErasureOrigin::Backend)),
         )
         .map(|(record, origin)| {
-            let (relative, text) = index
-                .files
-                .get(&record.span.file)
-                .map_or((PathBuf::from("<unknown>"), None), |(path, text)| {
-                    (path.clone(), *text)
-                });
-            let (line, column) = text
-                .and_then(|text| smelt_hir::line_col(text, record.span.start))
-                .unwrap_or((1, 1));
+            let (relative, line, column) = index.place(record.span);
             ResolvedErasure {
                 file: display_relative(&relative),
                 line,

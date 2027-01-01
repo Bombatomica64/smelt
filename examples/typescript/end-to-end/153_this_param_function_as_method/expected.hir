@@ -238,7 +238,9 @@ interned types
   t25 = Optional<List<String>>
   t26 = List<Unknown>
   t27 = Bool
-  t28 = Dict<String, Unknown>
-  t29 = List<List<String>>
-  t30 = SmeltRecord24754b52e541c7b2
-  t31 = Dict<String, String>
+  t28 = Error
+  t29 = Never
+  t30 = List<Never>
+  t31 = List<List<String>>
+  t32 = SmeltRecord24754b52e541c7b2
+  t33 = Dict<String, String>

@@ -96,6 +96,8 @@ pub enum RuleId {
     /// one that needs the async runtime — it schedules the abort on the timer
     /// queue — where `abort` answers an already-settled signal synchronously.
     TsAbortSignalTimeout,
+    /// TypeScript `AbortSignal.any(signals)`.
+    TsAbortSignalAny,
     /// TypeScript `crypto.randomUUID()`.
     TsCryptoRandomUuid,
     /// TypeScript `crypto.getRandomValues(view)`.

@@ -5,7 +5,7 @@
 //!
 //! What an operation writes itself is [`Rvalue::mutated_receiver`]'s to say.
 
-use smelt_hir::{BinOp, Symbol};
+use smelt_hir::{AbortOp, BinOp, Symbol};
 
 use crate::list_escape::rvalue_called_operands;
 use crate::{Operand, Rvalue};
@@ -64,7 +64,6 @@ impl<'v> Runs<'v> {
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::Await(_)
             | Rvalue::GeneratorYield { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::AccessorSet { .. }
             | Rvalue::KeyedAccessorSet { .. }
             | Rvalue::Construct { .. }
@@ -110,6 +109,17 @@ impl<'v> Runs<'v> {
                 runs
             }
             Rvalue::PyLibraryCall { function, .. } => Self::anything_if(function.has_effect()),
+            // The listeners of the signal run before it answers.
+            Rvalue::AbortOp { op, .. } => Self::anything_if(match op {
+                AbortOp::Fire | AbortOp::Dispatch => true,
+                AbortOp::Controller
+                | AbortOp::Aborted
+                | AbortOp::Timeout
+                | AbortOp::Any
+                | AbortOp::Listen
+                | AbortOp::Unlisten
+                | AbortOp::Check => false,
+            }),
             Rvalue::AsyncOp { args, .. } if args.is_empty() => vec![Self::Anything],
 
             Rvalue::RegexReplaceCallback { callback, .. } => vec![Self::Calls(vec![callback])],
@@ -212,7 +222,11 @@ impl<'v> Runs<'v> {
                 vec![Self::Names(dict, key), Self::Compares(vec![key])]
             }
             Rvalue::ReflectDefine { target, key, .. }
-            | Rvalue::PropertyDescriptor { target, key, .. } => vec![Self::Names(target, key)],
+            | Rvalue::PropertyDescriptor {
+                target,
+                key: Some(key),
+                ..
+            } => vec![Self::Names(target, key)],
 
             Rvalue::ConcatSpread { value }
             | Rvalue::UnknownCast { value, .. }
@@ -352,9 +366,10 @@ impl<'v> Runs<'v> {
             | Rvalue::TypedArrayNew { .. }
             | Rvalue::ByteArrayOp { .. }
             | Rvalue::UrlSearchParamsOp { .. }
-            | Rvalue::AbortSignalOp { .. }
+            | Rvalue::PropertyDescriptor { key: None, .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::FormDataNew
+            | Rvalue::ErrorNew { .. }
             | Rvalue::FormDataOp { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::ProcessEnvRead { .. }

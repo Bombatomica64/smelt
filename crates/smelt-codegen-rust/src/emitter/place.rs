@@ -576,7 +576,9 @@ impl<'mir> FunctionEmitter<'mir> {
     /// Converts a place to its Rust text representation for assignment.
     pub(super) fn assignment_place_expr(&self, place: &Place) -> Result<RustExpr, EmitError> {
         match self.assignment_place_target(place)? {
-            PlaceTarget::Direct(text) | PlaceTarget::SharedCell { text, .. } => Ok(text),
+            PlaceTarget::Direct(text)
+            | PlaceTarget::SharedCell { text, .. }
+            | PlaceTarget::OwnCell { cell: text, .. } => Ok(text),
         }
     }
 
@@ -730,14 +732,12 @@ impl<'mir> FunctionEmitter<'mir> {
                 if self.is_reference_class_type(base_ty)
                     && self.class_has_named_field(base_ty, *field)
                 {
-                    return Ok(PlaceTarget::Direct(RustExpr::from(
-                        self.reference_field_write_place_at(
-                            &base_read_text,
-                            *base,
-                            base_ty,
-                            *field,
-                        )?,
-                    )));
+                    return self.reference_field_write_target(
+                        &base_read_text,
+                        Some(*base),
+                        base_ty,
+                        *field,
+                    );
                 }
                 if self.structural_record_fields(base_ty).is_some() {
                     let text = format!(
@@ -2046,6 +2046,9 @@ impl FunctionEmitter<'_> {
                 &property,
             ));
         }
+        if self.is_object_handle_type(base_ty) {
+            return self.handle_field_expr(&self.local_value(base)?, field);
+        }
         if matches!(
             self.mir.types.get(base_ty),
             Some(Type::String | Type::PyStr)
@@ -2196,6 +2199,9 @@ impl FunctionEmitter<'_> {
                 let base_text = self.local_value(base)?;
                 let index_text =
                     self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
+                if self.has_columns(*item_ty) {
+                    return self.row_copy((&base_text, &index_text), bounds, *item_ty);
+                }
                 let missing = self.missing_element(bounds, *item_ty)?;
                 // One element of a Python list that holds a value of another
                 // type is read alone: `borrow()` asks for all of them.

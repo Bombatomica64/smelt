@@ -100,7 +100,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` or a part of it is one that `asked` accepts.
     fn holds_part(&self, ty: TypeId, asked: &dyn Fn(TypeId) -> bool) -> bool {
-        asked(ty) || self.ctx.krate.types.get(ty).is_some_and(|kind| kind.children().any(|child| self.holds_part(child, asked)))
+        self.ctx.krate.types.search(ty, |part, _| Step::found_or_into(asked(part)))
     }
 
     /// Lower `type(e) is C` and `type(e) is type(f)` where `e` and `f` are

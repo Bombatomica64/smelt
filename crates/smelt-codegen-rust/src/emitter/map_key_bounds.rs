@@ -4,19 +4,57 @@
 //! ([`parameters_keyed_by`]).
 //!
 //! So does one that keys a map the function makes, when every caller can supply
-//! SameValueZero equality: a string, a number or a boolean. A record may have no
-//! identity to compare by. A forwarding function needs the same bound, even
+//! that equality: in JavaScript a string, a number or a boolean, as a record may
+//! have no identity to compare by, and in Python each type that is a key by a rule
+//! of its own. A forwarding function needs the same bound, even
 //! though it never touches the Map. Commit the entire chain together so an
 //! unsupported instantiation leaves the original erased path intact.
 
 use super::*;
 use crate::generic_bindings::{self, TypeParamBinding};
+use smelt_hir::Language;
+
+/// What [`plan`] finds.
+#[derive(Default)]
+pub(crate) struct KeyBounds {
+    /// The type parameters that carry key equality.
+    pub(crate) params: HashSet<(FuncId, Symbol)>,
+    /// What the calls give for those that key a map a function makes: each is a
+    /// key, though no map of the program may name it.
+    pub(crate) arguments: HashSet<TypeId>,
+}
+
+impl KeyBounds {
+    /// Whether a dict keyed by one of the parameters is stored alike for every
+    /// argument. Python keys a dict of its strings and integers as a record, and
+    /// one of other keys as a map.
+    fn has_one_storage(&self, mir: &Mir) -> bool {
+        let keys_a_dict = |(id, name): &(FuncId, Symbol)| {
+            let locals = mir.function(*id).map(|function| &function.locals);
+            locals.into_iter().flatten().any(|local| {
+                matches!(
+                    mir.types.get(local.ty),
+                    Some(Type::Dict(key, _))
+                        if matches!(mir.types.get(*key), Some(Type::TypeParam { name: param }) if param == name)
+                )
+            })
+        };
+        let is_record =
+            |ty: &TypeId| smelt_mir::shared_storage::dict_key_uses_smelt_record(&mir.types, *ty);
+        !self.params.iter().any(keys_a_dict)
+            || self.arguments.iter().all(is_record)
+            || !self.arguments.iter().any(is_record)
+    }
+}
 
 /// Find direct map-key parameters and the callers that supply them.
 /// A call inside a closure has its own local table, outside `static_callers`.
 /// Leave those chains unchanged until the binding analysis handles that table.
-pub(super) fn plan(mir: &Mir) -> HashSet<(FuncId, Symbol)> {
-    let mut bounds = parameters_keyed_by(mir);
+pub(crate) fn plan(mir: &Mir) -> KeyBounds {
+    let mut bounds = KeyBounds {
+        params: parameters_keyed_by(mir),
+        arguments: HashSet::new(),
+    };
     let closure_calls: HashSet<_> = mir
         .closures
         .iter()
@@ -35,16 +73,31 @@ pub(super) fn plan(mir: &Mir) -> HashSet<(FuncId, Symbol)> {
         .collect();
     for function in mir.functions.iter().filter(|f| !f.type_params.is_empty()) {
         for local in &function.locals {
-            if let Some(Type::JsMap(key, _)) = mir.types.get(local.ty)
-                && let Some(Type::TypeParam { name }) = mir.types.get(*key)
-                && !bounds.contains(&(function.id, *name))
+            if let Some(key) = made_map_key(mir, function, local.ty)
+                && let Some(Type::TypeParam { name }) = mir.types.get(key)
+                && !bounds.params.contains(&(function.id, *name))
                 && let Some(chain) = key_chain(mir, function, *name, &closure_calls)
             {
-                bounds.extend(chain);
+                bounds.params.extend(chain.params);
+                bounds.arguments.extend(chain.arguments);
             }
         }
     }
     bounds
+}
+
+/// The type by which a map, a dict or a set of type `ty` that `function` makes
+/// finds its keys.
+fn made_map_key(mir: &Mir, function: &MirFunction, ty: TypeId) -> Option<TypeId> {
+    let is_python = function.language == Language::Python;
+    let made = mir.types.get(ty)?;
+    if let Type::Class { name, args } = made {
+        return crate::map_key_params::python_key(mir, *name, args);
+    }
+    let (Type::JsMap(key, _) | Type::Dict(key, _) | Type::Set(key)) = made else {
+        return None;
+    };
+    (is_python || matches!(made, Type::JsMap(..))).then_some(*key)
 }
 
 /// The type parameters by which a parameter of the function keys a map:
@@ -73,6 +126,14 @@ fn parameters_keyed_by(mir: &Mir) -> HashSet<(FuncId, Symbol)> {
         .collect()
 }
 
+/// Whether `ty` holds a type parameter, whose own argument this walk does not ask.
+fn holds_a_param(mir: &Mir, ty: TypeId) -> bool {
+    mir.types.get(ty).is_some_and(|kind| {
+        matches!(kind, Type::TypeParam { .. })
+            || kind.children().any(|child| holds_a_param(mir, child))
+    })
+}
+
 /// Walk backwards through actual call bindings. A repeated pair closes a
 /// cycle, while an unresolved caller or unsupported leaf invalidates the chain.
 fn key_chain(
@@ -80,11 +141,11 @@ fn key_chain(
     root: &MirFunction,
     key: Symbol,
     closure_calls: &HashSet<FuncId>,
-) -> Option<HashSet<(FuncId, Symbol)>> {
+) -> Option<KeyBounds> {
     let mut pending = vec![(root, key)];
-    let mut seen = HashSet::new();
+    let mut chain = KeyBounds::default();
     while let Some((function, name)) = pending.pop() {
-        if !seen.insert((function.id, name)) {
+        if !chain.params.insert((function.id, name)) {
             continue;
         }
         if closure_calls.contains(&function.id)
@@ -120,11 +181,17 @@ fn key_chain(
                 let actual = mir.types.get(ty)?;
                 if let Type::TypeParam { name: forwarded } = actual {
                     pending.push((caller, *forwarded));
-                } else if !matches!(actual, Type::Bool | Type::Int | Type::Float | Type::String) {
+                } else if matches!(actual, Type::Bool | Type::Int | Type::Float | Type::String)
+                    || root.language == Language::Python
+                        && !holds_a_param(mir, ty)
+                        && crate::class_keys::key_is_typed(mir, ty)
+                {
+                    chain.arguments.insert(ty);
+                } else {
                     return None;
                 }
             }
         }
     }
-    Some(seen)
+    chain.has_one_storage(mir).then_some(chain)
 }

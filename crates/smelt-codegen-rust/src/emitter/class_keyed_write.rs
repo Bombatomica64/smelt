@@ -33,6 +33,7 @@
 //! A property with a setter is a candidate by the type the setter takes, and its arm
 //! calls the setter.
 
+use crate::emitter::local_binding::PlaceTarget;
 use crate::rust::RustExpr;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{LocalId, Operand, Rvalue};
@@ -59,8 +60,7 @@ impl FunctionEmitter<'_> {
         let object = self.local_mut_value(base)?;
         let Some(write) =
             self.keyed_field_write_match(base_ty, &object, value_operand, |field| {
-                let place = self.assignment_place_expr(&Place::Field { base, field })?;
-                Ok(place.delimited().to_owned())
+                self.assignment_place_target(&Place::Field { base, field })
             })?
         else {
             return Ok(None);
@@ -80,7 +80,7 @@ impl FunctionEmitter<'_> {
         record_ty: TypeId,
         object: &RustExpr,
         value_operand: &Operand,
-        place: impl Fn(Symbol) -> Result<String, EmitError>,
+        place: impl Fn(Symbol) -> Result<PlaceTarget, EmitError>,
     ) -> Result<Option<String>, EmitError> {
         let Some(fields) = self.structural_record_fields(record_ty) else {
             return Ok(None);
@@ -117,12 +117,9 @@ impl FunctionEmitter<'_> {
             if !self.slot_takes(value_ty, field.ty) {
                 continue;
             }
-            let lvalue = place(field.name)?;
+            let target = place(field.name)?;
             let converted = self.rendered_at_type(&given, value_ty, field.ty, &scope)?;
-            arms.push(format!(
-                "{key:?} => {{ {lvalue} = {converted}; }}",
-                converted = converted.delimited()
-            ));
+            arms.push(format!("{key:?} => {{ {}; }}", target.assign(&converted)));
         }
         if arms.is_empty() {
             return Ok(None);

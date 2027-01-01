@@ -145,7 +145,7 @@ fn getter_order() -> TestResult {
     )?;
     let through_host = generated_fn(&program, "through_host")?;
     ensure(
-        through_host.contains("= bag.0.borrow().asked;"),
+        through_host.contains("= bag.0.smelt_cells().asked.get();"),
         format!("a member taken from a host class rules the getter's class out:\n{through_host}"),
     )
 }
@@ -206,4 +206,12 @@ fn spread_reads_in_order() -> TestResult {
 #[test]
 fn spread_takes_its_turn() -> TestResult {
     verified_program("spread_takes_its_turn", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `controller.abort()` and `signal.dispatchEvent(event)` run the
+/// listeners of the signal before they answer. An operand read before one keeps its value,
+/// and what was learnt of a list ends there.
+#[test]
+fn operand_before_listeners() -> TestResult {
+    verified_program("operand_before_listeners", &[]).map(drop)
 }

@@ -79,9 +79,8 @@ pub trait SmeltPyObject {
     fn compared_fields(&self) -> Option<Vec<SmeltPyValue>> { None }
     // @smelt:end
     // @smelt:if py_object_eq
-    //~ What the object's own `__eq__` says of another value; `None` when it has
-    //~ none or that answers `NotImplemented`.
-    fn object_asks(&self, _other: &SmeltPyValue) -> Option<bool> { None }
+    //~ What the object's own `__eq__` says of another value.
+    fn object_asks(&self, _other: &SmeltPyValue) -> SmeltPyAsked { SmeltPyAsked::Unwritten }
     // @smelt:end
     // @smelt:if py_object_hash
     //~ What its hash is made of. Raises when it cannot be hashed.
@@ -347,6 +346,22 @@ impl SmeltPyValue {
     fn member_value(&self) -> Option<Self> {
         match self { Self::Object(object) => object.member_value(), _ => None }
     }
+    //~ The value such a member hashes as: what its own `__hash__` answers, or the
+    //~ value it is. `None` also for one that cannot be hashed.
+    #[allow(dead_code)]
+    fn member_hashed(&self) -> Option<Self> {
+        let value = self.member_value()?;
+        // @smelt:if py_object_hash
+        if let Self::Object(object) = self {
+            match object.hashed_as() {
+                SmeltPyHashed::Answer(own) => return Some(own),
+                SmeltPyHashed::Unhashable => return None,
+                SmeltPyHashed::Identity | SmeltPyHashed::Fields(_) => {}
+            }
+        }
+        // @smelt:end
+        Some(value)
+    }
     // @smelt:end
     fn container<T: 'static>(container: SmeltPyContainer<T>) -> Self {
         Self::Object(::std::rc::Rc::new(container))
@@ -367,9 +382,17 @@ impl SmeltPyValue {
     //~ another type.
     fn py_eq(&self, other: &Self) -> bool {
         // @smelt:if py_object_eq
-        let asked = |one: &Self, another: &Self| if let Self::Object(object) = one { object.object_asks(another) } else { None };
-        if let Some(answer) = asked(self, other).or_else(|| asked(other, self)) {
+        let asked = |one: &Self, another: &Self| if let Self::Object(object) = one { object.object_asks(another) } else { SmeltPyAsked::Unwritten };
+        let said = asked(self, other);
+        if let SmeltPyAsked::Answer(answer) = said {
             return answer;
+        }
+        match (said, asked(other, self)) {
+            (_, SmeltPyAsked::Answer(answer)) => return answer,
+            //~ Neither has anything else to compare by, and one object is of one
+            //~ class, which answers for its own.
+            (SmeltPyAsked::Declined, SmeltPyAsked::Declined) => return false,
+            _ => {}
         }
         // @smelt:end
         // @smelt:if py_int_enum
@@ -402,11 +425,31 @@ impl SmeltPyValue {
             _ => false,
         }
     }
+    // @smelt:if py_builtin_unequal
+    //~ Python's `!=`. That of a builtin type compares the contents, and does not
+    //~ ask the `__eq__` that a class below it writes.
+    fn py_ne(&self, other: &Self) -> bool {
+        // @smelt:if py_int_enum
+        if let Some(value) = self.member_value() {
+            return value.py_ne(other);
+        }
+        if let Some(value) = other.member_value() {
+            return self.py_ne(&value);
+        }
+        // @smelt:end
+        match (self.parts(), other.parts()) {
+            (Some(left @ SmeltPyParts::Tuple(_)), Some(right @ SmeltPyParts::Tuple(_))) => left != right,
+            (Some(SmeltPyParts::Tuple(_)), _) => !matches!(other, Self::Object(object) if object.object_asks(self) == SmeltPyAsked::Answer(true)),
+            (_, Some(SmeltPyParts::Tuple(_))) => !matches!(self, Self::Object(object) if object.object_asks(other) == SmeltPyAsked::Answer(true)),
+            _ => !self.py_eq(other),
+        }
+    }
+    // @smelt:end
     // @smelt:if py_hash_value
     //~ Python's `hash(value)`; raises for a value that cannot be hashed.
     fn py_hash(&self) -> SmeltPyInt {
         // @smelt:if py_int_enum
-        if let Some(value) = self.member_value() {
+        if let Some(value) = self.member_hashed() {
             return value.py_hash();
         }
         // @smelt:end
@@ -417,6 +460,10 @@ impl SmeltPyValue {
             Self::Float(value) => smelt_py_hash_float(*value),
             Self::Str(value) => smelt_py_hash_text(value),
             Self::Object(object) => match object.parts() {
+                // @smelt:if py_named_tuple
+                Some(SmeltPyParts::Tuple(_)) if let SmeltPyHashed::Answer(value) = object.hashed_as() => value.py_hash(),
+                Some(SmeltPyParts::Tuple(_)) if matches!(object.hashed_as(), SmeltPyHashed::Unhashable) => smelt_panic_throw(smelt_py_unhashable(object.type_name())),
+                // @smelt:end
                 Some(SmeltPyParts::Tuple(items)) => smelt_py_hash_tuple(&items.iter().map(Self::py_hash).collect::<Vec<_>>()),
                 // @smelt:if py_range_object
                 Some(SmeltPyParts::Range(range)) => {
@@ -539,6 +586,19 @@ impl PartialEq for SmeltPyValue {
 //~ hash alike. A tuple hashes its items, an instance what its class says, and a
 //~ list, a dict and a set raise.
 impl Eq for SmeltPyValue {}
+// @smelt:if py_object_eq
+/// What the `__eq__` that an object's class writes says of another value.
+#[derive(PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum SmeltPyAsked {
+    /// Nothing: the class writes none.
+    Unwritten,
+    /// `NotImplemented`.
+    Declined,
+    /// Whether the two are equal.
+    Answer(bool),
+}
+// @smelt:end
 // @smelt:if py_object_hash
 /// What the hash of an object is made of.
 #[allow(dead_code)]
@@ -597,7 +657,7 @@ impl SmeltPyValue {
     fn hash_into<H: ::std::hash::Hasher>(&self, state: &mut H) -> Result<(), SmeltPyUnhashed> {
         use ::std::hash::Hash;
         // @smelt:if py_int_enum
-        if let Some(value) = self.member_value() {
+        if let Some(value) = self.member_hashed() {
             return value.hash_into(state);
         }
         // @smelt:end
@@ -613,6 +673,10 @@ impl SmeltPyValue {
             Self::Str(value) => value.hash(state),
             Self::Object(object) => match object.parts() {
                 // @smelt:if py_object_hash
+                // @smelt:if py_named_tuple
+                Some(SmeltPyParts::Tuple(_)) if let SmeltPyHashed::Answer(value) = object.hashed_as() => return value.hash_into(state),
+                Some(SmeltPyParts::Tuple(_)) if matches!(object.hashed_as(), SmeltPyHashed::Unhashable) => return Err(object.type_name()),
+                // @smelt:end
                 Some(SmeltPyParts::Tuple(items)) => return Self::hash_all(&items, state),
                 // @smelt:if py_range_object
                 Some(SmeltPyParts::Range(range)) => range.hash(state),
@@ -1219,7 +1283,7 @@ fn smelt_py_dynamic_entries<'a, K: SmeltPyTyped, V: SmeltPyTyped>(entries: impl 
     SmeltPyParts::Dict(entries.map(|(key, value)| (key.clone().into_py_value(), value.clone().into_py_value())).collect())
 }
 
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPyCounter<K> {
+impl<K: SmeltPyTyped + SmeltKey> SmeltPyTyped for SmeltPyCounter<K> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Dict) }
     fn py_type_name() -> &'static str { "Counter" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -1243,7 +1307,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPyCounter<K
         value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Dict(entries) if value.type_name() == "Counter" => entries.iter().map(|(key, count)| Some((K::from_py_value(key)?, SmeltPyInt::from_py_value(count)?))).collect::<Option<_>>().map(Self::from_map), _ => None })
     }
 }
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for SmeltPyDefaultDict<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyTyped for SmeltPyDefaultDict<K, V> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Dict) }
     fn py_type_name() -> &'static str { "defaultdict" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -1265,7 +1329,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
 }
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for SmeltPyOrderedDict<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyTyped for SmeltPyOrderedDict<K, V> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Dict) }
     fn py_type_name() -> &'static str { "OrderedDict" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -1615,7 +1679,7 @@ struct SmeltPyInstance<T> {
     same: fn(&T, &T) -> bool,
     identity: fn(&T) -> Option<usize>,
     // @smelt:if py_object_eq
-    asks: fn(&T, &SmeltPyValue) -> Option<bool>,
+    asks: fn(&T, &SmeltPyValue) -> SmeltPyAsked,
     // @smelt:end
     // @smelt:if py_object_hash
     hashed: fn(&T) -> SmeltPyHashed,
@@ -1634,6 +1698,10 @@ struct SmeltPyInstance<T> {
     // @smelt:if py_int_enum
     also: fn(&T) -> Option<SmeltPyValue>,
     // @smelt:end
+    // @smelt:if py_named_tuple
+    //~ What it holds as the tuple that it also is.
+    items: fn(&T) -> Option<Vec<SmeltPyValue>>,
+    // @smelt:end
     // @smelt:if unknown
     js: fn(&T) -> SmeltUnknown,
     // @smelt:end
@@ -1650,7 +1718,7 @@ impl<T: 'static> SmeltPyObject for SmeltPyInstance<T> {
     fn object_str(&self) -> String { (self.text)(&self.value) }
     fn identity(&self) -> Option<usize> { (self.identity)(&self.value) }
     // @smelt:if py_object_eq
-    fn object_asks(&self, other: &SmeltPyValue) -> Option<bool> { (self.asks)(&self.value, other) }
+    fn object_asks(&self, other: &SmeltPyValue) -> SmeltPyAsked { (self.asks)(&self.value, other) }
     // @smelt:end
     // @smelt:if py_object_hash
     fn hashed_as(&self) -> SmeltPyHashed { (self.hashed)(&self.value) }
@@ -1665,6 +1733,9 @@ impl<T: 'static> SmeltPyObject for SmeltPyInstance<T> {
     // @smelt:end
     // @smelt:if py_int_enum
     fn member_value(&self) -> Option<SmeltPyValue> { (self.also)(&self.value) }
+    // @smelt:end
+    // @smelt:if py_named_tuple
+    fn parts(&self) -> Option<SmeltPyParts> { (self.items)(&self.value).map(SmeltPyParts::Tuple) }
     // @smelt:end
     // @smelt:if py_typed_params
     fn compared_fields(&self) -> Option<Vec<SmeltPyValue>> { self.fields.map(|fields| fields(&self.value)) }
@@ -1737,7 +1808,7 @@ impl SmeltPyTyped for SmeltUnknown {
         if matches!(self, Self::Python(_) | Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::String(_)) {
             return smelt_py_value_from_erased(self);
         }
-        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| None, /*@end*//*@if py_object_hash*/hashed: |_| SmeltPyHashed::Identity, /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/operate: |_, _, _, _| None, order: |_, _, _| None, measure: |_, _| None, /*@end*//*@if py_value_methods*/methods: |_, _| Ok(None), /*@end*//*@if py_int_enum*/also: |_| None, /*@end*/js: Self::clone }))
+        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| SmeltPyAsked::Unwritten, /*@end*//*@if py_object_hash*/hashed: |_| SmeltPyHashed::Identity, /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/operate: |_, _, _, _| None, order: |_, _, _| None, measure: |_, _| None, /*@end*//*@if py_value_methods*/methods: |_, _| Ok(None), /*@end*//*@if py_int_enum*/also: |_| None, /*@end*//*@if py_named_tuple*/items: |_| None, /*@end*/js: Self::clone }))
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { Some(value.stored_as().unwrap_or_else(|| value.clone().into_js())) }
 }
@@ -1840,13 +1911,14 @@ mod py_value_tests {
             text: |point| format!("at {}", point.0.get()),
             same: |left, right| ::std::rc::Rc::ptr_eq(&left.0, &right.0),
             identity: |point| Some(::std::rc::Rc::as_ptr(&point.0).addr()),
-            asks: |_, _| None,
+            asks: |_, _| SmeltPyAsked::Unwritten,
             hashed: |_| SmeltPyHashed::Identity,
             fields: None,
             operate: |_, _, _, _| None,
             order: |_, _, _| None,
             measure: |_, _| None,
             also: |_| None,
+            items: |_| None,
             methods: |_, _| Ok(None),
             js: |_| SmeltUnknown::Undefined,
         }));
@@ -1869,13 +1941,14 @@ mod py_value_tests {
             text: |_| "B".to_owned(),
             same: |left, right| left == right,
             identity: |_| None,
-            asks: |_, _| None,
+            asks: |_, _| SmeltPyAsked::Unwritten,
             hashed: |_| SmeltPyHashed::Identity,
             fields: None,
             operate: |_, _, _, _| None,
             order: |_, _, _| None,
             measure: |_, _| None,
             also: |_| None,
+            items: |_| None,
             methods: |_, _| Ok(None),
             js: |_| SmeltUnknown::Undefined,
         }));

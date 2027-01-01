@@ -26,6 +26,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ids::{Symbol, TypeId};
 use crate::item::TypeParamDef;
 use crate::ty::{FunctionType, Type, TypeInterner};
+use crate::type_walk::{Rewrite, Table, rewritten_once};
 
 /// The mark of a symbol that stands for a signature's own type parameter.
 const OWN_PARAM: u32 = 1 << 31;
@@ -50,14 +51,6 @@ impl Symbol {
     const fn own_height(self) -> u32 {
         (self.0 & !OWN_PARAM) >> POSITION_BITS
     }
-}
-
-/// How a renamed part gets its id: `None` where the table lacks it and may not grow.
-pub(crate) trait Table {
-    /// The table.
-    fn types(&self) -> &TypeInterner;
-    /// The id of `ty`.
-    fn put(&mut self, ty: Type) -> Option<TypeId>;
 }
 
 /// `function` with its own parameters named by height and position; `None` where that is
@@ -219,6 +212,9 @@ impl<'a, T: Table> Stated<'a, T> {
         if let Type::TypeParam { name } = kind {
             return Some(self.given.get(name).copied().unwrap_or(ty));
         }
+        if self.table.types().is_closed_recursion(ty) {
+            return Some(ty);
+        }
         let kind = kind.clone();
         let outer = kind.given_inside(self.given);
         let stated = if let Some(outer) = outer {
@@ -299,33 +295,29 @@ impl TypeInterner {
     /// lists nothing, and a parameter one listed is the same one wherever it is mentioned.
     /// `names` has the symbol in the signature for each parameter that a body or a reader
     /// of the signature names otherwise; `known` has what was asked before.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     pub fn stored_signature(
         &mut self,
         ty: TypeId,
         names: &HashMap<Symbol, Symbol>,
         known: &mut HashMap<TypeId, TypeId>,
     ) -> TypeId {
-        if let Some(known) = known.get(&ty) {
-            return *known;
-        }
-        let Some(kind) = self.get(ty).cloned() else {
-            return ty;
-        };
-        let mut stored = kind.clone();
-        if let Type::TypeParam { name } = &mut stored {
-            *name = names.get(name).copied().unwrap_or(*name);
-        } else if let Type::Function(function) = &mut stored {
-            function.type_params.clear();
-        }
-        let mut part = |part| Some(self.stored_signature(part, names, known));
-        let stored = stored.try_map_children(&mut part).unwrap_or(stored);
-        let id = if stored == kind {
-            ty
-        } else {
-            self.intern(stored)
-        };
-        known.insert(ty, id);
-        id
+        let stored = rewritten_once(self, ty, known, |types, _, kind| match kind {
+            Type::TypeParam { name } => {
+                let own = names.get(name).map(|name| Type::TypeParam { name: *name });
+                Rewrite::to_or_parts(own.map(|own| types.intern(own)))
+            }
+            Type::Function(function) if !function.type_params.is_empty() => {
+                let mut stored = function.clone();
+                stored.type_params.clear();
+                Rewrite::PartsOf(Type::Function(stored))
+            }
+            _ => Rewrite::Parts,
+        });
+        stored.unwrap_or(ty)
     }
 
     /// The signature `function` is where its own type parameters are `given`, in the order
