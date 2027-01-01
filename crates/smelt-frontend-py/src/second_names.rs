@@ -24,96 +24,12 @@ use std::collections::{HashMap, HashSet};
 use ruff_python_ast::visitor::transformer::{self, Transformer};
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{
-    AtomicNodeIndex, Comprehension, ExceptHandler, Expr, ExprContext, ExprDictComp, ExprGenerator,
-    ExprListComp, ExprName, ExprSetComp, Parameters, Pattern, Stmt, StmtAnnAssign, Suite,
-    name::Name,
+    AtomicNodeIndex, Comprehension, Expr, ExprContext, ExprDictComp, ExprGenerator, ExprListComp,
+    ExprName, ExprSetComp, Stmt, StmtAnnAssign, Suite, name::Name,
 };
 use ruff_text_size::Ranged as _;
 
-/// How many times one scope binds each name.
-#[derive(Default)]
-struct Bound(HashMap<Name, usize>);
-
-impl Bound {
-    /// Count one binding of `name`.
-    fn bind(&mut self, name: &str) {
-        let count = self.0.entry(Name::new(name)).or_default();
-        *count = count.saturating_add(1);
-    }
-
-    /// Whether `name` is bound exactly once.
-    fn is_bound_once(&self, name: &Name) -> bool {
-        self.0.get(name) == Some(&1)
-    }
-
-    /// The names a function with `parameters` and `body` binds.
-    fn of_function(parameters: &Parameters, body: &[Stmt]) -> Self {
-        let mut bound = Self::default();
-        for parameter in parameters {
-            bound.bind(parameter.name());
-        }
-        bound.visit_body(body);
-        bound
-    }
-}
-
-impl<'a> Visitor<'a> for Bound {
-    fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        match stmt {
-            Stmt::FunctionDef(function) => return self.bind(&function.name),
-            Stmt::ClassDef(class) => return self.bind(&class.name),
-            Stmt::Import(import) => import.names.iter().for_each(|alias| {
-                let bound = alias.asname.as_ref().unwrap_or(&alias.name);
-                self.bind(bound.split('.').next().unwrap_or_default());
-            }),
-            Stmt::ImportFrom(import) => import
-                .names
-                .iter()
-                .for_each(|alias| self.bind(alias.asname.as_ref().unwrap_or(&alias.name))),
-            _ => {}
-        }
-        visitor::walk_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &'a Expr) {
-        match expr {
-            Expr::Lambda(_) => return,
-            Expr::Name(name) if name.ctx != ExprContext::Load => self.bind(&name.id),
-            _ => {}
-        }
-        visitor::walk_expr(self, expr);
-    }
-
-    /// What a comprehension walks is its own; a `:=` in it is not.
-    fn visit_comprehension(&mut self, comprehension: &'a Comprehension) {
-        self.visit_expr(&comprehension.iter);
-        comprehension
-            .ifs
-            .iter()
-            .for_each(|test| self.visit_expr(test));
-    }
-
-    fn visit_except_handler(&mut self, handler: &'a ExceptHandler) {
-        let ExceptHandler::ExceptHandler(except) = handler;
-        if let Some(name) = &except.name {
-            self.bind(name);
-        }
-        visitor::walk_except_handler(self, handler);
-    }
-
-    fn visit_pattern(&mut self, pattern: &'a Pattern) {
-        let name = match pattern {
-            Pattern::MatchAs(named) => named.name.as_ref(),
-            Pattern::MatchStar(star) => star.name.as_ref(),
-            Pattern::MatchMapping(mapping) => mapping.rest.as_ref(),
-            _ => None,
-        };
-        if let Some(bound) = name {
-            self.bind(bound);
-        }
-        visitor::walk_pattern(self, pattern);
-    }
-}
+use crate::distinct_classes::Scope;
 
 /// Whether Python's `builtins` has a class `name`.
 fn is_builtin_class(name: &str) -> bool {
@@ -177,8 +93,8 @@ struct AsClass(HashMap<Name, Name>);
 
 impl AsClass {
     /// The same in a scope that binds `bound`; `None` where that changes nothing.
-    fn inside(&self, bound: &Bound) -> Option<Self> {
-        let is_bound = |name: &Name| bound.0.contains_key(name);
+    fn inside(&self, bound: &Scope) -> Option<Self> {
+        let is_bound = |name: &Name| bound.times_bound(name) > 0;
         let is_own = |(name, class): &(&Name, &Name)| !is_bound(name) && !is_bound(class);
         let kept = self.0.iter().filter(is_own);
         let kept: HashMap<Name, Name> = kept
@@ -190,10 +106,8 @@ impl AsClass {
 
 /// What a comprehension over `walks` walks first, which is read outside of it. Its own
 /// names go to `bound`.
-fn walked_outside<'e>(walks: &'e mut [Comprehension], bound: &mut Bound) -> Option<&'e mut Expr> {
-    for walk in &*walks {
-        bound.visit_expr(&walk.target);
-    }
+fn walked_outside<'e>(walks: &'e mut [Comprehension], bound: &mut Scope) -> Option<&'e mut Expr> {
+    bound.bind_targets(walks);
     walks.first_mut().map(|walk| &mut walk.iter)
 }
 
@@ -201,19 +115,14 @@ impl Transformer for AsClass {
     fn visit_stmt(&self, stmt: &mut Stmt) {
         let scope = match stmt {
             Stmt::FunctionDef(function) => {
-                let mut bound = Bound::of_function(&function.parameters, &function.body);
-                let params = function
-                    .type_params
-                    .iter()
-                    .flat_map(|params| &params.type_params);
-                params.for_each(|param| bound.bind(param.name()));
+                let mut bound = Scope::of_body(&function.body);
+                bound.bind_parameters(&function.parameters);
+                if let Some(params) = &function.type_params {
+                    bound.bind_type_params(params);
+                }
                 self.inside(&bound)
             }
-            Stmt::ClassDef(class) => {
-                let mut bound = Bound::default();
-                bound.visit_body(&class.body);
-                self.inside(&bound)
-            }
+            Stmt::ClassDef(class) => self.inside(&Scope::of_body(&class.body)),
             _ => None,
         };
         let Some(inner) = scope else {
@@ -256,7 +165,7 @@ impl Transformer for AsClass {
     }
 
     fn visit_expr(&self, expr: &mut Expr) {
-        let mut bound = Bound::default();
+        let mut bound = Scope::of_body(&[]);
         let first = match expr {
             Expr::Name(name) if name.ctx == ExprContext::Load => {
                 if let Some(class) = self.0.get(&name.id) {
@@ -265,11 +174,9 @@ impl Transformer for AsClass {
                 return;
             }
             Expr::Lambda(lambda) => {
-                let parameters = lambda
-                    .parameters
-                    .iter()
-                    .flat_map(|parameters| parameters.iter());
-                parameters.for_each(|parameter| bound.bind(parameter.name()));
+                if let Some(parameters) = &lambda.parameters {
+                    bound.bind_parameters(parameters);
+                }
                 None
             }
             Expr::ListComp(ExprListComp { generators, .. })
@@ -298,23 +205,24 @@ pub(crate) fn resolve(body: &mut Suite) {
         return;
     }
     let mut classes: HashMap<Name, Name> = HashMap::new();
-    let mut bound = Bound::default();
-    bound.visit_body(body);
+    let bound = Scope::of_body(body);
     let mut globals = Globals::default();
     globals.visit_body(body);
-    globals.0.iter().for_each(|name| bound.bind(name));
+    let is_bound_once = |name: &Name| bound.times_bound(name) == 1 && !globals.0.contains(name);
     let declared: HashSet<&str> = body
         .iter()
         .filter_map(|stmt| stmt.as_class_def_stmt())
         .map(|class| class.name.as_str())
         .collect();
     for (name, value) in body.iter().filter_map(second_name) {
-        let is_class = bound.is_bound_once(&value.id) && declared.contains(value.id.as_str())
-            || !bound.0.contains_key(&value.id) && is_builtin_class(&value.id);
+        let is_class = is_bound_once(&value.id) && declared.contains(value.id.as_str())
+            || bound.times_bound(&value.id) == 0
+                && !globals.0.contains(&value.id)
+                && is_builtin_class(&value.id);
         let class = classes
             .get(&value.id)
             .or_else(|| is_class.then_some(&value.id));
-        if let Some(class) = class.filter(|_| bound.is_bound_once(&name.id)).cloned() {
+        if let Some(class) = class.filter(|_| is_bound_once(&name.id)).cloned() {
             classes.insert(name.id.clone(), class);
         }
     }
