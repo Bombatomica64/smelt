@@ -261,7 +261,28 @@ would have lost the folds.)
 the rest is split only if the time so far says it will take 2 ms or more, in pieces of 50 us or more. The author knows
 that a loop can be large, not that it is so this time; waking the workers costs 200 to 300 us. The clock decides only
 where a turn runs, and the proof holds for every cut. In the trial it doubled the time of a cheap body, because the trial
-made a `Result` for each turn; a piece as above should not. **To be measured first when it is built.**
+made a `Result` for each turn.
+
+**Measured: pieces as above still cost a cheap body too much.** Generated code changed by hand, no split, processor time, the least
+of 137 to 4,000 runs in turns. Nanoseconds for the whole loop, today and in pieces with the clock:
+
+| Turns | `map` | `push` | Count over records | Largest | Bytes into a wider array |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 23, 17 | 75, 77 | 7, 9 | 3, 6 | 15, 15 |
+| 64 | 32, 28 | 106, 108 | 33, 49 | 16, 41 | 25, 25 |
+| 100 | 41, 82 | 201, 237 | 48, 134 | 28, 90 | 25, 73 |
+| 1,000 | 310, 453 | 1,011, 1,122 | 820, 1,083 | 423, 741 | 76, 211 |
+| 30,000 | 7,732, 8,127 | 22,690, 23,012 | 43,093, 37,960 | 13,665, 20,742 | 1,715, 2,000 |
+| 1,000,000 | 382,689, 382,220 | 880,449, 946,649 | not run | 506,789, 793,989 | 62,071, 62,970 |
+
+Two causes, as far as the numbers tell:
+
+- The clock takes about 40 to 50 ns as soon as a loop has more than 64 turns, and up to some 140 ns at 1,000. That is a large part of a loop of 100 ns, and
+  nothing at 300,000 turns.
+- `max` is 50 % slower at every length. Probably its fold is kept in memory, through the closure of the piece, and no longer in a register.
+
+Not tried yet: a piece copies the fold into a variable of its own and stores it back at its end; and a body without a loop
+or a call reads no clock below some 16,000 turns, as it cannot reach 2 ms there. The second costs one comparison of the length.
 
 A marked loop reached inside a piece runs on its worker as an ordinary one.
 
