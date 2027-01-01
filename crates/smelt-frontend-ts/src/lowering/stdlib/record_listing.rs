@@ -30,6 +30,7 @@ use smelt_ts_model::TsTypeKind;
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::support::source_spelling;
 
 /// What of each property a call lists.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -108,7 +109,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         source.fields.sort_by_key(|field| {
-            let key = self.ctx.krate.symbols.get(field.name);
+            let key = source_spelling(&self.ctx.krate, field.name);
             key.and_then(array_index_key).unwrap_or(u32::MAX)
         });
         Ok(Some((record, source.fields)))
@@ -181,7 +182,7 @@ impl ModuleBuilder<'_> {
         let certain = fields.iter().take_while(|field| !field.optional).count();
         let mut items = Vec::new();
         for field in fields {
-            let name = self.ctx.krate.symbols.get(field.name);
+            let name = source_spelling(&self.ctx.krate, field.name);
             let name = name.unwrap_or_default().to_owned();
             let key = self.string_literal_expr(&name, call, body);
             let value_ty = self.field_read_type(field);

@@ -1,0 +1,8 @@
+[ 'totalCost' ] [ 5 ] [ 'taxRate', 'note' ] [ 1, 'n' ]
+5
+7
+9
+3 [ [ 'totalCost', 1 ], [ 'taxRate', 2 ] ]
+{ totalCost: 1, note: 'x' } [ 'totalCost', 'note' ] 2
+2 [ 'maxItems', 'minItems' ]
+[ { taxRate: 2, note: 'a' } ] [ 'taxRate', 'note' ]

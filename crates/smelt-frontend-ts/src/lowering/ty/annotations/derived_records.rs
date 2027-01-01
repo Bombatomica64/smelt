@@ -19,6 +19,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::decls::types_iface::StructuralMembers;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
+use crate::lowering::support::source_spelling;
 use oxc::ast::ast::{Argument, CallExpression, Expression, TSType};
 use smelt_hir::{
     Field, FieldDecodeFacts, Item, Step, Symbol, Type, TypeId, TypeParamDef, Visibility,
@@ -339,10 +340,7 @@ impl ModuleBuilder<'_> {
             .fields
             .iter()
             .filter(|field| {
-                self.ctx
-                    .krate
-                    .symbols
-                    .get(field.name)
+                source_spelling(&self.ctx.krate, field.name)
                     .is_some_and(|name| properties.contains_key(name))
             })
             .count();
@@ -381,7 +379,7 @@ impl ModuleBuilder<'_> {
         let mut selected = Vec::with_capacity(source.fields.len());
         let mut base_is_mapped_shape = true;
         for field in &source.fields {
-            let name = self.ctx.krate.symbols.get(field.name).unwrap_or_default();
+            let name = source_spelling(&self.ctx.krate, field.name).unwrap_or_default();
             if name.starts_with("__smelt") {
                 base_is_mapped_shape = false;
                 continue;
@@ -396,7 +394,7 @@ impl ModuleBuilder<'_> {
         }
         if let Some(order) = order {
             let position = |symbol: Symbol| {
-                let name = self.ctx.krate.symbols.get(symbol).unwrap_or_default();
+                let name = source_spelling(&self.ctx.krate, symbol).unwrap_or_default();
                 order
                     .iter()
                     .position(|key| key == name)

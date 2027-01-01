@@ -1,0 +1,15 @@
+[ '2', 'userId', 'user_id', 'full-name', 'type', 'Ünï' ] [ 9, 1, 2, 'x', 't', 3 ] [
+  [ '2', 9 ],
+  [ 'userId', 1 ],
+  [ 'user_id', 2 ],
+  [ 'full-name', 'x' ],
+  [ 'type', 't' ],
+  [ 'Ünï', 3 ]
+]
+[ 'totalCost', 'netSum' ] [ 5, 4 ] [ [ 'totalCost', 5 ], [ 'netSum', 4 ] ]
+[ 'totalCost', 'taxRate', 'netSum' ] [ 5, 0.2, 4 ] [ [ 'totalCost', 5 ], [ 'taxRate', 0.2 ], [ 'netSum', 4 ] ]
+[ 'totalCost', 'taxRate', 'netSum' ] [ 5, 0.2, 4 ]
+[ 'totalCost' ] [ 1 ] [ [ 'totalCost', 1 ] ] [ 'totalCost', 'netSum' ]
+[ 'firstPart', 'b' ] 0
+[ 1, 2 ] 1
+[ [ 'firstPart', 1 ], [ 'b', 2 ] ] 2

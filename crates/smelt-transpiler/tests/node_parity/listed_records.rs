@@ -45,3 +45,21 @@ fn an_open_record_is_asked_what_it_owns() -> TestResult {
 fn an_object_that_was_changed_is_asked_what_it_owns() -> TestResult {
     verified_program("listed_changed_records", &[]).map(drop)
 }
+
+/// Rule (#716): the keys are the names of the source, and a property is listed where the
+/// object has it as an enumerable one.
+///
+/// Behaviour, against Node: `userId` beside `user_id`, names that are no identifiers, an
+/// optional camelCase property present and absent, a property made not enumerable, and a
+/// getter, which the keys do not call and the values call once.
+#[test]
+fn the_keys_are_the_names_of_the_source() -> TestResult {
+    verified_program("listed_names", &[]).map(drop)
+}
+
+/// Rule: a type that names members (`Pick`, `Omit`, `Money["totalCost"]`) finds those of
+/// the source, where the Rust fields are spelled otherwise.
+#[test]
+fn a_type_finds_the_members_it_names() -> TestResult {
+    verified_program("members_named_in_types", &[]).map(drop)
+}

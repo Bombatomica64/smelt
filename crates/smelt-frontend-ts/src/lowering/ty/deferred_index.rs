@@ -80,6 +80,7 @@ use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Symbol, Type, TypeId, TypeP
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text, number_text};
+use crate::lowering::support::source_spelling;
 
 /// What an annotation lowering does with an indexed access over a type
 /// parameter (`T[K]`).
@@ -392,10 +393,9 @@ impl ModuleBuilder<'_> {
                 let source = self.record_source(object, span).ok()??;
                 match literal {
                     Some(key) => {
-                        let field = source
-                            .fields
-                            .iter()
-                            .find(|field| self.ctx.krate.symbols.get(field.name) == Some(key))?;
+                        let field = source.fields.iter().find(|field| {
+                            source_spelling(&self.ctx.krate, field.name) == Some(key)
+                        })?;
                         self.field_read_type(field)
                     }
                     None if self.record_declares_methods(name) => return None,
