@@ -225,7 +225,7 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> {
     // @smelt:end
     // @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
-    thread_local! { static SMELT_LISTS_BEING_ERASED: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltArray>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
+    thread_local! { static SMELT_LISTS_BEING_ERASED: ::std::cell::RefCell<SmeltAddressMap<SmeltArray>> = ::std::cell::RefCell::default(); }
     let id = self.id();
     if let Some(array) = SMELT_LISTS_BEING_ERASED.with(|lists| lists.borrow().get(&id).cloned()) { return SmeltUnknown::Array(array); }
     let array = SmeltArray::with_id(id, Vec::new());

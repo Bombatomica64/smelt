@@ -431,6 +431,14 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "viewed_objects" => Some(demand.has(Need::AccessorDicts) || demand.has(Need::MixedEntries)),
         // The items of a wide tuple, one by one.
         "tuple_positions" => Some(flag_for(demand, facts, "nested_containers") == Some(true)),
+        // Tables keyed by where a function, a list, a captured variable or a copied
+        // object is stored.
+        "address_hash" => Some(
+            demand.has(Need::FunctionIdentity)
+                || demand.has(Need::LinkedLists)
+                || demand.has(Need::SharedCaptures)
+                || demand.has(Need::CloneMemo),
+        ),
         // An `Option` method that reads its payload by value clones it.
         "optional_clones" => Some(demand.has(Need::JsonTyped) || demand.has(Need::NullishTest)),
         // Likewise for a typed array's live erased view.

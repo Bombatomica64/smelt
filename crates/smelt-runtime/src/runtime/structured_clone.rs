@@ -18,7 +18,7 @@
 /// The clones made so far by one `structuredClone` call, by the identity of
 /// the source object (the address of its shared storage).
 #[derive(Default)]
-struct SmeltCloneMemo { done: ::std::collections::HashMap<usize, Box<dyn ::std::any::Any>> }
+struct SmeltCloneMemo { done: SmeltAddressMap<Box<dyn ::std::any::Any>> }
 impl SmeltCloneMemo {
     //~ The copy already made of the object at `key`, when there is one.
     fn get<T: Clone + 'static>(&self, key: usize) -> Option<T> { self.done.get(&key).and_then(|copy| copy.downcast_ref::<T>()).cloned() }

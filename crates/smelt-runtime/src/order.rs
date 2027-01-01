@@ -132,6 +132,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("use_hash"),
     Entry::Item("SmeltPendingFill"),
     Entry::Item("SmeltRecord"),
+    Entry::Item("SmeltAddressHasher"),
     Entry::Item("SmeltAllocationGuard"),
     Entry::Item("SmeltFunctionIdentityState"),
     Entry::Item("SMELT_OWN_METHOD_IDENTITIES"),
