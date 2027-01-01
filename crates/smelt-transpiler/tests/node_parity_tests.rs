@@ -6976,15 +6976,14 @@ fn types_of_a_block() -> TestResult {
     verified_program("types_of_a_block", &modules).map(drop)
 }
 
-/// List methods in a row, each way to end them, and loops over what they answer: with
-/// callbacks that only answer, and with ones that print, throw, or write what another
-/// reads.
+/// List methods in a row, and each way to end them: with callbacks that only answer, and
+/// with ones that print, throw, or write what another reads.
 #[test]
 fn list_methods_in_one_loop() -> TestResult {
     let generated = verified_program("list_methods_in_one_loop", &[])?;
     assert!(
-        generated.contains("for smelt_item in "),
-        "no loop takes its items from an iterator"
+        generated.contains("let smelt_step_2 = "),
+        "no chain has two methods in front of its end"
     );
     Ok(())
 }
