@@ -74,9 +74,17 @@ pub struct SmeltHeaders {
     id: usize,
     //~ Lower-cased name and normalized value, in insertion order.
     entries: ::std::rc::Rc<::std::cell::RefCell<Vec<(String, String)>>>,
+    aside: ::std::rc::Rc<SmeltHeaderNotes>,
+}
+
+//~ What a header list knows beside its pairs, in one allocation.
+#[derive(Default)]
+struct SmeltHeaderNotes {
     //~ Each name that was not written in lower case, with what was written. The
     //~ console shows it, and nothing else does.
-    written: ::std::rc::Rc<::std::cell::RefCell<Vec<(String, String)>>>,
+    written: ::std::cell::RefCell<Vec<(String, String)>>,
+    //~ The pairs as a walk gives them, from the first step until the next change.
+    sorted: ::std::cell::RefCell<Option<Vec<(String, String)>>>,
 }
 
 //~ Structural equality, not identity: `expect(a).toEqual(b)` on two header
@@ -90,7 +98,7 @@ impl Default for SmeltHeaders { fn default() -> Self { Self::new() } }
 #[allow(dead_code)]
 impl SmeltHeaders {
     //~ An empty header list with a fresh JS reference identity.
-    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::default(), written: ::std::rc::Rc::default() } }
+    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::default(), aside: ::std::rc::Rc::default() } }
     //~ JS reference identity of this header list.
     pub fn id(&self) -> usize { self.id }
     //~ Build a header list from name/value pairs, appending in order.
@@ -115,24 +123,28 @@ impl SmeltHeaders {
         let key = Self::normalize_name(name);
         let is_new = !self.entries.borrow().iter().any(|(known, _)| *known == key);
         if is_new { self.note_written(&key, name.trim()); }
-        self.entries.borrow_mut().push((key, Self::normalize_value(value)));
+        self.changing().push((key, Self::normalize_value(value)));
     }
+    //~ The stored pairs, to be changed.
+    fn changing(&self) -> ::std::cell::RefMut<'_, Vec<(String, String)>> { self.aside.sorted.take(); self.entries.borrow_mut() }
+    //~ The pair at `at` of `entries_sorted`.
+    pub fn pair_at(&self, at: usize) -> Option<(String, String)> { self.aside.sorted.borrow_mut().get_or_insert_with(|| self.entries_sorted()).get(at).cloned() }
     //~ A list of its own with the same pairs.
     pub fn copied(&self) -> Self {
         let copy = Self::new();
         copy.entries.borrow_mut().clone_from(&self.entries.borrow());
-        copy.written.borrow_mut().clone_from(&self.written.borrow());
+        copy.aside.written.borrow_mut().clone_from(&self.aside.written.borrow());
         copy
     }
     //~ Remember how the name `key` is written.
     fn note_written(&self, key: &str, name: &str) {
-        let mut written = self.written.borrow_mut();
+        let mut written = self.aside.written.borrow_mut();
         written.retain(|(known, _)| known != key);
         if key != name { written.push((key.to_owned(), name.to_owned())); }
     }
     //~ Each name as it was written with its values joined, in insertion order.
     fn entries_as_written(&self) -> Vec<(String, String)> {
-        let written = self.written.borrow();
+        let written = self.aside.written.borrow();
         let mut listed: Vec<(String, String)> = Vec::new();
         for (key, value) in self.entries.borrow().iter() {
             let shown = written.iter().find(|(known, _)| known == key).map_or(key, |(_, name)| name);
@@ -151,7 +163,7 @@ impl SmeltHeaders {
         let key = Self::normalize_name(name);
         let normalized = Self::normalize_value(value);
         self.note_written(&key, name.trim());
-        let mut entries = self.entries.borrow_mut();
+        let mut entries = self.changing();
         let position = entries.iter().position(|(entry_name, _)| *entry_name == key);
         let Some(index) = position else { entries.push((key, normalized)); return; };
         entries[index] = (key.clone(), normalized);
@@ -161,7 +173,7 @@ impl SmeltHeaders {
         entries.retain(|(entry_name, _)| { if *entry_name != key { return true; } let first = !kept; kept = true; first });
     }
     //~ `delete(name)`: remove every pair with the name.
-    pub fn delete(&self, name: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let key = Self::normalize_name(name); self.entries.borrow_mut().retain(|(entry_name, _)| *entry_name != key); }
+    pub fn delete(&self, name: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let key = Self::normalize_name(name); self.changing().retain(|(entry_name, _)| *entry_name != key); }
     //~ The spec's iteration order: sorted by name, values combined.
     //~
     //~ `set-cookie` is the exception the spec carves out: its values are
@@ -249,7 +261,7 @@ impl IntoSmeltUnknown for SmeltHeaders {
 //~ registry), so a mutating member is observed by the holder of the concrete
 //~ value. Only the synchronous members are here; the async body readers are
 //~ not, and they keep the erased read's `undefined`.
-fn smelt_headers_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_headers") { return None; } if !matches!(name, "get" | "has" | "set" | "append" | "delete" | "entries" | "getSetCookie") { return None; } let headers = <SmeltHeaders as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); Ok(match method.as_str() { "get" => headers.get(&arg(0)).map_or(SmeltUnknown::Null, |value| SmeltUnknown::String(value.into())), "has" => SmeltUnknown::Bool(headers.has(&arg(0))), "set" => { headers.set(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "append" => { headers.append(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "delete" => { headers.delete(&arg(0)); SmeltUnknown::Undefined }, "entries" => SmeltUnknown::Array(headers.entries_sorted().into_iter().map(|(entry_name, value)| SmeltUnknown::Array(Vec::from([SmeltUnknown::String(entry_name.into()), SmeltUnknown::String(value.into())]).into())).collect::<Vec<_>>().into()), _ => SmeltUnknown::Array(headers.get_set_cookie().into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), }) }))) }
+fn smelt_headers_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_headers") { return None; } if !matches!(name, "get" | "has" | "set" | "append" | "delete" | "getSetCookie") { return None; } let headers = <SmeltHeaders as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); Ok(match method.as_str() { "get" => headers.get(&arg(0)).map_or(SmeltUnknown::Null, |value| SmeltUnknown::String(value.into())), "has" => SmeltUnknown::Bool(headers.has(&arg(0))), "set" => { headers.set(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "append" => { headers.append(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "delete" => { headers.delete(&arg(0)); SmeltUnknown::Undefined }, _ => SmeltUnknown::Array(headers.get_set_cookie().into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), }) }))) }
 
 /// Rebuild a header list from an erased value.
 impl SmeltFromUnknown for SmeltHeaders {
@@ -366,6 +378,8 @@ impl SmeltUrlSearchParams {
         for (name, value) in self.entries.borrow().iter() { serializer.append_pair(name, value); }
         serializer.finish()
     }
+    //~ The pair at `at`.
+    pub fn pair_at(&self, at: usize) -> Option<(String, String)> { self.entries.borrow().get(at).cloned() }
     //~ `entries()`: the pairs in insertion order.
     pub fn entries_in_order(&self) -> Vec<(String, String)> { self.entries.borrow().clone() }
     //~ `keys()`: parameter names in insertion order.
@@ -414,7 +428,7 @@ impl IntoSmeltUnknown for SmeltUrlSearchParams {
 //~ registry), so a mutating member is observed by the holder of the concrete
 //~ value. Only the synchronous members are here; the async body readers are
 //~ not, and they keep the erased read's `undefined`.
-fn smelt_url_search_params_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_urlsearchparams") { return None; } if !matches!(name, "get" | "getAll" | "has" | "set" | "append" | "delete" | "toString" | "entries" | "sort") { return None; } let params = <SmeltUrlSearchParams as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); Ok(match method.as_str() { "get" => params.get(&arg(0)).map_or(SmeltUnknown::Null, |value| SmeltUnknown::String(value.into())), "getAll" => SmeltUnknown::Array(params.get_all(&arg(0)).into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), "has" => SmeltUnknown::Bool(params.has(&arg(0))), "set" => { params.set(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "append" => { params.append(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "delete" => { params.delete(&arg(0)); SmeltUnknown::Undefined }, "toString" => SmeltUnknown::String(params.to_text().into()), "entries" => SmeltUnknown::Array(params.entries_in_order().into_iter().map(|(entry_name, value)| SmeltUnknown::Array(Vec::from([SmeltUnknown::String(entry_name.into()), SmeltUnknown::String(value.into())]).into())).collect::<Vec<_>>().into()), _ => { params.sort(); SmeltUnknown::Undefined }, }) }))) }
+fn smelt_url_search_params_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_urlsearchparams") { return None; } if !matches!(name, "get" | "getAll" | "has" | "set" | "append" | "delete" | "toString" | "sort") { return None; } let params = <SmeltUrlSearchParams as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); Ok(match method.as_str() { "get" => params.get(&arg(0)).map_or(SmeltUnknown::Null, |value| SmeltUnknown::String(value.into())), "getAll" => SmeltUnknown::Array(params.get_all(&arg(0)).into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), "has" => SmeltUnknown::Bool(params.has(&arg(0))), "set" => { params.set(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "append" => { params.append(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "delete" => { params.delete(&arg(0)); SmeltUnknown::Undefined }, "toString" => SmeltUnknown::String(params.to_text().into()), _ => { params.sort(); SmeltUnknown::Undefined }, }) }))) }
 
 /// Rebuild a parameter list from an erased value.
 impl SmeltFromUnknown for SmeltUrlSearchParams {

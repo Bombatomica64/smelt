@@ -10,6 +10,12 @@ y 2 true
 x 3 true
 live x 1
 live x 3
+live a 1
+live b 2
+live c 4
+live n 1
+live f f.txt
+live m 2
 true
 a 1
 b 2

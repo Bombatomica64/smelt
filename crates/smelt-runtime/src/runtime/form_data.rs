@@ -124,6 +124,8 @@ impl SmeltFormData {
     }
     //~ `delete(name)`: remove every entry with the name.
     pub fn delete(&self, name: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; self.entries.borrow_mut().retain(|(entry_name, _)| entry_name != name); }
+    //~ The pair at `at`.
+    pub fn pair_at(&self, at: usize) -> Option<(String, SmeltFormDataValue)> { self.entries.borrow().get(at).cloned() }
     //~ `entries()`: the pairs in insertion order.
     pub fn entries_in_order(&self) -> Vec<(String, SmeltFormDataValue)> { self.entries.borrow().clone() }
     //~ `keys()`: one name per ENTRY, in insertion order.
@@ -334,9 +336,15 @@ impl IntoSmeltUnknown for SmeltFormData {
         //~ visible on the value the program still holds, and a method
         //~ resolved off the record (`smelt_host_method`) acts on it.
         let smelt_host_origin = self.clone();
-        let pairs: Vec<SmeltUnknown> = self.entries_in_order().into_iter().map(|(name, value)| { let erased_value = match value { SmeltFormDataValue::Text(text) => SmeltUnknown::String(text.into()), SmeltFormDataValue::File(file) => file.into_smelt_unknown() }; SmeltUnknown::Array(Vec::from([SmeltUnknown::String(name.into()), erased_value]).into()) }).collect();
+        let pairs: Vec<SmeltUnknown> = self.entries_in_order().into_iter().map(|(name, value)| SmeltUnknown::Array(Vec::from([SmeltUnknown::String(name.into()), value.into_smelt_unknown()]).into())).collect();
         smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::with_id(self.id, Vec::from([("__smelt_formdata".to_owned(), SmeltUnknown::Bool(true)), ("entries".to_owned(), SmeltUnknown::Array(pairs.into()))]))), smelt_host_origin)
     }
+}
+
+smelt_key_by_erasure!(SmeltFormDataValue);
+/// An entry value as a program sees it: a string or a `File`.
+impl IntoSmeltUnknown for SmeltFormDataValue {
+    fn into_smelt_unknown(self) -> SmeltUnknown { match self { Self::Text(text) => SmeltUnknown::String(text.into()), Self::File(file) => file.into_smelt_unknown() } }
 }
 
 /// The modeled members of an erased `FormData` record, resolved at run time.
@@ -353,7 +361,7 @@ impl IntoSmeltUnknown for SmeltFormData {
 //~ registry), so a mutating member is observed by the holder of the concrete
 //~ value. Only the synchronous members are here; the async body readers are
 //~ not, and they keep the erased read's `undefined`.
-fn smelt_form_data_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_formdata") { return None; } if !matches!(name, "get" | "getAll" | "has" | "set" | "append" | "delete" | "entries") { return None; } let form = <SmeltFormData as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); let entry_value = |value: SmeltFormDataValue| match value { SmeltFormDataValue::Text(text) => SmeltUnknown::String(text.into()), SmeltFormDataValue::File(file) => file.into_smelt_unknown() }; Ok(match method.as_str() { "get" => form.get(&arg(0)).map_or(SmeltUnknown::Null, entry_value), "getAll" => SmeltUnknown::Array(form.get_all(&arg(0)).into_iter().map(entry_value).collect::<Vec<_>>().into()), "has" => SmeltUnknown::Bool(form.has(&arg(0))), "set" => { form.set(&arg(0), SmeltFormDataValue::Text(arg(1))); SmeltUnknown::Undefined }, "append" => { form.append(&arg(0), SmeltFormDataValue::Text(arg(1))); SmeltUnknown::Undefined }, "delete" => { form.delete(&arg(0)); SmeltUnknown::Undefined }, _ => SmeltUnknown::Array(form.entries_in_order().into_iter().map(|(entry_name, value)| SmeltUnknown::Array(Vec::from([SmeltUnknown::String(entry_name.into()), entry_value(value)]).into())).collect::<Vec<_>>().into()), }) }))) }
+fn smelt_form_data_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_formdata") { return None; } if !matches!(name, "get" | "getAll" | "has" | "set" | "append" | "delete") { return None; } let form = <SmeltFormData as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); Ok(match method.as_str() { "get" => form.get(&arg(0)).map_or(SmeltUnknown::Null, IntoSmeltUnknown::into_smelt_unknown), "getAll" => SmeltUnknown::Array(form.get_all(&arg(0)).into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect::<Vec<_>>().into()), "has" => SmeltUnknown::Bool(form.has(&arg(0))), "set" => { form.set(&arg(0), SmeltFormDataValue::Text(arg(1))); SmeltUnknown::Undefined }, "append" => { form.append(&arg(0), SmeltFormDataValue::Text(arg(1))); SmeltUnknown::Undefined }, _ => { form.delete(&arg(0)); SmeltUnknown::Undefined }, }) }))) }
 
 /// Rebuild a form from an erased value.
 impl SmeltFromUnknown for SmeltFormData {

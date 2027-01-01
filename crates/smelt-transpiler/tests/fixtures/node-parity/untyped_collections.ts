@@ -19,6 +19,20 @@ query.forEach((value: any, key: any) => {
   console.log("live", key, value);
   if (key === "x") query.delete("y");
 });
+// What is added, replaced or deleted on the way is seen by the walk.
+for (const [name, value] of headers) {
+  console.log("live", name, value);
+  if (name === "a") headers.append("c", "3");
+  if (name === "b") headers.set("c", "4");
+  if (name === "c") headers.delete("c");
+}
+form.append("f", new File(["abc"], "f.txt"));
+for (const [name, value] of form) {
+  console.log("live", name, typeof value === "string" ? value : value.name);
+  if (name === "n") form.append("m", "2");
+  if (name === "m") form.delete("m");
+}
+form.delete("f");
 try {
   query.forEach(5);
 } catch (error) {
