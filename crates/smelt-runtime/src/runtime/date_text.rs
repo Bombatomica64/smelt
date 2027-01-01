@@ -30,10 +30,8 @@ const fn smelt_date_days(year: i64, month: i64) -> i64 {
 
 // @smelt:item smelt_date_from_text when date_text
 /// The time value of the date `text` names, `NaN` when it names none.
-//~ V8 stops at a NUL.
 fn smelt_date_from_text(text: impl SmeltJsText) -> f64 {
-    let units = text.units().split(|unit| *unit == 0).next().unwrap_or_default();
-    SmeltDateText(units).time_value().unwrap_or(f64::NAN)
+    SmeltDateText(text.units()).time_value().unwrap_or(f64::NAN)
 }
 
 /// The numbers of a day (up to 3) or of a time of day (up to 4) in reading order.
@@ -95,7 +93,7 @@ impl SmeltDateText<'_> {
     fn time_value(mut self) -> Option<f64> {
         let mut day = SmeltDateNumbers::<3>::new(1);
         if self.standard_day(&mut day) {
-            let time = if self.0.is_empty() { Some(([0; 4], Some(0))) } else if self.skip('T') || self.skip('t') { Some(self.standard_time()?) } else { None };
+            let time = if self.at_end() { Some(([0; 4], Some(0))) } else if self.skip('T') || self.skip('t') { Some(self.standard_time()?) } else { None };
             if let Some((time, offset)) = time { return smelt_date_time_value(day.numbers, time, offset); }
         }
         self.other_form(day)
@@ -140,11 +138,12 @@ impl SmeltDateText<'_> {
             if minute > 59 { return None; }
             Some(sign * (hour * 3600 + minute * 60))
         } else if self.skip('Z') || self.skip('z') { Some(0) } else { None };
-        self.0.is_empty().then_some((time, offset))
+        self.at_end().then_some((time, offset))
     }
 
     //~ The rest of the text by V8's older rules, after the numbers in `day`.
     fn other_form(mut self, day: SmeltDateNumbers<3>) -> Option<f64> {
+        self.0 = self.0.split(|unit| *unit == 0).next().unwrap_or_default();
         let mut read = SmeltDateParts { day, time: SmeltDateNumbers::new(0), month_name: None, half_day: None, sign: None, zone_hour: None, zone_minute: None };
         let mut after_number = read.day.count > 0;
         while let Some(&unit) = self.0.first() {
@@ -230,6 +229,9 @@ impl SmeltDateText<'_> {
         Some(())
     }
 
+    //~ Whether nothing is left to read. V8 stops at a NUL.
+    const fn at_end(&self) -> bool { matches!(self.0, [] | [0, ..]) }
+
     //~ Takes `symbol` when it is next.
     fn skip(&mut self, symbol: char) -> bool {
         let found = self.0.first().is_some_and(|unit| u32::from(*unit) == u32::from(symbol));
@@ -249,10 +251,11 @@ impl SmeltDateText<'_> {
 
     //~ Takes the number that is next if it has `length` digits and is in `range`.
     fn digits(&mut self, length: usize, range: ::std::ops::RangeInclusive<i64>) -> Option<i64> {
-        let mut after = SmeltDateText(self.0);
-        let (number, found) = after.number()?;
-        if found != length || !range.contains(&number) { return None; }
-        self.0 = after.0;
+        let (digits, rest) = self.0.split_at_checked(length)?;
+        let digit = |unit: &u16| Some(unit.wrapping_sub(0x30)).filter(|digit| *digit < 10);
+        let number = digits.iter().try_fold(0, |number, unit| Some(number * 10 + i64::from(digit(unit)?)))?;
+        if rest.first().and_then(digit).is_some() || !range.contains(&number) { return None; }
+        self.0 = rest;
         Some(number)
     }
 
