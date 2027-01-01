@@ -264,10 +264,15 @@ fn build_generated_crate(output_dir: &PathBuf) -> Result<(), Box<dyn std::error:
         return Ok(());
     }
 
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let hint = if errors.contains("libmimalloc-sys") {
+        "\nmimalloc, the program's allocator, is C code and needs a C compiler; `allocator = \"system\"` under `[rust]` in Smelt.toml does without it"
+    } else {
+        ""
+    };
     Err(io::Error::other(format!(
-        "generated crate failed to build\nstdout:\n{}\nstderr:\n{}",
+        "generated crate failed to build\nstdout:\n{}\nstderr:\n{errors}{hint}",
         String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
     ))
     .into())
 }

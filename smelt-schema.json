@@ -224,12 +224,12 @@
       "description": "Global allocator a generated program installs.\n\nGenerated code allocates far more than hand-written Rust does — every\nJavaScript array, object and string is a separate heap value with reference\nsemantics — so the allocator is a larger share of the profile than any single\nemitter decision. See `smelt_codegen_rust::GeneratedAllocator`.",
       "oneOf": [
         {
-          "description": "Leave the platform allocator in place. The default: see\n`smelt_codegen_rust::GeneratedAllocator` for why Smelt does not choose\nan allocator on the application author's behalf.",
+          "description": "Leave the platform allocator in place: no C compiler is needed.",
           "type": "string",
           "const": "system"
         },
         {
-          "description": "Install `mimalloc`, which suits this workload's small short-lived values.",
+          "description": "Install `mimalloc`, which suits this workload's small short-lived\nvalues. The default. It is C code, built with the program.",
           "type": "string",
           "const": "mimalloc"
         }

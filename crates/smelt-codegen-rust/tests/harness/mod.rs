@@ -22,7 +22,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use smelt_codegen_rust::{CrateKind, EmitOptions, emit_crate};
+use smelt_codegen_rust::{CrateKind, EmitOptions, GeneratedAllocator, emit_crate};
 use smelt_frontend_ts::HirCtx;
 
 #[path = "checked_lowering.rs"]
@@ -36,7 +36,10 @@ pub(crate) fn emit_program(source: &str, crate_name: &str, crate_dir: &Path) {
     to_hir(source, FileId(0), &mut ctx).expect("HIR lowering");
     let mut mir = smelt_mir::lower_hir(&ctx.krate).expect("MIR lowering");
     smelt_mir::opt::optimize(&mut mir);
-    let options = EmitOptions::new(crate_name.to_owned()).with_crate_kind(CrateKind::Program);
+    // The platform's allocator: a test here may install one that counts.
+    let options = EmitOptions::new(crate_name.to_owned())
+        .with_crate_kind(CrateKind::Program)
+        .with_allocator(GeneratedAllocator::System);
     emit_crate(&mir, crate_dir, &options).expect("crate emission");
 }
 

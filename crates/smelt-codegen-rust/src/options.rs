@@ -188,23 +188,18 @@ pub enum ReleaseProfile {
 /// mix; this workload is a stream of small, short-lived allocations, which is
 /// exactly what a modern thread-caching allocator is built for.
 ///
-/// A team hand-writing this library in Rust would reach for one, and generated
-/// programs that care about throughput should opt in with
-/// `[rust] allocator = "mimalloc"`.
-///
-/// The DEFAULT is nonetheless `System`, deliberately. `mimalloc` builds C, which
-/// means a network fetch and a compiler at build time; making that the default
-/// would silently impose it on every program Smelt emits, including the ones in
-/// `examples/`, which are meant to be readable and to build offline. Choosing an
-/// allocator is the application author's call, so Smelt offers it rather than
-/// making it.
+/// A team hand-writing this library in Rust would reach for one, so `Mimalloc`
+/// is the default. It is C code: the build needs a C compiler for the target.
+/// Rust already links with one on Linux and macOS, so that is new only where
+/// another linker is set up, as when cross-compiling or building for musl.
+/// `[rust] allocator = "system"` does without it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum GeneratedAllocator {
     /// Leave the platform allocator in place.
-    #[default]
     System,
     /// Install `mimalloc` as the program's global allocator.
+    #[default]
     Mimalloc,
 }
 

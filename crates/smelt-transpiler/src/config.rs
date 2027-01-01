@@ -649,12 +649,11 @@ pub enum ReleaseProfile {
 #[derive(Clone, Copy, Default, Deserialize, Debug, Eq, JsonSchema, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Allocator {
-    /// Leave the platform allocator in place. The default: see
-    /// `smelt_codegen_rust::GeneratedAllocator` for why Smelt does not choose
-    /// an allocator on the application author's behalf.
-    #[default]
+    /// Leave the platform allocator in place: no C compiler is needed.
     System,
-    /// Install `mimalloc`, which suits this workload's small short-lived values.
+    /// Install `mimalloc`, which suits this workload's small short-lived
+    /// values. The default. It is C code, built with the program.
+    #[default]
     Mimalloc,
 }
 
