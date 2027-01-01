@@ -141,21 +141,7 @@ impl FunctionEmitter<'_> {
         let dest_item_ty = item_type(dest_ty)?;
         let before = match self.chain_of(list)? {
             Some(chain) => chain,
-            None if self.walk_borrow(list, callback) == ElementBorrow::Release => {
-                self.released_items(op, list)?
-            }
-            None => ListChain {
-                steps: String::new(),
-                beside: Beside::Nothing,
-                borrows_handle: false,
-                items: format!(
-                    "{}.iter()",
-                    list_read_expr(&self.operand_borrow_expr(list)?).tight()
-                ),
-                is_lent: true,
-                has_holes: self.may_hold_holes(item_ty),
-                count: 0,
-            },
+            None => self.items_of_list(op, list, callback, item_ty)?,
         };
         let Some(Type::Function(function_ty)) = self.mir.types.get(self.operand_ty(callback)?)
         else {
@@ -170,7 +156,7 @@ impl FunctionEmitter<'_> {
         );
         // `filter` looks at an item and hands it on.
         let is_given = !before.is_lent && op != ListCallbackOp::Filter;
-        let arguments = self.item_arguments(function_ty, item_ty, is_given)?;
+        let arguments = self.item_arguments(function_ty, item_ty, (is_given, before.is_lent))?;
         let call = self.callback_answer(&name, function_ty, &arguments);
         let has_index = before.beside != Beside::Nothing || function_ty.params.len() > 1;
         let items = if has_index && before.beside == Beside::Nothing {
@@ -259,9 +245,30 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The items of `list` for the callback of its method `op`, which may write the
-    /// list: each is read when its turn comes, as the one method does.
-    fn released_items(&self, op: ListCallbackOp, list: &Operand) -> Result<ListChain, EmitError> {
+    /// The items of `list`, which exists, for the `callback` of its method `op`. Every
+    /// read of a chain from a list, and of its length, is in this one place.
+    ///
+    /// Where the callback may write the list, each item is read when its turn comes, as
+    /// the one method does.
+    fn items_of_list(
+        &self,
+        op: ListCallbackOp,
+        list: &Operand,
+        callback: &Operand,
+        item_ty: TypeId,
+    ) -> Result<ListChain, EmitError> {
+        if self.walk_borrow(list, callback) == ElementBorrow::Hold {
+            let read = self.operand_borrow_expr(list)?;
+            return Ok(ListChain {
+                steps: String::new(),
+                beside: Beside::Nothing,
+                borrows_handle: false,
+                items: format!("{}.iter()", list_read_expr(&read).tight()),
+                is_lent: true,
+                has_holes: self.may_hold_holes(item_ty),
+                count: 0,
+            });
+        }
         let handle = self.operand_expr(list)?;
         // The list `map` answers keeps the place of an item that is gone by then.
         let (walk, beside) = if op == ListCallbackOp::Map {
@@ -278,7 +285,7 @@ impl FunctionEmitter<'_> {
             is_lent: false,
             beside,
             borrows_handle: true,
-            has_holes: self.may_hold_holes(self.list_element_ty(self.operand_ty(list)?)?),
+            has_holes: self.may_hold_holes(item_ty),
             count: 0,
         })
     }
@@ -307,15 +314,25 @@ impl FunctionEmitter<'_> {
     }
 
     /// The arguments for a callback that takes an item and maybe its index: of the item
-    /// `smelt_item` itself if it `is_given`, of a reference to one otherwise.
+    /// `smelt_item` itself if it `is_given`, of a reference to one otherwise. It is an
+    /// item of a list that exists if it `is_lent`.
     pub(super) fn item_arguments(
         &self,
         function_ty: &FunctionType,
         item_ty: TypeId,
-        is_given: bool,
+        (is_given, is_lent): (bool, bool),
     ) -> Result<String, EmitError> {
         let mut arguments = Vec::new();
-        if let Some(param_ty) = function_ty.params.first().copied() {
+        if self.has_columns(item_ty) && !function_ty.params.is_empty() {
+            arguments.push(
+                Self::walked_row(if is_lent {
+                    ElementBorrow::Hold
+                } else {
+                    ElementBorrow::Release
+                })
+                .to_owned(),
+            );
+        } else if let Some(param_ty) = function_ty.params.first().copied() {
             let item = RustExpr::path("smelt_item");
             let by_reference = self.callback_param_is_shared_reference(function_ty, 0, param_ty);
             arguments.push(if by_reference && item_ty == param_ty {

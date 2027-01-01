@@ -32,6 +32,9 @@
 //!   exactly as Rust prints the integer. A shape that is not provable keeps its
 //!   `f64`; the pass never inserts a runtime check. The rules are in
 //!   [`arithmetic`] and proved in `AnTT`; [`operations`] picks the integer code.
+//! * **Counters.** One that nothing compares, such as `if (ok(x)) found++` in a
+//!   walk of a list, is bounded by how often the loops around it can turn
+//!   ([`counters`]).
 //! * **Parameters.** A parameter counts as defined by the arguments of every
 //!   call, where every call is known ([`parameters`]). The index of a callback
 //!   that only a list operation calls is one, too ([`callbacks`]). The other
@@ -60,6 +63,7 @@ mod allocated;
 mod arithmetic;
 mod callbacks;
 mod check;
+mod counters;
 mod loops;
 mod operations;
 mod parameters;
@@ -68,6 +72,7 @@ mod related;
 use std::collections::{HashMap, HashSet};
 
 use arithmetic::Range;
+use counters::Caps;
 use operations::{Form, Quotients};
 pub(super) use operations::{Steps, read_beside_operands};
 use parameters::{Known as KnownParameters, ParameterWidths, Solution};
@@ -765,6 +770,7 @@ impl Prepared {
             parameters,
             thresholds: &self.thresholds,
             quotients: &self.quotients,
+            caps: None,
         }
     }
 }
@@ -803,13 +809,29 @@ impl Plan {
         if candidates.locals.is_empty() {
             return nothing;
         }
-        let analysis = prepared.analysis(blocks, &solution.entry);
-        let (mut hulls, mut forms) = analysis.definition_hulls(&solution.states, definitions, None);
+        let uncapped = prepared.analysis(blocks, &solution.entry);
+        let (mut hulls, mut forms) = uncapped.definition_hulls(&solution.states, definitions, None);
+        let counted = {
+            let unbounded = counters::Unbounded {
+                states: &solution.states,
+                hulls: &hulls,
+            };
+            counters::settle(body, types, prepared, &uncapped, &unbounded)
+        };
+        let analysis = uncapped.under(counted.as_ref().map(|found| &found.caps));
+        let states = counted
+            .as_ref()
+            .map_or(&solution.states, |found| &found.states);
+        if counted.is_some() {
+            (hulls, forms) = analysis.definition_hulls(states, definitions, None);
+        }
         let mut accepted = accepted_locals(blocks, definitions, &hulls, quotients, &mut forms);
         let (indexed, mut reassigned) = useful_locals(blocks, locals, types, definitions);
+        let graph = FlowGraph::of_terminators(blocks, body.entry.index());
+        let depths = loops::depths(blocks, &graph.predecessors(), &graph.reverse_post_order());
+        let stepped = stepped_locals(blocks, definitions, &depths);
         let related = if related::is_wanted(&indexed, prepared, &accepted)
-            && let Some(settled) =
-                related::settle(body, types, prepared, &analysis, &solution.states)
+            && let Some(settled) = related::settle(body, types, prepared, &analysis, states)
             && settled.accepted.len() > accepted.len()
         {
             (hulls, forms, accepted) = (settled.hulls, settled.forms, settled.accepted);
@@ -827,9 +849,6 @@ impl Plan {
                 .keys()
                 .filter(|parameter| definitions.contains_key(*parameter)),
         );
-        let graph = FlowGraph::of_terminators(blocks, body.entry.index());
-        let depths = loops::depths(blocks, &graph.predecessors(), &graph.reverse_post_order());
-        let stepped = stepped_locals(blocks, definitions, &depths);
         let compared = compared_lengths(blocks, definitions, &accepted);
         let lengths = accepted
             .iter()
@@ -852,7 +871,7 @@ impl Plan {
             [&indexed, &reassigned, &stepped, &compared],
         );
         let claims = check::Claims {
-            states: &solution.states,
+            states,
             definitions,
             hulls: &hulls,
             forms: &forms,
@@ -1286,6 +1305,7 @@ fn definition_closed_candidates(
 }
 
 /// The interval analysis of one body.
+#[derive(Clone, Copy)]
 struct Analysis<'body> {
     /// The body's blocks.
     blocks: &'body [BasicBlock],
@@ -1301,9 +1321,32 @@ struct Analysis<'body> {
     thresholds: &'body [i128],
     /// The divisions that a later statement rounds.
     quotients: &'body Quotients,
+    /// The counters that their steps bound, once known.
+    caps: Option<&'body Caps>,
 }
 
 impl Analysis<'_> {
+    /// The same analysis, where `caps` bound the counters.
+    const fn under<'caps>(&'caps self, caps: Option<&'caps Caps>) -> Analysis<'caps> {
+        Analysis { caps, ..*self }
+    }
+
+    /// Restricts `values` to what a counter can hold where `statement`, about to
+    /// run, steps it.
+    fn before(&self, statement: &Statement, values: &mut [Option<Value>]) {
+        if let Some(caps) = self.caps {
+            caps.before(self, statement, values);
+        }
+    }
+
+    /// `state`, with each counter within its bounds.
+    fn confined(&self, mut state: State) -> State {
+        if let Some(caps) = self.caps {
+            caps.confine(self, &mut state);
+        }
+        state
+    }
+
     /// The state on entry to the body.
     ///
     /// MIR treats a user binding as defined on entry (it is declared with its
@@ -1341,11 +1384,11 @@ impl Analysis<'_> {
             let mut changed = false;
             for &block in &order {
                 let incoming = self.incoming_state(block, &entry_states, predecessors_of(block));
-                let next = if round >= WIDEN_AFTER {
+                let next = self.confined(if round >= WIDEN_AFTER {
                     widen_state(&entry_states[block], &incoming, self.thresholds)
                 } else {
                     join_state(&entry_states[block], &incoming)
-                };
+                });
                 if next != entry_states[block] {
                     entry_states[block] = next;
                     changed = true;
@@ -1361,8 +1404,8 @@ impl Analysis<'_> {
         }
         for _ in 0..NARROW_ROUNDS {
             for &block in &order {
-                entry_states[block] =
-                    self.incoming_state(block, &entry_states, predecessors_of(block));
+                let incoming = self.incoming_state(block, &entry_states, predecessors_of(block));
+                entry_states[block] = self.confined(incoming);
             }
         }
         // A block no edge reaches is still emitted, and could be entered in a
@@ -1431,6 +1474,7 @@ impl Analysis<'_> {
             | Statement::StorageLive(_) => return,
         };
         if let Some(&position) = self.candidates.index.get(&dest) {
+            self.before(statement, state);
             let given = self.evaluate(value, state).map(|(result, _)| result);
             if let Some(slot) = state.get_mut(position) {
                 *slot = given;
@@ -1769,10 +1813,12 @@ impl Analysis<'_> {
                     self.advance(earlier, &mut known, related);
                 }
                 swept = statement;
-                let state = self.values_at(&known, related);
-                values[position][ordinal] = Some(match &statements[statement] {
+                let stop = &statements[statement];
+                let mut operands = self.values_at(&known, related);
+                self.before(stop, &mut operands);
+                values[position][ordinal] = Some(match stop {
                     Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
-                        self.evaluate(value, &state).map(|(result, form)| {
+                        self.evaluate(value, &operands).map(|(result, form)| {
                             forms.insert(Definition { block, statement }, form);
                             result
                         })

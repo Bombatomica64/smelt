@@ -29,7 +29,7 @@ fn pushed_closure_is_declared_before_the_push() {
 export function collect(): number {
   const handlers: Array<(n: number) => number> = [];
   handlers.push((n: number) => n + 1);
-  return handlers.length;
+  return handlers[0](handlers.length);
 }
 ",
     );

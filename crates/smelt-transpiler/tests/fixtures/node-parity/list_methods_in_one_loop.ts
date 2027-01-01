@@ -63,6 +63,9 @@ function writes(): void {
   console.log(ys.filter((r) => r.qty < 9).map((r) => { next(r.id - 1); return r.id; }));
   const zs = [1, 2, 3];
   console.log(zs.filter((z) => z > 1).map((z) => { zs.push(z); return z; }), zs);
+  const ns = [1, 2, 3];
+  const loose: any = ns;
+  console.log(ns.filter((n) => n > 1).map((n) => { loose[2] = 9; loose.push(n); return n; }), ns);
   let separator = "a";
   console.log(zs.map((z) => { separator = `${z}`; return z; }).join(separator));
 }

@@ -10,6 +10,7 @@ pub mod Closure
 pub mod Compared
 pub mod Complete
 pub mod Copies
+pub mod Counted
 pub mod Crossed
 pub mod Cycle
 pub mod Default
@@ -43,6 +44,7 @@ pub mod Point
 pub mod Promised
 pub mod Receiver
 pub mod Requests
+pub mod Rows
 pub mod Seen
 pub mod Settled
 pub mod Sharing

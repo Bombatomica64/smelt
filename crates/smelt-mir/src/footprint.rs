@@ -561,7 +561,7 @@ impl<'a> Footprints<'a> {
     }
 
     /// The items of `list`.
-    pub(crate) fn items_of(&self, body: MirBody<'a>, list: &Operand) -> Cells {
+    fn items_of(&self, body: MirBody<'a>, list: &Operand) -> Cells {
         Cells::of_lists(Items::of(&self.mir.types, self.type_of(body, list)))
     }
 

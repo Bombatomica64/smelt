@@ -53,7 +53,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use smelt_hir::{ListCallbackOp, ListWalk, Type};
 
-use crate::footprint::{Cells, Footprint, Footprints};
+use crate::footprint::{Footprint, Footprints};
 use crate::list_borrow::ListWrites;
 use crate::{
     BasicBlock, BlockId, BodyOwner, Constant, LocalId, LocalKind, Mir, MirBody, Operand, Place,
@@ -115,8 +115,6 @@ struct Piece {
 struct Chain {
     /// The list walked, where it is a variable.
     source: Option<LocalId>,
-    /// What a write of an item of that list writes.
-    items: Cells,
     /// The variables it is read from.
     read_from: Vec<LocalId>,
     /// The position of the first method in its block.
@@ -365,7 +363,6 @@ impl<'a> Finder<'a> {
                 } else {
                     Chain {
                         source: step.list.local(),
-                        items: self.footprints.items_of(self.body, step.list),
                         read_from: read_from(step.list).collect(),
                         first: at,
                         steps: BTreeSet::new(),
@@ -457,13 +454,11 @@ impl<'a> Finder<'a> {
         if loud.does.writes.is_empty() {
             return true;
         }
+        // Whatever name it writes the list through, `ListWrites` has the answer.
         chain.source.is_some_and(|source| {
-            let writes_items = || {
-                loud.does.writes.meet(&chain.items)
-                    && (loud.sites.iter())
-                        .any(|site| self.writes.at(owner, *site).contains(&source))
-            };
-            !self.writes.is_rebound(owner, source) && !writes_items()
+            let mut sites = loud.sites.iter();
+            !self.writes.is_rebound(owner, source)
+                && !sites.any(|site| self.writes.at(owner, *site).contains(&source))
         })
     }
 

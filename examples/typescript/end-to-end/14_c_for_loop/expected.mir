@@ -1,6 +1,6 @@
 fn main (FuncId(0)) -> None
   locals
-    %0 user sum: Float
+    %0 user sum: usize
     %1 user i: usize
     %2 temp: Bool
     %3 temp: Float
@@ -8,21 +8,21 @@ fn main (FuncId(0)) -> None
     %5 temp: None
     %6 temp: Float
   bb0:
-    %0 = 0.0
+    %0 = 0
     %1 = 0
     goto bb1
   bb1:
     %2 = copy %1 < 4
     switch move %2 ? bb2 : bb4
   bb2:
-    %6 = primitive_cast_float copy %1
-    %0 = move %0 + move %6
+    %0 = move %0 + copy %1
     goto bb3
   bb3:
     %1 = move %1 + 1
     goto bb1
   bb4:
-    %5 = call @console_log(move %0) -> bb5
+    %6 = primitive_cast_float move %0
+    %5 = call @console_log(move %6) -> bb5
   bb5:
     return undefined
 

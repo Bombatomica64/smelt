@@ -3,6 +3,11 @@
   "cases": [
     {"name": "only_answers", "pieces": [{}, {}, {}], "stops": true, "answer": true},
     {"name": "the_last_prints", "pieces": [{}, {"shows": true}], "stops": true, "answer": true},
+    {"name": "the_last_throws", "pieces": [{}, {}, {"shows": true}], "stops": false, "answer": true},
+    {"name": "each_may_throw", "pieces": [{"reads": ["price"], "shows": true}, {"reads": ["price"], "shows": true}], "stops": false, "answer": false},
+    {"name": "the_first_throws_where_the_last_changes_a_captured_variable", "pieces": [{"shows": true}, {"reads": ["count"], "writes": ["count"]}], "stops": false, "answer": false},
+    {"name": "each_reads_a_captured_variable_that_one_changes", "pieces": [{"reads": ["count"]}, {"reads": ["count"], "writes": ["count"]}], "stops": true, "answer": false},
+    {"name": "only_the_last_has_the_captured_variable", "pieces": [{}, {"reads": ["count"], "writes": ["count"]}], "stops": true, "answer": true},
     {"name": "the_first_prints", "pieces": [{"shows": true}, {}, {}], "stops": false, "answer": true},
     {"name": "the_first_prints_and_some_stops", "pieces": [{"shows": true}, {}], "stops": true, "answer": false},
     {"name": "one_in_the_middle_prints", "pieces": [{}, {"shows": true}, {}], "stops": false, "answer": true},

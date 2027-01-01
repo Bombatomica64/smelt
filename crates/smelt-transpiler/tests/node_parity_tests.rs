@@ -396,6 +396,13 @@ fn regexp_semantics() -> TestResult {
     verify_node_parity("regexp_semantics")
 }
 
+/// Searches with `u` or `v` that start between the halves of a surrogate pair,
+/// and back references to one half.
+#[test]
+fn regexp_start_inside_a_pair() -> TestResult {
+    verify_node_parity("regexp_start_inside_a_pair")
+}
+
 /// Date parsing, setters and ISO output, and URL host accessors.
 #[test]
 fn date_semantics() -> TestResult {
@@ -6833,6 +6840,39 @@ fn untyped_reads() -> TestResult {
 #[test]
 fn number_remainder() -> TestResult {
     verified_program("number_remainder", &[]).map(drop)
+}
+
+/// Lists of records marked `@columns`, stored as one array per field:
+/// every kind of loop, a list that grows while it is walked, a second name of one, and
+/// the same lists beside conversions, clones, classes and other types.
+#[test]
+fn record_columns() -> TestResult {
+    for (name, record) in [
+        ("record_columns", "Reading"),
+        ("record_columns_conversions", "Sample"),
+        ("record_columns_classes", "Hit"),
+        ("record_columns_marks", "Step"),
+        ("record_columns_strings", "Reading"),
+        ("record_columns_ends", "Row"),
+    ] {
+        let source = verified_program(name, &[])?;
+        ensure(
+            source.contains(&format!("SmeltColumns<{record}>")),
+            format!("{name}: the lists of `{record}` keep whole records"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Lists whose records are sorted, removed, copied, compared or given to a generic
+/// function keep whole records, marked or not.
+#[test]
+fn record_columns_kept_whole() -> TestResult {
+    let source = verified_program("record_columns_kept_whole", &[])?;
+    ensure(
+        !source.contains("SmeltColumns"),
+        "a list whose records are used whole is stored by field",
+    )
 }
 
 /// A call that answers its own receiver does the same with its answer unused.

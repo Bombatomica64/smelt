@@ -116,6 +116,7 @@ compiled = [
     "dep:serde_json",
     "dep:sha1",
     "dep:sha2",
+    "dep:soa-rs",
     "dep:tokio",
     "dep:unicode-normalization",
     "dep:url",
@@ -145,7 +146,7 @@ num-bigint = { version = "0.4", optional = true }
 num-integer = { version = "0.1", optional = true }
 num-traits = { version = "0.2", optional = true }
 rand = { version = "0.9", optional = true }
-regress = { version = "0.10", features = ["utf16"], optional = true }
+regress = { version = "0.13", features = ["utf16"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }
 rusqlite = { version = "0.32", features = ["bundled"], optional = true }
 ryu-js = { version = "1", optional = true }
@@ -153,6 +154,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", features = ["preserve_order"], optional = true }
 sha1 = { version = "0.10", optional = true }
 sha2 = { version = "0.10", optional = true }
+soa-rs = { version = "1", optional = true }
 tokio = { version = "1", features = ["macros", "rt", "time", "net", "sync"], optional = true }
 unicode-normalization = { version = "0.1", optional = true }
 url = { version = "2", optional = true }
