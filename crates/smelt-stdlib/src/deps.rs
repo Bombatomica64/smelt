@@ -277,7 +277,7 @@ impl BackendDependency {
             }
             Self::Regress => {
                 const CRATES: &[CrateRequirement] =
-                    &[CrateRequirement::with("regress", "0.10", &["utf16"])];
+                    &[CrateRequirement::with("regress", "0.13", &["utf16"])];
                 CRATES
             }
             Self::IcuCollator => {

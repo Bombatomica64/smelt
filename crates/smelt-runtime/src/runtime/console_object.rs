@@ -159,7 +159,7 @@ fn smelt_stream_chunk_error(chunk: &SmeltUnknown) -> Box<dyn ::std::error::Error
         _ => "an instance of Object".to_owned(),
     };
     let message = if matches!(chunk, SmeltUnknown::Null) { "May not write null values to stream".to_owned() } else { format!("The \"chunk\" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received {received}") };
-    smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))
+    smelt_throw(smelt_error_object("TypeError", message))
 }
 
 // @smelt:item-end

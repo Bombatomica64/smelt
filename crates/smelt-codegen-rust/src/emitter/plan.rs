@@ -143,6 +143,11 @@ impl RepresentationPlan {
         Ok(plan)
     }
 
+    /// The type parameters of the functions of `mir` that are no Rust generics.
+    pub(crate) fn erased_params(&self, mir: &Mir) -> HashSet<Symbol> {
+        self.generics.erased_params(mir)
+    }
+
     /// With `SMELT_GENERIC_DECISION_TRACE` set, print what this plan, the last one of
     /// `mir`, decided.
     pub(crate) fn trace(&self, mir: &Mir) {
@@ -262,6 +267,7 @@ impl RepresentationPlan {
     }
 
     /// Which type parameters are Rust generics.
+    #[cfg(test)]
     pub(crate) const fn generics(&self) -> &GenericDecision {
         &self.generics
     }
@@ -386,7 +392,12 @@ pub(crate) struct ProvisionalPlan<'mir> {
 impl<'mir> ProvisionalPlan<'mir> {
     /// Decide `mir` as it stands.
     pub(crate) fn decide(mir: &'mir Mir) -> Result<Self, EmitError> {
-        let context = EmitContext::new(mir)?;
+        Self::decide_with(mir, &PlannedViews::of(mir))
+    }
+
+    /// [`Self::decide`], with these `views` of the records of `mir`.
+    pub(crate) fn decide_with(mir: &'mir Mir, views: &PlannedViews) -> Result<Self, EmitError> {
+        let context = EmitContext::new_with(mir, RuntimeDemand::default(), views)?;
         context.decide_generics(mir)?;
         trace_decision(
             "provisional",
@@ -398,6 +409,11 @@ impl<'mir> ProvisionalPlan<'mir> {
     /// The type parameters `function` keeps as real Rust generics.
     pub(crate) fn lifted_type_params(&self, function: &MirFunction) -> HashSet<Symbol> {
         self.context.lifted_type_params(function.id)
+    }
+
+    /// The type parameters of the functions of the program that are no Rust generics.
+    pub(crate) fn erased_params(&self) -> HashSet<Symbol> {
+        self.context.generics.borrow().erased_params(self.mir)
     }
 
     /// What keeps `param` of `function` erased; see

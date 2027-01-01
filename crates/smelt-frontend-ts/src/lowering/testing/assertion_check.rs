@@ -128,12 +128,13 @@ impl ModuleBuilder<'_> {
     /// suite reports only which matcher failed -- with hundreds of generated
     /// tests that is not enough to find the source assertion. Vitest prints
     /// the failing expression and its location, so this appends the same two
-    /// things: the source text of the assertion call and `path:line:column`.
+    /// things: the source text of the assertion call and `path:line:column`, the
+    /// path from the project.
     /// The matcher prefix is left untouched so callers that match on it keep
     /// working.
     fn test_failure_message(&self, message: &str, span: oxc::span::Span) -> String {
         let (line, column) = self.line_column(span.start);
-        let path = self.path.as_str();
+        let path = self.ctx.project_relative(&self.path);
         self.assertion_snippet(span).map_or_else(
             || format!("{message} ({path}:{line}:{column})"),
             |snippet| format!("{message}: {snippet} ({path}:{line}:{column})"),

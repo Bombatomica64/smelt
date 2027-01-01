@@ -64,6 +64,8 @@
 )]
 
 use std::{
+    path::Path,
+    rc::Rc,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -133,42 +135,55 @@ impl Phases {
     }
 }
 
-/// Lowers the source of a module to HIR.
+/// Makes ready to lower the source of a module to HIR; what it returns lowers it, and only
+/// that is timed.
 ///
 /// Panics with the failing phase when the program does not lower: every
 /// generated shape is a valid program that the pipeline accepts, and a
 /// rejection is a regression this test should report, not time.
-type Lower = fn(&str) -> smelt_hir::Crate;
+type Lower = fn(&str) -> Box<dyn FnOnce() -> smelt_hir::Crate + '_>;
 
 /// [`Lower`] of a TypeScript module.
-fn lower_typescript(source: &str) -> smelt_hir::Crate {
-    // The manifest build's two frontend passes: type declarations are
-    // predeclared across the crate first, then the module is lowered.
-    let mut ctx = HirCtx::new();
-    if let Err(error) =
-        predeclare_type_declarations_with_path(source, FileId(0), "main.ts", &mut ctx)
-    {
-        panic!("type predeclaration failed: {error:?}\n{source}");
-    }
-    if let Err(error) = to_hir_with_path(source, FileId(0), "main.ts", &mut ctx) {
-        panic!("HIR lowering failed: {error:?}\n{source}");
-    }
-    ctx.krate
+fn lower_typescript(source: &str) -> Box<dyn FnOnce() -> smelt_hir::Crate + '_> {
+    Box::new(move || {
+        // The manifest build's two frontend passes: type declarations are
+        // predeclared across the crate first, then the module is lowered.
+        let mut ctx = HirCtx::new();
+        if let Err(error) =
+            predeclare_type_declarations_with_path(source, FileId(0), "main.ts", &mut ctx)
+        {
+            panic!("type predeclaration failed: {error:?}\n{source}");
+        }
+        if let Err(error) = to_hir_with_path(source, FileId(0), "main.ts", &mut ctx) {
+            panic!("HIR lowering failed: {error:?}\n{source}");
+        }
+        ctx.krate
+    })
 }
 
 /// [`Lower`] of a Python module.
-fn lower_python(source: &str) -> smelt_hir::Crate {
+///
+/// The type checker `ty` runs before the timed part, as it does in a build. It is a library
+/// whose time grows faster than linear in the members of a union: counted here, it made
+/// most of the time and hid what the compiler's own part does.
+fn lower_python(source: &str) -> Box<dyn FnOnce() -> smelt_hir::Crate + '_> {
     let mut ctx = smelt_frontend_py::HirCtx::new();
-    if let Err(error) = smelt_frontend_py::to_hir(source, FileId(0), &mut ctx) {
-        panic!("HIR lowering failed: {error:?}\n{source}");
-    }
-    ctx.krate
+    let module = (String::new(), source.to_owned());
+    let program = smelt_frontend_py::ProgramClasses::read(vec![module], Path::new("."));
+    ctx.program_classes = Rc::new(program);
+    Box::new(move || {
+        if let Err(error) = smelt_frontend_py::to_hir(source, FileId(0), &mut ctx) {
+            panic!("HIR lowering failed: {error:?}\n{source}");
+        }
+        ctx.krate
+    })
 }
 
 /// Runs the in-process pipeline once over `source` and times each phase.
 fn run_pipeline(lower: Lower, source: &str) -> Phases {
+    let lower_ready = lower(source);
     let frontend_started = cpu_now();
-    let krate = lower(source);
+    let krate = lower_ready();
     let frontend = cpu_now().saturating_sub(frontend_started);
     let mir_started = cpu_now();
     let mut mir = match smelt_mir::lower_hir(&krate) {

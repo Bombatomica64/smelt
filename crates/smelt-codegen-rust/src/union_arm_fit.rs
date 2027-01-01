@@ -28,10 +28,10 @@
 )]
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use smelt_hir::{FunctionType, Literal, Symbol, Type, TypeId};
+use smelt_hir::{FunctionType, Literal, Relation, Symbol, Type, TypeId};
 use smelt_mir::Mir;
 
 /// A run-time condition on an arm: the value's property `field`, stored at
@@ -245,14 +245,8 @@ struct Fitting<'mir> {
     mir: &'mir Mir,
     /// The object types' properties.
     facts: &'mir RecordFacts,
-    /// The pairs that fit, in the order asked. One asked again from inside
-    /// itself fits as far as the rest does, so a pair that does not fit takes
-    /// back what was answered inside it.
-    held: Vec<(TypeId, TypeId)>,
-    /// The members of `held`.
-    accepted: HashSet<(TypeId, TypeId)>,
-    /// The pairs that do not fit, whatever they were asked inside of.
-    refused: HashSet<(TypeId, TypeId)>,
+    /// The pairs answered so far.
+    known: Relation,
 }
 
 impl<'mir> Fitting<'mir> {
@@ -261,9 +255,7 @@ impl<'mir> Fitting<'mir> {
         Self {
             mir,
             facts,
-            held: Vec::new(),
-            accepted: HashSet::new(),
-            refused: HashSet::new(),
+            known: Relation::default(),
         }
     }
 
@@ -282,23 +274,14 @@ impl<'mir> Fitting<'mir> {
     /// Whether every value of `source` can stand at `target`.
     fn fits(&mut self, source: TypeId, target: TypeId) -> bool {
         let pair = (source, target);
-        if source == target || self.accepted.contains(&pair) {
+        if source == target {
             return true;
         }
-        if self.refused.contains(&pair) {
-            return false;
+        if let Some(known) = self.known.open(pair) {
+            return known;
         }
-        let before = self.held.len();
-        self.held.push(pair);
-        self.accepted.insert(pair);
         let answer = self.relates(source, target);
-        if !answer {
-            for assumed in self.held.drain(before..) {
-                self.accepted.remove(&assumed);
-            }
-            self.refused.insert(pair);
-        }
-        answer
+        self.known.close(pair, answer)
     }
 
     /// The rule of [`Self::fits`] for two different types.

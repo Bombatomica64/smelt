@@ -209,28 +209,24 @@ impl<T: PartialEq> SmeltPyDeque<T> {
     fn equals(&self, other: &Self) -> bool { self.store.borrow().items == other.store.borrow().items }
 }
 
-// @smelt:if py_typed_params
-//~ The same, where the items are values of a type parameter: its type argument
-//~ compares them.
+//~ The same by a test of two items, for those that have no `==` in Rust.
 #[allow(dead_code)]
-impl<T: SmeltPyTyped> SmeltPyDeque<T> {
-    fn typed_position(&self, item: &T) -> Option<usize> { self.store.borrow().items.iter().position(|candidate| candidate.smelt_is_or_eq(item)) }
-    fn typed_contains(&self, item: &T) -> bool { self.typed_position(item).is_some() }
-    fn typed_count(&self, item: &T) -> SmeltPyInt { SmeltPyInt::from(self.store.borrow().items.iter().filter(|candidate| candidate.smelt_is_or_eq(item)).count()) }
-    fn typed_index(&self, item: &T) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
-        self.typed_position(item).map(SmeltPyInt::from).ok_or_else(|| smelt_py_value_error("deque.index(x): x not in deque"))
+impl<T: Clone> SmeltPyDeque<T> {
+    fn contains_by(&self, is_item: impl Fn(&T) -> bool) -> bool { self.store.borrow().items.iter().any(is_item) }
+    fn count_by(&self, is_item: impl Fn(&T) -> bool) -> SmeltPyInt { SmeltPyInt::from(self.store.borrow().items.iter().filter(|item| is_item(item)).count()) }
+    fn index_by(&self, is_item: impl Fn(&T) -> bool) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
+        self.store.borrow().items.iter().position(is_item).map(SmeltPyInt::from).ok_or_else(|| smelt_py_value_error("deque.index(x): x not in deque"))
     }
-    fn typed_remove(&self, item: &T) -> Result<(), Box<dyn ::std::error::Error>> {
-        let at = self.typed_position(item).ok_or_else(|| smelt_py_value_error("deque.remove(x): x not in deque"))?;
-        self.delete(at);
+    fn remove_by(&self, is_item: impl Fn(&T) -> bool) -> Result<(), Box<dyn ::std::error::Error>> {
+        let found = self.store.borrow().items.iter().position(is_item);
+        self.delete(found.ok_or_else(|| smelt_py_value_error("deque.remove(x): x not in deque"))?);
         Ok(())
     }
-    fn typed_equals(&self, other: &Self) -> bool {
+    fn equals_by(&self, other: &Self, is_same: impl Fn(&T, &T) -> bool) -> bool {
         let (left, right) = (self.store.borrow(), other.store.borrow());
-        left.items.len() == right.items.len() && left.items.iter().zip(&right.items).all(|(left, right)| left.smelt_is_or_eq(right))
+        left.items.len() == right.items.len() && left.items.iter().zip(&right.items).all(|(left, right)| is_same(left, right))
     }
 }
-// @smelt:end
 
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyDeque<T> {
     fn py_repr(&self) -> String {
@@ -238,6 +234,59 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyDeque<T> {
         let items = smelt_py_repr_items(store.items.iter());
         store.maxlen.map_or_else(|| format!("deque([{items}])"), |bound| format!("deque([{items}], maxlen={bound})"))
     }
+}
+
+// @smelt:item-end
+
+// @smelt:item SmeltPyKeyed when py_collections & dep_indexmap
+//~ `IndexMap` asks its keys for `Eq` and `Hash`, which a float, a function and an
+//~ instance do not have. A `dict` finds them by their `SmeltKey`, so this does too.
+/// A key of a container of `collections`, found as a `dict` finds it.
+#[derive(Clone, Debug)]
+#[repr(transparent)]
+struct SmeltPyStoredKey<K>(K);
+impl<K: SmeltKey> PartialEq for SmeltPyStoredKey<K> { fn eq(&self, other: &Self) -> bool { self.0.same_key(&other.0) } }
+impl<K: SmeltKey> Eq for SmeltPyStoredKey<K> {}
+impl<K: SmeltKey> ::std::hash::Hash for SmeltPyStoredKey<K> { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { state.write_u64(self.0.key_hash().unwrap_or_default()); } }
+
+/// The key a lookup asks for.
+struct SmeltPyAskedKey<'a, K>(&'a K);
+impl<K: SmeltKey> ::std::hash::Hash for SmeltPyAskedKey<'_, K> { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { state.write_u64(self.0.key_hash().unwrap_or_default()); } }
+impl<K: SmeltKey> ::indexmap::Equivalent<SmeltPyStoredKey<K>> for SmeltPyAskedKey<'_, K> { fn equivalent(&self, key: &SmeltPyStoredKey<K>) -> bool { self.0.same_key(&key.0) } }
+
+/// The entries of a container of `collections`, in insertion order.
+#[derive(Clone)]
+struct SmeltPyKeyed<K, V>(::indexmap::IndexMap<SmeltPyStoredKey<K>, V, ::std::hash::BuildHasherDefault<SmeltFieldHasher>>);
+
+impl<K, V> Default for SmeltPyKeyed<K, V> { fn default() -> Self { Self(::indexmap::IndexMap::default()) } }
+impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyKeyed<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_map().entries(self.iter()).finish() } }
+impl<K: SmeltKey, V> ::std::iter::Extend<(K, V)> for SmeltPyKeyed<K, V> { fn extend<I: IntoIterator<Item = (K, V)>>(&mut self, entries: I) { self.0.extend(entries.into_iter().map(|(key, value)| (SmeltPyStoredKey(key), value))); } }
+impl<K: SmeltKey, V> ::std::iter::FromIterator<(K, V)> for SmeltPyKeyed<K, V> { fn from_iter<I: IntoIterator<Item = (K, V)>>(entries: I) -> Self { let mut keyed = Self::default(); keyed.extend(entries); keyed } }
+
+#[allow(dead_code)]
+impl<K, V> SmeltPyKeyed<K, V> {
+    fn len(&self) -> usize { self.0.len() }
+    fn is_empty(&self) -> bool { self.0.is_empty() }
+    fn clear(&mut self) { self.0.clear(); }
+    fn iter(&self) -> impl DoubleEndedIterator<Item = (&K, &V)> + ::std::iter::ExactSizeIterator { self.0.iter().map(|(key, value)| (&key.0, value)) }
+    fn keys(&self) -> impl DoubleEndedIterator<Item = &K> { self.iter().map(|(key, _)| key) }
+    fn values(&self) -> impl DoubleEndedIterator<Item = &V> { self.0.values() }
+    fn retain(&mut self, keeps: impl Fn(&V) -> bool) { self.0.retain(|_, value| keeps(value)); }
+    fn get_index(&self, at: usize) -> Option<(&K, &V)> { self.0.get_index(at).map(|(key, value)| (&key.0, value)) }
+    fn move_index(&mut self, from: usize, to: usize) { self.0.move_index(from, to); }
+    fn pop(&mut self) -> Option<(K, V)> { self.0.pop().map(|(key, value)| (key.0, value)) }
+    fn shift_remove_index(&mut self, at: usize) -> Option<(K, V)> { self.0.shift_remove_index(at).map(|(key, value)| (key.0, value)) }
+}
+#[allow(dead_code)]
+impl<K: SmeltKey, V> SmeltPyKeyed<K, V> {
+    fn get(&self, key: &K) -> Option<&V> { self.0.get(&SmeltPyAskedKey(key)) }
+    fn get_index_of(&self, key: &K) -> Option<usize> { self.0.get_index_of(&SmeltPyAskedKey(key)) }
+    fn contains_key(&self, key: &K) -> bool { self.0.contains_key(&SmeltPyAskedKey(key)) }
+    //~ A key that is there stays the one it is, as in a `dict`.
+    fn insert(&mut self, key: K, value: V) -> Option<V> { self.0.insert(SmeltPyStoredKey(key), value) }
+    fn shift_remove(&mut self, key: &K) -> Option<V> { self.0.shift_remove(&SmeltPyAskedKey(key)) }
+    //~ The value of `key`, `value` where it has none yet.
+    fn held_or(&mut self, key: K, value: V) -> &mut V { self.0.entry(SmeltPyStoredKey(key)).or_insert(value) }
 }
 
 // @smelt:item-end
@@ -250,26 +299,26 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyDeque<T> {
 /// in insertion order, and insertion order).
 #[allow(dead_code)]
 struct SmeltPyCounter<K> {
-    store: ::std::rc::Rc<::std::cell::RefCell<::indexmap::IndexMap<K, SmeltPyInt>>>,
+    store: ::std::rc::Rc<::std::cell::RefCell<SmeltPyKeyed<K, SmeltPyInt>>>,
 }
 
 impl<K> Clone for SmeltPyCounter<K> { fn clone(&self) -> Self { Self { store: ::std::rc::Rc::clone(&self.store) } } }
 impl<K: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyCounter<K> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.store.borrow().fmt(formatter) } }
-impl<K> Default for SmeltPyCounter<K> { fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(::indexmap::IndexMap::new())) } } }
-impl<K: Clone + Eq + ::std::hash::Hash> PartialEq for SmeltPyCounter<K> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
+impl<K> Default for SmeltPyCounter<K> { fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyKeyed::default())) } } }
+impl<K: Clone + SmeltKey> PartialEq for SmeltPyCounter<K> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
 // @smelt:if js_keyed
 impl<K> SmeltKey for SmeltPyCounter<K> { fn same_key(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.store).addr())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.Counter", "Counter"]) } /*@end*/}
 // @smelt:end
 
 #[allow(dead_code)]
-impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
+impl<K: Clone + SmeltKey> SmeltPyCounter<K> {
     //~ `c.setdefault(k, n)`.
-    fn setdefault(&self, key: K, count: SmeltPyInt) -> SmeltPyInt { self.store.borrow_mut().entry(key).or_insert(count).clone() }
+    fn setdefault(&self, key: K, count: SmeltPyInt) -> SmeltPyInt { self.store.borrow_mut().held_or(key, count).clone() }
     //~ A counter over `counts` as they are.
-    fn from_map(counts: ::indexmap::IndexMap<K, SmeltPyInt>) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(counts)) } }
+    fn from_map(counts: SmeltPyKeyed<K, SmeltPyInt>) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(counts)) } }
     //~ `Counter(iterable)`: each item counted once, keys in first-seen order.
     fn new(items: SmeltList<K>) -> Self {
-        let counter = Self::from_map(::indexmap::IndexMap::new());
+        let counter = Self::from_map(SmeltPyKeyed::default());
         counter.update(items);
         counter
     }
@@ -287,7 +336,7 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
     fn update(&self, items: SmeltList<K>) {
         let mut store = self.store.borrow_mut();
         for key in items.into_vec() {
-            let count = store.entry(key).or_default();
+            let count = store.held_or(key, SmeltPyInt::default());
             *count = &*count + SmeltPyInt::from(1_i64);
         }
     }
@@ -296,7 +345,7 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
         let added: Vec<(K, SmeltPyInt)> = other.store.borrow().iter().map(|(key, count)| (key.clone(), count.clone())).collect();
         let mut store = self.store.borrow_mut();
         for (key, count) in added {
-            let slot = store.entry(key).or_default();
+            let slot = store.held_or(key, SmeltPyInt::default());
             *slot = &*slot + count;
         }
     }
@@ -305,7 +354,7 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
     fn subtract(&self, items: SmeltList<K>) {
         let mut store = self.store.borrow_mut();
         for key in items.into_vec() {
-            let count = store.entry(key).or_default();
+            let count = store.held_or(key, SmeltPyInt::default());
             *count = &*count - SmeltPyInt::from(1_i64);
         }
     }
@@ -314,7 +363,7 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
         let taken: Vec<(K, SmeltPyInt)> = other.store.borrow().iter().map(|(key, count)| (key.clone(), count.clone())).collect();
         let mut store = self.store.borrow_mut();
         for (key, count) in taken {
-            let slot = store.entry(key).or_default();
+            let slot = store.held_or(key, SmeltPyInt::default());
             *slot = &*slot - count;
         }
     }
@@ -369,7 +418,7 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
     fn plus(&self, other: &Self) -> Self {
         let left = self.store.borrow();
         let right = other.store.borrow();
-        let mut out = ::indexmap::IndexMap::new();
+        let mut out = SmeltPyKeyed::default();
         for (key, count) in left.iter() {
             let sum = count + right.get(key).cloned().unwrap_or_default();
             if !sum.is_negative() && !sum.is_zero() { out.insert(key.clone(), sum); }
@@ -384,7 +433,7 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
     fn minus(&self, other: &Self) -> Self {
         let left = self.store.borrow();
         let right = other.store.borrow();
-        let mut out = ::indexmap::IndexMap::new();
+        let mut out = SmeltPyKeyed::default();
         for (key, count) in left.iter() {
             let difference = count - right.get(key).cloned().unwrap_or_default();
             if !difference.is_negative() && !difference.is_zero() { out.insert(key.clone(), difference); }
@@ -407,12 +456,12 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
 //~ The same for keys or values of a type parameter: its type argument writes
 //~ the key a `KeyError` names, and compares the values.
 #[allow(dead_code)]
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
+impl<K: SmeltPyTyped + SmeltKey> SmeltPyCounter<K> {
     fn typed_pop(&self, key: &K) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { self.store.borrow_mut().shift_remove(key).ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
 }
 // @smelt:end
 
-impl<K: SmeltPyRepr + Clone + Eq + ::std::hash::Hash> SmeltPyRepr for SmeltPyCounter<K> {
+impl<K: SmeltPyRepr + Clone + SmeltKey> SmeltPyRepr for SmeltPyCounter<K> {
     fn py_repr(&self) -> String {
         let ranked = self.ranked();
         if ranked.is_empty() { return "Counter()".to_owned(); }
@@ -432,27 +481,27 @@ impl<K: SmeltPyRepr + Clone + Eq + ::std::hash::Hash> SmeltPyRepr for SmeltPyCou
 /// map's own `repr` (`<class 'list'>`).
 #[allow(dead_code)]
 struct SmeltPyDefaultDict<K, V> {
-    store: ::std::rc::Rc<::std::cell::RefCell<::indexmap::IndexMap<K, V>>>,
+    store: ::std::rc::Rc<::std::cell::RefCell<SmeltPyKeyed<K, V>>>,
     factory: ::std::rc::Rc<dyn Fn() -> V>,
     factory_repr: ::std::rc::Rc<str>,
 }
 
 impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyDefaultDict<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.store.borrow().fmt(formatter) } }
-impl<K: Clone + Eq + ::std::hash::Hash, V: Clone + PartialEq> PartialEq for SmeltPyDefaultDict<K, V> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
+impl<K: Clone + SmeltKey, V: Clone + PartialEq> PartialEq for SmeltPyDefaultDict<K, V> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
 // @smelt:if js_keyed
 impl<K, V> SmeltKey for SmeltPyDefaultDict<K, V> { fn same_key(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.store).addr())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.defaultdict", "collections.defaultdict"]) } /*@end*/}
 // @smelt:end
 //~ The placeholder a generated struct's field holds before its constructor
 //~ assigns it: an empty map whose factory is the value type's default.
 impl<K, V: Default + 'static> Default for SmeltPyDefaultDict<K, V> {
-    fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(::indexmap::IndexMap::new())), factory: ::std::rc::Rc::new(V::default), factory_repr: ::std::rc::Rc::from("None") } }
+    fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyKeyed::default())), factory: ::std::rc::Rc::new(V::default), factory_repr: ::std::rc::Rc::from("None") } }
 }
 impl<K, V> Clone for SmeltPyDefaultDict<K, V> {
     fn clone(&self) -> Self { Self { store: ::std::rc::Rc::clone(&self.store), factory: ::std::rc::Rc::clone(&self.factory), factory_repr: ::std::rc::Rc::clone(&self.factory_repr) } }
 }
 
 #[allow(dead_code)]
-impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyDefaultDict<K, V> {
+impl<K: Clone + SmeltKey, V: Clone> SmeltPyDefaultDict<K, V> {
     //~ `defaultdict(factory, pairs)`: the given entries, and `factory` for
     //~ every missing key read later.
     fn new(factory: impl Fn() -> V + 'static, factory_repr: &str, pairs: SmeltList<(K, V)>) -> Self {
@@ -463,7 +512,7 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyDefaultDict<K, V> {
     fn get_or_insert(&self, key: K) -> V {
         if let Some(value) = self.store.borrow().get(&key) { return value.clone(); }
         let value = (self.factory)();
-        self.store.borrow_mut().entry(key).or_insert(value).clone()
+        self.store.borrow_mut().held_or(key, value).clone()
     }
     //~ `d[k] = v`.
     fn set(&self, key: K, value: V) { self.store.borrow_mut().insert(key, value); }
@@ -484,7 +533,7 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyDefaultDict<K, V> {
     //~ `d.pop(k, default)`.
     fn pop_or(&self, key: &K, default: V) -> V { self.store.borrow_mut().shift_remove(key).unwrap_or(default) }
     //~ `d.setdefault(k, v)`.
-    fn setdefault(&self, key: K, value: V) -> V { self.store.borrow_mut().entry(key).or_insert(value).clone() }
+    fn setdefault(&self, key: K, value: V) -> V { self.store.borrow_mut().held_or(key, value).clone() }
     //~ `len(d)`.
     fn len(&self) -> i64 { i64::try_from(self.store.borrow().len()).unwrap_or(i64::MAX) }
     //~ `k in d`.
@@ -511,18 +560,19 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyDefaultDict<K, V> {
 //~ The same for keys or values of a type parameter: its type argument writes
 //~ the key a `KeyError` names, and compares the values.
 #[allow(dead_code)]
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: Clone> SmeltPyDefaultDict<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: Clone> SmeltPyDefaultDict<K, V> {
     fn typed_pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> { self.store.borrow_mut().shift_remove(key).ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
     fn typed_delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> { self.typed_pop(key).map(|_removed| ()) }
 }
+// @smelt:end
+//~ `==` by a test of two values, for those that have no `==` in Rust.
 #[allow(dead_code)]
-impl<K: Clone + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyDefaultDict<K, V> {
-    fn typed_equals(&self, other: &Self) -> bool {
+impl<K: SmeltKey, V> SmeltPyDefaultDict<K, V> {
+    fn equals_by(&self, other: &Self, is_same: impl Fn(&V, &V) -> bool) -> bool {
         let (left, right) = (self.store.borrow(), other.store.borrow());
-        left.len() == right.len() && left.iter().all(|(key, value)| right.get(key).is_some_and(|found| found.smelt_is_or_eq(value)))
+        left.len() == right.len() && left.iter().all(|(key, value)| right.get(key).is_some_and(|found| is_same(value, found)))
     }
 }
-// @smelt:end
 
 impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyDefaultDict<K, V> {
     fn py_repr(&self) -> String {
@@ -544,16 +594,16 @@ struct SmeltPyOrderedDict<K, V> {
 /// The entries of an `OrderedDict`.
 #[derive(Debug)]
 struct SmeltPyOrderedStore<K, V> {
-    entries: ::indexmap::IndexMap<K, V>,
+    entries: SmeltPyKeyed<K, V>,
     //~ How often a key was put in, taken out or moved, as a deque counts it.
     changes: usize,
 }
-impl<K, V> ::std::ops::Deref for SmeltPyOrderedStore<K, V> { type Target = ::indexmap::IndexMap<K, V>; fn deref(&self) -> &Self::Target { &self.entries } }
+impl<K, V> ::std::ops::Deref for SmeltPyOrderedStore<K, V> { type Target = SmeltPyKeyed<K, V>; fn deref(&self) -> &Self::Target { &self.entries } }
 
 impl<K, V> Clone for SmeltPyOrderedDict<K, V> { fn clone(&self) -> Self { Self { store: ::std::rc::Rc::clone(&self.store) } } }
 impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyOrderedDict<K, V> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.store.borrow().entries.fmt(formatter) } }
-impl<K, V> Default for SmeltPyOrderedDict<K, V> { fn default() -> Self { Self::from_map(::indexmap::IndexMap::default()) } }
-impl<K: Clone + Eq + ::std::hash::Hash, V: Clone + PartialEq> PartialEq for SmeltPyOrderedDict<K, V> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
+impl<K, V> Default for SmeltPyOrderedDict<K, V> { fn default() -> Self { Self::from_map(SmeltPyKeyed::default()) } }
+impl<K: Clone + SmeltKey, V: Clone + PartialEq> PartialEq for SmeltPyOrderedDict<K, V> { fn eq(&self, other: &Self) -> bool { self.equals(other) } }
 // @smelt:if js_keyed
 impl<K, V> SmeltKey for SmeltPyOrderedDict<K, V> { fn same_key(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.store, &other.store) } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.store).addr())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["collections.OrderedDict", "collections.OrderedDict"]) } /*@end*/}
 // @smelt:end
@@ -561,17 +611,17 @@ impl<K, V> SmeltKey for SmeltPyOrderedDict<K, V> { fn same_key(&self, other: &Se
 #[allow(dead_code)]
 impl<K, V> SmeltPyOrderedDict<K, V> {
     //~ What `change` answers, counted when it put a key in or took one out.
-    fn change<R>(&self, change: impl FnOnce(&mut ::indexmap::IndexMap<K, V>) -> R) -> R {
+    fn change<R>(&self, change: impl FnOnce(&mut SmeltPyKeyed<K, V>) -> R) -> R {
         let mut store = self.store.borrow_mut();
         let before = store.len();
         let answer = change(&mut store.entries);
         if store.len() != before { store.changes += 1; }
         answer
     }
-    fn from_map(entries: ::indexmap::IndexMap<K, V>) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyOrderedStore { entries, changes: 0 })) } }
+    fn from_map(entries: SmeltPyKeyed<K, V>) -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyOrderedStore { entries, changes: 0 })) } }
 }
 #[allow(dead_code)]
-impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
+impl<K: Clone + SmeltKey, V: Clone> SmeltPyOrderedDict<K, V> {
     //~ `OrderedDict(pairs)`.
     fn new(pairs: SmeltList<(K, V)>) -> Self { Self::from_map(pairs.into_vec().into_iter().collect()) }
     //~ `od[k]`: `KeyError` when missing.
@@ -616,7 +666,7 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
         true
     }
     //~ `od.setdefault(k, v)`.
-    fn setdefault(&self, key: K, value: V) -> V { self.change(|store| store.entry(key).or_insert(value).clone()) }
+    fn setdefault(&self, key: K, value: V) -> V { self.change(|store| store.held_or(key, value).clone()) }
     //~ `len(od)`.
     fn len(&self) -> i64 { i64::try_from(self.store.borrow().len()).unwrap_or(i64::MAX) }
     //~ `k in od`.
@@ -628,14 +678,14 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
     //~ `od.items()`.
     fn items(&self) -> SmeltList<(K, V)> { SmeltList::new(self.store.borrow().iter().map(|(key, value)| (key.clone(), value.clone())).collect()) }
     //~ `od.clear()`.
-    fn clear(&self) { self.change(::indexmap::IndexMap::clear); }
+    fn clear(&self) { self.change(SmeltPyKeyed::clear); }
     //~ `od.copy()`.
     fn copy(&self) -> Self { Self::from_map(self.store.borrow().entries.clone()) }
     //~ `od1 == od2`: the same entries in the same order.
     fn equals(&self, other: &Self) -> bool where V: PartialEq {
         let left = self.store.borrow();
         let right = other.store.borrow();
-        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left == right)
+        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left.0.same_key(right.0) && left.1 == right.1)
     }
 }
 
@@ -643,7 +693,7 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
 //~ The same for keys or values of a type parameter: its type argument writes
 //~ the key a `KeyError` names, and compares the values.
 #[allow(dead_code)]
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: Clone> SmeltPyOrderedDict<K, V> {
     fn typed_get_item(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> { self.store.borrow().get(key).cloned().ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
     fn typed_pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> { self.change(|store| store.shift_remove(key)).ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
     fn typed_delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> { self.typed_pop(key).map(|_removed| ()) }
@@ -651,14 +701,15 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V
         if self.move_present(key, last) { Ok(()) } else { Err(smelt_py_key_error(&key.smelt_exception_arg())) }
     }
 }
+// @smelt:end
+//~ `==` by a test of two values, for those that have no `==` in Rust.
 #[allow(dead_code)]
-impl<K: Clone + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyOrderedDict<K, V> {
-    fn typed_equals(&self, other: &Self) -> bool {
+impl<K: SmeltKey, V> SmeltPyOrderedDict<K, V> {
+    fn equals_by(&self, other: &Self, is_same: impl Fn(&V, &V) -> bool) -> bool {
         let (left, right) = (self.store.borrow(), other.store.borrow());
-        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left.0 == right.0 && left.1.smelt_is_or_eq(right.1))
+        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left.0.same_key(right.0) && is_same(left.1, right.1))
     }
 }
-// @smelt:end
 
 impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyOrderedDict<K, V> {
     fn py_repr(&self) -> String {

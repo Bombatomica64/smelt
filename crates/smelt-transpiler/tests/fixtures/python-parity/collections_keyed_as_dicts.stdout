@@ -1,0 +1,10 @@
+{1.5: ['a', 'b'], -0.0: ['z', 'y']} False None 2
+OrderedDict({2.5: 1}) [(1.5, 2), (2.5, 1)] 2
+Counter({0.25: 3, 0.5: 2}) [(0.25, 3)] 5 0
+Counter({(1, 0.5): 2, (2, 0.5): 1}) 2
+True Counter({0.25: 3, 0.5: 1})
+2 1 0 [1, 1]
+[1, 3] [2] True False
+Counter({Same(1): 2, Same(2): 1}) 2 True
+OrderedDict({Same(1): 'z'}) (Same(2), 'y')
+{Same(3): 2}

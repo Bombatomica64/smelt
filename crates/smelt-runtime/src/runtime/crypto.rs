@@ -146,7 +146,7 @@ fn smelt_crypto_digest(algorithm: &(impl SmeltHostText + ?Sized), data: &[u8]) -
     if name == "sha-384" { let mut hasher = sha2::Sha384::new(); hasher.update(data); return Ok(SmeltArrayBuffer::from_bytes(hasher.finalize().to_vec())); }
     if name == "sha-512" { let mut hasher = sha2::Sha512::new(); hasher.update(data); return Ok(SmeltArrayBuffer::from_bytes(hasher.finalize().to_vec())); }
 // @smelt:if unknown
-    Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("NotSupportedError".into())), ("message".to_owned(), SmeltUnknown::String("Unrecognized algorithm name".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
+    Err(smelt_throw(smelt_dom_exception("NotSupportedError", "Unrecognized algorithm name")))
 // @smelt:else
 //=     Err(Box::<dyn ::std::error::Error>::from("NotSupportedError: Unrecognized algorithm name"))
 // @smelt:end
@@ -237,15 +237,15 @@ fn smelt_crypto_hmac_tag(hash: &str, key: &[u8], data: &[u8]) -> Vec<u8> {
 /// `crypto.subtle.importKey(format, keyData, algorithm, extractable, usages)`.
 #[allow(dead_code)]
 fn smelt_crypto_import_key(format: &(impl SmeltHostText + ?Sized), key: Vec<u8>, algorithm: &(impl SmeltHostText + ?Sized), hash: &(impl SmeltHostText + ?Sized), extractable: bool, usages: Vec<impl SmeltHostText>) -> Result<SmeltCryptoKey, Box<dyn ::std::error::Error>> { let format = format.host_text(); let format: &str = &format; let algorithm = algorithm.host_text(); let algorithm: &str = &algorithm; let hash = hash.host_text(); let hash: &str = &hash; let usages = usages.into_iter().map(SmeltHostText::into_host_string).collect::<Vec<String>>();
-    if format != "raw" || !algorithm.trim().eq_ignore_ascii_case("HMAC") { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("NotSupportedError".into())), ("message".to_owned(), SmeltUnknown::String("Algorithm: Unrecognized name".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))); }
-    let Some(hash) = smelt_crypto_hmac_hash(hash) else { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("NotSupportedError".into())), ("message".to_owned(), SmeltUnknown::String("Algorithm: Unrecognized name".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))); };
+    if format != "raw" || !algorithm.trim().eq_ignore_ascii_case("HMAC") { return Err(smelt_throw(smelt_dom_exception("NotSupportedError", "Algorithm: Unrecognized name"))); }
+    let Some(hash) = smelt_crypto_hmac_hash(hash) else { return Err(smelt_throw(smelt_dom_exception("NotSupportedError", "Algorithm: Unrecognized name"))); };
     Ok(SmeltCryptoKey { id: smelt_next_object_id(), algorithm: "HMAC".to_owned(), hash: hash.to_owned(), key: ::std::rc::Rc::new(key), extractable, usages })
 }
 
 /// `crypto.subtle.sign(algorithm, key, data)`: the MAC as an `ArrayBuffer`.
 #[allow(dead_code)]
 fn smelt_crypto_sign(algorithm: &(impl SmeltHostText + ?Sized), key: &SmeltCryptoKey, data: &[u8]) -> Result<SmeltArrayBuffer, Box<dyn ::std::error::Error>> { let algorithm = algorithm.host_text(); let algorithm: &str = &algorithm;
-    if !algorithm.trim().eq_ignore_ascii_case(&key.algorithm) { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("InvalidAccessError".into())), ("message".to_owned(), SmeltUnknown::String("The requested operation is not valid for the provided key".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))); }
+    if !algorithm.trim().eq_ignore_ascii_case(&key.algorithm) { return Err(smelt_throw(smelt_dom_exception("InvalidAccessError", "The requested operation is not valid for the provided key"))); }
     Ok(SmeltArrayBuffer::from_bytes(smelt_crypto_hmac_tag(&key.hash, &key.key, data)))
 }
 
@@ -253,7 +253,7 @@ fn smelt_crypto_sign(algorithm: &(impl SmeltHostText + ?Sized), key: &SmeltCrypt
 /// tags in constant time.
 #[allow(dead_code)]
 fn smelt_crypto_verify(algorithm: &(impl SmeltHostText + ?Sized), key: &SmeltCryptoKey, signature: &[u8], data: &[u8]) -> Result<bool, Box<dyn ::std::error::Error>> { let algorithm = algorithm.host_text(); let algorithm: &str = &algorithm;
-    if !algorithm.trim().eq_ignore_ascii_case(&key.algorithm) { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("InvalidAccessError".into())), ("message".to_owned(), SmeltUnknown::String("The requested operation is not valid for the provided key".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))); }
+    if !algorithm.trim().eq_ignore_ascii_case(&key.algorithm) { return Err(smelt_throw(smelt_dom_exception("InvalidAccessError", "The requested operation is not valid for the provided key"))); }
     let expected = smelt_crypto_hmac_tag(&key.hash, &key.key, data);
     Ok(expected.len() == signature.len() && expected.iter().zip(signature).fold(0_u8, |acc, (left, right)| acc | (left ^ right)) == 0)
 }

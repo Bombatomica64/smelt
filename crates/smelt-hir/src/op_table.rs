@@ -326,16 +326,6 @@ macro_rules! op_group_transcribed {
                         |value| format!("completed {value}"),
                     )
                 );
-            // Resume a delegated generator, forwarding each suspension to the caller.
-            // A throw from a delegate generator reaches the `try` around the
-            // `yield*`.
-            GeneratorDelegate {
-                // Generator whose suspension points are forwarded.
-                generator: one,
-            }
-                fallible(true)
-                call("@generator_delegate".to_owned())
-                => (format!("yield* {generator}"));
             // Read the JavaScript `this` receiver installed by the active call.
             //
             // A plain function or function expression has no lexical receiver: in
@@ -1366,17 +1356,17 @@ macro_rules! op_group_transcribed {
                 args: many,
             }
                 => (format!("url_search_params_{op} {}{}", params, tail(", ", ", ", &args)));
-            // An `AbortSignal` static call (`AbortSignal.abort(reason?)`,
-            // `AbortSignal.timeout(ms)`).
-            //
-            // No receiver operand: see [`AbortSignalOpKind`].
-            AbortSignalOp {
-                // Which static this call performs.
-                op: [$crate::AbortSignalOp],
-                // Operation arguments, in source order.
-                args: many,
+            // An operation of `AbortController` or `AbortSignal`; see [`AbortOp`].
+            AbortOp {
+                // Which operation it is.
+                op: [$crate::AbortOp],
+                // The instance a method is called on, then its arguments: a signal
+                // keeps its listeners, its reason and the signals it follows.
+                args: many @STORED,
             }
-                => (format!("abort_signal_{op}{}", tail(" ", ", ", &args)));
+                fallible(matches!(op, $crate::AbortOp::Check))
+                call(format!("@abort_{op}"))
+                => (format!("abort_{op}{}", tail(" ", ", ", &args)));
             // Apply a `WebCrypto` operation.
             //
             // No receiver operand: the `crypto` namespace holds no state a program can
@@ -1388,6 +1378,26 @@ macro_rules! op_group_transcribed {
                 args: many,
             }
                 => (format!("crypto_{op}{}", tail(" ", ", ", &args)));
+            // `new Error(message, { cause })` and the other error classes of the
+            // language: a value of the type `Error` with the own properties it was
+            // given (`cause`, the `errors` of an `AggregateError`).
+            ErrorNew {
+                // The class it is of (`"TypeError"`).
+                class_name: [String],
+                // The message, a text.
+                message: one,
+                // The name of each further property, in the order of `values`.
+                names: [Vec<String>],
+                // Their values.
+                values: many,
+                // The options, where the program does not write them in place: what
+                // they hold is known when it runs.
+                options: opt,
+            }
+                => (names.iter().map(String::as_str).zip(&values).chain(options.iter().map(|given| ("options", given))).fold(
+                    format!("error_new {class_name} {message}"),
+                    |text, (name, value)| format!("{text}, {name}: {value}"),
+                ));
             // `new FormData()`.
             //
             // No initializer: the spec's constructor takes an optional `HTMLFormElement`
@@ -3196,14 +3206,15 @@ macro_rules! op_group_transcribed {
                 mutates(Some(target))
                 => (format!("reflect_define {target} {key} {descriptor}"));
             // `Object.getOwnPropertyDescriptor(target, key)`: a record of what the own
-            // property holds and allows, `undefined` where there is none.
+            // property holds and allows, `undefined` where there is none. Without a key
+            // the object of all of them (`Object.getOwnPropertyDescriptors`).
             PropertyDescriptor {
                 // Erased view of the object asked.
                 target: one,
                 // The property.
-                key: one,
+                key: opt,
             }
-                => (format!("property_descriptor {target} {key}"));
+                => (format!("property_descriptor {target} {key:?}"));
             // `Reflect.get(target, key, receiver)`: the read `target[key]`, whose getter
             // runs with `receiver` as its `this`.
             ReflectGet {

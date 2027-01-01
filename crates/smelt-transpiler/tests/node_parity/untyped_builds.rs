@@ -1,6 +1,6 @@
 //! Records that are objects without a static type, read, written, spread and cloned.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, some_record_stores};
 use crate::verified_program;
 
 /// The programs `untyped_build_<use>`, one per use, so that no use makes a record what
@@ -9,7 +9,7 @@ fn untyped_builds(uses: &[&str]) -> TestResult {
     for use_ in uses {
         let program = verified_program(&format!("untyped_build_{use_}"), &[])?;
         ensure(
-            program.contains("    size: f64,"),
+            some_record_stores(&program, "size: f64,"),
             format!("`{use_}`: `Plain` stores a number"),
         )?;
     }

@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::UnknownKind;
 use crate::ids::{Symbol, TypeId, id_index};
-use crate::own_params::{Closed, Table, closed};
+use crate::own_params::{Closed, closed};
+use crate::type_walk::{Known, Late};
 
 /// A HIR type.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -285,6 +286,19 @@ impl Type {
     #[must_use]
     pub const fn is_text(&self) -> bool {
         matches!(self, Self::String | Self::PyStr)
+    }
+
+    /// The name of a type parameter.
+    #[must_use]
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
+    pub const fn param(&self) -> Option<Symbol> {
+        match self {
+            Self::TypeParam { name } => Some(*name),
+            _ => None,
+        }
     }
 
     /// The direct child types of this type, in declaration order: a function's
@@ -763,6 +777,14 @@ pub struct TypeInterner {
     /// ([`Self::erase_params`]).
     #[serde(default)]
     erased_params: Vec<ErasedParams>,
+    /// The unions that are part of themselves ([`Self::reserve_union`]), each with the
+    /// name of the declaration it comes from.
+    #[serde(default)]
+    recursive: Vec<(TypeId, Symbol)>,
+    /// The declarations that name themselves, by the type each is
+    /// ([`Self::close_recursion`]).
+    #[serde(default)]
+    pub(crate) recursive_aliases: Vec<(TypeId, Symbol)>,
 }
 
 /// A record or class, the positions of its type arguments that are erased, and what they are.
@@ -810,42 +832,6 @@ fn only_member(ty: &Type) -> Option<TypeId> {
     others.iter().all(|item| item == first).then_some(*first)
 }
 
-/// The table as it is.
-struct Known<'a>(&'a TypeInterner);
-
-/// The table with the types only a consumer asked for.
-struct Late<'a>(&'a TypeInterner);
-
-impl Table for TypeInterner {
-    fn types(&self) -> &TypeInterner {
-        self
-    }
-
-    fn put(&mut self, ty: Type) -> Option<TypeId> {
-        Some(self.intern(ty))
-    }
-}
-
-impl Table for Known<'_> {
-    fn types(&self) -> &TypeInterner {
-        self.0
-    }
-
-    fn put(&mut self, ty: Type) -> Option<TypeId> {
-        self.0.lookup(&ty)
-    }
-}
-
-impl Table for Late<'_> {
-    fn types(&self) -> &TypeInterner {
-        self.0
-    }
-
-    fn put(&mut self, ty: Type) -> Option<TypeId> {
-        Some(self.0.intern_late(ty))
-    }
-}
-
 impl TypeInterner {
     /// Returns the `TypeId` for `ty`, inserting it if needed.
     ///
@@ -873,6 +859,9 @@ impl TypeInterner {
         // deduplicating equivalent types, canonical member order gives Rust
         // codegen one stable tagged-enum definition for `A | B` and `B | A`.
         ty = canonical(ty);
+        if let Some(known) = self.absent_or_itself(&ty) {
+            return known;
+        }
         if self.indexed != self.types.len() {
             // First occurrence wins, as the scan did, should a deserialized
             // table ever carry a duplicate.
@@ -898,6 +887,90 @@ impl TypeInterner {
         self.types.push(ty);
         self.indexed = self.types.len();
         id
+    }
+
+    /// The id of a union its own arms are made with: `Json` in
+    /// `type Json = number | Json[]`, whose name is `declared`. [`Self::define_union`]
+    /// says what it is.
+    pub fn reserve_union(&mut self, declared: Symbol) -> TypeId {
+        self.absorb_late();
+        let id = TypeId(id_index(self.types.len()));
+        // No other type is a union of this one alone, so nothing meets it in the index.
+        self.types.push(Type::Union(vec![id]));
+        self.recursive.push((id, declared));
+        id
+    }
+
+    /// `arms` are those of the union `id` ([`Self::reserve_union`]).
+    ///
+    /// From here on a union written with the same arms is this one, however far
+    /// it is written out: `number | Json[]` names the list that holds `id`.
+    pub fn define_union(&mut self, id: TypeId, arms: Vec<TypeId>) {
+        let union = canonical(Type::Union(arms));
+        if let Some(reserved) = self.types.get_mut(id.0 as usize) {
+            *reserved = union;
+        }
+        // The next `intern` builds the index again.
+        self.index.clear();
+        self.indexed = 0;
+    }
+
+    /// `ty`, where it is the absent values and the arms of a union that is part of itself
+    /// (`null | number | Json[]`): that union with its absences outside, as
+    /// [`Self::close_recursion`] made it. With them inside, its parts would hold another
+    /// type than the union does, and each time it is written out would make one more.
+    fn absent_or_itself(&mut self, ty: &Type) -> Option<TypeId> {
+        let Type::Union(arms) = ty else { return None };
+        if self.recursive.is_empty() {
+            return None;
+        }
+        let is = |arm: TypeId, absent: &Type| self.get(arm) == Some(absent);
+        let (absent, own): (Vec<_>, Vec<_>) = arms
+            .iter()
+            .partition(|arm| is(**arm, &Type::UNDEFINED) || is(**arm, &Type::NULL));
+        if absent.is_empty() {
+            return None;
+        }
+        let has = |wanted: &Type| absent.iter().any(|arm| is(*arm, wanted));
+        let (undefined, null) = (has(&Type::UNDEFINED), has(&Type::NULL));
+        let (union, _) = *self.recursive.iter().find(
+            |(union, _)| matches!(self.get(*union), Some(Type::Union(known)) if *known == own),
+        )?;
+        Some(crate::type_normalize::rebuild_optional(
+            self, union, undefined, null,
+        ))
+    }
+
+    /// Whether `ty` is a union that is part of itself.
+    #[must_use]
+    pub fn is_part_of_itself(&self, ty: TypeId) -> bool {
+        self.recursion_name(ty).is_some()
+    }
+
+    /// The name of the declaration that the union `ty` comes from, when it is part of itself.
+    #[must_use]
+    pub fn recursion_name(&self, ty: TypeId) -> Option<Symbol> {
+        // They are in the order their ids were given.
+        let at = self
+            .recursive
+            .binary_search_by_key(&ty.0, |(union, _)| union.0);
+        at.ok()
+            .and_then(|at| self.recursive.get(at))
+            .map(|(_, name)| *name)
+    }
+
+    /// The unions that are part of themselves, each with the name of the declaration it
+    /// comes from.
+    #[must_use]
+    pub fn recursive_unions(&self) -> &[(TypeId, Symbol)] {
+        &self.recursive
+    }
+
+    /// The declaration that names itself and is `ty`.
+    #[must_use]
+    pub fn recursive_alias(&self, ty: TypeId) -> Option<Symbol> {
+        let found = self.recursive_aliases.iter().find(|(own, _)| *own == ty);
+        found.map(|(_, name)| *name)
     }
 
     /// From now on every type `name` has `erased` for its type arguments at `positions`,
@@ -1123,8 +1196,9 @@ impl TypeInterner {
         self.indexed = 0;
     }
 
-    /// Move the late tail into `types`, keeping every late id's meaning.
-    fn absorb_late(&mut self) {
+    /// Move the late types into the table, keeping their ids: [`Self::all`] has them too
+    /// from here on.
+    pub fn absorb_late(&mut self) {
         if self.late.0.is_empty() {
             return;
         }

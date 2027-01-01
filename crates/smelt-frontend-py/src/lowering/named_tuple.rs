@@ -132,6 +132,14 @@ impl ModuleBuilder<'_> {
         Ok((self.named_tuple_as_tuple(left, body)?.unwrap_or(left), self.named_tuple_as_tuple(right, body)?.unwrap_or(right)))
     }
 
+    /// The operands of `op`, where `+` and `*` read a named tuple as the tuple it is.
+    fn named_tuples_joined(&mut self, op: PythonArithmetic, (left, right): (smelt_hir::ExprId, smelt_hir::ExprId), body: &mut Body) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
+        if !matches!(op, PythonArithmetic::Plain(BinOp::Add | BinOp::Mul)) {
+            return Ok((left, right));
+        }
+        Ok((self.named_tuple_as_tuple(left, body)?.unwrap_or(left), self.named_tuple_as_tuple(right, body)?.unwrap_or(right)))
+    }
+
     /// A named-tuple value as the plain tuple of its fields, evaluated once:
     /// `{ let t = value; (t.f0, t.f1, ..) }`. `None` for any other value.
     fn named_tuple_as_tuple(

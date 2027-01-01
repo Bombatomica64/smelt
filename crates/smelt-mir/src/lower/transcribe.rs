@@ -5,7 +5,7 @@
 //! by a call terminator; this module is that rule, once, for every entry of
 //! `smelt_hir::for_each_transcribed_op!`.
 
-use smelt_hir::{Expr, ExprId, ExprKind, Span, Type, TypeId, type_normalize::peel_optional};
+use smelt_hir::{Expr, ExprId, ExprKind, Span, Step, Type, TypeId, type_normalize::peel_optional};
 
 use crate::{Callee, MirListSpliceItem, Operand, Place, Rvalue, Terminator};
 
@@ -332,11 +332,15 @@ impl LoweringCtx<'_> {
     }
 
     /// Whether a value of `ty` is, or directly contains, a generated record.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn type_holds_record(&self, ty: TypeId) -> bool {
-        self.krate.types.get(ty).is_some_and(|kind| {
-            matches!(kind, Type::Class { .. })
-                || (!matches!(kind, Type::Function(_))
-                    && kind.children().any(|child| self.type_holds_record(child)))
+        self.krate.types.search(ty, |_, kind| match kind {
+            Type::Class { .. } => Step::Found,
+            Type::Function(_) => Step::Past,
+            _ => Step::Into,
         })
     }
 

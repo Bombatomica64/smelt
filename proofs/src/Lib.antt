@@ -43,6 +43,7 @@ pub mod Presence
 pub mod Point
 pub mod Promised
 pub mod Receiver
+pub mod Relate
 pub mod Requests
 pub mod Rows
 pub mod Seen
@@ -57,5 +58,6 @@ pub mod Table
 pub mod Tuples
 pub mod Turns
 pub mod TypeTests
+pub mod Unread
 pub mod Variants
 pub mod View

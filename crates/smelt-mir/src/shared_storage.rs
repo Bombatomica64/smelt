@@ -54,12 +54,8 @@ pub fn may_be_view(types: &TypeInterner, ty: TypeId) -> bool {
 /// Whether `ty` mentions the erased type or a type parameter, which may stand
 /// for it.
 fn holds_unknown_type(types: &TypeInterner, ty: TypeId) -> bool {
-    types.get(ty).is_some_and(|kind| {
+    types.holds(ty, |kind| {
         matches!(kind, Type::Unknown | Type::TypeParam { .. })
-            || kind
-                .children()
-                .into_iter()
-                .any(|child| holds_unknown_type(types, child))
     })
 }
 
@@ -152,11 +148,8 @@ fn is_python_scalar(types: &TypeInterner, ty: TypeId) -> bool {
 /// Whether a value of type `ty` is or holds one only a Python program has.
 #[must_use]
 pub fn holds_python_value(types: &TypeInterner, ty: TypeId) -> bool {
-    types.get(ty).is_some_and(|kind| {
+    types.holds(ty, |kind| {
         matches!(kind, Type::PyInt | Type::PyStr | Type::PyValue)
-            || kind
-                .children()
-                .any(|child| holds_python_value(types, child))
     })
 }
 

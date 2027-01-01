@@ -149,7 +149,8 @@ interned types
   t7 = fn(DataView) -> Float
   t8 = Unknown
   t9 = Bool
-  t10 = None
-  t11 = fn(DataView) -> Float
-  t12 = fn(DataView, Float) -> String
-  t13 = fn(DataView) -> String
+  t10 = RangeError
+  t11 = None
+  t12 = fn(DataView) -> Float
+  t13 = fn(DataView, Float) -> String
+  t14 = fn(DataView) -> String

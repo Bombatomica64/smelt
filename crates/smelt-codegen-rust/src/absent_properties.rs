@@ -178,9 +178,7 @@ fn bodies(mir: &Mir) -> impl Iterator<Item = (&[LocalDecl], &[smelt_mir::BasicBl
 /// Whether `ty` or a type written in it is one `is` answers for. A record's
 /// properties are not looked into.
 fn holds(mir: &Mir, ty: TypeId, is: fn(&Type) -> bool) -> bool {
-    mir.types
-        .get(ty)
-        .is_some_and(|found| is(found) || found.children().any(|part| holds(mir, part, is)))
+    mir.types.holds(ty, is)
 }
 
 /// Whether `ty` is the erased carrier.

@@ -62,7 +62,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{ErasureReason, ErasureRecord, Symbol, Type, TypeId, TypeInterner};
+use smelt_hir::{
+    ErasureReason, ErasureRecord, Rewrite, Step, Symbol, Type, TypeId, TypeInterner, rewritten_once,
+};
 use smelt_mir::Mir;
 
 use crate::EmitError;
@@ -138,16 +140,13 @@ fn pair_parts(
     bound: TypeId,
     parts: &mut Vec<(Symbol, TypeId)>,
 ) {
-    let (Some(view_kind), Some(bound_kind)) = (types.get(view), types.get(bound)) else {
-        return;
-    };
-    if let Type::TypeParam { name } = view_kind {
-        parts.push((*name, bound));
-        return;
-    }
-    for (view_child, bound_child) in view_kind.children().zip(bound_kind.children()) {
-        pair_parts(types, view_child, bound_child, parts);
-    }
+    types.search_pairs((view, bound), |(_, part), view_kind, _| {
+        if let Type::TypeParam { name } = view_kind {
+            parts.push((*name, part));
+            return Step::Past;
+        }
+        Step::Into
+    });
 }
 
 /// Settle the argument lists of `pristine` with the views in `lifted` lifted
@@ -264,23 +263,19 @@ pub(crate) fn collect_argument_lists(
     ty: TypeId,
     spelled: &mut HashSet<Symbol>,
 ) {
-    let Some(kind) = mir.types.get(ty) else {
-        return;
-    };
-    if let Type::Function(function) = kind {
-        let list = crate::generic_bindings::argument_list_slot(mir, function);
-        spelled.extend(list.map(|(_, name)| name));
-    } else if let Type::Class { name, args } = kind {
-        let given = lists
-            .get(name)
-            .into_iter()
-            .flatten()
-            .filter_map(|(index, _)| type_param_name(mir, *args.get(*index)?));
-        spelled.extend(given);
-    }
-    for child in kind.children() {
-        collect_argument_lists(mir, lists, child, spelled);
-    }
+    mir.types.for_each_part(ty, |_, kind| {
+        if let Type::Function(function) = kind {
+            let list = crate::generic_bindings::argument_list_slot(mir, function);
+            spelled.extend(list.map(|(_, name)| name));
+        } else if let Type::Class { name, args } = kind {
+            let given = lists
+                .get(name)
+                .into_iter()
+                .flatten()
+                .filter_map(|(index, _)| type_param_name(mir, *args.get(*index)?));
+            spelled.extend(given);
+        }
+    });
 }
 
 /// The type parameter `ty` is.
@@ -525,32 +520,22 @@ struct Rewriting<'run> {
 
 impl Rewriting<'_> {
     /// `ty` rewritten, interned.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn apply(&mut self, types: &mut TypeInterner, ty: TypeId) -> TypeId {
-        if let Some(done) = self.memo.get(&ty) {
-            return *done;
-        }
-        let Some(mut kind) = types.get(ty).cloned() else {
-            return ty;
-        };
-        let rewritten = if let Type::TypeParam { name } = &kind
-            && let Some(replacement) = self.rewrites.get(name)
-        {
-            *replacement
-        } else {
-            let changed = if let Type::Class { name, args } = &mut kind
-                && let Some(positions) = self.dropped.get(name)
-            {
-                *args = without_positions(args, positions);
-                true
-            } else {
-                false
-            };
-            match kind.try_map_children(|child| Some(self.apply(types, child))) {
-                Some(mapped) if changed || mapped != kind => types.intern(mapped),
-                _ => ty,
+        let (rewrites, dropped) = (&self.rewrites, &self.dropped);
+        let rewritten = rewritten_once(types, ty, &mut self.memo, |_, _, kind| match kind {
+            Type::TypeParam { name } => Rewrite::to_or_parts(rewrites.get(name).copied()),
+            Type::Class { name, args } if let Some(positions) = dropped.get(name) => {
+                Rewrite::PartsOf(Type::Class {
+                    name: *name,
+                    args: without_positions(args, positions),
+                })
             }
-        };
-        self.memo.insert(ty, rewritten);
-        rewritten
+            _ => Rewrite::Parts,
+        });
+        rewritten.unwrap_or(ty)
     }
 }

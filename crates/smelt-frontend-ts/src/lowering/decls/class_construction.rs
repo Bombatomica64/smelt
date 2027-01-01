@@ -148,48 +148,48 @@ impl ModuleBuilder<'_> {
                 this.error_like_base_name(class_text).filter(|_| has_base)
             {
                 // `class E extends Error {}`: the implicit constructor forwards to
-                // the builtin `Error(message?: string)`, whose signature IS known,
-                // so the forwarded message is a typed optional string and runs the
-                // same slot initialization an explicit `super(message)` does.
+                // the builtin `Error(message?: string, options?: ErrorOptions)`, whose
+                // signature IS known, so it runs the same slot initialization an
+                // explicit `super(message, options)` does.
                 // Ignoring it (the erased fallback below) left every such error with
                 // an empty `message` and `name`.
                 let string_ty = this.ctx.krate.types.intern(Type::String);
-                let message_ty = this
-                    .ctx
-                    .krate
-                    .types
-                    .intern(Type::Optional(string_ty, smelt_hir::Absence::Undefined));
-                let message_symbol = this.ctx.krate.symbols.intern("message");
-                let message_local = body.push_local(LocalDecl {
-                    name: Some(message_symbol),
-                    ty: message_ty,
-                    mutable: false,
-                    span,
-                });
-                body.params.push(message_local);
-                let message = body.push_expr(Expr {
-                    kind: ExprKind::Local(message_local),
-                    ty: message_ty,
-                    span,
-                });
-                this.lower_error_base_super_call(
-                    &base_name,
-                    &[message],
-                    this_local,
-                    class_ty,
-                    class_text,
-                    span,
-                    &mut body,
-                );
-                (
-                    vec![Param {
-                        name: message_symbol,
-                        local: message_local,
-                        ty: message_ty,
+                // `ErrorOptions.cause` is `unknown`, and so are the options that
+                // may hold it: taken only where the program gives them.
+                let mut slots = vec![("message", string_ty)];
+                if this.ctx.error_options == crate::ErrorOptions::MaybeGiven {
+                    let options = this.erase_with(ErasureReason::SourceUnknown, "ErrorOptions");
+                    slots.push(("options", options));
+                }
+                let mut params = Vec::new();
+                let mut given = Vec::new();
+                for (name, held) in slots {
+                    let name = this.ctx.krate.symbols.intern(name);
+                    let ty = Type::Optional(held, smelt_hir::Absence::Undefined);
+                    let ty = this.ctx.krate.types.intern(ty);
+                    let local = body.push_local(LocalDecl {
+                        name: Some(name),
+                        ty,
+                        mutable: false,
                         span,
-                    }],
-                    Some(0),
-                )
+                    });
+                    body.params.push(local);
+                    given.push(body.push_expr(Expr {
+                        kind: ExprKind::Local(local),
+                        ty,
+                        span,
+                    }));
+                    params.push(Param {
+                        name,
+                        local,
+                        ty,
+                        span,
+                    });
+                }
+                this.lower_error_base_super_call(
+                    &base_name, &given, this_local, class_ty, class_text, span, &mut body,
+                );
+                (params, Some(0))
             } else if has_base {
                 // A base this lowering cannot reproduce: see the doc comment for why
                 // the forwarded argument is a genuine dynamic boundary here.

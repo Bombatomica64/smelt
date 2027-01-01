@@ -45,7 +45,7 @@ BUILD_PROFILE = {
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
               "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver",
-              "objects", "crossed", "counted", "constants")
+              "objects", "crossed", "counted", "constants", "relations")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -107,6 +107,9 @@ TESTED_TYPES = {
 REQUESTED = {"number": 0, "text": 0, "list": 1, "set": 1, "tuple": None}
 # How an edge of endless.json leads from one type parameter to another: with it, or with a larger type.
 ENDLESS_STEPS = {"gives": "false", "grows": "true"}
+# What relations.json says a pair needs of two others, and what is found about one.
+RELATION_NEEDS = {"all": "both", "any": "either"}
+RELATION_ANSWERS = {"relates": "true", "refused": "false"}
 GENERIC_ANSWERS = ("generic", "erased")
 CALL_CHECKS = ("direct", "checked")
 CALLED_ANSWERS = {"typed": "true", "whole": "false"}
@@ -606,6 +609,9 @@ def render_objects(case):
         said = says.get(name)
         if said in VALUE_KINDS:
             return f"some (Objects.value {VALUE_KINDS[said]})"
+        if said == "relatives" and any(kind in case["classes"][name] for kind in VALUE_KINDS):
+            # What it declines is left to the builtin type, which may say that the two are equal.
+            return "some Objects.written"
         return f"some Objects.{said}" if said else "none"
 
     own = ", ".join(map(declared, made))
@@ -925,6 +931,27 @@ def render_endless(case):
     return f"Endless.answers {len(number)} {given} [ {asked} ] ≡ [ {answers} ]"
 
 
+def render_relation(case):
+    """The AnTT type of one case of relations.json: what each pair asked about is, one after the other."""
+    only_keys(case, ("name", "pairs", "asks"))
+    number = {name: index for index, name in enumerate(case["pairs"])}
+
+    def form(needs):
+        """What a pair needs as a `Relate.Form`."""
+        if isinstance(needs, bool):
+            return "Relate.yes" if needs else "Relate.no"
+        if isinstance(needs, str):
+            return f"(Relate.ask {number[needs]})"
+        joined, first, second = needs
+        return f"(Relate.{RELATION_NEEDS[joined]} {form(first)} {form(second)})"
+
+    rules = ", ".join(map(form, case["pairs"].values()))
+    asked = ", ".join(str(number[pair]) for pair, _ in case["asks"])
+    answers = ", ".join(RELATION_ANSWERS[answer] for _, answer in case["asks"])
+    # A walk enters each pair once, and then asks one of them again.
+    return f"Relate.answers [ {rules} ] {len(number) + 1} [] [] [ {asked} ] ≡ [ {answers} ]"
+
+
 def presence_test(test):
     """A test of presence.json as a `Presence.Test`."""
     if isinstance(test, list):
@@ -1041,9 +1068,14 @@ def render_keys(case):
 
 
 def render_names(case):
-    """The AnTT type of one case of names.json: which records' objects can have a name without a type?"""
-    only_keys(case, ("name", "records", "meets", "untyped", "marked"))
-    numbers = {record: number for number, record in enumerate(case["records"])}
+    """The AnTT type of one case of names.json: which records' objects can have a name without a type?
+
+    With `containers`: which of these types of a `Map` or a `Set` are not the only name of their objects?
+    """
+    containers = case.get("containers", [])
+    asked = ("containers", "wider") if containers else ()
+    only_keys(case, ("name", "records", "meets", "untyped", "marked", *asked))
+    numbers = {name: number for number, name in enumerate([*case["records"], *containers])}
     properties = [name for held in case["records"].values() for name in held]
     keys = {name: number for number, name in enumerate(dict.fromkeys(properties))}
     if set(case["marked"]) - set(numbers):
@@ -1056,8 +1088,13 @@ def render_names(case):
     held = many([f"({numbers[record]}, ({keys[name]}, {numbers[inner]}))"
                  for record, found in case["records"].items() for name, inner in found.items()])
     untyped = many([str(numbers[record]) for record in case["untyped"]])
-    answers = many([f"marked {len(numbers)} {meets} {held} {untyped} {number}" for number in numbers.values()])
-    wanted = many([str(record in case["marked"]).lower() for record in numbers])
+    rows = [(f"marked {len(numbers)} {meets} {held} {untyped} {numbers[record]}", record in case["marked"])
+            for record in case["records"]]
+    every = many([str(number) for number in numbers.values()])
+    rows += [(f"wider {len(numbers)} {meets} {held} {untyped} {every} {numbers[container]}", container in case["wider"])
+             for container in containers]
+    answers = many([answer for answer, _ in rows])
+    wanted = many([str(expected).lower() for _, expected in rows])
     return f"{answers} ≡ {wanted}"
 
 
@@ -1158,13 +1195,14 @@ use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
 use smelt.Loan
-from smelt.Names use marked
+from smelt.Names use marked, wider
 use smelt.Names
 use smelt.Objects
 use smelt.Open
 use smelt.Plain
 use smelt.Presence
 use smelt.Receiver
+use smelt.Relate
 use smelt.Requests
 use smelt.Seen
 use smelt.Fewest
@@ -1188,13 +1226,13 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Constant.runs Counted.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Constant.runs Counted.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Relate.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
            type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers,
-           objects, crossed, counted, constants):
+           objects, crossed, counted, constants, relations):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1210,8 +1248,10 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
              ("variants", variants, render_variants), ("endless", endless, render_endless),
              ("receiver", receivers, render_receiver),
-             ("objects", objects, render_objects), ("crossed", crossed, render_crossed), ("counted", counted, render_counted),
-             ("constant", constants, render_constant))
+             ("objects", objects, render_objects), ("crossed", crossed, render_crossed),
+             ("counted", counted, render_counted),
+             ("constant", constants, render_constant),
+             ("relation", relations, render_relation))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -1293,6 +1333,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = {False, True} - {param in case["endless"] for case in endless for param in case["params"]}
     if missing:
         raise CaseError(f"no endless case expects {missing}")
+    missing = set(RELATION_ANSWERS) - {answer for case in relations for _, answer in case["asks"]}
+    if missing:
+        raise CaseError(f"no relation case expects {sorted(missing)}")
     return "\n".join(text)
 
 

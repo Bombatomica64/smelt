@@ -262,11 +262,11 @@ fn smelt_erased_protocol_call(iterator: &SmeltUnknown, name: &str, args: Vec<Sme
 }
 /// The error of iterating a value that is no iterator.
 #[allow(dead_code)]
-fn smelt_no_iterator_method() -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("iterator.next is not a function".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_no_iterator_method() -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("TypeError", "iterator.next is not a function")) }
 /// The error of `yield*` when a throw reaches an iterator with no `throw()`, which
 /// is closed first.
 #[allow(dead_code)]
-fn smelt_no_throw_method() -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("The iterator does not provide a 'throw' method.".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_no_throw_method() -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("TypeError", "The iterator does not provide a 'throw' method.")) }
 /// The step the erased `iterator` answers a throw with, closed first when it has no
 /// `throw()`.
 #[allow(dead_code)]

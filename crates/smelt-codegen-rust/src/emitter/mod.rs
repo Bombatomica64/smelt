@@ -141,6 +141,7 @@ mod columns;
 pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
+mod errors;
 mod looked_up;
 mod part_ref;
 mod proto_argument;
@@ -209,6 +210,7 @@ mod instance_of;
 mod instance_view;
 mod js_order;
 mod json_decode;
+mod keyed_functions;
 mod keyed_record;
 mod list;
 mod list_link;
@@ -221,7 +223,7 @@ mod local_analysis;
 mod local_declaration;
 mod local_use;
 mod map;
-mod map_key_bounds;
+pub(crate) mod map_key_bounds;
 mod mut_list_call;
 mod numeric;
 pub(crate) mod object_equality;
@@ -309,6 +311,7 @@ pub(crate) use console_format::{
 };
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
+pub(crate) use keyed_functions::emit_key_texts;
 pub(crate) use list_link::emit_linked_function_impls;
 use list_link::{absent_erasure, is_container_of_functions};
 pub(crate) use literals::method_mutates_this;
@@ -515,6 +518,9 @@ pub(crate) struct EmitContext {
     /// The properties a view may leave holding a value their field cannot
     /// ([`crate::stray_storage`]).
     strays: std::rc::Rc<crate::stray_storage::StrayPlan>,
+    /// The fields of a shared record that have a `Cell` of their own
+    /// ([`crate::record_cell`]).
+    cell_fields: crate::record_cell::CellFields,
     /// Which static methods take their receiver class as a generic, and each
     /// class's statics trait ([`crate::static_receiver`]).
     static_receivers: crate::static_receiver::StaticReceiverPlan,
@@ -626,7 +632,10 @@ impl EmitContext {
         let stored = self
             .union_instance(mir, ty)
             .map_or(ty, |instance| instance.generic);
-        format!("SmeltUnion{}", stored.0)
+        self.names().recursive_union(stored).map_or_else(
+            || format!("SmeltUnion{}", stored.0),
+            |name| name.as_str().to_owned(),
+        )
     }
 
     /// The flattened field layout of `class` in `mir` (the MIR this context
@@ -837,7 +846,7 @@ impl EmitContext {
             lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
             generics: RefCell::default(),
             generic_candidates: std::rc::Rc::default(),
-            map_key_bounds: map_key_bounds::plan(mir),
+            map_key_bounds: map_key_bounds::plan(mir).params,
             body_analyses: std::rc::Rc::default(),
             references: std::rc::Rc::default(),
             constant_tables: std::rc::Rc::default(),
@@ -872,6 +881,7 @@ impl EmitContext {
             stored_shapes: std::rc::Rc::default(),
             structural_views,
             strays,
+            cell_fields: crate::record_cell::CellFields::default(),
             cycle_plan,
             open_records: crate::classify::open_records(mir).collect(),
             live_records: live_view::live_records(mir, &reference_classes, &demand),
@@ -897,6 +907,7 @@ impl EmitContext {
             minted: render_state::MintedItems::default(),
             startup: crate::startup::Startup::default(),
         };
+        context.cell_fields = context.split_cells(mir);
         if live_view::holds_live_dicts(mir, &context) {
             context.demand = context.demand.with_need(Need::LiveDicts);
         }
@@ -1125,6 +1136,30 @@ impl EmitContext {
     /// The structural views of the program ([`crate::structural_views`]).
     pub(crate) fn structural_views(&self) -> &crate::structural_views::StructuralViews {
         &self.structural_views
+    }
+
+    /// The plan of the fields that have a `Cell` of their own, over the shared records
+    /// whose handle holds that record's cell and no other.
+    fn split_cells(&self, mir: &Mir) -> crate::record_cell::CellFields {
+        let records = self.reference_classes.iter().copied().map(|record| {
+            let params = crate::structural_views::record_type_params(mir, record).len();
+            let has_more = self.carries_class_identity(record)
+                || self.carries_function_identity(record)
+                || self.type_param_elision.emits_phantom(record, params);
+            (record, has_more)
+        });
+        crate::record_cell::CellFields::plan(
+            mir,
+            &self.polymorphic_classes,
+            &|class| self.widened_classes.contains(&class),
+            records,
+        )
+    }
+
+    /// The fields of a shared record that have a `Cell` of their own
+    /// ([`crate::record_cell`]).
+    pub(crate) const fn cell_fields(&self) -> &crate::record_cell::CellFields {
+        &self.cell_fields
     }
 
     /// The stray-capable properties ([`crate::stray_storage`]).

@@ -51,7 +51,7 @@ radash, ts-pattern, date-fns, hono, es-toolkit) with the change's `smelt`, trans
 and compare it file by file with the output main's CI uploaded for the change's base
 (`scripts/ci_corpus.py`). `corpus-identity` lists the corpora and files that differ in the
 job summary and a pull request comment, and fails when one differs and the pull request
-lacks the `run-regressions` label, so a change to generated output cannot merge without the
+lacks the `run-regressions` label or a green full run on the same commit, so a change to generated output cannot merge without the
 corpus compile-and-run jobs. There is nothing to repeat locally; when main has no output to
 compare with yet (its run on the base is still going), the check reports `skipped`.
 

@@ -16,7 +16,7 @@
 // its value back into the source cell when it is dropped (a list field is
 // spliced into the source's own array, so the array keeps its identity).
 
-// @smelt:item SmeltFieldRead when widened_views
+// @smelt:item SmeltFieldRead when field_guards
 /// A field read through a handle that may be a converting view.
 #[allow(dead_code)]
 enum SmeltFieldRead<'a, T> {
@@ -28,7 +28,7 @@ enum SmeltFieldRead<'a, T> {
 impl<T> ::std::ops::Deref for SmeltFieldRead<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Owned(value) => value } } }
 // @smelt:item-end
 
-// @smelt:item SmeltFieldWrite when widened_views
+// @smelt:item SmeltFieldWrite when field_guards
 /// A field written through a handle that may be a converting view.
 //~
 //~ The converted variant writes its value back into the view's source when it
@@ -42,15 +42,17 @@ enum SmeltFieldWrite<'a, T> {
     //~ it again at the source's type arguments.
     //~ The value is `Some` until the drop hands it to the write-back.
     Converted(Option<T>, Option<Box<dyn FnOnce(T) + 'a>>),
+    //~ The value of a field that has a `Cell` of its own, stored there by the drop.
+    Copied(Option<T>, &'a ::std::cell::Cell<T>),
 }
 #[allow(dead_code)]
 impl<'a, T> SmeltFieldWrite<'a, T> {
     //~ A converted field that `write_back` stores into the view's source.
     fn converted(value: T, write_back: impl FnOnce(T) + 'a) -> Self { Self::Converted(Some(value), Some(Box::new(write_back))) }
 }
-impl<T> ::std::ops::Deref for SmeltFieldWrite<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) => value.as_ref().expect("a field guard is read before its drop") } } }
-impl<T> ::std::ops::DerefMut for SmeltFieldWrite<'_, T> { fn deref_mut(&mut self) -> &mut T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) => value.as_mut().expect("a field guard is written before its drop") } } }
-impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { if let Self::Converted(value, write_back) = self && let (Some(value), Some(write_back)) = (value.take(), write_back.take()) { write_back(value); } } }
+impl<T> ::std::ops::Deref for SmeltFieldWrite<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_ref().expect("a field guard is read before its drop") } } }
+impl<T> ::std::ops::DerefMut for SmeltFieldWrite<'_, T> { fn deref_mut(&mut self) -> &mut T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_mut().expect("a field guard is written before its drop") } } }
+impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { match self { Self::Cell(_) => {} Self::Converted(value, write_back) => { if let (Some(value), Some(write_back)) = (value.take(), write_back.take()) { write_back(value); } } Self::Copied(value, cell) => { if let Some(value) = value.take() { cell.set(value); } } } } }
 // @smelt:item-end
 
 // @smelt:item smelt_view_store when converted_views & unknown

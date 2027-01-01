@@ -2,7 +2,7 @@
 //! with fixed or spread arguments, and `this` binding.
 
 use super::*;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 use smelt_hir::{FunctionType, Symbol};
 use smelt_mir::FunctionKind;
 
@@ -26,11 +26,23 @@ impl FunctionEmitter<'_> {
         let mut members = Vec::new();
         for field in &fields {
             let member = self.context.names().field_text(self.mir, field.name);
-            members.push(if self.symbol_name(field.name)? == SMELT_CALL {
-                format!("{member}: {slot}")
+            let value = if self.symbol_name(field.name)? == SMELT_CALL {
+                slot.to_owned()
             } else {
-                format!("{member}: smelt_bound_object.0.borrow().{member}.clone()")
-            });
+                let held = RustExpr::chain(crate::record_cell::read_place(
+                    self.mir,
+                    self.context,
+                    *name,
+                    "smelt_bound_object.0",
+                    field.name,
+                ));
+                if self.context.cell_fields().holds(*name, field.name) {
+                    held.into_string()
+                } else {
+                    held.cloned_value().into_string()
+                }
+            };
+            members.push(FieldInit::new(member, value));
         }
         Ok(self
             .callable_record_literal(members, *name, args.len())?
@@ -344,7 +356,7 @@ impl FunctionEmitter<'_> {
             return Ok(value);
         };
         let closure = self.mir_closure(id)?;
-        if self.captures_borrowed_callback(closure)? {
+        if self.captures_borrowed_parameter(closure)? {
             return Ok(value);
         }
         let length = self.static_length_of(closure)?;
@@ -391,15 +403,19 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Whether `closure` holds a callback its function only borrows
-    /// (`compare: &dyn Fn`).
+    /// Whether `closure` holds a parameter its function only borrows: a callback
+    /// (`compare: &dyn Fn`) or a list (`xs: &mut SmeltList<f64>`).
     ///
     /// Such a closure is not `'static`, so its allocation cannot carry a length
-    /// or a name. Nothing reads them: the callback is owned wherever a closure
+    /// or a name. Nothing reads them: the parameter is owned wherever a closure
     /// over it is read (`compute_owned_callback_params`).
-    fn captures_borrowed_callback(&self, closure: &MirClosure) -> Result<bool, EmitError> {
+    fn captures_borrowed_parameter(&self, closure: &MirClosure) -> Result<bool, EmitError> {
         for capture in &closure.captures {
-            if self.capture_is_borrowed_callback_param(capture.source_local)? {
+            let local = capture.source_local;
+            if self.capture_is_borrowed_callback_param(local)?
+                || self.parameter_needs_mutable_reference(local)
+                || self.context.is_lent(self.function.id, local)
+            {
                 return Ok(true);
             }
         }
@@ -423,7 +439,7 @@ impl FunctionEmitter<'_> {
             return Ok(made);
         }
         let closure = self.mir_closure(id)?;
-        if self.captures_borrowed_callback(closure)? {
+        if self.captures_borrowed_parameter(closure)? {
             return Ok(made);
         }
         let value = if closure.kind == FunctionKind::Plain {
@@ -461,7 +477,7 @@ impl FunctionEmitter<'_> {
         callback: String,
     ) -> Result<String, EmitError> {
         if !self.context.demand().has(Need::FunctionNames)
-            || self.captures_borrowed_callback(closure)?
+            || self.captures_borrowed_parameter(closure)?
         {
             return Ok(callback);
         }

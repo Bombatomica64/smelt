@@ -28,6 +28,7 @@ use sha2::{Digest as _, Sha256};
 use smelt_specialize::prereq::{locate_executable, missing_prerequisite};
 
 pub(crate) mod parity_cache;
+mod run_records;
 pub(crate) mod smelt_bin;
 mod smelt_server;
 
@@ -62,6 +63,10 @@ pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
     smelt_in(workspace_root()?, args)
 }
 
+/// `smelt build` for a test that reads what the program prints: without the comments
+/// that name its sources, which change the text and nothing the program does.
+pub(crate) const BUILD: &[&str] = &["build", "--source-comments", "false"];
+
 /// Runs the `smelt` binary from `dir` and returns stdout.
 ///
 /// The companion of [`smelt`], which always runs from the workspace root. A
@@ -71,7 +76,7 @@ pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
 /// choose the working directory itself.
 pub(crate) fn smelt_in(dir: &Path, args: &[&str]) -> TestResult<String> {
     let built = match args {
-        ["build"] => Some(dir.to_path_buf()),
+        ["build"] | ["build", "--source-comments", _] => Some(dir.to_path_buf()),
         ["--manifest-path", manifest, "build"] => {
             dir.join(manifest).parent().map(Path::to_path_buf)
         }
@@ -357,12 +362,19 @@ impl BuildSlot {
     /// The target directory is set rather than inherited: an exported
     /// `CARGO_TARGET_DIR` would put every generated crate's binary at one path,
     /// where parallel tests overwrite each other's program.
+    ///
+    /// Cargo starts in the crate's folder unless `command` names another: it
+    /// reads the crate's `.cargo/config.toml` (AVX2) from there, and from
+    /// `--manifest-path` it would not.
     pub(crate) fn apply(&mut self, command: &mut Command, manifest: &Path) {
         self.cargo = Some(BuildCargo {
             program: command.get_program().to_owned(),
             current_dir: command.get_current_dir().map(Path::to_owned),
         });
         let crate_dir = manifest.parent().unwrap_or_else(|| Path::new("."));
+        if command.get_current_dir().is_none() {
+            command.current_dir(crate_dir);
+        }
         // Incremental state is useless for a crate built once.
         command
             .env("CARGO_BUILD_BUILD_DIR", &self.dir)
@@ -517,6 +529,7 @@ pub(crate) fn with_generated_binary(
         let manifest = project_root.join("dist/Cargo.toml");
         // `_build` holds the build slot until the runs are over.
         let (binary, _build) = build_generated_crate(&mut nested_cargo(), &manifest)?;
+        run_records::add(&manifest, Some(&binary), &run_records::Runs::InItsWay);
         check(&binary)
     })
 }
@@ -528,6 +541,7 @@ pub(crate) fn with_generated_binary(
 pub(crate) fn cargo_run_manifest_release(manifest: &Path) -> TestResult<String> {
     let mut build =
         build_generated_artifacts(nested_cargo().arg("build").arg("--release"), manifest)?;
+    run_records::add(manifest, None, &run_records::Runs::Unknown);
     let binary = build.executables.pop().ok_or_else(|| {
         io::Error::other(format!(
             "cargo built {} but reported no binary",
@@ -661,7 +675,11 @@ pub(crate) fn build_generated_tests(
     command: &mut Command,
     manifest: &Path,
 ) -> TestResult<GeneratedBuild> {
-    build_generated_artifacts(command.arg("test").arg("--no-run"), manifest)
+    let build = build_generated_artifacts(command.arg("test").arg("--no-run"), manifest)?;
+    for binary in build.executables() {
+        run_records::add(manifest, Some(binary), &run_records::Runs::InItsWay);
+    }
+    Ok(build)
 }
 
 /// Runs each test binary of `binaries` under [`program_run_limit`] (with
@@ -699,7 +717,10 @@ pub(crate) fn run_generated_tests(
 /// NOTE: Changes to build flags, `CARGO_INCREMENTAL`, or `BuildSlot` settings
 /// here affect generated binaries and MUST bump `CRATE_CACHE_SCHEMA` in
 /// `parity_cache.rs`.
-fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<GeneratedBuild> {
+pub(crate) fn build_generated_artifacts(
+    command: &mut Command,
+    manifest: &Path,
+) -> TestResult<GeneratedBuild> {
     parity_cache::stores().ensure_may_run()?;
     let mut slot = BuildSlot::acquire(manifest)?;
     slot.apply(command, manifest);
@@ -742,7 +763,7 @@ fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResu
 fn run_generated_crate_with(
     command: &mut Command,
     manifest: &Path,
-    configure: impl FnOnce(&mut Command),
+    configure: impl Fn(&mut Command),
 ) -> TestResult<String> {
     // `_build` holds the build slot until the run is over.
     let (binary, _build) = build_generated_crate(command, manifest)?;
@@ -757,6 +778,11 @@ fn run_generated_crate_with(
         ))
         .into());
     }
+    run_records::add(
+        manifest,
+        Some(&binary),
+        &run_records::Runs::Once(&configure),
+    );
 
     Ok(String::from_utf8(output.stdout)?)
 }
@@ -1110,7 +1136,7 @@ pub(crate) fn ensure_build_prints(
     expected: &str,
     label: impl AsRef<str>,
 ) -> TestResult {
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     ensure_program_prints(root, expected, label)
 }
 
@@ -1227,13 +1253,125 @@ pub(crate) fn generated_method<'program>(
         .ok_or_else(|| format!("no method `{name}` in the generated program").into())
 }
 
-/// Checks that `program` has each of `declared`, the start of a declaration or a field.
+/// The fields that the generated record `name` stores, each as `name: type,`, wherever it
+/// has them: in the struct itself, or behind its handle in `Cell`s of their own and in the
+/// one `RefCell` for the others. A field in a `Cell` is listed at the type it holds.
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn stored_fields(program: &str, name: &str) -> TestResult<Vec<String>> {
+    let parts: Vec<&str> = ["Shared", "Cells", "Inner", ""]
+        .iter()
+        .filter_map(|part| {
+            let head = format!("struct {name}{part}");
+            program
+                .split(&head)
+                .skip(1)
+                .filter_map(|rest| rest.split_once(" {\n"))
+                .find(|(generics, _)| {
+                    generics.is_empty() || (generics.starts_with('<') && !generics.contains('\n'))
+                })
+                .and_then(|(_, body)| body.split("}\n").next())
+        })
+        .collect();
+    if parts.is_empty() {
+        return Err(format!("`{name}` is no struct of the generated program").into());
+    }
+    let holds_others = |line: &str| {
+        [
+            "smelt_rest: ",
+            "smelt_cells: ",
+            "__smelt_base: ",
+            "_smelt_phantom: ",
+        ]
+        .iter()
+        .any(|own| line.starts_with(own))
+    };
+    Ok(parts
+        .iter()
+        .flat_map(|part| part.lines())
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !holds_others(line))
+        .map(|line| {
+            line.split_once(": ::std::cell::Cell<")
+                .and_then(|(field, ty)| Some(format!("{field}: {},", ty.strip_suffix(">,")?)))
+                .unwrap_or_else(|| line.to_owned())
+        })
+        .collect())
+}
+
+/// Fails unless the record `name` stores just `fields` (`"a: f64, b: Option<JsString>,"`),
+/// in any order ([`stored_fields`]).
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn ensure_stores(program: &str, name: &str, fields: &str) -> TestResult {
+    let stored = stored_fields(program, name)?;
+    ensure(
+        stored.join(" ").len() == fields.len() && stored.iter().all(|own| fields.contains(own)),
+        format!("`{name}` stores {stored:?}, not `{fields}`"),
+    )
+}
+
+/// Fails unless the record `name` stores each of `fields`, whatever else it does
+/// ([`stored_fields`]).
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn ensure_stores_among(program: &str, name: &str, fields: &[&str]) -> TestResult {
+    let stored = stored_fields(program, name)?;
+    fields.iter().try_for_each(|field| {
+        ensure(
+            stored.iter().any(|own| own == field),
+            format!("`{name}` stores {stored:?}, without `{field}`"),
+        )
+    })
+}
+
+/// Whether some struct of the generated program has `field` (`"size: f64,"`), in a `Cell`
+/// of its own or not.
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn some_record_stores(program: &str, field: &str) -> bool {
+    let in_a_cell = field
+        .trim_end_matches(',')
+        .split_once(": ")
+        .map(|(name, ty)| format!("{name}: ::std::cell::Cell<{ty}>,"));
+    program
+        .lines()
+        .map(str::trim)
+        .any(|line| line == field || Some(line) == in_a_cell.as_deref())
+}
+
+/// Whether the program builds a new object of the shared record `name`.
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn builds_shared(program: &str, name: &str) -> bool {
+    program.contains(&format!("Rc::new({name}Shared {{"))
+        || program.contains(&format!("RefCell::new({name}Inner {{"))
+}
+
+/// Checks that `program` has each of `declared`, the start of a declaration or a field,
+/// in a `Cell` of its own or not.
 pub(crate) fn ensure_declared(program: &str, declared: &[&str]) -> TestResult {
     for line in declared {
         ensure(
             program
                 .lines()
-                .any(|own| own.trim_start().starts_with(line)),
+                .map(|own| own.trim_start().replacen(": ::std::cell::Cell<", ": ", 1))
+                .any(|own| own.starts_with(line)),
             format!("no `{line}` in:\n{program}"),
         )?;
     }
@@ -1469,9 +1607,6 @@ const UPDATE_EXAMPLE_RUST_VAR: &str = "SMELT_UPDATE_EXAMPLE_RUST";
 /// names, so `cargo test`'s own name filter cannot select a fixture.
 const EXAMPLE_ONLY_VAR: &str = "SMELT_EXAMPLE_ONLY";
 
-/// What the temp project's own directory is written as in a golden.
-const EXAMPLE_PROJECT_PLACEHOLDER: &str = "<example>";
-
 /// Whether this run rewrites the generated-Rust goldens instead of asserting.
 ///
 /// Only the exact value `1` blesses (what `scripts/regen-example-rust.sh`
@@ -1508,15 +1643,7 @@ pub(crate) fn example_is_selected(name: &str) -> bool {
 /// split did not move when this replaced the `main.rs`-only comparison. Each
 /// later section is introduced by `// ==== <file>`, which is a Rust comment, so
 /// the golden as a whole still reads as Rust.
-///
-/// `project_root` is redacted out of the text. A split module carries a
-/// `// source: <path>` provenance comment naming the file it was lowered from,
-/// and under this harness that path is the temp project's — a directory whose
-/// name holds the test process's PID and a nanosecond timestamp, so leaving it
-/// in would make every golden differ from itself on the next run. The
-/// placeholder is the test's own scratch location standing in for itself and
-/// nothing else; every other byte is the emitter's.
-fn generated_rust_sections(dist_src: &Path, project_root: &Path) -> TestResult<String> {
+fn generated_rust_sections(dist_src: &Path) -> TestResult<String> {
     let mut names = Vec::new();
     for entry in fs::read_dir(dist_src)? {
         let path = entry?.path();
@@ -1541,8 +1668,7 @@ fn generated_rust_sections(dist_src: &Path, project_root: &Path) -> TestResult<S
         }
         sections.push_str(&fs::read_to_string(dist_src.join(name))?);
     }
-    let root = utf8_path(project_root)?;
-    Ok(sections.replace(&root, EXAMPLE_PROJECT_PLACEHOLDER))
+    Ok(sections)
 }
 
 /// Verifies the compiled output for a single end-to-end example fixture.
@@ -1561,6 +1687,8 @@ pub(crate) fn verify_end_to_end_example(name: &str) -> TestResult {
         project_path.join("src/main.ts"),
         fs::read_to_string(&input)?,
     )?;
+    // The allocator and the AVX2 check are the same text in every program:
+    // `build_profile_cli_tests` covers them, and the goldens show the example.
     fs::write(
         project_path.join("Smelt.toml"),
         format!(
@@ -1575,6 +1703,10 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "e2e_{name}"
 build = false
+
+[rust]
+allocator = "system"
+avx2 = false
 "#
         ),
     )?;
@@ -1591,7 +1723,7 @@ build = false
     // which is why a feature could change its own emitted Rust with every
     // golden still passing.
     let golden_path = example.join("expected.rs");
-    let actual_rs = generated_rust_sections(&project_path.join("dist/src"), project_path)?;
+    let actual_rs = generated_rust_sections(&project_path.join("dist/src"))?;
     let text = if update_example_rust() {
         fs::write(&golden_path, &actual_rs)?;
         Ok(())
