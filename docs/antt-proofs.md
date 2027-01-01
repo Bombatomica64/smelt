@@ -73,6 +73,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Called` | `SlotFunctions::functions` in `slot_function_names.rs` and the groups of `untyped_fields.rs`: which functions a called or converted value can be | `known_sound`: at every read of a slot, a member, an answer, or what a local or a closure took from one earlier, whatever has run before, the function found is in the set, or the set is not known. `only_sound`: so where all of the set take the arguments as the call gives them, the function called does. It is what `class_receivers.rs` leaves the receiver of a static call out by: all of the set ask for none. `unknown_refused`: where the set is not known, the answer is no. `one_item_sound`: where all of the set are values of one generic function, so is the function found; a read that finds none is not spoken of, so an absent value stays absent. `open_sound`: an object that code without types has is open at every record type it is seen as |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
+| `Registry` | `SmeltCcGraph` and the slots in `runtime/cycle_collector.rs`: which objects a collection frees | `freed_is_unreached`: no reference from outside the registry, and none that an object has without reporting it, leads to an object that is freed; one that could not be read is kept with what it reaches. `unreached_is_freed` and `garbage_is_found`: after any run that makes, links, unlinks, copies, drops and frees, each object that nothing leads to is at its slot and is freed. `slots_name_one`: a slot used again never names two live objects. `edges_of_a_slot`: the edges counted for a slot are those to its object. `part_of_owner`, `buffer_of_owner`, `no_more_kept`: counting a buffer with one handle as part of its owner frees nothing more and keeps nothing more |
 | `Endless` | `find` in `endless_params.rs` of `smelt-hir`, with `edges_on_cycles` in `strong_components.rs`: which type parameters of records and classes have no end of instances (`interface Nest<T> { next?: Nest<T[]> }`), so that they are erased | `kept_ends`: from an instance of a parameter that is kept, each step to an instance it holds grows no more often than the parameter has others below it, so it needs finitely many. `erased_grows`: an erased one comes back to itself having grown as often as one likes, so nothing is erased that Rust could write out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
@@ -176,6 +177,11 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **for `Cycle`, the graph itself**: that every reference an object can hold has an edge between
   their types, and that an edge called early is only ever made while nothing points to its source
   (`cycle_collection/late_writes.rs`). A mistake there leaks memory; it never frees a live value;
+- **for `Registry`, what an object reports**: that each `smelt_cc_edges` reports only references the object owns, each
+  once, and that the strong count is exact. A reference left out only keeps its target. That the worklist of
+  `mark_live` ends with a closed set is the check `settled` of the model; the model does not prove that its own
+  rounds always get there (a case where they did not would answer `unsettled`). That `Weak` back-edges come only from
+  what their target owns is a rule of `memory.md` §2;
 - **for `Default`, what a default value makes**: that `walk_default` names every record the generated
   `Default` of a type builds (a missed one is a stack overflow), and that no read of `this` comes before
   the place `construction.rs` calls its first use;
@@ -366,6 +372,17 @@ has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
   `"malformed"`, the components are not in that order, so they decide nothing. The Rust
   test takes the components from the case; that the compiler computes the right ones is not checked
   here, but a wrong order gives `malformed`, and then every type is traced.
+
+### `registry.json`
+
+```json
+{"name": "a_handle_on_one_keeps_both", "references": [["a", "b"], ["b", "a"], ["outside", "b"]], "object": "a", "answer": "kept"}
+```
+
+- A reference is `[from, to]`, and the object `from` reports it; `"outside"` is a frame or anything else that is not in
+  the registry. `[from, to, "hidden"]` is one the object has and does not report.
+- `borrowed` are the objects that cannot be read while the collection runs.
+- `answer` for `object`: `"freed"` or `"kept"`, by that collection. The Rust test is in `cycle_collector.rs`.
 
 ### `endless.json`
 

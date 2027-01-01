@@ -45,13 +45,14 @@ BUILD_PROFILE = {
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
               "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver",
-              "objects", "crossed")
+              "objects", "crossed", "registry")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
 STORAGES = ("plain", "option")
 OPEN_ANSWERS = ("direct", "checked")
 REFERENCES = {"early": "false", "late": "true"}
+FATES = ("freed", "kept")
 CALL_ANSWERS = ("writes", "keeps")
 MEMBERS = ("string", "number", "boolean")
 VERDICTS = ("view", "kept", "copy")
@@ -298,6 +299,29 @@ def render_cycle(case):
 
     return (f"collection {items(edges)} {items([str(number) for _, number in members])} "
             f"{numbers[case['type']]} ≡ {case['answer']}")
+
+
+def render_registry(case):
+    """The AnTT type of one case of registry.json: may a collection free the object?"""
+    only_keys(case, ("name", "references", "borrowed", "object", "answer"))
+    if case["answer"] not in FATES:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    numbers = {}
+
+    def number(name):
+        return numbers.setdefault(name, len(numbers))
+
+    holds = []
+    for source, target, *how in case["references"]:
+        if how not in ([], ["hidden"]) or (how and source == "outside"):
+            raise CaseError(f"unknown kind of reference {how}")
+        if source == "outside":
+            holds.append(f"Registry.outside {number(target)}")
+        else:
+            holds.append(f"Registry.{how[0] if how else 'edge'} {number(source)} {number(target)}")
+    borrowed = " || ".join([f"eqb x {numbers[name]}" for name in case.get("borrowed", [])] + ["false"])
+    return (f"Registry.fate {len(numbers)} [ {', '.join(holds)} ] (λ x. {borrowed}) {numbers[case['object']]}"
+            f" ≡ Registry.{case['answer']}")
 
 
 def render_default(case):
@@ -1138,6 +1162,7 @@ use smelt.Open
 use smelt.Plain
 use smelt.Presence
 use smelt.Receiver
+use smelt.Registry
 use smelt.Requests
 use smelt.Seen
 use smelt.Fewest
@@ -1155,19 +1180,19 @@ use smelt.Variants
 from native.Bool use eqb
 from native.Int use computes, neg_of_nat, of_nat
 from native.List use get_or
-from std.Bool use cond, false, true
+from std.Bool use cond, false, true, ◌||◌
 from std.List use [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Registry.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
            type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers,
-           objects, crossed):
+           objects, crossed, registry):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1183,7 +1208,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
              ("variants", variants, render_variants), ("endless", endless, render_endless),
              ("receiver", receivers, render_receiver),
-             ("objects", objects, render_objects), ("crossed", crossed, render_crossed))
+             ("objects", objects, render_objects), ("crossed", crossed, render_crossed),
+             ("registry", registry, render_registry))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -1205,6 +1231,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(COLLECTIONS) - {case["answer"] for case in cycles}
     if missing:
         raise CaseError(f"no cycle case expects {sorted(missing)}")
+    missing = set(FATES) - {case["answer"] for case in registry}
+    if missing:
+        raise CaseError(f"no registry case expects {sorted(missing)}")
     missing = set(STORAGES) - {case["answer"] for case in defaults}
     if missing:
         raise CaseError(f"no default case expects {sorted(missing)}")

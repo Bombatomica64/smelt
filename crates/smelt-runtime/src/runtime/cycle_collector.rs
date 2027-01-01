@@ -924,6 +924,64 @@ mod cycle_collector_tests {
         assert!(probe.upgrade().is_none());
     }
 
+    /// An object with the references a shared case gives it: those it reports, and those it does not.
+    #[derive(Default)]
+    struct ItemInner { reported: Vec<Item>, hidden: Vec<Rc<ItemShared>> }
+    #[derive(Default)]
+    struct ItemShared { slot: SmeltCcSlot, rest: RefCell<ItemInner> }
+    struct Item(Rc<ItemShared>);
+    impl SmeltCcTrace for Item { fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { edges.cell(&self.0); } }
+    impl SmeltCcTrace for ItemInner {
+        fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { self.reported.smelt_cc_edges(edges); }
+        fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(self)); }
+    }
+    impl SmeltCcCell for ItemShared {
+        fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool { self.rest.smelt_cc_cell_edges(edges) }
+        fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) { self.rest.smelt_cc_cell_clear(sink); }
+        fn smelt_cc_slot(&self) -> Option<&SmeltCcSlot> { Some(&self.slot) }
+    }
+
+    /// The shared cases of `proofs/src/Registry.antt`, run on the Rust.
+    #[test]
+    fn the_shared_cases_hold() {
+        let file: serde_json::Value = serde_json::from_str(include_str!("../../../../proofs/cases/registry.json")).expect("the cases are JSON");
+        let cases = file["cases"].as_array().expect("a list of cases");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let mut objects: ::std::collections::HashMap<&str, Rc<ItemShared>> = ::std::collections::HashMap::new();
+            let references: Vec<Vec<&str>> = case["references"].as_array().expect("references").iter().map(|one| one.as_array().expect("a reference").iter().map(|part| part.as_str().expect("a name")).collect()).collect();
+            for name in references.iter().flat_map(|one| &one[..2]).filter(|name| **name != "outside") { objects.entry(name).or_insert_with(|| smelt_cc_new(ItemShared::default())); }
+            let mut outside = Vec::new();
+            for one in &references {
+                let target = objects[one[1]].clone();
+                if one[0] == "outside" { outside.push(target); continue; }
+                let mut source = objects[one[0]].rest.borrow_mut();
+                match one.get(2) { None => source.reported.push(Item(target)), Some(&"hidden") => source.hidden.push(target), Some(other) => panic!("unknown kind of reference `{other}`") }
+            }
+            let asked = objects[case["object"].as_str().expect("an object")].slot.0.get();
+            // The names go; what is left are the references of the case. A borrow needs no count.
+            let weak: ::std::collections::HashMap<&str, Weak<ItemShared>> = objects.iter().map(|(name, object)| (*name, Rc::downgrade(object))).collect();
+            let borrowed: Vec<&ItemShared> = case["borrowed"].as_array().into_iter().flatten().map(|name| &*objects[name.as_str().expect("a name")]).collect();
+            let guards: Vec<_> = borrowed.iter().map(|object| object.rest.borrow_mut()).collect();
+            let named = objects.values().map(|object| object.slot.0.get()).collect::<Vec<_>>();
+            let live = SMELT_CC.with(|state| {
+                let mut graph = SmeltCcGraph::default();
+                graph.discover(&state.borrow());
+                // The test's own handle on each object is no reference of the case.
+                for slot in &named { graph.outside[*slot as usize] -= 1; }
+                graph.mark_live();
+                graph.live[asked as usize]
+            });
+            drop(guards);
+            assert_eq!(if live { "kept" } else { "freed" }, case["answer"].as_str().expect("an answer"), "case {}", case["name"]);
+            drop(objects);
+            for object in weak.values().filter_map(Weak::upgrade) { object.rest.borrow_mut().hidden.clear(); }
+            drop(outside);
+            smelt_cc_collect();
+            assert!(weak.values().all(|object| object.upgrade().is_none()), "case {}: everything is freed once nothing refers to it", case["name"]);
+        }
+    }
+
     /// What the collector has counted towards its next collection.
     fn made() -> usize { SMELT_CC.with(|state| state.borrow().made) }
 

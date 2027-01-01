@@ -410,3 +410,172 @@ pub garbage_is_found : {entry : ℕ → Option ℕ} {slot : ℕ → ℕ} {listed
     → Run entry slot listed h → (n : ℕ) (unread : Set) (x : ℕ) → listed x ≡ true → ¬ Reached h unread x
     → (entry (slot x) ≡ some x) × (live_in n h unread x ≡ false)
 garbage_is_found {h = h} r n unread x l away = (every_object_is_listed r x l, unreached_is_freed n h unread x away)
+
+-- A collection knows an object by its slot, and counts the edges to a slot. They are the edges to the object.
+unfoldable pub by_slot : (ℕ → ℕ) → List Hold → List Hold
+by_slot slot [] = []
+by_slot slot (outside x ∷ h) = outside (slot x) ∷ by_slot slot h
+by_slot slot (hidden o x ∷ h) = hidden (slot o) (slot x) ∷ by_slot slot h
+by_slot slot (edge o x ∷ h) = edge (slot o) (slot x) ∷ by_slot slot h
+
+slot_matches : (slot : ℕ → ℕ) (x y : ℕ) → (slot y ≡ slot x → y ≡ x) → eqb (slot y) (slot x) ≡ eqb y x
+slot_matches slot x y one = go (either (eqb y x)) (either (eqb (slot y) (slot x)))
+  where
+    go : (eqb y x ≡ true) ⊎ (eqb y x ≡ false) → (eqb (slot y) (slot x) ≡ true) ⊎ (eqb (slot y) (slot x) ≡ false)
+        → eqb (slot y) (slot x) ≡ eqb y x
+    go (inl a) (inl b) = b ∙ sym a
+    go (inr a) (inr b) = b ∙ sym a
+    go (inl a) (inr b) = absurd (grind_qf (sym b ∙ (eqb-eq-true_iff _ _).1 (ap slot (is a))))
+    go (inr a) (inl b) = absurd (grind_qf (sym a ∙ (eqb-eq-true_iff y x).1 (one (is b))))
+
+edges_by_slot : (slot : ℕ → ℕ) (x : ℕ) (h : List Hold)
+    → ((o y : ℕ) → In (edge o y) h → slot y ≡ slot x → y ≡ x)
+    → how_many (edge_to (slot x)) (by_slot slot h) ≡ how_many (edge_to x) h
+unfolding how_many edge_to by_slot
+edges_by_slot slot x [] one = refl
+edges_by_slot slot x (outside y ∷ h) one = edges_by_slot slot x h (λ o z i. one o z (later i))
+edges_by_slot slot x (hidden o y ∷ h) one = edges_by_slot slot x h (λ q z i. one q z (later i))
+edges_by_slot slot x (edge o y ∷ h) one =
+    grind (slot_matches slot x y (one o y first), edges_by_slot slot x h (λ q z i. one q z (later i)))
+
+pub edges_of_a_slot : {entry : ℕ → Option ℕ} {slot : ℕ → ℕ} {listed : Set} {h : List Hold}
+    → Run entry slot listed h → Reports listed h → (x : ℕ) → listed x ≡ true
+    → how_many (edge_to (slot x)) (by_slot slot h) ≡ how_many (edge_to x) h
+edges_of_a_slot {slot = slot} {h = h} r reports x l =
+    edges_by_slot slot x h (λ o y i e. slots_name_one r y x (reports o y i).1 l e)
+
+-- A buffer b that only its owner o refers to, once, has no number: what it reports, o reports, and if it is borrowed, o
+-- counts as borrowed. That frees no more.
+unfoldable pub owned : ℕ → ℕ → Hold → Hold
+owned b o (edge p x) = edge (cond (eqb p b) o p) x
+owned b o (hidden p x) = hidden p x
+owned b o (outside x) = outside x
+
+unfoldable pub within : ℕ → ℕ → List Hold → List Hold
+within b o [] = []
+within b o (r ∷ h) = owned b o r ∷ within b o h
+
+in_within : (b o : ℕ) (r : Hold) (h : List Hold) → In r h → In (owned b o r) (within b o h)
+unfolding within
+in_within b o r [] i = elim i [ ]
+in_within b o r (_ ∷ h) first = first
+in_within b o r (q ∷ h) (later i) = later (in_within b o r h i)
+
+mod _ (b o : ℕ) (h : List Hold) (unread wider : Set)
+    (only : (r : Hold) → In r h → to b r ≡ true → r ≡ edge o b) (apart : eqb o b ≡ false)
+    (wide : (x : ℕ) → unread x ≡ true → wider x ≡ true) (borrows : unread b ≡ true → wider o ≡ true) where
+  -- what x counts as: the buffer is its owner
+  unfoldable Found : ℕ → Type 0
+  Found x = ((eqb x b ≡ true) × Reached (within b o h) wider o) ⊎ ((eqb x b ≡ false) × Reached (within b o h) wider x)
+
+  -- an edge that was there leads on from what its owner counts as
+  onward : (p x : ℕ) → Found p → In (edge p x) h → Reached (within b o h) wider x
+  unfolding Found owned
+  onward p x f i = go f
+    where
+      moved : (c : Bool) → eqb p b ≡ c → In (edge (cond c o p) x) (within b o h)
+      moved c e = subst (λ z. In (edge (cond z o p) x) (within b o h)) e (in_within b o (edge p x) h i)
+      go : ((eqb p b ≡ true) × Reached (within b o h) wider o) ⊎ ((eqb p b ≡ false) × Reached (within b o h) wider p)
+          → Reached (within b o h) wider x
+      go (inl (e, r)) = through r (moved true e)
+      go (inr (e, r)) = through r (moved false e)
+
+  counted : (x : ℕ) → (eqb x b ≡ true → Reached (within b o h) wider o) → Reached (within b o h) wider x → Found x
+  unfolding Found
+  counted x own r = go (either (eqb x b))
+    where
+      go : (eqb x b ≡ true) ⊎ (eqb x b ≡ false)
+          → ((eqb x b ≡ true) × Reached (within b o h) wider o) ⊎ ((eqb x b ≡ false) × Reached (within b o h) wider x)
+      go (inl e) = inl (e, own e)
+      go (inr e) = inr (e, r)
+
+  not_outside : {x : ℕ} → ¬ (outside x ≡ edge o b)
+  not_outside e = grind_qf e
+
+  not_hidden : {p x : ℕ} → ¬ (hidden p x ≡ edge o b)
+  not_hidden e = grind_qf e
+
+  owner : {p x : ℕ} → edge p x ≡ edge o b → p ≡ o
+  owner e = grind_qf e
+
+  found : {x : ℕ} → Reached h unread x → Found x
+  unfolding to owned Found
+  found (held {x = x} i) = counted x (λ e. absurd (not_outside (only _ i e))) (held (in_within b o _ h i))
+  found (unreported {x = x} i) = counted x (λ e. absurd (not_hidden (only _ i e))) (unreported (in_within b o _ h i))
+  found (borrowed {x = x} e) = counted x (λ q. borrowed (borrows (subst (λ z. unread z ≡ true) (is q) e))) (borrowed (wide x e))
+  found (through {o = p} {x = x} r i) = counted x (λ e. go (owner (only _ i e)) (found r)) (onward p x (found r) i)
+    where
+      go : p ≡ o → ((eqb p b ≡ true) × Reached (within b o h) wider o)
+          ⊎ ((eqb p b ≡ false) × Reached (within b o h) wider p) → Reached (within b o h) wider o
+      go q (inl (e, s)) = s
+      go q (inr (e, s)) = subst (λ z. Reached (within b o h) wider z) q s
+
+  -- What the smaller heap frees was not reached: an object in it is not, and the buffer of a freed owner is not.
+  pub part_of_owner : (x : ℕ) → eqb x b ≡ false → ¬ Reached (within b o h) wider x → ¬ Reached h unread x
+  unfolding Found
+  part_of_owner x e away r = go (found r)
+    where
+      go : ((eqb x b ≡ true) × Reached (within b o h) wider o) ⊎ ((eqb x b ≡ false) × Reached (within b o h) wider x) → ⊥
+      go (inl (q, _)) = absurd (grind_qf (sym e ∙ q))
+      go (inr (_, s)) = away s
+
+  pub buffer_of_owner : ¬ Reached (within b o h) wider o → ¬ Reached h unread b
+  unfolding Found
+  buffer_of_owner away r = go (found r)
+    where
+      go : ((eqb b b ≡ true) × Reached (within b o h) wider o) ⊎ ((eqb b b ≡ false) × Reached (within b o h) wider b) → ⊥
+      go (inl (_, s)) = away s
+      go (inr (q, _)) = absurd (grind_qf (sym q ∙ same b))
+
+-- Nor does it keep more, when the buffer can be read.
+from_within : (b o : ℕ) (r : Hold) (h : List Hold) → In r (within b o h) → (q : Hold) × In q h × (owned b o q ≡ r)
+unfolding within
+from_within b o r [] i = elim i [ ]
+from_within b o r (q ∷ h) i = go q r (from_within b o r h) i
+  where
+    go : (q r : Hold) → (In r (within b o h) → (p : Hold) × In p h × (owned b o p ≡ r))
+        → In r (owned b o q ∷ within b o h) → (p : Hold) × In p (q ∷ h) × (owned b o p ≡ r)
+    go q r m first = (q, first, refl)
+    go q r m (later j) = deeper (m j)
+      where
+        deeper : (p : Hold) × In p h × (owned b o p ≡ r) → (p : Hold) × In p (q ∷ h) × (owned b o p ≡ r)
+        deeper (p, k, e) = (p, later k, e)
+
+pub no_more_kept : (b o : ℕ) (h : List Hold) (unread : Set) → In (edge o b) h
+    → {x : ℕ} → Reached (within b o h) unread x → Reached h unread x
+unfolding owned
+no_more_kept b o h unread has (borrowed e) = borrowed e
+no_more_kept b o h unread has (held {x = x} i) = go (from_within b o _ h i)
+  where
+    go : (q : Hold) × In q h × (owned b o q ≡ outside x) → Reached h unread x
+    go (outside y, j, e) = held (subst (λ r. In r h) e j)
+    go (hidden p y, j, e) = absurd (grind_qf e)
+    go (edge p y, j, e) = absurd (grind_qf e)
+no_more_kept b o h unread has (unreported {o = p} {x = x} i) = go (from_within b o _ h i)
+  where
+    go : (q : Hold) × In q h × (owned b o q ≡ hidden p x) → Reached h unread x
+    go (hidden k y, j, e) = unreported (subst (λ r. In r h) e j)
+    go (outside y, j, e) = absurd (grind_qf e)
+    go (edge k y, j, e) = absurd (grind_qf e)
+no_more_kept b o h unread has (through {o = p} {x = x} r i) = go (no_more_kept b o h unread has r) (from_within b o _ h i)
+  where
+    go : Reached h unread p → (q : Hold) × In q h × (owned b o q ≡ edge p x) → Reached h unread x
+    go s (outside y, j, e) = absurd (grind_qf e)
+    go s (hidden k y, j, e) = absurd (grind_qf e)
+    go s (edge k y, j, e) = pick (either (eqb k b))
+      where
+        ends : y ≡ x
+        ends = grind_qf e
+        starts : cond (eqb k b) o k ≡ p
+        starts = grind_qf e
+        pick : (eqb k b ≡ true) ⊎ (eqb k b ≡ false) → Reached h unread x
+        pick (inl q) = through (through (subst (λ z. Reached h unread z) (sym (sym (ap (λ c. cond c o k) q) ∙ starts)) s)
+            has) (subst (λ z. In (edge z x) h) (is q) (subst (λ z. In (edge k z) h) ends j))
+        pick (inr q) = through (subst (λ z. Reached h unread z) (sym (sym (ap (λ c. cond c o k) q) ∙ starts)) s)
+            (subst (λ z. In (edge k z) h) ends j)
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding to edge_to how_many strong root follows all_below settled marks spread live_in fate all_of any_of implied rounds
+  table looked_up
+runs = tt

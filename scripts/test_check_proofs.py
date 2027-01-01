@@ -80,6 +80,13 @@ def cycle(**changes):
             "type": "node", "answer": "plain", **changes}
 
 
+def registry(**changes):
+    """A valid registry case, with `changes`."""
+    return {"name": "a", "references": [["a", "b"], ["b", "a", "hidden"], ["outside", "b"]], "borrowed": ["b"],
+            "object": "a", "answer": "kept", **changes}
+
+
+REGISTRY = [registry(name=f"case_{answer}", answer=answer) for answer in check_proofs.FATES]
 CYCLES = [cycle(name=f"case_{answer}", answer=answer) for answer in check_proofs.COLLECTIONS]
 
 
@@ -131,7 +138,7 @@ def rendered(**changes):
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
              "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "endless": [NEST], "receiver": [RECEIVER],
-             "objects": OBJECTS, "crossed": CASTS}
+             "objects": OBJECTS, "crossed": CASTS, "registry": REGISTRY}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -436,6 +443,19 @@ class Render(unittest.TestCase):
                 rendered(cycles=[*CYCLES, cycle(**change)])
         with self.assertRaises(check_proofs.CaseError):
             rendered(cycles=CYCLES[:1])
+
+    def test_a_registry_case_numbers_objects_in_order(self):
+        self.assertEqual(check_proofs.render_registry(registry()),
+                         "Registry.fate 2 [ Registry.edge 0 1, Registry.hidden 1 0, Registry.outside 1 ]"
+                         " (λ x. eqb x 1 || false) 0 ≡ Registry.kept")
+
+    def test_a_registry_case_outside_the_format_is_refused(self):
+        for change in ({"answer": "maybe"}, {"object": "c"}, {"borrowed": ["c"]}, {"references": [["a", "b", "weak"]]},
+                       {"references": [["outside", "a", "hidden"]]}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                rendered(registry=[*REGISTRY, registry(**change)])
+        with self.assertRaises(check_proofs.CaseError):
+            rendered(registry=REGISTRY[:1])
 
     def test_a_default_case_names_records_by_when_they_finish(self):
         self.assertEqual(check_proofs.render_default(default()), "storage (field 1 [ 0, 1 ]) ≡ Default.option")
