@@ -194,6 +194,23 @@ impl ResolvedTypes {
         }
     }
 
+    /// Return the `ty`-resolved type spelling of the object whose attribute, a
+    /// container that is given something, has its name at `offset`.
+    #[must_use]
+    pub(crate) fn attribute_owner_type_at(&self, offset: TextSize) -> Option<&str> {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()?
+                .attribute_owner_type_at(offset.to_u32())
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, offset);
+            None
+        }
+    }
+
     /// Return the `ty`-resolved type spelling of the dict display that starts at
     /// `offset`, if any: that of the slot it is written in where it fits there.
     #[must_use]

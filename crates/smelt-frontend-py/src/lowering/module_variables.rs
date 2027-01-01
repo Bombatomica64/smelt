@@ -118,7 +118,9 @@ impl ModuleBuilder<'_> {
         }
         self.module_rebound = Self::rebound_names(&stores, &module.body);
         let puts = puts_of(&module.body);
-        self.scope.puts.clone_from(&puts);
+        // A name the module body gives another value is another variable from there on.
+        let is_kept = |put: &Put| !matches!(put, Put::Whole(_));
+        self.scope.puts = puts.iter().map(|(name, all)| (name.clone(), all.iter().filter(|put| is_kept(put)).cloned().collect())).collect();
         // Candidates in source order: the first plain binding of each name.
         let mut candidates: Vec<(&str, TypeId, &Expr, Option<Literal>, TextRange)> = Vec::new();
         for stmt in &module.body {

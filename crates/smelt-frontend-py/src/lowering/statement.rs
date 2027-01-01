@@ -149,6 +149,9 @@ impl ModuleBuilder<'_> {
                 let slot = self.place_value_type(element, body);
                 let written = self.expression_with_hint(&s.value, body, Some(slot))?;
                 let given = self.at_dynamic_slot(written, slot, body)?;
+                if target_expr.is_subscript_expr() && !self.is_value_of(Self::expr_ty(body, given), slot) {
+                    return Err(SmeltError::unsupported(self.span(s.value.range()), "a value stored under a key must match the type of the container's values"));
+                }
                 let value = self.stored_in(given, target, body);
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())
