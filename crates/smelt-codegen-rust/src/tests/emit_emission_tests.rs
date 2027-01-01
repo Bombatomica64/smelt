@@ -1051,9 +1051,8 @@ return model.0.borrow().value.clone();
 
 #[test]
 fn emits_abort_controller_concrete_cancellation_model() {
-    // `new AbortController()` emits two marker-bearing records sharing a mutable
-    // `aborted` flag; `controller.abort()` routes through the runtime helper that
-    // flips the flag and fires listeners; `instanceof` checks the markers.
+    // Both have a type of their own, with typed properties and methods; which class
+    // the value is belongs to the value, so `instanceof` asks its marker.
     let source = source_for(
         r#"
 const controller = new AbortController();
@@ -1066,17 +1065,23 @@ const isSignal = signal instanceof AbortSignal;
 "#,
     );
 
-    // The controller is a modeled host record; whether its fields fire and report
-    // is observed in `emission_rules_behaviour`.
+    for typed in [
+        "SmeltAbortController::new()",
+        ".add_event_listener(",
+        "controller.abort(SmeltUnknown::Undefined)",
+        "let aborted: bool = signal.aborted();",
+    ] {
+        assert!(source.contains(typed), "{typed} is missing:\n{source}");
+    }
     assert!(
         source.contains(
-            "matches!(&controller, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
+            "matches!(controller.value(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
         ),
         "instanceof AbortController must check the controller marker\n{source}"
     );
     assert!(
         source.contains(
-            "matches!(&signal, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
+            "matches!(signal.value(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
         ),
         "instanceof AbortSignal must check the signal marker\n{source}"
     );

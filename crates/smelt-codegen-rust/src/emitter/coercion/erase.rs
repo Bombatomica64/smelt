@@ -16,13 +16,15 @@ impl FunctionEmitter<'_> {
     /// has that impl in this scope: a type the program generates, and a type
     /// parameter the item being written declares, whose bounds include it (as
     /// a record's live view has them: `recovers_type_params`). Anything else
-    /// keeps the snapshot adapter,
-    /// `.into_smelt_unknown()`.
+    /// keeps the snapshot adapter, `.into_smelt_unknown()`, as does a program in which
+    /// no container is seen at another type (`untyped_names::containers`): nobody can
+    /// tell the two apart there.
     pub(super) fn container_erasure_method(
         &self,
         elements: &[TypeId],
     ) -> Result<String, EmitError> {
-        let live = self.container_erases_live(elements);
+        let live =
+            self.context.demand().has(Need::LiveContainers) && self.container_erases_live(elements);
         if live {
             self.note_shared_elements(elements);
         }

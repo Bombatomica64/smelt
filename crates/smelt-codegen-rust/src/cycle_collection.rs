@@ -679,12 +679,14 @@ pub(crate) fn record_trace_impls(
     let (name, inner) = names;
     let plan = context.cycle_plan();
     let mut edges = String::new();
-    for field in fields.iter().filter(|field| {
-        plan.traces(field.ty)
-            && !crate::presence_storage::is_presence_field(mir, declared, field.name)
-    }) {
+    for field in fields.iter().filter(|field| plan.traces(field.ty)) {
         let field_name = context.names().field(mir, field.name).into_string();
-        let _ = write!(edges, " self.{field_name}.smelt_cc_edges(smelt_cc);");
+        let value = if crate::presence_storage::is_presence_field(mir, declared, field.name) {
+            ".value()"
+        } else {
+            ""
+        };
+        let _ = write!(edges, " self.{field_name}{value}.smelt_cc_edges(smelt_cc);");
     }
     format!(
         "impl{impl_generics} SmeltCcTrace for {name}{type_args} {{ fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) {{ smelt_cc.cell(&self.0); }} }}\n\

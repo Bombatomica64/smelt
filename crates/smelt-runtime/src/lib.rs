@@ -95,6 +95,7 @@ pub mod source;
 mod runtime {
     // Its macros make the types of the other files keys.
     include!("runtime/key_eq.rs");
+    include!("runtime/object_handle.rs");
     include!("runtime/abort.rs");
     include!("runtime/accessor.rs");
     include!("runtime/presence.rs");

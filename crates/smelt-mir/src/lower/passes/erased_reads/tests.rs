@@ -347,3 +347,47 @@ fn a_dictionary_read_is_guarded_where_entries_may_mix() {
     let plain = reads("function g(o: any): unknown { return o.a; }");
     assert!(reads("function g(o: any): void { o.a = 1; }") > plain);
 }
+
+/// The `get` of a typed `Map` is guarded where another name of a map may have stored an
+/// entry ([`super::super::map_entries`]), and only the `get`.
+#[test]
+fn a_map_read_is_guarded_where_an_entry_may_be_foreign() {
+    let guarded_reads = |store: &str, read: &str| {
+        let mir = lower_source(&format!(
+            "class Box {{ m: Map<string, number> = new Map(); o?: Map<string, number>; }}\nfunction g(m: Map<string, number>, k: string): void {{ {store} }}\nfunction f(m: Map<string, number>, b: Box): void {{ try {{ {read} }} catch {{ return; }} }}\n"
+        ));
+        guarded(&mir)
+            .into_iter()
+            .filter(|value| {
+                matches!(
+                    value,
+                    Rvalue::DictGet { .. }
+                        | Rvalue::OptionalMethod { .. }
+                        | Rvalue::DictContainsKey { .. }
+                        | Rvalue::DictProjection { .. }
+                )
+            })
+            .count()
+    };
+    let read = "m.get('a');";
+    for store in [
+        "(m as any).set(k, 'x');",
+        "(m as any)[k](k, 'x');",
+        "(m as any)['set'](k, 'x');",
+        "(m as any)?.[k](k, 'x');",
+        "const w: { set(k: string, v: unknown): unknown } = m; w.set(k, 'x');",
+        "const w: Map<string, unknown> = m; w.set(k, 'x');",
+    ] {
+        assert_eq!(guarded_reads(store, read), 1, "{store}");
+    }
+    for store in ["m.set(k, 1);", "(m as any)['size'];", "(m as any).get(k);"] {
+        assert_eq!(guarded_reads(store, read), 0, "{store}");
+    }
+    let store = "(m as any).set(k, 'x');";
+    for (found, count) in [("b.m.get('a');", 1), ("b.o?.get('a');", 1)] {
+        assert_eq!(guarded_reads(store, found), count, "{found}");
+    }
+    for other in ["m.has('a');", "for (const v of m.values()) v;"] {
+        assert_eq!(guarded_reads(store, other), 0, "{other}");
+    }
+}

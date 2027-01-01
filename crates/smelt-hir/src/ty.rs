@@ -951,7 +951,9 @@ impl TypeInterner {
     #[must_use]
     pub fn recursion_name(&self, ty: TypeId) -> Option<Symbol> {
         // They are in the order their ids were given.
-        let at = self.recursive.binary_search_by_key(&ty.0, |(union, _)| union.0);
+        let at = self
+            .recursive
+            .binary_search_by_key(&ty.0, |(union, _)| union.0);
         at.ok()
             .and_then(|at| self.recursive.get(at))
             .map(|(_, name)| *name)

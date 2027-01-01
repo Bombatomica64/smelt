@@ -64,9 +64,19 @@ struct InspectRecord {
     /// The type parameters its Rust struct declares
     /// ([`crate::generic_elision`]), in order.
     params: Vec<Symbol>,
-    /// Its base chain stays in the program, so a field listing is its whole
-    /// Node rendering.
-    eligible: bool,
+    /// What draws it.
+    drawn: Drawn,
+}
+
+/// What draws an instance of a record.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Drawn {
+    /// Its fields: its base chain stays in the program.
+    Fields,
+    /// The runtime, as the untyped value it becomes: an error prints its stack.
+    Erased,
+    /// Nothing yet: it extends another class of the host.
+    Nothing,
 }
 
 /// The type parameters in scope where a type is judged: `None` in a function
@@ -243,6 +253,8 @@ impl FunctionEmitter<'_> {
             {
                 self.context.demand().has(need)
             }
+            // Drawn as the object it is.
+            Some(Type::Class { .. }) if self.is_object_handle_type(ty) => true,
             Some(Type::Class { .. })
                 if crate::bound_traits::constraint_is_date(self.mir, Some(ty)) =>
             {
@@ -278,7 +290,10 @@ impl FunctionEmitter<'_> {
         records: &'scope HashMap<Symbol, InspectRecord>,
         judged: &mut Judged<'scope>,
     ) -> bool {
-        record.eligible
+        if record.drawn == Drawn::Erased {
+            return self.context.demand().has(Need::Unknown);
+        }
+        record.drawn == Drawn::Fields
             && record
                 .fields
                 .iter()
@@ -517,7 +532,7 @@ fn inspect_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol, InspectR
                 reference: context.is_reference_class(symbol),
                 is_shape: true,
                 params: declared_params(context, symbol, &interface.type_params),
-                eligible: true,
+                drawn: Drawn::Fields,
             },
             crate::names::TypeDecl::Class(class) => InspectRecord {
                 rust_name,
@@ -535,7 +550,7 @@ fn inspect_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol, InspectR
                 reference: context.is_reference_class(symbol),
                 is_shape: false,
                 params: declared_params(context, symbol, &class.type_params),
-                eligible: base_chain_is_local(mir, class),
+                drawn: drawn_by(mir, class),
             },
         };
         records.insert(symbol, record);
@@ -602,24 +617,27 @@ fn host_class_name(name: &str) -> bool {
         .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type)
 }
 
-/// Whether every base of `class` is a class this program declares.
-///
-/// A class extending a host class (`extends Error`) is not rendered by Node as
-/// a field listing — an error prints its stack — so it is not inspectable.
-fn base_chain_is_local(mir: &Mir, class: &MirClass) -> bool {
+/// What draws an instance of `class`: its fields where every base is a class this
+/// program declares.
+fn drawn_by(mir: &Mir, class: &MirClass) -> Drawn {
     let mut current = class;
     // A base chain longer than the class list is a cycle, which no accepted
     // program has; bounding the walk keeps a malformed one from looping.
     for _ in 0..=mir.classes.len() {
         let Some(base) = current.base else {
-            return true;
+            return Drawn::Fields;
         };
         let Some(next) = crate::classes::find_class(mir, base) else {
-            return false;
+            let is_error = (mir.symbols.get(base)).is_some_and(smelt_stdlib::is_error_class_name);
+            return if is_error && class.type_params.is_empty() {
+                Drawn::Erased
+            } else {
+                Drawn::Nothing
+            };
         };
         current = next;
     }
-    false
+    Drawn::Nothing
 }
 
 /// Emit the `SmeltInspect` runtime and every per-program impl, or nothing when
@@ -663,7 +681,7 @@ pub(crate) fn emit_console_inspect_support(
         }
         // The statics of a class made at each evaluation are that class, which Node
         // prints as `[class Name] { .. }`: its erased value says so.
-        if emitter.is_statics_frame_class(*symbol) {
+        if record.drawn == Drawn::Erased || emitter.is_statics_frame_class(*symbol) {
             text.push('\n');
             text.push_str(&console_inspect_prelude::erased_impl_text(
                 &record.rust_name,
