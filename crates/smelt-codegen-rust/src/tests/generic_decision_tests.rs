@@ -32,7 +32,9 @@ impl Decided {
         let settled_mir = settled.mir().clone();
         let views = settled.planned_views();
         let found = references(&settled_mir, &views.views, CrateKind::Library);
-        let Ok(plan) = RepresentationPlan::decide(&settled_mir, views, found) else {
+        let Ok(plan) =
+            RepresentationPlan::decide(&settled_mir, views, found, crate::CrateKind::Library)
+        else {
             panic!("planning failed: {source}");
         };
         Self {

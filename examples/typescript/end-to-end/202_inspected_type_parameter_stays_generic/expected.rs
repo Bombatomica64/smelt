@@ -6049,7 +6049,8 @@ pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnk
     let mut _smelt_tmp_4: usize;
     let mut _smelt_tmp_5: bool;
     let mut _smelt_tmp_6: bool;
-    let mut count: f64 = 0.0;
+    let mut _smelt_tmp_8: f64;
+    let mut count: usize = 0;
     let mut _smelt_tmp_3: usize = 0;
     loop {
     _smelt_tmp_4 = items.len();
@@ -6058,13 +6059,14 @@ pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnk
     item = items.borrow()[_smelt_tmp_3].clone();
     _smelt_tmp_6 = matches!((item).smelt_into_shared_unknown(), SmeltUnknown::String(_));
     if _smelt_tmp_6 {
-    count = count + 1.0;
+    count = count + 1;
     } else {
     }
     _smelt_tmp_3 = _smelt_tmp_3 + 1;
     continue;
     }
-    return count;
+    _smelt_tmp_8 = count as f64;
+    return _smelt_tmp_8;
 }
 
 pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> SmeltList<T> {

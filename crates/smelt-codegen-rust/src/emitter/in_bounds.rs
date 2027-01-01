@@ -38,6 +38,9 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(element)) = self.mir.types.get(self.local_decl(base)?.ty) else {
             return Ok(None);
         };
+        if self.has_columns(*element) {
+            return Ok(None);
+        }
         // `f64`, `bool` and the integers are `Copy`: the read is already a value.
         let copied = matches!(
             self.mir.types.get(*element),

@@ -146,6 +146,7 @@ pub(crate) fn build_rust_crate_with_erasure(
         &typedness,
     )?;
     let denied = erasure::print_diagnostics(&erasures);
+    print_refused_columns(&krate, &sources, program.refused_columns(), manifest_dir);
     if denied > 0 {
         return Err(erasure::denied_error(denied));
     }
@@ -155,6 +156,25 @@ pub(crate) fn build_rust_crate_with_erasure(
     }
 
     Ok(())
+}
+
+/// Says for each type marked `@columns` that keeps rows what prevents it, at the place that
+/// does. The program is as right either way, so it is a warning.
+fn print_refused_columns(
+    krate: &smelt_hir::Crate,
+    sources: &lowering::LoweredSources,
+    refused: &[smelt_codegen_rust::RefusedColumns],
+    manifest_dir: &Path,
+) {
+    let mut stderr = io::stderr().lock();
+    for one in refused {
+        let place = erasure::place_text(krate, sources, manifest_dir, one.at);
+        let _ignored = writeln!(
+            stderr,
+            "warning[columns]: {place}: lists of `{}` keep whole records: {}",
+            one.record, one.why
+        );
+    }
 }
 
 /// Checks manifest entries and emits declaration stubs without Rust generation.
