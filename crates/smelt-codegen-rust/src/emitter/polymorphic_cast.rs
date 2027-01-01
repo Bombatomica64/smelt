@@ -376,9 +376,9 @@ impl FunctionEmitter<'_> {
             } else {
                 format!("<{}>", concrete_args.join(", "))
             };
-            let inner = format!("{}Inner{generics}", self.type_rust_name(*concrete)?);
+            let cell = crate::record_cell::cell_type(&self.type_rust_name(*concrete)?, &generics);
             body.push_str(&format!(
-                "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{inner}>>() {{ Ok(smelt_cell) => return Some({constructor}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
+                "let smelt_any = match smelt_any.downcast::<{cell}>() {{ Ok(smelt_cell) => return Some({constructor}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
             ));
         }
         body.push_str("let _ = smelt_any; None");
@@ -526,7 +526,8 @@ impl FunctionEmitter<'_> {
                 &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
             )?;
             arms.push_str(&format!(
-                "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{concrete_type}Inner{generics}>>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n"
+                "        let smelt_any = match smelt_any.downcast::<{record_cell}>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n",
+                record_cell = crate::record_cell::cell_type(&concrete_type, generics)
             ));
             if of_views && self.is_below_of_one_type(*concrete) {
                 let answer_of_object = self.write_override_forward(
@@ -535,7 +536,8 @@ impl FunctionEmitter<'_> {
                     &format!("{concrete_type}(smelt_cell).{method_name}{absences}"),
                 )?;
                 view_arms.push_str(&format!(
-                    "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_own).downcast::<::std::cell::RefCell<{concrete_type}Inner>>() {{ return {answer_of_object}; }}\n"
+                    "        if let Ok(smelt_cell) = ::std::rc::Rc::clone(&smelt_own).downcast::<{object_cell}>() {{ return {answer_of_object}; }}\n",
+                    object_cell = crate::record_cell::cell_type(&concrete_type, "")
                 ));
             } else if of_views {
                 let answer_of_view = self.write_override_forward(

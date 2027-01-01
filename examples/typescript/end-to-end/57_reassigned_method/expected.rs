@@ -818,7 +818,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Router(::std::rc::Rc<::std::cell::RefCell<RouterInner>>);
+struct Router(::std::rc::Rc<RouterShared>);
+#[allow(dead_code)]
+type RouterShared = ::std::cell::RefCell<RouterInner>;
 #[allow(dead_code)]
 struct RouterInner {
     log: JsString,
@@ -849,7 +851,7 @@ impl PartialEq for Router {
 }
 impl Default for Router {
     fn default() -> Self {
-        Router(::std::rc::Rc::new(::std::cell::RefCell::new(RouterInner::default())))
+        Router(::std::rc::Rc::new(RouterShared::default()))
     }
 }
 impl ::std::fmt::Debug for Router {

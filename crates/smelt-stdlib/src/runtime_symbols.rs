@@ -888,6 +888,10 @@ pub mod boundary {
         "{ SmeltUnknown::Object(smelt_map) => { smelt_object_put(smelt_map, ";
     /// An erased `Error.cause` field.
     pub const ERROR_CAUSE_FIELD: &str = "cause: SmeltUnknown";
+    /// The declaration of the field of an error class that may have no `cause`.
+    pub const OPTIONAL_ERROR_CAUSE_FIELD: &str = "    cause: Option<SmeltUnknown>,";
+    /// The same where the program asks whether the error has one.
+    pub const KEPT_ERROR_CAUSE_FIELD: &str = "    cause: SmeltPresence<SmeltUnknown>,";
     /// `JSON.stringify` through the carrier: the runtime's JSON writer.
     pub const JSON_TO_STRING: &str = "smelt_json_stringify(&";
     /// A generated conversion testing for a marker.

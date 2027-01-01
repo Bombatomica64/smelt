@@ -43,6 +43,15 @@ smelt_clone_by_value!(f64, bool, i64, (), /*@if js_string*/JsString, /*@end*/Str
 // @smelt:if int32_values
 smelt_clone_by_value!(i32);
 // @smelt:end
+// @smelt:if js_null
+smelt_clone_by_value!(JsNull);
+// @smelt:end
+// @smelt:if accessors
+//~ The platform copies what a getter answers, as a plain property.
+impl<T: SmeltStructuredClone + Clone> SmeltStructuredClone for SmeltAccessor<T> {
+    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { Ok(if let Self::Absent(value) = self { Self::Absent(value.clone()) } else { Self::constant(self.get().smelt_clone_in(memo)?) }) }
+}
+// @smelt:end
 impl<T: SmeltStructuredClone> SmeltStructuredClone for Option<T> {
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { self.as_ref().map(|value| value.smelt_clone_in(memo)).transpose() }
 }

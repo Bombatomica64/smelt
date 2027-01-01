@@ -259,6 +259,17 @@ impl Config {
         self.build.define.extend(defines);
     }
 
+    /// Whether each generated module names the file it comes from.
+    #[must_use]
+    pub fn source_comments(&self) -> bool {
+        self.output.source_comments.unwrap_or(true)
+    }
+
+    /// Put the command line's `--source-comments`, if given, over the manifest's.
+    pub(crate) fn override_source_comments(&mut self, given: Option<bool>) {
+        self.output.source_comments = given.or(self.output.source_comments);
+    }
+
     /// The `[erasure]` table's settings in application order, none when the
     /// manifest has no table; see [`ErasureConfig::layers`].
     pub(crate) fn erasure_layers(&self) -> impl Iterator<Item = ErasureLayer<'_>> {
@@ -561,6 +572,11 @@ pub struct Output {
     kind: OutputKind,
     /// Whether to build the generated crate.
     build: Option<bool>,
+    /// Whether each generated module starts with a `// source:` comment that names
+    /// the file it comes from, relative to `Smelt.toml`; true when absent.
+    /// `smelt build --source-comments` decides for one run.
+    #[serde(rename = "source-comments")]
+    source_comments: Option<bool>,
 }
 
 /// Build configuration from the [build] section.

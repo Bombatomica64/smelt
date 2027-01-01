@@ -6,7 +6,7 @@ use std::fs;
 
 use serde_json::Value;
 
-use crate::common::{TempProject, TestResult, ensure, ensure_eq, generated_fn, smelt_in};
+use crate::common::{BUILD, TempProject, TestResult, ensure, ensure_eq, generated_fn, smelt_in};
 use crate::{verified_program, verify_node_parity};
 
 /// How the functions of `prototype_members` start: with the types their
@@ -210,7 +210,7 @@ fn generated(files: &[(&str, &str)], entries: &str) -> TestResult<String> {
     for (file, text) in files {
         fs::write(root.join("src").join(file), text)?;
     }
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     Ok(fs::read_dir(root.join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
         .collect::<Result<Vec<_>, _>>()?

@@ -352,7 +352,7 @@ async function run(): Promise<void> {
         "async method body not wrapped in a primed moved async block: {out}"
     );
     assert!(
-        !out.contains("self.available") && out.contains("self_owned"),
+        !out.contains(" self.0.available.get()") && out.contains("self_owned"),
         "async method body still references borrowed `self`: {out}"
     );
 }

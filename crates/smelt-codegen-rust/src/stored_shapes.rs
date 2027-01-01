@@ -33,6 +33,7 @@ use smelt_mir::{Mir, MirField};
 use crate::EmitError;
 use crate::class_widening::{CallableSlot, SlotPassing};
 use crate::emitter::{EmitContext, taken_arguments};
+use crate::runtime_prelude;
 use crate::rust::RustExpr;
 use crate::type_substitution::TypeSubstitution;
 
@@ -159,13 +160,22 @@ impl StoredShapes {
         let shape = Shape::of(mir, context, ty, &TypeSubstitution::lexical(scoped))?;
         Ok(shape
             .filter(|found| self.shapes.contains(found))
-            .and_then(|found| found.live_view(value)))
+            .and_then(|found| {
+                found.shared_view(
+                    value,
+                    runtime_prelude::has_live_containers(context.demand()),
+                )
+            }))
     }
 
     /// The implementations, each function's with the constant `kind` (the
     /// element kind a linked list asks for).
-    pub(crate) fn impls_text(&self, kind: &str) -> String {
-        self.shapes.iter().map(|shape| shape.impls(kind)).collect()
+    pub(crate) fn impls_text(&self, context: &EmitContext, kind: &str) -> String {
+        let has_live_keyed = runtime_prelude::has_live_containers(context.demand());
+        self.shapes
+            .iter()
+            .map(|shape| shape.impls(kind, has_live_keyed))
+            .collect()
     }
 }
 
@@ -187,6 +197,19 @@ fn present(mir: &Mir, ty: TypeId) -> Option<&Type> {
 const FROM_ERASED: &str = "SmeltFromUnknown::smelt_from_unknown";
 /// The conversion to it.
 const TO_ERASED: &str = "SmeltSharedErasure::smelt_shared_erasure";
+
+/// The erased form of `value`, a `Map` or a `Set` with `parts` type arguments, each thing
+/// it holds in that one's own erased form. It is a live view of `value` where the program
+/// has one (`has_live_keyed`, [`runtime_prelude::has_live_containers`]). Where it has none,
+/// nothing tells the erased container from `value` itself, and it is a copy.
+pub(crate) fn keyed_erasure(value: &str, parts: usize, has_live_keyed: bool) -> String {
+    let (method, erase) = if has_live_keyed {
+        ("into_live_smelt_unknown_with", TO_ERASED.to_owned())
+    } else {
+        ("into_smelt_unknown_with", format!("&{TO_ERASED}"))
+    };
+    format!("{value}.{method}({})", vec![erase; parts].join(", "))
+}
 
 /// What a generic implementation asks of the types it is generic in.
 const DATA_BOUNDS: &str = "IntoSmeltUnknown + SmeltFromUnknown + Clone + 'static";
@@ -300,17 +323,15 @@ impl Shape {
         }
     }
 
-    /// The live erased view of `value`, a container; `None` for a function and
+    /// The erased form of `value`, a container, that shares what it holds: a live view,
+    /// but for a `Map` or a `Set` as [`keyed_erasure`] says. `None` for a function and
     /// data, which are erased by their own conversion.
-    fn live_view(&self, value: &str) -> Option<String> {
+    fn shared_view(&self, value: &str, has_live_keyed: bool) -> Option<String> {
         Some(match self {
             Self::Data | Self::Function { .. } => return None,
-            Self::List(_) | Self::Set(_) => {
-                format!("{value}.into_live_smelt_unknown_with({TO_ERASED})")
-            }
-            Self::Map(..) => {
-                format!("{value}.into_live_smelt_unknown_with({TO_ERASED}, {TO_ERASED})")
-            }
+            Self::List(_) => format!("{value}.into_live_smelt_unknown_with({TO_ERASED})"),
+            Self::Set(_) => keyed_erasure(value, 1, has_live_keyed),
+            Self::Map(..) => keyed_erasure(value, 2, has_live_keyed),
             Self::Dictionary(_) => format!(
                 "{value}.into_live_smelt_unknown_with(|smelt_held| smelt_held.clone().smelt_shared_erasure())"
             ),
@@ -322,7 +343,7 @@ impl Shape {
     }
 
     /// The implementations of this shape.
-    fn impls(&self, kind: &str) -> String {
+    fn impls(&self, kind: &str, has_live_keyed: bool) -> String {
         let mut params = Vec::new();
         let target = self.target(&mut params);
         let generics = params.join(", ");
@@ -331,11 +352,13 @@ impl Shape {
             fallible,
         } = self
         else {
-            return self.live_view("self").map_or_else(String::new, |view| {
-                format!(
-                    "impl<{generics}> SmeltSharedErasure for {target} {{\n    fn smelt_shared_erasure(self) -> SmeltUnknown {{ {view} }}\n}}\n"
-                )
-            });
+            return self
+                .shared_view("self", has_live_keyed)
+                .map_or_else(String::new, |view| {
+                    format!(
+                        "impl<{generics}> SmeltSharedErasure for {target} {{\n    fn smelt_shared_erasure(self) -> SmeltUnknown {{ {view} }}\n}}\n"
+                    )
+                });
         };
         let names: Vec<String> = (0..by_reference.len())
             .map(|index| format!("smelt_arg{index}"))

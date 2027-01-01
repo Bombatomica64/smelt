@@ -1064,6 +1064,14 @@ impl FunctionEmitter<'_> {
                     field,
                 )?));
             }
+            if self.context.cell_fields().holds(*name, field) {
+                return Ok(RustExpr::chain(self.stored_field_read(
+                    target,
+                    "smelt_object_value.0",
+                    field,
+                ))
+                .owned());
+            }
             let place = field_base.postfix(format!(".{field_name}"));
             Ok(if gives_fields_up {
                 place.owned()

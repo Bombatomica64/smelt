@@ -40,6 +40,7 @@ mod null_undefined_cli_tests;
 mod prerequisite_gate_tests;
 mod probe_diagnostics_tests;
 mod project_cli_tests;
+mod project_folder_cli_tests;
 mod property_key_cli_tests;
 mod record_view_cli_tests;
 mod record_view_copies_cli_tests;
