@@ -618,6 +618,9 @@ pub struct HirCtx {
     /// Whether a value seen through an interface may be a class
     /// (`crate::program_facts`).
     pub(crate) class_objects: crate::ClassObjects,
+    /// Whether an error class without a constructor is given the options of `Error`
+    /// (`crate::program_facts`).
+    pub(crate) error_options: crate::ErrorOptions,
     /// The program-wide facts of decision G (type-only brands of a class
     /// intersection, `crate::program_facts`), decided once over every
     /// module before any is lowered ([`Self::decide_own_method_fields`]).
@@ -1105,6 +1108,7 @@ impl HirCtx {
             abstract_members: crate::AbstractMembers::default(),
             private_names: crate::PrivateNames::default(),
             class_objects: crate::ClassObjects::default(),
+            error_options: crate::ErrorOptions::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
@@ -1249,6 +1253,7 @@ impl HirCtx {
         self.private_names = crate::analyze_private_names(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
         self.class_objects = crate::analyze_class_objects(sources);
+        self.error_options = crate::analyze_error_options(sources, facts);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as

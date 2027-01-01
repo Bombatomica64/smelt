@@ -74,7 +74,7 @@ use smelt_hir::{Absence, AsyncOp, Symbol, Type, TypeArgumentValue, TypeId};
 use smelt_mir::stray_properties::{
     OpenKeys, PropertyKey, StrayProperties, instance_writes, only_absence, property_writes,
 };
-use smelt_mir::{Callee, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator};
+use smelt_mir::{Callee, Mir, MirBody, MirField, Operand, Place, Rvalue, Statement, Terminator};
 
 use crate::{
     EmitError,
@@ -97,54 +97,51 @@ fn is_error(mir: &Mir, class: Symbol) -> bool {
 }
 
 /// Whether the program takes a value without a type to be an error: it asserts one
-/// (`e as Error`), or gives what a promise rejects with to a function of an error.
+/// (`e as Error`) where no `instanceof` found it to be, or gives what a promise rejects
+/// with to a function of an error.
 fn asserts_errors(mir: &Mir) -> bool {
     let holds_error = |ty: TypeId| {
         crate::untyped_records::records_within(mir, std::iter::once(ty))
             .into_iter()
             .any(|class| is_error(mir, class))
     };
+    let has_type = |body: MirBody<'_>, operand: &Operand, holds: &dyn Fn(TypeId) -> bool| {
+        operand
+            .place()
+            .map_or_default(|place| crate::untyped_records::place_type(mir, body.locals, place))
+            .into_iter()
+            .any(holds)
+    };
+    let from_untyped = |body: MirBody<'_>, value: &Operand, target: TypeId| {
+        holds_error(target)
+            && has_type(body, value, &|ty| {
+                mir.types.get(peel_optional(&mir.types, ty).0) == Some(&Type::Unknown)
+            })
+    };
+    let extends_error =
+        |class: Symbol| (mir.class_mro(class).into_iter()).any(|base| is_error(mir, base));
+    if smelt_mir::asserts_class(mir, &from_untyped, &extends_error) {
+        return true;
+    }
     mir.bodies().any(|body| {
-        let has_type = |operand: &Operand, holds: &dyn Fn(TypeId) -> bool| {
-            operand
-                .place()
-                .map_or_default(|place| crate::untyped_records::place_type(mir, body.locals, place))
-                .into_iter()
-                .any(holds)
-        };
-        let from_untyped = |value: &Operand, target: TypeId| {
-            holds_error(target)
-                && has_type(value, &|ty| {
-                    mir.types.get(peel_optional(&mir.types, ty).0) == Some(&Type::Unknown)
-                })
-        };
-        let moved = body.blocks.iter().flat_map(|block| &block.statements);
-        let is_moved = moved.into_iter().any(|statement| {
-            let Statement::Assign {
-                dest,
-                value: Rvalue::Use(value),
-            } = statement
-            else {
-                return false;
-            };
-            crate::classify::declared_local_type(body.locals, *dest)
-                .is_some_and(|target| from_untyped(value, target))
-        });
         let takes_error = |reaction: &Operand| {
-            has_type(reaction, &|ty| {
+            has_type(body, reaction, &|ty| {
                 matches!(mir.types.get(ty), Some(Type::Function(function))
                     if function.params.first().is_some_and(|given| holds_error(*given)))
             })
         };
-        let mut values = body.blocks.iter().flat_map(smelt_mir::BasicBlock::values);
-        is_moved
-            || values.any(|computed| {
-                if let Rvalue::UnknownCast { value, target } = computed {
-                    return from_untyped(value, *target);
-                }
-                matches!(computed, Rvalue::AsyncOp { op: AsyncOp::Then | AsyncOp::Catch, args }
-                    if args.iter().any(takes_error))
-            })
+        let is_moved = |statement: &Statement| {
+            matches!(statement, Statement::Assign { dest, value: Rvalue::Use(value) }
+                if crate::classify::declared_local_type(body.locals, *dest)
+                    .is_some_and(|target| from_untyped(body, value, target)))
+        };
+        body.blocks.iter().any(|block| {
+            block.statements.iter().any(is_moved)
+                || block.values().any(|computed| {
+                    matches!(computed, Rvalue::AsyncOp { op: AsyncOp::Then | AsyncOp::Catch, args }
+                        if args.iter().any(takes_error))
+                })
+        })
     })
 }
 

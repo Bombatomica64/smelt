@@ -670,12 +670,12 @@ impl FunctionEmitter<'_> {
                     at_slot_abi
                 };
                 // The field says what an absent value would be of.
-                let stored = if is_absent && stored.as_str() == default {
+                let written = if is_absent && stored.as_str() == default {
                     RustExpr::path("None")
                 } else {
                     stored
                 };
-                let value = self.constructed_field(class, &field, stored);
+                let value = self.constructed_field(class, &field, written);
                 parts.push(FieldInit::new(name, value.delimited()));
             }
         }
