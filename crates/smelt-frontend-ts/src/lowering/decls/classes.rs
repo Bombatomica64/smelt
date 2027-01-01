@@ -1059,8 +1059,14 @@ impl ModuleBuilder<'_> {
                                     ));
                                 }
                                 let sig = this.abstract_class_method_sig(method)?;
-                                abstract_methods.push(sig);
-                                continue;
+                                // The slot of a base's `void` method cannot give what this
+                                // one answers, so the class handle dispatches it too.
+                                let nothing = this.ctx.krate.types.intern(Type::UNDEFINED);
+                                let stored = this.callable_storage_field_answer(class_ty, sig.name);
+                                if sig.return_ty == nothing || stored != Some(nothing) {
+                                    abstract_methods.push(sig);
+                                    continue;
+                                }
                             }
                             if !matches!(
                                 method.kind,
