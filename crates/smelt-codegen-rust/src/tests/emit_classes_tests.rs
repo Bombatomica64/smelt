@@ -1224,7 +1224,7 @@ struct Mutated(::std::rc::Rc<::std::cell::RefCell<MutatedInner>>);"
 
 /// A class extending a host `Error` constructor gets the base constructor's
 /// observable behaviour: `message` from the first argument and `name` from the
-/// base constructor's own name.
+/// base constructor's own name, then the `stack` that begins with both.
 ///
 /// The rule is keyed on the resolved base type, not on the subclass name, so
 /// the same lowering covers `extends Error` and every standard error subclass.
@@ -1245,10 +1245,11 @@ const failure = new ParseFailure('bad input');
         rust_items(&source, &["impl ParseFailure {"]),
         r#"impl ParseFailure {
 fn new(message: JsString) -> Self {
-let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Undefined };
+let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: None::<SmeltUnknown> };
 this.name = smelt_text!("TypeError").clone();
 this.message = message;
 this.stack = Some(smelt_text!("").clone());
+if this.stack.as_ref().is_some_and(JsString::is_empty) { let smelt_stack = smelt_error_stack(&this.name, &this.message); this.stack = Some(smelt_stack); }
 return this;
 }
 }"#
@@ -1281,7 +1282,7 @@ const failure = new ParseFailure('bad input');
 name: JsString,
 message: JsString,
 stack: Option<JsString>,
-cause: SmeltUnknown,
+cause: Option<SmeltUnknown>,
 }"
     );
 }

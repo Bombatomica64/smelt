@@ -601,7 +601,7 @@ impl FunctionEmitter<'_> {
             }
             // An erased copy answers these, or nobody has shown that none is
             // needed.
-            Rvalue::AbortSignalOp { .. }
+            Rvalue::AbortOp { .. }
             | Rvalue::AccessorSet { .. }
             | Rvalue::ArgumentsObject { .. }
             | Rvalue::ArrayLength { .. }

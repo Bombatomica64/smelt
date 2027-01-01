@@ -39,19 +39,12 @@ impl FunctionEmitter<'_> {
             return Ok(self.string_field_read(&RustExpr::loose(""), field)?.1);
         }
         if let Some(property) = self.host_data_property(receiver_ty, field)? {
-            return self.type_id(match property.ty {
-                smelt_stdlib::HostPrimitive::Number => Type::Float,
-                smelt_stdlib::HostPrimitive::Bool => Type::Bool,
-                smelt_stdlib::HostPrimitive::String => Type::String,
-                _ => {
-                    return Err(EmitError::new(
-                        "host data property of an unmodeled primitive type",
-                    ));
-                }
-            });
+            return self
+                .host_property_type(property.ty)
+                .ok_or_else(|| EmitError::new("host data property of an unmodeled type"));
         }
-        if self.is_error_type(receiver_ty) {
-            return self.error_field_type(field);
+        if self.is_object_handle_type(receiver_ty) {
+            return self.handle_field_type(field);
         }
         // Likewise for a concrete `RegExp` receiver (see `regexp_field_expr`).
         if let Some(Type::Class { name, .. }) = self.mir.types.get(receiver_ty)
@@ -132,6 +125,20 @@ impl FunctionEmitter<'_> {
         substituted(&mut table, ty, substitutions).unwrap_or(ty)
     }
 
+    /// The type the table of host data properties names, when the program has it.
+    pub(super) fn host_property_type(&self, ty: smelt_stdlib::HostPrimitive) -> Option<TypeId> {
+        self.find_type_id(&match ty {
+            smelt_stdlib::HostPrimitive::Number => Type::Float,
+            smelt_stdlib::HostPrimitive::Bool => Type::Bool,
+            smelt_stdlib::HostPrimitive::String => Type::String,
+            smelt_stdlib::HostPrimitive::Class(class) => Type::Class {
+                name: self.mir.symbols.lookup_rendered(class, class)?,
+                args: Vec::new(),
+            },
+            _ => return None,
+        })
+    }
+
     /// The modeled host data property `field` names on a `receiver_ty`
     /// receiver, if any (`smelt_stdlib::host_data_property`): a value the
     /// runtime type COMPUTES, so it is read through an accessor, never a field.
@@ -168,8 +175,8 @@ impl FunctionEmitter<'_> {
         if let Some(property) = self.host_data_property(receiver_ty, field)? {
             return Ok(host_data_property_read(receiver_text, &property));
         }
-        if self.is_error_type(receiver_ty) {
-            return self.error_field_expr(receiver_text, field);
+        if self.is_object_handle_type(receiver_ty) {
+            return self.handle_field_expr(receiver_text, field);
         }
         if let Some(Type::Dict(key, value)) = self.mir.types.get(receiver_ty)
             && self.mir.types.get(*key).is_some_and(Type::is_text)

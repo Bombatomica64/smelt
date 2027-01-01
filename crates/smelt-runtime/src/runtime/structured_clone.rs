@@ -63,7 +63,7 @@ smelt_clone_tuple!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7);
 
 // @smelt:item smelt_data_clone_error when structured_clone_throws & unknown
 /// The `DataCloneError` `DOMException` a failed clone throws.
-fn smelt_data_clone_error(error: SmeltDataCloneError) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("DataCloneError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String(error.0.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_data_clone_error(error: SmeltDataCloneError) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_dom_exception("DataCloneError", error.0)) }
 // @smelt:item-end
 
 // An erased value says at run time what it is. A plain object or an instance of a
@@ -126,6 +126,7 @@ fn smelt_cloned_error(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
         SmeltUnknown::String(name) if ["EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"].iter().any(|own| name.eq_str(own)) => name,
         _ => "Error".into(),
     };
+    let _ = smelt_first_stack(object);
     let held = object.iter().filter(|(key, _)| ["message", "stack", "cause"].iter().any(|slot| key.eq_str(slot)));
     ::std::iter::once(("__smelt_error".into(), SmeltUnknown::String(name))).chain(held).collect()
 }

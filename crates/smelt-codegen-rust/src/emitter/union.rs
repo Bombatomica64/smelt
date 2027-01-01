@@ -1593,7 +1593,7 @@ impl FunctionEmitter<'_> {
             return None;
         };
         // An error says itself that it is one.
-        if self.is_error_type(member) {
+        if self.is_object_handle_type(member) {
             return self
                 .single_absence_instance_of_expr(
                     &RustExpr::bound(binder),
@@ -2938,13 +2938,7 @@ impl FunctionEmitter<'_> {
             } else if let Some(field_ty) = self.class_named_field_ty(*member, field) {
                 UnionArmRead::Field(field_ty)
             } else if let Some(property) = self.host_data_property(*member, field)? {
-                let primitive = match property.ty {
-                    smelt_stdlib::HostPrimitive::Number => Type::Float,
-                    smelt_stdlib::HostPrimitive::Bool => Type::Bool,
-                    smelt_stdlib::HostPrimitive::String => Type::String,
-                    _ => return Ok(None),
-                };
-                let Some(ty) = self.find_type_id(&primitive) else {
+                let Some(ty) = self.host_property_type(property.ty) else {
                     return Ok(None);
                 };
                 UnionArmRead::Host(ty, property)
@@ -3270,7 +3264,7 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(ty) {
             Some(Type::String | Type::PyStr | Type::List(_) | Type::Tuple(_)) => field == "length",
             Some(Type::Dict(_, _)) => true,
-            Some(_) if self.is_error_type(ty) => {
+            Some(_) if self.is_object_handle_type(ty) => {
                 matches!(field, "name" | "message" | "stack" | "cause")
             }
             Some(Type::Class { name, .. }) => self.mir.classes.iter().any(|class| {

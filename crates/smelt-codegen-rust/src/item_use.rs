@@ -423,7 +423,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::TypedArrayNew { .. }
             | Rvalue::ByteArrayOp { .. }
             | Rvalue::UrlSearchParamsOp { .. }
-            | Rvalue::AbortSignalOp { .. }
+            | Rvalue::AbortOp { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::FormDataNew
             | Rvalue::ErrorNew { .. }

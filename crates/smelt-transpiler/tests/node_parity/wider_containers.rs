@@ -48,6 +48,14 @@ fn a_foreign_entry_throws_where_it_is_read() -> TestResult {
     verify_decided_difference("foreign_entry_read_at_the_narrow_type")
 }
 
+/// The decided difference, where no call is between the read and the handler: each such
+/// read, of an entry of a `Map` and of a value behind a cast, throws into the `catch` of
+/// the `try` it is written in. The program reaches its end.
+#[test]
+fn a_foreign_value_read_directly_in_a_try_is_caught() -> TestResult {
+    verify_decided_difference("foreign_reads_directly_in_a_try")
+}
+
 /// Behaviour, against Node: a lookup that only looks at the value answers as Node's by
 /// each name of a `Map`, before and after a value of the wide type is stored by the wide
 /// name, by one of no type, or in a part of an object. Such a value moves the entries out

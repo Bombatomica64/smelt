@@ -1,0 +1,19 @@
+Error: boom TypeError: t Error RangeError
+HttpError: gone TypeError: p TypeError
+Error: two true true
+Error: boom Other: later
+AggregateError: many AbortError: m
+true false
+TypeError: Cannot read properties of undefined (reading 'a') string false
+HttpError: h string false
+URIError: URI malformed string false
+AbortError: This operation was aborted string false
+false false false false true
+true true true true true
+true true true true true
+false false false false true
+true false false false
+true [ 'status', 'name' ] [ 'stack', 'message' ]
+{ stack: true, text: 'Error: boom' }
+mine mine
+true true

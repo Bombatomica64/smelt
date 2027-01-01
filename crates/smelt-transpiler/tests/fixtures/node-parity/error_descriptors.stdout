@@ -1,0 +1,29 @@
+new get,set,enumerable,configurable function function undefined  false true
+set get,set,enumerable,configurable function function undefined  false true
+mine
+reflect get,set,enumerable,configurable function function undefined  false true
+stack,message
+all get,set,enumerable,configurable function function undefined  false true
+class get,set,enumerable,configurable function function undefined  false true
+code value,writable,enumerable,configurable undefined undefined number true true true
+message value,writable,enumerable,configurable undefined undefined string true false true
+deleted none
+defined value,writable,enumerable,configurable undefined undefined string false false true
+fixed
+dom get,set,enumerable,configurable function function undefined  false true
+any get,set,enumerable,configurable function function undefined  false true
+Error: any
+through
+plain value,writable,enumerable,configurable undefined undefined string true true true
+caught get,set,enumerable,configurable function function undefined  false true
+8 20 0 0
+true 0 false
+20 AbortError
+25
+stack:false,message:true
+moved 0
+w w
+unchanged get,set,enumerable,configurable function function undefined  false true
+Error: h
+writable value,writable,enumerable,configurable undefined undefined string true false true
+z 0

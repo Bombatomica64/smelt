@@ -17,6 +17,9 @@
 //! ([`Rvalue::UnknownCast`]). A call has the edge already, and its arguments are
 //! converted under it.
 //!
+//! So does a `get` of a typed `Map`, whose entry may have been stored at another type
+//! ([`super::map_entries`]).
+//!
 //! Which positions convert is the question [`super::wide_reads`] answers of a
 //! narrowed read: whether the use takes any value. Python's `None` converts to a
 //! value of the type, so its bodies have no such position.
@@ -30,6 +33,7 @@ use crate::{
 use super::super::scope::HandlerMarks;
 use super::super::{LowerError, LoweringFacts};
 use super::checked_reads::{Check, call_destinations, guard_statement, insert_checks, push_temp};
+use super::map_entries;
 use super::wide_reads::{Conversion, ConversionAt, Records, body_mut, conversions};
 
 /// Gives every conversion inside a `try` that refuses `null` the handler's unwind
@@ -42,13 +46,22 @@ pub(in crate::lower) fn guard_conversions(
     mir: &mut Mir,
     facts: &mut LoweringFacts,
 ) -> Result<(), LowerError> {
+    if facts.handler_marks.values().all(HandlerMarks::is_empty) {
+        return Ok(());
+    }
     let mut found = Vec::new();
     let records = Records::of(mir);
+    let mixes_maps = map_entries::may_be_foreign(mir);
     for (owner, marks) in &facts.handler_marks {
         if marks.is_empty() || is_python(mir, *owner) {
             continue;
         }
         let mut own = conversions(mir, &records, *owner);
+        if mixes_maps {
+            own.extend(map_entries::reads(mir, *owner));
+            own.sort_by_key(|(block, position, _)| (block.0, *position));
+            own.dedup_by_key(|(block, position, _)| (*block, *position));
+        }
         own.retain(|(block, position, _)| marks.at(*block, *position).is_some());
         if !own.is_empty() {
             found.push((*owner, own));

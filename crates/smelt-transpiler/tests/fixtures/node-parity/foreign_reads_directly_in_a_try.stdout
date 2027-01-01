@@ -1,0 +1,25 @@
+sum caught true
+variable caught true
+fallback caught true
+chain caught true
+compound caught true
+branch caught true
+another entry 2 undefined
+walks 14 2 one odd
+record caught true
+record's part caught true
+list caught true
+first
+finally caught true
+inner
+nested caught true
+handler caught true
+loop one 2
+loop caught true
+loop one 2
+method 2 -1
+optional map caught true
+item NaN
+property NaN
+destructured NaN
+end

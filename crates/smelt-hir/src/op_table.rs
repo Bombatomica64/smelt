@@ -1356,17 +1356,16 @@ macro_rules! op_group_transcribed {
                 args: many,
             }
                 => (format!("url_search_params_{op} {}{}", params, tail(", ", ", ", &args)));
-            // An `AbortSignal` static call (`AbortSignal.abort(reason?)`,
-            // `AbortSignal.timeout(ms)`).
-            //
-            // No receiver operand: see [`AbortSignalOpKind`].
-            AbortSignalOp {
-                // Which static this call performs.
-                op: [$crate::AbortSignalOp],
-                // Operation arguments, in source order.
+            // An operation of `AbortController` or `AbortSignal`; see [`AbortOp`].
+            AbortOp {
+                // Which operation it is.
+                op: [$crate::AbortOp],
+                // The instance a method is called on, then its arguments.
                 args: many,
             }
-                => (format!("abort_signal_{op}{}", tail(" ", ", ", &args)));
+                fallible(matches!(op, $crate::AbortOp::Check))
+                call(format!("@abort_{op}"))
+                => (format!("abort_{op}{}", tail(" ", ", ", &args)));
             // Apply a `WebCrypto` operation.
             //
             // No receiver operand: the `crypto` namespace holds no state a program can
@@ -1390,8 +1389,11 @@ macro_rules! op_group_transcribed {
                 names: [Vec<String>],
                 // Their values.
                 values: many,
+                // The options, where the program does not write them in place: what
+                // they hold is known when it runs.
+                options: opt,
             }
-                => (names.iter().zip(&values).fold(
+                => (names.iter().map(String::as_str).zip(&values).chain(options.iter().map(|given| ("options", given))).fold(
                     format!("error_new {class_name} {message}"),
                     |text, (name, value)| format!("{text}, {name}: {value}"),
                 ));
@@ -3203,14 +3205,15 @@ macro_rules! op_group_transcribed {
                 mutates(Some(target))
                 => (format!("reflect_define {target} {key} {descriptor}"));
             // `Object.getOwnPropertyDescriptor(target, key)`: a record of what the own
-            // property holds and allows, `undefined` where there is none.
+            // property holds and allows, `undefined` where there is none. Without a key
+            // the object of all of them (`Object.getOwnPropertyDescriptors`).
             PropertyDescriptor {
                 // Erased view of the object asked.
                 target: one,
                 // The property.
-                key: one,
+                key: opt,
             }
-                => (format!("property_descriptor {target} {key}"));
+                => (format!("property_descriptor {target} {key:?}"));
             // `Reflect.get(target, key, receiver)`: the read `target[key]`, whose getter
             // runs with `receiver` as its `this`.
             ReflectGet {

@@ -110,6 +110,11 @@ pub enum StdlibClass {
     /// object an error is, so an instance of a program's own subclass kept as an
     /// `Error` is still that instance. Which class it is belongs to the value.
     Error,
+    /// `AbortController`, a handle on the record that holds its signal
+    /// (`SmeltAbortController`).
+    AbortController,
+    /// `AbortSignal`, a handle on its shared record (`SmeltAbortSignal`).
+    AbortSignal,
     /// `WebCrypto` `CryptoKey`, backed by the generated concrete `SmeltCryptoKey`
     /// runtime type (the algorithm, its hash, the raw key bytes, and the
     /// extractable/usages state `importKey` fixed).
@@ -313,6 +318,18 @@ impl StdlibClass {
                 | Self::ReadableStream
                 | Self::HostConstructor
                 | Self::Error
+                | Self::AbortController
+                | Self::AbortSignal
+        )
+    }
+
+    /// Whether the runtime type of this class is a handle on the one object its
+    /// values are, wherever their type is not known (`smelt_object_handle!`).
+    #[must_use]
+    pub const fn is_object_handle(self) -> bool {
+        matches!(
+            self,
+            Self::Error | Self::AbortController | Self::AbortSignal
         )
     }
 
@@ -355,6 +372,8 @@ impl StdlibClass {
                     | Self::ArrayBuffer
                     | Self::DataView
                     | Self::Error
+                    | Self::AbortController
+                    | Self::AbortSignal
             )
     }
 
@@ -490,6 +509,7 @@ impl StdlibClass {
             Self::Date => ClassRuntime::Date,
             Self::Url => ClassRuntime::Url,
             Self::Error => ClassRuntime::Error,
+            Self::AbortController | Self::AbortSignal => ClassRuntime::Abort,
             Self::CryptoKey => ClassRuntime::CryptoKey,
             Self::HostConstructor => ClassRuntime::HostConstructor,
             Self::FormData => ClassRuntime::FormData,
@@ -737,6 +757,8 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         "DataView" => Some(StdlibClass::DataView),
         "CryptoKey" => Some(StdlibClass::CryptoKey),
         _ if crate::is_error_class_name(name) => Some(StdlibClass::Error),
+        "AbortController" => Some(StdlibClass::AbortController),
+        "AbortSignal" => Some(StdlibClass::AbortSignal),
         "Blob" => Some(StdlibClass::Blob),
         "File" => Some(StdlibClass::File),
         _ => py_library_class_of_symbol(name).map(|row| StdlibClass::PyLibrary(row.class)),
@@ -931,6 +953,8 @@ pub enum ClassRuntime {
     Url,
     /// The error classes of the language.
     Error,
+    /// `AbortController` and `AbortSignal`.
+    Abort,
     /// Web Crypto `CryptoKey`.
     CryptoKey,
     /// A host constructor value.
@@ -962,6 +986,8 @@ pub enum HostPrimitive {
     Bool,
     /// A JavaScript `string`.
     String,
+    /// A value of the host class of this name.
+    Class(&'static str),
 }
 
 /// How a modeled host class's primitive-valued data property is read.
@@ -991,7 +1017,7 @@ pub struct HostDataProperty {
 /// for a consumed body (`await r.text(); r.body.locked === true`).
 #[must_use]
 pub fn host_data_property(class: StdlibClass, member: &str) -> Option<HostDataProperty> {
-    use HostPrimitive::{Bool, Number, String};
+    use HostPrimitive::{Bool, Class, Number, String};
     // Both spellings of a camel-case member: the source name, and the Rust
     // field rendering a lowered member symbol may carry (`status_text`).
     let (ty, accessor) = match (class, member) {
@@ -1006,6 +1032,8 @@ pub fn host_data_property(class: StdlibClass, member: &str) -> Option<HostDataPr
         (StdlibClass::ReadableStream, "locked") => (Bool, "locked"),
         (StdlibClass::HostConstructor | StdlibClass::Error, "name") => (String, "name"),
         (StdlibClass::Error, "message") => (String, "message"),
+        (StdlibClass::AbortController, "signal") => (Class("AbortSignal"), "signal"),
+        (StdlibClass::AbortSignal, "aborted") => (Bool, "aborted"),
         _ => return None,
     };
     Some(HostDataProperty { ty, accessor })
