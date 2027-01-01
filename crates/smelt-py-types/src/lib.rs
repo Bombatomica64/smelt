@@ -120,6 +120,17 @@ pub struct ResolvedModuleTypes {
     /// The names of the attributes that the module reads or stores by name on a value
     /// it has no type for, as `getattr` does.
     untyped_attributes: BTreeSet<String>,
+    /// Those that only an `__eq__` asks its operand for.
+    compared_attributes: BTreeSet<String>,
+    /// Those it asks of a generic class at type arguments nobody knows.
+    generic_attributes: BTreeSet<String>,
+    /// The classes that a test or a pattern may find a value of no type to be of.
+    found_classes: BTreeSet<String>,
+    /// Those of which a pattern reads attributes without naming them.
+    matched_classes: BTreeSet<String>,
+    /// The classes of which the module compares instances at different type arguments,
+    /// and `object` where it compares values it has no type for.
+    compared_apart: BTreeSet<String>,
     /// What each call of a `Callable[..., R]` answers, by where the call stands.
     open_answers: HashMap<TextRange, String>,
 }
@@ -137,6 +148,30 @@ impl ResolvedModuleTypes {
     #[must_use]
     pub const fn untyped_attributes(&self) -> &BTreeSet<String> {
         &self.untyped_attributes
+    }
+
+    /// The names of the attributes that an `__eq__` of the module asks of an operand of
+    /// no known type, and nothing else does.
+    #[must_use]
+    pub const fn compared_attributes(&self) -> &BTreeSet<String> {
+        &self.compared_attributes
+    }
+
+    /// Whether the module may ask for the attribute `name` of an instance of the generic
+    /// class `class` that it finds in a value of no type.
+    #[must_use]
+    pub fn asks_generic(&self, class: &str, name: &str) -> bool {
+        self.matched_classes.contains(class)
+            || (self.found_classes.contains(class) && self.generic_attributes.contains(name))
+    }
+
+    /// Whether the module compares instances of the generic class `name` with others at
+    /// other type arguments, or values that may be such.
+    #[must_use]
+    pub fn compares_apart(&self, name: &str) -> bool {
+        ["object", name]
+            .iter()
+            .any(|class| self.compared_apart.contains(*class))
     }
 
     /// Return the resolved return-type spelling for the function whose
@@ -315,6 +350,7 @@ fn file_types(
         },
         flow,
         called: HashSet::new(),
+        is_in_equality: false,
         resolved: ResolvedModuleTypes::default(),
     };
     collector.collect_stmts(&parsed.syntax().body);
@@ -342,6 +378,8 @@ struct TypeCollector<'a, 'db> {
     flow: &'a slots::Flow,
     /// Where the attributes stand that the module calls.
     called: HashSet<TextRange>,
+    /// Whether this is the body of an `__eq__`.
+    is_in_equality: bool,
     /// Accumulated resolved return/parameter type spellings.
     resolved: ResolvedModuleTypes,
 }
@@ -612,11 +650,17 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
             self.record_item(stored);
             self.record_owner(stored);
         }
+        self.record_matched_classes(stmt);
+        let was_in_equality = self.is_in_equality;
+        if let Stmt::FunctionDef(function) = stmt {
+            self.is_in_equality = function.name.as_str() == "__eq__";
+        }
         if let Stmt::AugAssign(aug) = stmt {
             self.visit_expr(&aug.value);
         } else {
             walk_stmt(self, stmt);
         }
+        self.is_in_equality = was_in_equality;
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -629,6 +673,7 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
                 .insert(expr.start().to_u32(), spelling);
         }
         self.record_untyped_attribute(expr);
+        self.record_comparison(expr);
         self.record_open_answer(expr);
         if let Expr::Call(call) = expr
             && let Expr::Attribute(called) = call.func.as_ref()

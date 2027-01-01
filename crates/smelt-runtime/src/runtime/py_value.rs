@@ -383,11 +383,14 @@ impl SmeltPyValue {
     fn py_eq(&self, other: &Self) -> bool {
         // @smelt:if py_object_eq
         let asked = |one: &Self, another: &Self| if let Self::Object(object) = one { object.object_asks(another) } else { SmeltPyAsked::Unwritten };
-        let said = asked(self, other);
+        //~ An instance of a class below the left one's is asked first.
+        let is_below = self.class_names().first().is_some_and(|class| other.class_names().iter().skip(1).any(|above| above == class));
+        let (first, second) = if is_below { (other, self) } else { (self, other) };
+        let said = asked(first, second);
         if let SmeltPyAsked::Answer(answer) = said {
             return answer;
         }
-        match (said, asked(other, self)) {
+        match (said, asked(second, first)) {
             (_, SmeltPyAsked::Answer(answer)) => return answer,
             //~ Neither has anything else to compare by, and one object is of one
             //~ class, which answers for its own.

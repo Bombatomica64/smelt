@@ -145,6 +145,56 @@ impl ResolvedTypes {
         }
     }
 
+    /// Whether the module asks for the attribute `name` of the operand of an `__eq__` that it has no type for.
+    #[must_use]
+    pub(crate) fn compares_untyped_by(&self, name: &str) -> bool {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|types| types.compared_attributes().contains(name))
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, name);
+            false
+        }
+    }
+
+    /// Whether the module compares instances of the generic class `name` with others at other type
+    /// arguments, or values that may be such.
+    #[must_use]
+    pub(crate) fn compares_apart(&self, name: &str) -> bool {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|types| types.compares_apart(name))
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, name);
+            false
+        }
+    }
+
+    /// Whether the module may ask for the attribute `name` of an instance of the generic class
+    /// `class` that it finds in a value of no type.
+    #[must_use]
+    pub(crate) fn asks_generic(&self, class: &str, name: &str) -> bool {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()
+                .is_some_and(|types| types.asks_generic(class, name))
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, class, name);
+            false
+        }
+    }
+
     /// Return the spellings of the types that reach what the annotation at `offset`,
     /// an abstract collection, annotates; none where one is not known.
     #[must_use]

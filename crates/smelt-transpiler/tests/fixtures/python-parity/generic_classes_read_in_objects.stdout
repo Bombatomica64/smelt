@@ -1,0 +1,9 @@
+False True False True
+1 [2] 1 True
+a ['b'] 1 False
+1 [3] 1 True
+no 1.5
+3
+[1, 'b'] [2.5] []
+Node(value=5, next=None)
+a [] other

@@ -2,7 +2,7 @@
 //! classes answer them, and whether it calls one, so that the functions say how they
 //! bind their arguments.
 
-use ruff_python_ast::Expr;
+use ruff_python_ast::{CmpOp, Expr, Pattern, Stmt};
 use ruff_text_size::Ranged;
 
 use crate::{TypeCollector, slots};
@@ -12,6 +12,42 @@ fn is_open_callable(spelling: &str) -> bool {
     spelling.trim_start_matches('(').starts_with("...)")
 }
 
+/// Whether `spelling` is a type that says nothing of the value.
+fn says_nothing(spelling: &str) -> bool {
+    matches!(spelling, "Any" | "object" | "Unknown")
+}
+
+/// Whether `spelling` is a generic class at type arguments nobody knows: what a test
+/// finds a value of no type to be (`isinstance(x, Box)`).
+fn has_unknown_arguments(spelling: &str) -> bool {
+    generic_class(spelling).is_some_and(|(_, arguments)| {
+        arguments
+            .iter()
+            .all(|argument| argument.contains("Unknown"))
+    })
+}
+
+/// The class and the type arguments of `Box[int]`; an argument that is a literal is of
+/// the type of the literal.
+fn generic_class(spelling: &str) -> Option<(&str, Vec<String>)> {
+    let (class, inside) = spelling.strip_suffix(']')?.split_once('[')?;
+    let arguments = slots::top_level_parts(inside, ',')
+        .into_iter()
+        .map(str::trim);
+    let widened = arguments
+        .map(|argument| crate::widen_literal(argument).unwrap_or_else(|| argument.to_owned()));
+    Some((class, widened.collect()))
+}
+
+/// The last name of `expr`: that of a class in a module too.
+fn last_name(expr: &Expr) -> Option<&str> {
+    match expr {
+        Expr::Name(name) => Some(name.id.as_str()),
+        Expr::Attribute(attribute) => Some(attribute.attr.as_str()),
+        _ => None,
+    }
+}
+
 impl TypeCollector<'_, '_> {
     /// Whether the type of `expr`, or of one of the values it may be, is one `is_open`
     /// says yes to, or none that `ty` knows.
@@ -19,7 +55,7 @@ impl TypeCollector<'_, '_> {
         self.reader.whole_spelling(expr).is_none_or(|spelling| {
             let members = slots::union_members(&spelling).into_iter();
             let mut parts = members.flat_map(|member| member.split(" & "));
-            parts.any(|part| matches!(part, "Any" | "object" | "Unknown") || is_open(part))
+            parts.any(|part| says_nothing(part) || is_open(part))
         })
     }
 
@@ -60,14 +96,27 @@ impl TypeCollector<'_, '_> {
         let name = match expr {
             // A method that is called is no value.
             Expr::Attribute(attribute) if self.called.contains(&attribute.range()) => None,
-            Expr::Attribute(attribute) => self
-                .has_no_type(&attribute.value)
-                .then(|| attribute.attr.to_string()),
+            Expr::Attribute(attribute) => {
+                let name = attribute.attr.to_string();
+                let is_generic = self.may_be(&attribute.value, has_unknown_arguments);
+                if is_generic && !self.is_in_equality {
+                    self.resolved.generic_attributes.insert(name.clone());
+                }
+                let is_asked =
+                    self.has_no_type(&attribute.value) || (is_generic && self.is_in_equality);
+                is_asked.then_some(name)
+            }
             Expr::Call(call) => match (call.func.as_ref(), call.arguments.args.as_ref()) {
                 (Expr::Name(called), [_, Expr::StringLiteral(name), ..])
                     if matches!(called.id.as_str(), "getattr" | "hasattr" | "setattr") =>
                 {
                     Some(name.value.to_str().to_owned())
+                }
+                (Expr::Name(called), [tested, classes]) if called.id.as_str() == "isinstance" => {
+                    if !self.is_in_equality && self.has_no_type(tested) {
+                        self.record_found_classes(classes);
+                    }
+                    None
                 }
                 // Only the function knows what it does with the arguments.
                 _ => self
@@ -76,7 +125,130 @@ impl TypeCollector<'_, '_> {
             },
             _ => None,
         };
-        self.resolved.untyped_attributes.extend(name);
+        let asked = if self.is_in_equality {
+            &mut self.resolved.compared_attributes
+        } else {
+            &mut self.resolved.untyped_attributes
+        };
+        asked.extend(name);
+    }
+
+    /// Record `classes`, which a test may find a value of no type to be an instance of: a
+    /// class, a tuple of them or a union.
+    fn record_found_classes(&mut self, classes: &Expr) {
+        match classes {
+            Expr::Tuple(several) => {
+                for class in &several.elts {
+                    self.record_found_classes(class);
+                }
+            }
+            Expr::BinOp(either) => {
+                self.record_found_classes(&either.left);
+                self.record_found_classes(&either.right);
+            }
+            class => {
+                let name = last_name(class).map(ToOwned::to_owned);
+                self.resolved.found_classes.extend(name);
+            }
+        }
+    }
+
+    /// Record the classes that the patterns of `stmt`, a `match`, read attributes of where
+    /// the value may have no type of its own.
+    pub(super) fn record_matched_classes(&mut self, stmt: &Stmt) {
+        let Stmt::Match(matched) = stmt else {
+            return;
+        };
+        let is_open = self.has_no_type(&matched.subject);
+        for case in &matched.cases {
+            self.record_class_pattern(&case.pattern, is_open);
+        }
+    }
+
+    /// Record the classes of `pattern`; `is_open` says that its value may have no type. What
+    /// is inside a value is taken to have none.
+    fn record_class_pattern(&mut self, pattern: &Pattern, is_open: bool) {
+        match pattern {
+            Pattern::MatchClass(class) => {
+                if is_open && let Some(name) = last_name(&class.cls) {
+                    self.resolved.found_classes.insert(name.to_owned());
+                    if !class.arguments.patterns.is_empty() {
+                        self.resolved.matched_classes.insert(name.to_owned());
+                    }
+                    let named = class.arguments.keywords.iter();
+                    let names = named.map(|named| named.attr.to_string());
+                    self.resolved.generic_attributes.extend(names);
+                }
+                let named = class.arguments.keywords.iter().map(|named| &named.pattern);
+                for inner in class.arguments.patterns.iter().chain(named) {
+                    self.record_class_pattern(inner, true);
+                }
+            }
+            Pattern::MatchSequence(sequence) => {
+                for item in &sequence.patterns {
+                    self.record_class_pattern(item, true);
+                }
+            }
+            Pattern::MatchMapping(mapping) => {
+                for value in &mapping.patterns {
+                    self.record_class_pattern(value, true);
+                }
+            }
+            Pattern::MatchAs(named) => {
+                if let Some(inner) = &named.pattern {
+                    self.record_class_pattern(inner, is_open);
+                }
+            }
+            Pattern::MatchOr(either) => {
+                for way in &either.patterns {
+                    self.record_class_pattern(way, is_open);
+                }
+            }
+            Pattern::MatchValue(_) | Pattern::MatchSingleton(_) | Pattern::MatchStar(_) => {}
+        }
+    }
+
+    /// Record what `expr`, an `==` or a `!=`, compares at type arguments that differ.
+    pub(super) fn record_comparison(&mut self, expr: &Expr) {
+        let Expr::Compare(compare) = expr else {
+            return;
+        };
+        for (op, sides) in compare.ops.iter().zip(compare.operands.windows(2)) {
+            if matches!(op, CmpOp::Eq | CmpOp::NotEq)
+                && let [left, right] = sides
+            {
+                self.record_compared(left, right);
+            }
+        }
+    }
+
+    /// Record the generic classes that `left` and `right` may both be instances of, at
+    /// type arguments that differ.
+    fn record_compared(&mut self, left: &Expr, right: &Expr) {
+        let [left, right] =
+            [left, right].map(|side| self.reader.whole_spelling(side).unwrap_or_default());
+        let [left, right] = [&left, &right].map(|side| slots::union_members(side));
+        let is_open = |side: &[&str]| side.iter().any(|member| says_nothing(member));
+        let (left_open, right_open) = (is_open(&left), is_open(&right));
+        let apart = &mut self.resolved.compared_apart;
+        if left_open && right_open {
+            apart.insert("object".to_owned());
+        }
+        let [left, right] = [left, right].map(|side| {
+            side.into_iter()
+                .filter_map(generic_class)
+                .collect::<Vec<_>>()
+        });
+        for (class, arguments) in &left {
+            let is_apart =
+                |(other, given): &(&str, Vec<String>)| other == class && given != arguments;
+            if right_open || right.iter().any(is_apart) {
+                apart.insert((*class).to_owned());
+            }
+        }
+        if left_open {
+            apart.extend(right.iter().map(|(class, _)| (*class).to_owned()));
+        }
     }
 }
 
@@ -118,6 +290,46 @@ mod tests {
             "def f(p: str) -> object:\n    return getattr(p, 'n', 0)\n",
             &["n"],
         )
+    }
+
+    /// A generic class that a test or a pattern finds in an `object` is asked for the
+    /// attributes read of it at type arguments nobody knows; one in a slot of a type, or
+    /// the operand of its own `__eq__`, is not.
+    #[test]
+    fn attributes_of_generic_classes_in_objects() -> Result<()> {
+        let asks_box = |code: &str| -> Result<bool> {
+            let source = format!("class Box[T]:\n    n: T\n{code}");
+            Ok(resolve_module_types(&source, "m")?.asks_generic("Box", "n"))
+        };
+        let test = "    if isinstance(a, Box):\n        a.n\n";
+        let pattern = "    match a:\n        case Box(n=1):\n            pass\n";
+        for code in [test, pattern] {
+            ensure!(asks_box(&format!("def f(a: object) -> None:\n{code}"))?);
+            ensure!(!asks_box(&format!("def f(a: Box[int]) -> None:\n{code}"))?);
+        }
+        ensure!(!asks_box(
+            "    def __eq__(self, o: object) -> bool:\n        return isinstance(o, Box) and self.n == o.n\n"
+        )?);
+        Ok(())
+    }
+
+    /// Instances are compared apart where their type arguments differ, or one has no type.
+    #[test]
+    fn classes_compared_at_other_type_arguments() -> Result<()> {
+        let apart = |compared: &str| -> Result<bool> {
+            let source = format!(
+                "class Box[T]:\n    pass\ndef f(a: Box[int], b: Box[str] | str, c: object) -> None:\n    {compared}\n"
+            );
+            Ok(resolve_module_types(&source, "m")?.compares_apart("Box"))
+        };
+        ensure!(apart("a == b")? && apart("c != a")? && apart("c == c")?);
+        ensure!(
+            !apart("a == a")?
+                && !apart("a == Box[int]()")?
+                && !apart("a is b")?
+                && !apart("c == 1")?
+        );
+        Ok(())
     }
 
     /// A call of a value whose type does not say what it takes, by itself or in a union,
