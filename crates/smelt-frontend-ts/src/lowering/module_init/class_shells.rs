@@ -25,6 +25,7 @@ use oxc::ast_visit::Visit;
 use smelt_hir::{Class as ClassItem, Item, ItemId, Span, StaticField, Symbol, TypeId};
 
 use super::super::ModuleBuilder;
+use super::forward_arrows::ConstFunction;
 use crate::SmeltError;
 use crate::context::QualifiedExport;
 use crate::lowering::peel::{Wrappers, peel};
@@ -55,6 +56,12 @@ impl ModuleBuilder<'_> {
                 wanted.insert(base.name.to_string());
             }
         }
+        let makers = (classes.iter())
+            .filter(|(name, _)| wanted.contains(*name))
+            .filter_map(|(_, class)| base_maker(program, class))
+            .map(str::to_owned)
+            .collect();
+        self.declare_made_classes(program, &makers);
         let mut waiting = HashSet::new();
         for (name, class) in classes {
             if !wanted.contains(name) || self.classes.contains(name) {
@@ -65,14 +72,15 @@ impl ModuleBuilder<'_> {
                 waiting.insert(name);
             }
             // A module lowered before such a class refuses to read it.
-            if waits || self.has_computed_base(class) {
+            if waits
+                || self.has_computed_base(class) && self.heritage_statics_owner(class).is_none()
+            {
                 let binding = self.own_binding(name);
                 self.ctx.computed_base_classes.insert(binding);
                 continue;
             }
-            let declared = self.declare_class_shell(name, |this| {
-                this.class_declaration_named(class, Some(name), None)
-            });
+            let declared =
+                self.only_declaring(|this| this.class_declaration_named(class, Some(name), None));
             errors.extend(declared.err());
         }
     }
@@ -197,7 +205,7 @@ impl ModuleBuilder<'_> {
             };
             if names.contains(name)
                 && constructors.contains(name)
-                && let Err(error) = self.declare_class_shell(name, |this| {
+                && let Err(error) = self.only_declaring(|this| {
                     this.synthesize_constructor_function_class(function, &program.body)?;
                     this.classes.item(name).ok_or_else(|| {
                         let span = this.span(function.span.start, function.span.end);
@@ -239,59 +247,66 @@ impl ModuleBuilder<'_> {
         read
     }
 
-    /// Declare the shell of the class `lower` lowers, declared as `name`, and
-    /// reserve its items.
-    fn declare_class_shell(
+    /// What `lower` makes of a class or a function that is only declared: the items it
+    /// adds have no bodies and are reserved for the declaration's own lowering.
+    pub(super) fn only_declaring<T>(
         &mut self,
-        name: &str,
-        lower: impl FnOnce(&mut Self) -> Result<ItemId, SmeltError>,
-    ) -> Result<(), SmeltError> {
-        // The class's own lowering logs the erasure of its types again.
+        lower: impl FnOnce(&mut Self) -> Result<T, SmeltError>,
+    ) -> Result<T, SmeltError> {
+        // The declaration's own lowering logs the erasure of its types again.
         let erasures = self.ctx.krate.erasures.len();
+        let (items, bodies) = (self.ctx.krate.items.len(), self.ctx.krate.bodies.len());
         self.stage = super::super::Stage::ClassShell;
-        let declared = lower(self);
+        let lowered = lower(self);
         self.stage = super::super::Stage::Items;
         self.ctx.krate.erasures.truncate(erasures);
-        let item = declared?;
-        let Item::Class(shell) = self.item_ref(item) else {
-            return Ok(());
-        };
-        let members = shell
-            .static_fields
-            .iter()
-            .flat_map(|field| {
-                field
-                    .storage
-                    .into_iter()
-                    .chain(field.inherited.map(|access| access.own))
-            })
-            .chain(shell.constructor)
-            .chain(shell.methods.iter().copied())
-            .chain(shell.static_methods.iter().copied());
-        // The frame of the class, where it has one (`decls::evaluation_statics`).
-        let frame = (self.ctx.evaluation_statics.get(&shell.name))
-            .and_then(|statics| self.classes.item(&statics.frame_text));
-        let frame_class = frame.and_then(|frame| match self.item_ref(frame) {
-            Item::Class(class) => Some(class),
-            _ => None,
-        });
-        let frame_members = frame_class.into_iter().flat_map(|class| {
-            let methods = class.methods.iter().copied();
-            class.constructor.into_iter().chain(methods)
-        });
-        let global = (self.ctx.module_class_frames.get(&shell.name)).map(|(global, _)| *global);
-        let members = members
-            .chain(frame_members)
-            .chain(global)
-            .chain(frame)
-            .collect::<Vec<_>>();
-        for member in members {
-            if let Some(member_name) = self.member_item_name(member) {
-                self.reserve_item(&member_name, member);
+        let declared = std::mem::take(&mut self.only_declared);
+        // An item of another kind keeps its body.
+        if self.ctx.krate.items.len() == items.saturating_add(declared.len()) {
+            self.ctx.krate.bodies.truncate(bodies);
+        }
+        for (name, item) in declared.into_iter().filter(|_| lowered.is_ok()) {
+            if let Some(Item::Function(function)) =
+                (usize::try_from(item.0).ok()).and_then(|index| self.ctx.krate.items.get_mut(index))
+            {
+                function.body = None;
+            }
+            self.reserve_item(&name, item);
+        }
+        lowered
+    }
+
+    /// Declare the classes that the functions `names` of this module make.
+    ///
+    /// ```ts
+    /// export function size() { return Tree.size; }          // lowered first
+    /// function of(n: number) { return class { static size = n; }; }
+    /// class Tree extends of(3) {}
+    /// ```
+    pub(super) fn declare_made_classes(&mut self, program: &Program<'_>, names: &BTreeSet<String>) {
+        for (name, function) in module_functions(program) {
+            if !names.contains(name) || !function.makes_class() {
+                continue;
+            }
+            // The module's own lowering reports what is wrong with the function.
+            match function {
+                ConstFunction::Arrow(arrow) => {
+                    let known = self.items.get(name).copied();
+                    drop(self.only_declaring(|this| {
+                        this.arrow_function_const_declaration(name, arrow, None)
+                    }));
+                    match known {
+                        Some(item) => self.items.insert(name.to_owned(), item),
+                        None => self.items.remove(name),
+                    };
+                }
+                ConstFunction::Expression(function) => {
+                    drop(self.only_declaring(|this| {
+                        this.lower_function_declaration(function, name, None)
+                    }))
+                }
             }
         }
-        self.reserve_item(name, item);
-        Ok(())
     }
 
     /// Add the item of a class member, filling the one its class's shell reserved.
@@ -303,16 +318,6 @@ impl ModuleBuilder<'_> {
         };
         let name = self.symbol_text(symbol);
         self.declare_item(&name, item)
-    }
-
-    /// The name [`Self::declare_class_member`] declares the member `item` under.
-    fn member_item_name(&self, item: ItemId) -> Option<String> {
-        match self.item_ref(item) {
-            Item::Function(function) => Some(self.symbol_text(function.name)),
-            Item::MutableGlobal(global) => Some(self.symbol_text(global.name)),
-            Item::Class(class) => Some(self.symbol_text(class.name)),
-            _ => None,
-        }
     }
 
     /// The text of `symbol`.
@@ -366,6 +371,59 @@ fn module_class<'a>(statement: &'a Statement<'a>) -> Option<(&'a str, &'a Class<
         Declaration::ClassDeclaration(class) if !class.declare => {
             Some((class.id.as_ref()?.name.as_str(), class))
         }
+        _ => None,
+    }
+}
+
+/// The functions `program` declares or holds in a `const`, with their names.
+fn module_functions<'a>(
+    program: &'a Program<'a>,
+) -> impl Iterator<Item = (&'a str, ConstFunction<'a, 'a>)> {
+    let declared = ModuleBuilder::module_function_declarations(program).filter_map(|function| {
+        let name = function.id.as_ref()?.name.as_str();
+        (function.body.is_some()).then_some((name, ConstFunction::Expression(function)))
+    });
+    let held = module_constants(program)
+        .filter_map(|(name, init)| Some((name, ConstFunction::of(Some(init))?)));
+    declared.chain(held)
+}
+
+/// The names `program` declares with `const`, with what each holds.
+fn module_constants<'a>(
+    program: &'a Program<'a>,
+) -> impl Iterator<Item = (&'a str, &'a Expression<'a>)> {
+    (program.body.iter())
+        .filter_map(|statement| {
+            let declaration = match statement {
+                Statement::ExportDeclaration(export) => &export.declaration,
+                other => other.as_declaration()?,
+            };
+            match declaration {
+                Declaration::VariableDeclaration(variable) if variable.kind.is_const() => {
+                    Some(&variable.declarations)
+                }
+                _ => None,
+            }
+        })
+        .flatten()
+        .filter_map(|declarator| {
+            let name = declarator.id.get_identifier_name()?;
+            Some((name.as_str(), declarator.init.as_ref()?))
+        })
+}
+
+/// The function a call of which gives the class that `class` extends.
+fn base_maker<'a>(program: &'a Program<'a>, class: &'a Class<'a>) -> Option<&'a str> {
+    let mut base = class.heritage.as_ref()?.expression.without_parentheses();
+    if let Expression::Identifier(held) = base {
+        let (_, init) = module_constants(program).find(|(name, _)| held.name == *name)?;
+        base = init.without_parentheses();
+    }
+    match base {
+        Expression::CallExpression(call) => match &call.callee {
+            Expression::Identifier(maker) => Some(maker.name.as_str()),
+            _ => None,
+        },
         _ => None,
     }
 }

@@ -968,7 +968,7 @@ impl HirCtx {
         let early = self.module_graph.early_declarations(&order);
         self.early_declarations.clear();
         let mut due = Vec::new();
-        for (index, module) in early {
+        for (index, module) in self.module_graph.imported_first(early, &order) {
             let (Some(path), Some(importer), Some(key)) = (
                 paths.get(index),
                 paths.get(module.first_importer),

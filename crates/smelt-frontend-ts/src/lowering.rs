@@ -2007,6 +2007,9 @@ struct ModuleBuilder<'ctx> {
     enum_folding_scope: Option<(String, HashMap<String, ConstLiteral>)>,
     /// What the builder is lowering: see [`Stage`].
     stage: Stage,
+    /// The items added while something is only declared, each with the name it is
+    /// declared by (`module_init::class_shells`).
+    only_declared: Vec<(String, smelt_hir::ItemId)>,
     /// The bindings of this module an early read checks whose marker the
     /// module body has not set yet (`lowering::early_reads`).
     unmarked_bindings: std::collections::BTreeSet<String>,

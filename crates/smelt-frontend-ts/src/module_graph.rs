@@ -1108,6 +1108,33 @@ impl ModuleGraph {
         early
     }
 
+    /// The `early` modules of `order`, one after those it imports from, which a
+    /// declaration of it may need (`class Tree extends make(3)`).
+    pub(crate) fn imported_first(
+        &self,
+        mut early: BTreeMap<usize, EarlyDeclarations>,
+        order: &[ModuleKey],
+    ) -> Vec<(usize, EarlyDeclarations)> {
+        let mut sorted = Vec::new();
+        let mut open = early.keys().rev().copied().collect::<Vec<_>>();
+        let mut entered = HashSet::new();
+        while let Some(&index) = open.last() {
+            if let Some(importer) = order.get(index).filter(|_| entered.insert(index)) {
+                let imported = self.imported_declarations(importer);
+                open.extend(early.keys().rev().copied().filter(|at| {
+                    !entered.contains(at)
+                        && imported
+                            .iter()
+                            .any(|one| order.get(*at) == Some(&one.module))
+                }));
+                continue;
+            }
+            open.pop();
+            sorted.extend(early.remove_entry(&index));
+        }
+        sorted
+    }
+
     /// The declarations `importer` imports as values, with every member of a
     /// namespace it imports.
     fn imported_declarations(&self, importer: &ModuleKey) -> Vec<QualifiedExport> {
