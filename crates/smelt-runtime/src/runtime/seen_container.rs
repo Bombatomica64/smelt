@@ -150,7 +150,7 @@ impl<K, V> SmeltJsMap<K, V> {
     /// What `answer` makes of the map this one answers from, if there is one. Kept
     /// out of the accesses that ask, which are small enough to be compiled into a loop.
     #[inline]
-    fn when_seen<R>(&self, answer: impl FnOnce(SmeltSeenDict<K, V>) -> R) -> Option<R> { if self.holds_elsewhere() { self.answer_seen((), answer) } else { None } }
+    fn when_seen<R>(&self, answer: impl FnOnce(SmeltSeenDict<K, V>) -> R) -> Option<R> { if matches!(self.store.borrow().index, SmeltMapIndex::Elsewhere) { self.answer_seen((), answer) } else { None } }
     //~ `held` is the borrow of the one that asks, which ends here: a loop where it also
     //~ ends elsewhere reads the count of borrows back from memory each time.
     #[cold]
@@ -165,10 +165,10 @@ impl<K, V> SmeltJsMap<K, V> {
         drop(unused);
     }
     // @smelt:end
+    // @smelt:if held_entries
     /// Whether the entries of this map are held at another type than its own.
     #[inline]
     fn holds_elsewhere(&self) -> bool { matches!(self.store.borrow().index, SmeltMapIndex::Elsewhere) }
-    // @smelt:if held_entries
     /// What this map has for `key` where its entries are held at another type: the value as it is.
     #[inline]
     fn held_elsewhere(&self, key: &K) -> Option<SmeltUnknown> { self.when_seen(|wide| wide.entries.get(&(wide.key.widen)(key)).unwrap_or(SmeltUnknown::Undefined)) }
