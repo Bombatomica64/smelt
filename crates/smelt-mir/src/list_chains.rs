@@ -20,13 +20,13 @@
 //! It is a temporary with one reader, the next method, and it is made in the same
 //! block with nothing between the two that could do anything: closures and
 //! constants are all that stands there. The list walked is read later than in the
-//! source, so none of those closures may take it along. No callback has a parameter for the list
-//! its method walks (the third of `map`, the fourth of `reduce`).
+//! source, so none of those closures may take it along. No callback has a parameter for
+//! the list its method walks (the third of `map`, the fourth of `reduce`).
 //!
 //! # Turns nobody can tell
 //!
-//! The pieces of a chain are the callbacks of its methods. What a piece does is its [`Footprint`]; it is
-//! *quiet* when it writes nothing, shows nothing and ends. The chain is one loop if
+//! The pieces of a chain are the callbacks of its methods. What a piece does is its
+//! [`Footprint`], and that of a function it calls is part of it. A piece is *quiet* when it writes nothing, shows nothing and ends. The chain is one loop if
 //! (`proofs/src/Chain.antt`):
 //!
 //! * at most one piece is not quiet. Its runs stay in their order, and a quiet one
@@ -37,9 +37,8 @@
 //!   through with by then in the source. A first callback may: the source walks the
 //!   list as that one leaves it too. That of `Array.from(xs, f)` writes nothing, since
 //!   the source goes on to the items it adds;
-//! * where the end can stop early (`some`, `every`, `find`), that
-//!   piece is the last: items after the stop never reach the others, whose runs
-//!   would be missing.
+//! * where the end can stop early (`some`, `every`, `find`), that piece is the last: items
+//!   after the stop never reach the others, whose runs would be missing.
 //!
 //! What the last method is given besides, as the separator of `join`, is worked out
 //! before the loop. Where a piece in front of it is not quiet, it has to be a constant

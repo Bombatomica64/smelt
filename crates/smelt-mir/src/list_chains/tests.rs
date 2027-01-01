@@ -288,6 +288,74 @@ fn a_callback_with_a_name_may_be_any() -> Result<(), String> {
 }
 
 #[test]
+fn a_called_function_does_what_its_body_does() -> Result<(), String> {
+    check(&[
+        (
+            "(xs: Row[]): number[]",
+            "return xs.filter((r) => isOpen(r)).map((r) => r.id); } \
+             function isOpen(r: Row): boolean { return isMany(r.qty); } \
+             function isMany(n: number): boolean { return n > 2;",
+            1,
+        ),
+        (
+            "(xs: Row[]): string[]",
+            "return xs.filter((r) => check(r)).map((r) => log(r)).map((i) => `${i}`);",
+            1,
+        ),
+        // `take` writes what the first callback reads.
+        (
+            "(xs: Row[]): number[]",
+            "return xs.filter((r) => r.qty > 2).map((r) => take(r)); } \
+             function take(r: Row): number { r.qty = 0; return r.id;",
+            0,
+        ),
+        (
+            "(xs: Row[]): number[]",
+            "return xs.filter((r) => r.id > 2).map((r) => take(r)); } \
+             function take(r: Row): number { r.qty = 0; return r.id;",
+            1,
+        ),
+        // It calls itself, and may not end.
+        (
+            "(xs: Row[]): number[]",
+            "return xs.filter((r) => r.id > 2).map((r) => down(r.qty)); } \
+             function down(n: number): number { return n > 0 ? down(n - 1) : n;",
+            0,
+        ),
+        // A subclass has another `of`.
+        (
+            "(xs: Row[], by: Base): number[]",
+            "return xs.filter((r) => r.id > 2).map((r) => by.of(r)); } \
+             class Base { of(r: Row): number { return r.id; } } \
+             class Other extends Base { of(r: Row): number { r.id = 0; return 1; }",
+            0,
+        ),
+    ])
+}
+
+#[test]
+fn an_object_is_made_of_what_is_read() -> Result<(), String> {
+    check(&[
+        (
+            "(xs: Row[]): { id: number }[]",
+            "return xs.filter((r) => r.qty > 0).map((r) => ({ id: r.id }));",
+            1,
+        ),
+        (
+            "(xs: Row[]): { row: Row; label: string }[]",
+            "return xs.filter((r) => r.qty > 0).map((r) => ({ row: r, label: `${r.id}` }));",
+            1,
+        ),
+        // The object is new, and a row is still written.
+        (
+            "(xs: Row[]): { id: number }[]",
+            "return xs.filter((r) => r.qty > 0).map((r) => { r.qty = 0; return { id: r.id }; });",
+            0,
+        ),
+    ])
+}
+
+#[test]
 fn only_a_list_of_such_items_is_written() -> Result<(), String> {
     check(&[
         // `out` may be `xs`.

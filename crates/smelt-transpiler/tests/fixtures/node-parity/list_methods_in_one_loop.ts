@@ -1,4 +1,4 @@
-// List methods in a row, and loops over what they answer. Some are one loop in the
+// List methods in a row. Some are one loop in the
 // generated program; each prints what Node prints, in the same order.
 
 type Row = { id: number; qty: number; name: string; tags: string[] };
@@ -89,6 +89,106 @@ function throws(xs: Row[]): void {
   }
 }
 
+function isOpen(r: Row): boolean {
+  return atLeast(r.qty, 3);
+}
+
+function atLeast(n: number, least: number): boolean {
+  return n >= least;
+}
+
+function shown(r: Row): number {
+  console.log("shown", r.name);
+  return r.id;
+}
+
+function strictly(r: Row): boolean {
+  if (r.id === 3) throw new Error(`not ${r.name}`);
+  return r.qty > 0;
+}
+
+function keep(list: number[], n: number): number {
+  list.push(n);
+  return n;
+}
+
+function put(list: number[], at: number, n: number): number {
+  list[at] = n;
+  return n;
+}
+
+function close(r: Row): Row {
+  r.qty = 0;
+  return r;
+}
+
+function depth(n: number): number {
+  return n > 0 ? 1 + depth(n - 1) : 0;
+}
+
+class Scale {
+  of(r: Row): number {
+    return r.qty;
+  }
+}
+
+class Emptying extends Scale {
+  of(r: Row): number {
+    r.qty -= 1;
+    return r.qty;
+  }
+}
+
+// Callbacks that call a function of the program.
+function calls(xs: Row[], by: Scale): void {
+  console.log(xs.filter((r) => isOpen(r)).map((r) => r.name).join());
+  console.log(xs.filter((r) => isOpen(r)).map((r) => shown(r)).length);
+  console.log(xs.map((r) => shown(r)).map((i) => { console.log("then", i); return i; }).length);
+  console.log(xs.map((r) => shown(r)).some((i) => i > 1));
+  for (const run of [
+    () => xs.filter((r) => strictly(r)).map((r) => r.id).length,
+    () => xs.map((r) => shown(r)).filter((i) => i > 0).length,
+    () => xs.filter((r) => strictly(r)).map((r) => shown(r)).length,
+  ]) {
+    try {
+      console.log(run());
+    } catch (error) {
+      console.log((error as Error).message);
+    }
+  }
+  const kept: number[] = [];
+  console.log(xs.filter((r) => kept.length < 2).map((r) => keep(kept, r.id)), kept);
+  const slots = [0, 0, 0];
+  console.log(xs.filter((r) => slots[0] < 2).map((r) => put(slots, 0, r.id)), slots);
+  console.log(xs.filter((r) => r.id > 1).map((r) => put(slots, 1, r.id)), slots);
+  const ns = [1, 2, 3];
+  console.log(ns.filter((n) => n > 1).map((n) => keep(ns, n * 2)), ns);
+  console.log(ns.filter((n) => n > 1).map((n) => put(ns, 4, n * 3)), ns);
+  console.log(ns.map((n) => put(ns, 2, n + 5)).filter((n) => n > 6), ns);
+  console.log(xs.filter((r) => r.qty > 0).map((r) => depth(r.qty)));
+  console.log(xs.filter((r) => r.qty > 4).map((r) => by.of(r)), xs.map((r) => by.of(r)).join());
+  const next = xs.slice(1);
+  console.log(xs.filter((r) => r.qty > 0).map((r) => close(next[r.id % 3]!).id), xs.map((r) => r.qty));
+}
+
+type Entry = { row: Row; label: string; tags: string[] };
+
+// Callbacks that make an object, which has the record itself and not a copy.
+function objects(xs: Row[]): void {
+  console.log(xs.filter((r) => r.qty > 2).map((r) => ({ id: r.id })));
+  const out = xs.filter((r) => r.qty > 2).map((r): Entry => ({ row: r, label: `${r.id}:${r.name}`, tags: r.tags }));
+  console.log(out.length, out[0]!.row === xs[0], out[1]!.row === xs[2], out[0]!.tags === xs[0]!.tags);
+  out[0]!.row.qty = 50;
+  out[1]!.tags.push("new");
+  console.log(xs[0]!.qty, xs[2]!.tags);
+  const made = xs.map((r) => ({ row: r, id: r.id })).filter((e) => e.id > 1);
+  console.log(made[0]!.row === xs[1], made.map((e) => e.row).every((r, i) => r === xs[i + 1]));
+  const again = xs.map((r) => ({ key: r.name, size: r.tags.length })).filter((e) => e.size > 0);
+  again[0]!.size = 9;
+  console.log(again.map((e) => `${e.key}${e.size}`).join());
+  console.log(xs.filter((r) => r.qty > 2).map((r) => { r.qty = 1; return { id: r.id, qty: r.qty }; }), xs.map((r) => r.qty));
+}
+
 // A list of numbers with holes.
 function holes(): void {
   const xs: number[] = [1, 2];
@@ -145,6 +245,9 @@ ends(rows(), 2);
 order(rows());
 writes();
 throws(rows());
+calls(rows(), new Scale());
+calls(rows(), new Emptying());
+objects(rows());
 holes();
 const given = rows();
 more(given, { a: 1, b: 2, c: 3 }, (x) => { if (given.length < 20) given.push(given[0]); return x; });

@@ -24,23 +24,27 @@
 //! * does not throw. A throw is not rare in itself, but a piece that throws has
 //!   to be the only one that does anything, which [`Footprint::is_quiet`] is asked.
 //!
-//! A call may do anything, and a loop may not end.
+//! A static call is as the body of its callee does. Any other call may do anything: of a
+//! method that a subclass overrides, of a function held in a variable. So may a function
+//! that comes to call itself. A loop may not end.
 
 #![expect(
     clippy::redundant_pub_crate,
     reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
 )]
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Language, PrimitiveCastOp, Symbol, Type, TypeId, TypeInterner};
+use smelt_hir::{Language, PrimitiveCastOp, Symbol, Type, TypeId, TypeInterner, type_normalize};
 
 use crate::getters::makes_erased_getters;
 use crate::list_borrow::{ListWrites, closure_creators};
+use crate::list_escape::overridable_methods;
 use crate::opt::{Effects, capture_types};
 use crate::stored_fields::StoredFields;
 use crate::{
-    BasicBlock, BodyOwner, BuiltinFn, Callee, ClosureId, IndexBounds, LocalId, LocalInit,
+    BasicBlock, BodyOwner, BuiltinFn, Callee, ClosureId, Constant, IndexBounds, LocalId, LocalInit,
     LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
 };
 
@@ -237,6 +241,10 @@ pub(crate) struct Footprints<'a> {
     captures: Vec<Vec<TypeId>>,
     /// The fields that are only places in their object.
     fields: StoredFields,
+    /// The functions a call may reach another one than.
+    overridable: HashSet<usize>,
+    /// The bodies asked for. One that is still worked out may do anything.
+    known: RefCell<HashMap<BodyOwner, Footprint>>,
     /// Whether an object without a declared class may have a getter.
     has_getters: bool,
     /// The body that makes each closure.
@@ -268,6 +276,8 @@ impl<'a> Footprints<'a> {
             captures: capture_types(&mir.closures),
             fields: StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
             has_getters: makes_erased_getters(mir),
+            overridable: overridable_methods(mir),
+            known: RefCell::new(HashMap::new()),
         }
     }
 
@@ -287,6 +297,12 @@ impl<'a> Footprints<'a> {
 
     /// What one run of `body` does.
     fn body(&self, body: MirBody<'a>) -> Footprint {
+        if let Some(known) = self.known.borrow().get(&body.owner) {
+            return known.clone();
+        }
+        self.known
+            .borrow_mut()
+            .insert(body.owner, Footprint::anything());
         let mut found = Footprint::default();
         for block in body.blocks {
             found.add(&self.block(body, block));
@@ -297,6 +313,7 @@ impl<'a> Footprints<'a> {
         for cells in [&mut found.reads, &mut found.writes] {
             cells.variables.retain(|(owner, _)| *owner != body.owner);
         }
+        self.known.borrow_mut().insert(body.owner, found.clone());
         found
     }
 
@@ -393,6 +410,16 @@ impl<'a> Footprints<'a> {
     /// What calling `callee` does.
     fn callee(&self, body: MirBody<'a>, callee: &'a Callee, dest: LocalId) -> Footprint {
         match callee {
+            Callee::Static(id, _) => match self.mir.function(*id) {
+                Some(function)
+                    if !function.is_async
+                        && !function.is_generator
+                        && !self.overridable.contains(&id.index()) =>
+                {
+                    self.body(function.as_mir_body())
+                }
+                _ => Footprint::anything(),
+            },
             // It may show the whole of any object it is given. Python asks the object.
             Callee::Builtin(BuiltinFn::ConsoleLog { .. })
                 if !self.has_getters && !self.is_python(body) =>
@@ -406,9 +433,7 @@ impl<'a> Footprints<'a> {
                 found.add(&Footprint::showing());
                 found
             }
-            Callee::Static(..) | Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {
-                Footprint::anything()
-            }
+            Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => Footprint::anything(),
         }
     }
 
@@ -513,6 +538,9 @@ impl<'a> Footprints<'a> {
             {
                 Footprint::default()
             }
+            Rvalue::Dict(entries) => dest
+                .and_then(|local| self.new_object(body, local, entries))
+                .unwrap_or_else(Footprint::anything),
             // What it is given is all it reads.
             _ if dest.is_some_and(|local| effects.none(local, value)) => Footprint::default(),
             _ => Footprint::anything(),
@@ -577,6 +605,46 @@ impl<'a> Footprints<'a> {
         };
         found.add(&part);
         found
+    }
+
+    /// What filling the new object in `dest` with `entries` does. `None` where a value is
+    /// converted in a way that may do more than read it.
+    fn new_object(
+        &self,
+        body: MirBody<'a>,
+        dest: LocalId,
+        entries: &[(Operand, Operand)],
+    ) -> Option<Footprint> {
+        let types = &self.mir.types;
+        let object = types.get(body.local_decl(dest)?.ty)?;
+        let mut found = Footprint::default();
+        for (key, value) in entries {
+            let slot = match (object, key) {
+                (Type::Dict(_, item), _) if self.is_scalar(body, key) => *item,
+                (Type::Class { name, args }, Operand::Const(Constant::String(text)))
+                    if args.is_empty() =>
+                {
+                    let interface = self.mir.interfaces.iter().find(|it| it.name == *name)?;
+                    let mut fields = interface.fields.iter();
+                    let field = fields.find(|it| self.mir.symbols.get(it.name) == Some(text))?;
+                    type_normalize::peel_optional(types, field.ty).0
+                }
+                _ => return None,
+            };
+            let given = self.operand_type(body, value);
+            if given == Some(slot) || matches!(value, Operand::Const(_)) {
+                continue;
+            }
+            match (types.get(slot)?, types.get(given?)?) {
+                (Type::Unknown, held) if is_scalar(held) => {}
+                // Seen as `any`, it may be read whole.
+                (Type::Unknown, Type::Class { .. } | Type::List(_)) if !self.has_getters => {
+                    found.add(&Footprint::reading(Footprint::anything().reads));
+                }
+                _ => return None,
+            }
+        }
+        Some(found)
     }
 
     /// Whether `body` is Python's.

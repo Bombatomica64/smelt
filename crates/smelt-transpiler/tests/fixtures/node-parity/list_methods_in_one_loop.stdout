@@ -71,6 +71,82 @@ before 3
 before 4
 two
 Reduce of empty array with no initial value
+ada,cleo,dora
+shown ada
+shown cleo
+shown dora
+3
+shown ada
+shown bob
+shown cleo
+shown dora
+then 1
+then 2
+then 3
+then 4
+4
+shown ada
+shown bob
+shown cleo
+shown dora
+true
+not cleo
+shown ada
+shown bob
+shown cleo
+shown dora
+4
+not cleo
+[ 1, 2, 3, 4 ] [ 1, 2, 3, 4 ]
+[ 1, 2, 3, 4 ] [ 4, 0, 0 ]
+[ 2, 3, 4 ] [ 4, 4, 0 ]
+[ 4, 6 ] [ 1, 2, 3, 4, 6 ]
+[ 6, 9, 12, 18 ] [ 1, 2, 3, 4, 18 ]
+[ 7, 12, 9, 23 ] [ 1, 2, 23, 4, 18 ]
+[ 3, 1, 7, 5 ]
+[ 7, 5 ] 3,1,7,5
+[ 3, 4, 2, 3 ] [ 3, 0, 0, 0 ]
+ada,cleo,dora
+shown ada
+shown cleo
+shown dora
+3
+shown ada
+shown bob
+shown cleo
+shown dora
+then 1
+then 2
+then 3
+then 4
+4
+shown ada
+shown bob
+shown cleo
+shown dora
+true
+not cleo
+shown ada
+shown bob
+shown cleo
+shown dora
+4
+not cleo
+[ 1, 2, 3, 4 ] [ 1, 2, 3, 4 ]
+[ 1, 2, 3, 4 ] [ 4, 0, 0 ]
+[ 2, 3, 4 ] [ 4, 4, 0 ]
+[ 4, 6 ] [ 1, 2, 3, 4, 6 ]
+[ 6, 9, 12, 18 ] [ 1, 2, 3, 4, 18 ]
+[ 7, 12, 9, 23 ] [ 1, 2, 23, 4, 18 ]
+[ 3, 1, 7, 5 ]
+[ 6, 4 ] 2,0,5,3
+[ 3, 2, 3 ] [ 2, 0, 0, 3 ]
+[ { id: 1 }, { id: 3 }, { id: 4 } ]
+3 true true true
+50 [ 'z', 'new' ]
+true true
+ada9,cleo2,dora1
+[ { id: 1, qty: 1 }, { id: 3, qty: 1 }, { id: 4, qty: 1 } ] [ 1, 1, 1, 1 ]
 5 3
 3 2,3,,,6
 3 true 5
