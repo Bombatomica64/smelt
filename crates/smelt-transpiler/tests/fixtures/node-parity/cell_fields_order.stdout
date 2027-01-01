@@ -16,3 +16,7 @@ last
 {"label":"l","at":2,"tail":"t","last":2}
 first
 thrown
+before after
+{"label":"l","at":11,"tail":"t","last":112} 111
+[{"label":"n","at":2,"tail":"n+","last":1},{"label":"x","at":3,"tail":"x","last":3}] n+3
+{"label":"n+*","at":9,"tail":"n+*","last":8} n+*8

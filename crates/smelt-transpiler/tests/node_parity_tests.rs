@@ -2323,6 +2323,13 @@ fn cell_fields_in_a_hierarchy() -> TestResult {
     verify_node_parity("cell_fields_in_a_hierarchy")
 }
 
+/// Members named like the methods of a `Cell` or of an object's storage (`deref`,
+/// `borrow`, `swap`, `smelt_cells`), and classes named like the storage of another.
+#[test]
+fn cell_fields_named_like_storage() -> TestResult {
+    verify_node_parity("cell_fields_named_like_storage")
+}
+
 /// The object a write goes to is chosen before its value is computed, and the fields of a
 /// literal are computed in the order written, whichever of them have a `Cell`.
 #[test]

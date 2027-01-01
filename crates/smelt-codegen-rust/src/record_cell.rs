@@ -349,20 +349,31 @@ pub(crate) fn literal(
 
 /// The initializers `parts` where those of the `cells` are evaluated first, and the
 /// statements before them that evaluate the ones whose turn comes earlier.
+///
+/// An initializer of the `RefCell` is out of turn when a later one of a `Cell` could tell:
+/// one of the two acts, and the other acts or reads what that may change.
 fn bound_in_turn(parts: &[FieldInit], cells: &HashSet<String>) -> (String, Vec<FieldInit>) {
     let in_cell = |part: &FieldInit| cells.contains(&part.name);
-    let last_cell = parts.iter().rposition(|part| in_cell(part) && part.acts());
+    let is_out_of_turn = |at: usize, part: &FieldInit| {
+        !in_cell(part)
+            && part.has_a_turn()
+            && parts
+                .iter()
+                .skip(at)
+                .any(|later| in_cell(later) && later.has_a_turn() && (part.acts() || later.acts()))
+    };
     let early = parts
         .iter()
-        .take(last_cell.unwrap_or(0))
-        .rposition(|part| !in_cell(part) && part.acts())
-        .map_or(0, |last| last.saturating_add(1));
+        .enumerate()
+        .rev()
+        .find(|(at, part)| is_out_of_turn(*at, part))
+        .map_or(0, |(last, _)| last.saturating_add(1));
     let mut before = String::new();
     let in_turn = parts
         .iter()
         .enumerate()
         .map(|(at, part)| {
-            if at >= early || !part.acts() {
+            if at >= early || !part.has_a_turn() {
                 return part.clone();
             }
             let bound = format!("smelt_own_{}", part.name.trim_start_matches("r#"));

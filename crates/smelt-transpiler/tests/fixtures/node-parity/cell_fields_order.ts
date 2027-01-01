@@ -75,3 +75,36 @@ function failed(from: any): string {
   try { return read(from).label; } catch { return "thrown"; }
 }
 console.log(failed({ get label() { console.log("first"); return "l"; }, get at() { throw new Error("at"); }, get tail() { console.log("never"); return "t"; } }));
+// a field that only reads is read in its turn too: a getter of a later field, or of an
+// earlier one, changes what it reads
+interface Held { cb: () => string; at: number }
+class Own {
+  cb: () => string = () => "before";
+  n = 1;
+  told: any = {};
+  early(): Held { const held: Held = { cb: this.cb, at: this.told.at }; held.at++; return held; }
+  late(): Made { const late: Made = { label: this.told.label, at: this.n, tail: this.told.tail, last: this.n }; late.last++; return late; }
+}
+const own = new Own();
+own.told = {
+  get at() { own.cb = () => "after"; return 1; },
+  get label() { own.n += 10; return "l"; },
+  get tail() { own.n += 100; return "t"; },
+};
+console.log(own.early().cb(), own.cb());
+console.log(JSON.stringify(own.late()), own.n);
+// the same for variables, parameters and typed getters
+function turns(name: string, count: number): void {
+  const show = (): string => name + count;
+  const untyped: any = { get at() { name += "+"; return 1; }, get label() { count += 1; return "x"; } };
+  const first: Made = { label: name, at: untyped.at, tail: name, last: count };
+  const second: Made = { label: untyped.label, at: count, tail: untyped.label, last: count };
+  first.at++;
+  second.at++;
+  console.log(JSON.stringify([first, second]), show());
+  const typed: Made = { get label() { name += "*"; return name; }, get at() { count += 5; return count; }, tail: "", last: 0 };
+  const third: Made = { label: typed.label, at: typed.at, tail: name, last: count };
+  third.at++;
+  console.log(JSON.stringify(third), show());
+}
+turns("n", 1);

@@ -1019,6 +1019,15 @@ impl FieldInit {
     pub(crate) fn acts(&self) -> bool {
         may_act(&self.value)
     }
+
+    /// Whether the value depends on when it is evaluated: it [acts](Self::acts), or it
+    /// reads an object or a shared variable that another initializer may change.
+    pub(crate) fn has_a_turn(&self) -> bool {
+        self.acts()
+            || [".borrow()", ".get()"]
+                .iter()
+                .any(|read| self.value.contains(read))
+    }
 }
 
 /// Whether evaluating the expression `text` may run code of the program or throw.
