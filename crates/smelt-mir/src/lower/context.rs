@@ -46,6 +46,8 @@ pub(super) struct LoweringCtx<'hir> {
     pub(super) rebound_host_classes: &'hir HashSet<Symbol>,
     /// See [`crate::Mir::objects_convert_themselves`].
     pub(super) objects_convert_themselves: bool,
+    /// See [`super::unread_descriptions`].
+    pub(super) descriptions_are_read: bool,
     /// See [`super::element_absences`].
     pub(super) element_absences: &'hir HashMap<TypeId, TypeId>,
     /// The HIR body being lowered.
@@ -192,6 +194,8 @@ pub(super) struct LoweringShared<'hir> {
     pub(super) rebound_host_classes: &'hir HashSet<Symbol>,
     /// See [`crate::Mir::objects_convert_themselves`].
     pub(super) objects_convert_themselves: bool,
+    /// See [`super::unread_descriptions`].
+    pub(super) descriptions_are_read: bool,
     /// See [`super::element_absences`].
     pub(super) element_absences: &'hir HashMap<TypeId, TypeId>,
     /// Numeric type used for generated index-based loop counters.
@@ -423,6 +427,7 @@ impl<'hir> LoweringCtx<'hir> {
             languages: shared.languages,
             rebound_host_classes: shared.rebound_host_classes,
             objects_convert_themselves: shared.objects_convert_themselves,
+            descriptions_are_read: shared.descriptions_are_read,
             element_absences: shared.element_absences,
             body,
             function,

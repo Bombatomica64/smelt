@@ -33,7 +33,7 @@ use crate::{EmitError, emitter::EmitContext, generic_bindings};
 /// appended by the caller, not added here: `SmeltKey` for a parameter used
 /// as a map key (see [`map_key_bounds`]) and the generated
 /// `F{n}: Fn(..) + ?Sized` callback bounds are both of that kind.
-const GENERATED_TYPE_PARAM_BOUNDS: &str =
+pub(crate) const GENERATED_TYPE_PARAM_BOUNDS: &str =
     "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
 
 /// The same set in a program without the erased carrier: the erasure traits
@@ -197,6 +197,22 @@ pub(crate) fn interface_impl_generics_text(
         })
         .collect::<Result<Vec<_>, EmitError>>()?;
     Ok(carried_generics_text(context, interface.name, params))
+}
+
+/// The bounds of a type parameter that is a type argument of the record `owner`, in a
+/// function that shows one at other arguments.
+pub(crate) fn view_param_bounds(mir: &Mir, context: &EmitContext, owner: Symbol) -> String {
+    let mut bounds = vec![generated_type_param_bounds(context.demand())];
+    if let Some(interface) = mir.interface_named(owner) {
+        for param in &interface.type_params {
+            let keys_a_map = interface_type_param_used_as_map_key(mir, interface, param.name);
+            bounds.extend(
+                map_key_bounds(context, keys_a_map, param.name)
+                    .filter(|bound| !bounds.contains(bound)),
+            );
+        }
+    }
+    bounds.join(" + ")
 }
 
 /// Render the generic argument suffix for a class, such as `<T>`.
@@ -1270,7 +1286,6 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
     // `extends` chain cubic). Not by its rendering: two symbols that render
     // alike are two fields, which the name plan renames apart
     // (`names::RustNames::field`), where keying by rendering merged them.
-    let _ = mir;
     let mut fields: Vec<MirField> = Vec::new();
     let mut slots: HashMap<Symbol, usize> = HashMap::new();
     for field in &interface.fields {
@@ -1284,7 +1299,20 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
             fields.push(field.clone());
         }
     }
+    in_key_order(mir, &mut fields);
     fields
+}
+
+/// Puts `fields` in the order JavaScript lists the keys of an object in: those
+/// that are an array index first, by number, then the others as declared.
+pub(crate) fn in_key_order(mir: &Mir, fields: &mut [MirField]) {
+    fields.sort_by_key(|field| {
+        mir.names
+            .get(field.name)
+            .or_else(|| mir.symbols.get(field.name))
+            .and_then(crate::json_typed::array_index_key)
+            .unwrap_or(u32::MAX)
+    });
 }
 
 /// The field `name` of [`effective_interface_fields`], without the others: a

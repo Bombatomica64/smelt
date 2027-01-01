@@ -353,6 +353,9 @@ impl FunctionEmitter<'_> {
                 ))
             }
             (ContainerStep::Set, Type::Set(held), Type::Set(wanted)) => {
+                if let Some(seen) = self.write_seen(value, &[(*held, *wanted)], scope)? {
+                    return Ok(seen);
+                }
                 let member = self.rendered_at_type(&item, *held, *wanted, scope)?;
                 RustExpr::opaque(format!(
                     "{}.iter().map(|smelt_value| {}).collect::<{}>()",
@@ -602,6 +605,9 @@ impl FunctionEmitter<'_> {
                 self.rendered_at_type(&read, held, *to, scope)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if wanted.is_empty() {
+            return Ok(RustExpr::atom(crate::stdlib::empty_tuple(self.mir)));
+        }
         Ok(RustExpr::atom(format!(
             "{{ let smelt_tuple_values = {}.to_vec(); {} }}",
             value.tight(),
@@ -698,6 +704,14 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("internal: two dictionaries were expected"));
         };
+        if matches!(
+            (from, types.get(target)),
+            (Type::JsMap(..), Some(Type::JsMap(..)))
+        ) && let Some(seen) =
+            self.write_seen(value, &[(*held_key, *key), (*held, *wanted)], scope)?
+        {
+            return Ok(seen);
+        }
         let kept = if matches!(from, Type::Dict(..)) {
             self.kept_entry_at(*held_key, *held, *wanted, scope)?
         } else {
@@ -731,6 +745,113 @@ impl FunctionEmitter<'_> {
             key_text.delimited(),
             item.delimited()
         )))
+    }
+
+    /// The `Map` or `Set` `value` as the same one at other types, each of `parts`
+    /// a type it holds and the one it is seen at (`runtime/seen_container.rs`).
+    /// `None` where one of them does not cross the erased carrier as it is: the
+    /// entries are then converted to a container of their own. So they are where one is a
+    /// record seen in place, which the erased carrier would copy, and in a Python
+    /// body, where a type argument is invariant: no handle there is one at other types.
+    fn write_seen(
+        &self,
+        value: &RustExpr,
+        parts: &[(TypeId, TypeId)],
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if crate::runtime_prelude::flag(self.context, "live_containers") != Some(true)
+            || self.function.language == smelt_hir::Language::Python
+            || !parts
+                .iter()
+                .all(|(held, wanted)| self.crosses_whole(*held, *wanted))
+            || parts
+                .iter()
+                .any(|(held, wanted)| self.holds_seen_record(*held, *wanted))
+        {
+            return Ok(None);
+        }
+        let crossings = |types: &[TypeId], is_held: bool| -> Result<String, EmitError> {
+            let each = types
+                .iter()
+                .map(|ty| self.seen_crossing_text(*ty, is_held, scope))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(match each.as_slice() {
+                [only] => only.clone(),
+                several => format!("({})", several.join(", ")),
+            })
+        };
+        let (held, wanted): (Vec<_>, Vec<_>) = parts.iter().copied().unzip();
+        Ok(Some(RustExpr::chain(format!(
+            "{}.smelt_seen_at({}, {})",
+            value.cloned_value().tight(),
+            crossings(&held, true)?,
+            crossings(&wanted, false)?
+        ))))
+    }
+
+    /// Whether a value of type `held` read through the erased carrier at `wanted`
+    /// is that value.
+    ///
+    /// An instance of a class is one only at its own class: read as an interface, or as
+    /// a class it extends, it is a copy. So a pair in which only that can be meant, a
+    /// class of one side among the records that the other side does not have, is not
+    /// whole.
+    pub(in crate::emitter) fn crosses_whole(&self, held: TypeId, wanted: TypeId) -> bool {
+        let converts = |ty: TypeId| {
+            super::record::type_round_trips_with(
+                self.mir,
+                self.context,
+                ty,
+                &std::collections::HashSet::new(),
+            )
+        };
+        let has = |ty: TypeId, is_wanted: &dyn Fn(&Type) -> bool| {
+            crate::classes::type_holds(
+                self.mir,
+                ty,
+                crate::classes::NominalStorage::Opaque,
+                is_wanted,
+            )
+        };
+        // A record of `one` that `other` does not have, of any kind or of a class.
+        let alone = |one: TypeId, other: TypeId, of_class: bool| {
+            has(one, &|part| {
+                matches!(part, Type::Class { name, .. } if !of_class || self.mir.has_class(*name))
+                    && !has(other, &|own| own == part)
+            })
+        };
+        let differs = alone(held, wanted, false) && alone(wanted, held, false);
+        let has_class = alone(held, wanted, true) || alone(wanted, held, true);
+        converts(held) && converts(wanted) && !(differs && has_class)
+    }
+
+    /// How a value of type `ty` crosses to the erased carrier and back: a
+    /// `SmeltSeenCrossing`, or the two functions of one where the container `is_held`
+    /// at that type. The container then says what the type is: a union of a generic
+    /// item is named here at arguments the value was not built with.
+    fn seen_crossing_text(
+        &self,
+        ty: TypeId,
+        is_held: bool,
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        let erase = self.element_erasure_closure(ty, "smelt_value")?;
+        if is_held {
+            return Ok(match erase {
+                Some(own) => format!("({own}, {})", self.element_restores(&[ty], scope)?),
+                None => "(SmeltSharedErasure::smelt_shared_erasure, \
+                         SmeltFromUnknown::smelt_from_unknown)"
+                    .to_owned(),
+            });
+        }
+        let seen = self.rust_type(ty, false, &scope.substitution())?;
+        Ok(match erase {
+            Some(own) => format!(
+                "SmeltSeenCrossing::<{seen}>::new({own}, {})",
+                self.element_restores(&[ty], scope)?
+            ),
+            None => format!("SmeltSeenCrossing::<{seen}>::of()"),
+        })
     }
 }
 

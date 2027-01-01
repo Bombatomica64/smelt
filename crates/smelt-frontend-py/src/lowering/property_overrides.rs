@@ -63,6 +63,11 @@ impl ProgramClasses {
             asked.into_iter().filter(|attribute| is_behind_method(attribute)).cloned().chain(properties).collect()
         }).contains(name)
     }
+
+    /// Whether a value of no static type is asked for the attribute `name`.
+    fn is_asked_of_values(&self, name: &str) -> bool {
+        self.types.iter().any(|(_, _, types)| types.asks_untyped_for(name))
+    }
 }
 
 impl ModuleBuilder<'_> {
@@ -110,6 +115,7 @@ impl ModuleBuilder<'_> {
             }
         }
         functions.extend(self.protocol_accessors(class, own, span)?);
+        functions.extend(self.class_attribute_readers(class, span)?);
         Ok(functions)
     }
 
@@ -124,7 +130,7 @@ impl ModuleBuilder<'_> {
         attributes.extend(kept);
         for (name, read_ty, write_ty) in attributes {
             let text = self.ctx.krate.symbols.get(name).unwrap_or_default();
-            if !self.program_classes.is_asked_of_protocols(text) {
+            if !self.program_classes.is_asked_of_protocols(text) && !self.program_classes.is_asked_of_values(text) {
                 continue;
             }
             let attribute = OverriddenAttribute { owner: class.0, name, storage: read_ty, may_be_unset: false, read_ty, write_ty };
@@ -134,6 +140,35 @@ impl ModuleBuilder<'_> {
             }
         }
         Ok(functions)
+    }
+
+    /// The methods by which a value of no static type reads the attributes that `class`
+    /// itself keeps for all its instances.
+    fn class_attribute_readers(&mut self, class: (Symbol, TypeId), span: Span) -> Result<Vec<ItemId>, SmeltError> {
+        let own = self.class_item_named(class.0).map_or_default(|item| item.static_fields.iter().map(|field| (field.name, field.ty)).collect::<Vec<_>>());
+        let mut functions = Vec::new();
+        for (name, ty) in own {
+            let text = self.ctx.krate.symbols.get(name).unwrap_or_default();
+            if self.program_classes.is_asked_of_values(text) && self.field_type_on_class(class.0, name).is_none() {
+                let attribute = OverriddenAttribute { owner: class.0, name, storage: ty, may_be_unset: false, read_ty: ty, write_ty: None };
+                let read = crate::protocol_accessors::protocol_accessors(&mut self.ctx.krate, name).read;
+                functions.push(self.property_override(class, &attribute, (read, false), span)?);
+            }
+        }
+        for name in self.asked_methods(class.0) {
+            functions.push(self.method_reader(class, &name, span)?);
+        }
+        Ok(functions)
+    }
+
+    /// The methods that `class` writes and a value of no static type is asked for, but
+    /// not to call them.
+    fn asked_methods(&self, class: Symbol) -> Vec<String> {
+        let written = self.ctx.krate.symbols.get(class).and_then(|name| self.class_methods.get(name));
+        let names = written.into_iter().flat_map(HashMap::keys);
+        let mut asked = names.filter(|name| self.program_classes.is_asked_of_values(name) && !self.program_classes.writes_property(name)).cloned().collect::<Vec<_>>();
+        asked.sort_unstable();
+        asked
     }
 
     /// The type of the value in `field` of `class`.
@@ -171,7 +206,7 @@ impl ModuleBuilder<'_> {
             attribute.storage
         };
         let body_id = self.ctx.krate.push_body(body);
-        Ok(self.ctx.krate.push_item(Item::Function(Function {
+        let item = self.ctx.krate.push_item(Item::Function(Function {
             name: method,
             span,
             type_params: Vec::new(),
@@ -184,7 +219,14 @@ impl ModuleBuilder<'_> {
             is_test: false,
             body: Some(body_id),
             owner: FunctionOwner::ClassMethod { class: class.0, method },
-        })))
+        }));
+        if stores {
+            // `None` is a value to store, not one left out.
+            let parameters = [("self".to_owned(), false), ("value".to_owned(), false)];
+            let shape = smelt_hir::PyCallShape { parameters: parameters.into(), positional: 2, ..smelt_hir::PyCallShape::default() };
+            self.ctx.krate.python_methods.push((item, smelt_hir::PyMethodParameters { shape, none_by_default: vec![false, false] }));
+        }
+        Ok(item)
     }
 
     /// Whether the class of `class_ty` itself has a field `name`.
@@ -208,6 +250,13 @@ impl ModuleBuilder<'_> {
         if self.keeps_attribute(class_ty, attribute.name) {
             let owner = body.push_expr(HirExpr { kind: ExprKind::Local(receiver), ty: class_ty, span });
             return self.attribute_read(owner, attribute.name, span, body);
+        }
+        let owner = body.push_expr(HirExpr { kind: ExprKind::Local(receiver), ty: class_ty, span });
+        // A subclass may have a property of the name.
+        let is_own = matches!(self.ctx.krate.types.get(class_ty), Some(Type::Class { name, .. }) if *name == attribute.owner);
+        let is_shared = is_own && self.class_item_named(attribute.owner).is_some_and(|item| item.static_fields.iter().any(|field| field.name == attribute.name));
+        if is_shared && let Some(read) = self.looked_up_in_class(owner, attribute.name, span, body) {
+            return Ok(read);
         }
         Ok(Self::property_place((receiver, attribute.name), attribute.read_ty, span, body))
     }

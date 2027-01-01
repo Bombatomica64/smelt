@@ -10,13 +10,18 @@ use crate::verified_program;
 /// `tuple[A, *Ts]` parameters and results, `Callable[[*Ts], R]` given
 /// functions, builtins and lambdas, async functions, aliases, `Unpack`.
 ///
-/// Types: a form of the function for each number of items, generic over each.
+/// Types: a form of the function for each number of items, generic over each. No
+/// call binds by what a function is described with, so none is described.
 #[test]
 fn type_var_tuple_functions() -> TestResult {
     let program = verified_program("type_var_tuple_functions")?;
     ensure(
         program.contains("(a__0: Ts__0) -> (Ts__0,)"),
         format!("the items of `*a: *Ts` are not parameters of their types:\n{program}"),
+    )?;
+    ensure(
+        !program.contains("described"),
+        "a function is described, and no call reads it",
     )
 }
 

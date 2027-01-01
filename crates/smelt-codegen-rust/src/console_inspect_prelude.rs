@@ -321,6 +321,12 @@ impl InspectedInstance {
     }
 }
 
+/// The impl of a type that is printed as the untyped value it becomes.
+pub(crate) fn erased_impl_text(rust_name: &str) -> String {
+    let body = " SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth) ";
+    inspect_impl_text(rust_name, None, body, "")
+}
+
 /// Render `impl SmeltInspect` for one generated record struct.
 ///
 /// `instance` says whose class name and fields are drawn. `identity` selects

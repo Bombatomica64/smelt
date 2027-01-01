@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14660,
+      "concrete": 14659,
       "generic": 352,
-      "erased": 3296
+      "erased": 3298
     },
     "reads": {
       "concrete": 2209,
@@ -542,7 +542,7 @@
       "values": {
         "concrete": 116,
         "generic": 21,
-        "erased": 60
+        "erased": 61
       },
       "reads": {
         "concrete": 42,
@@ -1186,9 +1186,9 @@
     },
     "src/utils/html.ts": {
       "values": {
-        "concrete": 152,
+        "concrete": 151,
         "generic": 0,
-        "erased": 30
+        "erased": 31
       },
       "reads": {
         "concrete": 10,

@@ -1,0 +1,31 @@
+copy 1
+copy size 2
+keys one
+values 1
+entries one,1
+array from one,1
+forEach one1
+forEach keys onek
+for skip 1
+overwrite [["one",1],["k",2]]
+delete [["one",1]]
+clone 1
+set copy true
+set items 1
+set size 2
+set each 1
+iterator 1
+one 1
+k x
+Map(2) { 'one' => 1, 'k' => 'x' }
+1
+x
+one 1
+k x
+x false 2
+2 1
+x
+1
+x
+Set(2) { 1, 'x' }
+true 2 1,x

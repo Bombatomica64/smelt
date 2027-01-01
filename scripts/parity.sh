@@ -4,7 +4,8 @@
 #   scripts/parity.sh <suite> [test name filter or libtest option...]
 #   scripts/parity.sh changed [--list | --all]
 #
-#   suite    node_parity_tests, python_parity_tests or import_binding_tests
+#   suite    node_parity_tests, python_parity_tests, import_binding_tests, or cli: the
+#            command-line tests
 #   changed  what did my edit change? Generates the program of every test of the three
 #            suites and looks it up among those that passed, on main or on this
 #            machine. Of the tests whose program is not there it runs the fewest that
@@ -31,7 +32,7 @@ read -ra cargo <<<"${SMELT_CARGO:-cargo}"
 suites=(node_parity_tests python_parity_tests import_binding_tests)
 usage() { sed -n '2,/^set -/{/^set -/d;s/^# \{0,1\}//p}' "$0" >&2; exit 2; }
 case "${1:-}" in
-  node_parity_tests | python_parity_tests | import_binding_tests) suites=("$1") ;;
+  node_parity_tests | python_parity_tests | import_binding_tests | cli) suites=("$1") ;;
   changed) case "${2:-}" in "" | --list | --all) ;; *) usage ;; esac ;;
   *) usage ;;
 esac

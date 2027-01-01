@@ -42,13 +42,14 @@ module examples/typescript/end-to-end/186_nested_body_statement_sinks/input.ts (
 interned types
   t0 = Float
   t1 = fn(Float) -> Float
-  t2 = Bool
-  t3 = K
-  t4 = Optional<Float>
-  t5 = None
-  t6 = fn(Float, Optional<Float>) -> Float
-  t7 = Counter
-  t8 = Scaled
-  t9 = C
-  t10 = Pair
-  t11 = fn(Float) -> Float
+  t2 = String
+  t3 = Bool
+  t4 = K
+  t5 = Optional<Float>
+  t6 = None
+  t7 = fn(Float, Optional<Float>) -> Float
+  t8 = Counter
+  t9 = Scaled
+  t10 = C
+  t11 = Pair
+  t12 = fn(Float) -> Float

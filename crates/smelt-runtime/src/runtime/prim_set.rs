@@ -37,6 +37,10 @@
 pub struct SmeltPrimSetStore<T> {
     entries: SmeltSlots<T>,
     index: ::std::collections::HashMap<T, usize>,
+    // @smelt:if live_containers
+    //~ The set this one answers from in place of its own members (`seen_container.rs`).
+    seen: Option<Box<SmeltSeenMembers<T>>>,
+    // @smelt:end
 }
 
 pub struct SmeltPrimSet<T> {
@@ -52,10 +56,10 @@ impl<T> SmeltPrimSet<T> {
     //~ The positions of the members, read live (see `SmeltJsMap::smelt_next_position`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_position(from); } /*@end*/self.store.borrow().entries.next_position(from) }
+    fn smelt_next_position(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_position(from); } /*@end*/let found = self.store.borrow().entries.next_position(from); /*@if live_containers*/if found == usize::MAX && let Some(answer) = self.when_seen(|wide| wide.next(from)) { return answer; } /*@end*/found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_at(position).map(|member| wide.member.read(&member)); } /*@end*/self.store.borrow().entries.at(position).cloned() }
+    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_at(position).map(|member| wide.member.read(&member)); } /*@end*/let found = self.store.borrow().entries.at(position).cloned(); /*@if live_containers*/if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.members.smelt_member_at(position).and_then(|member| wide.member.walked(&member))) { return answer; } /*@end*/found }
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
@@ -63,40 +67,40 @@ impl<T> SmeltPrimSet<T> {
     //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_slot(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_slot(from); } /*@end*/self.store.borrow().entries.next_slot(from) }
+    fn smelt_next_slot(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_slot(from); } /*@end*/let found = self.store.borrow().entries.next_slot(from); /*@if live_containers*/if found == usize::MAX && let Some(answer) = self.when_seen(|wide| wide.next(from)) { return answer; } /*@end*/found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_in(slot).map(|member| wide.member.read(&member)); } /*@end*/self.store.borrow().entries.get(slot).cloned() }
+    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_in(slot).map(|member| wide.member.read(&member)); } /*@end*/let found = self.store.borrow().entries.get(slot).cloned(); /*@if live_containers*/if found.is_none() && let Some(answer) = self.when_seen(|wide| wide.members.smelt_member_in(slot).and_then(|member| wide.member.walked(&member))) { return answer; } /*@end*/found }
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_in(&self, slot: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_in(slot).map(|member| (member.clone(), member)) }
     // @smelt:end
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
 // @smelt:if py_wide
-    fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(SmeltPyCell::new(SmeltPrimSetStore { entries: SmeltSlots::new(), index: ::std::collections::HashMap::new() })) } }
+    fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(SmeltPyCell::new(SmeltPrimSetStore { entries: SmeltSlots::new(), index: ::std::collections::HashMap::new()/*@if live_containers*/, seen: None/*@end*/ })) } }
 // @smelt:else
-//=     fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPrimSetStore { entries: SmeltSlots::new(), index: ::std::collections::HashMap::new() })) } }
+//=     fn with_id(id: usize) -> Self { Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPrimSetStore { entries: SmeltSlots::new(), index: ::std::collections::HashMap::new()/*@if live_containers*/, seen: None/*@end*/ })) } }
 // @smelt:end
-    fn len(&self) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.len(); } /*@end*/self.store.borrow().entries.len() }
-    fn is_empty(&self) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.is_empty(); } /*@end*/self.store.borrow().entries.is_empty() }
+    fn len(&self) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.len(); } /*@end*/let found = self.store.borrow().entries.len(); /*@if live_containers*/if found == 0 && let Some(answer) = self.when_seen(|wide| wide.members.len()) { return answer; } /*@end*/found }
+    fn is_empty(&self) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.is_empty(); } /*@end*/let found = self.store.borrow().entries.is_empty(); /*@if live_containers*/if found && let Some(answer) = self.when_seen(|wide| wide.members.is_empty()) { return answer; } /*@end*/found }
 }
 
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSet<T> {
     //~ A NEW set with the same members in the same order: its own id and its
     //~ own store, so later writes to either set leave the other unchanged.
 // @smelt:if py_wide
-    fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltPyCell::new(self.store.borrow().clone())) } }
+    fn fresh_copy(&self) -> Self where T: 'static { /*@if live_containers*/if let Some(seen) = self.seen_set() { let members = ::std::rc::Rc::clone(&seen.members); return Self::smelt_copied_over(seen, members.iter()); } /*@end*/Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltPyCell::new(self.store.borrow().clone())) } }
 // @smelt:else
-//=     fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+//=     fn fresh_copy(&self) -> Self where T: 'static { /*@if live_containers*/if let Some(seen) = self.seen_set() { let members = ::std::rc::Rc::clone(&seen.members); return Self::smelt_copied_over(seen, members.iter()); } /*@end*/Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
 // @smelt:end
     //~ The members, in insertion order, as an owned snapshot.
-    fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/self.store.borrow().index.contains_key(value) }
+    fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() }
+    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let store = self.store.borrow(); /*@if live_containers*/if store.seen.is_some() { let own = value.clone(); return self.answer_seen(store, move |wide| wide.contains(&own)).unwrap_or(false); } /*@end*/store.index.contains_key(value) }
     //~ `add` on an element already present is a no-op in JS, and in
     //~ particular does NOT move it to the end of the iteration order.
-    fn insert(&self, value: T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.insert(&value); } /*@end*/let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }
-    fn remove(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.remove(value); } /*@end*/let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { return false }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
-    fn clear(&self) { /*@if py_wide*/if let Some(wide) = self.wide_set() { let mut held = wide.members; return held.clear(); } /*@end*/let mut store = self.store.borrow_mut(); store.entries.clear(); store.index.clear(); }
+    fn insert(&self, value: T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.insert(&value); } /*@end*/let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } /*@if live_containers*/if store.seen.is_some() { drop(store); return self.when_seen(|wide| wide.insert(&value)).unwrap_or(false); } /*@end*/let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }
+    fn remove(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.remove(value); } /*@end*/let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { /*@if live_containers*/if store.seen.is_some() { drop(store); return self.when_seen(|wide| wide.remove(value)).unwrap_or(false); } /*@end*/return false; }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
+    fn clear(&self) { /*@if py_wide*/if let Some(wide) = self.wide_set() { let mut held = wide.members; return held.clear(); } /*@end*//*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.members.clear()) { return answer; } /*@end*/let mut store = self.store.borrow_mut(); store.entries.clear(); store.index.clear(); }
     fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }
     fn is_subset(&self, other: &Self) -> bool { self.iter().all(|value| other.contains(&value)) }
@@ -114,8 +118,8 @@ impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPrimSet<T> { fn fmt(&self,
 impl<T> Default for SmeltPrimSet<T> { fn default() -> Self { Self::new() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash, const N: usize> From<[T; N]> for SmeltPrimSet<T> { fn from(values: [T; N]) -> Self { values.into_iter().collect() } }
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> ::std::iter::FromIterator<T> for SmeltPrimSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { let mut set = Self::new(); set.extend(iter); set } }
-impl<T: Clone> IntoIterator for SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { match ::std::rc::Rc::try_unwrap(self.store) { Ok(store) => store.into_inner().entries.into_vec().into_iter(), Err(store) => store.borrow().entries.to_vec().into_iter() } } }
-impl<T: Clone> IntoIterator for &SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.to_vec().into_iter() } }
+impl<T: Clone> IntoIterator for SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/match ::std::rc::Rc::try_unwrap(self.store) { Ok(store) => store.into_inner().entries.into_vec().into_iter(), Err(store) => store.borrow().entries.to_vec().into_iter() } } }
+impl<T: Clone> IntoIterator for &SmeltPrimSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() } }
 //~ Two sets are equal when they hold the same members, as JS structural
 //~ comparison helpers (`isEqual`) expect; `===` identity is answered by
 //~ the `id` field through `reference_identity_expr`, not by this impl.
@@ -136,9 +140,9 @@ impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltPrimSet<T> { /*@if n
 impl<T: Clone> SmeltPrimSet<T> {
     //~ The erased `__smelt_set` marker object, each member erased by `erase`
     //~ (see `SmeltJsMap::into_smelt_unknown_with`).
-    fn into_smelt_unknown_with(self, erase: &dyn Fn(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let members = self.into_iter().map(erase).collect::<Vec<_>>(); let object = Vec::from([("__smelt_set".to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), members)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
+    fn into_smelt_unknown_with(self, erase: &dyn Fn(T) -> SmeltUnknown) -> SmeltUnknown { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| smelt_erased_set_object(self.id, false, &*wide.members)) { return answer; } /*@end*/let id = self.id; let members = self.into_iter().map(erase).collect::<Vec<_>>(); let object = Vec::from([("__smelt_set".to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), members)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
 }
 /// Recover a primitive `Set` from its erased array, or a `SmeltJsSet` marker.
-impl<T: SmeltFromUnknown + Clone + ::std::cmp::Eq + ::std::hash::Hash + 'static> SmeltFromUnknown for SmeltPrimSet<T> { /*@if nested_containers & live_containers*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) } fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown { match erasure.held::<SmeltErasure<T>>() { Some(held) => self.into_live_smelt_unknown_with(held.value), None => (erasure.value)(self) } } /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/let members = match smelt_not_null(value, "Set") { SmeltUnknown::Array(members) => members, SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(set) = smelt_live_container_take::<Self>(&object) { return set; } /*@end*/match object.get("__smelt_set") { Some(SmeltUnknown::Array(members)) => members, _ => return Self::default() } }, _ => return Self::default() }; members.into_vec().into_iter().map(T::smelt_from_unknown).collect() } }
+impl<T: SmeltFromUnknown /*@if shared_erasure*/+ SmeltSharedErasure /*@end*/+ Clone + ::std::cmp::Eq + ::std::hash::Hash + 'static> SmeltFromUnknown for SmeltPrimSet<T> { /*@if nested_containers & live_containers*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.smelt_share(SmeltErasure::of()) } fn smelt_share(self, erasure: SmeltErasure<Self>) -> SmeltUnknown { match erasure.held::<SmeltErasure<T>>() { Some(held) => self.into_live_smelt_unknown_with(held.value), None => (erasure.value)(self) } } /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/let members = match smelt_not_null(value, "Set") { SmeltUnknown::Array(members) => members, SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(members) = smelt_live_container_seen(&object) { return Self::smelt_over(members, (object.id, false), SmeltSeenCrossing::of()); } /*@end*/match object.get("__smelt_set") { Some(SmeltUnknown::Array(members)) => members, _ => return Self::default() } }, _ => return Self::default() }; members.into_vec().into_iter().map(T::smelt_from_unknown).collect() } }
 
 // @smelt:item-end

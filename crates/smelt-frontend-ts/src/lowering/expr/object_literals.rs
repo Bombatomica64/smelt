@@ -3,7 +3,7 @@
 
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
-use crate::lowering::js_text::{js_str_literal, js_str_text};
+use crate::lowering::js_text::{js_str_literal, js_str_text, number_text};
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{
     Body, Expr, ExprKind, Expression, Field, FunctionType, HashSet, Literal, LogicalOperator,
@@ -1106,16 +1106,7 @@ impl ModuleBuilder<'_> {
         }
         let key_text = match &object_property.key {
             PropertyKey::StaticIdentifier(ident) => ident.name.as_str().to_owned(),
-            PropertyKey::NumericLiteral(lit) => lit.raw.as_ref().map_or_else(
-                || {
-                    if lit.value.fract() == 0.0_f64 {
-                        format!("{:.0}", lit.value)
-                    } else {
-                        lit.value.to_string()
-                    }
-                },
-                ToString::to_string,
-            ),
+            PropertyKey::NumericLiteral(lit) => number_text(lit.value),
             _ => {
                 return Err(SmeltError::unsupported(
                     self.span(

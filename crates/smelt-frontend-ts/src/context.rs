@@ -379,6 +379,9 @@ pub struct RecordReadFacts {
     /// The declarations of the assertion views (`const view = erased as T`),
     /// with the asserted type; see `lowering::assertion_views`.
     pub assertion_views: HashMap<SourceSpan, TypeId>,
+    /// Those among them that hold a primitive the source casts (`const s = x as string`).
+    /// Unlike a claim, such a cast converts where a use needs the type.
+    pub cast_views: HashSet<SourceSpan>,
     /// The expressions used where JavaScript needs an object.
     pub object_positions: HashMap<SourceSpan, ObjectPosition>,
 }
@@ -475,6 +478,18 @@ pub struct HirCtx {
     /// The members the program gives to the prototypes of built-ins; see
     /// `crate::prototype_members`.
     pub(crate) prototype_members: crate::prototype_members::PrototypeMembers,
+    /// The functions written once for each class they are given; see
+    /// `crate::class_copies`.
+    pub(crate) class_copies: crate::class_copies::ClassCopies,
+    /// The path and the source of each module with a class that a copy in another one
+    /// names.
+    pub(crate) given_sources: HashMap<ModuleKey, (String, String)>,
+    /// The class decorators of each module whose answer is known; see
+    /// `crate::replaced_classes`.
+    pub(crate) replaced_classes: HashMap<ModuleKey, crate::replaced_classes::KnownAnswers>,
+    /// The type of the statics of each class made at each evaluation that something
+    /// holds before the class is lowered.
+    pub(crate) reserved_frames: HashMap<crate::class_copies::MadeBase, (smelt_hir::Symbol, TypeId)>,
     /// The modules each run of the program evaluates.
     evaluated_together: Vec<HashSet<ModuleKey>>,
     /// The file of each TypeScript module of the crate.
@@ -1036,6 +1051,10 @@ impl HirCtx {
             module_graph: crate::ModuleGraph::default(),
             loaded_modules: crate::loaded_modules::LoadedModules::default(),
             prototype_members: crate::prototype_members::PrototypeMembers::default(),
+            class_copies: crate::class_copies::ClassCopies::default(),
+            given_sources: HashMap::new(),
+            replaced_classes: HashMap::new(),
+            reserved_frames: HashMap::new(),
             evaluated_together: Vec::new(),
             module_files: HashMap::new(),
             module_bindings: HashMap::new(),
@@ -1141,6 +1160,11 @@ pub(crate) struct Rewrites<'c> {
     pub(crate) loaded: Option<&'c crate::loaded_modules::NamespaceUses>,
     /// The members the program gives to prototypes.
     pub(crate) members: Option<&'c crate::prototype_members::MemberUses>,
+    /// The copies of its functions that make a class from a class.
+    pub(crate) copies: Option<&'c crate::class_copies::WrittenCopies>,
+    /// The class decorators whose answer is known, and whether one can add an
+    /// initializer.
+    pub(crate) replaced: Option<(&'c crate::replaced_classes::KnownAnswers, AddInitializer)>,
 }
 
 impl HirCtx {
@@ -1158,6 +1182,8 @@ impl HirCtx {
         Rewrites {
             loaded: self.loaded_modules.uses(key),
             members: self.prototype_members.uses(key),
+            copies: self.class_copies.of(key),
+            replaced: (self.replaced_classes.get(key)).map(|known| (known, self.initializers)),
         }
     }
 

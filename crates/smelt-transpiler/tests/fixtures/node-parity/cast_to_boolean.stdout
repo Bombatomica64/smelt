@@ -1,0 +1,80 @@
+handed on:
+  number -> number 5
+  text -> string "text"
+  digits -> string "12"
+  truth -> boolean true
+  null -> object null
+  list -> object [1,2]
+  texts -> object ["a","b"]
+  object -> object {"q":1}
+  absent -> undefined undefined
+typeof:
+  number -> string "number"
+  text -> string "string"
+  digits -> string "string"
+  truth -> string "boolean"
+  null -> string "object"
+  list -> string "object"
+  texts -> string "object"
+  object -> string "object"
+  absent -> string "undefined"
+equal:
+  number -> boolean false
+  text -> boolean false
+  digits -> boolean false
+  truth -> boolean true
+  null -> boolean false
+  list -> boolean false
+  texts -> boolean false
+  object -> boolean false
+  absent -> boolean false
+tested:
+  number -> string "yes"
+  text -> string "yes"
+  digits -> string "yes"
+  truth -> string "yes"
+  null -> string "no"
+  list -> string "yes"
+  texts -> string "yes"
+  object -> string "yes"
+  absent -> string "no"
+negated:
+  number -> boolean false
+  text -> boolean false
+  digits -> boolean false
+  truth -> boolean false
+  null -> boolean true
+  list -> boolean false
+  texts -> boolean false
+  object -> boolean false
+  absent -> boolean true
+template:
+  number -> string "<5>"
+  text -> string "<text>"
+  digits -> string "<12>"
+  truth -> string "<true>"
+  null -> string "<null>"
+  list -> string "<1,2>"
+  texts -> string "<a,b>"
+  object -> string "<[object Object]>"
+  absent -> string "<undefined>"
+parameter:
+  number -> string "on"
+  text -> string "on"
+  digits -> string "on"
+  truth -> string "on"
+  null -> string "off"
+  list -> string "on"
+  texts -> string "on"
+  object -> string "on"
+  absent -> string "off"
+held:
+  number -> string "number"
+  text -> string "string"
+  digits -> string "string"
+  truth -> string "boolean"
+  null -> string "object"
+  list -> string "object"
+  texts -> string "object"
+  object -> string "object"
+  absent -> string "undefined"

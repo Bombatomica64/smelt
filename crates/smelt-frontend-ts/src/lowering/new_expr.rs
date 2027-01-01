@@ -1221,7 +1221,7 @@ impl ModuleBuilder<'_> {
                     ..FunctionType::new(types, instance_ty)
                 }));
                 let span = oxc::span::Span::new(start, end);
-                self.class_constructor_value_expression(name, Some(hint), span, body)?
+                self.class_constructor_value_expression(name, None, Some(hint), span, body)?
             }
             None => None,
         };
@@ -1250,9 +1250,13 @@ impl ModuleBuilder<'_> {
     /// / forward-declared classes construct through `ExprKind::New`, and the
     /// builtin `Error` family constructs through the same erased-Error record the
     /// direct `new Error(...)` path emits.
+    ///
+    /// `item` is the class where the closure stands for it, and `None` where it
+    /// is what a class value constructs through.
     pub(super) fn class_constructor_value_expression(
         &mut self,
         name: &str,
+        item: Option<smelt_hir::ItemId>,
         type_hint: Option<smelt_hir::TypeId>,
         identifier_span: oxc::span::Span,
         outer_body: &mut Body,
@@ -1291,6 +1295,7 @@ impl ModuleBuilder<'_> {
             capture: None,
             name: Some(self.intern_source_name(&shown)),
             length: self.class_value_length(name),
+            item,
         };
         // The closure is typed by what it constructs: a builtin `Error` is an
         // erased record (`unknown`), a user class its concrete class type.

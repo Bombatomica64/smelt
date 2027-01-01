@@ -5,6 +5,9 @@
 // program calls at every place that has one. What a read refuses (`null`
 // where the type has none) is asked before, by `smelt_not_null`.
 //
+// Each is one test of the kind the program declares, inlined where it reads, and
+// a call for every other kind, so a read in a loop costs no more than the test.
+//
 // A read is no conversion: `Number(x)` is `smelt_unknown_to_number`, and
 // `String(x)` is `smelt_erased_to_js_string`. A truth value is read as
 // `smelt_erased_truthy` asks, and a function as `smelt_erased_callable` does.
@@ -12,7 +15,14 @@
 // @smelt:item smelt_untyped_number when untyped_number & unknown
 /// The number an erased value holds: a date's time, a text's or a boolean's
 /// number, `NaN` for what has none.
+#[inline]
 fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
+    if let SmeltUnknown::Number(value) = value { *value } else { smelt_untyped_other_number(value) }
+}
+
+/// [`smelt_untyped_number`] of a value that is seldom a number.
+#[inline(never)]
+fn smelt_untyped_other_number(value: &SmeltUnknown) -> f64 {
     match value {
         SmeltUnknown::Number(value) => *value,
         // @smelt:if boxed_primitives
@@ -36,11 +46,13 @@ fn smelt_untyped_number(value: &SmeltUnknown) -> f64 {
 // @smelt:item smelt_untyped_text when untyped_text & unknown
 /// The text an erased value holds: a string's own, else the text of the value.
 /// An absent value has none, and reads as the empty text.
+#[inline]
 fn smelt_untyped_text(value: SmeltUnknown) -> JsString {
     match value { SmeltUnknown::String(value) => value, other => JsString::from(smelt_untyped_utf8_text(&other)) }
 }
 
 /// [`smelt_untyped_text`] as UTF-8.
+#[inline(never)]
 fn smelt_untyped_utf8_text(value: &SmeltUnknown) -> String {
     match value {
         SmeltUnknown::String(value) => value.to_string(),
