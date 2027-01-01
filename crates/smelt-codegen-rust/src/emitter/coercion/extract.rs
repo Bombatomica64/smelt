@@ -556,6 +556,7 @@ impl FunctionEmitter<'_> {
         };
         let scope = self.render_scope();
         let (answer, is_owned) = self.claimed_answer(value)?;
+        let has_boxes = self.context.demand().has(Need::BoxedPrimitives);
         let mut arms = String::new();
         for member in members {
             let Some(kind) = self.primitive_kind(*member) else {
@@ -572,6 +573,11 @@ impl FunctionEmitter<'_> {
                 "SmeltUnknown::{kind}(smelt_value) => {}, ",
                 taken.delimited()
             ));
+            if has_boxes && matches!(kind, "Number" | "String") {
+                let unboxed = RustExpr::atom("smelt_value");
+                let converted = self.rendered_at_type(&unboxed, *member, target, &scope)?;
+                arms.push_str(&boxed_arm(kind, converted.delimited()));
+            }
         }
         for (admitted, absence) in [
             (undefined, smelt_hir::Absence::Undefined),
@@ -588,6 +594,10 @@ impl FunctionEmitter<'_> {
         if types.get(target) == Some(&Type::Bool) {
             // Most places that ask for a boolean only test it: `filter((o) => get(o, k))`.
             arms.push_str("SmeltUnknown::Null | SmeltUnknown::Undefined => false, ");
+            if has_boxes {
+                // `new Boolean(false)` is an object, which is true.
+                arms.push_str("SmeltUnknown::Object(smelt_object) if smelt_boxed_primitive(&smelt_object).is_some() => true, ");
+            }
         } else if adds {
             let held = if is_owned {
                 "smelt_value"
@@ -595,6 +605,9 @@ impl FunctionEmitter<'_> {
                 "*smelt_value"
             };
             arms.push_str(&format!("SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined => f64::NAN, SmeltUnknown::Bool(smelt_value) => f64::from(u8::from({held})), "));
+            if has_boxes {
+                arms.push_str(&boxed_arm("Bool", "f64::from(u8::from(smelt_value))"));
+            }
         } else if let Some(message) = missing.filter(|_| !undefined) {
             arms.push_str(&format!(
                 "SmeltUnknown::Undefined => smelt_throw_builtin_error(\"TypeError\", {message:?}.to_owned()), "
@@ -717,7 +730,14 @@ impl FunctionEmitter<'_> {
         let cast_text = if self.renders_erased(target)? {
             self.erase(unknown_value)?
         } else {
-            let extracted = self.extract(unknown_value, target, &self.render_scope())?;
+            // What a type parameter stands for may be an array, which stays the one
+            // object behind its erased view.
+            let extracted = if self.is_lifted_type_param(source) {
+                let erased = self.erase_rendered(&value_text.cloned_value(), source)?;
+                self.extract_rendered(&erased, target, &self.render_scope())?
+            } else {
+                self.extract(unknown_value, target, &self.render_scope())?
+            };
             // An extraction is an owned value at `target`: read there, it is
             // done. Re-rendering it as a same-type function copied the
             // freshly unwrapped callback a second time.
@@ -1319,4 +1339,12 @@ fn shared_pointee(shared: &str) -> Result<&str, EmitError> {
         .strip_prefix("::std::rc::Rc<")
         .and_then(|rest| rest.strip_suffix('>'))
         .ok_or_else(|| EmitError::new(format!("the function type `{shared}` is not shared")))
+}
+
+/// The arm of a match over an owned or borrowed erased value for the object that holds a
+/// primitive of the variant `kind` (`new Number(4)`), which is `taken` from `smelt_value`.
+fn boxed_arm(kind: &str, taken: &str) -> String {
+    format!(
+        "SmeltUnknown::Object(smelt_object) if let Some(SmeltUnknown::{kind}(smelt_value)) = smelt_boxed_primitive(&smelt_object) => {taken}, "
+    )
 }

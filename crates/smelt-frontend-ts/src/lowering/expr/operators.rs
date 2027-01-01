@@ -1,6 +1,7 @@
 //! Operator expressions: binary, unary, `in`, `delete` and `void`.
 
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::resolve::ValueBinding;
@@ -18,6 +19,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         binary: &oxc::ast::ast::BinaryExpression<'_>,
         body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         // `instanceof` and `in` are not arithmetic/comparison operators that map
         // onto a `BinOp`; they have dedicated lowering (predicate and key-membership
@@ -64,12 +66,25 @@ impl ModuleBuilder<'_> {
             }
         };
         let (mut lhs, mut rhs) = self.binary_operands(op, binary, body)?;
+        if let Some(sum) = self.sum_of_cast_texts(op, (lhs, rhs), binary.span, body) {
+            return Ok(sum);
+        }
         (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
 
         let lhs_ty = Self::expr_ty(body, lhs);
         let rhs_ty = Self::expr_ty(body, rhs);
         let op = self.loose_equality_op(op, lhs_ty, rhs_ty);
-        let ty = self.operator_value_type(op, lhs_ty, rhs_ty, binary.span);
+        // Erased operands beside a place for a string are joined into one.
+        let joins = op == BinOp::Add
+            && type_hint.is_some_and(|hint| self.ctx.krate.types.get(hint) == Some(&Type::String))
+            && [lhs_ty, rhs_ty]
+                .into_iter()
+                .any(|ty| self.is_string_compatible_type(ty) || self.type_contains_unknown(ty));
+        let ty = if joins {
+            self.ctx.krate.types.intern(Type::String)
+        } else {
+            self.operator_value_type(op, lhs_ty, rhs_ty, binary.span)
+        };
         let span = self.span(binary.span.start, binary.span.end);
         if let Some(call) = self.bigint_fallible_binary(op, lhs, rhs, span, body) {
             return Ok(call);
@@ -81,6 +96,29 @@ impl ModuleBuilder<'_> {
         });
         Self::note_equality(answer, binary.operator, (lhs, rhs), body);
         Ok(answer)
+    }
+
+    /// `(a as string) + (b as string)` of two erased values: what they hold decides
+    /// between joining and adding, and the program says it is a string.
+    fn sum_of_cast_texts(
+        &mut self,
+        op: BinOp,
+        (lhs, rhs): (smelt_hir::ExprId, smelt_hir::ExprId),
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let string = self.ctx.krate.types.intern(Type::String);
+        if op != BinOp::Add || [lhs, rhs].map(|side| Self::expr_ty(body, side)) != [string; 2] {
+            return None;
+        }
+        let (lhs, rhs) = (body.written_cast(lhs)?, body.written_cast(rhs)?);
+        let span = self.span(span.start, span.end);
+        let sum = body.push_expr(Expr {
+            kind: ExprKind::BinOp { op, lhs, rhs },
+            ty: self.unknown_type(NotNewErasure::ErasedUpstream),
+            span,
+        });
+        Some(body.push_written_cast(sum, string, span))
     }
 
     /// Notes that `answer`, the comparison `operator` makes of `lhs` and `rhs`, may
@@ -745,7 +783,8 @@ impl ModuleBuilder<'_> {
         let mut key = self.bare_untyped_value(key_value, body);
         let receiver = self.bare_untyped_value(receiver, body);
         let receiver = self.present_in_receiver(receiver, span, body);
-        let receiver = self.keyed_receiver(receiver, None, body)?;
+        let mut receiver = self.keyed_receiver(receiver, None, body)?;
+        receiver = self.object_behind_handle(receiver, span, body);
         let receiver_ty = Self::expr_ty(body, receiver);
         // An iterator result's own properties are fixed by the protocol, so a
         // literal key is answered without erasing the typed result.
@@ -1094,6 +1133,26 @@ impl ModuleBuilder<'_> {
         Ok(self.comparison_expr(BinOp::NotEq, deleted, kept, unary.span, body))
     }
 
+    /// `value`, or the object it is a handle on: what an error owns belongs to the
+    /// error, not to its class.
+    fn object_behind_handle(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if !self.is_object_handle(Self::expr_ty(body, value)) {
+            return value;
+        }
+        // not a new erasure: it is the object the error is
+        let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
+        body.push_expr(Expr {
+            kind: ExprKind::UnknownCast { value, target: ty },
+            ty,
+            span,
+        })
+    }
+
     /// The error for a `delete` of anything but a property.
     fn undeletable(&self, argument: &Expression<'_>) -> SmeltError {
         SmeltError::unsupported(
@@ -1112,6 +1171,8 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let dict = self.expression(object, body)?;
         let dict = self.keyed_receiver(dict, None, body)?;
+        let span = self.span(source_span.start, source_span.end);
+        let dict = self.object_behind_handle(dict, span, body);
         let key = match key {
             DeletedKey::Computed(expression) => self.expression(expression, body)?,
             DeletedKey::Named(property) => {
@@ -1123,7 +1184,6 @@ impl ModuleBuilder<'_> {
                 })
             }
         };
-        let span = self.span(source_span.start, source_span.end);
         Ok(self.delete_key_of(dict, key, span, body))
     }
 

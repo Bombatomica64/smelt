@@ -122,10 +122,7 @@ pub fn resolve_program_types(
         return Ok(Vec::new());
     }
     ask_program(sources, &[], project_root, |db, locations| {
-        locations
-            .iter()
-            .map(|location| crate::file_types(db, location))
-            .collect()
+        crate::all_types(db, locations)
     })
 }
 

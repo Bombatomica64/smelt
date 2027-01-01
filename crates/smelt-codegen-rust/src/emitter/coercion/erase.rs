@@ -16,13 +16,15 @@ impl FunctionEmitter<'_> {
     /// has that impl in this scope: a type the program generates, and a type
     /// parameter the item being written declares, whose bounds include it (as
     /// a record's live view has them: `recovers_type_params`). Anything else
-    /// keeps the snapshot adapter,
-    /// `.into_smelt_unknown()`.
+    /// keeps the snapshot adapter, `.into_smelt_unknown()`, as does a program in which
+    /// no container is seen at another type (`untyped_names::containers`): nobody can
+    /// tell the two apart there.
     pub(super) fn container_erasure_method(
         &self,
         elements: &[TypeId],
     ) -> Result<String, EmitError> {
-        let live = self.container_erases_live(elements);
+        let live =
+            self.context.demand().has(Need::LiveContainers) && self.container_erases_live(elements);
         if live {
             self.note_shared_elements(elements);
         }
@@ -147,18 +149,33 @@ impl FunctionEmitter<'_> {
         self.fresh_dict_entries(operand).is_none() && self.dict_erases_live(item)
     }
 
-    /// How many entries the dictionary literal `operand` is was written with,
-    /// when that literal is built for this one use; `None` for any other operand.
-    pub(super) fn fresh_dict_entries(&self, operand: &Operand) -> Option<usize> {
+    /// The value `operand` is, when it is a temporary made for this one use: no other name
+    /// can reach it.
+    fn fresh_value(&self, operand: &Operand) -> Option<&Rvalue> {
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
         else {
             return None;
         };
-        match self.single_assigned_temp_value(*local) {
-            Some(Rvalue::Dict(entries)) if self.function.is_single_use_temp(*local) => {
-                Some(entries.len())
-            }
+        self.single_assigned_temp_value(*local)
+            .filter(|_| self.function.is_single_use_temp(*local))
+    }
+
+    /// How many entries the dictionary literal `operand` is was written with,
+    /// when that literal is built for this one use; `None` for any other operand.
+    pub(super) fn fresh_dict_entries(&self, operand: &Operand) -> Option<usize> {
+        match self.fresh_value(operand) {
+            Some(Rvalue::Dict(entries)) => Some(entries.len()),
             _ => None,
+        }
+    }
+
+    /// Whether `operand` is a record literal built for this one use, or a list literal of
+    /// such records: a copy of it at another type is the one object.
+    pub(in crate::emitter) fn is_fresh_record(&self, operand: &Operand) -> bool {
+        match self.fresh_value(operand) {
+            Some(Rvalue::Dict(_) | Rvalue::Struct { .. }) => true,
+            Some(Rvalue::List(items)) => items.iter().all(|item| self.is_fresh_record(item)),
+            _ => false,
         }
     }
 
@@ -316,17 +333,15 @@ impl FunctionEmitter<'_> {
                 self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
             ));
         }
-        let adapter = match self.rest_vector_unknown_adapter(operand)? {
-            Some(adapter) => adapter,
-            None => RustExpr::loose(self.carrier_format(self.carrier()?, format_args!("::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Null))"))),
-        };
-        Ok(RustExpr::atom(self.carrier_format(
-            self.carrier()?,
-            format_args!(
-                "SmeltUnknown::Function({adapter})",
-                adapter = adapter.delimited()
+        let erased = match self.erased_typed_function(operand)? {
+            Some(erased) => erased.delimited().to_owned(),
+            None => format!(
+                "SmeltUnknown::Function(::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Null)))"
             ),
-        )))
+        };
+        Ok(RustExpr::atom(
+            self.carrier_format(self.carrier()?, format_args!("{erased}")),
+        ))
     }
 
     /// Preserve constructibility when erasing an inline function expression.
@@ -628,6 +643,12 @@ impl FunctionEmitter<'_> {
                 ))))
             }
             Some(Type::List(item)) => {
+                if let Some(method) = self.callback_list_erasure(*item)? {
+                    return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                        "SmeltList::clone({}){method}",
+                        value_text.looked_at().delimited()
+                    ))));
+                }
                 let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 // The list's adapter carries its own JS reference id across
                 // erasure (so an erase/extract round-trip stays identity-stable,
@@ -1042,6 +1063,14 @@ impl FunctionEmitter<'_> {
                     target,
                     field,
                 )?));
+            }
+            if self.context.cell_fields().holds(*name, field) {
+                return Ok(RustExpr::chain(self.stored_field_read(
+                    target,
+                    "smelt_object_value.0",
+                    field,
+                ))
+                .owned());
             }
             let place = field_base.postfix(format!(".{field_name}"));
             Ok(if gives_fields_up {

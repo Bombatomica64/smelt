@@ -484,6 +484,9 @@ impl<'mir> FunctionEmitter<'mir> {
         field: Symbol,
     ) -> Option<(Symbol, usize)> {
         let class = crate::classes::find_class(self.mir, class_name)?;
+        let shadows = |candidate: &MirField| {
+            candidate.name == field && candidate.visibility != smelt_hir::Visibility::Hidden
+        };
         if let Some((index, descriptor)) = class
             .descriptors
             .iter()
@@ -505,9 +508,6 @@ impl<'mir> FunctionEmitter<'mir> {
             // those are the BASE's properties, reached through the frame's
             // inherited-static accessor (`decls::evaluation_statics`), so only
             // the frame's own fields shadow its accessors.
-            let shadows = |candidate: &MirField| {
-                candidate.name == field && candidate.visibility != smelt_hir::Visibility::Hidden
-            };
             let instance_storage_shadows = !descriptor.data_descriptor
                 && if class.statics_of.is_some() {
                     class.fields.iter().any(shadows)
@@ -520,12 +520,18 @@ impl<'mir> FunctionEmitter<'mir> {
         // The bases in order (the base chain under single inheritance). A
         // base no interned type names is not searched, as when the search
         // went through the base's type.
-        class.program_bases().into_iter().find_map(|base| {
+        let (owner, index) = class.program_bases().into_iter().find_map(|base| {
             if !self.context.is_class_type_name(self.mir, base) {
                 return None;
             }
             self.descriptor_slot(base, field)
-        })
+        })?;
+        // A field the class declares hides the accessor of a base, but for a Python
+        // property, which stands in front of what an instance keeps.
+        let is_property = crate::classes::find_class(self.mir, owner)
+            .and_then(|found| found.descriptors.get(index))
+            .is_some_and(|descriptor| descriptor.data_descriptor);
+        (is_property || !class.fields.iter().any(shadows)).then_some((owner, index))
     }
 
     /// Constructs concrete static descriptor state as a Rust value.
@@ -562,7 +568,9 @@ impl<'mir> FunctionEmitter<'mir> {
     /// Converts a place to its Rust text representation for assignment.
     pub(super) fn assignment_place_expr(&self, place: &Place) -> Result<RustExpr, EmitError> {
         match self.assignment_place_target(place)? {
-            PlaceTarget::Direct(text) | PlaceTarget::SharedCell { text, .. } => Ok(text),
+            PlaceTarget::Direct(text)
+            | PlaceTarget::SharedCell { text, .. }
+            | PlaceTarget::OwnCell { cell: text, .. } => Ok(text),
         }
     }
 
@@ -716,14 +724,12 @@ impl<'mir> FunctionEmitter<'mir> {
                 if self.is_reference_class_type(base_ty)
                     && self.class_has_named_field(base_ty, *field)
                 {
-                    return Ok(PlaceTarget::Direct(RustExpr::from(
-                        self.reference_field_write_place_at(
-                            &base_read_text,
-                            *base,
-                            base_ty,
-                            *field,
-                        )?,
-                    )));
+                    return self.reference_field_write_target(
+                        &base_read_text,
+                        Some(*base),
+                        base_ty,
+                        *field,
+                    );
                 }
                 if self.structural_record_fields(base_ty).is_some() {
                     let text = format!(
@@ -2032,6 +2038,9 @@ impl FunctionEmitter<'_> {
                 &property,
             ));
         }
+        if self.is_object_handle_type(base_ty) {
+            return self.handle_field_expr(&self.local_value(base)?, field);
+        }
         if matches!(
             self.mir.types.get(base_ty),
             Some(Type::String | Type::PyStr)
@@ -2336,7 +2345,7 @@ impl FunctionEmitter<'_> {
                     .mir
                     .types
                     .get(self.operand_ty(index)?)
-                    .is_some_and(Type::is_text)
+                    .is_some_and(|key| key.is_text() || matches!(key, Type::Float | Type::Int))
                     && self.context.demand().has(Need::Unknown) =>
             {
                 let base_text = self.erase(&Operand::Copy(Place::Local(base)))?;

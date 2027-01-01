@@ -40,3 +40,10 @@ fn enum_members_are_keys() -> TestResult {
 fn equality_of_containers_of_numbers() -> TestResult {
     verified_program("equality_of_containers").map(drop)
 }
+
+/// Behaviour, against `CPython`: the `__hash__` an `IntEnum`, a `StrEnum` or a named tuple
+/// writes is what its values hash by, also at a union and where no type is known.
+#[test]
+fn hash_of_enum_members_and_named_tuples() -> TestResult {
+    verified_program("hash_of_enum_members_and_named_tuples").map(drop)
+}

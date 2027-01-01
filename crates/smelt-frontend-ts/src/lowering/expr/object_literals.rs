@@ -3,7 +3,7 @@
 
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
-use crate::lowering::js_text::{js_str_literal, js_str_text};
+use crate::lowering::js_text::{js_str_literal, js_str_text, number_text};
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{
     Body, Expr, ExprKind, Expression, Field, FunctionType, HashSet, Literal, LogicalOperator,
@@ -716,6 +716,20 @@ impl ModuleBuilder<'_> {
                     if let Some(items) = self.list_as_record(source, body) {
                         source = items;
                     }
+                    // Which arm a union holds, and so what it has to copy, its value says.
+                    let held = smelt_hir::type_normalize::peel_optional(
+                        &self.ctx.krate.types,
+                        Self::expr_ty(body, source),
+                    )
+                    .0;
+                    if matches!(self.ctx.krate.types.get(held), Some(Type::Union(_))) {
+                        let ty = self.erase_with(ErasureReason::DynamicOperator, "object spread");
+                        source = body.push_expr(Expr {
+                            kind: ExprKind::TypeAssert { value: source },
+                            ty,
+                            span: self.span(spread.span.start, spread.span.end),
+                        });
+                    }
                     let source_ty = Self::expr_ty(body, source);
                     spread_types.push((
                         source_ty,
@@ -1106,16 +1120,7 @@ impl ModuleBuilder<'_> {
         }
         let key_text = match &object_property.key {
             PropertyKey::StaticIdentifier(ident) => ident.name.as_str().to_owned(),
-            PropertyKey::NumericLiteral(lit) => lit.raw.as_ref().map_or_else(
-                || {
-                    if lit.value.fract() == 0.0_f64 {
-                        format!("{:.0}", lit.value)
-                    } else {
-                        lit.value.to_string()
-                    }
-                },
-                ToString::to_string,
-            ),
+            PropertyKey::NumericLiteral(lit) => number_text(lit.value),
             _ => {
                 return Err(SmeltError::unsupported(
                     self.span(

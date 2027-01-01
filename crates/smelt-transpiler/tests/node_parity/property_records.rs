@@ -1,7 +1,7 @@
 //! A property that holds a record is seen as the property of another record type
 //! that holds another one: every object reached is the one that is stored.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, ensure_stores_among};
 use crate::{verified_program, verify_node_parity};
 
 /// Rule: a record type that holds itself is seen in place as another of its shape,
@@ -13,14 +13,8 @@ use crate::{verified_program, verify_node_parity};
 #[test]
 fn a_recursive_record_is_seen_as_another_of_its_shape() -> TestResult {
     let program = verified_program("property_record_recursive", &[])?;
-    for struct_text in [
-        "struct AInner {\n    v: f64,\n    next: Option<A>,",
-        "struct BInner {\n    v: f64,\n    next: Option<B>,",
-    ] {
-        ensure(
-            program.contains(struct_text),
-            format!("each type keeps its own property: {struct_text}"),
-        )?;
+    for (record, next) in [("A", "next: Option<A>,"), ("B", "next: Option<B>,")] {
+        ensure_stores_among(&program, record, &["v: f64,", next])?;
     }
     Ok(())
 }

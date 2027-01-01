@@ -88,6 +88,11 @@ impl ModuleBuilder<'_> {
                     .mark_global_object_alias(binding.name.as_str().to_owned());
                 continue;
             }
+            // The class a call makes has its type before the call is lowered.
+            if let Some(ty) = self.kept_class_type(&binding.name, binding.span.start) {
+                self.module_globals.insert(binding.name.to_string(), ty);
+                continue;
+            }
             let folds = declarator
                 .init
                 .as_ref()
@@ -536,24 +541,38 @@ impl ModuleBuilder<'_> {
     /// one that is only declared yet; `binding` is the name the checker types
     /// (`export default f()` has none, so the initializer's own type is asked).
     ///
-    /// The initializer may read what has not lowered yet, and then only the
+    /// The initializer may read what has not lowered yet, or a variable of the
+    /// function around ([`Self::reads_enclosing_variable`]), and then only the
     /// checker knows its type.
     pub(in crate::lowering) fn declared_initializer_type(
         &mut self,
         init: &Expression<'_>,
         binding: oxc::span::Span,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        let inferred = self.infer_module_global_initializer_type(init);
-        match inferred {
-            Ok(ty) if !matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) => Ok(ty),
-            other => self
-                .checker_binding_type(binding.start, binding.end)
-                .or_else(|| {
-                    let span = init.without_parentheses().span();
-                    self.checker_binding_type(span.start, span.end)
-                })
-                .map_or(other, Ok),
+        let inferred = (!self.reads_enclosing_variable(init))
+            .then(|| self.infer_module_global_initializer_type(init));
+        if let Some(Ok(ty)) = inferred
+            && !matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown))
+        {
+            return Ok(ty);
         }
+        let span = init.without_parentheses().span();
+        self.checker_binding_type(binding.start, binding.end)
+            .or_else(|| self.checker_binding_type(span.start, span.end))
+            .map(Ok)
+            .or(inferred)
+            .unwrap_or_else(|| Ok(self.erase_with(ErasureReason::ByName, "enclosing variable")))
+    }
+
+    /// Whether `init` reads a variable of the function around it.
+    ///
+    /// The scratch body that types an initializer holds none of them, and a
+    /// local's number says another one there: in `(late = (x: number) => n)` the
+    /// first local of the function around, `n`, would be the arrow's own `x`.
+    fn reads_enclosing_variable(&self, init: &Expression<'_>) -> bool {
+        Self::expression_free_names(init)
+            .iter()
+            .any(|name| self.scope.is_bound(name))
     }
 
     /// Re-infer, from its initializer, the type of every unannotated module

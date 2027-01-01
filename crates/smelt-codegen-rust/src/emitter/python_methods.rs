@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use smelt_hir::Type;
+use smelt_hir::{PyCallStep, Type};
 use smelt_mir::{Callee, LocalKind, Mir, MirClass, MirFunction, Rvalue, Statement, Terminator};
 
 use super::{EmitContext, EmitError, FunctionEmitter};
@@ -31,7 +31,12 @@ fn called_methods(mir: &Mir) -> BTreeSet<&str> {
             .chain(checked)
     });
     for value in values {
-        if let Rvalue::PyValueMethod { method, .. } = value {
+        if let Rvalue::PyValueMethod { method, .. }
+        | Rvalue::PyCallBinding {
+            step: PyCallStep::Method { method },
+            ..
+        } = value
+        {
             names.insert(method.as_str());
         } else if matches!(value, Rvalue::PyValueContains { .. }) {
             // An object with no `__contains__` is walked.
@@ -100,8 +105,33 @@ fn method_call(
             } => mir.symbols.source(symbol).unwrap_or_default(),
             LocalKind::Param { symbol: None } | LocalKind::Temp | LocalKind::UserBinding(_) => "",
         };
-        // The instance is the first parameter the source writes.
+        // The instance is the first parameter the source writes. `*args` and
+        // `**kwargs` come after those with a name.
         let place = index.saturating_add(1);
+        let mutable = if emitter.parameter_needs_mutable_reference(*param) {
+            "&mut "
+        } else {
+            ""
+        };
+        if let Some(parameters) =
+            written.filter(|parameters| place >= parameters.shape.parameters.len())
+        {
+            let shape = &parameters.shape;
+            let is_items = shape.takes_items && place == shape.parameters.len();
+            args.push(if is_items {
+                let first = shape.positional.saturating_sub(1);
+                format!("{mutable}smelt_call.rest({first})?")
+            } else {
+                format!("{mutable}smelt_call.others(&{})?", call_shape_text(shape))
+            });
+            continue;
+        }
+        let by_name_only = written.is_some_and(|parameters| place >= parameters.shape.positional);
+        let position = if by_name_only {
+            "usize::MAX".to_owned()
+        } else {
+            index.to_string()
+        };
         let is_optional = written.map_or(matches!(kind, Some(Type::Optional(..))), |parameters| {
             let has_default = parameters.shape.parameters.get(place);
             has_default.is_some_and(|(_, has_default)| *has_default)
@@ -109,12 +139,7 @@ fn method_call(
         });
         described.push((param_name.to_owned(), is_optional));
         args.push(format!(
-            "{}smelt_call.{}({index}, {param_name:?})?",
-            if emitter.parameter_needs_mutable_reference(*param) {
-                "&mut "
-            } else {
-                ""
-            },
+            "{mutable}smelt_call.{}({position}, {param_name:?})?",
             if is_optional { "defaulted" } else { "read" }
         ));
     }

@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::common::{TempProject, TestResult, ensure, smelt_in};
+use crate::common::{BUILD, TempProject, TestResult, ensure, smelt_in};
 use crate::verified_program;
 
 /// A line of the runtime's `int` that only its arm for a `bool` has. The arm's
@@ -674,7 +674,7 @@ fn each_way_in_alone_keeps_the_bool() -> TestResult {
         fs::create_dir_all(root.join("src"))?;
         fs::write(root.join("src/main.py"), source)?;
         fs::write(root.join("Smelt.toml"), MANIFEST)?;
-        smelt_in(root, &["build"])?;
+        smelt_in(root, BUILD)?;
         let mut has_arm = false;
         for entry in fs::read_dir(root.join("dist/src"))? {
             has_arm |= fs::read_to_string(entry?.path())?.contains(ARM);

@@ -483,16 +483,8 @@ impl LoweringCtx<'_> {
                 } else {
                     self.assign_temp(expr.ty, expr.span, Rvalue::Use(value))?
                 };
-                let nothing = self.krate.types.intern_late(Type::UNDEFINED);
-                self.place_source_call_op(
-                    nothing,
-                    expr.span,
-                    Rvalue::MethodCheck {
-                        receiver: value.clone(),
-                        method: method.clone(),
-                        callee: callee.clone(),
-                    },
-                )?;
+                let called = (method.clone(), callee.clone());
+                self.check_method(value.clone(), called, expr.span)?;
                 value
             }
             ExprKind::ListPush { list, item } => {
@@ -1038,6 +1030,12 @@ impl LoweringCtx<'_> {
             } => self.lower_spread_literal(&expr, (*target, sources, own))?,
             transcribed_op_pattern!() => self.lower_transcribed_op(&expr)?,
         };
+        if let Some(erased) = self.body.written_cast(expr_id)
+            && let Some(temp) = operand.local()
+        {
+            let source_ty = self.hir_expr(erased)?.ty;
+            self.reads.narrowed.push((temp, source_ty));
+        }
 
         // A place operand is read by whatever consumes it, after every sibling
         // and as often as the consumer spells it. One that may run a getter is
@@ -2094,6 +2092,9 @@ impl LoweringCtx<'_> {
         let mut place_expr = &expr;
         while let ExprKind::TypeAssert { value }
         | ExprKind::UnknownCast { value, .. }
+        | ExprKind::MethodReceiver {
+            receiver: value, ..
+        }
         | ExprKind::PresentValue { value, .. } = &place_expr.kind
         {
             place_expr = self.hir_expr(*value)?;
@@ -2118,6 +2119,24 @@ impl LoweringCtx<'_> {
         receiver: &Expr,
         place: &Place,
     ) -> Result<LocalId, LowerError> {
+        // `(erased as number[]).push(x)`: the value is checked to have the method first.
+        if let ExprKind::UnknownCast { value, target } = receiver.kind
+            && let checked = self.hir_expr(value)?.clone()
+            && let ExprKind::MethodReceiver { method, callee, .. } = checked.kind
+        {
+            let local = self.read_place_into_temp(place, checked.ty, checked.span)?;
+            let held = Operand::Copy(Place::Local(local));
+            self.check_method(held.clone(), (method, callee), checked.span)?;
+            let cast = self.place_source_call_op(
+                target,
+                receiver.span,
+                Rvalue::UnknownCast {
+                    value: held,
+                    target,
+                },
+            )?;
+            return self.materialize_operand_local(cast, target, receiver.span);
+        }
         let ExprKind::PresentValue { value, message } = &receiver.kind else {
             return self.read_place_into_temp(place, receiver.ty, receiver.span);
         };
@@ -2141,6 +2160,23 @@ impl LoweringCtx<'_> {
             },
         )?;
         self.materialize_operand_local(present, receiver.ty, receiver.span)
+    }
+
+    /// Throws the `TypeError` of calling `method` on `receiver` (`callee` in the source)
+    /// where it has none.
+    fn check_method(
+        &mut self,
+        receiver: Operand,
+        (method, callee): (String, String),
+        span: Span,
+    ) -> Result<(), LowerError> {
+        let nothing = self.krate.types.intern_late(Type::UNDEFINED);
+        let check = Rvalue::MethodCheck {
+            receiver,
+            method,
+            callee,
+        };
+        self.place_source_call_op(nothing, span, check).map(drop)
     }
 
     /// The record and the key of `value`, when it is a lookup in a record.
@@ -2184,6 +2220,9 @@ impl LoweringCtx<'_> {
         Ok(match &expr.kind {
             ExprKind::TypeAssert { value }
             | ExprKind::UnknownCast { value, .. }
+            | ExprKind::MethodReceiver {
+                receiver: value, ..
+            }
             | ExprKind::PresentValue { value, .. } => self.asserted_place_root(*value)?,
             ExprKind::Local(_)
             | ExprKind::Field { .. }
@@ -2425,14 +2464,18 @@ impl LoweringCtx<'_> {
         // (`(er as unknown[]).push(x)` with `er: unknown`): the erased array
         // takes the elements in place.
         if let Some(place_ty) = asserted_from
-            && matches!(self.krate.types.get(place_ty), Some(Type::Unknown))
+            && matches!(
+                self.krate.types.get(place_ty),
+                Some(Type::Unknown | Type::TypeParam { .. })
+            )
             && let Some(local_decl) = usize::try_from(local.0)
                 .ok()
                 .and_then(|index| self.function.locals.get(index))
             && matches!(self.krate.types.get(local_decl.ty), Some(Type::List(_)))
         {
             let span = local_decl.span;
-            let receiver = self.assign_temp(place_ty, span, Rvalue::Use(Operand::Copy(place)))?;
+            let erased = self.krate.types.intern_late(Type::Unknown);
+            let receiver = self.assign_temp(erased, span, Rvalue::Use(Operand::Copy(place)))?;
             let dest = self.push_temp(self.krate.types.intern_late(Type::UNDEFINED), span);
             let target = self.function.push_block(span);
             self.terminate(Terminator::Call {

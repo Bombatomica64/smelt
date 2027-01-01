@@ -4,6 +4,7 @@
 //! a view target is read and written through its trait's accessors.
 
 use super::function_name::signature_length;
+use super::local_binding::PlaceTarget;
 use super::*;
 use crate::generic_bindings::TypeParamBinding;
 use crate::rust::{RustExpr, RustType};
@@ -212,8 +213,11 @@ impl FunctionEmitter<'_> {
                 )
             } else {
                 format!(
-                    "({kept} || !{handle}.0.clone().smelt_any().is::<::std::cell::RefCell<{own}Inner{}>>())",
-                    self.rendered_type(record)?.argument_list()
+                    "({kept} || !{handle}.0.clone().smelt_any().is::<{}>())",
+                    crate::record_cell::cell_type(
+                        &own,
+                        &self.rendered_type(record)?.argument_list()
+                    )
                 )
             };
         }
@@ -316,7 +320,7 @@ impl FunctionEmitter<'_> {
                 crate::class_widening::read_accessor(&stored)
             )
         } else {
-            format!("smelt_own.0.borrow().{stored}")
+            self.stored_field_read(base_ty, "smelt_own.0", field)
         };
         let test = if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             "is_present"
@@ -426,6 +430,14 @@ impl FunctionEmitter<'_> {
                 write,
             )?));
         }
+        // A field that keeps its presence is never in a `Cell` of its own, so what is
+        // read there is a value.
+        if self.own_cell_path(base_ty, field).is_some() {
+            let cell = self.field_cell(&base.tight(), base_ty, field, write)?;
+            return Ok(RustExpr::chain(
+                self.stored_field_read(base_ty, &cell, field),
+            ));
+        }
         let may_be_view =
             crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty)
                 && local.is_none_or(|held| self.field_goes_through_accessors(held, base_ty));
@@ -478,11 +490,8 @@ impl FunctionEmitter<'_> {
             let cell = self.field_cell(base, base_ty, field, false)?;
             return Ok(format!("(*{get}(&*{cell}.borrow()))"));
         }
-        let place = format!(
-            "{}.borrow().{}",
-            self.field_cell(base, base_ty, field, false)?,
-            self.context.names().field_text(self.mir, field)
-        );
+        let cell = self.field_cell(base, base_ty, field, false)?;
+        let place = self.stored_field_read(base_ty, &cell, field);
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             return Ok(crate::presence_storage::read_place(&RustExpr::chain(place))
                 .delimited()
@@ -507,14 +516,59 @@ impl FunctionEmitter<'_> {
                 field,
             )?));
         }
-        let place = base.postfix(format!(
-            ".0.borrow().{}",
-            self.context.names().field_text(self.mir, field)
-        ));
+        let place = base.postfix(self.stored_field_read(base_ty, ".0", field));
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             return Ok(crate::presence_storage::read_place(&place));
         }
         Ok(place)
+    }
+
+    /// The property `field` of a record of type `base_ty` whose cell is `cell`, read
+    /// from where the record stores it (`crate::record_cell`).
+    pub(super) fn stored_field_read(&self, base_ty: TypeId, cell: &str, field: Symbol) -> String {
+        let name = self.context.names().field_text(self.mir, field);
+        if let Some(own) = self.own_cell_path(base_ty, field) {
+            format!("{cell}.{own}.get()")
+        } else {
+            format!("{cell}.borrow().{name}")
+        }
+    }
+
+    /// The way from the cell of a record of type `base_ty` to the `Cell` its property
+    /// `field` has of its own (`crate::record_cell`), if it has one.
+    pub(super) fn own_cell_path(&self, base_ty: TypeId, field: Symbol) -> Option<String> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty) else {
+            return None;
+        };
+        let text = self.context.names().field_text(self.mir, field);
+        self.context
+            .cell_fields()
+            .path(*name, field, &text)
+            .filter(|_| !self.is_view_target_type(base_ty))
+    }
+
+    /// Where the property `field` of the reference record `base_text`, which reads the
+    /// local `local` when it is one, is written.
+    pub(super) fn reference_field_write_target(
+        &self,
+        base_text: &str,
+        local: Option<LocalId>,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> Result<PlaceTarget, EmitError> {
+        if let Some(own) = self.own_cell_path(base_ty, field) {
+            return Ok(PlaceTarget::OwnCell {
+                cell: RustExpr::chain(format!(
+                    "{}.{own}",
+                    self.field_cell(base_text, base_ty, field, true)?
+                )),
+                acts: self.stray_field(base_ty, field).is_some(),
+            });
+        }
+        Ok(PlaceTarget::Direct(RustExpr::from(match local {
+            Some(held) => self.reference_field_write_place_at(base_text, held, base_ty, field)?,
+            None => self.reference_field_write_place(base_text, base_ty, field)?,
+        })))
     }
 
     /// [`Self::reference_field_read_place`] for writing:
@@ -801,15 +855,8 @@ impl FunctionEmitter<'_> {
         (source, own_record, target): (TypeId, TypeId, TypeId),
         spelled: &HashSet<Symbol>,
     ) -> Result<RustExpr, EmitError> {
-        let (
-            Some(Type::Class { name: from, .. }),
-            Some(Type::Class { args: own_args, .. }),
-            Some(Type::Class { name: to, args }),
-        ) = (
-            self.mir.types.get(source),
-            self.mir.types.get(own_record),
-            self.mir.types.get(target),
-        )
+        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
         else {
             return Err(EmitError::new("internal: a view of no record"));
         };
@@ -824,9 +871,59 @@ impl FunctionEmitter<'_> {
                 value,
             )?
         };
+        let between = (
+            self.without_unspelled(own_record, spelled)?,
+            self.without_unspelled(target, spelled)?,
+        );
+        if crate::view_retarget::holds_itself(self.mir, *to) {
+            return self.view_by_function(&own, between, *to, spelled);
+        }
+        self.retarget_text(&own, between, spelled)
+    }
+
+    /// The record type `record` as it is spelled where only the type parameters `spelled`
+    /// are in scope: any other is erased, also in the types of its properties.
+    fn without_unspelled(
+        &self,
+        record: TypeId,
+        spelled: &HashSet<Symbol>,
+    ) -> Result<TypeId, EmitError> {
+        let mut unspelled = Vec::new();
+        crate::generic_bindings::visit_type_params(self.mir, record, &mut |param| {
+            if !spelled.contains(&param) {
+                unspelled.push(param);
+            }
+            false
+        });
+        if unspelled.is_empty() {
+            return Ok(record);
+        }
+        let erased = self.type_id(Type::Unknown)?;
+        let mut bindings = CalleeTypeParamBindings::unbound(unspelled.iter().copied());
+        for param in unspelled {
+            bindings.state(param, erased);
+        }
+        Ok(
+            crate::generic_bindings::substituted_type_id_interning(self.mir, record, &bindings)
+                .unwrap_or(record),
+        )
+    }
+
+    /// `own`, a record of type `own_record`, at the type arguments of `target`.
+    fn retarget_text(
+        &self,
+        own: &str,
+        (own_record, target): (TypeId, TypeId),
+        spelled: &HashSet<Symbol>,
+    ) -> Result<RustExpr, EmitError> {
+        let (Some(Type::Class { args: own_args, .. }), Some(Type::Class { name: to, args })) =
+            (self.mir.types.get(own_record), self.mir.types.get(target))
+        else {
+            return Err(EmitError::new("internal: a view of no record"));
+        };
         let handle = self.retargeted_type(target, spelled)?.expression_path();
-        let callables = crate::view_retarget::callable_properties(self.mir, *to);
-        if callables.is_empty()
+        let handed = crate::view_retarget::handed_properties(self.mir, *to);
+        if handed.is_empty()
             && !own_args
                 .iter()
                 .chain(args)
@@ -842,16 +939,16 @@ impl FunctionEmitter<'_> {
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(crate::view_retarget::codec_tuple(self.context, *to, each))
         };
-        let of_callables = callables
+        let of_handed = handed
             .into_iter()
             .map(|property| {
-                self.callable_conversions(property, (own_record, target), (own_args, args), &scope)
+                self.handed_conversions(property, (own_record, target), (own_args, args), &scope)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let conversions = if of_callables.is_empty() {
+        let conversions = if of_handed.is_empty() {
             String::new()
         } else {
-            format!(", ({},)", of_callables.join(", "))
+            format!(", ({},)", of_handed.join(", "))
         };
         Ok(RustExpr::atom(format!(
             "{handle}::smelt_retarget_as({own}, {}, {}{conversions})",
@@ -860,12 +957,71 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// The conversions of the function property `field`, declared at
+    /// [`Self::retarget_text`] of a record `name` that may hold another of its own: by a
+    /// function of the module, whose conversions of what it holds call it again
+    /// (`EmitContext::record_view_helpers`).
+    ///
+    /// That recursion is finite at run time, through a record that holds itself too: a
+    /// property is converted when it is read.
+    fn view_by_function(
+        &self,
+        own: &str,
+        (own_record, target): (TypeId, TypeId),
+        name: Symbol,
+        spelled: &HashSet<Symbol>,
+    ) -> Result<RustExpr, EmitError> {
+        let mut params = Vec::new();
+        for ty in [own_record, target] {
+            crate::generic_bindings::visit_type_params(self.mir, ty, &mut |param| {
+                if spelled.contains(&param) && !params.contains(&param) {
+                    params.push(param);
+                }
+                false
+            });
+        }
+        let bounds = crate::classes::view_param_bounds(self.mir, self.context, name);
+        let declared = params
+            .into_iter()
+            .filter_map(|param| self.mir.symbols.get(param))
+            .map(|param| {
+                format!(
+                    "{}: {bounds}",
+                    crate::names::type_param(param).into_string()
+                )
+            })
+            .collect::<Vec<_>>();
+        let generics = if declared.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", declared.join(", "))
+        };
+        let signature = format!(
+            "{generics}(smelt_value: {}) -> {}",
+            self.retargeted_type(own_record, spelled)?.into_string(),
+            self.retargeted_type(target, spelled)?.into_string()
+        );
+        let ordinal = self.hoisted_helper(
+            &self.context.minted.record_view_helpers,
+            (own_record.0, target.0, signature),
+            || {
+                // The expansions in progress at this call are not the function's.
+                let _suspended =
+                    helper_reservation::suspend(&self.conversions.type_expansion_stack);
+                self.retarget_text("smelt_value", (own_record, target), spelled)
+            },
+        )?;
+        Ok(RustExpr::atom(format!(
+            "{}{ordinal}({own})",
+            crate::RECORD_VIEW_HELPER_PREFIX
+        )))
+    }
+
+    /// The conversions of the handed property `field`, declared at
     /// `declared`: from the record `held` stores it at to the one `wanted`
     /// does, and back.
     ///
     /// Each record type is one generic record at the type arguments beside it.
-    fn callable_conversions(
+    fn handed_conversions(
         &self,
         (field, declared): (Symbol, TypeId),
         (held, wanted): (TypeId, TypeId),
@@ -882,10 +1038,16 @@ impl FunctionEmitter<'_> {
                 bindings.state(*param, *arg);
             }
             crate::generic_bindings::substituted_type_id_interning(self.mir, declared, &bindings)
-                .ok_or_else(|| EmitError::new("a function property has no type at its record's"))
+                .ok_or_else(|| EmitError::new("a property has no type at its record's"))
         };
         let own = (held, at(held_args)?);
         let seen = (wanted, at(wanted_args)?);
+        if let (Some(there), Some(back)) = (
+            self.seen_list_text(own.1, seen.1, scope)?,
+            self.seen_list_text(seen.1, own.1, scope)?,
+        ) {
+            return Ok(format!("(|smelt_value| {there}, |smelt_value| {back})"));
+        }
         // A slot holds its callable at the declared ABI (`record_slot_abi`).
         let between = |from: (TypeId, TypeId), to: (TypeId, TypeId)| {
             let read =
@@ -901,9 +1063,121 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The list `smelt_value`, or an optional one, of type `from` as the same array
+    /// at `to` (`SmeltList::into_seen_list`): what either side writes the other
+    /// reads. `None` for another type, and for items that do not cross as they are.
+    fn seen_list_text(
+        &self,
+        from: TypeId,
+        to: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<String>, EmitError> {
+        let types = &self.mir.types;
+        Ok(match (types.get(from), types.get(to)) {
+            (Some(Type::Optional(held, _)), Some(Type::Optional(wanted, _))) => self
+                .seen_list_text(*held, *wanted, scope)?
+                .map(|list| format!("smelt_value.map(|smelt_value| {list})")),
+            // A record is seen in place at either side: no item is another object.
+            (Some(Type::List(held)), Some(Type::List(wanted)))
+                if self.is_seen_item(*held, *wanted) =>
+            {
+                Some(format!(
+                    "smelt_value.linked_view(|smelt_value| Ok({}), |smelt_value| Ok({}), ::std::rc::Rc::new(|_, _, _, _, _| ()), |smelt_step| smelt_step())",
+                    self.seen_item_text(*held, *wanted, scope)?,
+                    self.seen_item_text(*wanted, *held, scope)?
+                ))
+            }
+            // Through the erased value each would be a copy: the items are converted.
+            (Some(Type::List(held)), Some(Type::List(wanted)))
+                if self.holds_seen_record(*held, *wanted) =>
+            {
+                None
+            }
+            (Some(Type::List(held)), Some(Type::List(wanted)))
+                if self.crosses_whole(*held, *wanted) =>
+            {
+                Some(format!(
+                    "smelt_value.into_seen_list({}, {})",
+                    self.item_erasure_text(*held, scope)?,
+                    self.item_erasure_text(*wanted, scope)?
+                ))
+            }
+            _ => None,
+        })
+    }
+
+    /// Whether an item of type `held` of a list is, at `wanted`, a record that is seen in
+    /// place, an optional one, or a list of such.
+    fn is_seen_item(&self, held: TypeId, wanted: TypeId) -> bool {
+        match (self.mir.types.get(held), self.mir.types.get(wanted)) {
+            (Some(Type::Optional(own, _)), Some(Type::Optional(seen, _)))
+            | (Some(Type::List(own)), Some(Type::List(seen))) => self.is_seen_item(*own, *seen),
+            _ => {
+                held != wanted
+                    && self.sees_in_place(held, wanted)
+                    && self.sees_in_place(wanted, held)
+            }
+        }
+    }
+
+    /// The item `smelt_value` of type `from` at `to` ([`Self::is_seen_item`]).
+    fn seen_item_text(
+        &self,
+        from: TypeId,
+        to: TypeId,
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        if let Some(list) = self.seen_list_text(from, to, scope)? {
+            return Ok(list);
+        }
+        let item = self.rendered_at_type(&RustExpr::bound("smelt_value"), from, to, scope)?;
+        Ok(item.delimited().to_owned())
+    }
+
+    /// Whether a value of type `held` holds a record, outside any other record, that is
+    /// seen in place where the value goes to `wanted`: the conversion then reaches each
+    /// one, which through the erased value would be a copy.
+    pub(super) fn holds_seen_record(&self, held: TypeId, wanted: TypeId) -> bool {
+        if held == wanted {
+            return false;
+        }
+        if self.sees_in_place(held, wanted) {
+            return true;
+        }
+        let (Some(own), Some(seen)) = (self.mir.types.get(held), self.mir.types.get(wanted)) else {
+            return false;
+        };
+        match (own, seen) {
+            (Type::Union(arms), Type::Union(others)) => arms.iter().any(|arm| {
+                others
+                    .iter()
+                    .any(|other| self.holds_seen_record(*arm, *other))
+            }),
+            (Type::Class { .. }, _) | (_, Type::Class { .. }) => false,
+            _ => {
+                std::mem::discriminant(own) == std::mem::discriminant(seen)
+                    && own
+                        .children()
+                        .zip(seen.children())
+                        .any(|(part, other)| self.holds_seen_record(part, other))
+            }
+        }
+    }
+
+    /// The erasure of a list item of type `ty`, lent.
+    fn item_erasure_text(&self, ty: TypeId, scope: &RenderScope) -> Result<String, EmitError> {
+        let own = self.rust_type(ty, false, &scope.substitution())?;
+        let erased = self.erase_rendered(&RustExpr::bound("smelt_item"), ty)?;
+        Ok(format!(
+            "|smelt_item: &{own}| {{ let smelt_item = smelt_item.clone(); {} }}",
+            erased.delimited()
+        ))
+    }
+
     /// `converted`, the callable `smelt_value` of type `from` adapted to `to`,
     /// as the same JavaScript function (`seen.hit === own.hit`): both ends are
-    /// slots of a record, so each is a shared callable or an absent one.
+    /// slots of a record, so each is a shared callable or an absent one. Any other
+    /// value is as it was converted.
     fn same_function(
         &self,
         converted: RustExpr,
@@ -1217,8 +1491,9 @@ impl FunctionEmitter<'_> {
                     format!("<{}>", carried.join(", "))
                 };
                 format!(
-                    "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{generics}>>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
-                    cases::held_text(self.context, *cell, *to, "smelt_cell")?
+                    "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<{record_cell}>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
+                    cases::held_text(self.context, *cell, *to, "smelt_cell")?,
+                    record_cell = crate::record_cell::cell_type(&cell_type, &generics)
                 )
             };
         }
@@ -1307,10 +1582,10 @@ impl FunctionEmitter<'_> {
 
 /// Whether `null` is part of the type `ty`.
 fn mentions_null(mir: &Mir, ty: TypeId) -> bool {
-    mir.types.get(ty).is_some_and(|kind| {
+    mir.types.holds(ty, |kind| {
         matches!(
             kind,
             Type::Optional(_, Absence::Null) | Type::None(Absence::Null)
-        ) || kind.children().any(|child| mentions_null(mir, child))
+        )
     })
 }

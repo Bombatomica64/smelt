@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_ci_gates
 import ci_pin
+import check_runtime_needs
 import parity_manifest
 import parity_pick
 import publish_order
@@ -396,7 +398,7 @@ jobs:
       - run: python3 scripts/ci_corpus.py diff "$LIBRARY" --base "$base" --out r.json
   corpus-identity:
     steps:
-      - run: python3 scripts/ci_corpus.py report corpus-diff --labelled false --comment
+      - run: python3 scripts/ci_corpus.py report corpus-diff --full false --comment
   remeda-regression:
     steps:
       - run: python3 scripts/ci_corpus.py generate remeda
@@ -729,21 +731,77 @@ class CiCorpus(unittest.TestCase):
 
     def test_identical_and_skipped_pass(self):
         expected = list(ci_corpus.LIBRARIES)
-        self.assertEqual(ci_corpus.render(self.results(), expected, False)[1], [])
-        self.assertEqual(ci_corpus.render(self.results(hono="skipped"), expected, False)[1], [])
+        self.assertEqual(ci_corpus.render(self.results(), expected, None)[1], [])
+        self.assertEqual(ci_corpus.render(self.results(hono="skipped"), expected, None)[1], [])
 
-    def test_a_difference_fails_only_without_the_label(self):
-        expected = list(ci_corpus.LIBRARIES)
-        body, failures = ci_corpus.render(self.results(hono="differs"), expected, False)
-        self.assertEqual(len(failures), 1, failures)
-        self.assertIn("hono", failures[0])
-        self.assertIn("run-regressions", failures[0])
-        self.assertIn("changed: `src/lib.rs`", body)
-        self.assertEqual(ci_corpus.render(self.results(hono="differs"), expected, True)[1], [])
+    def report(self, labels, runs, full=False, **statuses):
+        """`report`'s exit status and output, with GitHub answering `labels` and `runs`.
+
+        `runs` is (event, head, status, conclusion) per ci.yml run; an exception
+        in place of either answer is a question that got none.
+        """
+        def answer(path):
+            if "/pulls/7" in path:
+                if isinstance(labels, Exception):
+                    raise labels
+                return [{"labels": [{"name": name} for name in labels]}]
+            if isinstance(runs, Exception):
+                raise runs
+            query = dict(part.split("=") for part in path.split("?")[1].split("&"))
+            return [{"workflow_runs": [
+                {"html_url": f"https://ci/{index}", "status": status, "conclusion": conclusion}
+                for index, (event, head, status, conclusion) in enumerate(runs)
+                if event == query["event"] and head == query["head_sha"]]}]
+
+        env = {"GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "7", "HEAD_SHA": "head"}
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, env), \
+                mock.patch.object(ci_corpus, "gh_json", answer), contextlib.redirect_stdout(out):
+            os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            for row in self.results(**statuses):
+                (Path(root) / f"{row['library']}.json").write_text(json.dumps(row))
+            return ci_corpus.report(Path(root), full, False, None), out.getvalue()
+
+    GREEN = ("workflow_dispatch", "head", "completed", "success")
+
+    def test_a_difference_without_the_label_fails(self):
+        status, output = self.report([], [self.GREEN], hono="differs")
+        self.assertEqual(status, 1)
+        self.assertIn("::error::generated output of hono differs", output)
+        self.assertIn("lacks the `run-regressions` label", output)
+        self.assertIn("changed: `src/lib.rs`", output)
+
+    def test_a_label_added_later_passes_and_names_its_full_run(self):
+        status, output = self.report(["run-regressions"], [self.GREEN], hono="differs")
+        self.assertEqual(status, 0, output)
+        self.assertIn("compile and run the change in https://ci/0", output)
+
+    def test_a_label_without_a_green_full_run_on_this_head_fails(self):
+        for run in (None,
+                    ("workflow_dispatch", "older", "completed", "success"),
+                    ("pull_request", "head", "completed", "success"),
+                    ("workflow_dispatch", "head", "in_progress", None),
+                    ("workflow_dispatch", "head", "completed", "failure")):
+            with self.subTest(run=run):
+                status, output = self.report(["run-regressions"], [run] if run else [], hono="differs")
+                self.assertEqual(status, 1)
+                self.assertIn("no full run is green on head", output)
+
+    def test_no_answer_from_github_fails(self):
+        silent = subprocess.CalledProcessError(1, "gh", stderr="HTTP 502")
+        for labels, runs in ((silent, [self.GREEN]), (["run-regressions"], silent)):
+            status, output = self.report(labels, runs, hono="differs")
+            self.assertEqual(status, 1)
+            self.assertIn("HTTP 502", output)
+
+    def test_github_is_asked_only_about_a_difference_in_a_quick_run(self):
+        asked = AssertionError("GitHub was asked")
+        self.assertEqual(self.report(asked, asked)[0], 0)
+        self.assertEqual(self.report(asked, asked, full=True, hono="differs")[0], 0)
 
     def test_a_missing_result_fails_even_with_the_label(self):
         expected = list(ci_corpus.LIBRARIES)
-        failures = ci_corpus.render(self.results()[1:], expected, True)[1]
+        failures = ci_corpus.render(self.results()[1:], expected, "this run")[1]
         self.assertEqual(len(failures), 1, failures)
         self.assertIn(expected[0], failures[0])
 
@@ -810,12 +868,57 @@ class ParityPick(unittest.TestCase):
 
     def test_the_picked_tests_have_every_piece(self):
         lines = ["a::one 1 2", "a::two 2 3 4", "a::one 5", "a::none", "b::all_known", "b::same 3 4"]
-        self.assertEqual(parity_pick.pick(lines), (["a::one", "a::two"], []))
-        self.assertEqual(parity_pick.pick([]), ([], []))
+        changed = ["a::none", "a::one", "a::two", "b::all_known", "b::same"]
+        self.assertEqual(parity_pick.pick(lines, changed, []), (["a::one", "a::two"], [], []))
+        self.assertEqual(parity_pick.pick(lines, changed, ["c::bad"])[0], ["c::bad", "a::one", "a::two"])
+        self.assertEqual(parity_pick.pick([], [], []), ([], [], []))
 
     def test_every_test_with_an_edited_runtime_item_runs(self):
         lines = ["a::one runtime:1", "a::two runtime:1 2", "b::three runtime:1", "b::four 2"]
-        self.assertEqual(parity_pick.pick(lines), (["a::two"], ["a::one", "b::three"]))
+        changed = ["a::one", "a::two", "b::four", "b::three"]
+        self.assertEqual(parity_pick.pick(lines, changed, []), (["a::two"], ["a::one", "b::three"], []))
+
+    def test_a_program_that_passed_does_not_stand_for_the_others(self):
+        """One program with the edited item passed, so the item is no new piece any more."""
+        changed = ["a::held", "a::ran", "b::compiled", "b::compiled_and_ran"]
+        ran = ["a::ran\trun or contain what changed", "b::compiled_and_ran\trun or contain what changed"]
+        still = [
+            "a::ran\trun or contain what changed",
+            "b::compiled\thave no record that still holds",
+            "b::compiled_and_ran\thave no record that still holds",
+        ]
+        self.assertEqual(
+            parity_pick.pick(changed, changed, [], (ran, still)),
+            (["b::compiled"], ["a::ran", "b::compiled_and_ran"], ["a::held"]),
+        )
+        self.assertEqual(
+            parity_pick.pick(["a::ran 1"], changed, [], (ran, still)),
+            (["a::ran"], ["b::compiled_and_ran"], ["a::held"]),
+        )
+
+
+class RuntimeNeeds(unittest.TestCase):
+    """`check_runtime_needs.py`."""
+
+    def test_what_earlier_runs_compiled_goes(self):
+        """Or the folder grows by every combination there ever was, to tens of gigabytes."""
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            check_runtime_needs.prepare(folder)
+            dependency = folder / "target/debug/build/serde/0a"
+            old = [
+                folder / "target/debug/build/runtime-needs/0b",
+                folder / "target/debug/incremental/Date-1a",
+                folder / "examples/Date",
+            ]
+            for one in [dependency, *old]:
+                one.mkdir(parents=True)
+            check_runtime_needs.prepare(folder)
+            self.assertTrue(dependency.exists())
+            self.assertEqual([one for one in old if one.exists()], [])
+            (folder / "target/made-with").write_text("another compiler", encoding="utf-8")
+            check_runtime_needs.prepare(folder)
+            self.assertFalse(dependency.exists())
 
 
 if __name__ == "__main__":

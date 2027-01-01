@@ -135,20 +135,6 @@ fn compares_through_views(
         && !crate::classify::has_accessor_fields(mir, interface)
 }
 
-/// Whether `ty` names a type parameter anywhere inside it.
-pub(crate) fn mentions_type_param(mir: &Mir, ty: TypeId, depth: u8) -> bool {
-    if depth > 32 {
-        return true;
-    }
-    match mir.types.get(ty) {
-        Some(Type::TypeParam { .. }) => true,
-        Some(other) => other
-            .children()
-            .any(|child| mentions_type_param(mir, child, depth.saturating_add(1))),
-        None => false,
-    }
-}
-
 /// Whether the comparison walks into a dictionary keyed by `key`: a string- or
 /// property-keyed one (`operators::contents`).
 fn walks_dict_keyed_by(mir: &Mir, key: TypeId) -> bool {
@@ -415,7 +401,7 @@ impl DeepEquality {
             // Everything else is compared with its own `==`, which a type
             // parameter is not bounded for.
             Some(_) => {
-                !mentions_type_param(mir, ty, 0)
+                !mir.types.mentions_type_param(ty)
                     && crate::derive_impls::type_supports_partial_eq_where(
                         mir,
                         &|name| references.contains(&name),

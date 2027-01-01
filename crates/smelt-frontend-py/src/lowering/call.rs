@@ -39,7 +39,13 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.dynamic_method_call(call, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.attribute_by_name(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.member_value_method(call, body, type_hint)? {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.union_container_call(call, body, type_hint)? {
             return Ok(expr);
         }
         if let Some(expr) = self.value_of_call(call, body)? {
@@ -74,6 +80,9 @@ impl ModuleBuilder<'_> {
         }
         if let Some(expr) = self.functools_reduce_call(call, body)? {
             return Ok(expr);
+        }
+        if let Some(made) = self.keyed_alike(call) {
+            return self.keyed_alike_expression(&made, call.range(), type_hint, body);
         }
         if let Some(expr) = self.generator_send_call_expression(call, body)? {
             return Ok(expr);
@@ -1046,10 +1055,7 @@ impl ModuleBuilder<'_> {
 
     /// The constructor of the class named `class`, when it has one.
     pub(super) fn constructor_of(&self, class: Symbol) -> Option<ItemId> {
-        self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(candidate) if candidate.name == class => candidate.constructor,
-            _ => None,
-        })
+        self.class_item_named(class)?.constructor
     }
 
     /// Whether one argument list does not do for `method` of every class of the
@@ -1132,10 +1138,7 @@ impl ModuleBuilder<'_> {
         let (FunctionOwner::ClassMethod { class, .. } | FunctionOwner::ClassStaticMethod { class, .. } | FunctionOwner::Constructor { class }) = function.owner else {
             return own.collect();
         };
-        let of_class = self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(candidate) if candidate.name == class => Some(&candidate.type_params),
-            _ => None,
-        });
+        let of_class = self.class_item_named(class).map(|found| &found.type_params);
         own.chain(of_class.into_iter().flatten().map(|param| param.name)).collect()
     }
 
@@ -2003,7 +2006,7 @@ impl ModuleBuilder<'_> {
                         continue;
                     };
                     let expected = self.instantiate(param, instantiation);
-                    let received = ready.and_then(|_| self.callable_type(expected)).map(|function| function.params.clone());
+                    let received = ready.and_then(|_| self.received_at(item, expected));
                     let closure = self.function_item_closure(item, arg, received.as_deref(), body)?;
                     args[index] = Some(closure);
                     if ready.is_none() {

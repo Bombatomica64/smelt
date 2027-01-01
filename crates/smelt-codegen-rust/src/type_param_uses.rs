@@ -751,7 +751,9 @@ impl BodyWalk<'_> {
         {
             return None;
         }
-        if self.language == smelt_hir::Language::Python && type_argument_answers(&used, value) {
+        if self.language == smelt_hir::Language::Python
+            && (type_argument_answers(&used, value) || self.is_held_at_any(slot, value))
+        {
             return None;
         }
         // The trait of a `Date` bound (`DateLike`) gives the date itself.
@@ -802,6 +804,13 @@ impl BodyWalk<'_> {
         }
         self.operates_on(slot, &used, value)
             .or_else(|| self.leaks(slot, &used, value))
+    }
+
+    /// Whether `value` is moved whole to a slot of type `Any`: its type argument
+    /// makes the value of no static type (`SmeltPyTyped::into_py_value`).
+    fn is_held_at_any(&self, slot: Slot, value: &Rvalue) -> bool {
+        let is_any = |ty| self.mir.types.get(ty) == Some(&Type::PyValue);
+        matches!(value, Rvalue::Use(_)) && slot.ty.is_some_and(is_any)
     }
 
     /// Whether `value` is an operation ON a bare `T` value (`u.length` once

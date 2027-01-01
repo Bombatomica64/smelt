@@ -30,7 +30,7 @@ use smelt_hir::{
     FunctionType, Import, Item, ItemId, Language, ListCallbackOp, Literal, LocalDecl, MatchArm,
     MethodSig, Module, ModuleId, NumericExtremaOp, NumericPredicateOp, NumericRoundOp,
     NumericUnaryFuncOp, Param, ParamSig, Pattern as HirPattern, PrimitiveCastOp, PropertyLookup,
-    PyInstanceTarget, PyNumericOp, PythonDivisionOp, SetProjectionOp, SourceFile, Span,
+    PyInstanceTarget, PyNumericOp, PythonDivisionOp, SetProjectionOp, SourceFile, Span, Step,
     Stmt as HirStmt, StringAffixOp, StringCaseOp, StringPredicateOp, StringReplaceOp,
     StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, TypedDictMethods, UnaryOp,
     Visibility,
@@ -210,6 +210,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     argument_types: HashMap<(TextRange, Vec<TypeId>), TypeId>,
     /// The containers that abstract collection annotations stand for.
     abstract_containers: HashSet<TypeId>,
+    /// Who wrote the annotation being lowered.
+    annotation_writer: AnnotationWriter,
     /// The type of the last value refused in the place of one.
     refused_container: Option<TypeId>,
     /// What expressions are being lowered for.
@@ -259,6 +261,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The type parameters of each generic class of this module
     /// (`lowering/class_type_params.rs`).
     class_type_params: HashMap<Symbol, Vec<Symbol>>,
+    /// The classes and protocols among the items, by name (`declared_types.rs`).
+    declared_types: std::cell::RefCell<DeclaredTypes>,
     /// What the declaration of each type parameter of a class of this module
     /// says of it, in the same order.
     class_param_facts: HashMap<Symbol, Vec<TypeParamFacts>>,
@@ -702,6 +706,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             uncopied_calls: std::collections::BTreeSet::new(),
             argument_types: HashMap::new(),
             abstract_containers: HashSet::new(),
+            annotation_writer: AnnotationWriter::Program,
             refused_container: None,
             purpose: LoweringPurpose::Program,
             shared_defaults: Vec::new(),
@@ -717,6 +722,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_rebound: HashSet::new(),
             unlowered_class_bases: HashMap::new(),
             class_type_params: HashMap::new(),
+            declared_types: std::cell::RefCell::default(),
             class_param_facts: HashMap::new(),
             type_var_facts: HashMap::new(),
             type_aliases: HashMap::new(),
@@ -1097,6 +1103,7 @@ include!("lowering/exact_class_tests.rs");
 // The builtin `hash()`, and how an instance of a class hashes.
 include!("lowering/hashing.rs");
 include!("lowering/class_type_params.rs");
+include!("lowering/declared_types.rs");
 // What the declaration of a type parameter says of it.
 include!("lowering/type_param_facts.rs");
 // Class-body variables: constants and live class-level storage.
@@ -1113,6 +1120,8 @@ include!("lowering/unset_attributes.rs");
 include!("lowering/live_class_attributes.rs");
 include!("lowering/class_call_dispatch.rs");
 // Storing an attribute of a union: `v.limit = 1` with `v: C | D`.
+include!("lowering/union_containers.rs");
+include!("lowering/collection_operators.rs");
 include!("lowering/union_stores.rs");
 // `type(x).__name__`: the runtime class name.
 include!("lowering/type_name.rs");
@@ -1195,6 +1204,8 @@ include!("lowering/held_calls.rs");
 // Python lambdas and nested `def`s as closures.
 include!("lowering/call_instances.rs");
 // Functions made concrete for the types of their arguments.
+include!("lowering/abstract_slots.rs");
+include!("lowering/attributes_by_name.rs");
 include!("lowering/argument_instances.rs");
 // The same for the methods of a class.
 include!("lowering/method_instances.rs");
@@ -1245,4 +1256,6 @@ include!("lowering/type_helpers.rs");
 // Validation and module visibility helpers.
 include!("lowering/validate.rs");
 // `functools`: `reduce`, `partial`, `lru_cache` / `cache`.
+include!("lowering/attribute_puts.rs");
+include!("lowering/from_keys.rs");
 include!("lowering/functools.rs");

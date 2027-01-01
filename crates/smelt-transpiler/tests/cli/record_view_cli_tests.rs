@@ -79,8 +79,8 @@ fn declares(rust: &str, name: &str, ty: &str) -> bool {
 /// Builds and runs the fixture `name`, checks its output against
 /// `expected.stdout` and Node, and its generated Rust against `typing`.
 fn verify_fixture(name: &str, typing: &Typing) -> TestResult {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/record-views")
+    let root = common::workspace_root()?
+        .join("crates/smelt-transpiler/tests/fixtures/record-views")
         .join(name);
     let source = fs::read_to_string(root.join("input.ts"))?;
     let expected = fs::read_to_string(root.join("expected.stdout"))?;
@@ -106,9 +106,7 @@ fn verify_fixture(name: &str, typing: &Typing) -> TestResult {
             format!("{name}: `{binding}` must be declared at the record struct `{record}`"),
         )?;
         ensure(
-            rust.contains(&format!(
-                "struct {record}(::std::rc::Rc<::std::cell::RefCell<{record}Inner>>);"
-            )),
+            rust.contains(&format!("struct {record}(::std::rc::Rc<{record}Shared>);")),
             format!("{name}: `{record}` must be a shared-cell record struct"),
         )?;
     }

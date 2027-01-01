@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{FileId, ItemId, Symbol, Type, TypeId, TypeInterner};
+use crate::{FileId, ItemId, Step, Symbol, Type, TypeId, TypeInterner};
 
 /// How a function is called: the types it takes and gives, and the arguments a
 /// call may leave out or pack.
@@ -171,7 +171,7 @@ impl InstanceKey {
             .binders
             .iter()
             .filter(|binder| {
-                binder.is_read || slots().any(|slot| mentions(types, *slot, binder.name))
+                binder.is_read || slots().any(|slot| types.mentions_param(*slot, binder.name))
             })
             .filter_map(|binder| Some((binder.name, *bound.get(&binder.name)?)))
             .collect();
@@ -289,14 +289,6 @@ impl InstanceKey {
     }
 }
 
-/// Whether `ty` mentions the type parameter `name`.
-fn mentions(types: &TypeInterner, ty: TypeId, name: Symbol) -> bool {
-    types.get(ty).is_some_and(|kind| {
-        matches!(kind, Type::TypeParam { name: found } if *found == name)
-            || kind.children().any(|child| mentions(types, child, name))
-    })
-}
-
 /// Whether `ty` is `declared` with each parameter of `bound` replaced.
 fn is_instance(
     types: &TypeInterner,
@@ -304,25 +296,20 @@ fn is_instance(
     bound: &HashMap<Symbol, TypeId>,
     ty: TypeId,
 ) -> bool {
-    if let Some(Type::TypeParam { name }) = types.get(declared)
-        && let Some(given) = bound.get(name)
-    {
-        return *given == ty;
-    }
-    if declared == ty {
-        // The same type, unless it mentions a parameter that is something else.
-        return !bound.iter().any(|(name, given)| {
-            mentions(types, declared, *name) && !is_param(types, *given, *name)
-        });
-    }
-    let (Some(from), Some(to)) = (types.get(declared), types.get(ty)) else {
-        return false;
-    };
-    same_constructor(from, to)
-        && from
-            .children()
-            .zip(to.children())
-            .all(|(part, given)| is_instance(types, part, bound, given))
+    !types.search_pairs((declared, ty), |(declared, ty), from, to| {
+        if let Type::TypeParam { name } = from
+            && let Some(given) = bound.get(name)
+        {
+            return Step::found(*given != ty);
+        }
+        if declared == ty {
+            // The same type, unless it mentions a parameter that is something else.
+            return Step::found(bound.iter().any(|(name, given)| {
+                types.mentions_param(declared, *name) && !is_param(types, *given, *name)
+            }));
+        }
+        Step::found_or_into(!same_constructor(from, to))
+    })
 }
 
 /// Whether `ty` is the type parameter `name`.

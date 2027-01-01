@@ -75,6 +75,7 @@ impl ModuleBuilder<'_> {
                             && owner == ReturnOwner::Function
                             && !self.contains_mutable_container(declared)
                             && !self.contains_mutable_container(inferred_ty)
+                            && self.keeps_tuples(inferred_ty, declared)
                             && !self.type_assignable_to(declared, inferred_ty) =>
                     {
                         inferred_ty
@@ -86,6 +87,16 @@ impl ModuleBuilder<'_> {
                 })
             }
         }
+    }
+
+    /// Whether each tuple that `inferred` may be is one that `declared` names. The body
+    /// makes its tuples at the types it declares, and `tuple[int, None]` is stored as
+    /// another type than `tuple[int, str | None]`.
+    fn keeps_tuples(&self, inferred: TypeId, declared: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        let members = |ty| types.get(ty).and_then(|kind| self.union_like_members(kind)).unwrap_or_else(|| vec![ty]);
+        let named = members(declared);
+        members(inferred).iter().all(|member| !matches!(types.get(*member), Some(Type::Tuple(_))) || named.contains(member))
     }
 
     /// Whether `ty` is or holds a mutable, hence invariant, container: a
@@ -234,7 +245,11 @@ impl ModuleBuilder<'_> {
             let packing = SpecClasses { classes: &classes, spec: None, packed: HashSet::new() };
             ruff_python_ast::visitor::transformer::Transformer::visit_expr(&packing, &mut spelled);
         }
-        self.annotation_to_hir(&spelled).ok()
+        // No annotation of the program stands where the spelling has its parts.
+        let enclosing = std::mem::replace(&mut self.annotation_writer, AnnotationWriter::Checker);
+        let lowered = self.annotation_to_hir(&spelled).ok();
+        self.annotation_writer = enclosing;
+        lowered
     }
 
     /// Whether a `ty` type spelling names one of the builtin iterator classes
@@ -474,19 +489,52 @@ impl ModuleBuilder<'_> {
             _ => Vec::new(),
         };
         self.collect_alias_params(value, &mut param_names);
-        let params = param_names.iter().map(|param| self.intern_name(param)).collect();
+        let params: Vec<_> = param_names.iter().map(|param| self.intern_name(param)).collect();
         // The alias's parameters are its own while its right-hand side lowers.
         let enclosing = std::mem::replace(&mut self.function_type_params, ScopedParams::of(param_names));
         let aliased = self.annotation_to_hir(value);
         self.function_type_params = enclosing;
-        if let Ok(ty) = aliased {
+        if let Ok(mut ty) = aliased {
+            if params.is_empty() {
+                let own = self.intern_name(&name);
+                ty = self.ctx.krate.types.close_recursion(own, ty);
+                if self.ctx.krate.types.recursive_alias(ty) == Some(own) {
+                    self.declare_recursive_alias(own, ty, self.span(stmt.range()));
+                }
+            }
             let mut texts = self.stated_texts(value);
             if let Some(union) = &mut texts.own {
                 union.name.get_or_insert_with(|| name.clone());
             }
+            // A second name for a class constructs it too, here and for an importer.
+            let named = expr_simple_name(value).and_then(|class| self.items.get(class).copied());
+            if let Some(item) = named.filter(|item| matches!(self.item_ref(*item), Item::Class(_))) {
+                self.items.insert(name.clone(), item);
+                self.exports.insert(name.clone(), item);
+            }
+            if let Some(chain) = expr_simple_name(value).and_then(|class| self.exception_class_chain(class)) {
+                self.exception_classes.insert(name.clone(), chain);
+            }
             self.type_aliases.insert(name, TypeAliasDef { ty, params, texts });
         }
         true
+    }
+
+    /// Declares the alias `name` of the type `ty` that names itself, once: a stub spells the
+    /// type by this name.
+    fn declare_recursive_alias(&mut self, name: Symbol, ty: TypeId, span: Span) {
+        let is_declared = |item: &Item| matches!(item, Item::TypeAlias(alias) if alias.name == name && alias.ty == ty);
+        if self.ctx.krate.items.iter().any(is_declared) {
+            return;
+        }
+        let item = self.ctx.krate.push_item(Item::TypeAlias(smelt_hir::TypeAlias {
+            name,
+            type_params: Vec::new(),
+            ty,
+            span,
+            decode_facts: None,
+        }));
+        self.pending_module_items.push(item);
     }
 
     /// Collect the type-parameter names an alias's right-hand side mentions, in
@@ -623,6 +671,10 @@ impl ModuleBuilder<'_> {
     /// `ty` with the instances of the classes `beside` kept in each `str` and `float` of
     /// it, also in the items of a container.
     fn kept_type(&mut self, ty: TypeId, beside: &[String], span: Span) -> Result<TypeId, SmeltError> {
+        if let Some((name, opened)) = self.ctx.krate.types.opened_union(ty) {
+            let kept = self.kept_type(opened, beside, span)?;
+            return Ok(if kept == opened { ty } else { self.ctx.krate.types.closed_at(name, kept) });
+        }
         let Some(shape) = self.ctx.krate.types.get(ty).cloned() else { return Ok(ty) };
         if matches!(shape, Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_) | Type::Generator { .. }) {
             let widened = shape.try_map_children(|item| self.kept_type(item, beside, span).ok());
@@ -698,6 +750,7 @@ impl ModuleBuilder<'_> {
             }
             "range" if !self.program_binds_name(name) => Ok(self.range_type()),
             "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
+            "Callable" if !self.items.contains_key(name) => Ok(self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, name)),
             // Without its arguments a container is one of any values.
             "list" | "List" | "dict" | "Dict" | "set" | "Set" | "frozenset" | "FrozenSet" | "tuple" | "Tuple" if !self.items.contains_key(name) => {
                 let any = self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, name);
@@ -809,6 +862,10 @@ impl ModuleBuilder<'_> {
             "Callable" | SYNTHESIZED_CALLABLE => {
                 // `Callable[[P1, P2], R]`
                 let (param_list_expr, return_expr) = two_type_args(&sub.slice, span)?;
+                // `Callable[..., R]` is called with anything, and binds it when it runs.
+                if param_list_expr.is_ellipsis_literal_expr() {
+                    return Ok(self.python_value(smelt_hir::ErasureReason::ExplicitAny, span, type_name));
+                }
                 let params = if let Expr::List(l) = param_list_expr {
                     l.elts
                         .iter()
@@ -1022,6 +1079,10 @@ fn with_callables_written(spelling: &str) -> Option<String> {
     match group {
         Some((inside, "")) => with_callables_written(inside),
         Some((inside, rest)) if rest.starts_with(" -> ") => {
+            if inside == "..." {
+                let returned = with_callables_written(rest.strip_prefix(" -> ")?)?;
+                return Some(format!("{SYNTHESIZED_CALLABLE}[..., {returned}]"));
+            }
             let mut takes = split_at_commas(inside);
             if takes.pop_if(|last| *last == "/").is_none() && !takes.is_empty() {
                 return None;

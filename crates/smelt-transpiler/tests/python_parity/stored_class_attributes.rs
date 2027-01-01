@@ -1,7 +1,7 @@
 //! Class attributes stored through a class (`Square.side = 8.0`), also where a
 //! subclass or an instance has a value of its own.
 
-use crate::common::{TestResult, ensure, generated_fn};
+use crate::common::{TestResult, ensure, generated_fn, some_record_stores};
 use crate::verified_program;
 
 /// A read looks in the instance, then in its class and those above it, for the
@@ -10,7 +10,7 @@ use crate::verified_program;
 fn a_class_attribute_is_looked_up_when_it_is_read() -> TestResult {
     let sources = verified_program("stored_class_attributes")?;
     ensure(
-        sources.contains("side: Option<f64>"),
+        some_record_stores(&sources, "side: Option<f64>,"),
         "an attribute only some instances store is not kept as an optional",
     )?;
     ensure(

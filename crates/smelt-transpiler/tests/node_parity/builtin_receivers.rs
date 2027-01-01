@@ -85,3 +85,15 @@ fn members_named_like_builtins_by_receiver() -> TestResult {
         format!("`table` calls through an erased value:\n{table}"),
     )
 }
+
+/// Behaviour, against Node: a method every object inherits runs on the value it is called
+/// on, which a union or an untyped value lost: `value.toString()` printed
+/// `[object Undefined]`. On a dictionary behind `?.` the name was read as one of its keys.
+#[test]
+fn a_method_of_every_object_runs_on_the_value_it_is_called_on() -> TestResult {
+    let program = verified_program("object_method_receivers", &[])?;
+    ensure(
+        !program.contains(r#".get(smelt_text!("toString"))"#),
+        format!("a dictionary is asked for a key `toString`:\n{program}"),
+    )
+}

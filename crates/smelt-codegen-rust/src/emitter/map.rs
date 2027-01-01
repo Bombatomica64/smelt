@@ -88,7 +88,7 @@ impl FunctionEmitter<'_> {
         // union arm uses. An erased class is a runtime object and keeps the
         // live lookup below.
         if matches!(self.mir.types.get(dict_ty), Some(Type::Class { .. }))
-            && !self.is_erased_class_type(dict_ty)
+            && !self.dict_contains_key_uses_erased_object(dict_ty)
             && let Some(field) = self.operand_string_literal(key)
         {
             // An OPTIONAL data field is a property the value may not carry:
@@ -153,7 +153,10 @@ impl FunctionEmitter<'_> {
                 // Read by borrow: the emitted helper takes its receiver by
                 // reference, so cloning here copied the whole record for a
                 // membership test.
-                let dict_text = self.operand_borrow_expr(dict)?;
+                let mut dict_text = self.operand_borrow_expr(dict)?;
+                if self.is_object_handle_type(dict_ty) {
+                    dict_text = RustExpr::loose(format!("*{}.value()", dict_text.tight()));
+                }
                 let key_text = self.operand_expr(key)?;
                 let key_value = match self.mir.types.get(self.operand_ty(key)?) {
                     Some(Type::String | Type::PyStr) => key_text,
@@ -355,7 +358,9 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(ty) {
             Some(Type::Unknown | Type::Union(_)) => true,
             Some(Type::TypeParam { name }) => !self.current_function_has_type_param(*name),
-            Some(Type::Class { .. }) => self.is_erased_class_type(ty),
+            Some(Type::Class { .. }) => {
+                self.is_erased_class_type(ty) || self.is_object_handle_type(ty)
+            }
             _ => false,
         }
     }
@@ -807,13 +812,9 @@ impl FunctionEmitter<'_> {
             };
             return Ok(format!("{storage} = {}", crate::presence_storage::ABSENT));
         }
-        let place = match local {
-            Some(held) => {
-                self.reference_field_write_place_at(record_text, held, record_ty, field)?
-            }
-            None => self.reference_field_write_place(record_text, record_ty, field)?,
-        };
-        Ok(format!("{place} = None"))
+        Ok(self
+            .reference_field_write_target(record_text, local, record_ty, field)?
+            .assign(&RustExpr::path("None")))
     }
 
     /// The property `key` of the record `name` when `delete` can remove it: only
@@ -875,17 +876,23 @@ impl FunctionEmitter<'_> {
                 } else {
                     ""
                 };
+                // A `String` object keeps its characters and its `length`.
+                let kept_characters = if self.context.demand().has(Need::BoxedPrimitives) {
+                    "SmeltUnknown::Object(smelt_map) if smelt_boxed_string_own_property(smelt_map, &smelt_delete_key.to_string_lossy()) => false, "
+                } else {
+                    ""
+                };
                 // A proxy can be behind any erased receiver: its
                 // `deleteProperty` trap decides.
                 if self.context.demand().has(Need::Construct) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }} }}",
+                        "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }} }}",
                         receiver = receiver.delimited(),
                         key_text = key_text.tight()
                     ))));
                 }
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }}",
+                    "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }}",
                     receiver = receiver.delimited(),
                         key_text = key_text.tight()
                 ))));
@@ -935,16 +942,16 @@ impl FunctionEmitter<'_> {
             } else {
                 (String::new(), self.dict_key_reference_expr(key, *key_ty)?)
             };
-            let removed = receiver.postfix(format!(
-                ".{}({})",
-                self.dict_remove_method(dict_ty, *key_ty),
-                key_text.delimited()
-            ));
             // `Map.delete` says whether the key was there; `delete` answers
             // `true` for a key the object never had too.
             let answer = if matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..))) {
-                removed.postfix(".is_some()")
+                receiver.postfix(format!(".delete({})", key_text.delimited()))
             } else {
+                let removed = receiver.postfix(format!(
+                    ".{}({})",
+                    self.dict_remove_method(dict_ty, *key_ty),
+                    key_text.delimited()
+                ));
                 RustExpr::atom(format!("{{ {}; true }}", removed.tight()))
             };
             in_block(&binding, answer)
@@ -1570,7 +1577,10 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let dict_ty = self.operand_ty(dict)?;
-        if !matches!(self.mir.types.get(dict_ty), Some(Type::Dict(_, _))) {
+        if !matches!(
+            self.mir.types.get(dict_ty),
+            Some(Type::Dict(..) | Type::JsMap(..))
+        ) {
             // An object rest pattern (`const { a, ...rest } = source`) lowers the
             // `...rest` copy to `DictCopy` of the source. When the source is not a
             // native `Dict` but an object-like value that erases to `SmeltUnknown`
@@ -1633,6 +1643,9 @@ impl FunctionEmitter<'_> {
         // object-keyed backings too (`SmeltJsMap`, a property-key record): an
         // object rest `const { [k]: v, ...rest } = record` that cloned the
         // handle then deleted `k` from the source it was destructured from.
+        if matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..))) {
+            return Ok(self.operand_borrow_expr(dict)?.postfix(".fresh_copy()"));
+        }
         if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(dict_ty) {
             if self.may_mix_entries(dict_ty) {
                 return Ok(self.operand_borrow_expr(dict)?.postfix(".smelt_copy()"));

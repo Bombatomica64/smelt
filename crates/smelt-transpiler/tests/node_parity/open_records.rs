@@ -122,7 +122,7 @@ fn a_signature_is_inherited_at_its_arguments() -> TestResult {
 fn a_property_of_the_signature_type_is_a_plain_field() -> TestResult {
     let generated = verified_program("open_field_written", &[])?;
     ensure(
-        generated.contains("bag.0.borrow().size"),
+        generated.contains("bag.0.smelt_cells().size.get()"),
         format!("a read of the property asks what else the object keeps:\n{generated}"),
     )?;
     verified_program("open_field_removed", &[])?;

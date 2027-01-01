@@ -18,7 +18,8 @@
 //! A property `p` of a record `S` is *stray-capable* when the program writes `p`
 //! through another type `W` that an `S` can be seen as ([`Seen::holds`]) and that
 //! declares `p` wider than `S` does ([`property_widens`]). A type parameter
-//! counts at each type the program gives it.
+//! counts at each type the program gives it, and as the erased value: whether the
+//! function keeps it as a Rust generic is decided later.
 //!
 //! So is one that `S` does not declare and `W` has optional: `{ a: number }` seen
 //! as `{ a: number; b?: string }` may be given a `b`, and another view of the
@@ -40,7 +41,8 @@
 //! it writes is known to be of the property's type.
 //!
 //! So is one of a generic class (`Holder<number>`) that the program writes through a
-//! wider instantiation (`Holder<unknown>`): [`instance_writes`].
+//! wider instantiation (`Holder<unknown>`): [`instance_writes`]. One written through an
+//! interface is found as that of any other record.
 //!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
@@ -350,7 +352,7 @@ pub(crate) fn untyped_writes<'mir>(mir: &'mir Mir, body: MirBody<'mir>) -> Vec<S
 }
 
 /// The operation that ends `block`, for one that can throw.
-fn called_operation(block: &BasicBlock) -> Option<&Rvalue> {
+pub(crate) fn called_operation(block: &BasicBlock) -> Option<&Rvalue> {
     let Some(Terminator::Call {
         callee: Callee::Op(value, _),
         ..
@@ -748,7 +750,7 @@ fn fits(
             false
         }
         (Some(own), Some(seen)) => {
-            mentions_param(types, wanted)
+            types.mentions_type_param(wanted)
                 && std::mem::discriminant(own) == std::mem::discriminant(seen)
                 && own.children().count() == seen.children().count()
                 && own
@@ -760,15 +762,6 @@ fn fits(
     }
 }
 
-/// Whether `ty` mentions a type parameter.
-#[must_use]
-pub fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
-    types.get(ty).is_some_and(|found| {
-        matches!(found, Type::TypeParam { .. })
-            || found.children().any(|child| mentions_param(types, child))
-    })
-}
-
 /// Whether a value written at type `wide` can be one a property of type `held`
 /// does not have.
 fn leaves_stray(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
@@ -776,7 +769,7 @@ fn leaves_stray(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
         // `next: Link` over `next: Cell`: a `Link` that is no `Cell`.
         || may_hold_records_seen(types, held, wide)
         // `v?: T` over `v: number`: the absence, whatever `T` is.
-        || matches!(types.get(wide), Some(Type::Optional(inner, _)) if mentions_param(types, *inner))
+        || matches!(types.get(wide), Some(Type::Optional(inner, _)) if types.mentions_type_param(*inner))
             && !matches!(types.get(held), Some(Type::Optional(..) | Type::Unknown))
 }
 
@@ -824,6 +817,8 @@ impl StrayProperties {
                 .collect(),
             shared: shared_dictionaries(&mir.types),
         };
+        // One that only a call states is a view too.
+        found.types.absorb_late();
         let records = records(mir, &mut found.types);
         found.computed = records
             .iter()
@@ -831,6 +826,8 @@ impl StrayProperties {
             .map(|(name, record)| (*name, record.computed.clone()))
             .collect();
         let stated = stated_views(mir, &mut found.types);
+        let writes = property_writes(mir);
+        intern_erased(&mut found.types, writes.iter().map(|(through, _)| *through));
         for index in 0..found.types.all().len() {
             if let Ok(id) = u32::try_from(index)
                 && let Some(seen) = seen_as(&mut found.types, &records, TypeId(id))
@@ -839,7 +836,7 @@ impl StrayProperties {
             }
         }
         let mut written = WiderTypes::<TypeId>::new();
-        for (through, key) in property_writes(mir) {
+        for (through, key) in writes {
             for view in found.views_of(through, &stated, &records) {
                 found.see_write(&view, key, &records, &mut written);
             }
@@ -1048,14 +1045,21 @@ impl StrayProperties {
         records: &HashMap<Symbol, Record>,
         written: &mut WiderTypes<TypeId>,
     ) {
+        let is_class = |record: &Symbol| {
+            records
+                .get(record)
+                .is_some_and(|own| !own.ancestry.is_empty())
+        };
+        let through_class = matches!(view, Seen::Record(through, _) if is_class(through));
         for (source, seen) in &self.seen {
             let Seen::Record(name, stored) = seen else {
                 continue;
             };
-            // What is written in one through another instantiation is found apart.
-            if records
-                .get(name)
-                .is_some_and(|own| !own.ancestry.is_empty() && !own.params.is_empty())
+            // What is written in an instance of a generic class through another
+            // instantiation is found apart (`instance_writes`).
+            if through_class
+                && is_class(name)
+                && records.get(name).is_some_and(|own| !own.params.is_empty())
             {
                 continue;
             }
@@ -1346,6 +1350,30 @@ fn seen_as(
     };
     (types.get(key) == Some(&Type::String) && types.get(value) != Some(&Type::Unknown))
         .then_some(Seen::Dictionary(value))
+}
+
+/// Interns in `types` each of `written` that is over a type parameter with the erased
+/// value for it: a function whose type parameter is no Rust generic writes in a record of
+/// that type, whatever the caller calls its object. Which are is decided later.
+fn intern_erased(types: &mut TypeInterner, written: impl Iterator<Item = TypeId>) {
+    let params: Vec<Symbol> = types
+        .all()
+        .iter()
+        .filter_map(|ty| {
+            let Type::TypeParam { name } = ty else {
+                return None;
+            };
+            Some(*name)
+        })
+        .collect();
+    if params.is_empty() {
+        return;
+    }
+    let erased = types.intern(Type::Unknown);
+    let at = params.into_iter().map(|name| (name, erased)).collect();
+    for ty in written {
+        substitute_and_intern(types, ty, &at);
+    }
 }
 
 /// For each parameter of a generic function, its declared type and what each

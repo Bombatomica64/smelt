@@ -1238,10 +1238,8 @@ pub(crate) fn class_proto_entries_method(
     }
     pushes.extend(hidden_field_entries(mir, context, class)?);
     if let Some(contents) = crate::container_classes::contents_field(mir, class) {
-        let place = format!(
-            "self.0.borrow().{}",
-            context.names().field_text(mir, contents.name)
-        );
+        let place =
+            crate::record_cell::read_place(mir, context, class.name, "self.0", contents.name);
         let read = RustExpr::chain(place).cloned_value();
         let value = record_field_unknown_expr(mir, &read, contents.ty)?;
         pushes.push(format!(
@@ -1461,11 +1459,7 @@ fn hidden_field_entries(
     context: &EmitContext,
     class: &MirClass,
 ) -> Result<Vec<String>, EmitError> {
-    let base = if context.is_reference_class(class.name) {
-        "self.0.borrow()"
-    } else {
-        "self"
-    };
+    let is_reference = context.is_reference_class(class.name);
     class
         .fields
         .iter()
@@ -1477,8 +1471,12 @@ fn hidden_field_entries(
                 .or_else(|| mir.symbols.get(field.name))
                 .unwrap_or("field");
             let key = format!("{METHOD_KEY_PREFIX}{source}");
-            let rust_field = context.names().field(mir, field.name).into_string();
-            let read = RustExpr::chain(format!("{base}.{rust_field}")).cloned_value();
+            let place = if is_reference {
+                crate::record_cell::read_place(mir, context, class.name, "self.0", field.name)
+            } else {
+                format!("self.{}", context.names().field_text(mir, field.name))
+            };
+            let read = RustExpr::chain(place).cloned_value();
             let value = record_field_unknown_expr(mir, &read, field.ty)?;
             Ok(format!(
                 "        smelt_proto_entries.push(({key:?}.to_owned(), {value}));\n",

@@ -33,7 +33,7 @@ use crate::{EmitError, emitter::EmitContext, generic_bindings};
 /// appended by the caller, not added here: `SmeltKey` for a parameter used
 /// as a map key (see [`map_key_bounds`]) and the generated
 /// `F{n}: Fn(..) + ?Sized` callback bounds are both of that kind.
-const GENERATED_TYPE_PARAM_BOUNDS: &str =
+pub(crate) const GENERATED_TYPE_PARAM_BOUNDS: &str =
     "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
 
 /// The same set in a program without the erased carrier: the erasure traits
@@ -199,6 +199,22 @@ pub(crate) fn interface_impl_generics_text(
     Ok(carried_generics_text(context, interface.name, params))
 }
 
+/// The bounds of a type parameter that is a type argument of the record `owner`, in a
+/// function that shows one at other arguments.
+pub(crate) fn view_param_bounds(mir: &Mir, context: &EmitContext, owner: Symbol) -> String {
+    let mut bounds = vec![generated_type_param_bounds(context.demand())];
+    if let Some(interface) = mir.interface_named(owner) {
+        for param in &interface.type_params {
+            let keys_a_map = interface_type_param_used_as_map_key(mir, interface, param.name);
+            bounds.extend(
+                map_key_bounds(context, keys_a_map, param.name)
+                    .filter(|bound| !bounds.contains(bound)),
+            );
+        }
+    }
+    bounds.join(" + ")
+}
+
 /// Render the generic argument suffix for a class, such as `<T>`.
 ///
 /// This mirrors [`class_type_params_text`] for places where the generated Rust
@@ -224,7 +240,7 @@ pub(crate) fn class_type_args_text(
 /// instead ([`crate::record_keys`]).
 fn map_key_bounds(context: &EmitContext, keys_a_map: bool, name: Symbol) -> Option<&'static str> {
     if context.record_keys().contains(name) {
-        return Some(crate::record_keys::KEY_BOUNDS);
+        return Some(context.record_keys().bounds());
     }
     keys_a_map.then_some("SmeltKey")
 }
@@ -304,7 +320,7 @@ pub(crate) fn default_impl_generics_text(
             Ok(if context.record_keys().contains(name) {
                 bounded_param(
                     &listed,
-                    &format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS),
+                    &format!("{bounds} + {}", context.record_keys().bounds()),
                 )
             } else {
                 bounded_param(&listed, &bounds)
@@ -502,8 +518,12 @@ pub(crate) fn effective_class_fields(mir: &Mir, class: &MirClass) -> Vec<MirFiel
     } else {
         HashSet::new()
     };
+    let answers_name = accessor_answers_error_name(mir, &chain);
     for (owner, substitutions) in chain.iter().zip(&level_substitutions).rev() {
         for declared in &owner.fields {
+            if answers_name && mir.symbols.get(declared.name) == Some("name") {
+                continue;
+            }
             if owner.name != class.name && redirected.contains(&declared.name) {
                 continue;
             }
@@ -537,6 +557,20 @@ pub(crate) fn effective_class_fields(mir: &Mir, class: &MirClass) -> Vec<MirFiel
         }
     }
     fields
+}
+
+/// Whether an accessor of a class in `chain`, the instance's own first, answers the
+/// `name` of its errors. The slot for a `name` of their own is no property then.
+fn accessor_answers_error_name(mir: &Mir, chain: &[&MirClass]) -> bool {
+    let is_name = |name| mir.symbols.get(name) == Some("name");
+    let Some(root) = chain.last().filter(|root| root.base.is_some()) else {
+        return false;
+    };
+    let declaring = chain.iter().find(|class| {
+        (class.descriptors.iter()).any(|own| !own.is_static && is_name(own.name))
+            || (class.name != root.name && class.fields.iter().any(|own| is_name(own.name)))
+    });
+    declaring.is_some_and(|class| (class.descriptors.iter()).any(|own| is_name(own.name)))
 }
 
 /// Moves `name` among the `fields` of an error class to where JavaScript lists
@@ -1270,7 +1304,6 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
     // `extends` chain cubic). Not by its rendering: two symbols that render
     // alike are two fields, which the name plan renames apart
     // (`names::RustNames::field`), where keying by rendering merged them.
-    let _ = mir;
     let mut fields: Vec<MirField> = Vec::new();
     let mut slots: HashMap<Symbol, usize> = HashMap::new();
     for field in &interface.fields {
@@ -1284,7 +1317,20 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
             fields.push(field.clone());
         }
     }
+    in_key_order(mir, &mut fields);
     fields
+}
+
+/// Puts `fields` in the order JavaScript lists the keys of an object in: those
+/// that are an array index first, by number, then the others as declared.
+pub(crate) fn in_key_order(mir: &Mir, fields: &mut [MirField]) {
+    fields.sort_by_key(|field| {
+        mir.names
+            .get(field.name)
+            .or_else(|| mir.symbols.get(field.name))
+            .and_then(crate::json_typed::array_index_key)
+            .unwrap_or(u32::MAX)
+    });
 }
 
 /// The field `name` of [`effective_interface_fields`], without the others: a

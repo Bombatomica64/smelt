@@ -634,8 +634,12 @@ pub fn type_display(mir: &Mir, ty: TypeId) -> String {
     type_ref(mir, ty)
 }
 
-/// Formats a type reference to human-readable text.
+/// Formats a type reference to human-readable text: a type that is part of itself by the
+/// name it is declared with.
 fn type_ref(mir: &Mir, ty: TypeId) -> String {
+    if let Some(name) = mir.types.recursion_name(ty) {
+        return mir.symbols.get(name).unwrap_or("<unknown>").to_owned();
+    }
     let Some(ty_value) = mir.types.get(ty) else {
         return format!("t{}", ty.0);
     };

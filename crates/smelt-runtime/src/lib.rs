@@ -95,6 +95,7 @@ pub mod source;
 mod runtime {
     // Its macros make the types of the other files keys.
     include!("runtime/key_eq.rs");
+    include!("runtime/object_handle.rs");
     include!("runtime/abort.rs");
     include!("runtime/accessor.rs");
     include!("runtime/presence.rs");
@@ -137,6 +138,7 @@ mod runtime {
     include!("runtime/http_server.rs");
     include!("runtime/identity.rs");
     include!("runtime/js_map.rs");
+    include!("runtime/seen_container.rs");
     include!("runtime/live_container.rs");
     include!("runtime/list_link.rs");
     include!("runtime/js_set.rs");
@@ -215,6 +217,7 @@ mod runtime {
     include!("runtime/unknown.rs");
     include!("runtime/untyped_read.rs");
     include!("runtime/uri.rs");
+    include!("runtime/error.rs");
     include!("runtime/url.rs");
     include!("runtime/value.rs");
     include!("runtime/view_write_through.rs");

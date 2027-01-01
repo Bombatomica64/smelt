@@ -24,9 +24,16 @@ const REVIEWED: &[(&str, &str)] = &[
     ("weak_receiver.rs", "&*smelt_capture_{name}.borrow());"),
     ("class_polymorphism.rs", "&*{guard}))"),
     ("class_widening.rs", "&*smelt_source))"),
+    // The function in a method's slot, read under the slot's guard.
+    (
+        "class_widening.rs",
+        "&*self.source.{read}()).unwrap_or_else(|| {{ {seen} }})",
+    ),
+    ("class_widening.rs", "&*self.source.{read}(), &{own}) }}"),
     // The cell in the `Rc` of a handle, whose traits share a method name.
     ("class_widening.rs", "&*self.source.0)"),
     ("reference_storage.rs", "&*self.0.borrow(), formatter)"),
+    ("record_cell.rs", "&*self.{REST}.borrow(), formatter) }} }}"),
     ("console_inspect_prelude.rs", "&*{read}.value()"),
     // A parameter the function writes into, a `&mut T` (`RustExpr::unique_reference`).
     ("rust.rs", "&*{}"),
@@ -36,6 +43,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("py_library.rs", "&*{}"),
     // An `Rc` of a class's shared state, borrowed as the trait object.
     ("class_polymorphism.rs", "&*self.0)"),
+    ("reference_storage.rs", "&*self.0, formatter)"),
     // An `Rc` of a record's cell, the receiver of a computed property's accessor or what
     // the case of a view holds.
     ("cases.rs", "&*self"),
@@ -155,10 +163,7 @@ fn derefs(dir: &Path, out: &mut Vec<(String, usize, String)>) {
 #[test]
 fn every_emitted_deref_is_reviewed() {
     let mut found = Vec::new();
-    derefs(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut found,
-    );
+    derefs(Path::new("src"), &mut found);
     let unreviewed = found
         .iter()
         .filter(|(file, _, text)| !REVIEWED.contains(&(file.as_str(), text.as_str())))

@@ -20,7 +20,7 @@ use crate::{
 
 /// Avoidable occurrences of one generated file.
 pub(crate) struct FileOccurrences<'scan> {
-    /// The source its header names, as lowering spelled it; `None` for the
+    /// The source its header names, as the sidecar names it; `None` for the
     /// crate root.
     pub(crate) source: Option<&'scan str>,
     /// Its avoidable-erasure occurrences.
@@ -84,7 +84,9 @@ pub(crate) fn divide(
     let located = occurrences
         .iter()
         .map(|file| {
-            let recorded = file.source.and_then(|source| recorded_file(source, &files));
+            let recorded = file
+                .source
+                .and_then(|source| Some((source, *files.get(source)?)));
             (recorded, file.avoidable)
         })
         .collect::<Vec<_>>();
@@ -127,24 +129,6 @@ fn merged_files(sidecars: &[ErasureSidecar]) -> Result<Option<SourceFiles>, Stri
         }
     }
     Ok(Some(merged))
-}
-
-/// The sidecar's name of the source a generated file's header spells.
-///
-/// The header keeps the path as lowering resolved it (`<manifest dir>/src/a.ts`)
-/// and the sidecar's is relative to the manifest, so the longest recorded tail
-/// of the header path is the file.
-fn recorded_file<'files>(
-    header: &str,
-    files: &'files SourceFiles,
-) -> Option<(&'files str, FileKind)> {
-    let mut tail = header;
-    loop {
-        if let Some((file, kind)) = files.get_key_value(tail) {
-            return Some((file.as_str(), *kind));
-        }
-        tail = tail.split_once('/')?.1;
-    }
 }
 
 /// Count one section's files, occurrences and records.
@@ -300,8 +284,8 @@ mod tests {
     /// 11 in the crate root.
     fn occurrences() -> Vec<FileOccurrences<'static>> {
         [
-            (Some("repos/date-fns/src/add/index.ts"), 5),
-            (Some("repos/date-fns/src/add/test.ts"), 7),
+            (Some("src/add/index.ts"), 5),
+            (Some("src/add/test.ts"), 7),
             (None, 11),
         ]
         .map(|(source, avoidable)| FileOccurrences { source, avoidable })

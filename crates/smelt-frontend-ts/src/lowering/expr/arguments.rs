@@ -124,7 +124,7 @@ impl ModuleBuilder<'_> {
             // `const t = m === undefined`.
             Argument::BinaryExpression(binary) => match argument.as_expression() {
                 Some(expression) => self.expression_with_hint(expression, body, None),
-                None => self.binary_expression(binary, body),
+                None => self.binary_expression(binary, body, None),
             },
             Argument::ConditionalExpression(conditional) => {
                 self.conditional_expression(conditional, body, None)
@@ -422,6 +422,7 @@ impl ModuleBuilder<'_> {
             Argument::Identifier(identifier) => {
                 if let Some(expr) = self.class_constructor_value_expression(
                     identifier.name.as_str(),
+                    self.classes.item(identifier.name.as_str()),
                     type_hint,
                     identifier.span,
                     body,

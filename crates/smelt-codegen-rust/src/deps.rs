@@ -68,7 +68,10 @@ pub(crate) fn cargo_toml(
 /// `mimalloc` for a program that installs it as its global allocator.
 /// `default-features = false` drops mimalloc's secure and stats builds, which
 /// this workload does not use.
-const MIMALLOC: CrateRequirement = CrateRequirement::new("mimalloc", "0.1", false, &[]);
+///
+/// From 3.7 on it grows a large block in place. Earlier versions copy it, which
+/// made a program that fills long lists 30 to 40 % slower than with glibc.
+const MIMALLOC: CrateRequirement = CrateRequirement::new("mimalloc", "3.7", false, &[]);
 
 /// The crates `deps_needed` requires, in manifest order.
 ///
@@ -291,7 +294,7 @@ mod tests {
     /// runtime to exactly the crates generated code links.
     #[test]
     fn the_runtime_manifest_matches_the_generated_dependencies() {
-        let manifest_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../smelt-runtime/Cargo.toml");
+        let manifest_path = "../smelt-runtime/Cargo.toml";
         let Ok(text) = std::fs::read_to_string(manifest_path) else {
             panic!("smelt-runtime/Cargo.toml is readable")
         };

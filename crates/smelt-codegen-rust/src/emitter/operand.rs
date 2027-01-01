@@ -425,19 +425,7 @@ impl FunctionEmitter<'_> {
     /// Whether a value of `ty` lowers to a `Copy` Rust type: a number, a boolean,
     /// `null` or `undefined`, and an optional or a tuple of such values.
     pub(super) fn is_copy_type(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::Float
-                | Type::FixedInt(_)
-                | Type::Variants(_)
-                | Type::None(_),
-            ) => true,
-            Some(Type::Optional(item, _)) => self.is_copy_type(*item),
-            Some(Type::Tuple(items)) => items.iter().all(|item| self.is_copy_type(*item)),
-            _ => false,
-        }
+        crate::record_cell::is_copy(self.mir, ty)
     }
 
     /// Whether a place reads a scalar that lowers to a `Copy` Rust type.

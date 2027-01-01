@@ -7,7 +7,7 @@
 //! a shared cell, which cell, is this a closure parameter) is answered from the
 //! binding, and Rust text is only produced on the way out.
 
-use crate::rust::{Lending, RustExpr};
+use crate::rust::{Lending, RustExpr, may_act};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -185,20 +185,47 @@ pub(super) enum PlaceTarget {
         /// The place expression.
         text: RustExpr,
     },
+    /// A field of a shared object that has a `Cell` of its own
+    /// (`crate::record_cell`).
+    OwnCell {
+        /// The `Cell`.
+        cell: RustExpr,
+        /// Whether naming it does something the value must not see.
+        acts: bool,
+    },
 }
 
 impl PlaceTarget {
-    /// The place expression.
+    /// The place expression, or the `Cell` in the place of one.
     pub(super) fn text(&self) -> &RustExpr {
         match self {
-            Self::Direct(text) | Self::SharedCell { text, .. } => text,
+            Self::Direct(text)
+            | Self::SharedCell { text, .. }
+            | Self::OwnCell { cell: text, .. } => text,
+        }
+    }
+
+    /// The expression that stores `value` there, which is evaluated first.
+    pub(super) fn assign(&self, stored: &RustExpr) -> String {
+        let value = stored.delimited();
+        match self {
+            Self::Direct(text) | Self::SharedCell { text, .. } => {
+                format!("{} = {value}", text.delimited())
+            }
+            // Rust evaluates a receiver before the argument, and naming this one may
+            // borrow a variable or an object that the value writes.
+            Self::OwnCell { cell, acts } if *acts || may_act(value) => format!(
+                "{{ let smelt_next_value = {value}; {}.set(smelt_next_value) }}",
+                cell.tight()
+            ),
+            Self::OwnCell { cell, .. } => format!("{}.set({value})", cell.tight()),
         }
     }
 
     /// The cell whose mutable guard this assignment takes, if any.
     pub(super) fn guarded_cell(&self) -> Option<&SharedCell> {
         match self {
-            Self::Direct(_) => None,
+            Self::Direct(_) | Self::OwnCell { .. } => None,
             Self::SharedCell { cell, .. } => Some(cell),
         }
     }

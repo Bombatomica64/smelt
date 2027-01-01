@@ -213,3 +213,54 @@ fn an_arm_that_requires_never_is_left_out_of_the_instance() -> Result<(), String
     ensure!(field(&ctx, param_type(&ctx, "read", 4)?, "why").is_ok());
     Ok(())
 }
+
+/// A type a suite declares may name one declared below it, as in any other body.
+#[test]
+fn a_type_of_a_suite_names_one_declared_below_it() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_path_ok(
+        ts!(r#"
+import { describe, expect, it } from "vitest";
+
+describe("tree", () => {
+  type Leaf = { type: "leaf"; text: string };
+  type Branch = { type: "branch"; children: Tree[] };
+  type Tree = Leaf | Branch;
+  it("holds itself", () => {
+    const tree: Tree = { type: "branch", children: [{ type: "leaf", text: "xy" }] };
+    expect(tree.type).toBe("branch");
+  });
+});
+"#),
+        "src/tree.spec.ts",
+        &mut ctx,
+    )?;
+    let children = ctx
+        .krate
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Interface(interface) => interface
+                .fields
+                .iter()
+                .find(|declared| ctx.krate.symbols.get(declared.name) == Some("children")),
+            _ => None,
+        })
+        .map(|declared| declared.ty)
+        .collect::<Vec<_>>();
+    ensure!(!children.is_empty(), "no record declares `children`");
+    for list in children {
+        let Some(Type::List(item)) = ctx.krate.types.get(list) else {
+            return Err(format!(
+                "expected a list, got {:?}",
+                ctx.krate.types.get(list)
+            ));
+        };
+        ensure!(
+            arms(&ctx, *item)?.len() == 2,
+            "a child is not the union: {:?}",
+            ctx.krate.types.get(*item)
+        );
+    }
+    Ok(())
+}

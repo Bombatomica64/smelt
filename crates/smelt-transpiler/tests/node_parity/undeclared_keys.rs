@@ -4,7 +4,7 @@
 //! An object can own more than its type says. `Object.keys(o) as (keyof T)[]` gives
 //! those keys too, and there `o[key]` is whatever the object holds.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, some_record_stores};
 use crate::{generated_fn, verified_program};
 
 /// Rule: where a record may own an undeclared property, a read at a computed key answers
@@ -16,7 +16,7 @@ use crate::{generated_fn, verified_program};
 fn an_undeclared_key_answers_what_the_object_holds() -> TestResult {
     let program = verified_program("undeclared_keys_of_an_open_record", &[])?;
     ensure(
-        program.contains("    x: f64,"),
+        some_record_stores(&program, "x: f64,"),
         format!("a declared property lost its type in:\n{program}"),
     )?;
     verified_program("undeclared_keys_in_a_generic_function", &[]).map(drop)

@@ -1,0 +1,7 @@
+Entry(name='a', value={'k': [1, None]}, log=[{'k': [1, None]}, 's']) False Entry(name='b', value=None, log=[])
+[1, None, 'x', 1.5]
+{'x': 1, 'y': {'z': 1, 'w': [2]}, 'v': None}
+15 7
+deep None
+{'b': [True], 'c': {}} ['a', 'b', 'c'] 1 2 [[True]]
+([1], 'x') [1] {'a': [1], 'b': 'x'}

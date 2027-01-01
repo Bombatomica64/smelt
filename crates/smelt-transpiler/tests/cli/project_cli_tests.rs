@@ -6,7 +6,8 @@ use std::{fs, path::Path, process::Command};
 
 use common::{
     TempProject, TestResult, build_generated_tests, ensure, ensure_eq, ensure_program_prints,
-    nested_cargo, output_within, program_run_limit, run_generated_tests, with_generated_binary,
+    ensure_stores, nested_cargo, output_within, program_run_limit, run_generated_tests,
+    with_generated_binary,
 };
 
 /// Outcome of one run: success, stdout, stderr.
@@ -14,7 +15,7 @@ type RunOutcome = (bool, String, String);
 
 /// Runs `smelt` in `dir`.
 fn run(dir: &Path, args: &[&str]) -> TestResult<RunOutcome> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(dir)
         .args(args)
         .output()?;
@@ -319,11 +320,7 @@ console.log(literal.keep, called.gone);
         format!("OmitBase: {omitted}"),
     )?;
     // `pick` writes the record through an untyped name, so it is a shared one.
-    let picked = body("PickBaseInner").ok_or_else(|| format!("no PickBase struct:\n{emitted}"))?;
-    ensure(
-        picked.contains("gone: f64") && !picked.contains("keep"),
-        format!("PickBase: {picked}"),
-    )
+    ensure_stores(&emitted, "PickBase", "gone: f64,")
 }
 
 /// Deliberate divergence from JavaScript, which only misbehaves at the read: an

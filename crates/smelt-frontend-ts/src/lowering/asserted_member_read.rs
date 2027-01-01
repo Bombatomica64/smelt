@@ -21,7 +21,8 @@
 //! ([`smelt_hir::ExprKind::UnknownCast`]). A hand port writes the same: one property
 //! read, not a conversion of the whole object. The asserted type may be any
 //! structural object type (an object type literal, an interface); a class is
-//! nominal and keeps the ordinary assertion.
+//! nominal and keeps the ordinary assertion. `Error` is taken as an object type:
+//! what a `catch` binds is asserted to be one and may be anything.
 //!
 //! A member whose declared type has no absent value may still be missing. The
 //! read is then a `TypeError` where the value is used at that type
@@ -101,14 +102,7 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        let checked = body.push_expr(Expr {
-            kind: ExprKind::UnknownCast {
-                value,
-                target: result_ty,
-            },
-            ty: result_ty,
-            span,
-        });
+        let checked = body.push_written_cast(value, result_ty, span);
         // A local the program tests holds a missing member as the absence it is.
         let tested = self.presence_test_at(span).is_some_and(|test| {
             !matches!(test, PresenceTest::Object | PresenceTest::HandedOver)
@@ -121,6 +115,22 @@ impl ModuleBuilder<'_> {
         } else {
             checked
         }))
+    }
+
+    /// Whether `object` is a cast the source writes, or a `const` that holds one to a
+    /// primitive.
+    pub(in crate::lowering) fn is_written_cast(
+        &self,
+        object: &Expression<'_>,
+        body: &Body,
+    ) -> bool {
+        match peel(object, Wrappers::Parens) {
+            Expression::Identifier(view) => self
+                .scope
+                .lookup(view.name.as_str())
+                .is_some_and(|local| self.is_cast_view(local, body)),
+            cast => asserted_operand(cast).is_some(),
+        }
     }
 
     /// Whether `ty` names a class nothing declares a layout for (the lib's
@@ -190,7 +200,7 @@ impl ModuleBuilder<'_> {
     ///
     /// Returns `None` (the caller then lowers the member expression normally)
     /// unless the value behind the assertion is erased and `T` is a
-    /// structural object type that declares the member.
+    /// structural object type that declares the member, or an error class.
     fn asserted_erased_member(
         &mut self,
         member: &StaticMemberExpression<'_>,
@@ -204,11 +214,19 @@ impl ModuleBuilder<'_> {
             };
             // An absent `value` in `(value as T | undefined)?.member` is `?.`'s to test.
             let target = smelt_hir::type_normalize::peel_optional(&this.ctx.krate.types, target).0;
-            if !this.is_structural_object_type(target) {
-                return Ok(None);
-            }
-            let field = this.intern_source_name(member.property.name.as_str());
-            let Ok(field_ty) = this.class_field_type(target, field) else {
+            let name = member.property.name.as_str();
+            let field = this.intern_source_name(name);
+            let has_length = matches!(
+                this.ctx.krate.types.get(target),
+                Some(Type::String | Type::List(_))
+            );
+            let field_ty = if has_length && name == "length" {
+                this.ctx.krate.types.intern(Type::Float)
+            } else if let Ok(declared) = this.class_field_type(target, field)
+                && (this.is_structural_object_type(target) || this.is_object_handle(target))
+            {
+                declared
+            } else {
                 return Ok(None);
             };
             // not a new erasure: compared against, and the receiver is already erased
@@ -556,7 +574,9 @@ impl ModuleBuilder<'_> {
         };
         let read = match kind_of(*value) {
             Some(ExprKind::PresentValue { value: read, .. }) => *read,
-            _ if self.is_structural_object_type(*target) => *value,
+            _ if self.is_structural_object_type(*target) || self.is_object_handle(*target) => {
+                *value
+            }
             _ => return expr,
         };
         let erased = self.ctx.krate.types.get(Self::expr_ty(body, read)) == Some(&Type::Unknown);
@@ -565,18 +585,28 @@ impl ModuleBuilder<'_> {
 
     /// `value` where a slot of type `slot` takes it: an erased slot takes the
     /// erased value an assertion was made about, not a copy converted to the
-    /// asserted type and erased again.
+    /// asserted type and erased again. One with room for `undefined` takes that
+    /// for a missing element of a `(string | null)[]`, whose own absence is another; of
+    /// any other list the code generator reads it so.
     pub(in crate::lowering) fn value_at_slot(
         &mut self,
         value: smelt_hir::ExprId,
         slot: Option<smelt_hir::TypeId>,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        if slot.is_some_and(|ty| self.ctx.krate.types.get(ty) == Some(&Type::Unknown)) {
-            self.inspected_value(body, value)
-        } else {
-            value
+        let Some(slot) = slot else { return value };
+        let types = &self.ctx.krate.types;
+        if types.get(slot) == Some(&Type::Unknown) {
+            return self.inspected_value(body, value);
         }
+        let reads_list = matches!(body.expr_at(value).map(|expr| &expr.kind), Some(ExprKind::Index { receiver, .. })
+            if matches!(types.get(Self::expr_ty(body, *receiver)), Some(Type::List(_))));
+        let admits = |ty| smelt_hir::type_normalize::peel_optional(types, ty);
+        let (_, holds_undefined, holds_null) = admits(Self::expr_ty(body, value));
+        if reads_list && holds_null && !holds_undefined && admits(slot).1 {
+            return self.optionalize_index_receiver(value, body);
+        }
+        value
     }
 
     /// A class name in a slot of an object type (`const o: { version: number }

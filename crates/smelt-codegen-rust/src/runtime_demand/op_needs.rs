@@ -186,8 +186,9 @@ impl RuntimeDemand {
                 self.add(Need::UrlSearchParams);
                 self.add(Need::DepUrl);
             }
-            Rvalue::AbortSignalOp { op, .. } => {
-                if matches!(op, smelt_hir::AbortSignalOp::Timeout) {
+            Rvalue::AbortOp { op, .. } => {
+                self.add(Need::Abort);
+                if matches!(op, smelt_hir::AbortOp::Timeout) {
                     self.add(Need::Timers);
                 }
             }
@@ -204,6 +205,9 @@ impl RuntimeDemand {
                 if matches!(op, smelt_hir::CryptoOp::RandomUuid) {
                     self.add(Need::DepUuid);
                 }
+            }
+            Rvalue::ErrorNew { .. } => {
+                self.add(Need::Error);
             }
             Rvalue::FormDataNew => {
                 self.add(Need::FormData);
@@ -453,8 +457,11 @@ impl RuntimeDemand {
             Rvalue::DefineProperties { .. } | Rvalue::ReflectDefine { .. } => {
                 self.add(Need::DefineProperties);
             }
-            Rvalue::PropertyDescriptor { .. } => {
+            Rvalue::PropertyDescriptor { key, .. } => {
                 self.add(Need::PropertyDescriptor);
+                if key.is_none() {
+                    self.add(Need::OwnNames);
+                }
             }
             Rvalue::ReflectGet { .. } => {
                 self.add(Need::ReflectGet);
@@ -577,9 +584,14 @@ impl RuntimeDemand {
             Rvalue::PyValueMeasured { .. } => {
                 self.add(Need::PyValueOps);
             }
-            Rvalue::PyValueMethod { .. } | Rvalue::PyValueContains { .. } => {
+            Rvalue::PyValueMethod { method, names, .. } => {
                 self.add(Need::PyValueMethods);
+                // A function knows its parameters by its description.
+                if method == "__call__" && !names.is_empty() {
+                    self.add(Need::PyHeldCall);
+                }
             }
+            Rvalue::PyValueContains { .. } => self.add(Need::PyValueMethods),
             Rvalue::PyValueIterate { .. } => {
                 self.add(Need::PyValueMethods);
                 self.add(Need::IteratorResult);
@@ -630,12 +642,15 @@ impl RuntimeDemand {
                 self.add(Need::PyException);
             }
             Rvalue::PyCallBinding { step, .. } => {
+                if matches!(step, smelt_hir::PyCallStep::Method { .. }) {
+                    self.add(Need::PyValueMethods);
+                }
                 self.add(match step {
                     smelt_hir::PyCallStep::Keywords { .. }
                     | smelt_hir::PyCallStep::Arguments(_) => Need::PyCallBinding,
-                    smelt_hir::PyCallStep::Describe { .. } | smelt_hir::PyCallStep::Held => {
-                        Need::PyHeldCall
-                    }
+                    smelt_hir::PyCallStep::Describe { .. }
+                    | smelt_hir::PyCallStep::Held
+                    | smelt_hir::PyCallStep::Method { .. } => Need::PyHeldCall,
                 });
             }
             // The container's own type pulls its block in (`add_stdlib_class`);
@@ -778,8 +793,7 @@ impl RuntimeDemand {
             Rvalue::GeneratorNext { builtin: false, .. }
             | Rvalue::GeneratorCollect { builtin: false, .. }
             | Rvalue::GeneratorTake { builtin: false, .. }
-            | Rvalue::GeneratorFromProtocol { .. }
-            | Rvalue::GeneratorDelegate { .. } => {
+            | Rvalue::GeneratorFromProtocol { .. } => {
                 self.add(Need::Generator);
             }
             Rvalue::GeneratorNext { builtin: true, .. }

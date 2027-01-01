@@ -44,13 +44,11 @@ pub(crate) fn value_text(
         .fields
         .iter()
         .find(|field| mir.symbols.get(field.name) == Some("value"))?;
-    let name = context.names().field_text(mir, field.name);
-    let instance = if context.is_reference_class(class.name) {
-        format!("{member}.0.borrow()")
+    Some(if context.is_reference_class(class.name) {
+        crate::record_cell::read_place(mir, context, class.name, &format!("{member}.0"), field.name)
     } else {
-        member.to_owned()
-    };
-    Some(format!("{instance}.{name}"))
+        format!("{member}.{}", context.names().field_text(mir, field.name))
+    })
 }
 
 /// `SmeltPyTyped::from_py_key` of an `IntEnum` or a `StrEnum`: `1` finds the
@@ -119,25 +117,6 @@ pub(crate) fn held_value_text(
         return None;
     };
     value_text(mir, context, mir.class_named(*name)?, member)
-}
-
-/// The arms of the `match` that hashes a value of the Python union of `arms` by the
-/// number or text it is, as two that are equal have to be. `None` for a union of
-/// anything else.
-pub(crate) fn union_hash_text(mir: &Mir, context: &EmitContext, arms: &[TypeId]) -> Option<String> {
-    let mut text = String::new();
-    for (index, arm) in arms.iter().enumerate() {
-        let read = held_value_text(mir, context, *arm, "value")
-            .map_or_else(|| "value".to_owned(), |held| format!("(&{held})"));
-        let key = match member_data(mir, *arm)? {
-            PyEnumData::Int => format!("{read}.number_key()"),
-            PyEnumData::Str => read,
-        };
-        text.push_str(&format!(
-            "            Self::M{index}(value) => ::std::hash::Hash::hash(&{key}, state),\n"
-        ));
-    }
-    Some(text)
 }
 
 /// The arms of the `match` that orders two values of the Python union of `arms`, by

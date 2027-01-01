@@ -838,6 +838,24 @@ impl ModuleBuilder<'_> {
         self.literal_can_be(operand, hint).then_some(hint)
     }
 
+    /// [`Self::operand_hint`] where `other` is the type of the operand beside,
+    /// not of a place the value goes to. An iterable going to a place that
+    /// takes an array is drained into one, which a generator or an iterable
+    /// instance beside an array is not: `c ? [1] : steps()` is either.
+    pub(in crate::lowering) fn hint_beside(
+        &mut self,
+        operand: &Expression<'_>,
+        other: TypeId,
+    ) -> Option<TypeId> {
+        let base = peel_optional(&self.ctx.krate.types, other).0;
+        let iterates = matches!(self.ctx.krate.types.get(base), Some(Type::List(_)))
+            && self.checker_gives_generator_or_instance(operand.span());
+        if iterates {
+            return None;
+        }
+        self.operand_hint(operand, other)
+    }
+
     /// The array of what iterating the `Set` or `Map` of type `ty` gives.
     fn collection_as_array(&mut self, ty: TypeId) -> Option<TypeId> {
         let base = peel_optional(&self.ctx.krate.types, ty).0;
@@ -920,20 +938,45 @@ impl ModuleBuilder<'_> {
     /// alone decide, so `false` says nothing about two records or two lists of
     /// records.
     pub(in crate::lowering) fn cannot_hold(&mut self, slot: TypeId, value: TypeId) -> bool {
+        self.cannot_hold_within(slot, value, &mut Vec::new())
+    }
+
+    /// [`Self::cannot_hold`] inside the pairs `met`, where a slot and a value are both part
+    /// of themselves: what told nothing about a pair tells nothing inside it.
+    fn cannot_hold_within(
+        &mut self,
+        slot: TypeId,
+        value: TypeId,
+        met: &mut Vec<(TypeId, TypeId)>,
+    ) -> bool {
         let slot_base = peel_optional(&self.ctx.krate.types, slot).0;
         let value_base = peel_optional(&self.ctx.krate.types, value).0;
+        let types = &self.ctx.krate.types;
+        if types.is_part_of_itself(slot_base) && types.is_part_of_itself(value_base) {
+            if met.contains(&(slot_base, value_base)) {
+                return false;
+            }
+            met.push((slot_base, value_base));
+        }
         let slots = self.flatten_union_member_types(slot_base);
         self.flatten_union_member_types(value_base)
             .into_iter()
-            .any(|arm| slots.iter().all(|slot| self.is_another_kind(*slot, arm)))
+            .any(|arm| slots.iter().all(|own| self.is_another_kind(*own, arm, met)))
     }
 
     /// Whether the single type `value` is a kind of value the single type `slot`
     /// is not ([`Self::cannot_hold`]).
-    fn is_another_kind(&mut self, slot: TypeId, value: TypeId) -> bool {
+    fn is_another_kind(
+        &mut self,
+        slot: TypeId,
+        value: TypeId,
+        met: &mut Vec<(TypeId, TypeId)>,
+    ) -> bool {
         let types = &self.ctx.krate.types;
         match (types.get(slot).cloned(), types.get(value).cloned()) {
-            (Some(Type::List(held)), Some(Type::List(item))) => self.cannot_hold(held, item),
+            (Some(Type::List(held)), Some(Type::List(item))) => {
+                self.cannot_hold_within(held, item, met)
+            }
             (_, Some(Type::Bool)) => self.is_plain_other_than(slot, |kind| *kind == Type::Bool),
             (_, Some(Type::String)) => self.is_plain_other_than(slot, |kind| *kind == Type::String),
             (_, Some(Type::Int | Type::Float | Type::FixedInt(_))) => self

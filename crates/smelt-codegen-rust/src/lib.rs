@@ -71,6 +71,7 @@ pub(crate) mod absent_properties;
 mod accessor_prelude;
 mod added_properties;
 mod argument_lists;
+mod avx2;
 pub(crate) mod base_init;
 mod bigint_prelude;
 pub(crate) mod bound_traits;
@@ -104,7 +105,6 @@ pub(crate) mod dict_adoption;
 mod emitter;
 mod enum_writer;
 mod erased_list_alias;
-mod erased_literals;
 mod error;
 mod function_arguments;
 pub(crate) mod function_identity;
@@ -143,6 +143,7 @@ pub(crate) mod protocol_objects;
 mod py_int;
 mod python_callables;
 pub(crate) mod reachable_types;
+mod record_cell;
 pub(crate) mod record_identity;
 pub(crate) mod record_keys;
 mod record_storage;
@@ -187,7 +188,8 @@ pub use contract::{
     PRELUDE_END_MARKER, PYTHON_TESTED_READ_FN, PYTHON_VALUE_FROM_ERASED_FN,
     PYTHON_VALUE_INTO_ERASED_FN, PYTHON_VALUE_INTO_JS_FN, PYTHON_VALUE_READ_FN,
     PYTHON_VALUE_STORE_FN, PYTHON_VALUE_TYPE, RECORD_ADAPTER_HELPER_PREFIX,
-    RECORD_CONVERSION_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX, WIDENED_VIEW_MARKERS,
+    RECORD_CONVERSION_HELPER_PREFIX, RECORD_VIEW_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX,
+    WIDENED_VIEW_MARKERS,
 };
 pub use crate_builder::{emit_program_source, emit_source, emit_source_with_allocator};
 pub use crate_writer::{emit_crate, emit_crate_with_modules, emit_crate_with_modules_reporting};
@@ -219,6 +221,7 @@ pub use options::{
 
 pub use parted_containers::parted_classes;
 pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of};
+pub use runtime_prelude::runtimes_by_need;
 
 /// Measure how much of optimized MIR reaches Rust typed.
 ///

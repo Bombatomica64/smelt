@@ -147,6 +147,8 @@ impl FunctionEmitter<'_> {
         let is_exception = self.is_user_exception(source) && self.is_py_exception_type(inner);
         Ok((holds_both
             || is_exception
+            || self.error_step(source, inner).is_some()
+            || self.fits_as_tuple(source, inner)
             || self.can_coerce_to_optional_inner(source, inner)
             || self.is_payload_value(source, inner)?)
         .then_some(OptionalStep::PresentConverted))

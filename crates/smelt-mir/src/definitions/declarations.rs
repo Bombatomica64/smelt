@@ -397,17 +397,36 @@ impl<'mir> Definitions<'mir> {
     fn expose(
         &mut self,
         mir: &'mir Mir,
+        own: (PlaceId, TypeId),
+        noted: Option<&'mir LiteralTexts>,
+    ) {
+        self.expose_within(mir, own, noted, &mut Vec::new());
+    }
+
+    /// [`Self::expose`] inside the unions `met`, each of which is part of itself: one in
+    /// itself is the same place ([`crate::places::Places::part`]).
+    fn expose_within(
+        &mut self,
+        mir: &'mir Mir,
         (place, ty): (PlaceId, TypeId),
         noted: Option<&'mir LiteralTexts>,
+        met: &mut Vec<TypeId>,
     ) {
         if self.places.holds_followed(place) {
             self.outside
                 .push((place, noted.and_then(|own| own.own.as_ref())));
         }
-        let held = mir.types.get(peel_optional(&mir.types, ty).0);
-        for (position, inside) in held.into_iter().flat_map(Type::children).enumerate() {
+        let held = peel_optional(&mir.types, ty).0;
+        if mir.types.is_part_of_itself(held) {
+            if met.contains(&held) {
+                return;
+            }
+            met.push(held);
+        }
+        let kind = mir.types.get(held);
+        for (position, inside) in kind.into_iter().flat_map(Type::children).enumerate() {
             if let Some(part) = self.places.part(place, position) {
-                self.expose(mir, (part, inside), part_note(noted, position));
+                self.expose_within(mir, (part, inside), part_note(noted, position), met);
             }
         }
     }

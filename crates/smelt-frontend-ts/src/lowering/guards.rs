@@ -1402,11 +1402,19 @@ impl ModuleBuilder<'_> {
         if self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Unknown)
             && target != Self::expr_ty(body, value)
         {
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::UnknownCast { value, target },
-                ty: target,
-                span: self.span(span.start, span.end),
-            }));
+            let at = self.span(span.start, span.end);
+            // A `T` holds the value as it is: there is no conversion to leave out.
+            if matches!(
+                self.ctx.krate.types.get(target),
+                Some(Type::TypeParam { .. })
+            ) {
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::UnknownCast { value, target },
+                    ty: target,
+                    span: at,
+                }));
+            }
+            return Ok(body.push_written_cast(value, target, at));
         }
         // An assertion cannot turn a symbol into another kind of value:
         // `Symbol.isConcatSpreadable as keyof object` is still the symbol at

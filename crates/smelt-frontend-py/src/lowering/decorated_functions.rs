@@ -35,6 +35,11 @@ struct DecoratedSignature {
     returns: Expr,
     /// Whether it is an `async` function.
     is_async: bool,
+    /// Whether it is a method, whose instance is the first parameter.
+    is_method: bool,
+    /// Whether no type says its parameters (`Callable[..., T]`): the function itself
+    /// binds what a call passes.
+    is_open: bool,
 }
 
 /// What the type parameters of a decorator are for the function it takes.
@@ -87,7 +92,8 @@ fn decorator_types<'a>(expr: &Expr, functions: &'a ModuleFunctions) -> Option<(&
 /// Whether every decorator of `function` is one the program types, so that the
 /// function lowers as `f = d(f)`.
 fn has_typed_decorators(function: &StmtFunctionDef, functions: &ModuleFunctions) -> bool {
-    !function.decorator_list.is_empty() && function.returns.is_some() && decorated_signatures(function, functions).is_some()
+    let is_forwarded = |last: &DecoratedSignature| last.is_method || !last.is_open;
+    !function.decorator_list.is_empty() && function.returns.is_some() && decorated_signatures(function, functions).is_some_and(|steps| steps.last().is_some_and(is_forwarded))
 }
 
 /// Whether every decorator of `function` is one whose answer the program types,
@@ -99,7 +105,7 @@ fn has_written_decorators(function: &StmtFunctionDef, decorators: &ModuleDecorat
 /// The signature of `function` under each of its decorators, the one applied
 /// first first.
 fn decorated_signatures(function: &StmtFunctionDef, functions: &ModuleFunctions) -> Option<Vec<DecoratedSignature>> {
-    let mut signature = DecoratedSignature { parameters: (*function.parameters).clone(), returns: function.returns.as_deref()?.clone(), is_async: function.is_async };
+    let mut signature = DecoratedSignature { parameters: (*function.parameters).clone(), returns: function.returns.as_deref()?.clone(), is_async: function.is_async, is_method: function.name.contains(METHOD_OF), is_open: false };
     let mut steps = vec![signature.clone()];
     for decorator in function.decorator_list.iter().rev() {
         let (declared, takes, answers) = decorator_types(&decorator.expression, functions)?;
@@ -114,6 +120,9 @@ impl DecoratedSignature {
     /// `answers`, or `None` when it does not answer a function.
     fn decorated(self, takes: &Expr, answers: &Expr, decorator: &StmtFunctionDef) -> Option<Self> {
         use ruff_python_ast::visitor::transformer::Transformer as _;
+        if takes_anything(answers) {
+            return self.open(answers);
+        }
         if ruff_python_ast::comparable::ComparableExpr::from(takes) == ruff_python_ast::comparable::ComparableExpr::from(answers) {
             return Some(self);
         }
@@ -142,7 +151,24 @@ impl DecoratedSignature {
             }
             _ => types.rest?,
         };
-        Some(Self { parameters, returns, is_async })
+        let is_open = self.is_open && parameters.vararg.is_some();
+        Some(Self { parameters, returns, is_async, is_method: self.is_method, is_open })
+    }
+
+    /// The signature of what a decorator answers that says `answers` of it, a callable
+    /// without its parameters: the instance of a method, and anything.
+    fn open(self, answers: &Expr) -> Option<Self> {
+        let range = answers.range();
+        let taken = synthesized_expression("lambda *__smelt_items, **__smelt_names: 0", range)?;
+        let mut parameters = *taken.as_lambda_expr()?.parameters.clone()?;
+        for packed in parameters.vararg.iter_mut().chain(parameters.kwarg.iter_mut()) {
+            packed.annotation = Some(Box::new(name_expr("object", range)));
+        }
+        if self.is_method {
+            parameters.posonlyargs = self.parameters.posonlyargs.iter().chain(&self.parameters.args).take(1).cloned().collect();
+        }
+        let returns = callable_parts(answers).map_or_else(|| name_expr("object", range), |(_, answered)| answered.clone());
+        Some(Self { parameters, returns, is_async: false, is_method: self.is_method, is_open: true })
     }
 
     /// What the decorator's type parameters are, where it takes `takes`, a
@@ -195,6 +221,12 @@ impl DecoratorTypes {
             _ => {}
         }
     }
+}
+
+/// Whether `annotation` is a function that no type says the parameters of: `Callable`
+/// alone, or `Callable[..., T]`. The function itself binds what a call passes.
+fn takes_anything(annotation: &Expr) -> bool {
+    expr_type_name(annotation) == Some("Callable") || callable_parts(annotation).is_some_and(|(listed, _)| listed.is_ellipsis_literal_expr())
 }
 
 /// `T` of `Awaitable[T]` or `Coroutine[Y, S, T]`.
@@ -411,6 +443,15 @@ impl ModuleBuilder<'_> {
                 };
                 if let Some(Expr::Call(forwarded)) = call {
                     forwarded.arguments.args = last.parameters.iter().map(|param| name_expr(param.name().as_str(), range)).collect();
+                    if last.is_open
+                        && let Some(Expr::Call(open)) = synthesized_expression(&format!("f({})", last.parameters.iter().map(|param| match param {
+                            ruff_python_ast::AnyParameterRef::Variadic(packed) if last.parameters.kwarg.as_deref() == Some(packed) => format!("**{}", packed.name),
+                            ruff_python_ast::AnyParameterRef::Variadic(packed) => format!("*{}", packed.name),
+                            ruff_python_ast::AnyParameterRef::NonVariadic(named) => named.parameter.name.to_string(),
+                        }).collect::<Vec<_>>().join(", ")), range)
+                    {
+                        forwarded.arguments = open.arguments;
+                    }
                 }
             }
         }
@@ -429,6 +470,11 @@ impl DecoratedSignature {
         let Expr::Tuple(tuple) = subscript.slice.as_mut() else {
             return;
         };
+        if self.is_open && let [listed, result] = tuple.elts.as_mut_slice() {
+            *listed = synthesized_expression("...", range).unwrap_or_else(|| listed.clone());
+            *result = self.returns.clone();
+            return;
+        }
         let wrapped = |name: &str, inner: Expr| {
             let mut made = synthesized_expression(&format!("{name}[x]"), range);
             if let Some(Expr::Subscript(outer)) = made.as_mut() {
