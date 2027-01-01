@@ -3498,8 +3498,7 @@ pub(crate) fn emit_union_definitions(
         .map(|param| param.name)
         .collect();
     let mut output = String::new();
-    for (index, _) in mir.types.all().iter().enumerate() {
-        let type_id = TypeId(compact_index(index, "union type index does not fit u32")?);
+    for type_id in mir.types.in_order() {
         let Some(members) = emitter.concrete_union_members(type_id) else {
             continue;
         };

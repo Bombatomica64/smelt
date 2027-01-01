@@ -262,11 +262,7 @@ pub(crate) fn emit_structured_clone_support(
     }
     // One impl for each enum, however many instances of it are copied.
     let mut copied = HashSet::new();
-    for index in 0..mir.types.all().len() {
-        let ty = TypeId(crate::error::compact_index(
-            index,
-            "union type index does not fit u32",
-        )?);
+    for ty in mir.types.in_order() {
         let Some(members) = emitter.concrete_union_members(ty) else {
             continue;
         };

@@ -548,13 +548,7 @@ impl ModuleBuilder<'_> {
         ) {
             return None;
         }
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(object).cloned() else {
-            return None;
-        };
-        if self.classes.has_index_value(name)
-            || self.match_stdlib_class(name).is_some()
-            || self.is_bigint_view_type(object)
-        {
+        if !self.names_its_properties(object) {
             return None;
         }
         let records_before = self.ctx.krate.erasures.len();
@@ -569,6 +563,15 @@ impl ModuleBuilder<'_> {
         });
         self.ctx.krate.erasures.truncate(records_before);
         read
+    }
+
+    /// Whether `object` is a class or a record of the program, and its type names every
+    /// property: it has no index signature.
+    pub(in crate::lowering) fn names_its_properties(&self, object: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(object), Some(&Type::Class { name, .. })
+            if !self.classes.has_index_value(name)
+                && self.match_stdlib_class(name).is_none()
+                && !self.is_bigint_view_type(object))
     }
 
     /// `lowered`, the value of `expression`, at the type of the properties its

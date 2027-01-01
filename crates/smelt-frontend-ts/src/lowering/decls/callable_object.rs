@@ -382,8 +382,8 @@ impl ModuleBuilder<'_> {
 
     /// Derive the generated name of an anonymous callable-object surface.
     ///
-    /// The name is a pure function of the structure (member names and interned
-    /// types, plus the call signatures), so it is stable across the modules of
+    /// The name is a pure function of the structure (member names and types as they
+    /// are spelled, plus the call signatures), so it is stable across the modules of
     /// one build and identical shapes deduplicate onto one struct. The
     /// `SmeltCallableObject` prefix cannot collide with a source type name,
     /// which TypeScript would have had to declare to reach this path.
@@ -394,28 +394,31 @@ impl ModuleBuilder<'_> {
         let mut hasher = DefaultHasher::new();
         for field in &members.fields {
             self.ctx.krate.symbols.get(field.name).hash(&mut hasher);
-            field.ty.hash(&mut hasher);
+            self.hash_spelling(field.ty, &mut hasher);
             field.optional.hash(&mut hasher);
         }
         for method in &members.methods {
             self.ctx.krate.symbols.get(method.name).hash(&mut hasher);
-            method.return_ty.hash(&mut hasher);
+            self.hash_spelling(method.return_ty, &mut hasher);
             for param in &method.params {
-                param.ty.hash(&mut hasher);
+                self.hash_spelling(param.ty, &mut hasher);
             }
         }
         for signature in &members.call_signatures {
-            Self::hash_function_signature(signature, &mut hasher);
+            self.hash_function_signature(signature, &mut hasher);
         }
         smelt_hir::SynthesizedName::new(format!("SmeltCallableObject{:016x}", hasher.finish()))
     }
 
     /// Fold one call signature into the structural name hash.
-    fn hash_function_signature(signature: &FunctionType, hasher: &mut DefaultHasher) {
-        signature.params.hash(hasher);
+    fn hash_function_signature(&self, signature: &FunctionType, hasher: &mut DefaultHasher) {
+        signature.params.len().hash(hasher);
+        for param in &signature.params {
+            self.hash_spelling(*param, hasher);
+        }
         signature.rest.hash(hasher);
         signature.required_params.hash(hasher);
-        signature.return_ty.hash(hasher);
+        self.hash_spelling(signature.return_ty, hasher);
         signature.is_async.hash(hasher);
     }
 

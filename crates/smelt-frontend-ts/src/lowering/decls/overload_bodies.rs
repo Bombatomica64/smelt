@@ -26,6 +26,12 @@
 //! parameters in scope as what the call binds them to. A generic `const`
 //! arrow or function expression is such a function (`lowering/function_consts.rs`).
 //!
+//! So is one that reads or writes a record of its type parameter `T` at a
+//! `keyof T` (`total<T>(rows: T[], key: keyof T)`), though its calls are typed
+//! without: what it reads is erased in the one definition, and is the field in the
+//! body for one `T` (`lowering/ty/bound_access.rs`). A call at a dictionary, which
+//! has no fields, asks for none.
+//!
 //! A body returning `purry(partitionImplementation, args)` folds to a direct
 //! call of the generic implementation (`smelt_hir::static_calls`), whose `S`
 //! the body's declared return binds. Once every item of the module is
@@ -199,14 +205,22 @@ impl ModuleBuilder<'_> {
             (true, false) => CloserResults::Some,
             (false, _) => CloserResults::None,
         };
+        let mut read_by_key = Vec::new();
         if types_its_calls && closer_results == CloserResults::None {
-            return;
+            read_by_key = self.type_params_read_by_key(function);
+            if read_by_key.is_empty() {
+                return;
+            }
         }
-        let Some(mut own) = self.signature_of_lowered(function, implementation) else {
+        let mark = self.begin_try();
+        let own = self.signature_of_lowered(function, implementation);
+        self.end_try(mark, false);
+        let Some(mut own) = own else {
             return;
         };
         own.keeps_arity = !Self::takes_instances(function);
         own.closer_results = closer_results;
+        own.read_by_key = read_by_key;
         self.ctx.generic_signatures.insert(item, own.clone());
         let requested = self.requests_of_calls(item, name_text, &[own]);
         self.waiting_instances.extend(requested);
@@ -334,7 +348,8 @@ impl ModuleBuilder<'_> {
         let Some(facts) = self.ts_facts else {
             return Vec::new();
         };
-        let items = self.ctx.krate.items.len();
+        // Its bodies ask for what they have of this again.
+        let mark = self.begin_try();
         let mut requested: Vec<Requested> = Vec::new();
         for declared in signatures {
             for (path, span, call) in facts.calls_of_overload(&declared.declared_at) {
@@ -342,14 +357,16 @@ impl ModuleBuilder<'_> {
                 let Some(signature) = self.overload_at_call(declared, call, instance) else {
                     continue;
                 };
-                if self.may_read_a_missing_field(&signature, instance) {
+                if !self.names_what_it_reads(&signature)
+                    || self.may_read_a_missing_field(&signature, instance)
+                {
                     continue;
                 }
                 let name = format!("{name_text}_at_{}", requested.len());
                 requested.extend(self.request_body(item, (name_text, name), &signature));
             }
         }
-        self.note_tried_records(items);
+        self.end_try(mark, false);
         requested
     }
 
@@ -365,6 +382,20 @@ impl ModuleBuilder<'_> {
         let declared = overload
             .cloned()
             .or_else(|| self.ctx.generic_signatures.get(&item).cloned())?;
+        let mark = self.begin_try();
+        let body = self.instance_of_signature((item, declared), overload.is_none(), call);
+        self.end_try(mark, body.is_some());
+        body
+    }
+
+    /// [`Self::instance_called`] of `item` by the signature `declared`, which is an
+    /// overload's or the function's own (`is_own`).
+    fn instance_of_signature(
+        &mut self,
+        (item, declared): (ItemId, OverloadSignature),
+        is_own: bool,
+        call: oxc::span::Span,
+    ) -> Option<ItemId> {
         let own = self.instance_key(item, &declared)?;
         if let Some(body) = self.instance_or_want(own, None) {
             return Some(body);
@@ -372,11 +403,10 @@ impl ModuleBuilder<'_> {
         let facts = self.ts_facts?;
         let resolved = facts.overload_call(&self.path, call.start, call.end)?;
         let instance = facts.instantiation(&self.path, call.start, call.end);
-        let items = self.ctx.krate.items.len();
-        let signature = self.overload_at_call(&declared, resolved, instance);
-        self.note_tried_records(items);
-        let mut signature = signature?;
-        if self.may_read_a_missing_field(&signature, instance) {
+        let mut signature = self.overload_at_call(&declared, resolved, instance)?;
+        if !self.names_what_it_reads(&signature)
+            || self.may_read_a_missing_field(&signature, instance)
+        {
             return None;
         }
         // Called at its own type parameters, it is the declaration. One that
@@ -385,7 +415,7 @@ impl ModuleBuilder<'_> {
         // function whose own parameters name or erase one (`(T | string)[]`):
         // the call left it open. An overload has no body to be.
         let is_declaration = if signature.bindings.is_empty() {
-            overload.is_none()
+            is_own
                 && declared.params.iter().any(|ty| {
                     self.mentions_type_params(*ty, &declared.type_params)
                         || self.type_holds_erased_part(*ty)
@@ -540,9 +570,8 @@ impl ModuleBuilder<'_> {
         else {
             return Attempt::DoesNotSettle;
         };
-        let items = self.ctx.krate.items.len();
+        let mark = self.begin_try();
         let lowered = self.lower_requested(function, &mut body);
-        self.note_tried_records(items);
         let attempt = match lowered {
             Some((early, wanted)) if !wanted.is_empty() => {
                 self.take_back_body(early.body);
@@ -557,6 +586,7 @@ impl ModuleBuilder<'_> {
             }
             _ => Attempt::DoesNotSettle,
         };
+        self.end_try(mark, matches!(attempt, Attempt::Lowered(_)));
         self.waiting_instances.insert(id, body);
         attempt
     }
@@ -650,7 +680,11 @@ impl ModuleBuilder<'_> {
             .cloned()
             .or_else(|| self.body_at_binding(id, functions))?;
         let function = functions(&body.function)?;
-        let (lowered, _) = self.lower_instance(function, &body)?;
+        // It is lowered once more, as what it is.
+        let mark = self.begin_try();
+        let lowered = self.lower_instance(function, &body);
+        self.end_try(mark, false);
+        let (lowered, _) = lowered?;
         self.waiting_instances.insert(id, body);
         Some(lowered)
     }
@@ -1393,17 +1427,6 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-    }
-
-    /// Note the records made since there were `items` items, for the program to
-    /// have those that something mentions.
-    fn note_tried_records(&mut self, items: usize) {
-        let made = self.ctx.krate.items.iter().zip(0..).skip(items);
-        let records: Vec<ItemId> = made
-            .filter(|(item, _)| matches!(item, Item::Interface(_)))
-            .map(|(_, index)| ItemId(index))
-            .collect();
-        self.ctx.krate.tried_records.extend(records);
     }
 
     /// Whether `ty` mentions a type parameter `instance` does not declare: the

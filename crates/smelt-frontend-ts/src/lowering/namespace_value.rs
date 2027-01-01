@@ -670,7 +670,7 @@ impl ModuleBuilder<'_> {
             for field in fields {
                 crate::lowering::support::source_spelling(&self.ctx.krate, field.name)
                     .hash(&mut hasher);
-                field.ty.hash(&mut hasher);
+                self.hash_spelling(field.ty, &mut hasher);
             }
             minted = smelt_hir::SynthesizedName::new(format!(
                 "{pascal}Namespace{:08x}",

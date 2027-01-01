@@ -284,7 +284,7 @@ impl FunctionEmitter<'_> {
                     return Ok(OWN_ABSENCE.to_owned());
                 }
                 defined.insert(ty.0);
-                let policy = defined_policy(ty);
+                let policy = defined_policy(self.mir, ty);
                 Ok(if handed.is_empty() {
                     policy
                 } else {

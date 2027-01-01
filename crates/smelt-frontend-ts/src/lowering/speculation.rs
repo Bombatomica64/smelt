@@ -13,12 +13,17 @@
 //! values that do not exist, so they are rolled back with the bodies; a
 //! probe that declared an item keeps them with it.
 //!
+//! A body lowered to see whether it settles (`decls/overload_bodies.rs`) is a try of
+//! its own ([`ModuleBuilder::begin_try`]): it declares records and names types that
+//! the tables of the builder hold from then on, so those stay, and the program has
+//! them only where something else names them.
+//!
 //! Prefer [`ModuleBuilder::speculate`], which rolls back on every exit that
 //! does not keep the probe, an early `?` included. The narrowing stack needs
 //! no entry here: it is only pushed through `with_narrowing`, which restores
 //! it on every exit (`state::local_scope`).
 
-use smelt_hir::Body;
+use smelt_hir::{Body, Item, ItemId};
 
 use crate::SmeltError;
 
@@ -40,7 +45,50 @@ pub(in crate::lowering) struct SpeculationMark {
     identity_slots: usize,
 }
 
+/// What a [`ModuleBuilder::end_try`] returns to.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::lowering) struct TryMark {
+    /// Items of the crate.
+    items: usize,
+    /// `Crate::accessor_fields`.
+    accessor_fields: usize,
+    /// `Crate::keyed_record_reads`.
+    keyed_record_reads: usize,
+    /// `Crate::open_keyed_records`.
+    open_keyed_records: usize,
+}
+
 impl ModuleBuilder<'_> {
+    /// Begin a try: what is lowered until [`Self::end_try`] may not be in the
+    /// program.
+    pub(in crate::lowering) fn begin_try(&mut self) -> TryMark {
+        let krate = &mut self.ctx.krate;
+        krate.types.begin_try();
+        TryMark {
+            items: krate.items.len(),
+            accessor_fields: krate.accessor_fields.len(),
+            keyed_record_reads: krate.keyed_record_reads.len(),
+            open_keyed_records: krate.open_keyed_records.len(),
+        }
+    }
+
+    /// End the try begun at `mark`. What it noted of the program stays only if it
+    /// `is_kept`; the records it made are in the program where something names them.
+    pub(in crate::lowering) fn end_try(&mut self, mark: TryMark, is_kept: bool) {
+        let krate = &mut self.ctx.krate;
+        krate.types.end_try(is_kept);
+        let made = krate.items.iter().zip(0..).skip(mark.items);
+        let records = made.filter(|(item, _)| matches!(item, Item::Interface(_)));
+        krate
+            .tried_records
+            .extend(records.map(|(_, index)| ItemId(index)));
+        if !is_kept {
+            krate.accessor_fields.truncate(mark.accessor_fields);
+            krate.keyed_record_reads.truncate(mark.keyed_record_reads);
+            krate.open_keyed_records.truncate(mark.open_keyed_records);
+        }
+    }
+
     /// Mark the lowering state before a probe of `body`.
     pub(in crate::lowering) fn speculation_mark(&self, body: &Body) -> SpeculationMark {
         SpeculationMark {

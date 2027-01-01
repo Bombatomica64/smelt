@@ -1,0 +1,9 @@
+7 10.75 0
+43 1 NaN NaN
+3 2 0
+5 9 4
+[{"page":"/cart","seconds":3,"bounced":true},{"page":"/cart","seconds":40,"bounced":false}] true [{"id":1,"qty":2,"price":1.25},{"id":2,"qty":5,"price":1.25}]
+"qty" 7 1
+"price" 2.5 4
+"none" NaN 9
+32 34 4

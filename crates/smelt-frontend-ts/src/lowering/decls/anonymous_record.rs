@@ -316,8 +316,8 @@ impl ModuleBuilder<'_> {
 
     /// Derive the generated name of an anonymous record from its structure.
     ///
-    /// The name is a pure function of the field names, interned types and
-    /// optionality, so it is stable across the modules of one build and equal
+    /// The name is a pure function of the field names, their types as they are
+    /// spelled ([`Self::hash_spelling`]) and optionality, so it is stable across the modules of one build and equal
     /// shapes deduplicate onto one struct. The `SmeltRecord` prefix cannot
     /// collide with a source type name reaching this path, since the source
     /// declared no name for the shape.
@@ -343,7 +343,7 @@ impl ModuleBuilder<'_> {
         for field in fields {
             crate::lowering::support::source_spelling(&self.ctx.krate, field.name)
                 .hash(&mut hasher);
-            field.ty.hash(&mut hasher);
+            self.hash_spelling(field.ty, &mut hasher);
             field.optional.hash(&mut hasher);
             if let Some(facts) = decode_facts.iter().find(|facts| facts.name == field.name)
                 && !facts.literals.is_empty()

@@ -320,8 +320,8 @@ pub(super) fn policy_param(mir: &Mir, name: Symbol) -> Result<String, EmitError>
 }
 
 /// The Rust name of the policy the program defines for `ty`.
-pub(super) fn defined_policy(ty: TypeId) -> String {
-    format!("SmeltAbsence{}", ty.0)
+pub(super) fn defined_policy(mir: &Mir, ty: TypeId) -> String {
+    format!("SmeltAbsence{}", mir.types.number(ty))
 }
 
 impl FunctionEmitter<'_> {
@@ -659,7 +659,7 @@ impl FunctionEmitter<'_> {
                         }
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                let policy = defined_policy(ty);
+                let policy = defined_policy(self.mir, ty);
                 Ok(if handed.is_empty() {
                     policy
                 } else {
@@ -968,7 +968,7 @@ pub(crate) fn emit_absence_policies(mir: &Mir, context: &EmitContext) -> Result<
             ));
             policies.push(policy);
         }
-        let name = defined_policy(ty);
+        let name = defined_policy(mir, ty);
         let (arguments, marker, header) = if policies.is_empty() {
             (String::new(), String::new(), String::new())
         } else {

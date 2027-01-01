@@ -71,13 +71,13 @@ use super::*;
 use crate::rust::RustExpr;
 
 /// Name of the per-type value decoder for a composite `ty`.
-fn decoder_fn_name(ty: TypeId) -> String {
-    format!("smelt_decode_{}", ty.0)
+fn decoder_fn_name(mir: &Mir, ty: TypeId) -> String {
+    format!("smelt_decode_{}", mir.types.number(ty))
 }
 
 /// Name of the text-to-value entry adapter the call site invokes for `ty`.
-pub(crate) fn json_decode_entry_name(ty: TypeId) -> String {
-    format!("smelt_json_decode_{}", ty.0)
+pub(crate) fn json_decode_entry_name(mir: &Mir, ty: TypeId) -> String {
+    format!("smelt_json_decode_{}", mir.types.number(ty))
 }
 
 /// Render a literal as the Rust condition "`value_text` is this JSON value".
@@ -369,7 +369,7 @@ impl FunctionEmitter<'_> {
         }
         format!(
             "{}({value_text}, path)",
-            decoder_fn_name(ty),
+            decoder_fn_name(self.mir, ty),
             value_text = value_text.delimited()
         )
     }
@@ -496,7 +496,7 @@ impl FunctionEmitter<'_> {
         };
         Ok(self.carrier_format(self.carrier()?, format_args!(
             "\n/// Strict JSON decoder for `{expected}`.\nfn {name}(value: &SmeltUnknown, path: &mut String) -> Result<{rust_ty}, SmeltDecodeIssue> {{\n    {body}\n}}\n",
-            name = decoder_fn_name(ty)
+            name = decoder_fn_name(self.mir, ty)
         )))
     }
 
@@ -726,7 +726,7 @@ impl FunctionEmitter<'_> {
              {direct}let value = {parse}({input})?;\n    \
              let path = &mut String::new();\n    \
              {decode}.map_err(smelt_decode_throw)\n}}\n",
-            name = json_decode_entry_name(ty),
+            name = json_decode_entry_name(self.mir, ty),
             parse = crate::thrown::JSON_PARSE_FN,
             direct = direct.unwrap_or_default(),
         ))
@@ -766,7 +766,7 @@ impl FunctionEmitter<'_> {
         let receiver_text = self.operand_expr(receiver)?;
         Ok(RustExpr::atom(format!(
             "{{ let smelt_body_owner = {receiver_text}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_body_owner.take_text()?; {decode}(&smelt_text) }})) }}",
-            decode = json_decode_entry_name(target),
+            decode = json_decode_entry_name(self.mir, target),
             receiver_text = receiver_text.cloned_value().tight()
         )))
     }

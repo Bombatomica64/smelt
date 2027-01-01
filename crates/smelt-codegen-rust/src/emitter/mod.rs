@@ -622,7 +622,7 @@ impl EmitContext {
             .union_instance(mir, ty)
             .map_or(ty, |instance| instance.generic);
         self.names().recursive_union(stored).map_or_else(
-            || format!("SmeltUnion{}", stored.0),
+            || format!("SmeltUnion{}", mir.types.number(stored)),
             |name| name.as_str().to_owned(),
         )
     }

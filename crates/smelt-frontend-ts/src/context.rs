@@ -165,6 +165,10 @@ pub struct OverloadSignature {
     pub keeps_arity: bool,
     /// Which calls answer a closer type than the declared result.
     pub closer_results: CloserResults,
+    /// The type parameters whose properties the body reads or writes by a key, where
+    /// that is all a body at a call has over the declaration: one is made only where
+    /// each is a record that declares its properties.
+    pub read_by_key: Vec<smelt_hir::Symbol>,
     /// The parameters whose default such a body leaves out, as every call it is
     /// for gives them.
     pub given: Vec<usize>,
@@ -1342,11 +1346,7 @@ impl HirCtx {
 
     /// Whether the crate declares a class, interface or type alias named `name` at
     /// another place than `at`.
-    pub(crate) fn declares_type_elsewhere(
-        &self,
-        name: smelt_hir::Symbol,
-        at: Span,
-    ) -> bool {
+    pub(crate) fn declares_type_elsewhere(&self, name: smelt_hir::Symbol, at: Span) -> bool {
         self.type_declarations
             .declares_type_elsewhere(&self.krate.items, name, at)
     }

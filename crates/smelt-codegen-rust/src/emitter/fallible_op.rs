@@ -1173,7 +1173,7 @@ impl FunctionEmitter<'_> {
         if let Some(decoded) = self.json_decode_target(target) {
             let call = format!(
                 "{}({})",
-                super::json_decode::json_decode_entry_name(decoded),
+                super::json_decode::json_decode_entry_name(self.mir, decoded),
                 self.operand_expr(text)?.looked_at().delimited()
             );
             return Ok((RenderedCall::propagating(RustExpr::atom(call)), decoded));

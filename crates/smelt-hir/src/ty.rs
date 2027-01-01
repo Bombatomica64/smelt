@@ -785,6 +785,10 @@ pub struct TypeInterner {
     /// ([`Self::close_recursion`]).
     #[serde(default)]
     pub(crate) recursive_aliases: Vec<(TypeId, Symbol)>,
+    /// What the bodies lowered to see whether they settle asked for
+    /// ([`Self::begin_try`]).
+    #[serde(default)]
+    pub(crate) tried: crate::tried_types::TriedTypes,
 }
 
 /// A record or class, the positions of its type arguments that are erased, and what they are.
@@ -874,8 +878,11 @@ impl TypeInterner {
             self.index = index;
             self.indexed = self.types.len();
         }
-        if let Some(id) = self.index.get(&ty) {
-            return *id;
+        if let Some(&id) = self.index.get(&ty) {
+            if !self.tried.is_idle() {
+                self.tried.note_asked(id, id_index(self.types.len()));
+            }
+            return id;
         }
         // A type built from a mentioned one is mentioned too: a spelled type
         // has only spelled parts.
@@ -886,6 +893,7 @@ impl TypeInterner {
         self.index.insert(ty.clone(), id);
         self.types.push(ty);
         self.indexed = self.types.len();
+        self.tried.note_made(id);
         id
     }
 

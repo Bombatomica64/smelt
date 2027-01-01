@@ -17,16 +17,18 @@
 //! Where a signature names `T[K]` nowhere, as `total<T, K extends keyof T>(rows: T[], key:
 //! K): number` does, the read is of any property.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
     BindingPattern, ComputedMemberExpression, Expression, FormalParameter, Function,
     TSIndexedAccessType, TSType, TSTypeName,
 };
+use oxc::ast_visit::Visit;
+use oxc::ast_visit::walk::walk_computed_member_expression;
 use oxc::span::{GetSpan, Span};
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Symbol, Type, TypeId};
 use smelt_ts_model::model::TsDeferredKind;
-use smelt_ts_model::{Instantiation, TsTypeKind};
+use smelt_ts_model::{Instantiation, TsTypeFacts, TsTypeId, TsTypeKind};
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::support::source_spelling;
@@ -159,26 +161,47 @@ impl ModuleBuilder<'_> {
         let Some(facts) = self.ts_facts else {
             return HashMap::new();
         };
-        let kind = |id| facts.types.get(id).map(|ty| &ty.kind);
         let named = |parameter: &FormalParameter<'_>| {
             let BindingPattern::BindingIdentifier(name) = &parameter.pattern else {
                 return None;
             };
             let written = parameter.type_annotation.as_ref()?.type_annotation.span();
             let own = facts.type_node_id_at(&self.path, written.start, written.end)?;
-            let keys = match kind(own)? {
-                TsTypeKind::TypeParameter { constraint, .. } => kind((*constraint)?)?,
-                keys => keys,
-            };
-            let TsTypeKind::Deferred(TsDeferredKind::Index(object)) = keys else {
-                return None;
-            };
-            let TsTypeKind::TypeParameter { name: object, .. } = kind(*object)? else {
-                return None;
-            };
-            Some((name.name.to_string(), object.clone()))
+            Some((name.name.to_string(), whose_keys(facts, own)?.to_owned()))
         };
         function.params.items.iter().filter_map(named).collect()
+    }
+
+    /// The type parameters `T` of `function` of which its body has an access `row[key]`, to
+    /// a `row` of type `T` at a `key` that is a `keyof T`.
+    pub(in crate::lowering) fn type_params_read_by_key(
+        &mut self,
+        function: &Function<'_>,
+    ) -> Vec<Symbol> {
+        let (Some(facts), Some(body)) = (self.ts_facts, &function.body) else {
+            return Vec::new();
+        };
+        let path = self.path.clone();
+        let mut accesses = KeyedAccesses {
+            facts,
+            path: &path,
+            objects: HashSet::new(),
+        };
+        accesses.visit_function_body(body);
+        let declared = function.type_parameters.iter().flat_map(|own| &own.params);
+        declared
+            .filter(|param| accesses.objects.contains(param.name.name.as_str()))
+            .map(|param| self.intern_declared_type_param(param))
+            .collect()
+    }
+
+    /// Whether a body for `signature`, a signature of a function at a call, has anything
+    /// over the declaration ([`OverloadSignature::read_by_key`]).
+    pub(in crate::lowering) fn names_what_it_reads(&self, signature: &OverloadSignature) -> bool {
+        signature.read_by_key.iter().all(|object| {
+            let mut bindings = signature.bindings.iter();
+            bindings.any(|(own, ty)| own == object && self.names_its_properties(*ty))
+        })
     }
 
     /// Whether `member` is `row[key]` for a `row` of a type parameter `T` and a parameter
@@ -265,5 +288,52 @@ impl ModuleBuilder<'_> {
         of_type
             .map(|field| source_spelling(&self.ctx.krate, field.name).map(str::to_owned))
             .collect()
+    }
+}
+
+/// The type parameter `T` that the type `keys` names the keys of: it is `keyof T`, or a
+/// type parameter bounded by that.
+fn whose_keys(facts: &TsTypeFacts, keys: TsTypeId) -> Option<&str> {
+    let kind = |id| facts.types.get(id).map(|ty| &ty.kind);
+    let keys = match kind(keys)? {
+        TsTypeKind::TypeParameter { constraint, .. } => kind((*constraint)?)?,
+        keys => keys,
+    };
+    let TsTypeKind::Deferred(TsDeferredKind::Index(object)) = keys else {
+        return None;
+    };
+    match kind(*object)? {
+        TsTypeKind::TypeParameter { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+/// Looks for the accesses of [`ModuleBuilder::type_params_read_by_key`].
+struct KeyedAccesses<'f> {
+    /// What the checker says of the sources.
+    facts: &'f TsTypeFacts,
+    /// The path of the source.
+    path: &'f str,
+    /// The type parameters they are to.
+    objects: HashSet<&'f str>,
+}
+
+impl<'f> KeyedAccesses<'f> {
+    /// The type parameter `member` is an access to, where it is one.
+    fn object_of(&self, member: &ComputedMemberExpression<'_>) -> Option<&'f str> {
+        let (object, key) = (member.object.span(), member.expression.span());
+        let object = self.facts.type_id_at(self.path, object.start, object.end)?;
+        let TsTypeKind::TypeParameter { name, .. } = &self.facts.types.get(object)?.kind else {
+            return None;
+        };
+        let key = self.facts.type_id_at(self.path, key.start, key.end)?;
+        (whose_keys(self.facts, key)? == name).then_some(name)
+    }
+}
+
+impl<'a> Visit<'a> for KeyedAccesses<'_> {
+    fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
+        self.objects.extend(self.object_of(member));
+        walk_computed_member_expression(self, member);
     }
 }

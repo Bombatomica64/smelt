@@ -88,6 +88,8 @@ pub mod static_calls;
 pub mod strong_components;
 /// Symbol interning and original-name tracking.
 mod symbol;
+/// The types only a refused try asked for.
+mod tried_types;
 /// HIR type system and type interning.
 mod ty;
 
