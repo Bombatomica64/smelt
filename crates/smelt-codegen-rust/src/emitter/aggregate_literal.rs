@@ -646,7 +646,7 @@ impl FunctionEmitter<'_> {
                     && crate::presence_storage::is_presence_field(self.mir, class, field.name)
                     && crate::presence_storage::omits_empty(self.mir, class, &field)
                 {
-                    parts.push(format!("{name}: {}", crate::presence_storage::ABSENT));
+                    parts.push(FieldInit::new(name, crate::presence_storage::ABSENT));
                     continue;
                 }
                 let default =
