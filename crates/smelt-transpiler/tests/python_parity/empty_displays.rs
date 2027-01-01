@@ -24,3 +24,19 @@ fn an_empty_display_takes_its_type_from_the_value_beside_it() -> TestResult {
         format!("`found` is a list of `int`:\n{body}"),
     )
 }
+
+/// Behaviour, against `CPython`: an empty container in a display, a
+/// comprehension or a `dict.fromkeys` is filled under a key, through a name or a
+/// loop variable, in a method and in another function; the one value of
+/// `fromkeys` stays one.
+///
+/// On the same source: each is of what is stored in it, none of any value.
+#[test]
+fn empty_containers_in_displays() -> TestResult {
+    let program = verified_program("empty_containers_in_displays")?;
+    let own = program.split_once(smelt_stdlib::PRELUDE_END_MARKER);
+    ensure(
+        own.is_some_and(|(_, code)| !code.contains("SmeltPyValue")),
+        "a container filled later holds any value",
+    )
+}
