@@ -467,7 +467,14 @@ impl ModuleBuilder<'_> {
         key: TypeId,
     ) -> Option<TypeId> {
         let read = self.declared_properties_type(object, key)?;
-        self.ctx.krate.reads_open_records |= self.is_open_record(object);
+        if self.is_open_record(object)
+            && let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(object)
+        {
+            let (known, name) = (&mut self.ctx.krate.open_keyed_records, *name);
+            if !known.contains(&name) {
+                known.push(name);
+            }
+        }
         let entry = (object, read);
         if !self.ctx.krate.keyed_record_reads.contains(&entry) {
             self.ctx.krate.keyed_record_reads.push(entry);

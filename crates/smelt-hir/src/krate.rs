@@ -104,11 +104,11 @@ pub struct Crate {
     /// record's fields, and injects each field into this type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(crate::TypeId, crate::TypeId)>,
-    /// Whether one of those reads is of a record whose objects may own properties that the
-    /// type does not declare, at a key that each call gives the name of a declared one. A
-    /// key that may still be another text asks the object.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub reads_open_records: bool,
+    /// The records of those whose objects may own properties that the type does not
+    /// declare. They are there for reads at a key that is an enum of names of the declared
+    /// ones; a read at any other text asks the object.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_keyed_records: Vec<Symbol>,
     /// Function items a frontend lowered from a source construct that is a
     /// CONSTRUCTOR in JavaScript (a plain `function` declaration or
     /// expression). Only these own a `prototype` object as a value; an arrow,

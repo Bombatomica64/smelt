@@ -30,13 +30,13 @@
 //! signature, or an erased or generic property, and every such receiver keeps
 //! the existing index-read lowering, as does one with an accessor.
 //!
-//! A record that may own a property its type does not declare has none either
-//! (`added_properties.rs`, `prepared::open_records`): there the key can name that
-//! property, and the read answers what the object holds. A key that still names no
+//! A record that may own a property its type does not declare has one only for a key that
+//! is an enum (`added_properties.rs`, `prepared::open_records`): any other text can name
+//! that property, and the read answers what the object holds. A key that still names no
 //! field here answers `undefined` where the read type has room for it, and throws a
 //! `TypeError` with the key where it has none. Where the program writes a record at a
-//! text key, or reads an open one here at such a key (`Need::KeptKeys`), a live object
-//! may hold a property under it, and the read asks the object first.
+//! text key (`Need::KeptKeys`), a live object may have kept a property under it, and the
+//! read asks the object first.
 //!
 //! # A key that is an enum
 //!
@@ -95,7 +95,9 @@ impl FunctionEmitter<'_> {
             || self.has_open_part(base_ty)
             || self.is_typed_array_view_class_type(base_ty)?
             // The texts of an enum name fields, whatever else the record has.
-            || union.is_none() && self.record_has_non_field_members(class_name)
+            || union.is_none()
+                && (self.record_has_non_field_members(class_name)
+                    || self.mir.open_keyed_records.contains(&class_name))
         {
             return Ok(None);
         }

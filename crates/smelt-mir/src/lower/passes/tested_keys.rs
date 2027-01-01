@@ -14,11 +14,8 @@
 //! works on values without a type and answers as JavaScript does.
 //!
 //! ```text
-//! match key {
-//!   "id" => column_at_0(sales, IdOrQty::Id),
-//!   "qty" => column_at_0(sales, IdOrQty::Qty),
-//!   _ => column(sales, key),
-//! }
+//! found = match key { "id" => IdOrQty::Id, "qty" => IdOrQty::Qty, _ => undefined };
+//! if found is there { column_at_0(sales, found) } else { column(sales, key) }
 //! ```
 //!
 //! Both are bodies of one function, so for a name they answer alike (`tested_keys_sound`
@@ -34,7 +31,7 @@
 use std::collections::HashMap;
 
 use smelt_hir::literal_texts::{LiteralTexts, Notes};
-use smelt_hir::{Crate, TypeArguments, TypeId};
+use smelt_hir::{Absence, BinOp, Crate, Span, Type, TypeArguments, TypeId};
 
 use super::checked_reads::push_temp;
 use super::wide_reads::body_mut;
@@ -94,12 +91,21 @@ pub(in crate::lower) fn test_keys(
     mir: &mut Mir,
     declared: &HashMap<FuncId, Declared>,
 ) -> Result<(), LowerError> {
-    for call in untold_calls(mir, declared) {
-        let text = mir.types.intern(smelt_hir::Type::String);
+    let calls = untold_calls(mir, declared);
+    if calls.is_empty() {
+        return Ok(());
+    }
+    let text = mir.types.intern(Type::String);
+    let kinds = Kinds {
+        text,
+        found: mir.types.intern(Type::Optional(text, Absence::Undefined)),
+        flag: mir.types.intern(Type::Bool),
+    };
+    for call in calls {
         let Some((locals, blocks)) = body_mut(mir, call.owner) else {
             continue;
         };
-        split_call(locals, blocks, &call, text).map_err(|message| LowerError {
+        change_call(locals, blocks, &call, kinds).map_err(|message| LowerError {
             message: format!("{:?}: {message}", call.owner),
             span: None,
         })?;
@@ -207,28 +213,36 @@ fn given(
         Some(place) => crate::int_bools::place_ty(mir, body, place),
         None => None,
     };
-    let is_text = ty.and_then(|own| mir.types.get(own)) == Some(&smelt_hir::Type::String);
+    let is_text = ty.and_then(|own| mir.types.get(own)) == Some(&Type::String);
     Some(match names {
         Some(own) if is_text => Given::Tested(at, own.texts().to_vec()),
         _ => Given::Unknown,
     })
 }
 
-/// Makes `call` one of the declaration, or one that tests its keys first. `text` is the
-/// type of those.
-fn split_call(
+/// The types of the locals that a test needs.
+#[derive(Clone, Copy)]
+struct Kinds {
+    /// A text.
+    text: TypeId,
+    /// A text, or `undefined`.
+    found: TypeId,
+    /// A `boolean`.
+    flag: TypeId,
+}
+
+/// Makes `call` one of the declaration, or one that tests its keys first.
+fn change_call(
     locals: &mut Vec<LocalDecl>,
     blocks: &mut Vec<BasicBlock>,
     call: &Call,
-    text: TypeId,
+    kinds: Kinds,
 ) -> Result<(), String> {
     let (function, type_args) = &call.declared;
     let declaration = Callee::Static(*function, type_args.clone());
-    let out_of_range = || format!("block {} is out of range", call.block.0);
     let block = blocks
         .get_mut(call.block.index())
-        .ok_or_else(out_of_range)?;
-    let span = block.span;
+        .ok_or_else(|| format!("block {} is out of range", call.block.0))?;
     let Some(tested) = &call.tested else {
         if let Some(Terminator::Call { callee, .. }) = &mut block.terminator {
             *callee = declaration;
@@ -245,102 +259,209 @@ fn split_call(
     else {
         return Err("a call to test is none".to_owned());
     };
-    // Every new block comes after this one, and a jump between them goes forward.
-    let mut made = Vec::new();
-    for (at, names) in tested {
-        let (key, name) = (
-            push_temp(locals, text, span)?,
-            push_temp(locals, text, span)?,
-        );
+    let mut split = Split {
+        span: block.span,
+        locals,
+        blocks,
+        current: call.block,
+        kinds,
+    };
+    let mut named = args.clone();
+    let mut names = Vec::new();
+    for (at, texts) in tested {
         let given = args.get_mut(*at).ok_or("a call lacks its key")?;
-        let value = std::mem::replace(given, Operand::Copy(Place::Local(key)));
-        blocks
-            .get_mut(call.block.index())
-            .ok_or_else(out_of_range)?
-            .statements
-            .push(Statement::Assign {
-                dest: key,
-                value: Rvalue::Use(value),
-            });
-        made.push((*at, key, name, names));
+        let key = split.hold(kinds.text, Rvalue::Use(given.clone()))?;
+        *given = copy(key);
+        let found = split.find(key, texts)?;
+        let name = split.local(kinds.text)?;
+        if let Some(own) = named.get_mut(*at) {
+            *own = copy(name);
+        }
+        names.push((name, found));
     }
-    let arms: usize = made.iter().map(|(.., names)| names.len()).sum();
-    let number = |index: usize| {
-        u32::try_from(index)
-            .map(BlockId)
-            .map_err(|error| format!("too many blocks: {error}"))
-    };
-    let first = blocks.len();
-    // The arms of each key and, but for the last, the test of the next one; then the two
-    // calls.
-    let tests_between = made.len().saturating_sub(1);
-    let untyped = number(first.saturating_add(arms).saturating_add(tests_between))?;
-    let typed = number(untyped.index().saturating_add(1))?;
-    let mut push = |statements, terminator| -> Result<(), String> {
-        let id = number(blocks.len())?;
-        blocks.push(BasicBlock {
-            id,
-            statements,
-            terminator,
-            method_walk: false,
-            span,
-        });
-        Ok(())
-    };
-    let mut names_given = args.clone();
+    // Every jump goes to a later block, and both calls to the last one.
     let mut tests = Vec::new();
-    let mut next = first;
-    for (index, (at, key, name, names)) in made.iter().enumerate() {
-        let after = next.saturating_add(names.len());
-        let is_last = index.saturating_add(1) == made.len();
-        let goes_on = if is_last { typed } else { number(after)? };
-        let mut labels = Vec::new();
-        for (text_of_name, offset) in names.iter().zip(next..) {
-            let constant = Constant::String(text_of_name.clone());
-            labels.push(MatchArm {
-                label: constant.clone(),
-                target: number(offset)?,
-            });
-            let found = Statement::Assign {
-                dest: *name,
-                value: Rvalue::Use(Operand::Const(constant)),
-            };
-            push(vec![found], Some(Terminator::Goto(goes_on)))?;
-        }
-        if !is_last {
-            push(Vec::new(), None)?;
-        }
-        tests.push(Terminator::Match {
-            scrutinee: Operand::Copy(Place::Local(*key)),
-            arms: labels,
-            default: Some(untyped),
-        });
-        if let Some(given) = names_given.get_mut(*at) {
-            *given = Operand::Copy(Place::Local(*name));
-        }
-        next = after.saturating_add(usize::from(!is_last));
+    for (_, found) in &names {
+        let absent = Operand::Const(Constant::None);
+        let (op, lhs) = (BinOp::NotEq, copy(*found));
+        let present = split.hold(
+            kinds.flag,
+            Rvalue::Binary {
+                op,
+                lhs,
+                rhs: absent,
+            },
+        )?;
+        let holder = split.current;
+        split.current = split.block()?;
+        tests.push((holder, present, split.current));
     }
-    let mut call_of = |callee, args| {
-        push(
-            Vec::new(),
-            Some(Terminator::Call {
-                callee,
-                args,
-                dest,
-                target,
-                unwind,
-            }),
-        )
+    for (name, found) in names {
+        split.assign(name, Rvalue::Use(copy(found)))?;
+    }
+    let ty = split.decl(dest)?.ty;
+    let answer = split.local(ty)?;
+    let mut ends = Vec::new();
+    let untyped = (declaration, args);
+    for (is_untyped, (called, given)) in [(false, (callee, named)), (true, untyped)] {
+        if is_untyped {
+            split.current = split.block()?;
+            for (holder, present, then_block) in &tests {
+                let choice = Terminator::Switch {
+                    cond: copy(*present),
+                    then_block: *then_block,
+                    else_block: split.current,
+                };
+                split.end(*holder, choice)?;
+            }
+        }
+        let own = split.local(ty)?;
+        let after = split.block()?;
+        let made = Terminator::Call {
+            callee: called,
+            args: given,
+            dest: own,
+            target: after,
+            unwind,
+        };
+        split.end(split.current, made)?;
+        split.current = after;
+        split.assign(answer, Rvalue::Use(Operand::Move(Place::Local(own))))?;
+        ends.push(after);
+    }
+    let join = split.block()?;
+    for end in ends {
+        split.end(end, Terminator::Goto(join))?;
+    }
+    split.continue_at(join, target)?;
+    let given = Statement::Assign {
+        dest,
+        value: Rvalue::Use(Operand::Move(Place::Local(answer))),
     };
-    call_of(declaration, args)?;
-    call_of(callee, names_given)?;
-    let mut holder = call.block.index();
-    let mut arms_end = first;
-    for (test, (.., names)) in tests.into_iter().zip(&made) {
-        blocks.get_mut(holder).ok_or_else(out_of_range)?.terminator = Some(test);
-        arms_end = arms_end.saturating_add(names.len());
-        holder = arms_end;
-        arms_end = arms_end.saturating_add(1);
-    }
+    split.block_mut(join)?.statements.insert(0, given);
     Ok(())
+}
+
+/// A read of `local`.
+const fn copy(local: LocalId) -> Operand {
+    Operand::Copy(Place::Local(local))
+}
+
+/// A body whose call is being changed.
+struct Split<'mir> {
+    /// Where the call is written.
+    span: Span,
+    /// The locals of the body.
+    locals: &'mir mut Vec<LocalDecl>,
+    /// Its blocks.
+    blocks: &'mir mut Vec<BasicBlock>,
+    /// The block that is being written.
+    current: BlockId,
+    /// The types of new locals.
+    kinds: Kinds,
+}
+
+impl Split<'_> {
+    /// Adds a temporary of type `ty`.
+    fn local(&mut self, ty: TypeId) -> Result<LocalId, String> {
+        push_temp(self.locals, ty, self.span)
+    }
+
+    /// The local `local`.
+    fn decl(&self, local: LocalId) -> Result<&LocalDecl, String> {
+        let found = self.locals.get(local.index());
+        found.ok_or_else(|| format!("local {} is out of range", local.0))
+    }
+
+    /// Adds an empty block.
+    fn block(&mut self) -> Result<BlockId, String> {
+        let number = u32::try_from(self.blocks.len());
+        let id = BlockId(number.map_err(|error| format!("too many blocks: {error}"))?);
+        self.blocks.push(BasicBlock {
+            id,
+            statements: Vec::new(),
+            terminator: None,
+            method_walk: false,
+            span: self.span,
+        });
+        Ok(id)
+    }
+
+    /// The block `id`.
+    fn block_mut(&mut self, id: BlockId) -> Result<&mut BasicBlock, String> {
+        let found = self.blocks.get_mut(id.index());
+        found.ok_or_else(|| format!("block {} is out of range", id.0))
+    }
+
+    /// Ends the block `id`.
+    fn end(&mut self, id: BlockId, terminator: Terminator) -> Result<(), String> {
+        self.block_mut(id)?.terminator = Some(terminator);
+        Ok(())
+    }
+
+    /// Adds `dest = value` to the block being written.
+    fn assign(&mut self, dest: LocalId, value: Rvalue) -> Result<(), String> {
+        let written = Statement::Assign { dest, value };
+        self.block_mut(self.current)?.statements.push(written);
+        Ok(())
+    }
+
+    /// Puts `value` in a new temporary of type `ty`.
+    fn hold(&mut self, ty: TypeId, value: Rvalue) -> Result<LocalId, String> {
+        let held = self.local(ty)?;
+        self.assign(held, value)?;
+        Ok(held)
+    }
+
+    /// The one of `texts` that `key` is, or `undefined`.
+    fn find(&mut self, key: LocalId, texts: &[String]) -> Result<LocalId, String> {
+        let found = self.local(self.kinds.found)?;
+        let test = self.current;
+        let mut ends = Vec::new();
+        let mut arms = Vec::new();
+        for text in texts {
+            let label = Constant::String(text.clone());
+            self.current = self.block()?;
+            self.assign(found, Rvalue::Use(Operand::Const(label.clone())))?;
+            ends.push(self.current);
+            arms.push(MatchArm {
+                label,
+                target: self.current,
+            });
+        }
+        self.current = self.block()?;
+        self.assign(found, Rvalue::Use(Operand::Const(Constant::Undefined)))?;
+        ends.push(self.current);
+        let choice = Terminator::Match {
+            scrutinee: copy(key),
+            arms,
+            default: Some(self.current),
+        };
+        self.end(test, choice)?;
+        self.current = self.block()?;
+        for end in ends {
+            self.end(end, Terminator::Goto(self.current))?;
+        }
+        Ok(found)
+    }
+
+    /// Goes on from `join` at `target`. What only this call reached moves into `join`, so
+    /// that the jumps to it go forward.
+    fn continue_at(&mut self, join: BlockId, target: BlockId) -> Result<(), String> {
+        let is_reached = self.blocks.iter().any(|block| {
+            let next = block.terminator.as_ref().map(Terminator::successors);
+            next.is_some_and(|blocks| blocks.contains(&target))
+        });
+        if is_reached {
+            return self.end(join, Terminator::Goto(target));
+        }
+        let moved = self.block_mut(target)?;
+        let statements = std::mem::take(&mut moved.statements);
+        // Nothing reaches the block any more.
+        let terminator = moved.terminator.replace(Terminator::Goto(join));
+        let last = self.block_mut(join)?;
+        last.statements = statements;
+        last.terminator = terminator;
+        Ok(())
+    }
 }
