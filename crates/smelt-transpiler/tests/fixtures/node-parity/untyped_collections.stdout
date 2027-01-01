@@ -16,6 +16,7 @@ live c 4
 live n 1
 live f f.txt
 live m 2
+named.txt blob 2
 true
 a 1
 b 2

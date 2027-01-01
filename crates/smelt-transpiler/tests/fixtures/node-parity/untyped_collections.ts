@@ -33,6 +33,11 @@ for (const [name, value] of form) {
   if (name === "m") form.delete("m");
 }
 form.delete("f");
+form.set("b", new Blob(["x"]), "named.txt");
+form.append("c", new Blob(["xy"]), undefined);
+console.log(form.get("b").name, form.get("c").name, form.get("c").size);
+form.delete("b");
+form.delete("c");
 try {
   query.forEach(5);
 } catch (error) {
