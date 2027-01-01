@@ -186,6 +186,17 @@ fn a_record_in_a_list_and_a_property_is_one_object() -> TestResult {
     verify_node_parity("records_in_lists_and_properties")
 }
 
+/// Rule: a record with a property that is no view at other type arguments is converted as
+/// a whole, and a type parameter its function does not have is erased in the types of its
+/// properties too.
+///
+/// Behaviour, against Node: what such a record holds is one object, and a record that
+/// holds its own kind is made, seen and answered by a generic function.
+#[test]
+fn a_record_with_a_union_or_a_tuple_keeps_what_it_holds() -> TestResult {
+    verify_node_parity("records_converted_whole_at_wider_types")
+}
+
 /// Rule: an optional function whose key the program looks for is converted
 /// inside the option that key is kept in.
 ///
