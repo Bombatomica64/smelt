@@ -73,9 +73,12 @@ impl ModuleBuilder<'_> {
         // turn a lowering that works today into the no-initializer blocker.
         // Such a binding keeps its existing path.
         // So is a write to an exported binding: an importer, too, reads it from
-        // outside the module body (`export let y = 1; y = 7;`).
+        // outside the module body (`export let y = 1; y = 7;`), and the slot of an
+        // exported binding runs its initializer there too (`export const z = y + 1;`).
         let initialized = Self::initialized_module_binding_names(program);
-        let exported = Self::exported_variable_names(program);
+        let mut exported = Self::exported_variable_names(program);
+        exported.extend(self.specifier_exported_names(program));
+        let exported = Self::close_over_initializers(program, exported);
         let lifted_by_body_write = body_mutated
             .iter()
             .filter(|name| item_reads.contains(*name) || exported.contains(*name))
