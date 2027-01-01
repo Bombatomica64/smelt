@@ -40,6 +40,7 @@ mod compared_functions;
 mod console_formats;
 mod console_streams;
 mod const_objects;
+mod constant_tables;
 mod constructor_calls;
 mod container_classes;
 mod control_flow;

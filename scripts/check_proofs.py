@@ -45,11 +45,16 @@ BUILD_PROFILE = {
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
               "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver",
-              "objects", "crossed")
+              "objects", "crossed", "constants")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
 STORAGES = ("plain", "option")
+CONSTANT_ANSWERS = {"match": "true", "container": "false"}
+# What the function of a case does, as steps: variable 0 is given the table, 1 is another.
+CONSTANT_USES = {"asks": ("gives 0", "asks 0 0"), "shares": ("gives 0", "shares 0 1"),
+                 "writes": ("gives 0", "writes 0 0 (some 1)"),
+                 "other_written": ("makes 1 0", "writes 1 0 (some 3)")}
 OPEN_ANSWERS = ("direct", "checked")
 REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
@@ -1055,6 +1060,13 @@ def render_open(case):
     return f"Open.plan (Open.opens {signed} {whole} {removes}) {wide} ≡ Open.{case['answer']}"
 
 
+def render_constant(case):
+    """The AnTT type of one case of constants.json: may the table be a `match`?"""
+    only_keys(case, ("name", "uses", "answer"))
+    steps = ", ".join(f"Constant.{step}" for use in case["uses"] for step in CONSTANT_USES[use])
+    return f"Constant.only_asked (λ x. eqb x 0) [ {steps} ] ≡ {CONSTANT_ANSWERS[case['answer']]}"
+
+
 def render_called(case):
     """The AnTT type of one case of called.json: do all the functions the value can be take what a call gives?"""
     only_keys(case, ("name", "facts", "counting", "ask", "answer"))
@@ -1112,6 +1124,7 @@ from smelt.Captures use capture, copied, other, shared, start
 use smelt.Captures
 from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
+use smelt.Constant
 use smelt.Crossed
 from smelt.Default use field, storage
 use smelt.Default
@@ -1161,13 +1174,13 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Constant.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
            type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers,
-           objects, crossed):
+           objects, crossed, constants):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1183,7 +1196,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
              ("variants", variants, render_variants), ("endless", endless, render_endless),
              ("receiver", receivers, render_receiver),
-             ("objects", objects, render_objects), ("crossed", crossed, render_crossed))
+             ("objects", objects, render_objects), ("crossed", crossed, render_crossed),
+             ("constant", constants, render_constant))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -1229,6 +1243,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = {*OBJECT_ANSWERS, *ITSELF_ANSWERS} - {case["answer"] for case in objects}
     if missing:
         raise CaseError(f"no objects case expects {sorted(missing)}")
+    missing = set(CONSTANT_ANSWERS) - {case["answer"] for case in constants}
+    if missing:
+        raise CaseError(f"no constants case expects {sorted(missing)}")
     missing = set(CROSSED_ANSWERS) - {case["answer"] for case in crossed}
     if missing:
         raise CaseError(f"no crossed case expects {sorted(missing)}")

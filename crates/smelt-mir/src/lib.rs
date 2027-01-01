@@ -47,6 +47,8 @@ mod closure_sites;
 mod compared_lists;
 /// The MIR stage as one call: lower, optimize, validate.
 mod compile;
+/// Module tables that never change and are only looked up by key.
+pub mod constant_tables;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
 /// What defines the text in each variable.

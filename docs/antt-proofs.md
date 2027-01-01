@@ -126,6 +126,7 @@ There is no axiom and no hole. Notes on the edges:
 | `Places` | what the paths of fields add to `Sharing` | `whole_valid`, `whole_reads_same`: a program that names whole variables only is asked what the model without paths asked, so what was proved for it still holds. `beside_owned`, `beside_lent`: parts beside each other are never in each other's way. `overlap_owned`, `overlap_lent`: a part and one inside it always are, whichever way round. `stored_unused`: after a store into a part nothing uses what was there. `lent_part_changed`, `lent_part_stored`, `lent_part_moved`, `moved_part_read`, `stored_through`, `moved_through`: without the clash named, a program that reads a wrong value would pass, for any two paths that overlap |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 | `Objects` | `object_equality.rs`: what Python's `==` says of two values of different types where one is an instance of a class, so that no erased copy of the two is compared | `pair_sound`: what the classes of two objects say of them is so, whatever their `__eq__` returns, whichever is asked first. `decide_sound`: so is the verdict on two slots, for any objects of the classes below theirs. `never` means unequal, `object` equal exactly when they are one object, and `asks` says nothing. `inside_sound`: the same in a container, where one object equals itself. `itself_sound`: an object held by handle equals itself by its own `==`, unless `may_differ_from_itself` says it may not, so a search of a list needs no other test |
+| `Constant` | `ConstantTables::of` in `constant_tables.rs`: which module tables are a `match` | `table_answers`: where every variable that is given the table is only asked for a key, the table has at every moment what it had at the start, whatever the program does to other objects. `last_wins`: a key listed twice has its last value |
 | `Crossed` | the casts of `for_each_erased_flow` in `classify.rs`, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all casts of a program |
 
 ## What stays trusted
@@ -285,6 +286,10 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for the containers that keep an `Enum`'s members (`parted_containers.rs`, no theorem): that the flows of `classify.rs`
   name every place a container goes to. A place it misses is a copy, where a write is lost. A library call is not one of
   them: it is given a container to read;
+- for `Constant`: that `reads_past_lookups` takes every use of a variable that is no lookup for one that may write it or give it another
+  name, a capture and a call's operation included; that an initializer of one literal of constants does nothing anybody can
+  see; and that the generated `match` finds a key where the container would: a string by its UTF-16 units, a number by its
+  whole value, `-0` as `0`, `NaN` and a fraction never. A mistake there reads an old value: a **wrong value**;
 - for `Objects`: the class table (`class_mro`, `class_derives_from`), and what `OwnEquality::declared` says of each class.
   Which classes of Python's library are of which builtin kind (`ValueKind::of_library`), and that two of different
   kinds are never equal.
@@ -716,6 +721,19 @@ answer, and asks both searches.
   a value is kept beside the record. `"direct"` where the file says `"checked"` is a **wrong value**.
 
 The Rust test is `a_named_property_of_an_open_record_is_checked` in `stray_properties/tests.rs`.
+
+### `constants.json`
+
+```json
+{"name": "has_another_name", "uses": ["asks", "shares"], "answer": "container"}
+```
+
+- `uses`: what a function does, in order: `"asks"` the table for a key, `"shares"` it by giving it to another variable,
+  `"writes"` a key of it, or writes a key of another object (`"other_written"`).
+- `answer`: `"match"` if the table may be a `match`, else `"container"`. `"match"` where the file says `"container"` is a
+  **wrong value**.
+
+The Rust test is `a_table_is_a_match_where_it_is_only_asked` in `constant_tables/tests.rs`.
 
 ### `names.json`
 

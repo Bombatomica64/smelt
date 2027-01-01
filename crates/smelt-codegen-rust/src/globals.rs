@@ -8,10 +8,10 @@ use crate::rust::RustExpr;
 use smelt_hir::Type;
 use smelt_mir::{Constant, Mir, MirGlobalInit};
 
+use crate::EmitError;
 use crate::emitter::{self, EmitContext, FunctionEmitter};
 use crate::rust::CodeWriter;
 use crate::thrown::ERROR_BOX;
-use crate::{EmitError, compact_index};
 
 /// The most statics one `thread_local!` block declares (see
 /// [`emit_mutable_globals`]).
@@ -30,16 +30,22 @@ const GLOBALS_PER_BLOCK: usize = 64;
 pub(crate) fn emit_mutable_globals(mir: &Mir, context: &EmitContext) -> Result<String, EmitError> {
     let mut writer = CodeWriter::new();
     let mut any_fallible_init = false;
-    writer.line("thread_local! {");
-    for (index, global) in mir.globals.iter().enumerate() {
+    let tables = context.constant_tables();
+    let stored = (0_u32..)
+        .zip(&mir.globals)
+        .filter(|(index, _)| tables.get(*index).is_none());
+    if stored.clone().next().is_some() {
+        writer.line("thread_local! {");
+    }
+    for (place, (index, global)) in stored.clone().enumerate() {
         // `thread_local!` expands one static per recursion step, so a block
         // past the default limit (128) fails to compile; a crate with many
         // module objects (date-fns' locales) gets one block per chunk instead.
-        if index > 0 && index % GLOBALS_PER_BLOCK == 0 {
+        if place > 0 && place % GLOBALS_PER_BLOCK == 0 {
             writer.line("}");
             writer.line("thread_local! {");
         }
-        let name = global_static_name(mir, compact_index(index, "global index")?);
+        let name = global_static_name(mir, index);
         // The cell's initial value. A constant is emitted inline; an expression
         // initializer is a CALL to the nullary function the frontend
         // synthesized from it, which is emitted like any other function. A
@@ -124,7 +130,10 @@ pub(crate) fn emit_mutable_globals(mir: &Mir, context: &EmitContext) -> Result<S
             }
         }
     }
-    writer.line("}");
+    if stored.clone().next().is_some() {
+        writer.line("}");
+    }
+    crate::constant_tables::emit(mir, context, &mut writer)?;
     if any_fallible_init {
         emit_module_init_failed(&mut writer, context);
     }

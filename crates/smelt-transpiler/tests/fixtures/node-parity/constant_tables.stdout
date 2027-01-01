@@ -1,0 +1,30 @@
+evaluated
+||:1:undefined:false
++:10:undefined:false
+:0.1:undefined:false
+é*/:0:undefined:false
+😀:NaN:undefined:false
+if:-:undefined:false
+on:-:true:false
+off:-:false:false
+a:-:undefined:true
+nope:-:undefined:false
+�:-:undefined:false
+1 true
+Fine4 true
+Not Found9 true
+minus5 true
+zero4 true
+zero4 true
+none false
+none false
+none false
+none false
+none false
+[ false, true, true, false, true ]
+uno due V no numeral
+[ 1, 2 ]
+2 1
+z 1
+a 2
+5 7 half one
