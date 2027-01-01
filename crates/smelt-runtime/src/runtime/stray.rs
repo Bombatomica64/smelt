@@ -90,6 +90,10 @@ fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
 fn smelt_refuse_claim(expected: &str, held: &SmeltUnknown) -> ! {
     smelt_throw_builtin_error("TypeError", format!("expected {expected}, got {}", smelt_held_text(Some(held))))
 }
+/// `value`, which a call answered where its declared type is a list.
+fn smelt_require_list(value: SmeltUnknown) -> SmeltUnknown {
+    if matches!(value, SmeltUnknown::Array(_)) { value } else { smelt_refuse_claim("array", &value) }
+}
 // @smelt:item-end
 
 // @smelt:item smelt_stray_check when strays

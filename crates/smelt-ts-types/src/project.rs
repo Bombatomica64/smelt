@@ -271,6 +271,9 @@ pub struct SourceInput {
     /// Whether a Python module of the project imports this file, so that Python
     /// code reads the values it exports.
     pub read_by_python: bool,
+    /// Whether this is code of a package under the types the package declares, which
+    /// nobody checked it against ([`crate::analyze_published`]).
+    pub published: bool,
 }
 
 impl SourceInput {
@@ -282,7 +285,15 @@ impl SourceInput {
             text: text.into(),
             location: None,
             read_by_python: false,
+            published: false,
         }
+    }
+
+    /// Says whether the file is code of a package under the types it declares.
+    #[must_use]
+    pub const fn published(mut self, published: bool) -> Self {
+        self.published = published;
+        self
     }
 
     /// Says whether a Python module of the project imports the file.

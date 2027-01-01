@@ -743,6 +743,16 @@ impl ModuleGraph {
         Some(self.resolve_request(module, import, Aliases::Follow, &mut HashSet::new()))
     }
 
+    /// The binding (not the class an alias of one names) or module that `module` imports
+    /// as `local`, a value or a type.
+    pub(crate) fn imported(&self, module: &ModuleKey, local: &str) -> Option<ExportTarget> {
+        let import = self.modules.get(module)?.imports.get(local)?;
+        match self.resolve_request(module, import, Aliases::Stop, &mut HashSet::new()) {
+            ExportResolution::Found(target) => Some(target),
+            _ => None,
+        }
+    }
+
     /// The declaration the imported name `path` names in `module`: a binding
     /// it imports, or a member of a namespace it imports (`ns.Type`).
     pub(crate) fn imported_declaration(

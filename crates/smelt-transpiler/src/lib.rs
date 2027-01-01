@@ -55,6 +55,7 @@ mod manifest;
 mod package_sources;
 mod pipeline;
 mod probe;
+mod published_javascript;
 mod python;
 pub mod report;
 mod scaffold;

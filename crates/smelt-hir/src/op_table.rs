@@ -3280,6 +3280,13 @@ macro_rules! op_group_transcribed {
                 value: one @ERASED,
             }
                 => (format!("erased_iterate {value}"));
+            // An erased value that has to be an array, as it is. Anything else throws:
+            // what a package's function returns where it declares a list.
+            RequireList {
+                // The value asked for.
+                value: one @ERASED,
+            }
+                => (format!("require_list {value}"));
             // The elements `Array.from` reads of a value whose type does not
             // say how: what it iterates, or what lies under the indices below
             // its `length`. The list is new; `null` and `undefined` throw.

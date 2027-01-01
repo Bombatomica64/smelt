@@ -40,6 +40,7 @@ memchr = { version = "2" }
 num-traits = { version = "0.2", features = ["i128"] }
 once_cell = { version = "1" }
 ordermap = { version = "1" }
+oxc_ecmascript = { version = "0.157", default-features = false, features = ["side_effects"] }
 percent-encoding = { version = "2" }
 phf = { version = "0.14", features = ["macros"] }
 phf_shared = { version = "0.14" }

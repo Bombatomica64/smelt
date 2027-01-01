@@ -100,6 +100,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::RequireList { .. }
             | Rvalue::ErasedIterate { .. }
             | Rvalue::PresentValue { .. }
             | Rvalue::PyValueRead { .. }

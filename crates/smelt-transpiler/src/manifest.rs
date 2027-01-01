@@ -106,6 +106,10 @@ pub(crate) struct ManifestSource {
     /// of. A frontend rejection of such a source is reported as the typed
     /// version's error rather than as a project source's.
     pub(crate) typed_version: Option<Arc<TypedVersionOrigin>>,
+    /// Whether this is a package's published JavaScript, read as the module its
+    /// declarations describe (`smelt_frontend_ts::published_module_text`). What
+    /// the checker says of the inside of one is not the program's to fix.
+    pub(crate) published: bool,
 }
 
 impl ManifestSource {
@@ -229,6 +233,12 @@ fn read_collected_source(
             let source = crate::json_modules::module_text(&fs::read_to_string(&path)?);
             return scanned_source(path, source, SourceLang::TypeScript, None);
         }
+        if crate::published_javascript::is_published(&path) {
+            let source = crate::published_javascript::module_text(&path)?;
+            let mut module = scanned_source(path, source, SourceLang::TypeScript, None)?;
+            module.published = true;
+            return Ok(module);
+        }
         return read_manifest_source(path);
     };
     let lang = match SourceLang::from_path(&path.display().to_string()) {
@@ -273,6 +283,7 @@ fn scanned_source(
         excluded_imports: Vec::new(),
         unresolved_packages: Vec::new(),
         typed_version,
+        published: false,
     })
 }
 
@@ -324,6 +335,7 @@ pub(crate) fn dependency_closure(
     for root in roots {
         collector.collect_source(root)?;
     }
+    crate::published_javascript::keep_reached(&mut collector.sources);
     if let Some((root, config)) = configured
         && let Some(source) = collector
             .sources

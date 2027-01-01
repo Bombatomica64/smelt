@@ -1283,6 +1283,40 @@ impl ModuleBuilder<'_> {
             if operator.operator == oxc::ast::ast::TSTypeOperatorOperator::Keyof)
     }
 
+    /// What a package function returns at `span` as a list it may not be
+    /// (`crate::untyped_places`): the list it is, and a throw for anything else.
+    fn unproved_list(
+        &mut self,
+        returned: &Expression<'_>,
+        declared: smelt_hir::TypeId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let is_unproved = (self.ctx.rewrites(&self.path).untyped)
+            .is_some_and(|places| places.contains(&(span.start, span.end)));
+        if !is_unproved || !matches!(self.ctx.krate.types.get(declared), Some(Type::List(_))) {
+            return Ok(None);
+        }
+        let value = self.expression(returned, body)?;
+        if self.ctx.krate.types.get(Self::expr_ty(body, value)) != Some(&Type::Unknown) {
+            return Ok(Some(value));
+        }
+        let span = self.span(span.start, span.end);
+        let value = body.push_expr(Expr {
+            kind: ExprKind::RequireList { value },
+            ty: Self::expr_ty(body, value),
+            span,
+        });
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value,
+                target: declared,
+            },
+            ty: declared,
+            span,
+        })))
+    }
+
     /// Lower TypeScript type assertions against `unknown` as checked extractions.
     ///
     /// `slot` is the type of the place the value fills. An assertion changes no
@@ -1364,6 +1398,9 @@ impl ModuleBuilder<'_> {
             return Ok(absent);
         }
         let target = asserted;
+        if let Some(list) = self.unproved_list(expression, target, span, body)? {
+            return Ok(list);
+        }
         if let Some(parsed) = self.json_parse_call_with_target(expression, target, span, body)? {
             return Ok(parsed);
         }

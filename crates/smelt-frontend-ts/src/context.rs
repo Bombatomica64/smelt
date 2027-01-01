@@ -481,6 +481,9 @@ pub struct HirCtx {
     /// The functions written once for each class they are given; see
     /// `crate::class_copies`.
     pub(crate) class_copies: crate::class_copies::ClassCopies,
+    /// Where the code of each package module does not have the type it says; see
+    /// `crate::untyped_places`.
+    pub(crate) untyped_places: HashMap<ModuleKey, HashSet<(u32, u32)>>,
     /// The path and the source of each module with a class that a copy in another one
     /// names.
     pub(crate) given_sources: HashMap<ModuleKey, (String, String)>,
@@ -1052,6 +1055,7 @@ impl HirCtx {
             loaded_modules: crate::loaded_modules::LoadedModules::default(),
             prototype_members: crate::prototype_members::PrototypeMembers::default(),
             class_copies: crate::class_copies::ClassCopies::default(),
+            untyped_places: HashMap::new(),
             given_sources: HashMap::new(),
             replaced_classes: HashMap::new(),
             reserved_frames: HashMap::new(),
@@ -1156,6 +1160,8 @@ impl HirCtx {
     reason = "a plain pub would trip rustc's unreachable_pub instead"
 )]
 pub(crate) struct Rewrites<'c> {
+    /// Where its code does not have the type it says.
+    pub(crate) untyped: Option<&'c HashSet<(u32, u32)>>,
     /// The modules it asks for.
     pub(crate) loaded: Option<&'c crate::loaded_modules::NamespaceUses>,
     /// The members the program gives to prototypes.
@@ -1174,12 +1180,20 @@ impl HirCtx {
         self.module_keys.of_path(path).clone()
     }
 
+    /// Records where the code of the module at `path` does not have the type it says: it
+    /// names a member that the type of an object leaves out, or gives another result.
+    pub fn record_untyped_place(&mut self, path: &str, place: (u32, u32)) {
+        let key = self.module_key(path);
+        self.untyped_places.entry(key).or_default().insert(place);
+    }
+
     /// What each parse of the module at `path` writes differently.
     pub(crate) fn rewrites(&self, path: &str) -> Rewrites<'_> {
         let Some(key) = self.module_keys.0.get(path) else {
             return Rewrites::default();
         };
         Rewrites {
+            untyped: self.untyped_places.get(key),
             loaded: self.loaded_modules.uses(key),
             members: self.prototype_members.uses(key),
             copies: self.class_copies.of(key),

@@ -940,22 +940,29 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// The type TypeScript evolved for an unannotated `= []` variable whose
+    /// Whether TypeScript evolves the type of the variable whose declaration name spans
+    /// `start..end`.
+    pub(in crate::lowering) fn evolves(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .is_some_and(|facts| facts.evolved_type_id_at(&self.path, start, end).is_some())
+    }
+
+    /// The type TypeScript evolved for an unannotated `= []` or `= null` variable whose
     /// declaration name spans `start..end`, lowered as if the source had
     /// written it as the annotation.
     ///
     /// `const removed = []; .. removed.push(v); return removed;` is `T[]` in
     /// TypeScript. A hand port declares `let mut removed: Vec<T>`. Without
     /// the checker the empty literal has no element evidence and erases. See
-    /// `TsTypeFacts::evolved_array_type_id_at` for which type is taken. The
+    /// `TsTypeFacts::evolved_type_id_at` for which type is taken. The
     /// re-spelling declines like an annotation does, keeping the erasure.
-    pub(in crate::lowering) fn checker_evolved_array_type(
+    pub(in crate::lowering) fn checker_evolved_type(
         &mut self,
         start: u32,
         end: u32,
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
-        let id = facts.evolved_array_type_id_at(&self.path, start, end)?;
+        let id = facts.evolved_type_id_at(&self.path, start, end)?;
         self.respell_and_lower(facts, id, start, end)
     }
 

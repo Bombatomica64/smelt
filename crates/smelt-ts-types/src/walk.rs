@@ -36,7 +36,7 @@ pub(crate) struct CollectedTypes {
     pub(crate) type_nodes: FileTypes,
     /// The evolved type of each evolving-array variable, keyed by its
     /// declaration name; see [`EvolvingArrays`].
-    pub(crate) evolved_arrays: FileTypes,
+    pub(crate) evolved_types: FileTypes,
     /// The consumed instantiation of each call whose value is a generic
     /// function; see [`consumed_instance`].
     pub(crate) consumed_instances: FileTypes,
@@ -59,6 +59,10 @@ type EvolvedReads = Vec<P<Type>>;
 /// not across branches, so in `if (c) { xs.push(1); use(xs) } xs.push("a");
 /// return xs` the last read is `string[]` and misses the `number` the first
 /// branch pushed.
+///
+/// A `let x = null` evolves likewise: TypeScript calls it `any` and gives each read what
+/// was assigned on the way there, so the local holds what it starts with and what any
+/// read finds.
 struct EvolvingArrays<'text> {
     /// The text of the file being walked, which spans are keyed in.
     text: &'text str,
@@ -68,6 +72,8 @@ struct EvolvingArrays<'text> {
     names: std::collections::HashSet<&'static str>,
     /// Every evolved read of each declaration, in source order.
     reads: HashMap<SpanKey, EvolvedReads>,
+    /// The `null` or `undefined` a declaration that is no array starts with.
+    absences: HashMap<SpanKey, P<Node>>,
 }
 
 impl<'text> EvolvingArrays<'text> {
@@ -78,10 +84,11 @@ impl<'text> EvolvingArrays<'text> {
             declarations: HashMap::new(),
             names: std::collections::HashSet::new(),
             reads: HashMap::new(),
+            absences: HashMap::new(),
         }
     }
 
-    /// Records `node` when it declares an evolving array.
+    /// Records `node` when it declares an evolving variable.
     fn declare(&mut self, node: P<Node>) {
         if node.kind() != Kind::VariableDeclaration {
             return;
@@ -90,9 +97,11 @@ impl<'text> EvolvingArrays<'text> {
         let Some(initializer) = declaration.initializer() else {
             return;
         };
+        let is_absence = is_absence(initializer) && !ast::is_var_const(node);
+        let is_empty_array =
+            initializer.kind() == Kind::ArrayLiteralExpression && initializer.elements().is_empty();
         if declaration.type_().is_some()
-            || initializer.kind() != Kind::ArrayLiteralExpression
-            || !initializer.elements().is_empty()
+            || !is_absence && !is_empty_array
             || declaration.name().kind() != Kind::Identifier
         {
             return;
@@ -101,6 +110,9 @@ impl<'text> EvolvingArrays<'text> {
         else {
             return;
         };
+        if is_absence {
+            self.absences.insert(key, initializer);
+        }
         self.declarations.insert(symbol, key);
         self.names.insert(declaration.name().text());
     }
@@ -115,8 +127,17 @@ impl<'text> EvolvingArrays<'text> {
         id: crate::TsTypeId,
         ty: P<Type>,
     ) {
-        if is_evolved_array(converter, id)
+        let is_evolved = is_evolved_array(converter, id);
+        // An array still being built says nothing of its items yet.
+        let says_nothing = !is_evolved
+            && matches!(
+                converter.kind_of_converted(id),
+                Some(TsTypeKind::Array { .. })
+            );
+        if !says_nothing
             && let Some(declaration) = self.read_of(converter, node)
+            && (is_evolved
+                || self.absences.contains_key(&declaration) && !ast::is_assignment_target(node))
         {
             self.reads.entry(declaration).or_default().push(ty);
         }
@@ -131,7 +152,11 @@ impl<'text> EvolvingArrays<'text> {
             reason = "keyed inserts, one per declaration"
         )]
         for (declaration, reads) in self.reads {
-            if let Some(id) = joined_evolved_array(converter, &reads) {
+            let joined = match self.absences.get(&declaration) {
+                Some(&absence) => Some(joined_evolved_value(converter, absence, &reads)),
+                None => joined_evolved_array(converter, &reads),
+            };
+            if let Some(id) = joined {
                 evolved.insert(declaration, id);
             }
         }
@@ -171,7 +196,7 @@ pub(crate) fn collect_file_types(
     let mut collected = CollectedTypes {
         values: HashMap::new(),
         type_nodes: HashMap::new(),
-        evolved_arrays: HashMap::new(),
+        evolved_types: HashMap::new(),
         consumed_instances: HashMap::new(),
     };
     let text = file.text();
@@ -206,7 +231,7 @@ pub(crate) fn collect_file_types(
         }
         push_children_in_order(node, &mut work);
     }
-    collected.evolved_arrays = evolving.into_evolved_types(converter);
+    collected.evolved_types = evolving.into_evolved_types(converter);
     collected
 }
 
@@ -734,6 +759,25 @@ fn joined_evolved_array(
     let union = converter.checker().get_union_type_exported(&elements);
     let element = converter.convert_root(union);
     Some(converter.array_of(element))
+}
+
+/// The type of a variable that starts as `absence` and that `reads` read.
+fn joined_evolved_value(
+    converter: &mut Converter<'_>,
+    absence: P<Node>,
+    reads: &[P<Type>],
+) -> crate::TsTypeId {
+    let mut members = vec![converter.checker().get_type_at_location(absence)];
+    members.extend(reads);
+    let union = converter.checker().get_union_type_exported(&members);
+    converter.convert_root(union)
+}
+
+/// Whether `value` is spelled `null` or `undefined`.
+fn is_absence(value: P<Node>) -> bool {
+    value.kind() == Kind::NullKeyword
+        || value.kind() == Kind::VoidExpression
+        || value.kind() == Kind::Identifier && value.text() == "undefined"
 }
 
 /// Whether `node` is a type annotation whose evaluated type is meaningful on its own.

@@ -88,6 +88,9 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
     answers 1: it never looks at the element.
   - A place that requires a `boolean` reads a missing one as `false`, as it reads a `null` (below).
 
+  The same holds for a package's function that its JavaScript does not show to answer the declared primitive
+  ([`packages.md`](packages.md)).
+
   The passes are `crates/smelt-frontend-ts/src/lowering/claimed_results.rs` and
   `crates/smelt-mir/src/lower/passes/wide_reads.rs`.
 - Apart from these, an absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object

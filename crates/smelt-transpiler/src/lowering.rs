@@ -36,7 +36,7 @@ use crate::source_files::{
 };
 use crate::specialization::PreparedSpecialization;
 use crate::timing;
-use crate::ts_facts::TsCheck;
+use crate::ts_facts::{Analysis, TsCheck};
 use crate::type_gate::{CheckReport, Checked};
 
 mod driver;
@@ -351,25 +351,22 @@ impl<'run> ManifestLowering<'run> {
     ///
     /// When a cross-language provider fails to lower: the full lowering
     /// would fail on the same module.
-    pub(crate) fn check(self) -> Result<Checked<ReadyLowering<'run>>, Box<dyn std::error::Error>> {
-        let ordered = self.sources.iter().collect::<Vec<_>>();
-        let graph = ModuleGraph::new(&ordered);
-        let mut stubs = CrossLanguageStubs::default();
-        // Python lowering reads no TypeScript facts, so the Python modules
-        // TypeScript imports can be lowered before the TypeScript checker runs.
-        let python_providers = graph.cross_language_providers(Language::Python);
-        if !python_providers.is_empty() {
-            let lowered = self.lower_subset(&graph.closure_of(&python_providers), None)?;
-            for provider in python_providers {
-                if let Some(module) = lowered.module_of(&provider.path) {
-                    stubs.add_typescript(
-                        provider,
-                        crate::stubs::typescript_stub(&lowered.krate, module),
-                    );
+    pub(crate) fn check(
+        mut self,
+    ) -> Result<Checked<ReadyLowering<'run>>, Box<dyn std::error::Error>> {
+        let mut stubs = self.python_provider_stubs()?;
+        let ts_check = loop {
+            let ordered = self.sources.iter().collect::<Vec<_>>();
+            match crate::ts_facts::analyze_graph(&ModuleGraph::new(&ordered), &stubs)? {
+                Analysis::Checked(check) => break *check,
+                Analysis::Contradicted(places) => {
+                    drop(ordered);
+                    crate::published_javascript::forget_types(&mut self.sources, places);
                 }
             }
-        }
-        let ts_check = crate::ts_facts::analyze_graph(&graph, &stubs)?;
+        };
+        let ordered = self.sources.iter().collect::<Vec<_>>();
+        let graph = ModuleGraph::new(&ordered);
         let typescript_providers = graph.cross_language_providers(Language::TypeScript);
         if !typescript_providers.is_empty() {
             let lowered = self.lower_subset(
@@ -402,6 +399,26 @@ impl<'run> ManifestLowering<'run> {
             },
             report,
         ))
+    }
+
+    /// The stubs of the Python modules that TypeScript imports. Python lowering reads no
+    /// TypeScript facts, so they can be lowered before the TypeScript checker runs.
+    fn python_provider_stubs(&self) -> Result<CrossLanguageStubs, Box<dyn std::error::Error>> {
+        let ordered = self.sources.iter().collect::<Vec<_>>();
+        let graph = ModuleGraph::new(&ordered);
+        let mut stubs = CrossLanguageStubs::default();
+        let providers = graph.cross_language_providers(Language::Python);
+        if providers.is_empty() {
+            return Ok(stubs);
+        }
+        let lowered = self.lower_subset(&graph.closure_of(&providers), None)?;
+        for provider in providers {
+            if let Some(module) = lowered.module_of(&provider.path) {
+                let text = crate::stubs::typescript_stub(&lowered.krate, module);
+                stubs.add_typescript(provider, text);
+            }
+        }
+        Ok(stubs)
     }
 
     /// Lowers `subset` of this run's sources (a dependency-closed part of it,

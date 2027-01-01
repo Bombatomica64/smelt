@@ -144,6 +144,17 @@ impl TypeScriptResolver {
             AskedBy::Import => &self.imports,
             AskedBy::Require => &self.requires,
         };
+        // A package's declarations name its modules as its author's sources were
+        // called (`./types.ts`). What is there is their output.
+        if crate::published_javascript::is_installed(importer)
+            && module.starts_with('.')
+            && let Some((stem, output)) = NODE_NEXT_INPUT_EXTENSIONS
+                .iter()
+                .find_map(|(output, inputs)| Some((module.strip_suffix(inputs.first()?)?, output)))
+            && let Some(path) = self.resolve(importer, &format!("{stem}{output}"), by)
+        {
+            return Some(path);
+        }
         let named = |resolvers: &Resolvers| {
             let named = resolvers.resolve(importer, module)?;
             Some(self.overlay.redirect(named)).filter(|path| self.is_source(path))
@@ -153,6 +164,14 @@ impl TypeScriptResolver {
         }
         if let Some(path) = named(&conditional.types)
             && !crate::stubs::is_declaration_path(&path.display().to_string())
+        {
+            return Some(path);
+        }
+        // A module Smelt has itself is not read from its package.
+        if !smelt_stdlib::is_host_module(module)
+            && !smelt_frontend_ts::test_support::is_modelled_test_library(module)
+            && let Some(path) = conditional.runtime.resolve(importer, module)
+            && crate::published_javascript::is_published(&path)
         {
             return Some(path);
         }
@@ -435,15 +454,38 @@ mod tests {
         Ok(())
     }
 
+    /// The published JavaScript beside the declarations is what runs.
     #[test]
     fn declarations_are_no_implementation() -> io::Result<()> {
-        let package = "{\"exports\": {\"types\": \"./index.d.ts\", \"default\": \"./index.js\"}}";
+        let declared = "{\"exports\": {\"types\": \"./index.d.ts\", \"default\": \"./index.js\"}}";
         let files = [
-            ("node_modules/declared/package.json", package),
+            ("node_modules/declared/package.json", declared),
             ("node_modules/declared/index.d.ts", ""),
             ("node_modules/declared/index.js", ""),
         ];
-        assert_eq!(resolved(&files, &["declared"])?, [None]);
+        assert_eq!(
+            resolved(&files, &["declared"])?,
+            [Some("node_modules/declared/index.js".into())]
+        );
+        Ok(())
+    }
+
+    /// The code of a test library Smelt has a model of is not read.
+    #[test]
+    fn modelled_test_libraries_stay_models() -> io::Result<()> {
+        let files = [
+            (
+                "node_modules/fast-check/package.json",
+                "{\"main\": \"index.js\"}",
+            ),
+            ("node_modules/fast-check/index.js", ""),
+            (
+                "node_modules/vitest/package.json",
+                "{\"main\": \"index.js\"}",
+            ),
+            ("node_modules/vitest/index.js", ""),
+        ];
+        assert_eq!(resolved(&files, &["fast-check", "vitest"])?, [None, None]);
         Ok(())
     }
 

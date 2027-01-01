@@ -6,6 +6,9 @@
 /// Vitest-compatible module specifiers recognized by Smelt's test lowering.
 const VITEST_COMPATIBLE_MODULES: &[&str] = &["vitest", "@effect/vitest", "@fast-check/vitest"];
 
+/// The other test libraries whose calls the lowering gives a meaning of its own.
+const ASSERTION_LIBRARIES: &[&str] = &["chai", "fast-check"];
+
 /// Names imported from Vitest-compatible modules that are test-framework APIs.
 const VITEST_BUILTIN_NAMES: &[&str] = &[
     "describe",
@@ -26,6 +29,13 @@ const TYPE_TEST_BUILTIN_NAMES: &[&str] = &["expectTypeOf", "expectType", "assert
 #[must_use]
 pub fn is_vitest_compatible_module(module: &str) -> bool {
     VITEST_COMPATIBLE_MODULES.contains(&module)
+}
+
+/// Return whether `module` is a test library Smelt models, so that the code of
+/// its package is not read.
+#[must_use]
+pub fn is_modelled_test_library(module: &str) -> bool {
+    is_vitest_compatible_module(module) || ASSERTION_LIBRARIES.contains(&module)
 }
 
 /// The Vitest public API names, for a module that has them in scope as globals.

@@ -18,6 +18,7 @@ use std::path::Path;
 use smelt_stdlib::DiagnosticCategory;
 use smelt_ts_model::TsTypeFacts;
 use smelt_ts_model::{TsDiagnostic, TsDiagnosticCategory};
+use smelt_ts_types::UntypedPlace;
 
 use crate::check_program::checker_location;
 use crate::check_program::{CrossLanguageStubs, ModuleGraph};
@@ -63,11 +64,52 @@ impl TsCheck {
     }
 }
 
-/// One checker diagnostic, located in its source; a suggestion or a message
-/// says nothing wrong and is dropped.
+/// TS2339 and TS2551: a property does not exist on a type. TS7015 and TS7053: a
+/// computed key is not one of a type's.
+const ABSENT_MEMBER: [i32; 4] = [2339, 2551, 7015, 7053];
+
+/// Where the package code among `sources` does not have the type it says: where it names a
+/// member that the type of its object leaves out, and where a function may give something
+/// else than it declares. The path of the source, and the span the checker reports.
+pub(crate) fn untyped_published_places(
+    facts: &TsTypeFacts,
+    sources: &[&ManifestSource],
+) -> Vec<(String, (u32, u32))> {
+    let published = sources
+        .iter()
+        .filter(|source| source.published)
+        .map(|source| (checker_location(source).display().to_string(), *source))
+        .collect::<Vec<_>>();
+    let absent = facts
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| ABSENT_MEMBER.contains(&diagnostic.code));
+    absent
+        .filter_map(|diagnostic| {
+            let source = source_of(diagnostic.file.as_deref()?, &published)?;
+            let place = (diagnostic.start?, diagnostic.end?);
+            Some((source.path.display().to_string(), place))
+        })
+        .chain(facts.unproved_results().iter().cloned())
+        .collect()
+}
+
+/// The one of `located` the checker calls `file`.
 ///
 /// The checker's file names are program paths, which end in the source's
 /// absolute path without its leading `/`.
+fn source_of<'s>(
+    file: &str,
+    located: &[(String, &'s ManifestSource)],
+) -> Option<&'s ManifestSource> {
+    located
+        .iter()
+        .find(|(path, _)| file.ends_with(path.trim_start_matches('/')))
+        .map(|(_, source)| *source)
+}
+
+/// One checker diagnostic, located in its source; a suggestion or a message
+/// says nothing wrong and is dropped.
 fn checker_diagnostic(
     diagnostic: &TsDiagnostic,
     located: &[(String, &ManifestSource)],
@@ -85,14 +127,15 @@ fn checker_diagnostic(
         return None;
     };
     let file = diagnostic.file.as_deref().unwrap_or_default();
-    let found = located
-        .iter()
-        .find(|(path, _)| file.ends_with(path.trim_start_matches('/')))
-        .map(|(_, source)| *source);
+    let found = source_of(file, located);
     // A diagnostic in a file the program only reads (a generated stub, a
     // module the manifest excludes, Node's declarations) is not about the
     // crate's sources; one with no file is about the whole program.
     if found.is_none() && diagnostic.file.is_some() {
+        return None;
+    }
+    // A package's code is what runs, whatever its declarations claim of it.
+    if found.is_some_and(|source| source.published) {
         return None;
     }
     // An implicit `any` on a parameter of a callback an untyped import's call
@@ -221,20 +264,34 @@ fn unresolved_specifier(diagnostic: &TsDiagnostic) -> Option<&str> {
 pub(crate) fn analyze_graph(
     graph: &ModuleGraph<'_>,
     stubs: &CrossLanguageStubs,
-) -> Result<TsCheck, Box<dyn std::error::Error>> {
+) -> Result<Analysis, Box<dyn std::error::Error>> {
     if !graph
         .sources()
         .iter()
         .any(|source| source.lang.is_typescript())
     {
-        return Ok(TsCheck::default());
+        return Ok(Analysis::Checked(Box::default()));
     }
     let program = crate::check_program::typescript_program(graph, stubs);
-    let facts = crate::timing::measure("manifest.ts7_check", || {
-        smelt_ts_types::analyze_program(program, smelt_ts_types::Spellings::Omitted)
+    let analysis = crate::timing::measure("manifest.ts7_check", || {
+        smelt_ts_types::analyze_published(program, smelt_ts_types::Spellings::Omitted)
     })
     .map_err(|error| format!("the TypeScript checker failed: {error}"))?;
-    Ok(TsCheck { facts: Some(facts) })
+    Ok(match analysis {
+        smelt_ts_types::Analysis::Facts(facts) => Analysis::Checked(Box::new(TsCheck {
+            facts: Some(*facts),
+        })),
+        smelt_ts_types::Analysis::Contradicted(places) => Analysis::Contradicted(places),
+    })
+}
+
+/// What [`analyze_graph`] answers.
+pub(crate) enum Analysis {
+    /// What the checker made of the sources.
+    Checked(Box<TsCheck>),
+    /// The types that packages declare and their code contradicts. They have to go
+    /// before the sources are checked ([`crate::published_javascript::forget_types`]).
+    Contradicted(Vec<UntypedPlace>),
 }
 
 #[cfg(test)]

@@ -338,6 +338,7 @@ Repository layout outside `crates/`:
 - [`specs/testing-strategy.md`](specs/testing-strategy.md): how generated Rust is checked against source behavior.
 - [`docs/zero-avoidable-erasure.md`](docs/zero-avoidable-erasure.md): the long-term goal of zero avoidable `SmeltUnknown`, with its milestones.
 - [`docs/modules.md`](docs/modules.md): when a module is evaluated, `import("./m")` and `require` included.
+- [`docs/packages.md`](docs/packages.md): a package from npm, compiled from its JavaScript with the types it declares.
 - [`docs/prototype-members.md`](docs/prototype-members.md): what `Array.prototype.last = ..` becomes.
 - [`docs/null-and-undefined.md`](docs/null-and-undefined.md): how `null`, `undefined` and missing record keys are represented in Rust.
 - [`docs/erasure-reasons.md`](docs/erasure-reasons.md), [`blocker-logs/typedness-report.md`](blocker-logs/typedness-report.md), [`blocker-logs/smelt-unknown-report.md`](blocker-logs/smelt-unknown-report.md): how type preservation is measured.

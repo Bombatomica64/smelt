@@ -798,7 +798,18 @@ impl ModuleBuilder<'_> {
                     BindingPattern::BindingIdentifier(binding),
                     Some(Expression::ArrayExpression(array)),
                 ) if annotated_ty.is_none() && array.elements.is_empty() => {
-                    self.checker_evolved_array_type(binding.span.start, binding.span.end)
+                    self.checker_evolved_type(binding.span.start, binding.span.end)
+                }
+                // So does a `let x = null`, by what is assigned to it; one that
+                // holds anything is untyped.
+                (BindingPattern::BindingIdentifier(binding), Some(_))
+                    if annotated_ty.is_none()
+                        && self.evolves(binding.span.start, binding.span.end) =>
+                {
+                    let evolved = self.checker_evolved_type(binding.span.start, binding.span.end);
+                    Some(evolved.unwrap_or_else(|| {
+                        self.erase_with(ErasureReason::ExplicitAny, "evolving variable")
+                    }))
                 }
                 // An unannotated object or array literal takes the type
                 // TypeScript inferred for the binding, as if that were its

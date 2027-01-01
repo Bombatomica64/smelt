@@ -275,6 +275,7 @@ pub(crate) fn typescript_program(
             }
             smelt_ts_types::SourceInput::new(source.path.display().to_string(), text)
                 .located_at(checker_location(source).display().to_string())
+                .published(source.published)
                 .read_by_python(
                     read_by_python
                         .iter()

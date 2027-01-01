@@ -236,6 +236,11 @@ impl SeededLowering {
             .filter(|((source, _), _)| source.lang.is_typescript())
             .map(|((source, file_id), path)| (path.as_str(), source.source.as_str(), *file_id))
             .collect();
+        if let Some(facts) = ts_facts {
+            for (path, place) in crate::ts_facts::untyped_published_places(facts, sources) {
+                self.ts.record_untyped_place(&path, place);
+            }
+        }
         smelt_frontend_ts::record_prototype_members(&typescript_sources, ts_facts, &mut self.ts);
         let loaded: Vec<_> = super::ImportGraph::of(sources)
             .loaded()

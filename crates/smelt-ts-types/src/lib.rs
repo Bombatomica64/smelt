@@ -29,6 +29,7 @@
 //! batch compiler asks for every expression's type anyway, so the eager walk
 //! costs no more than lazy queries would.
 
+mod contradicted_types;
 mod convert;
 mod diagnostics;
 mod layered_fs;
@@ -57,6 +58,7 @@ pub use smelt_ts_model::{
 };
 use smelt_ts_model::{FileInstantiations, FileKeys, PrototypeOwners, TupleRead};
 
+use crate::contradicted_types::Unkept;
 use crate::convert::Converter;
 use crate::missing_members::{Member, MissingMembers};
 use crate::prototype_owners::{PrototypeNames, collect_owners, collect_signatures};
@@ -95,6 +97,38 @@ impl fmt::Display for TsTypesError {
 }
 
 impl std::error::Error for TsTypesError {}
+
+/// What the checker made of a program ([`analyze_published`]).
+#[derive(Debug)]
+#[expect(clippy::exhaustive_enums, reason = "whoever asks handles both answers")]
+pub enum Analysis {
+    /// Its facts.
+    Facts(Box<TsTypeFacts>),
+    /// The types its packages declare and do not keep. Nothing else was asked: without
+    /// them it is another program.
+    Contradicted(Vec<UntypedPlace>),
+}
+
+/// A place in a source where the type `any` belongs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UntypedPlace {
+    /// The source, as [`SourceInput::path`] names it.
+    pub path: String,
+    /// Where the type starts that is written there.
+    pub start: u32,
+    /// Where it ends: at its start when there is none.
+    pub end: u32,
+}
+
+impl UntypedPlace {
+    /// Where it is in the text of its source.
+    #[must_use]
+    pub fn range(&self) -> std::ops::Range<usize> {
+        let offset = |at: u32| usize::try_from(at).unwrap_or(usize::MAX);
+        offset(self.start)..offset(self.end)
+    }
+}
 
 /// Whether an analysis records the checker's spelling of every type
 /// ([`TsType::display`]).
@@ -149,10 +183,46 @@ pub fn analyze_program(
     program: CheckProgram,
     spellings: Spellings,
 ) -> Result<TsTypeFacts, TsTypesError> {
+    on_checker_thread(move || {
+        let built = project::build_program(&program)?;
+        collect_facts(&program.sources, built, spellings)
+    })
+}
+
+/// [`analyze_program`] of one with code of packages ([`SourceInput::published`]), unless
+/// that code contradicts a type it declares.
+///
+/// # Errors
+///
+/// As [`analyze`].
+pub fn analyze_published(
+    program: CheckProgram,
+    spellings: Spellings,
+) -> Result<Analysis, TsTypesError> {
+    on_checker_thread(move || {
+        let built = project::build_program(&program)?;
+        let unkept = unkept_types(&program.sources, built)?;
+        if unkept.contradicted.is_empty() {
+            let unproved = (unkept.unproved.into_iter())
+                .map(|place| (place.path, (place.start, place.end)))
+                .collect();
+            let facts = collect_facts(&program.sources, built, spellings)?;
+            return Ok(Analysis::Facts(Box::new(
+                facts.with_unproved_results(unproved),
+            )));
+        }
+        Ok(Analysis::Contradicted(unkept.contradicted))
+    })
+}
+
+/// What `ask` answers on a thread with the stack the checker needs.
+fn on_checker_thread<A: Send + 'static>(
+    ask: impl FnOnce() -> Result<A, TsTypesError> + Send + 'static,
+) -> Result<A, TsTypesError> {
     std::thread::Builder::new()
         .name("smelt-tsrs".to_owned())
         .stack_size(CHECKER_STACK_BYTES)
-        .spawn(move || analyze_on_checker_thread(&program, spellings))
+        .spawn(ask)
         .map_err(|error| TsTypesError::Checker(error.to_string()))?
         .join()
         .map_err(|panic| TsTypesError::Checker(panic_message(panic.as_ref())))?
@@ -364,13 +434,37 @@ fn prototype_owners(
     Ok((owners, collect_signatures(converter, &names)))
 }
 
-/// Builds, checks and walks the program; runs on the checker thread.
-fn analyze_on_checker_thread(
-    check: &CheckProgram,
+/// The types the published ones of `inputs` declare and do not keep.
+fn unkept_types(
+    inputs: &[SourceInput],
+    program: &'static tsrs_compiler::Program,
+) -> Result<Unkept, TsTypesError> {
+    let mut paths = HashMap::new();
+    let mut files = Vec::new();
+    for input in inputs.iter().filter(|input| input.published) {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        files.push(file);
+        paths.insert(program_path, input.path.as_str());
+    }
+    if files.is_empty() {
+        return Ok(Unkept::default());
+    }
+    let mut checker = program.get_type_checker(&tsrs_compiler::Context::default());
+    let mut converter = Converter::new(&mut checker, Spellings::Omitted);
+    let unkept = contradicted_types::unkept_types(&mut converter, &files, &paths);
+    drop(checker);
+    Ok(unkept)
+}
+
+/// Checks and walks `program`, which was built of `inputs`; runs on the checker thread.
+fn collect_facts(
+    inputs: &[SourceInput],
+    program: &'static tsrs_compiler::Program,
     spellings: Spellings,
 ) -> Result<TsTypeFacts, TsTypesError> {
-    let inputs = &check.sources;
-    let program = project::build_program(check)?;
     let ctx = tsrs_compiler::Context::default();
     // Diagnostics first: they check every file, and they take the checker lock
     // themselves, so they must finish before the walk holds the checker.
@@ -379,7 +473,7 @@ fn analyze_on_checker_thread(
     let mut converter = Converter::new(&mut checker, spellings);
     let mut by_span = HashMap::new();
     let mut type_nodes = HashMap::new();
-    let mut evolved_arrays = HashMap::new();
+    let mut evolved_types = HashMap::new();
     let mut overload_calls = HashMap::new();
     let input_paths = inputs
         .iter()
@@ -394,7 +488,7 @@ fn analyze_on_checker_thread(
         let collected = walk::collect_file_types(&mut converter, file);
         by_span.insert(input.path.clone(), collected.values);
         type_nodes.insert(input.path.clone(), collected.type_nodes);
-        evolved_arrays.insert(input.path.clone(), collected.evolved_arrays);
+        evolved_types.insert(input.path.clone(), collected.evolved_types);
         let mut calls = walk::collect_overload_calls(&mut converter, file, &input_paths);
         // An overload returning a generic function (`take(n): <T>(array: T)
         // => T[number][]`) is instantiated where that value is consumed: the
@@ -419,7 +513,7 @@ fn analyze_on_checker_thread(
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
-        .with_evolved_arrays(evolved_arrays)
+        .with_evolved_types(evolved_types)
         .with_overload_calls(overload_calls)
         .with_consumed_instances(consumed_instances)
         .with_instantiations(calls.instantiations)

@@ -927,7 +927,7 @@ export function untouched(): number {
     let evolved = |needle: &str| -> Result<Option<String>, String> {
         let (start, end) = span_of(source, needle, 0)?;
         Ok(facts
-            .evolved_array_type_id_at(FILE, start, end)
+            .evolved_type_id_at(FILE, start, end)
             .and_then(|id| facts.types.get(id))
             .and_then(|ty| ty.display.clone()))
     };
