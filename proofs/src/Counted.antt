@@ -1,0 +1,277 @@
+-- `counters.rs` of the integer range pass: a counter that nothing compares is bounded by how often its
+-- steps can run, and a loop's turns by a clock, a local that steps the same way on every turn.
+--
+-- What the model takes as given is the shape of the graph: that the clock steps on every turn, that a step
+-- of the counter runs at most once per visit to the head of the loop around it, and that a loop is entered
+-- at most once per visit to the head of the next one. What the values are, when a loop ends and in what
+-- order the steps run is left open.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Int use
+    eqb, eqb-eq-true_iff, linear, max, min, neg, of_nat, of_nat-up, up, ℤ, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌≤◌
+from smelt.Int32 use
+    Holds, Number, Proved, Range, Rounding, exact, js_add, js_neg, js_sub, max_exact, negative_zero, range, whole,
+    within, within_sound
+use smelt.Int32
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- x added up n times
+unfoldable pub times : ℕ → ℤ → ℤ
+times zero x = 𝟘
+times (suc n) x = x + times n x
+
+times_mono : (n : ℕ) (x y : ℤ) → x ≤ y → times n x ≤ times n y
+unfolding times
+times_mono zero x y h = omega linear
+times_mono (suc n) x y h = let k = times_mono n x y h in omega (linear, h, k)
+
+times_nonneg : (n : ℕ) (x : ℤ) → 𝟘 ≤ x → 𝟘 ≤ times n x
+unfolding times
+times_nonneg zero x h = omega linear
+times_nonneg (suc n) x h = let k = times_nonneg n x h in omega (linear, h, k)
+
+-- ── The clock
+-- One entry to a loop, seen at some point: what the clock holds, how often the head has run, and whether the
+-- clock has stepped since it last did. At every step the clock is between lo and hi, and goes up by one or
+-- more. A clock that goes down is one whose negation goes up.
+pub data Clock (lo hi : ℤ) : ℤ → ℤ → Bool → Type 0 where
+  enter : (k : ℤ) → Clock lo hi k 𝟙 false
+  tick : {k v : ℤ} {b : Bool} (d : ℤ) → Clock lo hi k v b → lo ≤ k → k ≤ hi → 𝟙 ≤ d → Clock lo hi (k + d) v true
+  again : {k v : ℤ} → Clock lo hi k v true → Clock lo hi k (v + 𝟙) false
+
+-- what the visits and the clock say of each other
+abbrev Seen : ℤ → ℤ → ℤ → ℤ → Bool → Type 0
+Seen lo hi k v true = (lo + v ≤ k) × (v ≤ hi - lo + 𝟙)
+Seen lo hi k v false = (v ≤ 𝟙) ⊎ ((lo + v ≤ k + 𝟙) × (v ≤ hi - lo + 𝟙 + 𝟙))
+
+seen : {lo hi k v : ℤ} {b : Bool} → Clock lo hi k v b → Seen lo hi k v b
+seen {lo = lo} {hi = hi} (enter k) = inl (omega linear)
+seen {lo = lo} {hi = hi} (tick {k = k} {v = v} {b = false} d c h i j) = go (seen c)
+  where
+    go : Seen lo hi k v false → Seen lo hi (k + d) v true
+    go (inl p) = (omega (linear, p, h, j), omega (linear, p, h, i))
+    go (inr p) = (omega (linear, p.0, j), omega (linear, p.0, i))
+seen {lo = lo} {hi = hi} (tick {b = true} d c h i j) = let p = seen c in (omega (linear, p.0, j), p.1)
+seen {lo = lo} {hi = hi} (again c) = let p = seen c in inr (omega (linear, p.0), omega (linear, p.1))
+
+-- the head runs at most once more than there are numbers from lo to hi
+pub visits_bound : {lo hi k v : ℤ} {b : Bool} → lo ≤ hi → Clock lo hi k v b → v ≤ hi - lo + 𝟙 + 𝟙
+visits_bound {lo = lo} {hi = hi} {k = k} {v = v} {b = true} n c = let p = seen c in omega (linear, p.1)
+visits_bound {lo = lo} {hi = hi} {k = k} {v = v} {b = false} n c = go (seen c)
+  where
+    go : Seen lo hi k v false → v ≤ hi - lo + 𝟙 + 𝟙
+    go (inl p) = omega (linear, p, n)
+    go (inr p) = p.1
+
+-- ── Loops in loops
+-- how often something runs in at most n visits, when each visit runs it as A says
+pub data Visits (A : ℤ → Type 0) : ℕ → ℤ → Type 0 where
+  over : {n : ℕ} → Visits A n 𝟘
+  visit : {n : ℕ} {m p : ℤ} → A m → Visits A n p → Visits A (suc n) (m + p)
+
+-- How often a step runs in loops whose heads run at most so often for each entry, the outermost first. In
+-- no loop it runs once at most.
+abbrev pub Runs : List ℕ → ℤ → Type 0
+Runs [] m = m ≤ 𝟙
+Runs (n ∷ ns) m = Visits (Runs ns) n m
+
+unfoldable pub product : List ℕ → ℤ
+product [] = 𝟙
+product (n ∷ ns) = times n (product ns)
+
+product_nonneg : (ns : List ℕ) → 𝟘 ≤ product ns
+unfolding product
+product_nonneg [] = omega linear
+product_nonneg (n ∷ ns) = times_nonneg n (product ns) (product_nonneg ns)
+
+visits_times : {A : ℤ → Type 0} (most : ℤ) → 𝟘 ≤ most → ((m : ℤ) → A m → m ≤ most)
+    → {n : ℕ} {m : ℤ} → Visits A n m → m ≤ times n most
+unfolding times
+visits_times most h each (over {n = n}) = times_nonneg n most h
+visits_times most h each (visit {m = m} a v) =
+    let k = visits_times most h each v in
+    let e = each m a in omega (linear, k, e)
+
+-- the numbers of visits multiply
+pub runs_bound : (ns : List ℕ) (m : ℤ) → Runs ns m → m ≤ product ns
+unfolding product
+runs_bound [] m h = h
+runs_bound (n ∷ ns) m h = visits_times (product ns) (product_nonneg ns) (runs_bound ns) h
+
+-- ── The counter
+-- one place that steps it: what it adds is between lo and hi, and it can run `left` more times before the
+-- counter is set again
+pub record Site : Type 0 where
+  pub lo : ℤ
+  pub hi : ℤ
+  pub left : ℕ
+
+abbrev pub site : ℤ → ℤ → ℕ → Site
+site a b n = record { lo = a; hi = b; left = n }
+
+-- how far up, and how far down, the steps that are left can take it
+unfoldable pub above : List Site → ℤ
+above [] = 𝟘
+above (s ∷ ss) = times s.left (max 𝟘 s.hi) + above ss
+
+unfoldable pub below : List Site → ℤ
+below [] = 𝟘
+below (s ∷ ss) = times s.left (min 𝟘 s.lo) + below ss
+
+-- one of the places, whose steps are from lo to hi, adds d
+pub data Step (lo hi d : ℤ) : List Site → List Site → Type 0 where
+  here : {n : ℕ} {ss : List Site} → lo ≤ d → d ≤ hi → Step lo hi d (site lo hi (suc n) ∷ ss) (site lo hi n ∷ ss)
+  there : {s : Site} {ss ts : List Site} → Step lo hi d ss ts → Step lo hi d (s ∷ ss) (s ∷ ts)
+
+-- What the counter holds, in doubles, since it was last set to a number from a to b, and how often each
+-- place can still run. Setting it again is a `set` too.
+pub data Counter (round : ℤ → Number) (a b : ℤ) (all : List Site) : Number → List Site → Type 0 where
+  set : (z : ℤ) → a ≤ z → z ≤ b → Counter round a b all (whole z) all
+  step : {x : Number} {ss ts : List Site} {lo hi : ℤ} (d : ℤ) → Counter round a b all x ss → Step lo hi d ss ts
+      → Counter round a b all (js_add round x (whole d)) ts
+
+times_up : (n : ℕ) (x : ℤ) → 𝟘 ≤ times n (max 𝟘 x)
+times_up n x = times_nonneg n (max 𝟘 x) (omega linear)
+
+times_down : (n : ℕ) (x : ℤ) → times n (min 𝟘 x) ≤ 𝟘
+unfolding times
+times_down zero x = omega linear
+times_down (suc n) x = let k = times_down n x in omega (linear, k)
+
+above_nonneg : (ss : List Site) → 𝟘 ≤ above ss
+unfolding above
+above_nonneg [] = omega linear
+above_nonneg (s ∷ ss) = let h = times_up s.left s.hi in let k = above_nonneg ss in omega (linear, h, k)
+
+below_nonpos : (ss : List Site) → below ss ≤ 𝟘
+unfolding below
+below_nonpos [] = omega linear
+below_nonpos (s ∷ ss) = let h = times_down s.left s.lo in let k = below_nonpos ss in omega (linear, h, k)
+
+-- a step uses up at least what it adds
+step_above : {lo hi d : ℤ} {ss ts : List Site} → Step lo hi d ss ts
+    → (d + above ts ≤ above ss) × (max 𝟘 hi + above ts ≤ above ss)
+unfolding above times
+step_above (here h k) = (omega (linear, k), omega linear)
+step_above (there p) = let k = step_above p in (omega (linear, k.0), omega (linear, k.1))
+
+step_below : {lo hi d : ℤ} {ss ts : List Site} → Step lo hi d ss ts
+    → (below ss ≤ d + below ts) × (below ss ≤ min 𝟘 lo + below ts)
+unfolding below times
+step_below (here h k) = (omega (linear, h), omega linear)
+step_below (there p) = let k = step_below p in (omega (linear, k.0), omega (linear, k.1))
+
+-- x is a whole number, with room for the steps that are left
+data Room (a b : ℤ) (all ss : List Site) (x : Number) : Type 0 where
+  room : (z : ℤ) → x ≡ whole z → a + below all ≤ z + below ss → z + above ss ≤ b + above all → Room a b all ss x
+
+abbrev pub Exact : ℤ → ℤ → List Site → Type 0
+Exact a b all = (neg max_exact ≤ a + below all) × (b + above all ≤ max_exact)
+
+has_room : {round : ℤ → Number} {a b : ℤ} {all : List Site} → Rounding round → Exact a b all
+    → {x : Number} {ss : List Site} → Counter round a b all x ss → Room a b all ss x
+unfolding js_add
+has_room r e (set z h k) = room z refl (omega (linear, h)) (omega (linear, k))
+has_room {round = round} {a = a} {b = b} {all = all} r e (step {x = x} {ss = ss} {ts = ts} d c s) = go (has_room r e c)
+  where
+    go : Room a b all ss x → Room a b all ts (js_add round x (whole d))
+    go (room z p l h) =
+        let u = (step_above s).0 in
+        let w = (step_below s).0 in
+        let m = above_nonneg ts in
+        let n = below_nonpos ts in
+        let low : a + below all ≤ z + d + below ts = omega (linear, l, w) in
+        let high : z + d + above ts ≤ b + above all = omega (linear, h, u) in
+        room (z + d)
+          (subst (λ y. js_add round y (whole d) ≡ whole (z + d)) (sym p)
+            (r (z + d) (omega (linear, low, n, e.0)) (omega (linear, high, m, e.1))))
+          low high
+
+-- `Cap::range`: the counter is a whole number, never -0, in the range of its starts stretched by all steps
+pub counter_sound : {round : ℤ → Number} {a b : ℤ} {all : List Site} → Rounding round → Exact a b all
+    → {x : Number} {ss : List Site} → Counter round a b all x ss → Holds (range (a + below all) (b + above all)) x
+counter_sound {round = round} {a = a} {b = b} {all = all} r e {x = x} {ss = ss} c = go (has_room r e c)
+  where
+    go : Room a b all ss x → Holds (range (a + below all) (b + above all)) x
+    go (room z p l h) =
+        let m = above_nonneg ss in
+        let n = below_nonpos ss in
+        subst (Holds (range (a + below all) (b + above all))) (sym p) (omega (linear, l, n), omega (linear, h, m))
+
+-- `Cap::before`: where it is about to step, there is room for that step at its largest and its smallest
+pub before_sound : {round : ℤ → Number} {a b : ℤ} {all : List Site} → Rounding round → Exact a b all
+    → {x : Number} {ss ts : List Site} {lo hi d : ℤ} → Counter round a b all x ss → Step lo hi d ss ts
+    → Holds (range (a + below all - min 𝟘 lo) (b + above all - max 𝟘 hi)) x
+before_sound {round = round} {a = a} {b = b} {all = all} r e {x = x} {ss = ss} {ts = ts} {lo = lo} {hi = hi} c s =
+    go (has_room r e c)
+  where
+    go : Room a b all ss x → Holds (range (a + below all - min 𝟘 lo) (b + above all - max 𝟘 hi)) x
+    go (room z p l h) =
+        let u = (step_above s).1 in
+        let w = (step_below s).1 in
+        let m = above_nonneg ts in
+        let n = below_nonpos ts in
+        subst (Holds (range (a + below all - min 𝟘 lo) (b + above all - max 𝟘 hi))) (sym p)
+          (omega (linear, l, w, n), omega (linear, h, u, m))
+
+-- ── What the Rust computes
+-- `visits_of`: how often a head can run when the clock steps between the ends of the range
+unfoldable pub visits_of : Range → ℕ
+visits_of r = up (r.hi - r.lo + 𝟙 + 𝟙)
+
+-- `runs_of`: how often a step can run in loops with these clocks, the outermost first
+unfoldable pub heads : List Range → List ℕ
+heads [] = []
+heads (r ∷ rs) = visits_of r ∷ heads rs
+
+unfoldable pub runs_of : List Range → ℕ
+runs_of rs = up (product (heads rs))
+
+pub visits_of_sound : {r : Range} {k v : ℤ} {b : Bool} → r.lo ≤ r.hi → Clock r.lo r.hi k v b → v ≤ of_nat (visits_of r)
+unfolding visits_of
+visits_of_sound {r = r} {v = v} h c =
+    subst (λ n. v ≤ n) (sym (of_nat-up {a = r.hi - r.lo + 𝟙 + 𝟙} (omega (linear, h)))) (visits_bound h c)
+
+pub runs_of_sound : (rs : List Range) (m : ℤ) → Runs (heads rs) m → m ≤ of_nat (runs_of rs)
+unfolding runs_of
+runs_of_sound rs m h =
+    subst (λ n. m ≤ n) (sym (of_nat-up {a = product (heads rs)} (product_nonneg (heads rs)))) (runs_bound (heads rs) m h)
+
+-- `stretched`: the range of the starts, and as far past it as the steps can go; nothing where that is past 2^53
+unfoldable pub stretched : Range → List Site → Option Range
+stretched i ss = exact (i.lo + below ss) (i.hi + above ss)
+
+-- what it claims of the counter is so at every point of every run
+pub stretched_sound : {round : ℤ → Number} → Rounding round → (i : Range) (all : List Site) {x : Number} {ss : List Site}
+    → Counter round i.lo i.hi all x ss → Proved (stretched i all) x
+unfolding stretched exact
+stretched_sound round_is i all {x = x} c =
+    go (within (neg max_exact) max_exact (i.lo + below all) (i.hi + above all)) refl
+  where
+    go : (d : Bool) → within (neg max_exact) max_exact (i.lo + below all) (i.hi + above all) ≡ d
+        → Proved (cond d (some (range (i.lo + below all) (i.hi + above all))) none) x
+    go false e = tt
+    go true e =
+        counter_sound round_is (within_sound (neg max_exact) max_exact (i.lo + below all) (i.hi + above all) e) c
+
+-- taking d away is adding its negation, for 0 as well, where JavaScript adds -0
+pub down_is_up : (round : ℤ → Number) → Rounding round → (z d : ℤ) → neg max_exact ≤ z → z ≤ max_exact
+    → js_sub round (whole z) (whole d) ≡ js_add round (whole z) (whole (neg d))
+unfolding js_sub js_add js_neg
+down_is_up round r z d h k = go (eqb d 𝟘) refl
+  where
+    go : (c : Bool) → eqb d 𝟘 ≡ c
+        → js_add round (whole z) (cond c negative_zero (whole (neg d))) ≡ round (z + neg d)
+    go true e =
+        let q = (eqb-eq-true_iff d 𝟘).0 e in
+        let same : z + neg d ≡ z = omega (linear, q) in
+        sym (ap round same ∙ r z h k)
+    go false e = refl
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding stretched runs_of heads visits_of product above below times Int32.runs
+runs = tt

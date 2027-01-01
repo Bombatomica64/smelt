@@ -12,7 +12,7 @@ here too (scripts/checkout_probe_libraries.py).
     ci_corpus.py needs-deps <lib>        `true` when the library installs npm deps
     ci_corpus.py generate <lib>          transpile it to target/compat-repos/<lib>/dist-smelt
     ci_corpus.py diff <lib> --out F      compare that output with main's (JSON result)
-    ci_corpus.py report <dir> ...        summarise the results; fail an unlabelled change
+    ci_corpus.py report <dir> ...        summarise the results; fail an unchecked change
 
 `diff` downloads the `corpus-gen-<lib>` artifact a ci.yml run on main uploaded
 for the nearest first-parent ancestor of the pull request's base that main's CI
@@ -47,6 +47,9 @@ LISTED_FILES = 40
 
 #: Hidden marker of the pull request comment `report` keeps up to date.
 COMMENT_MARKER = "<!-- smelt-corpus-identity -->"
+
+#: The label that asks for a FULL run (.github/workflows/regressions-label.yml).
+FULL_LABEL = "run-regressions"
 
 #: Radash declares its Jest-style globals ambiently; the explicit import keeps
 #: `typed.test.ts` discoverable without changing any other upstream source.
@@ -195,8 +198,48 @@ def diff(library: str, base_commit: str) -> dict:
     return result
 
 
-def render(results: list[dict], expected: list[str], labelled: bool) -> tuple[str, list[str]]:
-    """The report's markdown, and the reasons it fails (empty: it passes)."""
+def full_run(number: str, head: str) -> tuple[str | None, str]:
+    """The green FULL run that checked `head` for a labelled pull request.
+
+    For a QUICK run, whose event may be older than the label: a rerun replays
+    the event, so the labels are asked for now. The label alone proves nothing;
+    the run it started (a `workflow_dispatch` of ci.yml, always FULL) has to be
+    green on this very commit. Returns that run's URL, or None and the reason;
+    a question without an answer is a reason like any other.
+    """
+    repo = os.environ["GITHUB_REPOSITORY"]
+    add = ("add it (`gh pr edit <n> --add-label run-regressions`) so the corpus "
+           "compile-and-run jobs check the change")
+    if not number or not head:
+        return None, f"no pull request is known to carry the `{FULL_LABEL}` label"
+    try:
+        labels = {label["name"] for page in gh_json(f"repos/{repo}/pulls/{number}")
+                  for label in page["labels"]}
+        if FULL_LABEL not in labels:
+            return None, f"this pull request lacks the `{FULL_LABEL}` label: {add}"
+        runs = [run for page in gh_json(f"repos/{repo}/actions/workflows/ci.yml/runs"
+                                        f"?event=workflow_dispatch&head_sha={head}&per_page=100")
+                for run in page["workflow_runs"]]
+    except (subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError) as error:
+        detail = str(getattr(error, "stderr", None) or error).strip()
+        return None, (f"GitHub did not say whether the `{FULL_LABEL}` label is set and its full run "
+                      f"is green ({detail}): rerun this job")
+    green = next((run["html_url"] for run in runs if run["conclusion"] == "success"), None)
+    if green:
+        return green, ""
+    seen = ", ".join(f"{run['html_url']} ({run['conclusion'] or run['status']})" for run in runs)
+    return None, (f"the `{FULL_LABEL}` label is set, but no full run is green on {head}: "
+                  + (f"{seen}; rerun this job when one is" if seen else
+                     "start one (`gh workflow run ci.yml --ref <branch>`), then rerun this job"))
+
+
+def render(results: list[dict], expected: list[str], checked_by: str | None,
+           unchecked: str = "") -> tuple[str, list[str]]:
+    """The report's markdown, and the reasons it fails (empty: it passes).
+
+    `checked_by` names the run whose corpus jobs compile and run the change;
+    without one, `unchecked` says why, and a difference fails.
+    """
     by_library = {result["library"]: result for result in results}
     lines = [COMMENT_MARKER, "## Corpus generation vs main", "",
              "| Corpus | Generated output | Detail |", "| --- | --- | --- |"]
@@ -226,13 +269,10 @@ def render(results: list[dict], expected: list[str], labelled: bool) -> tuple[st
         lines += ["", "</details>"]
     differing = [library for library in expected
                  if by_library.get(library, {}).get("status") == "differs"]
-    if differing and not labelled:
-        failures.append(
-            f"generated output of {', '.join(differing)} differs from main, and this pull request "
-            "lacks the `run-regressions` label: add it (`gh pr edit <n> --add-label "
-            "run-regressions`) so the corpus compile-and-run jobs check the change")
-    if differing and labelled:
-        lines += ["", "The `run-regressions` label is set: the corpus jobs compile and run the change."]
+    if differing and not checked_by:
+        failures.append(f"generated output of {', '.join(differing)} differs from main, and {unchecked}")
+    if differing and checked_by:
+        lines += ["", f"The corpus jobs compile and run the change in {checked_by}."]
     return "\n".join(lines) + "\n", failures
 
 
@@ -259,9 +299,11 @@ def upsert_comment(body: str, has_changes: bool) -> None:
         print(f"::warning::could not update the pull request comment: {error.stderr!r}")
 
 
-def report(directory: Path, labelled: bool, comment: bool, skip: str | None) -> int:
+def report(directory: Path, full: bool, comment: bool, skip: str | None) -> int:
     """Summarise every `*.json` result in `directory`; return the exit status.
 
+    `full` says that this run has the corpus compile-and-run jobs itself; a
+    QUICK run with a difference needs a green full run on the same head.
     `skip` names why no corpus was generated in a run that cannot change one
     (the change does not rebuild smelt); every library is then reported as
     skipped for that reason.
@@ -271,14 +313,18 @@ def report(directory: Path, labelled: bool, comment: bool, skip: str | None) -> 
     else:
         results = [json.loads(path.read_text(encoding="utf-8"))
                    for path in sorted(directory.glob("*.json"))]
-    body, failures = render(results, list(LIBRARIES), labelled)
+    differs = any(result.get("status") == "differs" for result in results)
+    checked_by, unchecked = ("this run", "") if full else (None, "")
+    if differs and not full:
+        checked_by, unchecked = full_run(os.environ.get("PR_NUMBER", ""), os.environ.get("HEAD_SHA", ""))
+    body, failures = render(results, list(LIBRARIES), checked_by, unchecked)
     print(body)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as handle:
             handle.write(body)
     if comment:
-        upsert_comment(body, any(result.get("status") == "differs" for result in results))
+        upsert_comment(body, differs)
     for failure in failures:
         print(f"::error::{failure}")
     return 1 if failures else 0
@@ -298,8 +344,8 @@ def main(argv: list[str]) -> int:
     diffing.add_argument("--out", required=True, type=Path)
     reporting = commands.add_parser("report")
     reporting.add_argument("results", type=Path)
-    reporting.add_argument("--labelled", choices=("true", "false"), required=True,
-                           help="whether the corpus compile-and-run jobs run on this change")
+    reporting.add_argument("--full", choices=("true", "false"), required=True,
+                           help="whether this run has the corpus compile-and-run jobs")
     reporting.add_argument("--comment", action="store_true", help="update the pull request comment")
     reporting.add_argument("--skip", help="no corpus was generated, for this reason")
     options = parser.parse_args(argv)
@@ -316,7 +362,7 @@ def main(argv: list[str]) -> int:
         options.out.write_text(json.dumps(result, indent=1), encoding="utf-8")
         print(f"{options.library}: {result['status']} ({result['reason']})")
     elif options.command == "report":
-        return report(options.results, options.labelled == "true", options.comment, options.skip)
+        return report(options.results, options.full == "true", options.comment, options.skip)
     return 0
 
 

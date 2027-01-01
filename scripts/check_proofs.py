@@ -45,7 +45,7 @@ BUILD_PROFILE = {
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
               "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver",
-              "objects", "crossed")
+              "objects", "crossed", "counted")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -672,6 +672,19 @@ def int32_range(ends):
     return f"Int32.range ({integer(low)}) ({integer(high)})"
 
 
+def render_counted(case):
+    """The AnTT type of one case of counted.json."""
+    only_keys(case, ("name", "starts", "steps", "result"))
+    sites = []
+    for step in case["steps"]:
+        only_keys(step, ("adds", "clocks"))
+        low, high = step["adds"]
+        clocks = " ∷ ".join([f"({int32_range(clock)})" for clock in step["clocks"]] + ["[]"])
+        sites.append(f"Counted.site ({integer(low)}) ({integer(high)}) (Counted.runs_of ({clocks}))")
+    return (f"Counted.stretched ({int32_range(case['starts'])}) ({' ∷ '.join([*sites, '[]'])}) "
+            f"≡ {optional(case['result'], int32_range)}")
+
+
 class Condition:
     """A test of int32.json; its locals and its other operands have numbers of their own."""
 
@@ -1112,6 +1125,7 @@ from smelt.Captures use capture, copied, other, shared, start
 use smelt.Captures
 from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
+use smelt.Counted
 use smelt.Crossed
 from smelt.Default use field, storage
 use smelt.Default
@@ -1161,13 +1175,13 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Counted.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
            type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers,
-           objects, crossed):
+           objects, crossed, counted):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1183,7 +1197,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
              ("variants", variants, render_variants), ("endless", endless, render_endless),
              ("receiver", receivers, render_receiver),
-             ("objects", objects, render_objects), ("crossed", crossed, render_crossed))
+             ("objects", objects, render_objects), ("crossed", crossed, render_crossed), ("counted", counted, render_counted))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")

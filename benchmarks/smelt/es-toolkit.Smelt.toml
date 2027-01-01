@@ -50,7 +50,6 @@ crate-name = "es_toolkit_bench"
 build = false
 
 [rust]
-allocator = "mimalloc"
 edition = "2024"
 
 [strict]
