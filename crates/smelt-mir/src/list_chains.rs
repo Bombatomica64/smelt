@@ -26,7 +26,8 @@
 //! # Turns nobody can tell
 //!
 //! The pieces of a chain are the callbacks of its methods. What a piece does is its
-//! [`Footprint`], and that of a function it calls is part of it. A piece is *quiet* when it writes nothing, shows nothing and ends. The chain is one loop if
+//! [`Footprint`], and that of a function it calls is part of it. A piece is *quiet* when
+//! it writes nothing, shows nothing and ends. The chain is one loop if
 //! (`proofs/src/Chain.antt`):
 //!
 //! * at most one piece is not quiet. Its runs stay in their order, and a quiet one
