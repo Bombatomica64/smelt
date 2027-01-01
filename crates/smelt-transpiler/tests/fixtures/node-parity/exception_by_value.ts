@@ -12,3 +12,4 @@ console.log(unnamed.name, unnamed.message, unnamed.cause);
 console.log(DOMException.ABORT_ERR, DOMException.name, typeof DOMException, DOMException.length);
 const named = new DOMException("m", "AbortError");
 console.log(named.code === DOMException.ABORT_ERR, named instanceof DOMException, named.constructor === DOMException);
+console.log(Map.length, Blob.length, Date.length, File.length, Number.MAX_SAFE_INTEGER);
