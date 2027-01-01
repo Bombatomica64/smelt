@@ -403,6 +403,13 @@ fn regexp_start_inside_a_pair() -> TestResult {
     verify_node_parity("regexp_start_inside_a_pair")
 }
 
+/// `localeCompare` of every ASCII character and of texts of them, and `replace`
+/// by a text that does not occur.
+#[test]
+fn locale_compare_ascii() -> TestResult {
+    verify_node_parity("locale_compare_ascii")
+}
+
 /// Date parsing, setters and ISO output, and URL host accessors.
 #[test]
 fn date_semantics() -> TestResult {
