@@ -85,10 +85,7 @@ fn callbacks_change_captured_variables() -> TestResult {
 #[test]
 fn aliased_record_reads() -> TestResult {
     let program = verified_program("aliased_record_reads", &[])?;
-    for expected in [
-        "{ let smelt_field = w.0.borrow().n; smelt_field }",
-        "+ v.0.borrow().n;",
-    ] {
+    for expected in ["w.0.n.get()", "+ v.0.n.get();"] {
         ensure(
             program.contains(expected),
             format!("expected `{expected}` in the generated program:\n{program}"),

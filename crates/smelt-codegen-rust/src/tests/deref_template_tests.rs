@@ -33,6 +33,7 @@ const REVIEWED: &[(&str, &str)] = &[
     // The cell in the `Rc` of a handle, whose traits share a method name.
     ("class_widening.rs", "&*self.source.0)"),
     ("reference_storage.rs", "&*self.0.borrow(), formatter)"),
+    ("record_cell.rs", "&*self.{REST}.borrow(), formatter) }} }}"),
     ("console_inspect_prelude.rs", "&*{read}.value()"),
     // A parameter the function writes into, a `&mut T` (`RustExpr::unique_reference`).
     ("rust.rs", "&*{}"),
@@ -42,6 +43,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("py_library.rs", "&*{}"),
     // An `Rc` of a class's shared state, borrowed as the trait object.
     ("class_polymorphism.rs", "&*self.0)"),
+    ("reference_storage.rs", "&*self.0, formatter)"),
     // An `Rc` of a record's cell, the receiver of a computed property's accessor or what
     // the case of a view holds.
     ("cases.rs", "&*self"),

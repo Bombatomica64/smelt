@@ -191,9 +191,12 @@ impl FunctionEmitter<'_> {
         // then `for...in` reaches it through the prototype chain.
         for slot in crate::classes::inherited_static_slots(self.mir, frame_class) {
             let key = self.symbol_source_name(slot.name)?;
-            let own = format!(
-                "smelt_struct_value.0.borrow().{}",
-                self.context.names().field_text(self.mir, slot.own)
+            let own = crate::record_cell::read_place(
+                self.mir,
+                self.context,
+                frame_class.name,
+                "smelt_struct_value.0",
+                slot.own,
             );
             fields.push(format!("SmeltUnknown::Array(vec![SmeltUnknown::String({key:?}.into()), SmeltUnknown::Bool({own})].into())"));
         }
@@ -262,11 +265,14 @@ impl FunctionEmitter<'_> {
             .filter(|field| field.visibility.is_own_property())
         {
             let key = self.symbol_source_name(field.name)?.to_owned();
-            let field_name = self.context.names().field_text(self.mir, field.name);
-            let read = self.erase_rendered(
-                &RustExpr::chain(format!("smelt_frame.0.borrow().{field_name}")).cloned_value(),
-                field.ty,
-            )?;
+            let place = crate::record_cell::read_place(
+                self.mir,
+                self.context,
+                frame_class.name,
+                "smelt_frame.0",
+                field.name,
+            );
+            let read = self.erase_rendered(&RustExpr::chain(place).cloned_value(), field.ty)?;
             get_arms.push_str(&format!("{key:?} => {}, ", read.delimited()));
             let value = self.extract_rendered(
                 &RustExpr::path("smelt_static_value"),
@@ -274,8 +280,15 @@ impl FunctionEmitter<'_> {
                 &self.render_scope(),
             )?;
             set_arms.push_str(&format!(
-                "{key:?} => {{ let smelt_stored = {}; smelt_frame.0.borrow_mut().{field_name} = smelt_stored; true }}, ",
-                value.delimited()
+                "{key:?} => {{ let smelt_stored = {}; {} true }}, ",
+                value.delimited(),
+                crate::record_cell::store(
+                    self.mir,
+                    self.context,
+                    frame_class.name,
+                    "smelt_frame.0",
+                    (field.name, "smelt_stored"),
+                )
             ));
         }
         for descriptor in self.static_accessors(frame_class) {

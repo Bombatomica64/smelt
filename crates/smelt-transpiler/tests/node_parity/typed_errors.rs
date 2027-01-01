@@ -37,6 +37,13 @@ fn error_unions() -> TestResult {
     verified_program("error_unions", &[]).map(drop)
 }
 
+/// `key in error` asks the object: an instance of a subclass has its methods, and an
+/// error keeps what it was given. Narrowed by it, the value is still that object.
+#[test]
+fn members_asked_of_an_error() -> TestResult {
+    verified_program("members_asked_of_an_error", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a thrown value that is no error, asserted to be one, reads
 /// as it is where the use takes any value.
 #[test]
@@ -125,4 +132,50 @@ fn error_descriptors() -> TestResult {
 #[test]
 fn all_property_descriptors() -> TestResult {
     verified_program("all_property_descriptors", &[]).map(drop)
+}
+
+/// Rule: `instanceof` finds what an error is, and only an assertion says it. So the
+/// texts of an error the program tests for are read at their type.
+///
+/// Planted: every conversion an assertion.
+#[test]
+fn errors_found_by_test() -> TestResult {
+    let source = verified_program("errors_found_by_test", &[])?;
+    let read = source
+        .split_once("fn read(")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map_or("", |(body, _)| body);
+    ensure(
+        read.contains(".name()")
+            && read.contains(".message()")
+            && !read.contains("smelt_get_unknown_field("),
+        "the message of a tested error is read without its type",
+    )
+}
+
+/// Behaviour, against Node: the same beside an assertion, which a thrown value need not
+/// meet.
+#[test]
+fn errors_asserted_or_tested() -> TestResult {
+    verified_program("errors_asserted_or_tested", &[]).map(drop)
+}
+
+/// Behaviour, against Node: the options of `Error` reach a class without a constructor
+/// from a `super` call of a class below it and through a parameter that makes one.
+///
+/// Planted: no place gives them.
+#[test]
+fn error_options_given() -> TestResult {
+    verified_program("error_options_given", &[]).map(drop)
+}
+
+/// Rule: where no place of the program gives such a class the options, its constructor
+/// takes the message only.
+#[test]
+fn error_options_unused() -> TestResult {
+    let source = verified_program("error_options_unused", &[])?;
+    ensure(
+        source.contains("fn new(message: Option<JsString>) -> Self"),
+        "an error class takes options nobody gives it",
+    )
 }

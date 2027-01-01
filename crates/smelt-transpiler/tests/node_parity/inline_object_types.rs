@@ -15,7 +15,7 @@ fn inline_object_types() -> TestResult {
     let program = verified_program("inline_object_types", &[])?;
     let both = generated_fn(&program, "both")?;
     ensure(
-        both.contains(".a") && both.contains(".b") && !both.contains(".get("),
+        both.contains(".a") && both.contains(".b") && !both.contains(".get(\""),
         format!("the members are read as fields:\n{both}"),
     )
 }

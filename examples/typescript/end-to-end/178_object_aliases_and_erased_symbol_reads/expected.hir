@@ -90,8 +90,8 @@ interned types
   t18 = fn(Request) -> String
   t19 = None
   t20 = Bool
-  t21 = Unknown
-  t22 = Dict<String, Unknown>
+  t21 = Error
+  t22 = Unknown
   t23 = fn((String, String), Float, List<(String, String)>) -> String
   t24 = fn(Optional<Options>) -> String
   t25 = fn(Tagged<String, Float>) -> String

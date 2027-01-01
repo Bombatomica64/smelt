@@ -143,6 +143,7 @@ pub(crate) mod protocol_objects;
 mod py_int;
 mod python_callables;
 pub(crate) mod reachable_types;
+mod record_cell;
 pub(crate) mod record_identity;
 pub(crate) mod record_keys;
 mod record_storage;

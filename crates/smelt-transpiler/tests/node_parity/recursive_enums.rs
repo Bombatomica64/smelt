@@ -7,8 +7,8 @@
 use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
-/// Checks that `program` declares the enum `name` with the arms `held`, in any order.
-fn ensure_enum(program: &str, name: &str, held: &[&str]) -> TestResult {
+/// Checks that `program` declares the enum `name` with the arms `expected`, in any order.
+fn ensure_enum(program: &str, name: &str, expected: &[&str]) -> TestResult {
     let mut arms: Vec<&str> = program
         .lines()
         .skip_while(|line| *line != format!("pub enum {name} {{"))
@@ -17,7 +17,7 @@ fn ensure_enum(program: &str, name: &str, held: &[&str]) -> TestResult {
         .filter_map(|arm| arm.trim().split_once('(')?.1.strip_suffix("),"))
         .collect();
     arms.sort_unstable();
-    let mut held = held.to_vec();
+    let mut held = expected.to_vec();
     held.sort_unstable();
     ensure(
         arms == held,
