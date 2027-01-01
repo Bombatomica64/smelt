@@ -1,0 +1,469 @@
+-- Are list methods in a row one loop?
+--
+-- `xs.filter(f).map(g).reduce(h, r)` runs every f, then every g, then every h. One loop runs f, g and h for the
+-- first item, then for the second. `one_loop` in list_chains.rs asks when nobody can tell. The theorem says:
+-- where it agrees, the methods one after the other and the one loop give the same answer, throw alike, and
+-- leave the same world, for any list and any callbacks that do no more than their footprints say.
+--
+-- The world is a number of cells. Cell 0 is everything outside the program: what was printed, in order. No
+-- footprint says that it is read, and a piece that `shows` may write it. That a piece which shows nothing comes
+-- to its end is part of the model: every callback here is a function that answers.
+from Prim.Native.Nat use suc, ℕ
+from native.Bool use eqb
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- what a piece of code does that others could tell
+pub data Footprint : Type 0 where
+  does : (reads writes : List ℕ) (shows : Bool) → Footprint
+
+abbrev pub World : Type 0 → Type 0
+World X = ℕ → X
+
+-- how the last method goes on after an item: it has a result so far, or has all it wants, or throws
+pub data Outcome (R : Type 0) : Type 0 where
+  goes : R → Outcome R
+  ends : R → Outcome R
+  throws : Outcome R
+
+-- A method in front: what it hands on for an item, none for a throw. One item for `map`, one or none for
+-- `filter`, any number for `flatMap`.
+abbrev pub Step : Type 0 → Type 0 → Type 0
+Step X V = V → World X → Option (List V) × World X
+
+-- The last method, or the body of a loop
+abbrev pub Last : Type 0 → Type 0 → Type 0 → Type 0
+Last X V R = V → R → World X → Outcome R × World X
+
+-- ── The decision
+unfoldable pub has : ℕ → List ℕ → Bool
+has c [] = false
+has c (d ∷ ds) = eqb d c || has c ds
+
+unfoldable pub apart : List ℕ → List ℕ → Bool
+apart [] ds = true
+apart (c ∷ cs) ds = not (has c ds) && apart cs ds
+
+unfoldable pub is_quiet : Footprint → Bool
+is_quiet (does reads [] shows) = not shows
+is_quiet (does reads (w ∷ ws) shows) = false
+
+-- a may run where b has run already, and the other way round, as far as a can tell
+unfoldable pub unmoved : Footprint → Footprint → Bool
+unmoved (does reads _ _) (does _ writes _) = apart reads writes
+
+unfoldable pub unmoved_by_all : Footprint → List Footprint → Bool
+unmoved_by_all a [] = true
+unmoved_by_all a (b ∷ bs) = unmoved a b && unmoved_by_all a bs
+
+unfoldable pub quiet_beside : Footprint → List Footprint → Bool
+quiet_beside a [] = true
+quiet_beside a (b ∷ bs) = (is_quiet b && unmoved b a) && quiet_beside a bs
+
+-- The pieces, and whether the last may stop early
+unfoldable pub one_loop : List Footprint → Bool → Bool
+one_loop [] stops = true
+one_loop (a ∷ []) stops = true
+one_loop (a ∷ b ∷ rest) stops =
+    ((is_quiet a && unmoved_by_all a (b ∷ rest)) || (not stops && quiet_beside a (b ∷ rest)))
+      && one_loop (b ∷ rest) stops
+
+-- ── The two programs
+unfoldable pub start : {X V R : Type 0} → Option (List V) × World X
+    → (List V → World X → Outcome R × World X) → Outcome R × World X
+start (none, s) h = (throws, s)
+start (some ys, s) h = h ys s
+
+unfoldable pub next : {X R : Type 0} → Outcome R × World X
+    → (R → World X → Outcome R × World X) → Outcome R × World X
+next (goes r, s) h = h r s
+next (ends r, s) h = (ends r, s)
+next (throws, s) h = (throws, s)
+
+unfoldable pub join : {V : Type 0} → List V → List V → List V
+join [] zs = zs
+join (y ∷ ys) zs = y ∷ join ys zs
+
+unfoldable pub in_front : {X V : Type 0} → List V → Option (List V) × World X → Option (List V) × World X
+in_front ys (none, s) = (none, s)
+in_front ys (some zs, s) = (some (join ys zs), s)
+
+unfoldable pub before : {X V : Type 0} → Option (List V) × World X
+    → (World X → Option (List V) × World X) → Option (List V) × World X
+before (none, s) h = (none, s)
+before (some ys, s) h = in_front ys (h s)
+
+-- a method on its own: the list it makes
+unfoldable pub all : {X V : Type 0} → Step X V → List V → World X → Option (List V) × World X
+all f [] s = (some [], s)
+all f (x ∷ xs) s = before (f x s) (all f xs)
+
+-- the last method on its own
+unfoldable pub walk : {X V R : Type 0} → Last X V R → List V → R → World X → Outcome R × World X
+walk k [] r s = (goes r, s)
+walk k (x ∷ xs) r s = next (k x r s) (walk k xs)
+
+-- one method after the other
+unfoldable pub separate : {X V R : Type 0} → List (Step X V) → Last X V R → List V → R → World X
+    → Outcome R × World X
+separate [] k xs r s = walk k xs r s
+separate (f ∷ fs) k xs r s = start (all f xs s) (λ ys t. separate fs k ys r t)
+
+-- what the one loop does for an item
+unfoldable pub fuse : {X V R : Type 0} → Step X V → Last X V R → Last X V R
+fuse f k x r s = start (f x s) (λ ys t. walk k ys r t)
+
+unfoldable pub fused : {X V R : Type 0} → List (Step X V) → Last X V R → Last X V R
+fused [] k = k
+fused (f ∷ fs) k = fuse f (fused fs k)
+
+-- ── Two of them
+-- Worlds that are alike, in whatever way the one in front or the one behind cannot tell them apart.
+abbrev Alike : Type 0 → Type 1
+Alike X = World X → World X → Type 0
+
+abbrev Likeness : {X : Type 0} → Alike X → Type 0
+Likeness {X} e =
+    ((s : World X) → e s s)
+      × (((s t u : World X) → e s t → e t u → e s u) × ((s t : World X) → e s t → e t s))
+
+-- f only answers, and answers alike in worlds that are alike
+abbrev Calm : {X V : Type 0} → Alike X → Step X V → Type 0
+Calm {X} {V} e f =
+    (p : V → World X → List V)
+      × ((x : V) (s : World X) → f x s ≡ (some (p x s), s))
+      × ((x : V) (s t : World X) → e s t → p x s ≡ p x t)
+
+abbrev CalmLast : {X V R : Type 0} → Alike X → Last X V R → Type 0
+CalmLast {X} {V} {R} e k =
+    (q : V → R → World X → R)
+      × ((x : V) (r : R) (s : World X) → k x r s ≡ (goes (q x r s), s))
+      × ((x : V) (r : R) (s t : World X) → e s t → q x r s ≡ q x r t)
+
+trans : {A : Type 0} {a b c : A} → a ≡ b → b ≡ c → a ≡ c
+trans p q = p ∙ q
+
+join_walk : {X V R : Type 0} (k : Last X V R) (ys zs : List V) (r : R) (s : World X)
+    → walk k (join ys zs) r s ≡ next (walk k ys r s) (walk k zs)
+unfolding walk join next
+join_walk k [] zs r s = refl
+join_walk {X} {V} {R} k (y ∷ ys) zs r s = go (k y r s) (join_walk k ys zs)
+  where
+    go : (o : Outcome R × World X)
+        → ((r : R) (s : World X) → walk k (join ys zs) r s ≡ next (walk k ys r s) (walk k zs))
+        → next o (walk k (join ys zs)) ≡ next (next o (walk k ys)) (walk k zs)
+    go (goes u, t) rest = rest u t
+    go (ends u, t) rest = refl
+    go (throws, t) rest = refl
+
+next_alike : {X R : Type 0} (o : Outcome R × World X) (g h : R → World X → Outcome R × World X)
+    → ((r : R) → g r o.1 ≡ h r o.1) → next o g ≡ next o h
+unfolding next
+next_alike (goes r, s) g h e = e r
+next_alike (ends r, s) g h e = refl
+next_alike (throws, s) g h e = refl
+
+gathered : {X V : Type 0} → (V → World X → List V) → List V → World X → List V
+gathered p [] s = []
+gathered p (x ∷ xs) s = join (p x s) (gathered p xs s)
+
+gathered_alike : {X V : Type 0} (e : Alike X) (p : V → World X → List V)
+    → ((x : V) (s t : World X) → e s t → p x s ≡ p x t)
+    → (xs : List V) (s t : World X) → e s t → gathered p xs s ≡ gathered p xs t
+unfolding gathered
+gathered_alike e p h [] s t a = refl
+gathered_alike e p h (x ∷ xs) s t a =
+    trans (ap (λ ys. join ys (gathered p xs s)) (h x s t a))
+      (ap (join (p x t)) (gathered_alike e p h xs s t a))
+
+all_gathers : {X V : Type 0} (f : Step X V) (p : V → World X → List V)
+    → ((x : V) (s : World X) → f x s ≡ (some (p x s), s))
+    → (xs : List V) (s : World X) → all f xs s ≡ (some (gathered p xs s), s)
+unfolding all gathered before in_front
+all_gathers f p h [] s = refl
+all_gathers f p h (x ∷ xs) s =
+    trans (ap (λ o. before o (all f xs)) (h x s)) (ap (in_front (p x s)) (all_gathers f p h xs s))
+
+walk_keeps : {X V R : Type 0} (e : Alike X) (k : Last X V R)
+    → Likeness e
+    → ((x : V) (r : R) (s : World X) → e (k x r s).1 s)
+    → (xs : List V) (r : R) (s : World X) → e (walk k xs r s).1 s
+unfolding walk next
+walk_keeps e k like h [] r s = like.0 s
+walk_keeps {X} {V} {R} e k like h (x ∷ xs) r s = go (k x r s) (h x r s) (walk_keeps e k like h xs)
+  where
+    go : (o : Outcome R × World X) → e o.1 s → ((r : R) (s : World X) → e (walk k xs r s).1 s)
+        → e (next o (walk k xs)).1 s
+    go (goes u, t) a rest = like.1.0 (walk k xs u t).1 t s (rest u t) a
+    go (ends u, t) a rest = a
+    go (throws, t) a rest = a
+
+-- a calm method in front of one that leaves alone what it reads
+calm_first : {X V R : Type 0} (e : Alike X) (f : Step X V) (k : Last X V R)
+    → Likeness e
+    → Calm e f
+    → ((x : V) (r : R) (s : World X) → e (k x r s).1 s)
+    → (xs : List V) (r : R) (s : World X)
+    → start (all f xs s) (λ ys t. walk k ys r t) ≡ walk (fuse f k) xs r s
+unfolding start walk fuse gathered
+calm_first {X} {V} {R} e f k like (p, answers, alike) keeps xs r s =
+    trans (ap (λ o. start o (λ ys t. walk k ys r t)) (all_gathers f p answers xs s)) (go xs r s)
+  where
+    go : (xs : List V) (r : R) (s : World X) → walk k (gathered p xs s) r s ≡ walk (fuse f k) xs r s
+    go [] r s = refl
+    go (x ∷ xs) r s =
+        trans (join_walk k (p x s) (gathered p xs s) r s)
+          (trans
+            (next_alike (walk k (p x s) r s) (walk k (gathered p xs s)) (walk (fuse f k) xs)
+              (λ u. trans
+                (ap (λ ys. walk k ys u (walk k (p x s) r s).1)
+                  (gathered_alike e p alike xs s (walk k (p x s) r s).1
+                    (like.1.1 (walk k (p x s) r s).1 s (walk_keeps e k like keeps (p x s) r s))))
+                (go xs u (walk k (p x s) r s).1)))
+            (ap (λ o. next (start o (λ ys t. walk k ys r t)) (walk (fuse f k) xs)) (sym (answers x s))))
+
+walked : {X V R : Type 0} → (V → R → World X → R) → List V → R → World X → R
+walked q [] r s = r
+walked q (y ∷ ys) r s = walked q ys (q y r s) s
+
+walked_alike : {X V R : Type 0} (e : Alike X) (q : V → R → World X → R)
+    → ((x : V) (r : R) (s t : World X) → e s t → q x r s ≡ q x r t)
+    → (ys : List V) (r : R) (s t : World X) → e s t → walked q ys r s ≡ walked q ys r t
+unfolding walked
+walked_alike e q h [] r s t a = refl
+walked_alike e q h (y ∷ ys) r s t a =
+    trans (ap (λ u. walked q ys u s) (h y r s t a)) (walked_alike e q h ys (q y r t) s t a)
+
+walk_answers : {X V R : Type 0} (k : Last X V R) (q : V → R → World X → R)
+    → ((x : V) (r : R) (s : World X) → k x r s ≡ (goes (q x r s), s))
+    → (ys : List V) (r : R) (s : World X) → walk k ys r s ≡ (goes (walked q ys r s), s)
+unfolding walk next walked
+walk_answers k q h [] r s = refl
+walk_answers k q h (y ∷ ys) r s =
+    trans (ap (λ o. next o (walk k ys)) (h y r s)) (walk_answers k q h ys (q y r s) s)
+
+all_keeps : {X V : Type 0} (e : Alike X) (f : Step X V)
+    → Likeness e
+    → ((x : V) (s : World X) → e (f x s).1 s)
+    → (xs : List V) (s : World X) → e (all f xs s).1 s
+unfolding all before in_front
+all_keeps e f like h [] s = like.0 s
+all_keeps {X} {V} e f like h (x ∷ xs) s = go (f x s) (h x s) (all_keeps e f like h xs)
+  where
+    behind : (ys : List V) (o : Option (List V) × World X) (t : World X) → e o.1 t → e (in_front ys o).1 t
+    behind ys (none, u) t a = a
+    behind ys (some zs, u) t a = a
+    go : (o : Option (List V) × World X) → e o.1 s → ((s : World X) → e (all f xs s).1 s)
+        → e (before o (all f xs)).1 s
+    go (none, t) a rest = a
+    go (some ys, t) a rest =
+        like.1.0 (in_front ys (all f xs t)).1 t s (behind ys (all f xs t) t (rest t)) a
+
+-- any method in front of a calm one, if it leaves alone what that one reads
+calm_last : {X V R : Type 0} (e : Alike X) (f : Step X V) (k : Last X V R)
+    → Likeness e
+    → ((x : V) (s : World X) → e (f x s).1 s)
+    → CalmLast e k
+    → (xs : List V) (r : R) (s : World X)
+    → start (all f xs s) (λ ys t. walk k ys r t) ≡ walk (fuse f k) xs r s
+unfolding start all before in_front walk next fuse
+calm_last e f k like keeps (q, answers, alike) [] r s = refl
+calm_last {X} {V} {R} e f k like keeps (q, answers, alike) (x ∷ xs) r s =
+    go (f x s) (calm_last e f k like keeps (q, answers, alike) xs)
+  where
+    behind : (ys : List V) (t : World X) (o : Option (List V) × World X) → e o.1 t
+        → start (in_front ys o) (λ zs u. walk k zs r u)
+          ≡ start o (λ zs u. walk k zs (walked q ys r t) u)
+    behind ys t (none, u) a = refl
+    behind ys t (some zs, u) a =
+        trans (join_walk k ys zs r u)
+          (trans (ap (λ o. next o (walk k zs)) (walk_answers k q answers ys r u))
+            (ap (λ v. walk k zs v u) (walked_alike e q alike ys r u t a)))
+    go : (o : Option (List V) × World X)
+        → ((r : R) (s : World X) → start (all f xs s) (λ ys t. walk k ys r t) ≡ walk (fuse f k) xs r s)
+        → start (before o (all f xs)) (λ ys t. walk k ys r t)
+          ≡ next (start o (λ ys t. walk k ys r t)) (walk (fuse f k) xs)
+    go (none, t) rest = refl
+    go (some ys, t) rest =
+        trans (behind ys t (all f xs t) (all_keeps e f like keeps xs t))
+          (trans (rest (walked q ys r t) t)
+            (ap (λ o. next o (walk (fuse f k) xs)) (sym (walk_answers k q answers ys r t))))
+
+fuse_keeps : {X V R : Type 0} (e : Alike X) (f : Step X V) (k : Last X V R)
+    → Likeness e
+    → ((x : V) (s : World X) → e (f x s).1 s)
+    → ((x : V) (r : R) (s : World X) → e (k x r s).1 s)
+    → (x : V) (r : R) (s : World X) → e (fuse f k x r s).1 s
+unfolding fuse start
+fuse_keeps {X} {V} {R} e f k like h j x r s = go (f x s) (h x s)
+  where
+    go : (o : Option (List V) × World X) → e o.1 s → e (start o (λ ys t. walk k ys r t)).1 s
+    go (none, t) a = a
+    go (some ys, t) a = like.1.0 (walk k ys r t).1 t s (walk_keeps e k like j ys r t) a
+
+fuse_calm : {X V R : Type 0} (e : Alike X) (f : Step X V) (k : Last X V R)
+    → Calm e f → CalmLast e k → CalmLast e (fuse f k)
+unfolding fuse start
+fuse_calm e f k (p, given, same) (q, answers, alike) =
+    ( (λ x r s. walked q (p x s) r s)
+    , (λ x r s. trans (ap (λ o. start o (λ ys t. walk k ys r t)) (given x s))
+        (walk_answers k q answers (p x s) r s))
+    , (λ x r s t a. trans (ap (λ ys. walked q ys r s) (same x s t a))
+        (walked_alike e q alike (p x t) r s t a)))
+
+-- ── The footprints
+-- worlds that hold the same in the cells of cs
+abbrev Same : {X : Type 0} → List ℕ → Alike X
+Same cs s t = (c : ℕ) → has c cs ≡ true → s (suc c) ≡ t (suc c)
+
+-- worlds that hold the same in all cells but those of cs, and the outside
+abbrev Beside : {X : Type 0} → List ℕ → Alike X
+Beside cs s t = (c : ℕ) → has c cs ≡ false → s (suc c) ≡ t (suc c)
+
+-- What the footprints promise. A piece writes no other cells than it says, and where it writes none and shows
+-- nothing, it only answers, by what is in the cells it says it reads.
+abbrev pub Honest : {X V : Type 0} → Footprint → Step X V → Type 0
+Honest {X} {V} (does reads writes shows) f =
+    ((x : V) (s : World X) → Beside writes (f x s).1 s)
+      × (is_quiet (does reads writes shows) ≡ true → Calm (Same reads) f)
+
+-- A last method that may stop early is asked less: it may end, but that alone leaves the world as it is.
+abbrev pub HonestLast : {X V R : Type 0} → Footprint → Bool → Last X V R → Type 0
+HonestLast {X} {V} {R} (does reads writes shows) stops k =
+    ((x : V) (r : R) (s : World X) → Beside writes (k x r s).1 s)
+      × (is_quiet (does reads writes shows) ≡ true → stops ≡ false → CalmLast (Same reads) k)
+
+abbrev pub AllHonest : {X V R : Type 0} → List Footprint → Bool → List (Step X V) → Last X V R → Type 0
+AllHonest [] stops fs k = ⊥
+AllHonest (a ∷ []) stops [] k = HonestLast a stops k
+AllHonest (a ∷ []) stops (f ∷ fs) k = ⊥
+AllHonest (a ∷ b ∷ rest) stops [] k = ⊥
+AllHonest (a ∷ b ∷ rest) stops (f ∷ fs) k = Honest a f × AllHonest (b ∷ rest) stops fs k
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+is_not : (a : Bool) → not a ≡ true → a ≡ false
+is_not true e = absurd (grind_qf e)
+is_not false e = refl
+
+same_number : (c d : ℕ) → eqb d c ≡ true → d ≡ c
+same_number c d e = grind_qf e
+
+apart_has : (c : ℕ) (cs ds : List ℕ) → apart cs ds ≡ true → has c cs ≡ true → has c ds ≡ false
+unfolding apart has
+apart_has c [] ds e h = absurd (grind_qf h)
+apart_has c (d ∷ cs) ds e h =
+    let p = both (not (has d ds)) (apart cs ds) e in
+    go (eqb d c) refl h p.0 (apart_has c cs ds p.1)
+  where
+    go : (b : Bool) → eqb d c ≡ b → (b || has c cs) ≡ true → not (has d ds) ≡ true
+        → (has c cs ≡ true → has c ds ≡ false) → has c ds ≡ false
+    go true i h n rest = subst (λ u. has u ds ≡ false) (same_number c d i) (is_not (has d ds) n)
+    go false i h n rest = rest h
+
+same_likeness : {X : Type 0} (cs : List ℕ) → Likeness (Same {X = X} cs)
+same_likeness cs =
+    ((λ s c h. refl), ((λ s t u a b c h. trans (a c h) (b c h)), (λ s t a c h. sym (a c h))))
+
+beside_likeness : {X : Type 0} (cs : List ℕ) → Likeness (Beside {X = X} cs)
+beside_likeness cs =
+    ((λ s c h. refl), ((λ s t u a b c h. trans (a c h) (b c h)), (λ s t a c h. sym (a c h))))
+
+reads_of : Footprint → List ℕ
+reads_of (does reads writes shows) = reads
+
+writes_of : Footprint → List ℕ
+writes_of (does reads writes shows) = writes
+
+-- what one writes and another does not read looks the same to the other
+looks_same : {X : Type 0} (reads writes : List ℕ) (s t : World X) → apart reads writes ≡ true
+    → Beside writes s t → Same reads s t
+looks_same reads writes s t e b c h = b c (apart_has c reads writes e h)
+
+rest_keeps : {X V R : Type 0} (a : Footprint) (them : List Footprint) (stops : Bool)
+    (fs : List (Step X V)) (k : Last X V R)
+    → AllHonest them stops fs k → unmoved_by_all a them ≡ true
+    → (x : V) (r : R) (s : World X) → Same (reads_of a) (fused fs k x r s).1 s
+unfolding unmoved_by_all unmoved fused reads_of
+rest_keeps a [] stops fs k h e = absurd h
+rest_keeps (does reads _ _) (does bs ws sh ∷ []) stops [] k h e = λ x r s.
+    looks_same reads ws (k x r s).1 s (both (apart reads ws) true e).0 (h.0 x r s)
+rest_keeps a (b ∷ []) stops (f ∷ fs) k h e = absurd h
+rest_keeps a (b ∷ c ∷ rest) stops [] k h e = absurd h
+rest_keeps (does reads ws sh) (does rs ds si ∷ c ∷ rest) stops (f ∷ fs) k (i, h) e =
+    let p = both (apart reads ds) (unmoved_by_all (does reads ws sh) (c ∷ rest)) e in
+    fuse_keeps (Same reads) f (fused fs k) (same_likeness reads)
+      (λ x s. looks_same reads ds (f x s).1 s p.0 (i.0 x s))
+      (rest_keeps (does reads ws sh) (c ∷ rest) stops fs k h p.1)
+
+rest_calm : {X V R : Type 0} (a : Footprint) (them : List Footprint) (stops : Bool)
+    (fs : List (Step X V)) (k : Last X V R)
+    → AllHonest them stops fs k → stops ≡ false → quiet_beside a them ≡ true
+    → CalmLast (Beside (writes_of a)) (fused fs k)
+unfolding quiet_beside unmoved fused writes_of
+rest_calm a [] stops fs k h n e = absurd h
+rest_calm (does _ writes _) (does rs ds si ∷ []) stops [] k h n e =
+    let p = both (is_quiet (does rs ds si) && apart rs writes) true e in
+    let q = both (is_quiet (does rs ds si)) (apart rs writes) p.0 in
+    let c = h.1 q.0 n in
+    (c.0, c.1, (λ x r s t b. c.2 x r s t (looks_same rs writes s t q.1 b)))
+rest_calm a (b ∷ []) stops (f ∷ fs) k h n e = absurd h
+rest_calm a (b ∷ c ∷ rest) stops [] k h n e = absurd h
+rest_calm (does us writes sh) (does rs ds si ∷ c ∷ rest) stops (f ∷ fs) k (i, h) n e =
+    let p = both (is_quiet (does rs ds si) && apart rs writes) (quiet_beside (does us writes sh) (c ∷ rest)) e in
+    let q = both (is_quiet (does rs ds si)) (apart rs writes) p.0 in
+    let d = i.1 q.0 in
+    fuse_calm (Beside writes) f (fused fs k)
+      (d.0, d.1, (λ x s t b. d.2 x s t (looks_same rs writes s t q.1 b)))
+      (rest_calm (does us writes sh) (c ∷ rest) stops fs k h n p.1)
+
+start_alike : {X V R : Type 0} (o : Option (List V) × World X) (g h : List V → World X → Outcome R × World X)
+    → ((ys : List V) (s : World X) → g ys s ≡ h ys s) → start o g ≡ start o h
+unfolding start
+start_alike (none, s) g h e = refl
+start_alike (some ys, s) g h e = e ys s
+
+-- Where the rule agrees, the methods one after the other do what the one loop does: the same answer or the same
+-- throw, and the same world, with all that was printed in the same order.
+pub one_loop_sound : {X V R : Type 0} (them : List Footprint) (stops : Bool)
+    (fs : List (Step X V)) (k : Last X V R)
+    → AllHonest them stops fs k → one_loop them stops ≡ true
+    → (xs : List V) (r : R) (s : World X)
+    → separate fs k xs r s ≡ walk (fused fs k) xs r s
+unfolding one_loop separate fused writes_of reads_of
+one_loop_sound [] stops fs k h e = absurd h
+one_loop_sound (a ∷ []) stops [] k h e = λ xs r s. refl
+one_loop_sound (a ∷ []) stops (f ∷ fs) k h e = absurd h
+one_loop_sound (a ∷ b ∷ rest) stops [] k h e = absurd h
+one_loop_sound {X} {V} {R} (does rs ws sh ∷ b ∷ rest) stops (f ∷ fs) k (i, h) e = λ xs r s.
+    let p = both (first || second) (one_loop (b ∷ rest) stops) e in
+    trans
+      (start_alike (all f xs s) (λ ys t. separate fs k ys r t) (λ ys t. walk (fused fs k) ys r t)
+        (λ ys t. one_loop_sound (b ∷ rest) stops fs k h p.1 ys r t))
+      (go xs r s first refl p.0)
+  where
+    a : Footprint
+    a = does rs ws sh
+    first : Bool
+    first = is_quiet a && unmoved_by_all a (b ∷ rest)
+    second : Bool
+    second = not stops && quiet_beside a (b ∷ rest)
+    go : (xs : List V) (r : R) (s : World X) (c : Bool) → first ≡ c → (c || second) ≡ true
+        → start (all f xs s) (λ ys t. walk (fused fs k) ys r t) ≡ walk (fuse f (fused fs k)) xs r s
+    go xs r s true j _ =
+        let q = both (is_quiet a) (unmoved_by_all a (b ∷ rest)) j in
+        calm_first (Same rs) f (fused fs k) (same_likeness rs) (i.1 q.0)
+          (rest_keeps a (b ∷ rest) stops fs k h q.1) xs r s
+    go xs r s false _ j =
+        let q = both (not stops) (quiet_beside a (b ∷ rest)) j in
+        calm_last (Beside ws) f (fused fs k) (beside_likeness ws) i.0
+          (rest_calm a (b ∷ rest) stops fs k h (is_not stops q.0) q.1) xs r s
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding has apart is_quiet unmoved unmoved_by_all quiet_beside one_loop
+runs = tt

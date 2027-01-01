@@ -52,6 +52,8 @@ pub mod definite_assignment;
 /// What defines the text in each variable.
 pub mod definitions;
 pub mod flow_graph;
+/// What code does that other code could tell.
+mod footprint;
 /// Compact MIR formatting utilities.
 mod format;
 /// The property names a getter of the program answers.
@@ -61,6 +63,8 @@ pub mod getters;
 pub mod index;
 /// Which list element reads may hold the list's borrow across the code their statement runs.
 pub mod list_borrow;
+/// Which list methods in a row are one loop.
+pub mod list_chains;
 /// Escape analysis for list-typed locals.
 pub mod list_escape;
 /// Which variables can be an enum of the texts they are declared with.

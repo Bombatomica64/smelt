@@ -208,6 +208,7 @@ mod js_order;
 mod json_decode;
 mod keyed_record;
 mod list;
+mod list_chain;
 mod list_link;
 mod list_mutation;
 mod list_ordering;
@@ -1268,6 +1269,12 @@ impl EmitContext {
     /// [`smelt_mir::arm_fields`]), analysed once per crate.
     pub(crate) fn arm_fields(&self, mir: &Mir) -> &smelt_mir::arm_fields::ArmFields {
         &self.facts(mir).arms
+    }
+
+    /// Which list methods in a row are one loop (see [`smelt_mir::list_chains`]),
+    /// analysed once per crate.
+    pub(crate) fn list_chains(&self, mir: &Mir) -> &smelt_mir::list_chains::ListChains {
+        &self.facts(mir).chains
     }
 
     /// What the sharing model is made from, analysed once per crate.

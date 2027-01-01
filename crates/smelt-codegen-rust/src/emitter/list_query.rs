@@ -1,6 +1,7 @@
 //! List query and fold emission helpers.
 
 use super::*;
+use crate::emitter::list_chain::ListChain;
 use crate::rust::RustExpr;
 use smelt_hir::{FunctionType, ListWalk};
 use smelt_mir::list_borrow::ElementBorrow;
@@ -22,6 +23,9 @@ struct CallbackWalk<'mir> {
 
 /// Shared Rust fragments for closure-backed list callback iteration.
 struct ListCallbackIterationParts {
+    /// Statements that bind the callbacks of the methods in front of this one, where
+    /// the list walked is not made (`emitter::list_chain`).
+    steps: String,
     /// Statements that must run before iterating the callback receiver.
     prefix: String,
     /// Rust expression used as the iterable callback receiver.
@@ -34,6 +38,8 @@ struct ListCallbackIterationParts {
     borrow: ElementBorrow,
     /// Which elements the walk reaches when the callback changes the list.
     walk: ListWalk,
+    /// Whether the walk gives the items themselves, and not references to them.
+    is_given: bool,
 }
 
 impl ListCallbackIterationParts {
@@ -43,6 +49,9 @@ impl ListCallbackIterationParts {
     /// Released, each `(usize, T)` is read when its turn comes and no borrow is
     /// held while the callback runs (`SmeltList::visit_entries`).
     fn entries(&self) -> String {
+        if !self.steps.is_empty() {
+            return format!("{}.enumerate()", self.iter_text);
+        }
         match (self.borrow, self.walk) {
             (ElementBorrow::Hold, _) => format!("{}.iter().enumerate()", self.iter_text),
             (ElementBorrow::Release, ListWalk::Method) => {
@@ -57,9 +66,10 @@ impl ListCallbackIterationParts {
     /// `text`, an expression over the reference `smelt_item`, in a closure over
     /// [`Self::entries`].
     fn over_item(&self, text: &str) -> String {
-        match self.borrow {
-            ElementBorrow::Hold => text.to_owned(),
-            ElementBorrow::Release => format!("{{ let smelt_item = &smelt_item; {text} }}"),
+        if self.is_given {
+            format!("{{ let smelt_item = &smelt_item; {text} }}")
+        } else {
+            text.to_owned()
         }
     }
 }
@@ -72,6 +82,9 @@ enum FoundEntry {
     /// `findIndex`, `findLastIndex`: its index.
     Index,
 }
+
+/// The variable that holds the callback of a list operation.
+const CALLBACK: &str = "smelt_callback";
 
 /// A block of `prefix` then `tail`.
 ///
@@ -271,6 +284,9 @@ impl FunctionEmitter<'_> {
         callback: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(collected) = self.collected_chain(op, list, callback, dest_ty)? {
+            return Ok(collected);
+        }
         let list_ty = self.operand_ty(list)?;
         let Some(Type::List(list_element_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("list callback receiver must be a list"));
@@ -321,40 +337,17 @@ impl FunctionEmitter<'_> {
         let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration = self.list_callback_iteration_parts(source, function_ty)?;
         let call_args = &list_iteration.call_args;
-        // JavaScript array predicates (`filter`/`find`/`findIndex`/`some`/`every`)
-        // coerce the callback result with the usual truthiness rules rather than
-        // requiring a `boolean`. When the declared return type is not already
-        // `bool` (e.g. an erased `unknown` predicate, `x => x.length`, or
-        // `x => x && cond`), route the single call through `value_truthy_expr` so
-        // the predicate observes the same truthiness the source does; a `bool`
-        // return passes through unchanged.
-        let callback_call_text = self.callback_invocation_expr(function_ty, &call_args.join(", "));
-        // A fallible (`may_throw`) callback is emitted as a closure returning
-        // `Result<_, Box<dyn Error>>`, but list predicates consume the result in
-        // boolean position (`if …`, `.any`, `.all`). Unwrap the `Result` the same
-        // way `list_map_closure` does so the predicate observes the inner
-        // value rather than a `Result`; a non-throwing callback is used directly.
-        let raw_call_text = if self.function_value_call_is_fallible(function_ty) {
-            RustExpr::atom(format!(
-                "({callback_call_text}).unwrap_or_else(|smelt_error: {ERROR_BOX}| smelt_panic_throw(smelt_error))",
-                callback_call_text = callback_call_text.delimited()
-            ))
-        } else {
-            callback_call_text
-        };
-        let call_text = if self.mir.types.get(function_ty.return_ty) == Some(&Type::Bool) {
-            raw_call_text
-        } else {
-            self.value_truthy_expr(&raw_call_text, function_ty.return_ty)?
-        };
+        let answer = self.callback_answer(CALLBACK, function_ty, &call_args.join(", "));
+        let call_text = self.callback_truth(&answer, function_ty)?;
         let prefix = format!(
-            "let smelt_callback = {closure_expr}; {prefix}",
+            "{steps}let {CALLBACK} = {closure_expr}; {prefix}",
+            steps = list_iteration.steps,
             prefix = list_iteration.prefix,
             closure_expr = closure_expr.delimited()
         );
         let entries = list_iteration.entries();
         let borrows_snapshot = list_iteration.borrows_snapshot;
-        let skip = self.hole_skip(element_ty, list_iteration.borrow);
+        let skip = self.hole_skip(element_ty, list_iteration.is_given);
         match op {
             smelt_hir::ListCallbackOp::Filter => {
                 if dest_ty != list_ty {
@@ -483,21 +476,8 @@ impl FunctionEmitter<'_> {
         let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration = self.list_callback_iteration_parts(source, function_ty)?;
         let call_args = &list_iteration.call_args;
-        let callback_call_text = self.callback_invocation_expr(function_ty, &call_args.join(", "));
-        let call_text = if self.function_value_call_is_fallible(function_ty) {
-            RustExpr::atom(format!(
-                "({callback_call_text}).unwrap_or_else(|smelt_error: {ERROR_BOX}| smelt_panic_throw(smelt_error))",
-                callback_call_text = callback_call_text.delimited()
-            ))
-        } else {
-            callback_call_text
-        };
-        let value_text = self.rendered_at_type(
-            &call_text,
-            function_ty.return_ty,
-            *dest_item_ty,
-            &self.render_scope(),
-        )?;
+        let answer = self.callback_answer(CALLBACK, function_ty, &call_args.join(", "));
+        let value_text = self.mapped_value(&answer, function_ty, *dest_item_ty)?;
         // `map` does not call the callback on a hole and leaves a hole at the
         // same index of its result. Only a `number[]` result holds a hole
         // (`element_missing_value`); mapping to any other element type calls the
@@ -505,7 +485,7 @@ impl FunctionEmitter<'_> {
         // arithmetic (a known limit: such a result has no hole to keep).
         let keeps_holes = self.mir.types.get(*dest_item_ty) == Some(&Type::Float);
         let mapped_text =
-            if self.hole_skip(element_ty, list_iteration.borrow).is_empty() || !keeps_holes {
+            if self.hole_skip(element_ty, list_iteration.is_given).is_empty() || !keeps_holes {
                 value_text
             } else {
                 RustExpr::atom(format!(
@@ -561,22 +541,13 @@ impl FunctionEmitter<'_> {
         let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration = self.list_callback_iteration_parts(source, function_ty)?;
         let call_args = &list_iteration.call_args;
-        let callback_call = self.callback_invocation_expr(function_ty, &call_args.join(", "));
-        // A callback's throw must leave the loop; dropping the `Result` would
-        // carry on as if nothing had been thrown.
-        let call_text = if self.function_value_call_is_fallible(function_ty) {
-            RustExpr::atom(format!(
-                "({callback_call}).unwrap_or_else(|smelt_error: {ERROR_BOX}| smelt_panic_throw(smelt_error))",
-                callback_call = callback_call.delimited()
-            ))
-        } else {
-            callback_call
-        };
+        let call_text = self.callback_answer(CALLBACK, function_ty, &call_args.join(", "));
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_callback = {closure_expr}; {}{}{}.for_each(|(smelt_index, smelt_item)| {{ {} }}); () }}",
+            "{{ {}let {CALLBACK} = {closure_expr}; {}{}{}.for_each(|(smelt_index, smelt_item)| {{ {} }}); () }}",
+            list_iteration.steps,
             list_iteration.prefix,
             list_iteration.entries(),
-            self.hole_skip(element_ty, list_iteration.borrow),
+            self.hole_skip(element_ty, list_iteration.is_given),
             list_iteration.over_item(&format!("let _ = {};", call_text.delimited())),
             closure_expr = closure_expr.delimited()
         )))
@@ -599,7 +570,74 @@ impl FunctionEmitter<'_> {
         let closure_expr = self.called_callback_expr(callback)?;
         let list_iteration = self.list_callback_iteration_parts(source, function_ty)?;
         let call_args = &list_iteration.call_args;
-        let mut call_text = self.callback_invocation_expr(function_ty, &call_args.join(", "));
+        let call = self.callback_invocation_expr(function_ty, &call_args.join(", "));
+        let answer = self.flattened_answer(call, function_ty, *dest_item_ty)?;
+        Ok(RustExpr::from(iteration_block(
+            &format!(
+                "let smelt_callback = {closure_expr}; {}",
+                list_iteration.prefix,
+                closure_expr = closure_expr.delimited()
+            ),
+            &format!(
+                "{}.flat_map(|(smelt_index, smelt_item)| {{ {} }}).collect::<Vec<_>>()",
+                list_iteration.entries(),
+                list_iteration.over_item(&answer)
+            ),
+            list_iteration.borrows_snapshot,
+        )))
+    }
+
+    /// What the callback `name` answers for `arguments`. What it throws leaves the walk:
+    /// dropping the `Result` would carry on as if nothing had been thrown.
+    pub(super) fn callback_answer(
+        &self,
+        name: &str,
+        function_ty: &FunctionType,
+        arguments: &str,
+    ) -> RustExpr {
+        let call = self.callback_call(name, function_ty, arguments);
+        if !self.function_value_call_is_fallible(function_ty) {
+            return call;
+        }
+        RustExpr::atom(format!(
+            "({call}).unwrap_or_else(|smelt_error: {ERROR_BOX}| smelt_panic_throw(smelt_error))",
+            call = call.delimited()
+        ))
+    }
+
+    /// Whether `answer`, of a callback of the type `function_ty`, is true. `filter`,
+    /// `find`, `some` and the like take an answer of any type, by the usual rules.
+    pub(super) fn callback_truth(
+        &self,
+        answer: &RustExpr,
+        function_ty: &FunctionType,
+    ) -> Result<RustExpr, EmitError> {
+        if self.mir.types.get(function_ty.return_ty) == Some(&Type::Bool) {
+            return Ok(answer.clone());
+        }
+        self.value_truthy_expr(answer, function_ty.return_ty)
+    }
+
+    /// `answer`, of a callback of the type `function_ty`, as an item of the list `map`
+    /// makes.
+    pub(super) fn mapped_value(
+        &self,
+        answer: &RustExpr,
+        function_ty: &FunctionType,
+        item_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        self.rendered_at_type(answer, function_ty.return_ty, item_ty, &self.render_scope())
+    }
+
+    /// The items that `flatMap` makes of `call`, one call of a callback of the type
+    /// `function_ty`: statements and a `Vec`.
+    pub(super) fn flattened_answer(
+        &self,
+        call: RustExpr,
+        function_ty: &FunctionType,
+        dest_item_ty: TypeId,
+    ) -> Result<String, EmitError> {
+        let mut call_text = call;
         // A callback returning a generated union (`T | readonly T[]` as
         // `SmeltUnionN<..>`) is flattened through its erased form, as an
         // erased union always was.
@@ -614,7 +652,7 @@ impl FunctionEmitter<'_> {
                 let value_text = self.rendered_at_type(
                     &RustExpr::bound("smelt_value"),
                     *callback_item_ty,
-                    *dest_item_ty,
+                    dest_item_ty,
                     &self.render_scope(),
                 )?;
                 format!(
@@ -627,7 +665,7 @@ impl FunctionEmitter<'_> {
                 let value_text = self.rendered_at_type(
                     &RustExpr::bound("smelt_value"),
                     unknown_ty,
-                    *dest_item_ty,
+                    dest_item_ty,
                     &self.render_scope(),
                 )?;
                 self.carrier_format(self.carrier()?, format_args!(
@@ -638,28 +676,16 @@ impl FunctionEmitter<'_> {
                 let value_text = self.rendered_at_type(
                     &RustExpr::path("smelt_result"),
                     function_ty.return_ty,
-                    *dest_item_ty,
+                    dest_item_ty,
                     &self.render_scope(),
                 )?;
                 format!("vec![{value_text}]", value_text = value_text.delimited())
             }
         };
-        Ok(RustExpr::from(iteration_block(
-            &format!(
-                "let smelt_callback = {closure_expr}; {}",
-                list_iteration.prefix,
-                closure_expr = closure_expr.delimited()
-            ),
-            &format!(
-                "{}.flat_map(|(smelt_index, smelt_item)| {{ {} }}).collect::<Vec<_>>()",
-                list_iteration.entries(),
-                list_iteration.over_item(&format!(
-                    "let smelt_result = {}; {flattened_text}",
-                    call_text.delimited()
-                ))
-            ),
-            list_iteration.borrows_snapshot,
-        )))
+        Ok(format!(
+            "let smelt_result = {}; {flattened_text}",
+            call_text.delimited()
+        ))
     }
 
     /// The iterator adapter that drops the holes of a `number[]` from an array
@@ -670,13 +696,14 @@ impl FunctionEmitter<'_> {
     /// a TypeScript `number[]` stores holes (`smelt_number_hole`), so every other
     /// list iterates unchanged. Placed after `enumerate()`, so the callback still
     /// sees each element's own index.
-    fn hole_skip(&self, element_ty: TypeId, borrow: ElementBorrow) -> &'static str {
+    fn hole_skip(&self, element_ty: TypeId, is_given: bool) -> &'static str {
         if !self.indexes_utf16() || self.mir.types.get(element_ty) != Some(&Type::Float) {
             return "";
         }
-        match borrow {
-            ElementBorrow::Hold => ".filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1))",
-            ElementBorrow::Release => ".filter(|smelt_entry| !smelt_is_number_hole(smelt_entry.1))",
+        if is_given {
+            ".filter(|smelt_entry| !smelt_is_number_hole(smelt_entry.1))"
+        } else {
+            ".filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1))"
         }
     }
 
@@ -722,12 +749,15 @@ impl FunctionEmitter<'_> {
         let call = call_text.delimited();
         Ok(match (iteration.borrow, found) {
             (ElementBorrow::Hold, _) => format!(
-                "{entries}{direction}.find_map(|(smelt_index, smelt_item)| if {call} {{ Some({answer}) }} else {{ None }})",
+                "{entries}{direction}.find_map(|(smelt_index, smelt_item)| {found})",
                 entries = iteration.entries(),
-                answer = match found {
-                    FoundEntry::Item => "smelt_item.clone()",
-                    FoundEntry::Index => "smelt_index as f64",
-                }
+                found = iteration.over_item(&format!(
+                    "if {call} {{ Some({answer}) }} else {{ None }}",
+                    answer = match found {
+                        FoundEntry::Item => "smelt_item.clone()",
+                        FoundEntry::Index => "smelt_index as f64",
+                    }
+                ))
             ),
             (ElementBorrow::Release, _) => {
                 let missing = self.removed_element_value(element_ty)?;
@@ -756,20 +786,25 @@ impl FunctionEmitter<'_> {
         function_ty: &FunctionType,
         args: &str,
     ) -> RustExpr {
+        self.callback_call(CALLBACK, function_ty, args)
+    }
+
+    /// [`Self::callback_invocation_expr`] of the callback bound to `name`.
+    fn callback_call(&self, name: &str, function_ty: &FunctionType, args: &str) -> RustExpr {
         if self.is_erased_unknown_rest_function(function_ty) {
             // `SmeltErasedFunction::call` answers `SmeltUnknown` whatever the
             // callback's DECLARED return type is, while every caller here
             // treats the text as that declared type. Read it back out through
             // the checked extraction so a `(...args: any[]) => string` mapper
             // yields `String`s.
-            let call = RustExpr::chain(format!("smelt_callback.call({args})")).owned();
+            let call = RustExpr::chain(format!("{name}.call({args})")).owned();
             if self.renders_erased(function_ty.return_ty).unwrap_or(false) {
                 return call;
             }
             self.extract_rendered(&call, function_ty.return_ty, &self.render_scope())
                 .unwrap_or(call)
         } else {
-            RustExpr::atom(format!("(smelt_callback)({args})")).owned()
+            RustExpr::atom(format!("({name})({args})")).owned()
         }
     }
 
@@ -799,6 +834,19 @@ impl FunctionEmitter<'_> {
             callback,
             walk,
         } = source;
+        if let Some(chain) = self.chain_of(list)? {
+            let call_args = self.item_arguments(function_ty, element_ty, false)?;
+            return Ok(ListCallbackIterationParts {
+                steps: chain.steps,
+                prefix: String::new(),
+                iter_text: chain.items,
+                call_args: vec![call_args],
+                borrows_snapshot: false,
+                borrow: ElementBorrow::Hold,
+                walk,
+                is_given: !chain.is_lent,
+            });
+        }
         let borrow = self.walk_borrow(list, callback);
         let owned_list_text = self.operand_expr(list)?;
         // `operand_borrow_expr` is this borrow, plus the shared-capture guard the
@@ -824,6 +872,8 @@ impl FunctionEmitter<'_> {
             let array =
                 self.erase_rendered(&RustExpr::path("smelt_array").cloned_value(), list_ty)?;
             return Ok(ListCallbackIterationParts {
+                steps: String::new(),
+                is_given: borrow == ElementBorrow::Release,
                 prefix: format!("let smelt_array = {owned_list_text}; ", owned_list_text = owned_list_text.named_for_a_look().delimited()),
                 iter_text: walked_array(borrow),
                 call_args: vec![self.carrier_format(self.carrier()?, format_args!(
@@ -928,6 +978,8 @@ impl FunctionEmitter<'_> {
             )
         };
         Ok(ListCallbackIterationParts {
+            steps: String::new(),
+            is_given: borrow == ElementBorrow::Release,
             prefix,
             iter_text,
             call_args,
@@ -941,7 +993,7 @@ impl FunctionEmitter<'_> {
     ///
     /// A JavaScript index is a `number`, and an integer where `IntegerRange`
     /// proved that the callback treats it as one.
-    fn callback_index_expr(&self, param_ty: TypeId) -> Result<RustExpr, EmitError> {
+    pub(super) fn callback_index_expr(&self, param_ty: TypeId) -> Result<RustExpr, EmitError> {
         let (value, source_ty) = match self.mir.types.get(param_ty) {
             Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => {
                 return Ok(RustExpr::path("smelt_index"));
@@ -1281,26 +1333,6 @@ impl FunctionEmitter<'_> {
                 "array reduce initial value and callback result must match the destination type",
             ));
         }
-        // `operand_borrow_expr` is this borrow, plus the shared-capture guard the
-        // hand-rolled version lacked (see its doc comment).
-        let borrowed_list_text = self.operand_borrow_expr(list)?;
-        // `fold` borrows the receiver for the duration of iteration. JavaScript
-        // also supplies that receiver as the callback's fourth array argument. A
-        // callback that takes it by value owns its argument, so each invocation must
-        // clone it even when MIR classified the original receiver operand as a final
-        // `Move`; a callback that takes it by shared reference binds the same borrow
-        // the fold is already iterating, and no copy happens at all.
-        let callback_array_text = if array_by_ref {
-            format!(
-                "&{borrowed_list_text}",
-                borrowed_list_text = borrowed_list_text.tight()
-            )
-        } else {
-            format!(
-                "{borrowed_list_text}",
-                borrowed_list_text = borrowed_list_text.cloned_value().tight()
-            )
-        };
         let callback_closure = self.called_callback_expr(callback)?;
         // Coerce the callback result to the accumulator type so a reconcilable
         // (but not identical) return type still produces the next `acc` value.
@@ -1327,6 +1359,35 @@ impl FunctionEmitter<'_> {
         )?;
         let callback_closure = callback_closure.delimited();
         let callback_text = callback_result_text.delimited();
+        if let Some(chain) = self.chain_of(list)? {
+            return self.chain_reduce_expr(
+                &chain,
+                callback_closure,
+                initial,
+                function_ty.params.len() > INDEX_ARG_INDEX,
+                callback_text,
+            );
+        }
+        // `operand_borrow_expr` is this borrow, plus the shared-capture guard the
+        // hand-rolled version lacked (see its doc comment).
+        let borrowed_list_text = self.operand_borrow_expr(list)?;
+        // `fold` borrows the receiver for the duration of iteration. JavaScript
+        // also supplies that receiver as the callback's fourth array argument. A
+        // callback that takes it by value owns its argument, so each invocation must
+        // clone it even when MIR classified the original receiver operand as a final
+        // `Move`; a callback that takes it by shared reference binds the same borrow
+        // the fold is already iterating, and no copy happens at all.
+        let callback_array_text = if array_by_ref {
+            format!(
+                "&{borrowed_list_text}",
+                borrowed_list_text = borrowed_list_text.tight()
+            )
+        } else {
+            format!(
+                "{borrowed_list_text}",
+                borrowed_list_text = borrowed_list_text.cloned_value().tight()
+            )
+        };
         if self.walk_borrow(list, callback) == ElementBorrow::Release {
             // The reducer may write the array: each element is read when its
             // turn comes, and no borrow is held while the reducer runs.
@@ -1377,7 +1438,41 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Converts a list count operation to Rust text.
+    /// `reduce` over the items of a list that is not made: `next` is the expression for
+    /// the value after `smelt_acc` and `smelt_item`.
+    fn chain_reduce_expr(
+        &self,
+        chain: &ListChain,
+        callback: &str,
+        initial: Option<&Operand>,
+        takes_index: bool,
+        next: &str,
+    ) -> Result<RustExpr, EmitError> {
+        let (entries, entry) = if takes_index {
+            (".enumerate()", "(smelt_index, smelt_item)")
+        } else {
+            ("", "smelt_item")
+        };
+        let items = format!("{}{entries}", chain.items);
+        let copies = if chain.is_lent { ".clone()" } else { "" };
+        let item = if chain.is_lent {
+            "let smelt_item = smelt_item.clone(); "
+        } else {
+            ""
+        };
+        let step = format!("|smelt_acc, {entry}| {{ {item}{next} }}");
+        Ok(chain.answering(&match initial {
+            Some(initial) => format!(
+                "let {CALLBACK} = {callback}; {items}.fold({}, {step})",
+                self.operand_expr(initial)?.delimited()
+            ),
+            None => format!(
+                "let {CALLBACK} = {callback}; let mut smelt_items = {items}; let {first} = smelt_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_items.fold(smelt_first{copies}, {step})",
+                first = if takes_index { "(_, smelt_first)" } else { "smelt_first" }
+            ),
+        }))
+    }
+
     /// Converts a list count operation to Rust text.
     pub(super) fn list_count_expr(
         &self,

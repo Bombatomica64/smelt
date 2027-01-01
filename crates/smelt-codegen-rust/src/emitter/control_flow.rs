@@ -278,8 +278,11 @@ impl FunctionEmitter<'_> {
             let open_loop =
                 self.flow
                     .open_loop(block.id, None, Some(exit_block), exit_join, out.len());
-            out.push_str("    loop {\n");
-            if !(repeat_when_true && self.open_item_walk(block, out)?) {
+            let walks_chain = self.open_chain_walk(block.id, out)?;
+            if !walks_chain {
+                out.push_str("    loop {\n");
+            }
+            if !walks_chain && !(repeat_when_true && self.open_item_walk(block, out)?) {
                 for statement in &block.statements {
                     self.emit_statement_for_block(block, statement, out)?;
                 }
@@ -439,6 +442,12 @@ impl FunctionEmitter<'_> {
             .is_some_and(|local| self.enumeration().is_some_and(|plan| plan.replaces(local)))
         {
             return Ok(());
+        }
+        // An iterator stands for it (`emitter::list_chain`).
+        if let Some(local) = statement.defs()
+            && self.is_replaced_by_chain(local)
+        {
+            return self.bind_walked_chain(local, out);
         }
         let _reads = self.enter_statement(statement.defs());
         match statement {

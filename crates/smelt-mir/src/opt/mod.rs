@@ -37,6 +37,7 @@ pub mod shared_locals;
 mod temp_copy_forwarding;
 mod tuple_parts;
 mod unobserved_receiver_bind;
+mod undeclared_arguments;
 mod unread_descriptions;
 mod unread_value;
 
@@ -66,7 +67,9 @@ pub use rest_call_fusion::RestCallFusion;
 pub use temp_copy_forwarding::TempCopyForwarding;
 pub use tuple_parts::TupleParts;
 pub use unobserved_receiver_bind::UnobservedReceiverBind;
+pub use undeclared_arguments::UndeclaredArguments;
 pub use unread_descriptions::UnreadDescriptions;
+pub(crate) use unread_value::{Effects, capture_types};
 
 /// A MIR optimization pass that transforms the MIR.
 ///
@@ -184,7 +187,8 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// Optimizes the MIR.
 ///
 /// [`UnreadDescriptions`] runs once, before anything reads the functions it
-/// drops, [`MethodWalkBound`] once, on the loops as lowering builds them,
+/// drops, [`UndeclaredArguments`] once, on the callbacks as lowering builds them,
+/// [`MethodWalkBound`] once, on the loops,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, [`TupleParts`] once, so that the rest sees the parts as locals, the
 /// fixpoint passes until a round changes nothing, then
@@ -322,6 +326,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     // Part of what the MIR means, not an optimization, so no budget skips it.
     run_checked(mir, "int_bools", crate::int_bools::settle)?;
     budget.run_pass(mir, &UnreadDescriptions)?;
+    budget.run_pass(mir, &UndeclaredArguments)?;
     budget.run_pass(mir, &MethodWalkBound)?;
     budget.run_pass(mir, &ProvenUnwrap)?;
     budget.run_pass(mir, &PresentOnce)?;

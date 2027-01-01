@@ -1,0 +1,86 @@
+15
+105
+30
+33
+ada-cleo-dora
+3,7,5
+true|false|true|true
+3 0
+true true
+true false
+cleo undefined
+cleo 2
+7 1
+-Infinity
+[ 'x', 'z', 'x' ] xyzx
+[ '0cleo', '1dora' ]
+[ 'ADA', 'CLEO' ]
+[ 1, 3, 4 ] 2
+keep 1
+keep 2
+keep 3
+keep 4
+bob,cleo,dora
+map bob
+map cleo
+map dora
+3
+first 1
+first 2
+first 3
+first 4
+second 2
+second 4
+second 6
+second 8
+4
+all 1
+all 2
+all 3
+all 4
+true
+until 1
+until 2
+true
+each 1
+each 2
+each 3
+each 4
+2
+visit 0 ada
+visit 1 cleo
+visit 2 dora
+made 1
+made 2
+made 3
+made 4
+seen 1
+seen 2
+seen 3
+seen 4
+[ 3, 4, 11, 16 ]
+[ 1, 3, 4 ] [ 0, 1, 0, 0 ]
+[ 1, 2, 3, 4 ]
+[ 2, 3 ] [ 1, 2, 3, 2, 3 ]
+132333233
+no cleo
+before 1
+before 2
+before 3
+before 4
+two
+Reduce of empty array with no initial value
+ada 2
+cleo 1
+ada8 bob8 cleo8 dora8
+2 3
+2 7
+2 5
+4 3
+4 1
+1:4,2:1,3:8,4:6,0:8,0:6
+caught
+8
+5 3
+3 2,3,,,6
+3 true 5

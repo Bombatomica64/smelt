@@ -1,0 +1,19 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "only_answers", "pieces": [{}, {}, {}], "stops": true, "answer": true},
+    {"name": "the_last_prints", "pieces": [{}, {"shows": true}], "stops": true, "answer": true},
+    {"name": "the_first_prints", "pieces": [{"shows": true}, {}, {}], "stops": false, "answer": true},
+    {"name": "the_first_prints_and_some_stops", "pieces": [{"shows": true}, {}], "stops": true, "answer": false},
+    {"name": "one_in_the_middle_prints", "pieces": [{}, {"shows": true}, {}], "stops": false, "answer": true},
+    {"name": "two_print", "pieces": [{"shows": true}, {"shows": true}], "stops": false, "answer": false},
+    {"name": "the_last_writes_what_the_first_reads", "pieces": [{"reads": ["total"]}, {"writes": ["total"]}], "stops": false, "answer": false},
+    {"name": "the_first_writes_what_the_last_reads", "pieces": [{"writes": ["total"]}, {"reads": ["total"]}], "stops": false, "answer": false},
+    {"name": "the_last_writes_another_field", "pieces": [{"reads": ["price"]}, {"writes": ["total"]}], "stops": true, "answer": true},
+    {"name": "the_first_writes_another_field", "pieces": [{"writes": ["total"]}, {"reads": ["price"]}], "stops": false, "answer": true},
+    {"name": "one_reads_what_it_writes", "pieces": [{}, {"reads": ["total"], "writes": ["total"]}, {}], "stops": false, "answer": true},
+    {"name": "two_write_each_its_own", "pieces": [{"writes": ["price"]}, {"writes": ["total"]}], "stops": false, "answer": false},
+    {"name": "past_a_piece_between", "pieces": [{"reads": ["total"]}, {}, {"writes": ["total"]}], "stops": false, "answer": false},
+    {"name": "on_its_own", "pieces": [{"writes": ["total"], "shows": true}], "stops": true, "answer": true}
+  ]
+}

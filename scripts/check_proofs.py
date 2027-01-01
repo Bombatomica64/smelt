@@ -45,7 +45,7 @@ BUILD_PROFILE = {
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
               "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver",
-              "objects", "crossed")
+              "objects", "crossed", "chains")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -661,6 +661,24 @@ def render_turns(case):
             f"≡ Turns.{case['answer']}")
 
 
+def render_chains(case):
+    """The AnTT type of one case of chains.json: may these pieces of code take turns, item by item?"""
+    only_keys(case, ("name", "pieces", "stops", "answer"))
+    numbers = {}
+
+    def cells(names):
+        return f"[ {', '.join(str(numbers.setdefault(name, len(numbers))) for name in names)} ]" if names else "[]"
+
+    pieces = []
+    for piece in case["pieces"]:
+        if unknown := set(piece) - {"reads", "writes", "shows"}:
+            raise CaseError(f"a piece has no {sorted(unknown)}")
+        pieces.append(f"Chain.does {cells(piece.get('reads', []))} {cells(piece.get('writes', []))} "
+                      f"{str(piece.get('shows', False)).lower()}")
+    return (f"Chain.one_loop [ {', '.join(pieces)} ] {str(case['stops']).lower()} "
+            f"≡ {str(case['answer']).lower()}")
+
+
 def optional(value, one):
     """An AnTT option: `none` for null, or what `one` makes of the value."""
     return "none" if value is None else f"(some ({one(value)}))"
@@ -1112,6 +1130,7 @@ from smelt.Captures use capture, copied, other, shared, start
 use smelt.Captures
 from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
+use smelt.Chain
 use smelt.Crossed
 from smelt.Default use field, storage
 use smelt.Default
@@ -1161,13 +1180,13 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Chain.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
            type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers,
-           objects, crossed):
+           objects, crossed, chains):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1179,7 +1198,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("generic", generics, render_generic), ("type_test", type_tests, render_type_test),
              ("request", requests, render_request), ("called", called, render_called),
              ("installed", installed, render_installed), ("open", opened, render_open),
-             ("turns", turns, render_turns), ("presence", presence, render_presence),
+             ("turns", turns, render_turns), ("chain", chains, render_chains),
+             ("presence", presence, render_presence),
              ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
              ("variants", variants, render_variants), ("endless", endless, render_endless),
              ("receiver", receivers, render_receiver),

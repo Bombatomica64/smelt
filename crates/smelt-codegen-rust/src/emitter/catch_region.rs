@@ -388,9 +388,8 @@ impl FunctionEmitter<'_> {
             };
             if opens_at != start
                 || (start == RegionStart::Block
-                    && self
-                        .enumeration()
-                        .is_some_and(|plan| plan.header == block.id))
+                    && (self.chain_walk(block.id).is_some()
+                        || (self.enumeration()).is_some_and(|plan| plan.header == block.id)))
                 || entry.edges < 2
             {
                 continue;

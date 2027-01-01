@@ -195,6 +195,13 @@ impl FunctionEmitter<'_> {
         header: smelt_mir::BlockId,
         region: Option<(smelt_mir::BlockId, RegionExit)>,
     ) -> (Option<smelt_mir::BlockId>, Option<smelt_mir::BlockId>) {
+        // A loop over an iterator ends where the iterator does.
+        if let Some(walk) = self.chain_walk(header) {
+            return (
+                Some(walk.exit),
+                self.loop_exit_join(header, walk.exit, region),
+            );
+        }
         let shape = self.loop_shape(header, region);
         let continuing = shape
             .exits

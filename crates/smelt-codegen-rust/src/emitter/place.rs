@@ -101,6 +101,9 @@ impl<'mir> FunctionEmitter<'mir> {
                 negative,
                 bounds,
             } => {
+                if let Some((item, is_lent)) = self.walked_chain_item(*base)? {
+                    return Ok(if is_lent { item.cloned_value() } else { item });
+                }
                 let read = match self.proven_in_bounds_read_expr(*base, index, bounds)? {
                     Some(read) => read,
                     None => self.index_place_expr(*base, index, *negative, bounds)?,

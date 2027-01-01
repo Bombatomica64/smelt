@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::runtime_demand::Need;
+use crate::emitter::list_chain::ListChain;
 use crate::rust::RustExpr;
 
 /// The local a string slice binds its receiver's length to, read by both bounds.
@@ -2342,6 +2343,32 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The text of `join` over the items of a list that is not made.
+    fn chain_join_expr(
+        &self,
+        chain: &ListChain,
+        item_ty: TypeId,
+        separator: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let is_text = self.mir.types.get(item_ty).is_some_and(Type::is_text);
+        let separator = separator.looked_at();
+        let separator = separator.delimited();
+        let texts = if is_text {
+            chain.items.clone()
+        } else {
+            let lent = if chain.is_lent { "" } else { "let smelt_item = &smelt_item; " };
+            let text = self.join_item_text(item_ty, 0)?;
+            format!("{}.map(|smelt_item| {{ {lent}{text} }})", chain.items)
+        };
+        Ok(chain.answering(&if self.indexes_utf16() {
+            let converts = if is_text { "" } else { ".map(JsString::from)" };
+            format!("JsString::join({texts}{converts}, {separator})")
+        } else {
+            let copies = if is_text && chain.is_lent { ".cloned()" } else { "" };
+            format!("{texts}{copies}.collect::<Vec<_>>().join({separator})")
+        }))
+    }
+
     /// Converts a string join operation to Rust text.
     pub(super) fn string_join_expr(
         &self,
@@ -2356,6 +2383,9 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("array join operand must be a list"));
         };
         let separator_text = self.string_like_operand_expr(separator, "string join")?;
+        if let Some(chain) = self.chain_of(items)? {
+            return self.chain_join_expr(&chain, *item_ty, &separator_text);
+        }
         let items_text = list_read_expr(&self.operand_borrow_expr(items)?);
         if self.mir.types.get(*item_ty).is_some_and(Type::is_text) {
             if self.indexes_utf16() {

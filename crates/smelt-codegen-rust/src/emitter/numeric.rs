@@ -76,7 +76,13 @@ impl FunctionEmitter<'_> {
             Some(Type::FixedInt(width)) => width.rust_name(),
             _ => return Err(EmitError::new("length destination must be numeric")),
         };
-        let (len_expr, is_float_literal) = self.length_text(operand)?;
+        let (len_expr, is_float_literal) = match self.chain_of(operand)? {
+            Some(chain) => {
+                let count = chain.answering(&format!("{}.count()", chain.items));
+                (count.into_string(), false)
+            }
+            None => self.length_text(operand)?,
+        };
         if let Some(width) = fixed_width {
             return Ok(Self::fixed_int_len_expr(len_expr, is_float_literal, width));
         }
@@ -107,6 +113,10 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         negated: bool,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(chain) = self.chain_of(operand)? {
+            let test = if negated { "is_some" } else { "is_none" };
+            return Ok(chain.answering(&format!("{}.next().{test}()", chain.items)));
+        }
         if matches!(
             self.mir.types.get(self.measured_ty(operand)?),
             Some(Type::String | Type::PyStr | Type::List(_) | Type::Set(_))
@@ -433,7 +443,6 @@ impl FunctionEmitter<'_> {
         // Reduce every element of a spread numeric list with the same
         // `min`/`max` method, converting each element to the destination type.
         if let Some(spread) = spread {
-            let list_text = list_read_expr(&self.operand_expr(spread)?);
             let element_ty = match self.mir.types.get(self.operand_ty(spread)?) {
                 Some(Type::List(element_ty)) => *element_ty,
                 _ => return Err(EmitError::new("numeric extrema spread must be a list")),
@@ -441,11 +450,13 @@ impl FunctionEmitter<'_> {
             let element_text =
                 self.number_item(&RustExpr::path("smelt_element"), element_ty, dest_ty)?;
             let step = combine("smelt_acc".to_owned(), element_text.delimited().to_owned());
-            rendered = list_text
-                .postfix(format!(
-                    ".iter().cloned().fold({rendered}, |smelt_acc, smelt_element| {step})"
-                ))
-                .into_string();
+            let fold = format!(".fold({rendered}, |smelt_acc, smelt_element| {step})");
+            rendered = match self.chain_of(spread)? {
+                Some(chain) => chain.answering(&format!("{}{fold}", chain.owned_items())),
+                None => list_read_expr(&self.operand_expr(spread)?)
+                    .postfix(format!(".iter().cloned(){fold}")),
+            }
+            .into_string();
         }
         Ok(RustExpr::from(rendered))
     }

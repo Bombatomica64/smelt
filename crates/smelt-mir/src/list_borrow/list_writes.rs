@@ -168,6 +168,7 @@ impl Analysis<'_> {
             .filter_map(walk_parts)
             .map(|(list, _)| list)
             .collect();
+        let mut walked = Vec::new();
         for_each_site(body.blocks, |_, statement, terminator| {
             let mut read = |operand: &Operand| {
                 if let Operand::Copy(place) | Operand::Move(place) = operand
@@ -178,6 +179,12 @@ impl Analysis<'_> {
                 }
             };
             if let Some(found) = statement {
+                if let Some(
+                    Rvalue::ListCallback { list, .. } | Rvalue::ListReduce { list, .. },
+                ) = found.value()
+                {
+                    walked.extend(list.local().filter(|local| self.is_list(body, *local)));
+                }
                 found.reads(|part| {
                     if let Read::Operand(operand) = part {
                         read(operand);
@@ -188,6 +195,7 @@ impl Analysis<'_> {
                 found.reads(&mut read);
             }
         });
+        lists.extend(walked);
         lists
     }
 }
