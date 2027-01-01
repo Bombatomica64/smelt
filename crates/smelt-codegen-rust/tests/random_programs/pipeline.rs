@@ -210,6 +210,18 @@ impl Built {
     }
 }
 
+/// What the binary `name` of `built` prints, as it is.
+pub(crate) fn printed(built: &Built, name: &str) -> String {
+    let mut command = Command::new(built.target.dir().join("debug").join(name));
+    command.env("TZ", "UTC").env(ONLY, "");
+    let (_, stdout, stderr) = output_until(&mut command, RUN_LIMIT);
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&stdout),
+        String::from_utf8_lossy(&stderr)
+    )
+}
+
 /// Adds the `[dependencies]` of `manifest`, keeping of two requirements on one
 /// crate the longer, which names more features.
 fn merge_dependencies(into: &mut BTreeMap<String, String>, manifest: &str) {

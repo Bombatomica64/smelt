@@ -248,8 +248,12 @@ fn accept_all(sources: &[Source], facts: &TsTypeFacts) -> Vec<Result<(), String>
     })
 }
 
-/// Generates the programs of `seeds` and compares Smelt with Node on each.
-pub(crate) fn search(seeds: std::ops::Range<u64>) -> Findings {
+/// Generates the programs of `seeds` and compares Smelt with Node on each, its MIR
+/// made ready by `passes`.
+pub(crate) fn search(
+    seeds: std::ops::Range<u64>,
+    passes: fn(&Mir) -> Result<Mir, String>,
+) -> Findings {
     let mut findings = Findings::default();
     let cases: Vec<Case> = seeds
         .enumerate()
@@ -295,7 +299,7 @@ pub(crate) fn search(seeds: std::ops::Range<u64>) -> Findings {
     }
     let rendered: Vec<&Rendered> = accepted.iter().map(|case| &case.rendered).collect();
     let node = run_in_node(&file(&rendered));
-    for (case, outcome) in run_together(accepted, &node, optimized) {
+    for (case, outcome) in run_together(accepted, &node, passes) {
         match outcome {
             Ok(()) => {
                 let name = Profile::of_seed(case.seed).name();

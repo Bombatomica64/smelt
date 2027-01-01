@@ -50,6 +50,7 @@
 #[path = "../harness/mod.rs"]
 mod harness;
 
+mod facts;
 mod known;
 mod pipeline;
 mod program;
@@ -59,7 +60,9 @@ mod search;
 mod strategy;
 
 use known::FAULTS;
+use pipeline::optimized;
 use search::{Findings, fails, guilty, search};
+use smelt_mir::Mir;
 use smelt_specialize::prereq::missing_prerequisite;
 
 /// How many programs one crate holds.
@@ -70,9 +73,19 @@ fn setting(name: &str) -> Option<u64> {
     std::env::var(name).ok()?.trim().parse().ok()
 }
 
+/// Makes the MIR of a file ready for rendering.
+type Passes = fn(&Mir) -> Result<Mir, String>;
+
+/// The program in front of the first runs of the passes that read through copies.
+const FORWARDING: [Passes; 3] = [
+    |mir| facts::forwarding_checked_at(mir, 0),
+    |mir| facts::forwarding_checked_at(mir, 1),
+    |mir| facts::forwarding_checked_at(mir, 2),
+];
+
 /// Holds `programs` programs from seed `first` on to Node, unless the
 /// environment asks for others.
-fn run(test: &str, first: u64, programs: u64) -> Result<(), String> {
+fn run(test: &str, first: u64, programs: u64, passes: Passes) -> Result<(), String> {
     if !harness::node_runs_typescript() {
         return missing_prerequisite(test, "node >= 22.7");
     }
@@ -82,7 +95,7 @@ fn run(test: &str, first: u64, programs: u64) -> Result<(), String> {
     let mut start = first;
     while start < end {
         let stop = end.min(start.saturating_add(BATCH));
-        findings.absorb(search(start..stop));
+        findings.absorb(search(start..stop, passes));
         start = stop;
     }
     let report = findings.report();
@@ -104,14 +117,33 @@ fn run(test: &str, first: u64, programs: u64) -> Result<(), String> {
 /// The fixed seeds of every run.
 #[test]
 fn random_programs_match_node() -> Result<(), String> {
-    run("random_programs_match_node", 0, BATCH)
+    run("random_programs_match_node", 0, BATCH, optimized)
 }
 
 /// The large run of the full regression mode.
 #[test]
 #[ignore = "slow: compiles thousands of generated programs"]
 fn many_random_programs_match_node() -> Result<(), String> {
-    run("many_random_programs_match_node", 1_000, 2_048)
+    run("many_random_programs_match_node", 1_000, 2_048, optimized)
+}
+
+/// The facts the optimizer proves hold where the programs reach them.
+#[test]
+fn proved_facts_hold() -> Result<(), String> {
+    run("proved_facts_hold", 0, BATCH, facts::claims_checked)?;
+    for passes in FORWARDING {
+        run("proved_facts_hold", 0, BATCH, passes)?;
+    }
+    Ok(())
+}
+
+/// The same in every Node parity fixture of one file.
+#[test]
+#[ignore = "slow: compiles each fixture twice"]
+fn proved_facts_hold_in_the_fixtures() -> Result<(), String> {
+    let first = setting("SMELT_RANDOM_SEED").unwrap_or(0);
+    let count = setting("SMELT_RANDOM_PROGRAMS").unwrap_or(u64::MAX);
+    facts::hold_in_fixtures(first, count)
 }
 
 /// Every fault the generator avoids is still there; see [`known`].

@@ -134,3 +134,13 @@ fn shared_switch_bodies() -> TestResult {
         format!("a shared body is written once for each label:\n{kind}"),
     )
 }
+
+/// Behaviour, against Node: what is learnt about a name ends where the name changes. A
+/// list gets shorter, a value is taken away, the source of a copy is written, a number
+/// stops being an integer and a test gets another answer: by an assignment, through
+/// another name, in a callee, in a closure, in a conversion, at an `await` and at a
+/// `yield`.
+#[test]
+fn facts_end_at_a_change() -> TestResult {
+    verified_program("facts_end_at_a_change", &[]).map(drop)
+}
