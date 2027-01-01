@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use common::{
-    CachedCrateCheck, PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest,
+    BUILD, CachedCrateCheck, PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest,
     cargo_run_manifest_release, ensure, ensure_python_agrees, output_within, parity_cache,
     program_run_limit, python_runs_corpus, smelt_in, verify_generated_crate_stdout, workspace_root,
 };
@@ -213,7 +213,7 @@ crate-name = "python_parity"
 build = false
 "#,
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     Ok(())
 }
 

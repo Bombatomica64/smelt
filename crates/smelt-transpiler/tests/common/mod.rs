@@ -62,6 +62,10 @@ pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
     smelt_in(workspace_root()?, args)
 }
 
+/// `smelt build` for a test that reads what the program prints: without the comments
+/// that name its sources, which change the text and nothing the program does.
+pub(crate) const BUILD: &[&str] = &["build", "--source-comments", "false"];
+
 /// Runs the `smelt` binary from `dir` and returns stdout.
 ///
 /// The companion of [`smelt`], which always runs from the workspace root. A
@@ -71,7 +75,7 @@ pub(crate) fn smelt(args: &[&str]) -> TestResult<String> {
 /// choose the working directory itself.
 pub(crate) fn smelt_in(dir: &Path, args: &[&str]) -> TestResult<String> {
     let built = match args {
-        ["build"] => Some(dir.to_path_buf()),
+        ["build"] | ["build", "--source-comments", _] => Some(dir.to_path_buf()),
         ["--manifest-path", manifest, "build"] => {
             dir.join(manifest).parent().map(Path::to_path_buf)
         }
@@ -1120,7 +1124,7 @@ pub(crate) fn ensure_build_prints(
     expected: &str,
     label: impl AsRef<str>,
 ) -> TestResult {
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     ensure_program_prints(root, expected, label)
 }
 
