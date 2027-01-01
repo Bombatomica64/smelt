@@ -545,7 +545,8 @@ impl<'a> ByValueGraph<'a> {
                 let is_held = |param| held.is_some_and(|stored| stored.contains(param));
                 let given = declared.iter().zip(args);
                 Step::each(
-                    given.filter(|(param, _)| is_held(*param))
+                    given
+                        .filter(|(param, _)| is_held(*param))
                         .map(|(_, arg)| arg),
                 )
             }
