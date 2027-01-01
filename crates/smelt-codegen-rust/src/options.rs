@@ -12,6 +12,9 @@ pub struct EmitOptions {
     pub allocator: GeneratedAllocator,
     /// The `[profile.release]` the generated crate carries.
     pub release_profile: ReleaseProfile,
+    /// Whether the generated program is built with AVX2 on x86-64; see
+    /// `crate::avx2`.
+    pub avx2: bool,
     /// The generated crate's `[package]` metadata.
     pub package: PackageMetadata,
     /// Dependencies the project declares, as `(name, TOML value text)`. An entry
@@ -78,6 +81,7 @@ impl Default for EmitOptions {
             crate_kind: CrateKind::Program,
             allocator: GeneratedAllocator::default(),
             release_profile: ReleaseProfile::default(),
+            avx2: true,
             package: PackageMetadata::default(),
             dependencies: Vec::new(),
         }
@@ -126,6 +130,20 @@ impl EmitOptions {
     pub fn with_release_profile(mut self, release_profile: ReleaseProfile) -> Self {
         self.release_profile = release_profile;
         self
+    }
+
+    /// Sets whether the generated program is built with AVX2 on x86-64.
+    #[must_use]
+    pub fn with_avx2(mut self, avx2: bool) -> Self {
+        self.avx2 = avx2;
+        self
+    }
+
+    /// Whether this crate asks for AVX2: only a program does. Cargo reads the
+    /// flags of the workspace it builds, never those of a dependency, so in a
+    /// library they would reach its own tests and nobody who uses it.
+    pub(crate) fn effective_avx2(&self) -> bool {
+        self.avx2 && self.crate_kind == CrateKind::Program
     }
 
     /// The allocator actually emitted for this crate.
@@ -188,23 +206,18 @@ pub enum ReleaseProfile {
 /// mix; this workload is a stream of small, short-lived allocations, which is
 /// exactly what a modern thread-caching allocator is built for.
 ///
-/// A team hand-writing this library in Rust would reach for one, and generated
-/// programs that care about throughput should opt in with
-/// `[rust] allocator = "mimalloc"`.
-///
-/// The DEFAULT is nonetheless `System`, deliberately. `mimalloc` builds C, which
-/// means a network fetch and a compiler at build time; making that the default
-/// would silently impose it on every program Smelt emits, including the ones in
-/// `examples/`, which are meant to be readable and to build offline. Choosing an
-/// allocator is the application author's call, so Smelt offers it rather than
-/// making it.
+/// A team hand-writing this library in Rust would reach for one, so `Mimalloc`
+/// is the default. It is C code: the build needs a C compiler for the target.
+/// Rust already links with one on Linux and macOS, so that is new only where
+/// another linker is set up, as when cross-compiling or building for musl.
+/// `[rust] allocator = "system"` does without it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum GeneratedAllocator {
     /// Leave the platform allocator in place.
-    #[default]
     System,
     /// Install `mimalloc` as the program's global allocator.
+    #[default]
     Mimalloc,
 }
 

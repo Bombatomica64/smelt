@@ -41,12 +41,13 @@ impl FunctionEmitter<'_> {
         // already produced a `SmeltList` (the blanket `From<T> for T`). A value
         // known to be a `SmeltList` is written without it: the no-op hands on the
         // same list, so the aliasing is the same either way.
-        if matches!(self.mir.types.get(dest_ty), Some(Type::List(_))) {
+        if let Some(Type::List(item)) = self.mir.types.get(dest_ty) {
             if text.is_smelt_list() || self.reads_smelt_list(value, dest_ty)? {
                 return Ok(text);
             }
             return Ok(RustExpr::atom(format!(
-                "Into::<SmeltList<_>>::into({text})",
+                "Into::<{container}<_>>::into({text})",
+                container = self.list_container(*item),
                 text = text.delimited()
             )));
         }

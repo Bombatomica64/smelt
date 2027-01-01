@@ -261,7 +261,7 @@ sandbox and never runs in the generated program. Detail lives in:
 | `smelt-runtime` | Source of truth for the runtime code inlined into every generated crate. |
 | `smelt-stdlib` | Standard-library mapping metadata and diagnostic categories shared across frontends. |
 | `smelt-transpiler` | The `smelt` binary: manifest handling, lowering orchestration, reports. |
-| `smelt-parity-tests` | The parity suites and command-line tests of `smelt-transpiler` built without the compiler, for the edit loop (`scripts/parity.sh`). `scripts/parity.sh changed` runs the tests that show what an edit changed in the generated programs. |
+| `smelt-parity-tests` | The parity suites and command-line tests of `smelt-transpiler` built without the compiler, for the edit loop (`scripts/parity.sh`). `scripts/parity.sh changed` runs the tests that an edit of the compiler or of the runtime can break, and says what it leaves to CI. |
 | `smelt-gui` | GPUI desktop playground: edit TypeScript or Python and watch the Rust output. |
 
 The [architecture map](docs/architecture/index.html) shows where each concern
@@ -387,28 +387,32 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 83.99% |
-| Lines | 88.07% |
-| Regions | 82.03% |
-| Branches | 79.88% |
+| Functions | 83.95% |
+| Lines | 88.18% |
+| Regions | 82.13% |
+| Branches | 80.07% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.94% | 92.39% | 84.07% |
-| `smelt-frontend-py` | 94.19% | 91.07% | 82.36% |
-| `smelt-frontend-ts` | 95.24% | 90.96% | 81.11% |
-| `smelt-hir` | 92.69% | 87.95% | 80.30% |
-| `smelt-mir` | 96.60% | 95.59% | 86.60% |
-| `smelt-py-types` | 89.91% | 96.53% | 88.89% |
-| `smelt-runtime` | 29.27% | 34.83% | 41.05% |
-| `smelt-specialize` | 73.37% | 80.44% | 61.74% |
-| `smelt-stdlib` | 84.01% | 83.16% | 94.76% |
-| `smelt-transpiler` | 85.59% | 83.29% | 73.66% |
+| `smelt-codegen-rust` | 95.00% | 92.47% | 84.21% |
+| `smelt-frontend-py` | 94.34% | 91.23% | 82.64% |
+| `smelt-frontend-ts` | 95.37% | 91.12% | 81.36% |
+| `smelt-hir` | 92.78% | 88.10% | 80.64% |
+| `smelt-mir` | 96.49% | 95.53% | 86.45% |
+| `smelt-py-types` | 95.36% | 96.15% | 89.34% |
+| `smelt-runtime` | 28.83% | 34.52% | 41.13% |
+| `smelt-specialize` | 73.77% | 80.57% | 61.74% |
+| `smelt-stdlib` | 84.01% | 83.17% | 95.24% |
+| `smelt-transpiler` | 85.65% | 83.35% | 73.69% |
 | `smelt-ts-model` | 97.06% | 95.50% | 84.62% |
 | `smelt-ts-types` | 95.19% | 95.98% | 91.51% |
 <!-- COVERAGE:END -->
+
+
+
+
 
 
 

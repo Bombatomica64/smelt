@@ -28,6 +28,7 @@ use sha2::{Digest as _, Sha256};
 use smelt_specialize::prereq::{locate_executable, missing_prerequisite};
 
 pub(crate) mod parity_cache;
+mod run_records;
 pub(crate) mod smelt_bin;
 mod smelt_server;
 
@@ -357,12 +358,19 @@ impl BuildSlot {
     /// The target directory is set rather than inherited: an exported
     /// `CARGO_TARGET_DIR` would put every generated crate's binary at one path,
     /// where parallel tests overwrite each other's program.
+    ///
+    /// Cargo starts in the crate's folder unless `command` names another: it
+    /// reads the crate's `.cargo/config.toml` (AVX2) from there, and from
+    /// `--manifest-path` it would not.
     pub(crate) fn apply(&mut self, command: &mut Command, manifest: &Path) {
         self.cargo = Some(BuildCargo {
             program: command.get_program().to_owned(),
             current_dir: command.get_current_dir().map(Path::to_owned),
         });
         let crate_dir = manifest.parent().unwrap_or_else(|| Path::new("."));
+        if command.get_current_dir().is_none() {
+            command.current_dir(crate_dir);
+        }
         // Incremental state is useless for a crate built once.
         command
             .env("CARGO_BUILD_BUILD_DIR", &self.dir)
@@ -517,6 +525,7 @@ pub(crate) fn with_generated_binary(
         let manifest = project_root.join("dist/Cargo.toml");
         // `_build` holds the build slot until the runs are over.
         let (binary, _build) = build_generated_crate(&mut nested_cargo(), &manifest)?;
+        run_records::add(&manifest, Some(&binary), &run_records::Runs::InItsWay);
         check(&binary)
     })
 }
@@ -528,6 +537,7 @@ pub(crate) fn with_generated_binary(
 pub(crate) fn cargo_run_manifest_release(manifest: &Path) -> TestResult<String> {
     let mut build =
         build_generated_artifacts(nested_cargo().arg("build").arg("--release"), manifest)?;
+    run_records::add(manifest, None, &run_records::Runs::Unknown);
     let binary = build.executables.pop().ok_or_else(|| {
         io::Error::other(format!(
             "cargo built {} but reported no binary",
@@ -661,7 +671,11 @@ pub(crate) fn build_generated_tests(
     command: &mut Command,
     manifest: &Path,
 ) -> TestResult<GeneratedBuild> {
-    build_generated_artifacts(command.arg("test").arg("--no-run"), manifest)
+    let build = build_generated_artifacts(command.arg("test").arg("--no-run"), manifest)?;
+    for binary in build.executables() {
+        run_records::add(manifest, Some(binary), &run_records::Runs::InItsWay);
+    }
+    Ok(build)
 }
 
 /// Runs each test binary of `binaries` under [`program_run_limit`] (with
@@ -699,7 +713,10 @@ pub(crate) fn run_generated_tests(
 /// NOTE: Changes to build flags, `CARGO_INCREMENTAL`, or `BuildSlot` settings
 /// here affect generated binaries and MUST bump `CRATE_CACHE_SCHEMA` in
 /// `parity_cache.rs`.
-fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResult<GeneratedBuild> {
+pub(crate) fn build_generated_artifacts(
+    command: &mut Command,
+    manifest: &Path,
+) -> TestResult<GeneratedBuild> {
     parity_cache::stores().ensure_may_run()?;
     let mut slot = BuildSlot::acquire(manifest)?;
     slot.apply(command, manifest);
@@ -742,7 +759,7 @@ fn build_generated_artifacts(command: &mut Command, manifest: &Path) -> TestResu
 fn run_generated_crate_with(
     command: &mut Command,
     manifest: &Path,
-    configure: impl FnOnce(&mut Command),
+    configure: impl Fn(&mut Command),
 ) -> TestResult<String> {
     // `_build` holds the build slot until the run is over.
     let (binary, _build) = build_generated_crate(command, manifest)?;
@@ -757,6 +774,11 @@ fn run_generated_crate_with(
         ))
         .into());
     }
+    run_records::add(
+        manifest,
+        Some(&binary),
+        &run_records::Runs::Once(&configure),
+    );
 
     Ok(String::from_utf8(output.stdout)?)
 }
@@ -1561,6 +1583,8 @@ pub(crate) fn verify_end_to_end_example(name: &str) -> TestResult {
         project_path.join("src/main.ts"),
         fs::read_to_string(&input)?,
     )?;
+    // The allocator and the AVX2 check are the same text in every program:
+    // `build_profile_cli_tests` covers them, and the goldens show the example.
     fs::write(
         project_path.join("Smelt.toml"),
         format!(
@@ -1575,6 +1599,10 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "e2e_{name}"
 build = false
+
+[rust]
+allocator = "system"
+avx2 = false
 "#
         ),
     )?;

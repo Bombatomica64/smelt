@@ -675,7 +675,7 @@ impl<T: SmeltFromUnknown + IntoSmeltUnknown> SmeltSharedErasure for T { fn smelt
 /// and not another object that says the same.
 fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
     match (value, typed) {
-        (SmeltUnknown::Object(object), _) => /*@if linked_stores*/object.store.is_live() || object.store.origin().is_some() || /*@end*/object.contains_key(SMELT_LIVE_HOOK),
+        (SmeltUnknown::Object(object), _) => /*@if linked_stores*/object.store.is_live() || object.store.origin().is_some() || /*@end*//*@if live_containers*/object.contains_key(SMELT_LIVE_HOOK) || /*@end*/false,
         (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => array.live_view().is_some() || ::std::rc::Rc::ptr_eq(&array.values, &list.values),
         _ => true,
     }
@@ -842,6 +842,7 @@ impl SmeltObject {
         self.smelt_adopt_dictionary(dictionary)
     }
 // @smelt:end
+// @smelt:if live_containers
     /// Make this untyped `Map` or `Set` a view of the typed one just converted
     /// from it, whose live erased form is `typed`.
     //~
@@ -862,6 +863,7 @@ impl SmeltObject {
         if held || !whole { smelt_refuse_copied_argument(); return; }
         if let Some(hook) = typed.get(SMELT_LIVE_HOOK) { self.insert(SMELT_LIVE_HOOK, hook); }
     }
+// @smelt:end
 }
 // @smelt:item-end
 
