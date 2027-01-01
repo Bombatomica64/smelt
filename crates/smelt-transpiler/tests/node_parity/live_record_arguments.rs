@@ -1,6 +1,6 @@
 //! A record handed to a parameter of another record type is the same object.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, ensure_stores_among};
 use crate::{build_fixture, run_in_zone, verified_program, verify_node_parity};
 
 /// Rule: a record parameter `o: { v?: T }` or `Slot<T>` takes the caller's own
@@ -41,10 +41,7 @@ fn a_viewed_property_keeps_its_presence() -> TestResult {
 #[test]
 fn a_wider_view_may_store_a_value_of_another_type() -> TestResult {
     let program = verified_program("values_beside_a_property", &[])?;
-    ensure(
-        program.contains("struct NumInner {\n    v: f64,"),
-        "the record's own property keeps its type",
-    )?;
+    ensure_stores_among(&program, "Num", &["v: f64,"])?;
     ensure(
         program.contains("put(&Slot::<SmeltUnion"),
         "a call stating `number | string` keeps it for a record seen in place",

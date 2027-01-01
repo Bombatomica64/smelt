@@ -5459,13 +5459,19 @@ fn smelt_unknown_structural_eq(left: &SmeltUnknown, right: &SmeltUnknown, seen: 
 /// Whether an erased object key is an OWN property for structural comparison.
 fn smelt_is_own_structural_key(key: impl SmeltJsText) -> bool { let key = key.as_js_str(); !key.eq_str_prefix("__smelt_proto:") && !key.eq_str_prefix("__smelt_method:") && !key.eq_str("__smelt_class") }
 
+/// Whether deep equality compares the property `key` of `object`, whose value is `value`.
+fn smelt_is_compared_property(object: &SmeltObject, key: &JsString, value: &SmeltUnknown) -> bool {
+    let of_error = key.eq_str("stack") || (key.eq_str("cause") && matches!(value, SmeltUnknown::Undefined));
+    smelt_is_own_structural_key(key) && !(of_error && object.contains_key("__smelt_error"))
+}
+
 fn smelt_object_structural_eq(left: &SmeltObject, right: &SmeltObject, seen: &mut ::std::collections::HashSet<(usize, usize)>) -> bool {
     if left.contains_key("__smelt_date") || right.contains_key("__smelt_date") { let left_date = smelt_unknown_date_value(&SmeltUnknown::Object(left.clone())); let right_date = smelt_unknown_date_value(&SmeltUnknown::Object(right.clone())); return left_date == right_date || (left_date.is_nan() && right_date.is_nan()); }
     if left.id == right.id { return true; }
     let key = (left.id, right.id);
     if !seen.insert(key) { return true; }
-    let left_entries = left.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
-    let right_own = right.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).count();
+    let left_entries = left.iter().filter(|(key, value)| smelt_is_compared_property(left, key, value)).collect::<Vec<_>>();
+    let right_own = right.iter().filter(|(key, value)| smelt_is_compared_property(right, key, value)).count();
     if left_entries.len() != right_own { return false; }
     left_entries.into_iter().all(|(key, left_value)| right.get(&key).is_some_and(|right_value| smelt_unknown_structural_eq(&left_value, &right_value, seen)))
 }
@@ -5494,7 +5500,7 @@ fn smelt_unknown_stable_hash_key(value: &SmeltUnknown) -> u64 {
 
 fn smelt_object_structural_hash<H: ::std::hash::Hasher>(object: &SmeltObject, state: &mut H, seen: &mut ::std::collections::HashSet<usize>) {
     if !seen.insert(object.id) { 255_u8.hash(state); return; }
-    let mut entries = object.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
+    let mut entries = object.iter().filter(|(key, value)| smelt_is_compared_property(object, key, value)).collect::<Vec<_>>();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     entries.len().hash(state);
     for (key, value) in entries { key.hash(state); smelt_unknown_structural_hash(&value, state, seen); }
@@ -6294,9 +6300,8 @@ impl SmeltRegExp {
         self.find_all(&regex, units, 0)
     }
     pub fn match_string(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
-        let haystack = haystack.as_js_str();
         if !self.has_flag('g') { return self.exec(haystack); }
-        self.match_all_strings(haystack).map(|matches| SmeltMatch::from_global_matches(matches, haystack))
+        self.match_all_strings(&haystack).map(|matches| SmeltMatch::from_global_matches(matches, &haystack))
     }
     pub fn match_all_strings(&self, haystack: impl SmeltJsText) -> Option<Vec<JsString>> {
         let haystack = haystack.as_js_str();
@@ -6327,22 +6332,24 @@ impl SmeltRegExp {
         pieces
     }
     pub fn replace_string(&self, haystack: impl SmeltJsText, replacement: impl SmeltJsText) -> JsString {
-        let haystack = haystack.as_js_str(); let replacement = replacement.as_js_str();
+        let replacement = replacement.as_js_str();
         let units = haystack.units();
-        self.replace_found(units, |matched, output| {
+        self.replace_found(&haystack, |matched, output| {
             let named = |name: &str| matched.named_group(name);
             let has_names = matched.named_groups().next().is_some();
             smelt_js_substitution(replacement.units(), units, matched.range(), &matched.captures, has_names.then_some(&named as &dyn Fn(&str) -> Option<::std::ops::Range<usize>>), output);
         })
     }
     pub fn replace_with(&self, haystack: impl SmeltJsText, mut replacer: impl FnMut(&SmeltMatch) -> JsString) -> JsString {
-        let haystack = haystack.as_js_str();
-        self.replace_found(haystack.units(), |matched, output| output.extend_from_slice(replacer(&SmeltMatch::from_regress(matched, haystack, false)).units()))
+        self.replace_found(&haystack, |matched, output| output.extend_from_slice(replacer(&SmeltMatch::from_regress(matched, &haystack, false)).units()))
     }
-    fn replace_found(&self, units: &[u16], mut write: impl FnMut(&regress::Match, &mut Vec<u16>)) -> JsString {
+    fn replace_found(&self, haystack: impl SmeltJsText, mut write: impl FnMut(&regress::Match, &mut Vec<u16>)) -> JsString {
+        let units = haystack.units();
+        let matches = self.find_replaced(units);
+        if matches.is_empty() { return haystack.to_js_string(); }
         let mut output = Vec::with_capacity(units.len());
         let mut last_end = 0usize;
-        for matched in &self.find_replaced(units) {
+        for matched in &matches {
             output.extend_from_slice(units.get(last_end..matched.start()).unwrap_or(&[]));
             write(matched, &mut output);
             last_end = matched.end();
@@ -6351,15 +6358,12 @@ impl SmeltRegExp {
         JsString::from_units(&output)
     }
     pub fn exec(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
-        let haystack = haystack.as_js_str();
-        let units = haystack.units();
-        let found = self.find_next(&self.compiled(), units)?;
+        let found = self.find_next(&self.compiled(), haystack.units())?;
         Some(SmeltMatch::from_regress(&found, haystack, self.has_flag('d')))
     }
     pub fn match_all_indices(&self, haystack: impl SmeltJsText) -> Vec<SmeltMatch> {
-        let haystack = haystack.as_js_str();
         let regex = self.compiled();
-        self.find_all(&regex, haystack.units(), *self.last_index.borrow()).iter().map(|found| SmeltMatch::from_regress(found, haystack, self.has_flag('d'))).collect::<Vec<_>>()
+        self.find_all(&regex, haystack.units(), *self.last_index.borrow()).iter().map(|found| SmeltMatch::from_regress(found, &haystack, self.has_flag('d'))).collect::<Vec<_>>()
     }
     pub fn search_index(&self, haystack: impl SmeltJsText) -> Option<usize> {
         let haystack = haystack.as_js_str();
@@ -6371,8 +6375,7 @@ impl SmeltRegExp {
         self.search_index(haystack).is_some()
     }
     pub fn test(&self, haystack: impl SmeltJsText) -> bool {
-        let haystack = haystack.as_js_str();
-        self.exec(haystack).is_some()
+        self.find_next(&self.compiled(), haystack.units()).is_some()
     }
 }
 
@@ -6434,7 +6437,6 @@ impl PartialEq for SmeltMatch { fn eq(&self, other: &Self) -> bool { self.groups
 #[allow(dead_code)]
 impl SmeltMatch {
     fn from_regress(found: &regress::Match, input: impl SmeltJsText, spans: bool) -> Self {
-        let input = input.as_js_str();
         let units = input.units();
         let text = |range: ::std::ops::Range<usize>| JsString::from_units(units.get(range).unwrap_or(&[]));
         let ranges = ::std::iter::once(Some(found.range())).chain(found.captures.iter().cloned()).collect::<Vec<_>>();
@@ -6453,7 +6455,6 @@ impl SmeltMatch {
         Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(groups), named: ::std::rc::Rc::new(named), match_index: Some(found.start()), input: input.to_js_string(), spans }
     }
     fn from_global_matches(matches: Vec<JsString>, input: impl SmeltJsText) -> Self {
-        let input = input.as_js_str();
         Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(matches.into_iter().map(Some).collect()), named: ::std::rc::Rc::default(), match_index: None, input: input.to_js_string(), spans: None }
     }
     pub fn to_array_view(&self) -> SmeltList<Option<JsString>> {
@@ -6946,12 +6947,13 @@ impl SmeltFromUnknown for Brand {
 }
 
 #[allow(dead_code)]
-struct Counter(::std::rc::Rc<::std::cell::RefCell<CounterInner>>);
-#[derive(Debug, Default)]
+struct Counter(::std::rc::Rc<CounterShared>);
 #[allow(dead_code)]
-struct CounterInner {
-    total: f64,
+struct CounterShared {
+    total: ::std::cell::Cell<f64>,
 }
+impl Default for CounterShared { fn default() -> Self { Self { total: ::std::cell::Cell::new(0.0) } } }
+impl ::std::fmt::Debug for CounterShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("Counter").field("total", &self.total.get()).finish() } }
 impl Clone for Counter {
     fn clone(&self) -> Self {
         Counter(::std::rc::Rc::clone(&self.0))
@@ -6965,12 +6967,12 @@ impl PartialEq for Counter {
 smelt_key_by_erasure!(Counter);
 impl Default for Counter {
     fn default() -> Self {
-        Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner::default())))
+        Counter(::std::rc::Rc::new(CounterShared::default()))
     }
 }
 impl ::std::fmt::Debug for Counter {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Counter` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -6981,12 +6983,12 @@ impl SmeltLiveObject for Counter {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "total" { smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.borrow().total as f64))); }
+        if key == "total" { smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.total.get() as f64))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "total" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().total = smelt_field_value; return Ok(()); }
+        if key == "total" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.total.set(smelt_field_value); return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -6994,7 +6996,7 @@ impl SmeltLiveObject for Counter {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.borrow().total as f64)));
+        smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.total.get() as f64)));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7015,7 +7017,7 @@ impl SmeltFromUnknown for Counter {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Counter", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "total") { smelt_result.0.borrow_mut().total = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Counter", "total"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "total") { smelt_result.0.total.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Counter", "total"); }
         smelt_result
     }
 }
@@ -7077,20 +7079,20 @@ smelt_local.block_on(&smelt_runtime, async move {
 
 impl Counter {
     fn new() -> Self {
-    let mut this: Self = Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner { total: 0.0 })));
-    this.0.borrow_mut().total = 0.0;
+    let mut this: Self = Counter(::std::rc::Rc::new(CounterShared { total: ::std::cell::Cell::new(0.0) }));
+    this.0.total.set(0.0);
     return this;
     }
     fn bump(&self) -> f64 {
-    let _smelt_tmp_1: f64 = add__module_main(self.0.borrow().total, Some(2.0));
-    self.0.borrow_mut().total = _smelt_tmp_1;
-    let _smelt_tmp_2: f64 = add__module_main(self.0.borrow().total, None::<f64>);
+    let _smelt_tmp_1: f64 = add__module_main(self.0.total.get(), Some(2.0));
+    self.0.total.set(_smelt_tmp_1);
+    let _smelt_tmp_2: f64 = add__module_main(self.0.total.get(), None::<f64>);
     return _smelt_tmp_2;
     }
     fn __smelt_get_label(&self) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_4: SmeltList<JsString>;
-    let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(self.0.borrow().total));
+    let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(self.0.total.get()));
     let _smelt_tmp_2: f64 = fact__module_main(4.0);
     _smelt_tmp_3 = JsString::from(smelt_number_to_string(_smelt_tmp_2));
     _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_1, _smelt_tmp_3]; smelt_list_items });
@@ -7098,7 +7100,7 @@ impl Counter {
     return _smelt_tmp_5;
     }
     fn reply(&self) -> SmeltUnion3 {
-    let _smelt_tmp_1: JsString = smelt_text!("ok:").clone() + &JsString::from(smelt_number_to_string(self.0.borrow().total));
+    let _smelt_tmp_1: JsString = smelt_text!("ok:").clone() + &JsString::from(smelt_number_to_string(self.0.total.get()));
     let _smelt_tmp_2: SmeltResponse = respond__module_main(_smelt_tmp_1, Some(201.0));
     return SmeltUnion3::M0(_smelt_tmp_2);
     }
@@ -7115,7 +7117,7 @@ impl Counter {
 
 // ==== source_main.rs
 // @generated by smelt. Do not edit by hand.
-// source: <example>/src/main.ts
+// source: src/main.ts
 #![allow(dead_code, non_snake_case, unused_imports, unused_variables)]
 
 use super::*;

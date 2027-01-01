@@ -158,7 +158,7 @@ interface Two { code: 2; at: string }
 type From = Half | number;
 type To = One | Two | number;",
     );
-    assert_eq!(text.matches(".code == ").count(), 1, "{text}");
+    assert_eq!(text.matches(".code.get() == ").count(), 1, "{text}");
     assert_eq!(excluded(&text), 0, "`1` and `2` are all there is: {text}");
 }
 

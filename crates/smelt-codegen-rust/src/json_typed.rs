@@ -80,6 +80,8 @@ pub(crate) struct JsonField {
     pub key: String,
     /// The Rust field identifier.
     pub rust_name: String,
+    /// The field has a `Cell` of its own (`crate::record_cell`).
+    pub own_cell: Option<String>,
     /// The field's type.
     pub ty: TypeId,
     /// The field holds `null` when its `Option` is empty, and the record's
@@ -279,6 +281,11 @@ pub(crate) fn record_json_fields(
         written.push(JsonField {
             key,
             rust_name: context.names().field(mir, field.name).into_string(),
+            own_cell: context.cell_fields().path(
+                owner,
+                field.name,
+                &context.names().field_text(mir, field.name),
+            ),
             // A nullable field writes its present value through its own impl.
             ty: match mir.types.get(field.ty) {
                 Some(Type::Optional(inner, _)) if nullable => *inner,
@@ -406,12 +413,17 @@ pub(crate) fn record_write_method_text(
     };
     match (storage, json_extras) {
         (JsonRecordStorage::Live, _) => text.push_str(
-            "    if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }\n    let _ = smelt_key;\n    let smelt_inner = self.0.borrow();\n",
+            "    if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }\n    let _ = smelt_key;\n",
         ),
         (JsonRecordStorage::Value { .. }, Some(extras)) => text.push_str(&format!(
             "    if self.{extras}.entries().iter().any(|(smelt_extra, _)| smelt_extra.smelt_array_index().is_some()) {{ return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }}\n"
         )),
         (JsonRecordStorage::Value { .. }, None) => text.push_str("    let _ = smelt_key;\n"),
+    }
+    if matches!(storage, JsonRecordStorage::Live)
+        && !fields.iter().all(|field| field.own_cell.is_some())
+    {
+        text.push_str("    let smelt_inner = self.0.borrow();\n");
     }
     text.push_str("    out.push('{');\n    let mut smelt_first = true;\n");
     for field in fields {
@@ -420,7 +432,9 @@ pub(crate) fn record_write_method_text(
         } else {
             "smelt_json_field"
         };
-        let place = if field.presence {
+        let place = if let Some(own) = &field.own_cell {
+            format!("&self.0.{own}.get()")
+        } else if field.presence {
             format!("{receiver}.{}.value()", field.rust_name)
         } else {
             format!("&{receiver}.{}", field.rust_name)
@@ -474,6 +488,7 @@ mod tests {
                 JsonField {
                     key: "id".to_owned(),
                     rust_name: "id".to_owned(),
+                    own_cell: None,
                     ty: TypeId(0),
                     nullable: false,
                     presence: false,
@@ -481,6 +496,7 @@ mod tests {
                 JsonField {
                     key: "note".to_owned(),
                     rust_name: "note".to_owned(),
+                    own_cell: None,
                     ty: TypeId(0),
                     nullable: true,
                     presence: false,

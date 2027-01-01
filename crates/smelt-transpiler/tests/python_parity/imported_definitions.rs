@@ -4,7 +4,7 @@
 use std::fs;
 
 use super::class_methods_across_modules::{MANIFEST, verified_modules};
-use crate::common::{TempProject, TestResult, ensure, smelt_in};
+use crate::common::{BUILD, TempProject, TestResult, ensure, smelt_in};
 
 /// Behaviour, against `CPython`: functions of another module that are lowered
 /// for the types they are called with (abstract collections, bounds,
@@ -66,7 +66,7 @@ fn a_function_no_module_calls_is_reported() -> TestResult {
         "class Item:\n    def __init__(self, n: int) -> None:\n        self.n = n\n\n\ndef made(of: type[Item]) -> int:\n    return of(3).n\n",
     )?;
     fs::write(root.join("src/main.py"), "import lib\n\nprint(1)\n")?;
-    let reported = smelt_in(root, &["build"])
+    let reported = smelt_in(root, BUILD)
         .err()
         .map_or_else(String::new, |error| error.to_string());
     ensure(
@@ -77,7 +77,7 @@ fn a_function_no_module_calls_is_reported() -> TestResult {
         root.join("src/main.py"),
         "from lib import Item, made\n\nprint(made(Item))\n",
     )?;
-    smelt_in(root, &["build"]).map(|_| ())
+    smelt_in(root, BUILD).map(|_| ())
 }
 
 /// Behaviour, against `CPython`: a class given to a function as `lib.Item`,

@@ -44,13 +44,11 @@ pub(crate) fn value_text(
         .fields
         .iter()
         .find(|field| mir.symbols.get(field.name) == Some("value"))?;
-    let name = context.names().field_text(mir, field.name);
-    let instance = if context.is_reference_class(class.name) {
-        format!("{member}.0.borrow()")
+    Some(if context.is_reference_class(class.name) {
+        crate::record_cell::read_place(mir, context, class.name, &format!("{member}.0"), field.name)
     } else {
-        member.to_owned()
-    };
-    Some(format!("{instance}.{name}"))
+        format!("{member}.{}", context.names().field_text(mir, field.name))
+    })
 }
 
 /// `SmeltPyTyped::from_py_key` of an `IntEnum` or a `StrEnum`: `1` finds the

@@ -249,9 +249,9 @@ interned types
   t10 = UnsupportedPathError
   t11 = Optional<String>
   t12 = Optional<Unknown>
-  t13 = Bool
-  t14 = None
-  t15 = fn(String) -> RegExp
+  t13 = None
+  t14 = fn(String) -> RegExp
+  t15 = Bool
   t16 = fn(String, String) -> String
   t17 = Uint8Array
   t18 = fn() -> String

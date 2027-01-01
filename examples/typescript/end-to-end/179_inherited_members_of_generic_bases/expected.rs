@@ -5524,13 +5524,19 @@ fn smelt_unknown_structural_eq(left: &SmeltUnknown, right: &SmeltUnknown, seen: 
 /// Whether an erased object key is an OWN property for structural comparison.
 fn smelt_is_own_structural_key(key: impl SmeltJsText) -> bool { let key = key.as_js_str(); !key.eq_str_prefix("__smelt_proto:") && !key.eq_str_prefix("__smelt_method:") && !key.eq_str("__smelt_class") }
 
+/// Whether deep equality compares the property `key` of `object`, whose value is `value`.
+fn smelt_is_compared_property(object: &SmeltObject, key: &JsString, value: &SmeltUnknown) -> bool {
+    let of_error = key.eq_str("stack") || (key.eq_str("cause") && matches!(value, SmeltUnknown::Undefined));
+    smelt_is_own_structural_key(key) && !(of_error && object.contains_key("__smelt_error"))
+}
+
 fn smelt_object_structural_eq(left: &SmeltObject, right: &SmeltObject, seen: &mut ::std::collections::HashSet<(usize, usize)>) -> bool {
     if left.contains_key("__smelt_date") || right.contains_key("__smelt_date") { let left_date = smelt_unknown_date_value(&SmeltUnknown::Object(left.clone())); let right_date = smelt_unknown_date_value(&SmeltUnknown::Object(right.clone())); return left_date == right_date || (left_date.is_nan() && right_date.is_nan()); }
     if left.id == right.id { return true; }
     let key = (left.id, right.id);
     if !seen.insert(key) { return true; }
-    let left_entries = left.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
-    let right_own = right.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).count();
+    let left_entries = left.iter().filter(|(key, value)| smelt_is_compared_property(left, key, value)).collect::<Vec<_>>();
+    let right_own = right.iter().filter(|(key, value)| smelt_is_compared_property(right, key, value)).count();
     if left_entries.len() != right_own { return false; }
     left_entries.into_iter().all(|(key, left_value)| right.get(&key).is_some_and(|right_value| smelt_unknown_structural_eq(&left_value, &right_value, seen)))
 }
@@ -5559,7 +5565,7 @@ fn smelt_unknown_stable_hash_key(value: &SmeltUnknown) -> u64 {
 
 fn smelt_object_structural_hash<H: ::std::hash::Hasher>(object: &SmeltObject, state: &mut H, seen: &mut ::std::collections::HashSet<usize>) {
     if !seen.insert(object.id) { 255_u8.hash(state); return; }
-    let mut entries = object.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
+    let mut entries = object.iter().filter(|(key, value)| smelt_is_compared_property(object, key, value)).collect::<Vec<_>>();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     entries.len().hash(state);
     for (key, value) in entries { key.hash(state); smelt_unknown_structural_hash(&value, state, seen); }
@@ -6247,9 +6253,8 @@ impl SmeltRegExp {
         self.find_all(&regex, units, 0)
     }
     pub fn match_string(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
-        let haystack = haystack.as_js_str();
         if !self.has_flag('g') { return self.exec(haystack); }
-        self.match_all_strings(haystack).map(|matches| SmeltMatch::from_global_matches(matches, haystack))
+        self.match_all_strings(&haystack).map(|matches| SmeltMatch::from_global_matches(matches, &haystack))
     }
     pub fn match_all_strings(&self, haystack: impl SmeltJsText) -> Option<Vec<JsString>> {
         let haystack = haystack.as_js_str();
@@ -6280,22 +6285,24 @@ impl SmeltRegExp {
         pieces
     }
     pub fn replace_string(&self, haystack: impl SmeltJsText, replacement: impl SmeltJsText) -> JsString {
-        let haystack = haystack.as_js_str(); let replacement = replacement.as_js_str();
+        let replacement = replacement.as_js_str();
         let units = haystack.units();
-        self.replace_found(units, |matched, output| {
+        self.replace_found(&haystack, |matched, output| {
             let named = |name: &str| matched.named_group(name);
             let has_names = matched.named_groups().next().is_some();
             smelt_js_substitution(replacement.units(), units, matched.range(), &matched.captures, has_names.then_some(&named as &dyn Fn(&str) -> Option<::std::ops::Range<usize>>), output);
         })
     }
     pub fn replace_with(&self, haystack: impl SmeltJsText, mut replacer: impl FnMut(&SmeltMatch) -> JsString) -> JsString {
-        let haystack = haystack.as_js_str();
-        self.replace_found(haystack.units(), |matched, output| output.extend_from_slice(replacer(&SmeltMatch::from_regress(matched, haystack, false)).units()))
+        self.replace_found(&haystack, |matched, output| output.extend_from_slice(replacer(&SmeltMatch::from_regress(matched, &haystack, false)).units()))
     }
-    fn replace_found(&self, units: &[u16], mut write: impl FnMut(&regress::Match, &mut Vec<u16>)) -> JsString {
+    fn replace_found(&self, haystack: impl SmeltJsText, mut write: impl FnMut(&regress::Match, &mut Vec<u16>)) -> JsString {
+        let units = haystack.units();
+        let matches = self.find_replaced(units);
+        if matches.is_empty() { return haystack.to_js_string(); }
         let mut output = Vec::with_capacity(units.len());
         let mut last_end = 0usize;
-        for matched in &self.find_replaced(units) {
+        for matched in &matches {
             output.extend_from_slice(units.get(last_end..matched.start()).unwrap_or(&[]));
             write(matched, &mut output);
             last_end = matched.end();
@@ -6304,15 +6311,12 @@ impl SmeltRegExp {
         JsString::from_units(&output)
     }
     pub fn exec(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
-        let haystack = haystack.as_js_str();
-        let units = haystack.units();
-        let found = self.find_next(&self.compiled(), units)?;
+        let found = self.find_next(&self.compiled(), haystack.units())?;
         Some(SmeltMatch::from_regress(&found, haystack, self.has_flag('d')))
     }
     pub fn match_all_indices(&self, haystack: impl SmeltJsText) -> Vec<SmeltMatch> {
-        let haystack = haystack.as_js_str();
         let regex = self.compiled();
-        self.find_all(&regex, haystack.units(), *self.last_index.borrow()).iter().map(|found| SmeltMatch::from_regress(found, haystack, self.has_flag('d'))).collect::<Vec<_>>()
+        self.find_all(&regex, haystack.units(), *self.last_index.borrow()).iter().map(|found| SmeltMatch::from_regress(found, &haystack, self.has_flag('d'))).collect::<Vec<_>>()
     }
     pub fn search_index(&self, haystack: impl SmeltJsText) -> Option<usize> {
         let haystack = haystack.as_js_str();
@@ -6324,8 +6328,7 @@ impl SmeltRegExp {
         self.search_index(haystack).is_some()
     }
     pub fn test(&self, haystack: impl SmeltJsText) -> bool {
-        let haystack = haystack.as_js_str();
-        self.exec(haystack).is_some()
+        self.find_next(&self.compiled(), haystack.units()).is_some()
     }
 }
 
@@ -6387,7 +6390,6 @@ impl PartialEq for SmeltMatch { fn eq(&self, other: &Self) -> bool { self.groups
 #[allow(dead_code)]
 impl SmeltMatch {
     fn from_regress(found: &regress::Match, input: impl SmeltJsText, spans: bool) -> Self {
-        let input = input.as_js_str();
         let units = input.units();
         let text = |range: ::std::ops::Range<usize>| JsString::from_units(units.get(range).unwrap_or(&[]));
         let ranges = ::std::iter::once(Some(found.range())).chain(found.captures.iter().cloned()).collect::<Vec<_>>();
@@ -6406,7 +6408,6 @@ impl SmeltMatch {
         Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(groups), named: ::std::rc::Rc::new(named), match_index: Some(found.start()), input: input.to_js_string(), spans }
     }
     fn from_global_matches(matches: Vec<JsString>, input: impl SmeltJsText) -> Self {
-        let input = input.as_js_str();
         Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(matches.into_iter().map(Some).collect()), named: ::std::rc::Rc::default(), match_index: None, input: input.to_js_string(), spans: None }
     }
     pub fn to_array_view(&self) -> SmeltList<Option<JsString>> {
@@ -6630,6 +6631,8 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFr
 #[allow(dead_code)]
 struct Base<T>(::std::rc::Rc<dyn BaseSmeltCell<T>>);
 #[allow(dead_code)]
+type BaseShared<T> = ::std::cell::RefCell<BaseInner<T>>;
+#[allow(dead_code)]
 struct BaseInner<T> {
     items: SmeltList<T>,
     _smelt_phantom: ::std::marker::PhantomData<(T)>,
@@ -6650,7 +6653,7 @@ impl<T> ::std::fmt::Debug for BaseInner<T> {
 /// Any instance of `Base` or of a class extending it, viewed as a `Base`.
 #[allow(dead_code, non_snake_case)]
 trait BaseSmeltCell<T> { fn borrow(&self) -> ::std::cell::Ref<'_, BaseInner<T>>; fn borrow_mut(&self) -> ::std::cell::RefMut<'_, BaseInner<T>>; fn try_borrow(&self) -> Result<::std::cell::Ref<'_, BaseInner<T>>, ::std::cell::BorrowError>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_class_name(&self) -> &'static str; fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown; }
-impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> BaseSmeltCell<T> for ::std::cell::RefCell<BaseInner<T>> { fn borrow(&self) -> ::std::cell::Ref<'_, BaseInner<T>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &BaseInner<T> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, BaseInner<T>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut BaseInner<T> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, BaseInner<T>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &BaseInner<T> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Base" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Base::<T>(self).__smelt_own_into_smelt_unknown() } }
+impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> BaseSmeltCell<T> for BaseShared<T> { fn borrow(&self) -> ::std::cell::Ref<'_, BaseInner<T>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &BaseInner<T> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, BaseInner<T>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut BaseInner<T> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, BaseInner<T>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &BaseInner<T> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Base" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Base::<T>(self).__smelt_own_into_smelt_unknown() } }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Clone for Base<T> {
     fn clone(&self) -> Self {
         Base(::std::rc::Rc::clone(&self.0))
@@ -6664,7 +6667,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Partial
 smelt_key_by_erasure!({ T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static } Base<T>);
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Default for Base<T> {
     fn default() -> Self {
-        Base(::std::rc::Rc::new(::std::cell::RefCell::new(BaseInner::default())))
+        Base(::std::rc::Rc::new(BaseShared::default()))
     }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> ::std::fmt::Debug for Base<T> {
@@ -6725,6 +6728,8 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFr
 #[allow(dead_code)]
 struct Middle<T>(::std::rc::Rc<dyn MiddleSmeltCell<T>>);
 #[allow(dead_code)]
+type MiddleShared<T> = ::std::cell::RefCell<MiddleInner<T>>;
+#[allow(dead_code)]
 struct MiddleInner<T> {
     __smelt_base: BaseInner<SmeltList<T>>,
     _smelt_phantom: ::std::marker::PhantomData<(T)>,
@@ -6747,8 +6752,8 @@ impl<T> ::std::ops::DerefMut for MiddleInner<T> { fn deref_mut(&mut self) -> &mu
 /// Any instance of `Middle` or of a class extending it, viewed as a `Middle`.
 #[allow(dead_code, non_snake_case)]
 trait MiddleSmeltCell<T> { fn borrow(&self) -> ::std::cell::Ref<'_, MiddleInner<T>>; fn borrow_mut(&self) -> ::std::cell::RefMut<'_, MiddleInner<T>>; fn try_borrow(&self) -> Result<::std::cell::Ref<'_, MiddleInner<T>>, ::std::cell::BorrowError>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_class_name(&self) -> &'static str; fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown; fn smelt_as_Base(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn BaseSmeltCell<SmeltList<T>>>; }
-impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> MiddleSmeltCell<T> for ::std::cell::RefCell<MiddleInner<T>> { fn borrow(&self) -> ::std::cell::Ref<'_, MiddleInner<T>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &MiddleInner<T> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, MiddleInner<T>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut MiddleInner<T> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, MiddleInner<T>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &MiddleInner<T> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Middle" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Middle::<T>(self).__smelt_own_into_smelt_unknown() } fn smelt_as_Base(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn BaseSmeltCell<SmeltList<T>>> { self } }
-impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> BaseSmeltCell<SmeltList<T>> for ::std::cell::RefCell<MiddleInner<T>> { fn borrow(&self) -> ::std::cell::Ref<'_, BaseInner<SmeltList<T>>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &BaseInner<SmeltList<T>> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, BaseInner<SmeltList<T>>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut BaseInner<SmeltList<T>> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, BaseInner<SmeltList<T>>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &BaseInner<SmeltList<T>> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Middle" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Middle::<T>(self).__smelt_own_into_smelt_unknown() } }
+impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> MiddleSmeltCell<T> for MiddleShared<T> { fn borrow(&self) -> ::std::cell::Ref<'_, MiddleInner<T>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &MiddleInner<T> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, MiddleInner<T>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut MiddleInner<T> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, MiddleInner<T>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &MiddleInner<T> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Middle" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Middle::<T>(self).__smelt_own_into_smelt_unknown() } fn smelt_as_Base(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn BaseSmeltCell<SmeltList<T>>> { self } }
+impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> BaseSmeltCell<SmeltList<T>> for MiddleShared<T> { fn borrow(&self) -> ::std::cell::Ref<'_, BaseInner<SmeltList<T>>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &BaseInner<SmeltList<T>> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, BaseInner<SmeltList<T>>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut BaseInner<SmeltList<T>> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, BaseInner<SmeltList<T>>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &BaseInner<SmeltList<T>> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Middle" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Middle::<T>(self).__smelt_own_into_smelt_unknown() } }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Clone for Middle<T> {
     fn clone(&self) -> Self {
         Middle(::std::rc::Rc::clone(&self.0))
@@ -6762,7 +6767,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Partial
 smelt_key_by_erasure!({ T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static } Middle<T>);
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Default for Middle<T> {
     fn default() -> Self {
-        Middle(::std::rc::Rc::new(::std::cell::RefCell::new(MiddleInner::default())))
+        Middle(::std::rc::Rc::new(MiddleShared::default()))
     }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> ::std::fmt::Debug for Middle<T> {
@@ -6821,7 +6826,9 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFr
 }
 
 #[allow(dead_code)]
-struct Leaf(::std::rc::Rc<::std::cell::RefCell<LeafInner>>);
+struct Leaf(::std::rc::Rc<LeafShared>);
+#[allow(dead_code)]
+type LeafShared = ::std::cell::RefCell<LeafInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct LeafInner {
@@ -6829,8 +6836,8 @@ struct LeafInner {
 }
 impl ::std::ops::Deref for LeafInner { type Target = MiddleInner<JsString>; fn deref(&self) -> &Self::Target { &self.__smelt_base } }
 impl ::std::ops::DerefMut for LeafInner { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.__smelt_base } }
-impl MiddleSmeltCell<JsString> for ::std::cell::RefCell<LeafInner> { fn borrow(&self) -> ::std::cell::Ref<'_, MiddleInner<JsString>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &MiddleInner<JsString> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, MiddleInner<JsString>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut MiddleInner<JsString> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, MiddleInner<JsString>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &MiddleInner<JsString> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Leaf" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Leaf(self).__smelt_own_into_smelt_unknown() } fn smelt_as_Base(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn BaseSmeltCell<SmeltList<JsString>>> { self } }
-impl BaseSmeltCell<SmeltList<JsString>> for ::std::cell::RefCell<LeafInner> { fn borrow(&self) -> ::std::cell::Ref<'_, BaseInner<SmeltList<JsString>>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &BaseInner<SmeltList<JsString>> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, BaseInner<SmeltList<JsString>>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut BaseInner<SmeltList<JsString>> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, BaseInner<SmeltList<JsString>>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &BaseInner<SmeltList<JsString>> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Leaf" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Leaf(self).__smelt_own_into_smelt_unknown() } }
+impl MiddleSmeltCell<JsString> for LeafShared { fn borrow(&self) -> ::std::cell::Ref<'_, MiddleInner<JsString>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &MiddleInner<JsString> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, MiddleInner<JsString>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut MiddleInner<JsString> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, MiddleInner<JsString>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &MiddleInner<JsString> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Leaf" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Leaf(self).__smelt_own_into_smelt_unknown() } fn smelt_as_Base(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn BaseSmeltCell<SmeltList<JsString>>> { self } }
+impl BaseSmeltCell<SmeltList<JsString>> for LeafShared { fn borrow(&self) -> ::std::cell::Ref<'_, BaseInner<SmeltList<JsString>>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &BaseInner<SmeltList<JsString>> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, BaseInner<SmeltList<JsString>>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut BaseInner<SmeltList<JsString>> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, BaseInner<SmeltList<JsString>>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &BaseInner<SmeltList<JsString>> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Leaf" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Leaf(self).__smelt_own_into_smelt_unknown() } }
 impl Clone for Leaf {
     fn clone(&self) -> Self {
         Leaf(::std::rc::Rc::clone(&self.0))
@@ -6844,7 +6851,7 @@ impl PartialEq for Leaf {
 smelt_key_by_erasure!(Leaf);
 impl Default for Leaf {
     fn default() -> Self {
-        Leaf(::std::rc::Rc::new(::std::cell::RefCell::new(LeafInner::default())))
+        Leaf(::std::rc::Rc::new(LeafShared::default()))
     }
 }
 impl ::std::fmt::Debug for Leaf {
@@ -6900,7 +6907,9 @@ impl SmeltFromUnknown for Leaf {
 }
 
 #[allow(dead_code)]
-struct Nums(::std::rc::Rc<::std::cell::RefCell<NumsInner>>);
+struct Nums(::std::rc::Rc<NumsShared>);
+#[allow(dead_code)]
+type NumsShared = ::std::cell::RefCell<NumsInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct NumsInner {
@@ -6908,7 +6917,7 @@ struct NumsInner {
 }
 impl ::std::ops::Deref for NumsInner { type Target = BaseInner<f64>; fn deref(&self) -> &Self::Target { &self.__smelt_base } }
 impl ::std::ops::DerefMut for NumsInner { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.__smelt_base } }
-impl BaseSmeltCell<f64> for ::std::cell::RefCell<NumsInner> { fn borrow(&self) -> ::std::cell::Ref<'_, BaseInner<f64>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &BaseInner<f64> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, BaseInner<f64>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut BaseInner<f64> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, BaseInner<f64>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &BaseInner<f64> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Nums" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Nums(self).__smelt_own_into_smelt_unknown() } }
+impl BaseSmeltCell<f64> for NumsShared { fn borrow(&self) -> ::std::cell::Ref<'_, BaseInner<f64>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &BaseInner<f64> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, BaseInner<f64>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut BaseInner<f64> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, BaseInner<f64>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &BaseInner<f64> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Nums" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Nums(self).__smelt_own_into_smelt_unknown() } }
 impl Clone for Nums {
     fn clone(&self) -> Self {
         Nums(::std::rc::Rc::clone(&self.0))
@@ -6922,7 +6931,7 @@ impl PartialEq for Nums {
 smelt_key_by_erasure!(Nums);
 impl Default for Nums {
     fn default() -> Self {
-        Nums(::std::rc::Rc::new(::std::cell::RefCell::new(NumsInner::default())))
+        Nums(::std::rc::Rc::new(NumsShared::default()))
     }
 }
 impl ::std::fmt::Debug for Nums {
@@ -6980,6 +6989,8 @@ impl SmeltFromUnknown for Nums {
 #[allow(dead_code)]
 struct Parser<T>(::std::rc::Rc<dyn ParserSmeltCell<T>>);
 #[allow(dead_code)]
+type ParserShared<T> = ::std::cell::RefCell<ParserInner<T>>;
+#[allow(dead_code)]
 struct ParserInner<T> {
     parse: ::std::rc::Rc<dyn Fn(JsString) -> ParseResult<T>>,
     _smelt_phantom: ::std::marker::PhantomData<(T)>,
@@ -7000,7 +7011,7 @@ impl<T> ::std::fmt::Debug for ParserInner<T> {
 /// Any instance of `Parser` or of a class extending it, viewed as a `Parser`.
 #[allow(dead_code, non_snake_case)]
 trait ParserSmeltCell<T> { fn borrow(&self) -> ::std::cell::Ref<'_, ParserInner<T>>; fn borrow_mut(&self) -> ::std::cell::RefMut<'_, ParserInner<T>>; fn try_borrow(&self) -> Result<::std::cell::Ref<'_, ParserInner<T>>, ::std::cell::BorrowError>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_class_name(&self) -> &'static str; fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown; }
-impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> ParserSmeltCell<T> for ::std::cell::RefCell<ParserInner<T>> { fn borrow(&self) -> ::std::cell::Ref<'_, ParserInner<T>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &ParserInner<T> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, ParserInner<T>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut ParserInner<T> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, ParserInner<T>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &ParserInner<T> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Parser" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Parser::<T>(self).__smelt_own_into_smelt_unknown() } }
+impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> ParserSmeltCell<T> for ParserShared<T> { fn borrow(&self) -> ::std::cell::Ref<'_, ParserInner<T>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &ParserInner<T> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, ParserInner<T>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut ParserInner<T> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, ParserInner<T>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &ParserInner<T> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Parser" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { Parser::<T>(self).__smelt_own_into_smelt_unknown() } }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Clone for Parser<T> {
     fn clone(&self) -> Self {
         Parser(::std::rc::Rc::clone(&self.0))
@@ -7014,7 +7025,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Partial
 smelt_key_by_erasure!({ T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static } Parser<T>);
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Default for Parser<T> {
     fn default() -> Self {
-        Parser(::std::rc::Rc::new(::std::cell::RefCell::new(ParserInner::default())))
+        Parser(::std::rc::Rc::new(ParserShared::default()))
     }
 }
 impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> ::std::fmt::Debug for Parser<T> {
@@ -7078,7 +7089,9 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltFr
 }
 
 #[allow(dead_code)]
-struct YearParser(::std::rc::Rc<::std::cell::RefCell<YearParserInner>>);
+struct YearParser(::std::rc::Rc<YearParserShared>);
+#[allow(dead_code)]
+type YearParserShared = ::std::cell::RefCell<YearParserInner>;
 #[allow(dead_code)]
 struct YearParserInner {
     __smelt_base: ParserInner<f64>,
@@ -7097,7 +7110,7 @@ impl ::std::fmt::Debug for YearParserInner {
 }
 impl ::std::ops::Deref for YearParserInner { type Target = ParserInner<f64>; fn deref(&self) -> &Self::Target { &self.__smelt_base } }
 impl ::std::ops::DerefMut for YearParserInner { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.__smelt_base } }
-impl ParserSmeltCell<f64> for ::std::cell::RefCell<YearParserInner> { fn borrow(&self) -> ::std::cell::Ref<'_, ParserInner<f64>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &ParserInner<f64> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, ParserInner<f64>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut ParserInner<f64> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, ParserInner<f64>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &ParserInner<f64> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "YearParser" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { YearParser(self).__smelt_own_into_smelt_unknown() } }
+impl ParserSmeltCell<f64> for YearParserShared { fn borrow(&self) -> ::std::cell::Ref<'_, ParserInner<f64>> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &ParserInner<f64> = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, ParserInner<f64>> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut ParserInner<f64> = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, ParserInner<f64>>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &ParserInner<f64> = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "YearParser" } fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown { YearParser(self).__smelt_own_into_smelt_unknown() } }
 impl Clone for YearParser {
     fn clone(&self) -> Self {
         YearParser(::std::rc::Rc::clone(&self.0))
@@ -7111,7 +7124,7 @@ impl PartialEq for YearParser {
 smelt_key_by_erasure!(YearParser);
 impl Default for YearParser {
     fn default() -> Self {
-        YearParser(::std::rc::Rc::new(::std::cell::RefCell::new(YearParserInner::default())))
+        YearParser(::std::rc::Rc::new(YearParserShared::default()))
     }
 }
 impl ::std::fmt::Debug for YearParser {

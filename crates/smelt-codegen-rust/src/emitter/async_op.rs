@@ -1311,9 +1311,12 @@ impl FunctionEmitter<'_> {
         // `reject` takes what the executor says it passes on: `(reason: Error) => void`
         // is as common as the declared `(reason?: any) => void`.
         let unknown_ty = self.type_id(Type::Unknown)?;
-        let reject_input_ty = self
-            .declared_settler_input(executor, 1)?
-            .unwrap_or(unknown_ty);
+        let reject_input_ty = match self.declared_settler(executor, 1)? {
+            Some(FunctionType {
+                rest: None, params, ..
+            }) if let [input] = params[..] => input,
+            _ => unknown_ty,
+        };
         let (reject_input_text, reject_source) =
             self.settler_parameter("smelt_error", reject_input_ty)?;
         let reject_value = self.rendered_at_type(
@@ -1322,26 +1325,28 @@ impl FunctionEmitter<'_> {
             unknown_ty,
             &self.render_scope(),
         )?;
+        let (resolve_answer_text, resolve_answer) = self.settler_answer(executor, 0)?;
+        let (reject_answer_text, reject_answer) = self.settler_answer(executor, 1)?;
         // `reject(value)` is a `throw` that crosses a future boundary, so
         // it enters the error channel through the same payload-preserving
         // adapter as `Terminator::Throw` (see `crate::thrown`). The
         // rejection reason keeps its class, `name`, `message`, `cause` and
         // custom fields.
         Ok(RustExpr::atom(format!(
-            "{{ let (smelt_promise, smelt_settle) = SmeltFuture::<{output_text}>::with_resolvers(); let smelt_resolve_result = smelt_settle.clone(); let smelt_reject_result = smelt_settle; let smelt_resolve: ::std::rc::Rc<dyn Fn({resolve_input_text}) -> ()> = ::std::rc::Rc::new(move |smelt_value: {resolve_input_text}| {{ smelt_resolve_result.smelt_settle(Ok({resolve_value})); }}); let smelt_reject: ::std::rc::Rc<dyn Fn({reject_input_text}) -> ()> = ::std::rc::Rc::new(move |smelt_error: {reject_input_text}| {{ smelt_reject_result.smelt_settle_result(Err({throw_fn}({reject_value}))); }}); {executor_call} smelt_promise }}",
+            "{{ let (smelt_promise, smelt_settle) = SmeltFuture::<{output_text}>::with_resolvers(); let smelt_resolve_result = smelt_settle.clone(); let smelt_reject_result = smelt_settle; let smelt_resolve: ::std::rc::Rc<dyn Fn({resolve_input_text}) -> {resolve_answer_text}> = ::std::rc::Rc::new(move |smelt_value: {resolve_input_text}| {{ smelt_resolve_result.smelt_settle(Ok({resolve_value}));{resolve_answer} }}); let smelt_reject: ::std::rc::Rc<dyn Fn({reject_input_text}) -> {reject_answer_text}> = ::std::rc::Rc::new(move |smelt_error: {reject_input_text}| {{ smelt_reject_result.smelt_settle_result(Err({throw_fn}({reject_value})));{reject_answer} }}); {executor_call} smelt_promise }}",
             throw_fn = crate::thrown::THROW_FN,
             resolve_value = resolve_value.delimited(),
             reject_value = reject_value.delimited(),
         )))
     }
 
-    /// The parameter type of the settling callback an executor takes at `position`, when it
-    /// declares that callback as a function of one value.
-    fn declared_settler_input(
+    /// The type an executor declares the settling callback at `position` with: `resolve`
+    /// is the first, `reject` the second.
+    fn declared_settler(
         &self,
         executor: &Operand,
         position: usize,
-    ) -> Result<Option<TypeId>, EmitError> {
+    ) -> Result<Option<&FunctionType>, EmitError> {
         let types = &self.mir.types;
         let Some(Type::Function(declared)) = types.get(self.operand_ty(executor)?) else {
             return Ok(None);
@@ -1350,13 +1355,31 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let parameter = declared.params.get(position).and_then(|ty| types.get(*ty));
-        if let Some(Type::Function(settler)) = parameter
-            && settler.rest.is_none()
-            && let [input] = settler.params[..]
-        {
-            return Ok(Some(input));
-        }
-        Ok(None)
+        Ok(match parameter {
+            Some(Type::Function(settler)) => Some(settler),
+            _ => None,
+        })
+    }
+
+    /// The type of what the settling callback at `position` answers, and the `undefined`
+    /// that ends its body: nothing where the executor declares no value of it.
+    fn settler_answer(
+        &self,
+        executor: &Operand,
+        position: usize,
+    ) -> Result<(String, String), EmitError> {
+        let Some(answer) = self
+            .declared_settler(executor, position)?
+            .map(|settler| settler.return_ty)
+            .filter(|answer| !self.is_bare_absent(*answer))
+        else {
+            return Ok(("()".to_owned(), String::new()));
+        };
+        let value = self.absent_value_at(answer, smelt_hir::Absence::Undefined)?;
+        Ok((
+            self.signature_type(answer)?.into_string(),
+            format!(" {}", value.delimited()),
+        ))
     }
 
     /// How a synthesized settling callback spells its parameter `name` of type `input`, and the

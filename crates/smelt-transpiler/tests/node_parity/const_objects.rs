@@ -1,7 +1,9 @@
 //! A module-level constant object is ONE object, and so is every object inside
 //! it.
 
-use crate::common::{TempProject, TestResult, ensure, generated_fn, smelt_in};
+use crate::common::{
+    BUILD, TempProject, TestResult, builds_shared, ensure, generated_fn, smelt_in,
+};
 use crate::verified_program;
 use std::fs;
 
@@ -218,7 +220,7 @@ fn a_write_into_a_tuple_python_reads_inside_a_constant_is_a_build_error() -> Tes
             root.join("Smelt.toml"),
             "[project]\nname = \"tuples\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.py\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
         )?;
-        let Err(error) = smelt_in(root, &["build"]) else {
+        let Err(error) = smelt_in(root, BUILD) else {
             return Err(format!("`{write}` was accepted").into());
         };
         ensure(
@@ -260,8 +262,8 @@ fn identity_across_types() -> TestResult {
         .unwrap_or_default();
     ensure(
         !compared.is_empty()
-            && !compared.contains("KnotInner {")
-            && !compared.contains("LoopInner {"),
+            && !builds_shared(compared, "Knot")
+            && !builds_shared(compared, "Loop"),
         format!("a side is rebuilt to be compared:\n{compared}"),
     )
 }

@@ -57,7 +57,7 @@ export function wrap(fn: (...args: number[]) => number): (...args: number[]) => 
 /// stores the same object).
 #[test]
 fn record_passed_to_super_is_shared_like_one_passed_to_new() {
-    const HANDLE: &str = "struct Rec(::std::rc::Rc<::std::cell::RefCell<RecInner>>);";
+    const HANDLE: &str = "struct Rec(::std::rc::Rc<RecShared>);";
     let through_super = source_for(
         r"
 interface Rec { x: number }

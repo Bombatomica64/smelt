@@ -33,7 +33,10 @@ use crate::common;
 
 use std::{fs, path::Path};
 
-use common::{TempProject, TestResult, ensure, ensure_build_prints, ensure_node_agrees};
+use common::{
+    TempProject, TestResult, ensure, ensure_build_prints, ensure_node_agrees, ensure_stores_among,
+    some_record_stores, stored_fields,
+};
 
 /// Writes a one-entry project at `root` around the files of `sources`.
 fn write_project(root: &Path, entry: &str, sources: &[(&str, &str)]) -> TestResult {
@@ -179,7 +182,7 @@ fn self_reading_constructor_function_field_stays_typed() -> TestResult {
     )?;
     let generated = fs::read_to_string(root.join("dist/src/main.rs"))?;
     ensure(
-        generated.contains("    count: f64,"),
+        some_record_stores(&generated, "count: f64,"),
         "the fixed point keeps `count: f64`",
     )
 }
@@ -519,10 +522,14 @@ fn factory_classes_have_per_evaluation_statics() -> TestResult {
     let generated = fs::read_to_string(root.join("dist/src/main.rs"))?;
     let source = fs::read_to_string(root.join("dist/src/source_main.rs")).unwrap_or_default();
     let all = format!("{generated}\n{source}");
-    ensure(all.contains("struct Box__smelt_statics(::std::rc::Rc<::std::cell::RefCell<Box__smelt_staticsInner>>)"), "the frame is a reference class")?;
     ensure(
-        all.contains("    size: f64,") && all.contains("    history: SmeltList<f64>,"),
-        "the frame's fields keep their types",
+        all.contains("struct Box__smelt_statics(::std::rc::Rc<Box__smelt_staticsShared>)"),
+        "the frame is a reference class",
+    )?;
+    ensure_stores_among(
+        &all,
+        "Box__smelt_statics",
+        &["size: f64,", "history: SmeltList<f64>,"],
     )?;
     ensure(
         all.contains("    __smelt_statics: Box__smelt_statics,"),
@@ -597,11 +604,6 @@ fn generated_text(root: &Path) -> TestResult<String> {
     let main = fs::read_to_string(root.join("dist/src/main.rs"))?;
     let source = fs::read_to_string(root.join("dist/src/source_main.rs")).unwrap_or_default();
     Ok(format!("{main}\n{source}"))
-}
-
-/// The body of the generated `struct {name} { .. }`.
-fn struct_text<'a>(generated: &'a str, name: &str) -> TestResult<&'a str> {
-    impl_text(generated, &format!("struct {name} {{"))
 }
 
 /// The text from `header` to the end of its item (the next line that is a
@@ -710,15 +712,17 @@ fn per_evaluation_subclasses_inherit_and_shadow_statics() -> TestResult {
     // Type preservation: the subclass frame links to its base frame by its
     // concrete type, shadows each inherited static at its own type, keeps no
     // copy of the base's storage, and no frame holds an erased value.
-    let sub_frame = struct_text(&all, "Sub__smelt_staticsInner")?;
-    ensure(
-        sub_frame.contains("__smelt_base_1: Base__smelt_statics,")
-            && sub_frame.contains("__smelt_shadow_size_1: Option<f64>,")
-            && sub_frame.contains("tag: JsString,"),
-        "the subclass frame links to the base frame and shadows `size` as `Option<f64>`",
+    ensure_stores_among(
+        &all,
+        "Sub__smelt_statics",
+        &[
+            "__smelt_base_1: Base__smelt_statics,",
+            "__smelt_shadow_size_1: Option<f64>,",
+            "tag: JsString,",
+        ],
     )?;
     ensure(
-        !sub_frame.contains("    size: f64,"),
+        !stored_fields(&all, "Sub__smelt_statics")?.contains(&"size: f64,".to_owned()),
         "the subclass frame stores no copy of the base's `size`",
     )?;
     ensure(
@@ -726,12 +730,14 @@ fn per_evaluation_subclasses_inherit_and_shadow_statics() -> TestResult {
         "a `Deep` instance holds its own frame",
     )?;
     for frame in [
-        "Base__smelt_staticsInner",
-        "Sub__smelt_staticsInner",
-        "Deep__smelt_staticsInner",
+        "Base__smelt_statics",
+        "Sub__smelt_statics",
+        "Deep__smelt_statics",
     ] {
         ensure(
-            !struct_text(&all, frame)?.contains("SmeltUnknown"),
+            !stored_fields(&all, frame)?
+                .join(" ")
+                .contains("SmeltUnknown"),
             format!("`{frame}` holds no erased value"),
         )?;
     }
@@ -793,7 +799,7 @@ fn per_evaluation_subclasses_through_erased_class_values() -> TestResult {
     )?;
     let all = generated_text(root)?;
     ensure(
-        all.contains("struct Sub__smelt_statics(::std::rc::Rc<::std::cell::RefCell<Sub__smelt_staticsInner>>)"),
+        all.contains("struct Sub__smelt_statics(::std::rc::Rc<Sub__smelt_staticsShared>)"),
         "the subclass frame is a reference class",
     )
 }

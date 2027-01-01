@@ -49,3 +49,14 @@ fn empty_tuples() -> TestResult {
         "`tuple[()]` should not be the type of `None`",
     )
 }
+
+/// A named tuple with a subclass that overrides a method is a shared object, and compares
+/// with a plain tuple by its items, wherever the object keeps them.
+#[test]
+fn shared_named_tuples() -> TestResult {
+    let sources = verified_program("shared_named_tuples")?;
+    ensure(
+        sources.contains("level: ::std::cell::Cell<f64>"),
+        "`Reading` should keep its number in a `Cell`",
+    )
+}
