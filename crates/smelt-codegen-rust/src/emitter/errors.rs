@@ -61,8 +61,8 @@ impl FunctionEmitter<'_> {
             .map(RustExpr::owned)
     }
 
-    /// Writes the `stack` of an error of the program's own class, `made`, where its
-    /// constructors wrote none.
+    /// Writes the `stack` of an error of the program's own class, `made`, where it is
+    /// still the empty text its built-in base gave it.
     ///
     /// Only the constructor `new` ran does it, last: the text begins with the name the
     /// instance was given, which a base constructor does not know yet.
@@ -114,12 +114,12 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(..))
         );
         let (unwritten, wrap) = if is_optional {
-            ("is_none", "Some")
+            ("as_ref().is_some_and(JsString::is_empty)", "Some")
         } else {
-            ("is_empty", "")
+            ("is_empty()", "")
         };
         out.push_str(&format!(
-            "    if {}.{unwritten}() {{ let smelt_stack = smelt_error_stack(&{}, &{}); {} = {wrap}(smelt_stack); }}\n",
+            "    if {}.{unwritten} {{ let smelt_stack = smelt_error_stack(&{}, &{}); {} = {wrap}(smelt_stack); }}\n",
             held.tight(),
             name.tight(),
             message.tight(),

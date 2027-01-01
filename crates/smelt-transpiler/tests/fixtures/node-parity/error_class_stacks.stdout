@@ -17,5 +17,6 @@ Gotten Gotten: m
 Gotten
 W W: w name 0
 Gotten t true
+string undefined undefined
 Sub: async false
 AggregateError: All promises were rejected 1

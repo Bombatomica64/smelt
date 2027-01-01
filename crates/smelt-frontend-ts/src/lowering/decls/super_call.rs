@@ -71,7 +71,7 @@ pub(in crate::lowering) const ERROR_MARKER_FIELDS: [ErrorMarkerField; 4] = [
     ErrorMarkerField {
         name: "stack",
         shape: ErrorMarkerShape::OptionalText,
-        spec_default: ErrorSpecDefault::None,
+        spec_default: ErrorSpecDefault::EmptyText,
     },
     ErrorMarkerField {
         name: "cause",
@@ -103,10 +103,9 @@ pub(in crate::lowering) struct ErrorMarkerField {
 pub(in crate::lowering) enum ErrorSpecDefault {
     /// The base constructor's own name (`Error.prototype.name`).
     BaseName,
-    /// The empty string (`message`).
+    /// The empty string (`message`, and a `stack` whose text is not made yet).
     EmptyText,
-    /// No default: an absent argument leaves the slot unwritten (`cause`), or to
-    /// what the emitter writes when the instance is made (`stack`).
+    /// No default: an absent argument leaves the slot unwritten (`cause`).
     None,
 }
 
@@ -293,8 +292,8 @@ impl ModuleBuilder<'_> {
     /// `cause` from the ES2022 options argument's `cause` property, `name` is the
     /// base constructor's own name — exactly what `Error.prototype.name` /
     /// `DOMException.prototype.name` yield for a subclass that does not override
-    /// it. `stack` is written once the outermost constructor is done
-    /// (`fill_error_stack` in the emitter), from the name it left.
+    /// it. `stack` is a text from here on; what it says is written once the outermost
+    /// constructor is done (`fill_error_stack` in the emitter), from the name it left.
     ///
     /// A slot the subclass redeclares keeps its declared type; otherwise the slot
     /// keeps the shape [`ERROR_MARKER_FIELDS`] declares for it. `name`, `message`,

@@ -37,3 +37,10 @@ const w: Error = new W("w");
 console.log(w.name, String(w), Object.keys(new W("k")).join(), Object.keys(g).length);
 try { throw new H("t"); } catch (x) { if (x instanceof Error) console.log(x.name, x.message, x instanceof G); }
 }
+// Inside its constructor an error has a text already, and may give it up.
+{
+  class Asks extends Error { at: string; constructor(m: string) { super(m); this.at = typeof this.stack; } }
+  class Drops extends Error { constructor(m: string) { super(m); this.stack = undefined; } }
+  class Under extends Drops {}
+  console.log(new Asks("a").at, new Drops("d").stack, new Under("u").stack);
+}

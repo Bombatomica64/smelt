@@ -1248,7 +1248,8 @@ fn new(message: JsString) -> Self {
 let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: None::<SmeltUnknown> };
 this.name = smelt_text!("TypeError").clone();
 this.message = message;
-if this.stack.is_none() { let smelt_stack = smelt_error_stack(&this.name, &this.message); this.stack = Some(smelt_stack); }
+this.stack = Some(smelt_text!("").clone());
+if this.stack.as_ref().is_some_and(JsString::is_empty) { let smelt_stack = smelt_error_stack(&this.name, &this.message); this.stack = Some(smelt_stack); }
 return this;
 }
 }"#
