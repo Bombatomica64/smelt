@@ -85,7 +85,8 @@ pub(crate) fn forwarding_checked_at(mir: &Mir, number: usize) -> Result<Mir, Str
 }
 
 /// Runs the Node parity fixtures of one file with both kinds of check, `count` of them
-/// from the one at `first` on, and answers an error that names each broken fact.
+/// from the one at `first` on, and answers an error that names each broken fact and each
+/// other output than Node's.
 pub(crate) fn hold_in_fixtures(first: u64, count: u64) -> Result<(), String> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../smelt-transpiler/tests/fixtures/node-parity");
@@ -152,12 +153,28 @@ pub(crate) fn hold_in_fixtures(first: u64, count: u64) -> Result<(), String> {
             }
             ran = ran.saturating_add(1);
             let output = printed(&built, name);
-            let lines: BTreeSet<&str> = output
+            let wanted = Path::new(path)
+                .file_stem()
+                .map_or_else(String::new, |name| {
+                    std::fs::read_to_string(folder.join(name).with_extension("stdout"))
+                        .unwrap_or_default()
+                });
+            if output.starts_with(&wanted) && !output.contains(BROKEN) {
+                continue;
+            }
+            let facts: BTreeSet<&str> = output
                 .lines()
-                .filter(|line| line.contains(BROKEN) || line.contains("panicked"))
+                .filter(|line| line.contains(BROKEN))
                 .collect();
-            for line in lines {
+            for line in &facts {
                 let _ = writeln!(broken, "{path} ({name}): {line}");
+            }
+            if facts.is_empty() {
+                let mut lines = wanted.lines().zip(output.lines().chain([""]));
+                let (node, smelt) = lines
+                    .find(|(node, smelt)| node != smelt)
+                    .unwrap_or_default();
+                let _ = writeln!(broken, "{path} ({name}): Node {node}, Smelt {smelt}");
             }
         }
     }

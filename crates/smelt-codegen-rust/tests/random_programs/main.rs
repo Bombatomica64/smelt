@@ -61,7 +61,7 @@ mod strategy;
 
 use known::FAULTS;
 use pipeline::optimized;
-use search::{Findings, fails, guilty, search};
+use search::{Findings, LOWERING_STACK_BYTES, fails, guilty, search};
 use smelt_mir::Mir;
 use smelt_specialize::prereq::missing_prerequisite;
 
@@ -143,7 +143,12 @@ fn proved_facts_hold() -> Result<(), String> {
 fn proved_facts_hold_in_the_fixtures() -> Result<(), String> {
     let first = setting("SMELT_RANDOM_SEED").unwrap_or(0);
     let count = setting("SMELT_RANDOM_PROGRAMS").unwrap_or(u64::MAX);
-    facts::hold_in_fixtures(first, count)
+    std::thread::Builder::new()
+        .stack_size(LOWERING_STACK_BYTES)
+        .spawn(move || facts::hold_in_fixtures(first, count))
+        .and_then(|running| Ok(running.join()))
+        .map_err(|error| error.to_string())?
+        .map_err(|_| "a fixture cannot be checked".to_owned())?
 }
 
 /// Every fault the generator avoids is still there; see [`known`].

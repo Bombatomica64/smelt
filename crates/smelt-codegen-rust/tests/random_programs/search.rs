@@ -33,7 +33,7 @@ const PROGRAMS_PER_BINARY: usize = 32;
 const LOWERING_THREADS: usize = 4;
 
 /// The stack of a lowering thread.
-const LOWERING_STACK_BYTES: usize = 256 << 20;
+pub(crate) const LOWERING_STACK_BYTES: usize = 256 << 20;
 
 /// How many failures one search shrinks and bisects; the others are listed.
 const INVESTIGATED: usize = 3;
