@@ -110,6 +110,8 @@ pub enum BackendDependency {
     /// rather than hand-roll the unsafe list. A program with no bounded
     /// `lru_cache` pays for none of it.
     Lru,
+    /// `soa-rs` for a list of records stored as one array per field.
+    SoaRs,
     /// `ryu-js` for the text of a number: the ECMA-262 `Number::toString` and
     /// `toFixed` rules, which Rust's own float formatting does not follow. The
     /// number helper is in every generated crate, so this one is too.
@@ -214,7 +216,7 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,
@@ -236,6 +238,7 @@ impl BackendDependency {
         Self::IndexMap,
         Self::IcuCollator,
         Self::Lru,
+        Self::SoaRs,
         Self::RyuJs,
     ];
 
@@ -369,6 +372,10 @@ impl BackendDependency {
             }
             Self::Lru => {
                 const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("lru", "0.18")];
+                CRATES
+            }
+            Self::SoaRs => {
+                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("soa-rs", "1")];
                 CRATES
             }
             Self::RyuJs => {

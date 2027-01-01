@@ -111,6 +111,12 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self.local_expr(*local)?.vec_into_smelt_list());
         }
+        // A second name of an element of columns has a copy of the record.
+        if let Some(Place::Local(local)) = operand.place()
+            && let Some(row) = self.row_value(*local)?
+        {
+            return self.row_record(&row, self.local_decl(*local)?.ty);
+        }
         // Reading a variable of a `Copy` type leaves the value in it, so every
         // read has a value of its own.
         if let Operand::Copy(place @ Place::Local(local))
@@ -201,6 +207,7 @@ impl FunctionEmitter<'_> {
         Ok(self.place_reads_through_shared_capture(place)
             || self.place_reads_element_view(place)
             || self.place_reads_named_field(place)
+            || self.place_reads_row(place)?
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
     }
