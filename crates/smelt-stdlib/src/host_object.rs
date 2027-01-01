@@ -284,7 +284,7 @@ pub struct HostObject {
     /// and routes them through the typed-array arm).
     pub to_string_tag: &'static str,
     /// What kind of identity this is; the single source of truth for whether
-    /// it is boxed, byte-backed (and with which element type) or a class of its own.
+    /// it is boxed, byte-backed (and with which element type) or helper-backed.
     pub kind: HostKind,
     /// `kind.byte_buffer_role()`, kept as a field for existing readers.
     ///

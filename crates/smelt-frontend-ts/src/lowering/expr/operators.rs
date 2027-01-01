@@ -784,19 +784,7 @@ impl ModuleBuilder<'_> {
         let receiver = self.bare_untyped_value(receiver, body);
         let receiver = self.present_in_receiver(receiver, span, body);
         let mut receiver = self.keyed_receiver(receiver, None, body)?;
-        // What an error owns belongs to the error, not to its class.
-        if self.is_object_handle(Self::expr_ty(body, receiver)) {
-            // not a new erasure: it is the object the error is
-            let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
-            receiver = body.push_expr(Expr {
-                kind: ExprKind::UnknownCast {
-                    value: receiver,
-                    target: ty,
-                },
-                ty,
-                span,
-            });
-        }
+        receiver = self.object_behind_handle(receiver, span, body);
         let receiver_ty = Self::expr_ty(body, receiver);
         // An iterator result's own properties are fixed by the protocol, so a
         // literal key is answered without erasing the typed result.
@@ -1145,6 +1133,26 @@ impl ModuleBuilder<'_> {
         Ok(self.comparison_expr(BinOp::NotEq, deleted, kept, unary.span, body))
     }
 
+    /// `value`, or the object it is a handle on: what an error owns belongs to the
+    /// error, not to its class.
+    fn object_behind_handle(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if !self.is_object_handle(Self::expr_ty(body, value)) {
+            return value;
+        }
+        // not a new erasure: it is the object the error is
+        let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
+        body.push_expr(Expr {
+            kind: ExprKind::UnknownCast { value, target: ty },
+            ty,
+            span,
+        })
+    }
+
     /// The error for a `delete` of anything but a property.
     fn undeletable(&self, argument: &Expression<'_>) -> SmeltError {
         SmeltError::unsupported(
@@ -1163,6 +1171,8 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let dict = self.expression(object, body)?;
         let dict = self.keyed_receiver(dict, None, body)?;
+        let span = self.span(source_span.start, source_span.end);
+        let dict = self.object_behind_handle(dict, span, body);
         let key = match key {
             DeletedKey::Computed(expression) => self.expression(expression, body)?,
             DeletedKey::Named(property) => {
@@ -1174,7 +1184,6 @@ impl ModuleBuilder<'_> {
                 })
             }
         };
-        let span = self.span(source_span.start, source_span.end);
         Ok(self.delete_key_of(dict, key, span, body))
     }
 

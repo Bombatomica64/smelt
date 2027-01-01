@@ -1399,8 +1399,11 @@ macro_rules! op_group_transcribed {
                 names: [Vec<String>],
                 // Their values.
                 values: many,
+                // The options, where the program does not write them in place: what
+                // they hold is known when it runs.
+                options: opt,
             }
-                => (names.iter().zip(&values).fold(
+                => (names.iter().map(String::as_str).zip(&values).chain(options.iter().map(|given| ("options", given))).fold(
                     format!("error_new {class_name} {message}"),
                     |text, (name, value)| format!("{text}, {name}: {value}"),
                 ));

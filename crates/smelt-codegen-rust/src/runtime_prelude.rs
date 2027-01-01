@@ -471,6 +471,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "panic_route" => Need::PanicRoute,
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
+        "error_stack" => Need::ErrorStack,
         "method_check" => Need::MethodCheck,
         "argument_aliases" => Need::ArgumentAliases,
         "union_arm_excluded" => Need::UnionArmExcluded,

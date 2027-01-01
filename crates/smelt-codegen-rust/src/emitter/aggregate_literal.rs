@@ -590,12 +590,15 @@ impl FunctionEmitter<'_> {
 
     /// The storage of `field` of a new instance of `class` holding `value`: an
     /// instance owns every field it declares, one without a value too, so one
-    /// stored with its presence starts present.
+    /// stored with its presence starts present. The `cause` of its built-in base it
+    /// does not declare.
     fn constructed_field(&self, class: Symbol, field: &MirField, value: RustExpr) -> RustExpr {
-        if crate::presence_storage::is_presence_field(self.mir, class, field.name) {
-            crate::presence_storage::present_expr(&value)
-        } else {
+        if !crate::presence_storage::is_presence_field(self.mir, class, field.name) {
             value
+        } else if crate::presence_storage::omits_empty(self.mir, class, field) {
+            crate::presence_storage::from_option_expr(&value)
+        } else {
+            crate::presence_storage::present_expr(&value)
         }
     }
 

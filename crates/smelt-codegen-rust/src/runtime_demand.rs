@@ -92,6 +92,9 @@ declare_needs! {
     Slots,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
+    /// The text of an error's `stack` (`smelt_error_stack`), which an untyped read asks
+    /// for and a constructor the emitter writes ([`EMITTED_NEEDS`]).
+    ErrorStack,
     /// An error the runtime raises itself, with no thrown value behind it
     /// (`smelt_panic_raise`).
     PanicRaise,
@@ -1048,6 +1051,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::Unknown, &[Need::ErrorStack]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::ClaimedRead, &[Need::Unknown]),
@@ -1512,6 +1516,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
     Need::RecordViews,
     Need::AbsentRead,
+    Need::ErrorStack,
     Need::BuiltinRecord,
     Need::PanicRaise,
     Need::PanicRoute,

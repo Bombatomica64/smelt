@@ -457,7 +457,8 @@ impl FunctionEmitter<'_> {
         }
         if self.is_object_handle_type(base_ty) {
             let written = self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
-            let (object, written) = (self.local_value(base)?, written.delimited());
+            let object = self.local_value(base)?;
+            let written = written.delimited();
             out.push_str(&match self.symbol_source_name(field)? {
                 "onabort" => format!("    {}.set_onabort({written});\n", object.tight()),
                 name => format!(

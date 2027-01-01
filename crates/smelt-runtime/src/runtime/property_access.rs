@@ -463,7 +463,8 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ inherit `name` from their prototype, so synthesize it when absent — from
     //~ the class name the marker records, which is what makes
     //~ `new TypeError('t').name` read `"TypeError"` rather than `"Error"`.
-    if field == "name" && !map.contains_key("name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
+    if field == "name" && !map.contains_key("name") && !map.contains_key("__smelt_method:name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
+    if field == "stack" && let Some(stack) = smelt_first_stack(map) { return stack; }
     //~ A class instance answers `.constructor` with its interned per-class value.
     //~ An own `constructor` field still wins (source code can assign one), and a
     //~ plain object keeps `undefined` — which is what lets two plain objects pass

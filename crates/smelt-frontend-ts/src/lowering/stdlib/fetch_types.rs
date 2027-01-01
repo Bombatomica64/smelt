@@ -468,8 +468,8 @@ impl ModuleBuilder<'_> {
             smelt_stdlib::HostPrimitive::Number => Type::Float,
             smelt_stdlib::HostPrimitive::Bool => Type::Bool,
             smelt_stdlib::HostPrimitive::String => Type::String,
-            smelt_stdlib::HostPrimitive::Class(class) => Type::Class {
-                name: self.intern_type_name(class),
+            smelt_stdlib::HostPrimitive::Class(held) => Type::Class {
+                name: self.intern_type_name(held),
                 args: Vec::new(),
             },
             // A primitive this frontend does not know keeps the generic path.

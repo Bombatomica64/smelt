@@ -33,16 +33,16 @@
 
 // @smelt:item smelt_bigint_range_error when bigint
 /// A JavaScript `RangeError` raised by a bigint operation.
-fn smelt_bigint_range_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("RangeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_bigint_range_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("RangeError", message)) }
 /// A JavaScript `TypeError` raised by `JSON.stringify` over a bigint.
-fn smelt_bigint_type_error_value(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_bigint_type_error_value(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("TypeError", message)) }
 /// A JavaScript `SyntaxError` raised by `BigInt(string)`.
-fn smelt_bigint_syntax_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("SyntaxError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_bigint_syntax_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("SyntaxError", message)) }
 /// Throw a JavaScript `TypeError` raised by a bigint operation through the panic route.
 //~
 //~ Reached only where the static types cannot rule the operation out:
 //~ TypeScript rejects `1n + 1` and `1n >>> 1n` at compile time.
-fn smelt_bigint_type_error(message: &str) -> ! { let message = message.to_owned(); smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+fn smelt_bigint_type_error(message: &str) -> ! { let message = message.to_owned(); smelt_panic_throw(smelt_throw(smelt_error_object("TypeError", message))) }
 
 /// `lhs / rhs`: truncating division; a zero divisor is a `RangeError`.
 fn smelt_bigint_div(lhs: &::num_bigint::BigInt, rhs: &::num_bigint::BigInt) -> Result<::num_bigint::BigInt, Box<dyn ::std::error::Error>> { if ::num_traits::Zero::is_zero(rhs) { return Err(smelt_bigint_range_error("Division by zero".to_owned())); } Ok(lhs / rhs) }
@@ -71,7 +71,7 @@ fn smelt_bigint_from_number(value: f64) -> Result<::num_bigint::BigInt, Box<dyn 
 /// `BigInt(string)`: ECMA-262 `StringToBigInt`; an unparsable string is a `SyntaxError`.
 fn smelt_bigint_from_string(text: &(impl SmeltHostText + ?Sized)) -> Result<::num_bigint::BigInt, Box<dyn ::std::error::Error>> { let text = text.host_text(); let text: &str = &text; let trimmed = text.trim(); if trimmed.is_empty() { return Ok(::num_bigint::BigInt::from(0_i64)); } let lowered = trimmed.get(..2).map(str::to_ascii_lowercase); let (radix, digits, negative) = match lowered.as_deref() { Some("0x") => (16, &trimmed[2..], false), Some("0o") => (8, &trimmed[2..], false), Some("0b") => (2, &trimmed[2..], false), _ => match trimmed.as_bytes()[0] { b'-' => (10, &trimmed[1..], true), b'+' => (10, &trimmed[1..], false), _ => (10, trimmed, false) } }; if !digits.is_empty() && digits.chars().all(|digit| digit.is_digit(radix)) { if let Some(parsed) = ::num_bigint::BigInt::parse_bytes(digits.as_bytes(), radix) { return Ok(if negative { -parsed } else { parsed }); } } Err(smelt_bigint_syntax_error(format!("Cannot convert {text} to a BigInt"))) }
 /// `BigInt(value)` over an erased value: ECMA-262 `ToBigInt` after `ToPrimitive`.
-fn smelt_bigint_from_unknown(value: &SmeltUnknown) -> Result<::num_bigint::BigInt, Box<dyn ::std::error::Error>> { match value { SmeltUnknown::BigInt(value) => Ok(value.clone()), SmeltUnknown::Number(value) => smelt_bigint_from_number(*value), SmeltUnknown::Bool(value) => Ok(::num_bigint::BigInt::from(i64::from(*value))), SmeltUnknown::String(value) => smelt_bigint_from_string(&value.to_string_lossy()), other => { let message = format!("Cannot convert {other} to a BigInt"); Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) } } }
+fn smelt_bigint_from_unknown(value: &SmeltUnknown) -> Result<::num_bigint::BigInt, Box<dyn ::std::error::Error>> { match value { SmeltUnknown::BigInt(value) => Ok(value.clone()), SmeltUnknown::Number(value) => smelt_bigint_from_number(*value), SmeltUnknown::Bool(value) => Ok(::num_bigint::BigInt::from(i64::from(*value))), SmeltUnknown::String(value) => smelt_bigint_from_string(&value.to_string_lossy()), other => { let message = format!("Cannot convert {other} to a BigInt"); Err(smelt_throw(smelt_error_object("TypeError", message))) } } }
 /// `Number(bigint)`: the nearest `f64` (ties to even), `Infinity` past `f64::MAX`.
 fn smelt_bigint_to_number(value: &::num_bigint::BigInt) -> f64 { ::num_traits::ToPrimitive::to_f64(value).unwrap_or(f64::NAN) }
 /// ECMA-262 `ToIndex` on an `asIntN`/`asUintN` width: a negative or unsafe width is a `RangeError`.

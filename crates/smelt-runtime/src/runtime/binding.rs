@@ -33,7 +33,7 @@ impl<T> SmeltBinding<T> {
 // @smelt:item smelt_js_tdz_error when binding_tdz
 /// The `ReferenceError` a binding read in its temporal dead zone throws.
 #[allow(dead_code)]
-fn smelt_js_tdz_error(name: &str) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("ReferenceError".into())), ("message".to_owned(), SmeltUnknown::String(format!("Cannot access '{name}' before initialization").into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_js_tdz_error(name: &str) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("ReferenceError", format!("Cannot access '{name}' before initialization"))) }
 
 // @smelt:item-end
 // @smelt:item smelt_py_unbound_local_error when binding_py

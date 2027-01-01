@@ -346,13 +346,17 @@ impl FunctionEmitter<'_> {
                 message,
                 names,
                 values,
+                options,
             } => {
-                let made = self.error_new_expr(class_name, message, names, values)?;
-                Ok(if self.is_object_handle_type(dest_ty) {
-                    made
-                } else {
-                    made.postfix(".into_smelt_unknown()")
-                })
+                let made =
+                    self.error_new_expr(class_name, message, names, values, options.as_ref())?;
+                Ok(
+                    if class_name == "DOMException" || self.is_object_handle_type(dest_ty) {
+                        made
+                    } else {
+                        made.postfix(".into_smelt_unknown()")
+                    },
+                )
             }
             Rvalue::FormDataNew => Ok(RustExpr::atom("SmeltFormData::new()")),
             Rvalue::FormDataOp { op, form, args } => {

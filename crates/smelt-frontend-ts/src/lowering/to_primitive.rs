@@ -916,7 +916,12 @@ impl ModuleBuilder<'_> {
 
     /// Whether the optional `value` is present: `value !== undefined`, or
     /// `value !== null` for an optional whose absent value is `null`.
-    fn is_present_test(&mut self, value: ExprId, span: smelt_hir::Span, body: &mut Body) -> ExprId {
+    pub(in crate::lowering) fn is_present_test(
+        &mut self,
+        value: ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> ExprId {
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let (literal, absent_type) = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
             Some(Type::Optional(_, smelt_hir::Absence::Null)) => (Literal::None, Type::NULL),

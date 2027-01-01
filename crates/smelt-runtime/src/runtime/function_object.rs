@@ -352,7 +352,7 @@ fn smelt_instance_of_value(value: &SmeltUnknown, target: &SmeltUnknown) -> bool 
 
 /// Throw the `TypeError` `instanceof` raises for a right-hand side it cannot
 /// test against, through the panic route.
-fn smelt_instance_of_type_error(message: &str) -> ! { smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+fn smelt_instance_of_type_error(message: &str) -> ! { smelt_panic_throw(smelt_throw(smelt_error_object("TypeError", message))) }
 
 /// Whether two prototype-chain links are the same link, so a walk that reached
 /// one has made no progress and must stop.

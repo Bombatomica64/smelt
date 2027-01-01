@@ -12,9 +12,9 @@ fn smelt_abort_signal_object(object: &SmeltObject) -> Option<SmeltObject> { if o
 //~ `reason instanceof DOMException` answers through the marker, which is
 //~ how Node reports them.
 /// The `AbortError` reason `abort()` uses when the caller names none.
-fn smelt_abort_default_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("AbortError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("This operation was aborted".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+fn smelt_abort_default_reason() -> SmeltUnknown { smelt_dom_exception("AbortError", "This operation was aborted") }
 /// The `TimeoutError` reason `AbortSignal.timeout(ms)` aborts with.
-fn smelt_abort_timeout_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TimeoutError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("The operation was aborted due to timeout".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+fn smelt_abort_timeout_reason() -> SmeltUnknown { smelt_dom_exception("TimeoutError", "The operation was aborted due to timeout") }
 //~ `abort(undefined)` is `abort()`: Node answers the default `AbortError`
 //~ for both, so an absent argument and an explicit `undefined` are the
 //~ same request. Every other value -- `null`, a string, a number, a plain

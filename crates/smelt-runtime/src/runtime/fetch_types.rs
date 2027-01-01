@@ -521,7 +521,7 @@ impl SmeltBody {
     pub fn take_bytes(&self) -> Result<Vec<u8>, Box<dyn ::std::error::Error>> {
         if self.used.get() {
 // @smelt:if unknown
-            return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("Body is unusable: Body has already been read".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))));
+            return Err(smelt_throw(smelt_error_object("TypeError", "Body is unusable: Body has already been read")));
 // @smelt:else
 //=             return Err(Box::<dyn ::std::error::Error>::from("TypeError: Body is unusable: Body has already been read"));
 // @smelt:end
