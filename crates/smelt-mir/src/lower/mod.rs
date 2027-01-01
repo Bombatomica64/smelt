@@ -55,9 +55,9 @@ mod stmt;
 mod transcribe;
 /// The records of bodies that were lowered and not kept.
 mod tried_records;
-/// Locals that can change while one expression is evaluated.
+/// Whether a program reads the descriptions of its Python functions.
 mod unread_descriptions;
-
+/// Locals that can change while one expression is evaluated.
 mod volatile_locals;
 
 /// Closure ABI ownership: construction, escape analysis, and throwing widening.
