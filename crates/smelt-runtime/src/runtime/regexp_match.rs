@@ -281,7 +281,7 @@ fn smelt_held_regexp(value: &SmeltUnknown) -> Option<SmeltRegExp> {
 /// `regexp`, which `replaceAll` and `matchAll` take only with the `g` flag (`TypeError` otherwise).
 fn smelt_global_regexp(regexp: SmeltRegExp, method: &str) -> Result<SmeltRegExp, Box<dyn ::std::error::Error>> {
     if regexp.has_flag('g') { return Ok(regexp); }
-    Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(format!("String.prototype.{method} called with a non-global RegExp argument").into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
+    Err(smelt_throw(smelt_error_object("TypeError", format!("String.prototype.{method} called with a non-global RegExp argument"))))
 }
 // @smelt:item-end
 
@@ -309,7 +309,7 @@ fn smelt_erased_pattern_call(receiver: &SmeltUnknown, method: &str, pattern: Sme
         });
     }
     //~ JavaScript's `TypeError`, as a catchable throw.
-    let type_error = |message: String| Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))));
+    let type_error = |message: String| Err(smelt_throw(smelt_error_object("TypeError", message)));
     let absent = match receiver { SmeltUnknown::Null => Some("null"), SmeltUnknown::Undefined => Some("undefined"), _ => None };
     if let Some(absent) = absent {
         return type_error(format!("Cannot read properties of {absent} (reading '{method}')"));

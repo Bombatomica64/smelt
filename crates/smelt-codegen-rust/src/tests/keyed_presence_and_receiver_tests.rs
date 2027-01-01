@@ -118,7 +118,7 @@ console.log(Object.keys(child(new TreeNode(), 'a').kids).length);
 }
 
 /// `class E extends Error {}` forwards its implicit constructor's message to
-/// the builtin `Error(message?)` instead of ignoring it.
+/// the builtin `Error(message?, options?)` instead of ignoring it.
 #[test]
 fn implicit_error_subclass_constructor_forwards_the_message() {
     let source = source_for(
@@ -129,7 +129,7 @@ console.log(error.message);
 ",
     );
     assert!(
-        source.contains("fn new(message: Option<JsString>) -> Self"),
+        source.contains("fn new(message: Option<JsString>, options: Option<SmeltUnknown>) -> Self"),
         "{source}"
     );
     assert!(!source.contains("_smelt_super_arg"), "{source}");

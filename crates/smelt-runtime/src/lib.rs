@@ -95,6 +95,7 @@ pub mod source;
 mod runtime {
     // Its macros make the types of the other files keys.
     include!("runtime/key_eq.rs");
+    include!("runtime/object_handle.rs");
     include!("runtime/abort.rs");
     include!("runtime/accessor.rs");
     include!("runtime/presence.rs");
@@ -147,6 +148,7 @@ mod runtime {
     include!("runtime/json_indent.rs");
     include!("runtime/json_serde.rs");
     include!("runtime/list.rs");
+    include!("runtime/columns.rs");
     include!("runtime/live_view.rs");
     include!("runtime/keyed_record.rs");
     include!("runtime/variants.rs");

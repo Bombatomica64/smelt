@@ -180,8 +180,8 @@ impl AsClass {
     fn inside(&self, bound: &Bound) -> Option<Self> {
         let is_bound = |name: &Name| bound.0.contains_key(name);
         let is_own = |(name, class): &(&Name, &Name)| !is_bound(name) && !is_bound(class);
-        let kept = self.0.iter().filter(is_own);
-        let kept: HashMap<Name, Name> = kept
+        let free = self.0.iter().filter(is_own);
+        let kept: HashMap<Name, Name> = free
             .map(|(name, class)| (name.clone(), class.clone()))
             .collect();
         (kept.len() < self.0.len()).then_some(Self(kept))
@@ -311,10 +311,10 @@ pub(crate) fn resolve(body: &mut Suite) {
     for (name, value) in body.iter().filter_map(second_name) {
         let is_class = bound.is_bound_once(&value.id) && declared.contains(value.id.as_str())
             || !bound.0.contains_key(&value.id) && is_builtin_class(&value.id);
-        let class = classes
+        let named = classes
             .get(&value.id)
             .or_else(|| is_class.then_some(&value.id));
-        if let Some(class) = class.filter(|_| bound.is_bound_once(&name.id)).cloned() {
+        if let Some(class) = named.filter(|_| bound.is_bound_once(&name.id)).cloned() {
             classes.insert(name.id.clone(), class);
         }
     }

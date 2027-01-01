@@ -97,15 +97,16 @@ fn compact (FuncId(6)) -> List<T>
 fn count_strings (FuncId(7)) -> Float
   locals
     %0 param items: List<T>
-    %1 user count: Float
+    %1 user count: usize
     %2 user item: T
     %3 temp: usize
     %4 temp: usize
     %5 temp: Bool
     %6 temp: Bool
     %7 temp: Float
+    %8 temp: Float
   bb0:
-    %1 = 0.0
+    %1 = 0
     %3 = 0
     goto bb1
   bb1:
@@ -120,9 +121,10 @@ fn count_strings (FuncId(7)) -> Float
     %3 = copy %3 + 1
     goto bb1
   bb4:
-    return move %1
+    %8 = primitive_cast_float move %1
+    return move %8
   bb5:
-    %1 = move %1 + 1.0
+    %1 = move %1 + 1
     goto bb6
   bb6:
     goto bb3

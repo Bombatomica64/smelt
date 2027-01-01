@@ -849,126 +849,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Lower `new AbortController()` to a concrete, marker-bearing record whose
-    /// `signal` shares a mutable `aborted` flag with the controller.
-    ///
-    /// JavaScript `AbortController` is a host cancellation primitive used by
-    /// es-toolkit's `debounce`/`throttle`: the controller exposes a `signal`,
-    /// `controller.abort()` flips `signal.aborted` to `true`, and
-    /// `signal.addEventListener('abort', cb)` registers callbacks fired by
-    /// `abort()`. Rather than erase it to a shapeless `SmeltUnknown` (which would
-    /// lose identity and shared mutability), model it as two records:
-    ///
-    /// - the controller carries a dedicated `__smelt_abortcontroller` marker and
-    ///   a `signal` field;
-    /// - the signal carries a `__smelt_abortsignal` marker, a mutable `aborted`
-    ///   flag (false at construction), and a `__smelt_abort_listeners` array that
-    ///   `addEventListener` appends to and `abort()` drains.
-    ///
-    /// Both records erase to `SmeltUnknown::Object`, whose backing storage is a
-    /// shared `Rc<RefCell<..>>`; cloning the controller (or reading its `signal`)
-    /// keeps the same backing store, so `controller.abort()` is observed through
-    /// any binding that read `controller.signal` earlier. The method behaviors
-    /// (`abort`, `addEventListener`, ...) are surfaced as runtime-helper-bound
-    /// closures when those fields are read (see the erased-object field path in
-    /// `place.rs` and `smelt_abort_method`); `instanceof AbortController` /
-    /// `instanceof AbortSignal` use the markers (see `instance_of_expr`).
-    pub(in crate::lowering) fn abort_controller_constructor_expression(
-        &mut self,
-        new_expr: &oxc::ast::ast::NewExpression<'_>,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let string_ty = self.ctx.krate.types.intern(Type::String);
-        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let unknown_ty = self.erase_with(ErasureReason::UntypedBuiltin, "AbortController");
-        let dict_ty = self
-            .ctx
-            .krate
-            .types
-            .intern(Type::Dict(string_ty, unknown_ty));
-        let list_ty = self.ctx.krate.types.intern(Type::List(unknown_ty));
-        let span = self.span(new_expr.span.start, new_expr.span.end);
-
-        // Push a `Bool`/`String` literal expression and return its id. Kept as
-        // local helpers (not methods) so the constructor reads top-to-bottom.
-        let string_literal = |target: &mut Body, value: &str| {
-            target.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::String(value.to_owned())),
-                ty: string_ty,
-                span,
-            })
-        };
-        let signal_marker_key = string_literal(body, "__smelt_abortsignal");
-        let aborted_key = string_literal(body, "aborted");
-        let listeners_key = string_literal(body, "__smelt_abort_listeners");
-        let controller_marker_key = string_literal(body, "__smelt_abortcontroller");
-        let signal_key = string_literal(body, "signal");
-
-        let bool_literal = |target: &mut Body, value: bool| {
-            target.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Bool(value)),
-                ty: bool_ty,
-                span,
-            })
-        };
-        let signal_marker_value = bool_literal(body, true);
-        let aborted_value = bool_literal(body, false);
-        let controller_marker_value = bool_literal(body, true);
-
-        // The shared signal record: marker, mutable `aborted` flag, listeners.
-        //
-        // `reason` and `__smelt_abort_follows` are deliberately NOT here, even
-        // though the runtime helpers use both. An un-aborted signal's reason is
-        // `undefined`, which is exactly what a read of an absent key answers,
-        // and both helpers already treat an absent follow list as empty — so
-        // storing either slot up front would only add an erased entry to every
-        // controller a program builds. The es-toolkit corpus makes 32 of them;
-        // storing the two slots eagerly cost 64 avoidable-erasure occurrences
-        // for no observable difference. `smelt_abort_signal_fire` inserts the
-        // reason when there IS one, and `smelt_abort_signal_follow` creates the
-        // list when something actually follows.
-        let listeners_value = body.push_expr(Expr {
-            kind: ExprKind::ListLit(Vec::new()),
-            ty: list_ty,
-            span,
-        });
-        let signal_object = body.push_expr(Expr {
-            kind: ExprKind::DictLit(vec![
-                (signal_marker_key, signal_marker_value),
-                (aborted_key, aborted_value),
-                (listeners_key, listeners_value),
-            ]),
-            ty: dict_ty,
-            span,
-        });
-        let signal_unknown = body.push_expr(Expr {
-            kind: ExprKind::UnknownCast {
-                value: signal_object,
-                target: unknown_ty,
-            },
-            ty: unknown_ty,
-            span,
-        });
-
-        // The controller record: marker plus the shared signal.
-        let controller_object = body.push_expr(Expr {
-            kind: ExprKind::DictLit(vec![
-                (controller_marker_key, controller_marker_value),
-                (signal_key, signal_unknown),
-            ]),
-            ty: dict_ty,
-            span,
-        });
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::UnknownCast {
-                value: controller_object,
-                target: unknown_ty,
-            },
-            ty: unknown_ty,
-            span,
-        }))
-    }
-
     /// The host constructor `name` denotes in this module: [`HostConstructor::of`],
     /// except that a typed-array family name the program declares itself is
     /// the byte-backed host, or nothing.
@@ -1055,7 +935,7 @@ impl ModuleBuilder<'_> {
             HostConstructor::Proxy => self.proxy_constructor_expression(new_expr, body),
             HostConstructor::Function => self.function_constructor_expression(new_expr, body),
             HostConstructor::AbortController => {
-                self.abort_controller_constructor_expression(new_expr, body)
+                Ok(self.abort_controller_construction(new_expr, body))
             }
             HostConstructor::TextEncoder => {
                 self.text_encoder_constructor_expression(new_expr, body)

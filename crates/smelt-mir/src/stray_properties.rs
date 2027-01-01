@@ -352,7 +352,7 @@ pub(crate) fn untyped_writes<'mir>(mir: &'mir Mir, body: MirBody<'mir>) -> Vec<S
 }
 
 /// The operation that ends `block`, for one that can throw.
-fn called_operation(block: &BasicBlock) -> Option<&Rvalue> {
+pub(crate) fn called_operation(block: &BasicBlock) -> Option<&Rvalue> {
     let Some(Terminator::Call {
         callee: Callee::Op(value, _),
         ..

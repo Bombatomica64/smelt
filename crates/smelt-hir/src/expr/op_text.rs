@@ -6,7 +6,7 @@
 use std::fmt;
 
 use super::{
-    AbortSignalOp, AsyncOp, BlobOp, BoolFoldOp, CryptoOp, DictProjectionOp, ErasedPatternMethod,
+    AbortOp, AsyncOp, BlobOp, BoolFoldOp, CryptoOp, DictProjectionOp, ErasedPatternMethod,
     EventEmitterOp, FormDataOp, GlobalPatternMethod, HeadersOp, HttpServerOp, IncomingMessageOp,
     ListCallbackOp, ListProjectionOp, ListSearchOp, NumericExtremaOp, NumericPredicateOp,
     NumericRoundOp, NumericUnaryFuncOp, PrimitiveCastOp, PropertyLookup, RequestOp, ResponseOp,
@@ -525,18 +525,25 @@ impl fmt::Display for UrlSearchParamsOp {
     }
 }
 
-impl AbortSignalOp {
+impl AbortOp {
     /// The operation's `dump` spelling.
     #[must_use]
     pub const fn text(self) -> &'static str {
         match self {
-            Self::Abort => "abort",
+            Self::Controller => "controller",
+            Self::Fire => "fire",
+            Self::Aborted => "aborted",
             Self::Timeout => "timeout",
+            Self::Any => "any",
+            Self::Listen => "listen",
+            Self::Unlisten => "unlisten",
+            Self::Dispatch => "dispatch",
+            Self::Check => "check",
         }
     }
 }
 
-impl fmt::Display for AbortSignalOp {
+impl fmt::Display for AbortOp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.text())
     }

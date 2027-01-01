@@ -38,6 +38,9 @@ impl FunctionEmitter<'_> {
         substitution: &TypeSubstitution<'_>,
     ) -> Result<RustType, EmitError> {
         let param_text = self.rust_type(param, false, substitution)?;
+        if self.has_columns(param) {
+            return Ok(Self::row_type(&param_text));
+        }
         if self.param_passed_by_mut_ref(function, index) {
             Ok(RustType::raw(format!("&mut {param_text}")))
         } else if self.callback_param_is_shared_reference(function, index, param) {
@@ -464,7 +467,10 @@ impl FunctionEmitter<'_> {
             }
             Representation::List(element) => {
                 let item = self.rust_type(element, false, substitution)?;
-                Ok(RustType::composed(format!("SmeltList<{item}>"), [&item]))
+                Ok(RustType::composed(
+                    format!("{}<{item}>", self.list_container(element)),
+                    [&item],
+                ))
             }
             // An insertion-ORDERED set, because JavaScript specifies `Set`
             // iteration as insertion order and a Rust `HashSet` has none (H52).

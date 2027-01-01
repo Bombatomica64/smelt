@@ -147,6 +147,20 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
         )) {
             continue;
         }
+        // An error made without a `cause` has none, whatever type it is asked through.
+        if observation.key.as_deref().is_none_or(|key| key == "cause") {
+            for class in mir
+                .classes
+                .iter()
+                .filter(|class| has_built_in_base(mir, class))
+            {
+                let cause = class.fields.iter().find(|field| {
+                    program.source_name(field.name) == Some("cause")
+                        && program.admits_undefined(field)
+                });
+                marked.extend(cause.map(|field| (class.name.0, field.name.0)));
+            }
+        }
         let mut records = Vec::new();
         let erased_receiver = if observation.deep {
             records.extend(program.nested_records(observation.receiver).iter().copied());

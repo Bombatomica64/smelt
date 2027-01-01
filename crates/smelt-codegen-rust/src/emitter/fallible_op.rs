@@ -820,7 +820,12 @@ impl FunctionEmitter<'_> {
                 let index_text = self.operand_expr(index)?;
                 (
                     RenderedCall::propagating(RustExpr::atom(format!(
-                        "smelt_py_list_read(&{list_text}, {index_text})",
+                        "{read}(&{list_text}, {index_text})",
+                        read = if self.has_columns(*item_ty) {
+                            "smelt_py_columns_read"
+                        } else {
+                            "smelt_py_list_read"
+                        },
                         list_text = list_text.tight(),
                         index_text = index_text.delimited()
                     ))),
@@ -1061,6 +1066,10 @@ impl FunctionEmitter<'_> {
             Rvalue::HostModuleCall { op, .. } => (
                 self.host_module_call(*op, &args)?,
                 self.host_module_call_source_ty(*op)?,
+            ),
+            Rvalue::AbortOp { op: abort_op, .. } => (
+                RenderedCall::propagating(self.abort_call(*abort_op, &args)?),
+                self.none_ty,
             ),
             Rvalue::UrlNew { .. } => (self.url_new_call(&args)?, self.url_call_source_ty(true)?),
             Rvalue::UrlOp { .. } => (

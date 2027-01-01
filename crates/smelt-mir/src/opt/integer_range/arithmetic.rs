@@ -47,6 +47,14 @@ impl Range {
         (-EXACT_LIMIT <= lo && hi <= EXACT_LIMIT).then_some(Self { lo, hi })
     }
 
+    /// The smallest range that holds both.
+    pub(super) fn join(self, other: Self) -> Self {
+        Self {
+            lo: self.lo.min(other.lo),
+            hi: self.hi.max(other.hi),
+        }
+    }
+
     /// Whether every value of `self` is one of `other`.
     pub(super) const fn is_within(self, other: Self) -> bool {
         other.lo <= self.lo && self.hi <= other.hi

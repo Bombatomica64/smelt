@@ -92,6 +92,13 @@ fn smelt_define_property(target: &SmeltUnknown, key: &JsString, descriptor: &Sme
 // @smelt:end
     let known = smelt_has_own_property(target, &*key.to_string_lossy());
     let held = if known { smelt_property_holder(target).map_or(SMELT_OPEN_PROPERTY, |id| smelt_property_attributes(id, key.as_js_str())) } else { SmeltPropertyAttributes { writable: false, enumerable: false, configurable: false } };
+    //~ The `stack` of an error is no open property: it stays what it is where the
+    //~ descriptor changes nothing, and one that gives a value makes it a plain property.
+    let held = if known && smelt_has_stack_accessor(target, key.as_js_str()) {
+        let changes = ["get", "set", "value", "writable"].iter().any(|part| entry.contains_key(*part)) || smelt_erased_truthy(&smelt_get_object_field(entry, "enumerable")) || (entry.contains_key("configurable") && !smelt_erased_truthy(&smelt_get_object_field(entry, "configurable")));
+        if !changes { return Ok(()); }
+        SmeltPropertyAttributes { writable: false, enumerable: false, configurable: true }
+    } else { held };
 // @smelt:if boxed_primitives
     let name = key.to_string_lossy();
     let is_character = matches!(target, SmeltUnknown::Object(object) if smelt_boxed_string_own_property(object, &name));
@@ -177,6 +184,13 @@ fn smelt_reflect_define(target: &SmeltUnknown, descriptor: &SmeltUnknown, key: &
 // @smelt:item-end
 
 // @smelt:item smelt_own_property_descriptor when property_descriptor
+/// The getter and the setter of the `stack` of `error`.
+fn smelt_stack_accessor(error: &SmeltUnknown) -> [(&'static str, SmeltUnknown); 2] {
+    let (read, written) = (error.clone(), error.clone());
+    let get = SmeltUnknown::Function(::std::rc::Rc::new(move |_| Ok(smelt_get_unknown_field(&read, "stack"))));
+    let set = SmeltUnknown::Function(::std::rc::Rc::new(move |given: Vec<SmeltUnknown>| { smelt_index_assign(&mut written.clone(), "stack", given.into_iter().next().unwrap_or(SmeltUnknown::Undefined)); Ok(SmeltUnknown::Undefined) }));
+    [("get", get), ("set", set)]
+}
 /// `Object.getOwnPropertyDescriptor(value, key)`: what the own property `key` holds and
 /// allows; `None` where `value` has no such property.
 fn smelt_own_property_descriptor(value: &SmeltUnknown, key: &SmeltUnknown) -> Option<SmeltRecord<JsString, SmeltUnknown>> {
@@ -205,9 +219,19 @@ fn smelt_own_property_descriptor(value: &SmeltUnknown, key: &SmeltUnknown) -> Op
 // @smelt:end
     let accessor = match value { SmeltUnknown::Object(object) => match object.get(&key) { Some(SmeltUnknown::Object(held)) if smelt_is_accessor(&held) => Some(held), _ => None }, _ => None };
     let holds = match accessor {
+        _ if smelt_has_stack_accessor(value, key.as_js_str()) => smelt_stack_accessor(value),
         Some(accessor) => [("get", accessor.get("__smelt_get").unwrap_or(SmeltUnknown::Undefined)), ("set", accessor.get("__smelt_setter").unwrap_or(SmeltUnknown::Undefined))],
         None => [("value", smelt_index_key(value, &SmeltUnknown::String(key))), ("writable", SmeltUnknown::Bool(writable))],
     };
     Some(holds.into_iter().chain([("enumerable", SmeltUnknown::Bool(enumerable)), ("configurable", SmeltUnknown::Bool(configurable))]).map(|(name, held)| (JsString::from(name), held)).collect())
+}
+// @smelt:item-end
+
+// @smelt:item smelt_own_property_descriptors when property_descriptor & own_names
+/// `Object.getOwnPropertyDescriptors(value)`: the descriptor of each own property.
+#[allow(dead_code)]
+fn smelt_own_property_descriptors(value: &SmeltUnknown) -> SmeltUnknown {
+    let described = smelt_own_property_keys(value).into_iter().filter_map(|key| Some((smelt_property_key(&key).to_string(), SmeltUnknown::Object(SmeltObject::from_unknown_record(smelt_own_property_descriptor(value, &key)?)))));
+    SmeltUnknown::Object(SmeltObject::new(described.collect::<Vec<_>>()))
 }
 // @smelt:item-end

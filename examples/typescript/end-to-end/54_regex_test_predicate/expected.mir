@@ -52,7 +52,7 @@ fn main (FuncId(7)) -> None
     %0 user global_re: RegExp
     %1 user sticky: RegExp
     %2 user built: RegExp
-    %3 user matched: Float
+    %3 user matched: usize
     %4 user index: usize
     %5 user words: List<String>
     %6 temp: RegExp
@@ -108,6 +108,7 @@ fn main (FuncId(7)) -> None
     %56 temp: fn(String, Float, List<String>) -> Bool
     %57 temp: Bool
     %58 temp: None
+    %59 temp: Float
   bb0:
     %6 = global_get #0
     %7 = regex_search move %6, "0a1b"
@@ -157,7 +158,7 @@ c"
     %40 = regex_test move %2 "aa"
     %41 = call @console_log(move %38, move %39, move %40) -> bb11
   bb11:
-    %3 = 0.0
+    %3 = 0
     %4 = 0
     goto bb12
   bb12:
@@ -171,9 +172,10 @@ c"
     %4 = move %4 + 1
     goto bb12
   bb15:
-    %47 = call @console_log(move %3) -> bb18
+    %59 = primitive_cast_float move %3
+    %47 = call @console_log(move %59) -> bb18
   bb16:
-    %3 = move %3 + 1.0
+    %3 = move %3 + 1
     goto bb17
   bb17:
     goto bb14

@@ -89,7 +89,8 @@ impl FunctionEmitter<'_> {
             // the default is used as a `.into_iter()`/`.map()` receiver whose
             // element type is not otherwise constrained (E0282).
             Type::List(item) => Ok(RustExpr::atom(format!(
-                "SmeltList::new(Vec::<{}>::new())",
+                "{}::new(Vec::<{}>::new())",
+                self.list_container(*item),
                 self.rendered_type(*item)?
             ))
             .smelt_list()),
@@ -388,7 +389,8 @@ impl FunctionEmitter<'_> {
             // `Default for SmartRouterInner<T>` impl (E0308). Latent until H29
             // started emitting these impls for generic classes.
             Type::List(item) => Ok(RustExpr::atom(format!(
-                "SmeltList::new(Vec::<{}>::new())",
+                "{}::new(Vec::<{}>::new())",
+                self.list_container(*item),
                 self.rust_type(*item, false, substitution)?
             ))
             .smelt_list()),

@@ -261,6 +261,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The type parameters of each generic class of this module
     /// (`lowering/class_type_params.rs`).
     class_type_params: HashMap<Symbol, Vec<Symbol>>,
+    /// The classes and protocols among the items, by name (`declared_types.rs`).
+    declared_types: std::cell::RefCell<DeclaredTypes>,
     /// What the declaration of each type parameter of a class of this module
     /// says of it, in the same order.
     class_param_facts: HashMap<Symbol, Vec<TypeParamFacts>>,
@@ -722,6 +724,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_rebound: HashSet::new(),
             unlowered_class_bases: HashMap::new(),
             class_type_params: HashMap::new(),
+            declared_types: std::cell::RefCell::default(),
             class_param_facts: HashMap::new(),
             type_var_facts: HashMap::new(),
             type_aliases: HashMap::new(),
@@ -1102,6 +1105,7 @@ include!("lowering/exact_class_tests.rs");
 // The builtin `hash()`, and how an instance of a class hashes.
 include!("lowering/hashing.rs");
 include!("lowering/class_type_params.rs");
+include!("lowering/declared_types.rs");
 // What the declaration of a type parameter says of it.
 include!("lowering/type_param_facts.rs");
 // Class-body variables: constants and live class-level storage.

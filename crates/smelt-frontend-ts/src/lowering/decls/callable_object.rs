@@ -484,7 +484,9 @@ impl ModuleBuilder<'_> {
                         && selected(param)
                 };
                 let mut parts = signature.params.iter().chain([&signature.return_ty]);
-                Step::found(parts.any(|inside| self.type_mentions_type_param_where(*inside, &selected)))
+                Step::found(
+                    parts.any(|inside| self.type_mentions_type_param_where(*inside, &selected)),
+                )
             }
             _ => Step::Into,
         })

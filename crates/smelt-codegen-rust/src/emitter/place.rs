@@ -2038,8 +2038,8 @@ impl FunctionEmitter<'_> {
                 &property,
             ));
         }
-        if self.is_error_type(base_ty) {
-            return self.error_field_expr(&self.local_value(base)?, field);
+        if self.is_object_handle_type(base_ty) {
+            return self.handle_field_expr(&self.local_value(base)?, field);
         }
         if matches!(
             self.mir.types.get(base_ty),
@@ -2191,6 +2191,9 @@ impl FunctionEmitter<'_> {
                 let base_text = self.local_value(base)?;
                 let index_text =
                     self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
+                if self.has_columns(*item_ty) {
+                    return self.row_copy((&base_text, &index_text), bounds, *item_ty);
+                }
                 let missing = self.missing_element(bounds, *item_ty)?;
                 // One element of a Python list that holds a value of another
                 // type is read alone: `borrow()` asks for all of them.

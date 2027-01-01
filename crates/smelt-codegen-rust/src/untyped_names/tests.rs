@@ -212,6 +212,7 @@ fn a_record_is_named_without_a_type() {
             continue;
         };
         let named: HashSet<_> = of(&mir)
+            .records(false)
             .into_iter()
             .filter(|record| {
                 mir.symbols
@@ -236,6 +237,25 @@ fn words(list: &Value) -> Vec<&str> {
         .collect()
 }
 
+/// The `index`th container type of a shared case.
+fn container_at(mir: &Mir, index: usize) -> Option<At> {
+    let is_value = |ty: &Type| match index {
+        0 => matches!(ty, Type::Float),
+        1 => matches!(ty, Type::String),
+        _ => matches!(ty, Type::Bool),
+    };
+    let mut types = mir.types.all().iter().zip(0_u32..);
+    types.find_map(|(ty, position)| {
+        let Type::JsMap(_, value) = ty else {
+            return None;
+        };
+        mir.types.get(*value).is_some_and(is_value).then_some(At {
+            owner: None,
+            ty: TypeId(position),
+        })
+    })
+}
+
 /// The shared cases of `proofs/cases/names.json`, which `AnTT` runs on the model that
 /// `proofs/src/Names.antt` proves right.
 #[test]
@@ -246,7 +266,18 @@ fn the_groups_are_those_of_the_proof() {
     let mut asked = 0_usize;
     for case in cases["cases"].as_array().into_iter().flatten() {
         let records: Vec<_> = case["records"].as_object().into_iter().flatten().collect();
+        // Each container type of a case is another of these.
+        let containers = words(&case["containers"]);
         let mut program = String::new();
+        for (container, spelled) in containers.iter().zip([
+            "Map<string, number>",
+            "Map<string, string>",
+            "Map<string, boolean>",
+        ]) {
+            program.push_str(&format!(
+                "type {container} = {spelled};\nexport function keep{container}(value: {container}): void {{}}\n"
+            ));
+        }
         for (record, held) in &records {
             let entries = held.as_object().into_iter().flatten();
             let properties: String = entries
@@ -262,6 +293,9 @@ fn the_groups_are_those_of_the_proof() {
             continue;
         };
         let at = |record: &str| {
+            if let Some(index) = containers.iter().position(|name| *name == record) {
+                return container_at(&mir, index);
+            }
             let mut types = mir.types.all().iter().zip(0_u32..);
             types.find_map(|(ty, index)| {
                 let Type::Class { name, .. } = ty else {
@@ -285,12 +319,233 @@ fn the_groups_are_those_of_the_proof() {
             names.lose_type(lost);
         }
         names.settle();
-        let found = spelled(&mir, &names.records());
+        let found = spelled(&mir, &names.records(false));
         if found != words(&case["marked"]) {
             wrong.push(format!("{}: {found:?}", case["name"]));
         }
+        let wider = !words(&case["wider"]).is_empty();
+        if names.sees_containers_wider() != wider {
+            wrong.push(format!("{}: containers, not {wider}", case["name"]));
+        }
         asked = asked.saturating_add(1);
     }
-    assert_eq!(asked, 11);
+    assert_eq!(asked, 16);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Ways a `Map` or a `Set` gets to another type than its own, and uses that leave it at
+/// its own one.
+const CONTAINERS: [(&str, &str, bool); 39] = [
+    ("no container", "const p: P = { x: 1 }; put(p);", false),
+    (
+        "one that is used",
+        "const m = new Map<string, number>([['a', 1]]); m.set('b', 2); m.set('a', (m.get('a') ?? 0) + 1);
+         for (const [k, v] of m) { console.log(k, v); } console.log(m, m.size, [...m.keys()], m.has('a'));",
+        false,
+    ),
+    (
+        "a set that is used",
+        "const s = new Set([1, 2]); s.add(3); console.log(s, [...s].map((n) => n + 1), s.has(1)); s.forEach((n) => console.log(n));",
+        false,
+    ),
+    (
+        "one of untyped values",
+        "const m = new Map<string, unknown>(); m.set('a', 1); m.set('b', 'b'); console.log(m.get('a'));",
+        false,
+    ),
+    (
+        "one of containers",
+        "const m = new Map<string, Set<number>>(); m.set('a', new Set([1])); m.get('a')?.add(2); console.log(m);",
+        false,
+    ),
+    (
+        "one in an object that is typed",
+        "class Memo { entries = new Map<string, number>(); get(k: string): number { return this.entries.get(k) ?? 0; } }
+         console.log(new Memo().get('a'));",
+        false,
+    ),
+    (
+        "one beside an object without a type",
+        "const m = new Map<string, number>(); const p: P = { x: 1 }; put(p); console.log(m.size);",
+        false,
+    ),
+    (
+        "one whose text is taken",
+        "const m = new Map<string, number>(); console.log(JSON.stringify(m), typeof m);",
+        false,
+    ),
+    (
+        "one in a union that is an enum",
+        "function size(v: Map<string, number> | number): number { return typeof v === 'number' ? v : v.size; }
+         console.log(size(1), size(new Map([['a', 1]])));",
+        false,
+    ),
+    (
+        "one that an async function answers",
+        "async function load(): Promise<Map<string, number>> { return new Map([['a', 1]]); }
+         async function run(): Promise<void> { const m = await load(); console.log(m.size); } run();",
+        false,
+    ),
+    ("an argument", "const m = new Map<string, number>(); put(m);", true),
+    (
+        "one in an object whose values are listed",
+        "class Memo { s = new Set<number>([1]); } const held = Object.values(new Memo()); console.log(held.length);",
+        true,
+    ),
+    ("a set as an argument", "const s = new Set<number>(); put(s);", true),
+    (
+        "a wider entry type",
+        "const m = new Map<string, number>(); const w: Map<string, unknown> = m; console.log(w.size);",
+        true,
+    ),
+    (
+        "a wider member type",
+        "const s = new Set<number>(); const w: Set<number | string> = s; console.log(w.size);",
+        true,
+    ),
+    (
+        "one of untyped values without a type",
+        "const m = new Map<string, unknown>(); put(m);",
+        true,
+    ),
+    (
+        "one inside another",
+        "const m = new Map<string, Set<number>>(); const w: Map<string, Set<unknown>> = m; console.log(w.size);",
+        true,
+    ),
+    (
+        "one put into an untyped entry",
+        "const all = new Map<string, unknown>(); all.set('a', new Map<string, number>()); console.log(all.size);",
+        true,
+    ),
+    (
+        "one in a list",
+        "const all = [new Map<string, number>()]; const w: Map<string, unknown>[] = all; console.log(w.length);",
+        true,
+    ),
+    (
+        "one pushed to a list",
+        "const all: unknown[] = []; all.push(new Set<number>()); console.log(all.length);",
+        true,
+    ),
+    (
+        "an object that holds one",
+        "class Memo { entries = new Map<string, number>(); } put(new Memo());",
+        true,
+    ),
+    (
+        "an object that answers one",
+        "const held = new Map<string, number>(); class Memo { x = 1; all(): Map<string, number> { return held; } } put(new Memo());",
+        true,
+    ),
+    (
+        "an object in an object that holds one",
+        "class Memo { entries = new Map<string, number>(); } class Outer { memo = new Memo(); } put(new Outer());",
+        true,
+    ),
+    (
+        "a property at two records",
+        "interface N { m: Map<string, number> } interface U { m: Map<string, unknown> }
+         const n: N = { m: new Map() }; const u: U = n; console.log(u.m.size);",
+        true,
+    ),
+    (
+        "a thrown one",
+        "try { throw new Map<string, number>(); } catch (caught) { console.log(caught); }",
+        true,
+    ),
+    (
+        "one that a callback takes",
+        "function on(f: (m: Map<string, unknown>) => void): void { f(new Map()); } on((m: Map<string, any>) => console.log(m.size));
+         const g: (m: Map<string, number>) => void = (m: Map<string, unknown>) => { console.log(m.size); }; g(new Map());",
+        true,
+    ),
+    (
+        "one of a type parameter's",
+        "function size<T>(m: Map<string, T>): number { return m.size; } console.log(size(new Map([['a', 1]])));",
+        true,
+    ),
+    (
+        "one that a type parameter is",
+        "function same<T>(value: T): T { return value; } console.log(same(new Map([['a', 1]])).size);",
+        true,
+    ),
+    (
+        "a receiver",
+        "function size(this: { m: Map<string, number> }): number { return this.m.size; }
+         console.log(size.call({ m: new Map() }));",
+        true,
+    ),
+    (
+        "a receiver of a function in an object",
+        "const held = { m: new Map<string, number>(), size: function (): number { return this.m.size; } }; console.log(held.size());",
+        true,
+    ),
+    (
+        "a receiver of a method in an object",
+        "const held = { m: new Map<string, number>(), size(): number { return this.m.size; } }; console.log(held.size());",
+        true,
+    ),
+    (
+        "a receiver behind an interface",
+        "interface Held { m: Map<string, number>; size(): number } const held: Held = { m: new Map(), size() { return this.m.size; } };
+         function ask(one: Held): number { return one.size(); } console.log(ask(held));",
+        false,
+    ),
+    (
+        "a receiver of a function given to an instance",
+        "class Memo { m = new Map<string, number>(); size(): number { return 0; } } const held = new Memo();
+         held.size = function (this: Memo): number { return this.m.size; }; console.log(held.size());",
+        true,
+    ),
+    (
+        "one that an operation nobody described gives",
+        "const all = Array.from({ length: 2 }, () => new Map<string, number>()); console.log(all.length);",
+        true,
+    ),
+    (
+        "one beside a receiver",
+        "const named = { name: 'n', text(): string { return this.name; } }; const s = new Set([1]); console.log(named.text(), s.size);",
+        false,
+    ),
+    (
+        "one in an object whose property is described",
+        "class Memo { entries = new Map<string, number>(); } console.log(Object.getOwnPropertyDescriptor(new Memo(), 'entries')!.writable);",
+        true,
+    ),
+    (
+        "one in a union with a function of a value that may be absent",
+        "function size(v: Map<string, number> | ((n: number | undefined) => void)): number { return typeof v === 'function' ? 0 : v.size; }
+         console.log(size(new Map<string, number>()));",
+        true,
+    ),
+    (
+        "the values of an object",
+        "class Memo { entries = new Map<string, number>(); } console.log(Object.values(new Memo()).length);",
+        true,
+    ),
+    (
+        "one in a union without a type",
+        "function size(v: Map<string, number> | string | null | object): void { console.log(v); } size(new Map<string, number>());",
+        true,
+    ),
+];
+
+/// Every way a container gets another type, and the uses that give it none.
+#[test]
+fn a_container_is_seen_at_another_type() {
+    let mut wrong = Vec::new();
+    for (what, body, expected) in CONTAINERS {
+        let program = format!(
+            "interface P {{ x: number }}\nfunction put(value: any): void {{ value.x = 's'; }}\n{body}\n"
+        );
+        let Some(mir) = mir_of(&program) else {
+            wrong.push(format!("{what}: no MIR"));
+            continue;
+        };
+        if OtherNames::of(&mir).sees_containers_wider != expected {
+            wrong.push(format!("{what}: not {expected}"));
+        }
+    }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

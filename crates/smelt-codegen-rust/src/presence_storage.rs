@@ -43,10 +43,12 @@ pub(crate) const PRESENCE_TYPE: &str = "SmeltPresence";
 pub(crate) const ABSENT: &str = "SmeltPresence::Absent";
 
 /// The storage of a field of `owner` nothing has been written to: a class
-/// instance owns its declared fields, holding `undefined`, and another record
-/// lacks the key.
-pub(crate) fn unwritten(mir: &Mir, owner: Option<Symbol>) -> &'static str {
-    if owner.is_some_and(|name| crate::classes::find_class(mir, name).is_some()) {
+/// instance owns the fields it declares, holding `undefined`; it lacks the `cause` its
+/// built-in base did not write, as another record lacks the key.
+pub(crate) fn unwritten(mir: &Mir, owner: Option<Symbol>, field: &MirField) -> &'static str {
+    let owns =
+        |name| crate::classes::find_class(mir, name).is_some() && !omits_empty(mir, name, field);
+    if owner.is_some_and(owns) {
         "SmeltPresence::Present(None)"
     } else {
         ABSENT
