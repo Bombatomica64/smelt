@@ -164,6 +164,7 @@ mod stored_shapes;
 pub(crate) mod stray_storage;
 pub(crate) mod structural_views;
 pub(crate) mod test_plan;
+mod text_bound;
 pub(crate) mod thrown;
 pub(crate) mod type_param_uses;
 pub(crate) mod type_substitution;

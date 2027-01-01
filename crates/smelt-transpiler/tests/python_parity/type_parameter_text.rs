@@ -51,6 +51,23 @@ fn text_of_a_type_parameter() -> TestResult {
     Ok(())
 }
 
+/// Behaviour, against `CPython`: a generic body writes numbers, texts, containers
+/// and instances, and raises with them.
+///
+/// Type preservation: where it asks no more of them, the program has no untyped value.
+#[test]
+fn type_parameters_only_written() -> TestResult {
+    let program = verified_program("type_parameters_only_written")?;
+    ensure(
+        !program.contains("enum SmeltPyValue"),
+        "writing a value of a type parameter takes the untyped runtime",
+    )?;
+    ensure(
+        program.contains("SmeltPyRepr + 'static"),
+        "a type parameter does not say that its values have a text",
+    )
+}
+
 /// Behaviour, against `CPython`: a function that a generic body writes, in a container
 /// too, is `<function ...>`.
 #[test]

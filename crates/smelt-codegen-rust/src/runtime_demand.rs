@@ -498,6 +498,10 @@ declare_needs! {
     /// ([`asks_type_argument`]), so every type parameter carries the
     /// `SmeltPyTyped` bound.
     PyTypedParams,
+    /// The generic bodies ask no more of a value of a type parameter than its text
+    /// ([`asks_type_argument_text`]), so every type parameter carries the
+    /// `SmeltPyRepr` bound.
+    PyTextParams,
     /// The bounded store of Python's `@functools.lru_cache(maxsize=n)`
     /// (`SmeltPyLruCache`), over the `lru` crate.
     PyLruCache,
@@ -910,6 +914,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyTypedParams, &[Need::PyValue]),
+    (Need::PyTextParams, &[Need::PyRepr]),
     (Need::PyTypedDict, &[Need::PyValueMethods, Need::Record]),
     // A container raises Python's lookup errors (`smelt_py_key_error` is the
     // checked dict read's), counts in `int`s, prints through `repr`, and hands
@@ -1349,10 +1354,12 @@ fn asks_type_argument(
             })
     };
     holds(|ty| matches!(ty, Type::TypeParam { .. }))
-        && (holds(|ty| matches!(ty, Type::PyValue))
-            || asks_python_class(blocks)
-            || writes_type_param_text(mir, locals, blocks)
-            || raises_type_param_key(mir, locals, blocks))
+        && (holds(|ty| matches!(ty, Type::PyValue)) || asks_python_class(blocks))
+}
+
+/// Whether a body asks the Python text of a value of a type parameter.
+fn asks_type_argument_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
+    writes_type_param_text(mir, locals, blocks) || raises_type_param_key(mir, locals, blocks)
 }
 
 /// Whether a missing dict key a body looks up is, or holds, one of a type
@@ -1977,6 +1984,7 @@ impl RuntimeDemand {
             demand.add(Need::Unknown);
         }
         demand.close();
+        demand.choose_text_bound(mir, &reachable);
         // A method taken as a value runs on the receiver its call names, where
         // some call, a closure's included, names one.
         if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
@@ -2182,6 +2190,9 @@ impl RuntimeDemand {
         {
             self.add(Need::PyTypedParams);
         }
+        if asks_type_argument_text(mir, locals, blocks) {
+            self.add(Need::PyTextParams);
+        }
         // Every loop over a collection is checked, also one that never takes a second step.
         if language == smelt_hir::Language::Python
             && assigned_values(blocks).any(|value| matches!(value, Rvalue::CollectionNext { .. }))
@@ -2319,6 +2330,20 @@ impl RuntimeDemand {
             | Constant::Undefined
             | Constant::None => {}
         }
+    }
+
+    /// Keeps [`Need::PyTextParams`] in a program without untyped values where every
+    /// value has a text; any other program asks the texts of `SmeltPyTyped`.
+    fn choose_text_bound(&mut self, mir: &Mir, reachable: &ReachableTypes) {
+        if !self.has(Need::PyTextParams) {
+            return;
+        }
+        let has_untyped = self.has(Need::PyValue) || self.has(Need::Unknown);
+        if has_untyped || !crate::text_bound::every_value_has_text(mir, reachable) {
+            self.remove(Need::PyTextParams);
+            self.add(Need::PyTypedParams);
+        }
+        self.close();
     }
 
     /// Follows [`REQUIRES`] to a fixed point.

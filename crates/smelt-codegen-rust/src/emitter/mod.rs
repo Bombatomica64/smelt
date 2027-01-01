@@ -309,6 +309,7 @@ pub(crate) use console_format::{
     conversion_needs, is_drawn_directive, is_format_object, is_format_scalar,
 };
 pub(crate) use console_inspect::emit_console_inspect_support;
+pub(crate) use console_inspect::is_printed_scalar;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use keyed_functions::emit_key_texts;
 pub(crate) use list_link::emit_linked_function_impls;

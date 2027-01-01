@@ -50,6 +50,10 @@ const PY_TYPED_PARAM_BOUNDS: &str =
 /// [`PY_TYPED_PARAM_BOUNDS`] in a program without the erased carrier.
 const CARRIER_FREE_PY_TYPED_PARAM_BOUNDS: &str = "Clone + Default + SmeltPyTyped + 'static";
 
+/// [`CARRIER_FREE_TYPE_PARAM_BOUNDS`] in a program where a generic body writes a value
+/// of its type parameter (`runtime_demand::Need::PyTextParams`).
+const PY_TEXT_PARAM_BOUNDS: &str = "Clone + Default + SmeltPyRepr + 'static";
+
 /// The bounds every generated type parameter of the program `demand` describes
 /// carries: [`GENERATED_TYPE_PARAM_BOUNDS`] with the carrier, else
 /// [`CARRIER_FREE_TYPE_PARAM_BOUNDS`].
@@ -57,6 +61,9 @@ pub(crate) const fn generated_type_param_bounds(
     demand: &crate::runtime_demand::RuntimeDemand,
 ) -> &'static str {
     use crate::runtime_demand::Need;
+    if demand.has(Need::PyTextParams) {
+        return PY_TEXT_PARAM_BOUNDS;
+    }
     match (demand.has(Need::Unknown), demand.has(Need::PyTypedParams)) {
         (true, false) => GENERATED_TYPE_PARAM_BOUNDS,
         (false, false) => CARRIER_FREE_TYPE_PARAM_BOUNDS,
