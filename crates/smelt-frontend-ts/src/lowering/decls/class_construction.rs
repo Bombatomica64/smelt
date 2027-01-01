@@ -158,7 +158,7 @@ impl ModuleBuilder<'_> {
                 // may hold it.
                 let options_ty = this.erase_with(ErasureReason::SourceUnknown, "ErrorOptions");
                 let mut params = Vec::new();
-                let mut forwarded = Vec::new();
+                let mut given = Vec::new();
                 for (name, held) in [("message", string_ty), ("options", options_ty)] {
                     let name = this.ctx.krate.symbols.intern(name);
                     let ty = Type::Optional(held, smelt_hir::Absence::Undefined);
@@ -170,7 +170,7 @@ impl ModuleBuilder<'_> {
                         span,
                     });
                     body.params.push(local);
-                    forwarded.push(body.push_expr(Expr {
+                    given.push(body.push_expr(Expr {
                         kind: ExprKind::Local(local),
                         ty,
                         span,
@@ -183,7 +183,7 @@ impl ModuleBuilder<'_> {
                     });
                 }
                 this.lower_error_base_super_call(
-                    &base_name, &forwarded, this_local, class_ty, class_text, span, &mut body,
+                    &base_name, &given, this_local, class_ty, class_text, span, &mut body,
                 );
                 (params, Some(0))
             } else if has_base {

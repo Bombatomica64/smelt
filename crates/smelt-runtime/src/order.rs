@@ -192,6 +192,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SMELT_PROPERTY_ATTRIBUTES"),
     Entry::Item("smelt_define_properties"),
     Entry::Item("smelt_own_property_descriptor"),
+    Entry::Item("smelt_own_property_descriptors"),
     Entry::Item("smelt_prototype_sentinel"),
     Entry::Item("smelt_function_property_lookup"),
     Entry::Item("smelt_construct"),

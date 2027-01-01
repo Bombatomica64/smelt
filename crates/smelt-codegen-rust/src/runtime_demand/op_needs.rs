@@ -457,8 +457,11 @@ impl RuntimeDemand {
             Rvalue::DefineProperties { .. } | Rvalue::ReflectDefine { .. } => {
                 self.add(Need::DefineProperties);
             }
-            Rvalue::PropertyDescriptor { .. } => {
+            Rvalue::PropertyDescriptor { key, .. } => {
                 self.add(Need::PropertyDescriptor);
+                if key.is_none() {
+                    self.add(Need::OwnNames);
+                }
             }
             Rvalue::ReflectGet { .. } => {
                 self.add(Need::ReflectGet);

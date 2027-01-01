@@ -3215,14 +3215,15 @@ macro_rules! op_group_transcribed {
                 mutates(Some(target))
                 => (format!("reflect_define {target} {key} {descriptor}"));
             // `Object.getOwnPropertyDescriptor(target, key)`: a record of what the own
-            // property holds and allows, `undefined` where there is none.
+            // property holds and allows, `undefined` where there is none. Without a key
+            // the object of all of them (`Object.getOwnPropertyDescriptors`).
             PropertyDescriptor {
                 // Erased view of the object asked.
                 target: one,
                 // The property.
-                key: one,
+                key: opt,
             }
-                => (format!("property_descriptor {target} {key}"));
+                => (format!("property_descriptor {target} {key:?}"));
             // `Reflect.get(target, key, receiver)`: the read `target[key]`, whose getter
             // runs with `receiver` as its `this`.
             ReflectGet {

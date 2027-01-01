@@ -111,3 +111,16 @@ fn without_frames(printed: &str) -> Vec<&str> {
         })
         .collect()
 }
+
+/// Behaviour, against Node: what describes the `stack` of an error, before and after a
+/// write and a definition, and the `code` of a `DOMException`.
+#[test]
+fn error_descriptors() -> TestResult {
+    verified_program("error_descriptors", &[]).map(drop)
+}
+
+/// Behaviour, against Node: `Object.getOwnPropertyDescriptors`, called and as a value.
+#[test]
+fn all_property_descriptors() -> TestResult {
+    verified_program("all_property_descriptors", &[]).map(drop)
+}

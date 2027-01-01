@@ -1071,8 +1071,8 @@ impl FunctionEmitter<'_> {
                 self.host_module_call(*op, &args)?,
                 self.host_module_call_source_ty(*op)?,
             ),
-            Rvalue::AbortOp { op, .. } => (
-                RenderedCall::propagating(self.abort_call(*op, &args)?),
+            Rvalue::AbortOp { op: abort_op, .. } => (
+                RenderedCall::propagating(self.abort_call(*abort_op, &args)?),
                 self.none_ty,
             ),
             Rvalue::UrlNew { .. } => (self.url_new_call(&args)?, self.url_call_source_ty(true)?),

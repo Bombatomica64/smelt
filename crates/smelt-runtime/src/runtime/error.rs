@@ -25,6 +25,21 @@ fn smelt_error_stack(name: &JsString, message: &JsString) -> JsString {
 fn smelt_error_object(class: impl Into<JsString>, message: impl Into<JsString>) -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(class.into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Null)]))) }
 /// The object of `new DOMException(message, name)`.
 fn smelt_dom_exception(name: impl Into<JsString>, message: impl Into<JsString>) -> SmeltUnknown { let made = smelt_error_object(name, message); if let SmeltUnknown::Object(object) = &made { object.insert("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)); } made }
+/// The `code` of a `DOMException`, its getter on the prototype: the number its name has in
+/// WebIDL's table of legacy codes, 0 without one.
+fn smelt_dom_exception_code(error: &SmeltObject) -> Option<SmeltUnknown> {
+    if !error.contains_key("__smelt_domexception") { return None; }
+    let name = smelt_erased_to_js_string(&smelt_get_object_field(error, "name")).to_string_lossy();
+    let named = [(1, "IndexSizeError"), (3, "HierarchyRequestError"), (4, "WrongDocumentError"), (5, "InvalidCharacterError"), (7, "NoModificationAllowedError"), (8, "NotFoundError"), (9, "NotSupportedError"), (10, "InUseAttributeError"), (11, "InvalidStateError"), (12, "SyntaxError"), (13, "InvalidModificationError"), (14, "NamespaceError"), (15, "InvalidAccessError"), (17, "TypeMismatchError"), (18, "SecurityError"), (19, "NetworkError"), (20, "AbortError"), (21, "URLMismatchError"), (22, "QuotaExceededError"), (23, "TimeoutError"), (24, "InvalidNodeTypeError"), (25, "DataCloneError")];
+    Some(SmeltUnknown::Number(f64::from(named.iter().find(|(_, known)| *known == name).map_or(0, |(code, _)| *code))))
+}
+/// Whether `key` is the `stack` of the error `value`, which V8 makes an accessor of its
+/// own until a descriptor defines another.
+#[allow(dead_code)]
+fn smelt_has_stack_accessor(value: &SmeltUnknown, key: JsStr<'_>) -> bool {
+    let SmeltUnknown::Object(error) = value else { return false };
+    key == "stack" && error.contains_key("__smelt_error")/*@if define_properties*/ && smelt_property_attributes(error.id, key) == SMELT_OPEN_PROPERTY/*@end*/
+}
 /// The `stack` of an error that nobody has read, which it keeps from now on.
 fn smelt_first_stack(error: &SmeltObject) -> Option<SmeltUnknown> {
     if !error.contains_key("__smelt_error") || !matches!(error.get("stack"), Some(SmeltUnknown::Null)) { return None; }

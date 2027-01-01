@@ -748,9 +748,12 @@ impl FunctionEmitter<'_> {
                 key,
                 descriptor,
             } => self.reflect_expr("smelt_reflect_define", &[target, descriptor, key], &[], ""),
-            Rvalue::PropertyDescriptor { target, key } => {
-                self.reflect_expr("smelt_own_property_descriptor", &[target, key], &[], "")
-            }
+            Rvalue::PropertyDescriptor { target, key } => match key {
+                Some(asked) => {
+                    self.reflect_expr("smelt_own_property_descriptor", &[target, asked], &[], "")
+                }
+                None => self.reflect_expr("smelt_own_property_descriptors", &[target], &[], ""),
+            },
             Rvalue::ReflectGet {
                 target,
                 key,

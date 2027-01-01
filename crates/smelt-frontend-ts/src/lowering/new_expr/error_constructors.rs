@@ -141,8 +141,8 @@ impl ModuleBuilder<'_> {
                 }
                 cause
             }
-            Some(given) => {
-                options = Some(self.argument(given, body)?);
+            Some(other) => {
+                options = Some(self.argument(other, body)?);
                 None
             }
         };

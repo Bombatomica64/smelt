@@ -493,7 +493,7 @@ pub(super) const fn rvalue_property_key(value: &Rvalue) -> Option<(&Operand, &Op
         }
         | Rvalue::PropertyDescriptor {
             target: object,
-            key,
+            key: Some(key),
             ..
         } => Some((object, key)),
         _ => None,
