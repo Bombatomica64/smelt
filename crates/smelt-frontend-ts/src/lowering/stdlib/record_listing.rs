@@ -218,7 +218,7 @@ impl ModuleBuilder<'_> {
             let has = ExprKind::DictContainsKey {
                 dict: receiver,
                 key,
-                lookup: PropertyLookup::PrototypeChain,
+                lookup: PropertyLookup::Enumerable,
             };
             let cond = push(body, has, truth);
             let then_block = body.push_block(span);
