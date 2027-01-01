@@ -121,7 +121,10 @@ const PARALLEL: &str = "@parallel";
 const MODIFIERS: [&str; 5] = ["export", "default", "declare", "abstract", "type"];
 
 /// The marks of the record types of `krate`, whose files have the texts `text_of` gives.
-pub fn read_columns<'text>(krate: &Crate, text_of: impl Fn(FileId) -> Option<&'text str>) -> ColumnMarks {
+pub fn read_columns<'text>(
+    krate: &Crate,
+    text_of: impl Fn(FileId) -> Option<&'text str>,
+) -> ColumnMarks {
     let declared = krate.items.iter().filter_map(|item| match item {
         Item::Class(own) => Some((own.name, own.span)),
         Item::Interface(own) => Some((own.name, own.span)),
@@ -211,7 +214,11 @@ mod tests {
         ] {
             let found = mark_above(text, COLUMNS);
             assert_eq!(found.is_some(), mark, "{text:?}");
-            assert_eq!(found, mark.then(|| text.find(COLUMNS)).flatten(), "{text:?}");
+            assert_eq!(
+                found,
+                mark.then(|| text.find(COLUMNS)).flatten(),
+                "{text:?}"
+            );
         }
     }
 
@@ -232,8 +239,14 @@ mod tests {
             marks.finish([(0, 12), (25, 40)])
         });
         let found = marks.unwrap_or_default();
-        let places: Vec<_> = found.iter().map(|mark| (mark.at.start, mark.loops.len())).collect();
+        let places: Vec<_> = found
+            .iter()
+            .map(|mark| (mark.at.start, mark.loops.len()))
+            .collect();
         assert_eq!(places, [(3, 1), (28, 0)]);
-        assert!(ParallelMarks::of(file, "// parallel").is_none(), "{PARALLEL} is not there");
+        assert!(
+            ParallelMarks::of(file, "// parallel").is_none(),
+            "{PARALLEL} is not there"
+        );
     }
 }

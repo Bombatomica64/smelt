@@ -58,19 +58,24 @@ struct Marked<'text> {
 impl<'a> Visit<'a> for Marked<'_> {
     fn visit_statement(&mut self, statement: &Statement<'a>) {
         let file = self.file;
-        self.marks
-            .visit(statement.span().start, || {
-                let mut loops = Loops { file, found: Vec::new() };
-                loops.visit_statement(statement);
-                loops.found
-            });
+        self.marks.visit(statement.span().start, || {
+            let mut loops = Loops {
+                file,
+                found: Vec::new(),
+            };
+            loops.visit_statement(statement);
+            loops.found
+        });
         walk::walk_statement(self, statement);
     }
 
     fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
         let file = self.file;
         self.marks.visit(method.span.start, || {
-            let mut loops = Loops { file, found: Vec::new() };
+            let mut loops = Loops {
+                file,
+                found: Vec::new(),
+            };
             loops.visit_method_definition(method);
             loops.found
         });

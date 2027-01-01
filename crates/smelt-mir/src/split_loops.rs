@@ -339,7 +339,8 @@ fn decide(
 
 /// What repeats the code at `turn`, and is in nothing else there that repeats.
 fn outermost(mir: &Mir, turn: Span) -> Vec<Candidate<'_>> {
-    let inside = |span: Span| span.file == turn.file && turn.start <= span.start && span.end <= turn.end;
+    let inside =
+        |span: Span| span.file == turn.file && turn.start <= span.start && span.end <= turn.end;
     let mut found = Vec::new();
     for body in mir.bodies() {
         let spans = || body.blocks.iter().map(|block| block.span);
@@ -364,7 +365,9 @@ fn outermost(mir: &Mir, turn: Span) -> Vec<Candidate<'_>> {
             }
         }
         for step in (0..body.blocks.len()).flat_map(|block| steps(body, block)) {
-            if let Some(closure) = step.value().and_then(|value| turn::callback(mir, body, value))
+            if let Some(closure) = step
+                .value()
+                .and_then(|value| turn::callback(mir, body, value))
                 && inside(closure.span)
                 && let Some(result) = step.dest
             {
@@ -383,7 +386,10 @@ fn outermost(mir: &Mir, turn: Span) -> Vec<Candidate<'_>> {
     found.retain(|one| Some((one.turn.start, Reverse(one.turn.end))) == widest);
     // Two loops that begin with the same statement: the outer one has more blocks.
     let size = |one: &Candidate<'_>| one.found.as_ref().map_or(0, |natural| natural.blocks.len());
-    let largest: Vec<(BodyOwner, usize)> = found.iter().map(|one| (one.body.owner, size(one))).collect();
+    let largest: Vec<(BodyOwner, usize)> = found
+        .iter()
+        .map(|one| (one.body.owner, size(one)))
+        .collect();
     found.retain(|one| {
         largest
             .iter()

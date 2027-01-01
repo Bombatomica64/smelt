@@ -84,7 +84,9 @@ impl<'mir> Scope<'mir> {
 
     /// The steps that write `local`.
     pub(super) fn writes(&self, local: LocalId) -> impl Iterator<Item = &Step<'mir>> {
-        self.steps.iter().filter(move |step| step.dest == Some(local))
+        self.steps
+            .iter()
+            .filter(move |step| step.dest == Some(local))
     }
 
     /// The one value that `local` gets.
@@ -144,7 +146,11 @@ fn only_throwing(blocks: &[BasicBlock]) -> HashSet<usize> {
         let before = returning.len();
         for (position, block) in (0..).zip(blocks) {
             let next = block.terminator.as_ref().map(Terminator::successors);
-            if next.into_iter().flatten().any(|to| returning.contains(&to.index())) {
+            if next
+                .into_iter()
+                .flatten()
+                .any(|to| returning.contains(&to.index()))
+            {
                 returning.insert(position);
             }
         }
@@ -152,7 +158,9 @@ fn only_throwing(blocks: &[BasicBlock]) -> HashSet<usize> {
             break;
         }
     }
-    (0..blocks.len()).filter(|block| !returning.contains(block)).collect()
+    (0..blocks.len())
+        .filter(|block| !returning.contains(block))
+        .collect()
 }
 
 /// Whether `value` only puts together what a `throw` takes, and touches nothing else.
@@ -205,7 +213,9 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             }
         })?;
         let everywhere = (0..).map(LocalId).take(body.locals.len());
-        let outside = everywhere.filter(|local| !region.is_written(*local)).collect();
+        let outside = everywhere
+            .filter(|local| !region.is_written(*local))
+            .collect();
         let mut scope = self.scope(body, region.steps.clone(), outside);
         scope.is_loop = true;
         folds::results(&self, &scope)?;
@@ -230,10 +240,12 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
         result: LocalId,
     ) -> Result<SplitLoop, Stop> {
         let all = (0..body.blocks.len()).flat_map(|block| steps(body, block));
-        let found = all.filter(|step| step.dest == Some(result)).find_map(|step| {
-            let value = step.value()?;
-            Some((step, value, callback(self.mir, body, value)?))
-        });
+        let found = all
+            .filter(|step| step.dest == Some(result))
+            .find_map(|step| {
+                let value = step.value()?;
+                Some((step, value, callback(self.mir, body, value)?))
+            });
         let Some((step, value, closure)) = found else {
             return Err(Stop {
                 why: Why::UnknownCall,
@@ -304,9 +316,13 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
         };
         let dests: HashSet<LocalId> = scope.steps.iter().filter_map(|step| step.dest).collect();
         for dest in dests {
-            let ty = body.local_decl(dest).and_then(|decl| self.mir.types.get(decl.ty));
+            let ty = body
+                .local_decl(dest)
+                .and_then(|decl| self.mir.types.get(decl.ty));
             let is_number = |step: &Step<'_>| match step.act {
-                Act::Value(Rvalue::Use(Operand::Const(Constant::Float(_) | Constant::Bool(_)))) => true,
+                Act::Value(Rvalue::Use(Operand::Const(Constant::Float(_) | Constant::Bool(_)))) => {
+                    true
+                }
                 Act::Value(Rvalue::Use(Operand::Copy(place) | Operand::Move(place))) => {
                     place_ty(self.mir, body, place).is_some_and(|ty| self.plain(ty) == Plain::Value)
                 }
@@ -350,7 +366,9 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
     /// the turn if `captures_outside`.
     fn scope_of(&self, body: MirBody<'mir>, captures_outside: bool) -> Scope<'mir> {
         let captures = body.captures.iter().filter(|_| captures_outside);
-        let outside = captures.filter_map(|capture| capture.target_local).collect();
+        let outside = captures
+            .filter_map(|capture| capture.target_local)
+            .collect();
         let all = (0..body.blocks.len()).flat_map(|block| steps(body, block));
         let mut scope = self.scope(body, all.collect(), outside);
         scope.throwing = only_throwing(body.blocks);
@@ -405,7 +423,9 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
         let is_made = |operand: &Operand| match operand {
             Operand::Const(_) => true,
             Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                scope.writes(*local).all(|write| scope.throwing.contains(&write.block))
+                scope
+                    .writes(*local)
+                    .all(|write| scope.throwing.contains(&write.block))
                     && scope.writes(*local).next().is_some()
             }
             Operand::Copy(_) | Operand::Move(_) => false,
@@ -455,7 +475,9 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                 }
                 match callee {
                     Callee::Op(value, _) => self.value(scope, value)?,
-                    Callee::Static(id, _) => self.call(scope, BodyOwner::Function(*id), args, step)?,
+                    Callee::Static(id, _) => {
+                        self.call(scope, BodyOwner::Function(*id), args, step)?
+                    }
                     Callee::Builtin(BuiltinFn::ConsoleLog { .. }) => {
                         return Err(Why::Operation("console.log".to_owned()).into());
                     }
@@ -481,11 +503,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
     }
 
     /// Whether `value` may be worked out on any thread, its operands apart.
-    fn value(
-        &mut self,
-        scope: &Scope<'mir>,
-        value: &'mir Rvalue,
-    ) -> Result<(), Found> {
+    fn value(&mut self, scope: &Scope<'mir>, value: &'mir Rvalue) -> Result<(), Found> {
         self.does.can_stop |= value.is_fallible() || matches!(value, Rvalue::PresentValue { .. });
         let object = || Why::Value {
             name: None,
@@ -500,7 +518,9 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             Rvalue::GlobalGet { global } => {
                 return self.global(scope, *global).map_err(Found::Here);
             }
-            Rvalue::UnionMethod { .. } | Rvalue::BoundMethod { .. } | Rvalue::ClosureCall { .. } => {
+            Rvalue::UnionMethod { .. }
+            | Rvalue::BoundMethod { .. }
+            | Rvalue::ClosureCall { .. } => {
                 return Err(Why::UnknownCall.into());
             }
             Rvalue::Dict(_) | Rvalue::Set(_) | Rvalue::ExternalClassInstance { .. } => {
@@ -515,7 +535,10 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             let closure = callback(self.mir, scope.body, value).ok_or(Why::UnknownCall)?;
             for capture in &closure.captures {
                 let source = capture.source_local;
-                let holds = scope.body.local_decl(source).map(|decl| self.plain(decl.ty));
+                let holds = scope
+                    .body
+                    .local_decl(source)
+                    .map(|decl| self.plain(decl.ty));
                 if scope.is_outside(source) && holds != Some(Plain::Value) {
                     let list = self.subject(scope.body, source);
                     return Err(Why::HandsList(list, op_name(value)).into());
@@ -546,9 +569,9 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             Place::Index { base, .. } if scope.is_loop || !scope.is_outside(*base) => Ok(()),
             Place::Field { base, .. }
                 if scope.writes(*base).next().is_some()
-                    && scope.writes(*base).all(|write| {
-                        matches!(write.act, Act::Value(Rvalue::Struct { .. }))
-                    }) =>
+                    && scope
+                        .writes(*base)
+                        .all(|write| matches!(write.act, Act::Value(Rvalue::Struct { .. }))) =>
             {
                 Ok(())
             }
@@ -655,7 +678,9 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                 };
                 match self.plain(decl.ty) {
                     Plain::No(kept, holds) => refused(kept, holds),
-                    Plain::Range if scope.is_outside(*local) && !scope.is_loop => refused(Kept::Object, false),
+                    Plain::Range if scope.is_outside(*local) && !scope.is_loop => {
+                        refused(Kept::Object, false)
+                    }
                     Plain::List if scope.is_outside(*local) && self.holds_big(decl.ty) => {
                         Err(Why::BigNumbers(self.subject(scope.body, *local)))
                     }
@@ -736,14 +761,20 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                 Plain::Value => Plain::List,
                 other => other,
             },
-            Type::String | Type::PyStr | Type::Symbol | Type::PropKey => Plain::No(Kept::Text, false),
+            Type::String | Type::PyStr | Type::Symbol | Type::PropKey => {
+                Plain::No(Kept::Text, false)
+            }
             Type::Unknown | Type::PyValue | Type::IndexedAccess { .. } => {
                 Plain::No(Kept::Untyped, false)
             }
             Type::TypeParam { name } => Plain::No(Kept::Generic(self.name(*name)), false),
             Type::Union(_) => Plain::No(Kept::Several, false),
             Type::Class { name, .. } => {
-                let builtin = self.mir.symbols.get(*name).and_then(typescript_stdlib_class);
+                let builtin = self
+                    .mir
+                    .symbols
+                    .get(*name)
+                    .and_then(typescript_stdlib_class);
                 match builtin {
                     Some(StdlibClass::TypedArray) => return Plain::Bytes,
                     Some(StdlibClass::PyRange) => return Plain::Range,
@@ -753,7 +784,10 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                     return object();
                 }
                 inside.push(*name);
-                let fields: Vec<TypeId> = fields_of(self.mir, *name).iter().map(|own| own.ty).collect();
+                let fields: Vec<TypeId> = fields_of(self.mir, *name)
+                    .iter()
+                    .map(|own| own.ty)
+                    .collect();
                 let parts = fields.iter().map(|field| self.plain_in(*field, inside));
                 let worst = parts.into_iter().find(|part| *part != Plain::Value);
                 inside.pop();
@@ -796,13 +830,19 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
 
     /// `symbol` as the source writes it.
     pub(super) fn name(&self, symbol: Symbol) -> String {
-        let written = self.mir.names.get(symbol).or_else(|| self.mir.symbols.get(symbol));
+        let written = self
+            .mir
+            .names
+            .get(symbol)
+            .or_else(|| self.mir.symbols.get(symbol));
         written.unwrap_or_default().to_owned()
     }
 
     /// The name of the variable `global` of the module.
     fn global_name(&self, global: u32) -> String {
-        self.mir.global(global).map_or_else(String::new, |own| self.name(own.name))
+        self.mir
+            .global(global)
+            .map_or_else(String::new, |own| self.name(own.name))
     }
 
     /// The name of `local` in the source, or the nearest thing to one.

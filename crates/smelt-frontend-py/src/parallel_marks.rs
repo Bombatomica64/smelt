@@ -8,8 +8,8 @@
     reason = "the crate root reads this private module"
 )]
 
-use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::token::TokenKind;
+use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{Expr, Stmt};
 use ruff_python_parser::Parsed;
 use ruff_text_size::{Ranged, TextRange};

@@ -84,7 +84,9 @@ fn gives(reading: &Reading<'_, '_>, scope: &Scope<'_>, item: &Operand) -> Result
     const OTHER: &str = "an object that holds more than numbers and booleans";
     let (Operand::Copy(place) | Operand::Move(place)) = item else {
         return match item {
-            Operand::Const(Constant::String(_) | Constant::StringUnits(_)) => Err(Why::Gives("text")),
+            Operand::Const(Constant::String(_) | Constant::StringUnits(_)) => {
+                Err(Why::Gives("text"))
+            }
             _ => Ok(()),
         };
     };
@@ -145,7 +147,10 @@ pub(super) fn of_loop(
         if !live.at_entry(head, local) || region.step_of(local).is_some() {
             continue;
         }
-        let at = region.writes(local).next().map_or(body.blocks[region.natural.head].span, |step| step.at);
+        let at = region
+            .writes(local)
+            .next()
+            .map_or(body.blocks[region.natural.head].span, |step| step.at);
         let name = || reading.subject(body, local);
         if is_seen_elsewhere(reading, region, local) {
             return Err(scope.stop(Why::WritesShared(name()), at));
@@ -457,9 +462,7 @@ fn pushes(
         if !is_only_name(region, *list, is_seen_elsewhere(reading, region, *list)) {
             return Err(scope.stop(Why::Aliased(name()), *at));
         }
-        let adds = |step: &&Step<'_>| {
-            matches!(step.value(), Some(Rvalue::ListPush { list: to, .. }) if to.local() == Some(*list))
-        };
+        let adds = |step: &&Step<'_>| matches!(step.value(), Some(Rvalue::ListPush { list: to, .. }) if to.local() == Some(*list));
         let gives_length = |step: &Step<'_>| {
             step.dest
                 .is_some_and(|length| count_reads(&region.steps, length) > 0)
@@ -474,7 +477,10 @@ fn pushes(
             return Err(scope.stop(Why::ReadsFold(name()), *at));
         }
     }
-    Ok(lists.into_iter().map(|(list, _)| Fold::Push(list)).collect())
+    Ok(lists
+        .into_iter()
+        .map(|(list, _)| Fold::Push(list))
+        .collect())
 }
 
 /// Whether `list` was made in this body and nothing else holds it when the loop runs.
@@ -506,7 +512,10 @@ fn is_only_name(region: &Region<'_>, list: LocalId, is_captured: bool) -> bool {
         && before.iter().all(|block| {
             let own = steps(body, *block);
             // In the block that makes it, what stands above is of an earlier list.
-            let from = own.iter().rposition(|step| step.dest == Some(list)).unwrap_or(0);
+            let from = own
+                .iter()
+                .rposition(|step| step.dest == Some(list))
+                .unwrap_or(0);
             own.iter().skip(from).all(|step| names_no_more(step, list))
         })
 }
@@ -575,7 +584,8 @@ fn stores(
                 is_read |= match operand.place() {
                     Some(Place::Index { base, .. }) => storage(scope, *base) == own,
                     Some(Place::Local(local)) => {
-                        let names_it = matches!(other.value(), Some(Rvalue::Use(_) | Rvalue::Len { .. }));
+                        let names_it =
+                            matches!(other.value(), Some(Rvalue::Use(_) | Rvalue::Len { .. }));
                         storage(scope, *local) == own && !names_it
                     }
                     _ => false,

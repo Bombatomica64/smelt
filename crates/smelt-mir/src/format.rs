@@ -539,7 +539,10 @@ fn callee_text(callee: &Callee) -> String {
 /// The name of the operation `value`, as its text begins.
 pub(crate) fn op_name(value: &Rvalue) -> String {
     let text = rvalue_text(value);
-    text.split_whitespace().next().unwrap_or_default().to_owned()
+    text.split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// Generates [`op_call_text`] from the op table's `call` facts.

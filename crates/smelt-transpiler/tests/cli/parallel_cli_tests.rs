@@ -90,7 +90,12 @@ fn the_json_of_a_check_has_the_same_warnings() -> TestResult {
         .map(|one| {
             let text = |key: &str| one[key].as_str().unwrap_or_default();
             let kind = format!("{} {} {}", text("severity"), text("code"), text("file"));
-            format!("{kind} {}:{}: {}", one["line"], one["column"], text("message"))
+            format!(
+                "{kind} {}:{}: {}",
+                one["line"],
+                one["column"],
+                text("message")
+            )
         })
         .collect();
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
@@ -148,7 +153,10 @@ print(f([1.0, 2.0], [\"abc\"]))
     ];
     ensure(
         found.len() == reasons.len()
-            && found.iter().zip(reasons).all(|(line, reason)| line.contains(reason)),
+            && found
+                .iter()
+                .zip(reasons)
+                .all(|(line, reason)| line.contains(reason)),
         format!("the warnings are {found:#?}"),
     )
 }

@@ -26,12 +26,17 @@ pub(crate) fn decide(mir: &Mir, context: &EmitContext) -> SplitLoops {
 /// with nothing but its fields.
 fn is_direct(mir: &Mir, context: &EmitContext, record: Symbol) -> bool {
     let is_plain = mir.class_named(record).map_or_else(
-        || mir.interface_named(record).is_some_and(|own| own.type_params.is_empty()),
+        || {
+            mir.interface_named(record)
+                .is_some_and(|own| own.type_params.is_empty())
+        },
         |own| {
             own.base.is_none()
                 && !own.is_abstract
                 && own.type_params.is_empty()
-                && mir.classes_deriving_from(record).all(|class| class.name == record)
+                && mir
+                    .classes_deriving_from(record)
+                    .all(|class| class.name == record)
         },
     );
     is_plain

@@ -130,14 +130,17 @@ pub(super) fn steps(body: MirBody<'_>, block: usize) -> Vec<Step<'_>> {
             at: temp.map_or(own.span, |decl| decl.span),
         }
     };
-    let statements = own.statements.iter().filter_map(|statement| match statement {
-        Statement::Assign { dest, value } => Some(step(Some(*dest), Act::Value(value))),
-        Statement::AssignPlace { place, value } => Some(step(None, Act::Store(place, value))),
-        Statement::DictEntryUpdate { base, current, .. } => {
-            Some(step(Some(*current), Act::Entry(*base)))
-        }
-        Statement::StorageLive(_) => None,
-    });
+    let statements = own
+        .statements
+        .iter()
+        .filter_map(|statement| match statement {
+            Statement::Assign { dest, value } => Some(step(Some(*dest), Act::Value(value))),
+            Statement::AssignPlace { place, value } => Some(step(None, Act::Store(place, value))),
+            Statement::DictEntryUpdate { base, current, .. } => {
+                Some(step(Some(*current), Act::Entry(*base)))
+            }
+            Statement::StorageLive(_) => None,
+        });
     let end = own.terminator.as_ref().map(|end| match end {
         Terminator::Call {
             callee,
@@ -226,7 +229,10 @@ impl<'mir> Region<'mir> {
     pub(super) fn change_of(&self, local: LocalId) -> Option<Span> {
         let changes = |step: &&Step<'_>| {
             step.dest == Some(local)
-                || step.value().and_then(Rvalue::mutated_receiver).and_then(Operand::local)
+                || step
+                    .value()
+                    .and_then(Rvalue::mutated_receiver)
+                    .and_then(Operand::local)
                     == Some(local)
                 || matches!(step.act, Act::Store(Place::Index { base, .. }, _) if *base == local)
         };
@@ -249,7 +255,11 @@ impl<'mir> Region<'mir> {
     /// Whether a step that leaves the loop is another than the head.
     pub(super) fn leaves_early(&self) -> bool {
         self.natural.blocks.iter().any(|block| {
-            let end = self.body.blocks.get(*block).and_then(|own| own.terminator.as_ref());
+            let end = self
+                .body
+                .blocks
+                .get(*block)
+                .and_then(|own| own.terminator.as_ref());
             *block != self.natural.head
                 && end.is_none_or(|end| {
                     end.successors()
@@ -435,9 +445,7 @@ impl<'mir> Region<'mir> {
             }
             Place::Field { base, .. } if !self.is_written(*base) => Ok(()),
             Place::Index { base, index, .. } if !self.is_written(*base) => {
-                let stores = |step: &Step<'_>| {
-                    matches!(step.act, Act::Store(Place::Index { base: to, .. }, _) if to == base)
-                };
+                let stores = |step: &Step<'_>| matches!(step.act, Act::Store(Place::Index { base: to, .. }, _) if to == base);
                 if self.grows(mir, *base, counter) || self.steps.iter().any(stores) {
                     return Err(*base);
                 }
@@ -493,7 +501,11 @@ impl<'mir> Region<'mir> {
     pub(super) fn before(&self, local: LocalId) -> BTreeSet<usize> {
         let graph = FlowGraph::of_terminators(self.body.blocks, self.body.entry.index());
         let predecessors = graph.predecessors();
-        let writes = |block: usize| steps(self.body, block).iter().any(|step| step.dest == Some(local));
+        let writes = |block: usize| {
+            steps(self.body, block)
+                .iter()
+                .any(|step| step.dest == Some(local))
+        };
         let mut ahead = vec![self.natural.head];
         let mut found = self.natural.blocks.clone();
         while let Some(block) = ahead.pop() {
