@@ -165,19 +165,24 @@ impl FunctionEmitter<'_> {
     /// with a value of type `other`: in the space the two share.
     ///
     /// A record beside a dictionary, which may be its adopted view
-    /// (`SmeltRecord::smelt_adopt_typed`), is read by its erased object id. An
+    /// (`SmeltRecord::smelt_adopt_typed`), is read by its erased object id, and so
+    /// is one beside an `Error`, which is that object for a class that extends it. An
     /// instance of a class that extends `Map` or `Set` beside a container is
     /// read by the container it holds. Two records of which one may stand in for
     /// another object (`crate::stray_storage::records`) are read by the object
     /// they are.
-    pub(super) fn identity_beside(&self, ty: TypeId, other: TypeId) -> Option<Identity> {
+    pub(in crate::emitter) fn identity_beside(
+        &self,
+        ty: TypeId,
+        other: TypeId,
+    ) -> Option<Identity> {
         let record = match self.mir.types.get(ty) {
             Some(Type::Class { name, .. }) if self.context.is_reference_class(*name) => Some(*name),
             _ => None,
         };
         let is_dictionary = matches!(self.mir.types.get(other), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key));
         if let Some(name) = record
-            && is_dictionary
+            && (is_dictionary || self.is_error_type(other))
             && self.context.demand().has(Need::Unknown)
         {
             return Some(Identity::ErasedRecord(name));
@@ -271,7 +276,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether two values, each with where its identity is read, are one object.
-    pub(super) fn write_same_identity(
+    pub(in crate::emitter) fn write_same_identity(
         &self,
         (left, left_identity): (&RustExpr, &Identity),
         (right, right_identity): (&RustExpr, &Identity),

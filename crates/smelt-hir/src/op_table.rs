@@ -326,16 +326,6 @@ macro_rules! op_group_transcribed {
                         |value| format!("completed {value}"),
                     )
                 );
-            // Resume a delegated generator, forwarding each suspension to the caller.
-            // A throw from a delegate generator reaches the `try` around the
-            // `yield*`.
-            GeneratorDelegate {
-                // Generator whose suspension points are forwarded.
-                generator: one,
-            }
-                fallible(true)
-                call("@generator_delegate".to_owned())
-                => (format!("yield* {generator}"));
             // Read the JavaScript `this` receiver installed by the active call.
             //
             // A plain function or function expression has no lexical receiver: in
@@ -1388,6 +1378,23 @@ macro_rules! op_group_transcribed {
                 args: many,
             }
                 => (format!("crypto_{op}{}", tail(" ", ", ", &args)));
+            // `new Error(message, { cause })` and the other error classes of the
+            // language: a value of the type `Error` with the own properties it was
+            // given (`cause`, the `errors` of an `AggregateError`).
+            ErrorNew {
+                // The class it is of (`"TypeError"`).
+                class_name: [String],
+                // The message, a text.
+                message: one,
+                // The name of each further property, in the order of `values`.
+                names: [Vec<String>],
+                // Their values.
+                values: many,
+            }
+                => (names.iter().zip(&values).fold(
+                    format!("error_new {class_name} {message}"),
+                    |text, (name, value)| format!("{text}, {name}: {value}"),
+                ));
             // `new FormData()`.
             //
             // No initializer: the spec's constructor takes an optional `HTMLFormElement`

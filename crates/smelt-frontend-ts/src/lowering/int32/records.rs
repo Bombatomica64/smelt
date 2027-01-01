@@ -187,10 +187,10 @@ impl Records {
 
     /// Whether a value of type `ty` can reach an int32 member.
     pub(super) fn holds(&self, types: &TypeInterner, ty: TypeId) -> bool {
-        types.get(ty).is_some_and(|shape| {
-            matches!(shape, Type::Class { name, .. } if self.holding.contains(name))
-                || shape.children().any(|child| self.holds(types, child))
-        })
+        types.holds(
+            ty,
+            |shape| matches!(shape, Type::Class { name, .. } if self.holding.contains(name)),
+        )
     }
 
     /// The member `name` of `record`.

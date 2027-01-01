@@ -249,7 +249,7 @@ fn smelt_call_erased(callee: SmeltUnknown, args: Vec<SmeltUnknown>, name: &str) 
 //~ The frontend's ambiguity rule and this lookup read the same rows, so a
 //~ method is dispatched at run time exactly when the frontend defers it.
 /// `Array.prototype` methods an erased array answers (see `smelt_array_prototype_apply`).
-const SMELT_ERASED_ARRAY_METHODS: [&str; 32] = ["map", "filter", "forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "includes", "indexOf", "lastIndexOf", "join", "slice", "concat", "at", "flat", "flatMap", "push", "pop", "shift", "unshift", "splice", "reverse", "sort", "fill", "keys", "values", "entries", "toString"];
+const SMELT_ERASED_ARRAY_METHODS: [&str; 37] = ["map", "filter", "forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "includes", "indexOf", "lastIndexOf", "join", "slice", "concat", "at", "flat", "flatMap", "push", "pop", "shift", "unshift", "splice", "reverse", "sort", "fill", "copyWithin", "toReversed", "toSorted", "toSpliced", "with", "keys", "values", "entries", "toString"];
 /// `String.prototype` methods an erased string answers (see `smelt_string_prototype_apply`).
 const SMELT_ERASED_STRING_METHODS: [&str; 21] = ["at", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith", "includes", "indexOf", "lastIndexOf", "padEnd", "padStart", "repeat", "slice", "startsWith", "substring", "toLowerCase", "toUpperCase", "trim", "trimEnd", "trimStart", "toString"];
 /// `Number.prototype` methods an erased number answers (see `smelt_prototype_method_apply`).
@@ -269,10 +269,10 @@ impl SmeltPrototypeFamily {
 /// The `length` of `family.prototype[name]`.
 fn smelt_prototype_method_length(family: SmeltPrototypeFamily, name: &str) -> f64 {
     match (family, name) {
-        (_, "slice" | "splice" | "substring") => 2.0,
+        (_, "slice" | "splice" | "substring" | "copyWithin" | "toSpliced" | "with") => 2.0,
         (SmeltPrototypeFamily::Number, "valueOf") => 0.0,
         (SmeltPrototypeFamily::Number, _) => 1.0,
-        (_, "flat" | "pop" | "shift" | "reverse" | "keys" | "values" | "entries" | "toString" | "toLowerCase" | "toUpperCase" | "trim" | "trimEnd" | "trimStart") => 0.0,
+        (_, "flat" | "pop" | "shift" | "reverse" | "toReversed" | "keys" | "values" | "entries" | "toString" | "toLowerCase" | "toUpperCase" | "trim" | "trimEnd" | "trimStart") => 0.0,
         _ => 1.0,
     }
 }
@@ -464,6 +464,25 @@ fn smelt_array_prototype_apply(receiver: &SmeltArray, name: &str, args: Vec<Smel
             array()
         }
         "fill" => { let value = arg(0); let start = smelt_erased_relative_position(args.get(1), len, 0); let end = smelt_erased_relative_position(args.get(2), len, len); for index in start..end { receiver.set_index(index, value.clone()); } array() }
+        "copyWithin" => {
+            let (target, start, end) = (smelt_erased_relative_position(args.first(), len, 0), smelt_erased_relative_position(args.get(1), len, 0), smelt_erased_relative_position(args.get(2), len, len));
+            let moved = (start..end.max(start)).take(len - target).map(item).collect::<Vec<_>>();
+            for (index, value) in (target..).zip(moved) { receiver.set_index(index, value); }
+            array()
+        }
+        //~ A changed copy: the change is made to a new array.
+        "toReversed" | "toSorted" | "toSpliced" => {
+            let copy = SmeltArray::from(receiver.clone().into_vec());
+            let change = match name { "toReversed" => "reverse", "toSorted" => "sort", _ => "splice" };
+            smelt_array_prototype_apply(&copy, change, args);
+            SmeltUnknown::Array(copy)
+        }
+        "with" => {
+            let Some(index) = smelt_erased_at_index(args.first(), len) else { smelt_throw_builtin_error("RangeError", format!("Invalid index : {}", smelt_number_to_string(smelt_erased_integer(&arg(0))))) };
+            let copy = SmeltArray::from(receiver.clone().into_vec());
+            copy.set_index(index, arg(1));
+            SmeltUnknown::Array(copy)
+        }
         "keys" | "values" | "entries" => smelt_erased_array_iterator(receiver.clone(), if name == "keys" { 0 } else if name == "values" { 1 } else { 2 }),
         _ => SmeltUnknown::Undefined,
     }
@@ -777,7 +796,7 @@ impl SmeltArray {
         let Some(cell) = self.live.as_ref().filter(|cell| cell.borrow().is_none() && ::std::rc::Rc::strong_count(cell) == handles) else { smelt_refuse_copied_argument(); return list; };
         let whole = { let (values, items) = (self.values.borrow(), list.borrow()); values.len() == items.len() && values.iter().zip(items.iter()).all(|(value, item)| smelt_adopts_whole(value, &erase(item.clone()))) };
         if !whole { smelt_refuse_copied_argument(); return list; }
-        *cell.borrow_mut() = Some(::std::rc::Rc::new(SmeltLiveListWith { list: list.clone(), erase }));
+        *cell.borrow_mut() = Some(smelt_live_list(list.clone(), erase));
         self.values.borrow_mut().clear();
         list
     }

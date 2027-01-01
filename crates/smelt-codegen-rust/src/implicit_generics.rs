@@ -410,35 +410,24 @@ fn callers_pass_carriable_values(mir: &Mir, function: &MirFunction, position: us
                 return true;
             };
             crate::generic_bindings::operand_type(mir, caller, arg)
-                .is_ok_and(|ty| !holds_uncarriable(mir, ty, &mut memo, 0))
+                .is_ok_and(|ty| !holds_uncarriable(mir, ty, &mut memo))
         })
     })
 }
 
 /// Whether `ty` is, or contains, a function, a future, a nullish value or
 /// `never` (see [`callers_pass_carriable_values`]), memoized per type.
-fn holds_uncarriable(
-    mir: &Mir,
-    ty: TypeId,
-    memo: &mut HashMap<TypeId, bool>,
-    depth: usize,
-) -> bool {
-    if depth > 32 {
-        return true;
-    }
-    if let Some(known) = memo.get(&ty) {
-        return *known;
-    }
-    let answer = match mir.types.get(ty) {
-        None
-        | Some(
-            Type::Function(_) | Type::Future(_) | Type::None(_) | Type::Optional(..) | Type::Never,
-        ) => true,
-        Some(kind) => kind
-            .children()
-            .into_iter()
-            .any(|child| holds_uncarriable(mir, child, memo, depth.saturating_add(1))),
-    };
-    memo.insert(ty, answer);
-    answer
+fn holds_uncarriable(mir: &Mir, ty: TypeId, memo: &mut HashMap<TypeId, bool>) -> bool {
+    *memo.entry(ty).or_insert_with(|| {
+        mir.types.holds(ty, |kind| {
+            matches!(
+                kind,
+                Type::Function(_)
+                    | Type::Future(_)
+                    | Type::None(_)
+                    | Type::Optional(..)
+                    | Type::Never
+            )
+        })
+    })
 }

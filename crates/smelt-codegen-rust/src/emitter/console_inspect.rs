@@ -30,8 +30,8 @@
 //! how it is drawn (`Cell<number | null>`, `emitter::absent_value`).
 //!
 //! The predicate rejects: functions, futures, generators, a function's own
-//! type parameters kept as Rust generics, host classes other than `Blob` and `File` (`Request`, `Error`, …) whose Node rendering
-//! is not a field listing, a class whose base chain leaves the program, and a
+//! type parameters kept as Rust generics, host classes the runtime has no
+//! inspector for (`listed_host_object` names those it has), a class whose base chain leaves the program, and a
 //! string-keyed `Record` stored in a `HashMap` (its iteration order is not
 //! JavaScript's insertion order, so no faithful rendering exists).
 //!
@@ -45,6 +45,7 @@ use crate::console_inspect_prelude::{
 };
 use crate::rust::Lending;
 use crate::structural_views::instance_of::{Tested, test_text};
+use smelt_hir::Step;
 
 /// A generated record struct, as the inspect impl needs to see it.
 struct InspectRecord {
@@ -93,6 +94,27 @@ pub(super) const fn is_printed_scalar(ty: &Type) -> bool {
             | Type::PyStr
             | Type::None(_)
     )
+}
+
+/// The runtime type of a host class whose instances the console lists by their
+/// properties (`Headers { a: '1' }`).
+fn listed_host_object(class: smelt_stdlib::StdlibClass) -> Option<Need> {
+    use smelt_stdlib::ClassRuntime;
+    if class.is_blob_runtime_type() {
+        return Some(Need::Blob);
+    }
+    if class == smelt_stdlib::StdlibClass::ReadableStream {
+        return Some(Need::Body);
+    }
+    [
+        (ClassRuntime::Headers, Need::Headers),
+        (ClassRuntime::UrlSearchParams, Need::UrlSearchParams),
+        (ClassRuntime::FormData, Need::FormData),
+        (ClassRuntime::Response, Need::Response),
+        (ClassRuntime::Request, Need::Request),
+    ]
+    .into_iter()
+    .find_map(|(runtime, need)| (class.runtime() == runtime).then_some(need))
 }
 
 impl FunctionEmitter<'_> {
@@ -211,15 +233,15 @@ impl FunctionEmitter<'_> {
             {
                 needs_unknown && self.context.demand().has(Need::DepRegress)
             }
-            // A `Blob` or a `File`, one runtime type.
+            // A host object that Node draws by its properties.
             Some(Type::Class { name, .. })
-                if self
+                if let Some(need) = self
                     .symbol_name(*name)
                     .ok()
                     .and_then(smelt_stdlib::typescript_stdlib_class)
-                    .is_some_and(smelt_stdlib::StdlibClass::is_blob_runtime_type) =>
+                    .and_then(listed_host_object) =>
             {
-                self.context.demand().has(Need::Blob)
+                self.context.demand().has(need)
             }
             Some(Type::Class { .. })
                 if crate::bound_traits::constraint_is_date(self.mir, Some(ty)) =>
@@ -275,6 +297,10 @@ impl FunctionEmitter<'_> {
         records: &'scope HashMap<Symbol, InspectRecord>,
         judged: &mut Judged<'scope>,
     ) -> bool {
+        // The erased carrier is what a JavaScript union's enum is written against.
+        if !self.context.demand().has(Need::Unknown) {
+            return false;
+        }
         let Some(member_slice) = self.concrete_union_members(ty) else {
             return false;
         };
@@ -605,31 +631,19 @@ pub(crate) fn emit_console_inspect_support(
     mir: &Mir,
     context: &EmitContext,
 ) -> Result<String, EmitError> {
-    if !context.console_inspect_used() && !context.demand().has(Need::InspectStyles) {
-        let mut quoting = crate::rust::CodeWriter::new();
-        if context.demand().has(Need::ConsoleFormat) {
-            crate::runtime_prelude::emit_entries(
-                &mut quoting,
-                smelt_runtime::order::CONSOLE_QUOTE,
-                mir,
-                context,
-                &context.settled_demand(),
-            )?;
-        }
-        return Ok(quoting.finish());
-    }
-    let Some(function) = mir.functions.first() else {
-        return Ok(String::new());
-    };
-    let emitter = FunctionEmitter::new(mir, context, function)?;
+    let prints = context.console_inspect_used() || context.demand().has(Need::InspectStyles);
     let mut writer = crate::rust::CodeWriter::new();
     crate::runtime_prelude::emit_entries(
         &mut writer,
-        smelt_runtime::order::CONSOLE_INSPECT,
+        crate::runtime_prelude::inspect_entries(context.demand(), prints),
         mir,
         context,
         &context.settled_demand(),
     )?;
+    let Some(function) = mir.functions.first().filter(|_| prints) else {
+        return Ok(writer.finish());
+    };
+    let emitter = FunctionEmitter::new(mir, context, function)?;
     for union in 0..mir.variants.len() {
         let names = context
             .names()
@@ -851,18 +865,8 @@ impl FunctionEmitter<'_> {
     /// Whether the union `ty` has a `SmeltPyRepr` impl where each of `params`, type
     /// parameters, has one.
     pub(super) fn union_has_py_repr_where(&self, ty: TypeId, params: &[Symbol]) -> bool {
-        let Some(Type::Union(members)) = self.mir.types.get(ty) else {
-            return false;
-        };
-        self.concrete_union_members(ty).is_some()
-            && (crate::stdlib::is_python(self.mir)
-                || members
-                    .iter()
-                    .any(|member| self.is_python_only_type(*member)))
-            && members.iter().all(|member| {
-                !matches!(self.mir.types.get(*member), Some(Type::Union(_)))
-                    && self.type_has_py_repr_where(*member, params)
-            })
+        matches!(self.mir.types.get(ty), Some(Type::Union(_)))
+            && self.type_has_py_repr_where(ty, params)
     }
 
     /// Whether `ty` only occurs in a Python crate: Python's own `int` or
@@ -897,33 +901,43 @@ impl FunctionEmitter<'_> {
     }
 
     /// [`Self::type_has_py_repr`] where each of `params`, type parameters, has one.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     pub(super) fn type_has_py_repr_where(&self, ty: TypeId, params: &[Symbol]) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::TypeParam { name }) => params.contains(name),
-            Some(Type::PyInt | Type::PyValue) => true,
-            Some(scalar) if is_printed_scalar(scalar) => true,
-            Some(Type::Optional(inner, _) | Type::List(inner) | Type::Set(inner)) => {
-                self.type_has_py_repr_where(*inner, params)
-            }
-            Some(Type::Tuple(items)) => {
-                items.len() <= 6
-                    && items
+        !self.mir.types.search(ty, |part, kind| match kind {
+            Type::TypeParam { name } => Step::found(!params.contains(name)),
+            Type::PyInt | Type::PyValue => Step::Past,
+            scalar if is_printed_scalar(scalar) => Step::Past,
+            Type::Optional(..) | Type::List(_) | Type::Set(_) | Type::Dict(..) => Step::Into,
+            Type::Tuple(items) => Step::found_or_into(items.len() > 6),
+            Type::Union(members) => {
+                let is_printed = self.concrete_union_members(part).is_some()
+                    && (crate::stdlib::is_python(self.mir)
+                        || members
+                            .iter()
+                            .any(|member| self.is_python_only_type(*member)))
+                    && !members
                         .iter()
-                        .all(|item| self.type_has_py_repr_where(*item, params))
+                        .any(|member| matches!(self.mir.types.get(*member), Some(Type::Union(_))));
+                Step::found_or_into(!is_printed)
             }
-            Some(Type::Dict(key, value)) => {
-                self.type_has_py_repr_where(*key, params)
-                    && self.type_has_py_repr_where(*value, params)
+            Type::Class { .. } if let Some(parts) = self.py_collection_repr_parts(part) => {
+                Step::Each(parts)
             }
-            Some(Type::Union(_)) => self.union_has_py_repr_where(ty, params),
-            Some(Type::Class { .. }) if self.py_collection_has_repr(ty, params) => true,
-            Some(Type::Class { name, .. })
+            Type::Class { name, .. }
                 if py_text_protocol::class_has_python_repr(self.mir, self.context, *name) =>
             {
-                true
+                Step::Past
             }
-            _ => self.is_py_exception_type(ty) || self.is_py_exception_args_type(ty),
-        }
+            Type::Function(_) => {
+                Step::found(!keyed_functions::has_key_text(self.mir, self.context, part))
+            }
+            _ => Step::found(
+                !self.is_py_exception_type(part) && !self.is_py_exception_args_type(part),
+            ),
+        })
     }
 
     /// Converts an operand to console.log argument format and returns format string and value.

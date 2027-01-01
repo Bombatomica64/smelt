@@ -114,7 +114,7 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
         SmeltUnknown::Array(array) => {
             if key == "length" { return false; }
             match smelt_canonical_array_index(&key).map(|index| index as usize) {
-                Some(index) => if index < array.len() { array.set_index(index, SmeltUnknown::Undefined); },
+                Some(index) => if index < array.len() { array.vacate(index); },
                 None => SMELT_ARRAY_PROPS.with(|props| { if let Some(entry) = props.borrow_mut().entries.get_mut(&array.id()) { entry.props.retain(|(name, _)| *name != key); } }),
             }
         }
@@ -968,7 +968,7 @@ fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized))
         //~ the erased object carries as `__smelt_method:`/`__smelt_proto:`
         //~ entries (the same ones a property READ resolves through), so
         //~ `'getResponse' in err` is true for an erased `HTTPException`.
-        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || /*@if class_value*/smelt_class_value_property(map, key).is_some() || /*@end*/smelt_is_object_prototype_name(key),
+        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || (key == "name" && map.contains_key("__smelt_error")) || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || /*@if class_value*/smelt_class_value_property(map, key).is_some() || /*@end*/smelt_is_object_prototype_name(key),
         SmeltUnknown::Array(_) | SmeltUnknown::String(_) => key == "__smelt_symbol_iterator" || smelt_is_object_prototype_name(key),
         SmeltUnknown::Function(_) => matches!(key, "call" | "apply" | "bind") || smelt_is_object_prototype_name(key),
         _ => false,

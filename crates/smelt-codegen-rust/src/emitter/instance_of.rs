@@ -107,12 +107,20 @@ impl FunctionEmitter<'_> {
     }
 
     /// [`Self::instance_of_expr`] for a value with at most one optional layer.
-    fn single_absence_instance_of_expr(
+    pub(super) fn single_absence_instance_of_expr(
         &self,
         value: &RustExpr,
         value_ty: TypeId,
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
+        // Which class an error is of belongs to the value, not to its type.
+        if self.is_error_type(value_ty) {
+            return self.single_absence_instance_of_expr(
+                &RustExpr::reference(value.postfix(".value()").into_string()),
+                self.type_id(Type::Unknown)?,
+                class,
+            );
+        }
         let class_name = self.symbol_name(class)?;
         if let Some(check) = self.union_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
@@ -840,7 +848,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// The callable field that holds `method` in the representation of a
-    /// `receiver_ty`, and its type; `None` where the method is an inherent one.
+    /// `receiver_ty`, and its type; `None` where the method is an inherent one, or
+    /// answers a value that the field of a base's `void` method loses.
     pub(super) fn method_field(
         &self,
         receiver_ty: TypeId,
@@ -850,10 +859,22 @@ impl FunctionEmitter<'_> {
             .structural_record_fields(receiver_ty)?
             .into_iter()
             .find(|field| field.name == method)?;
-        match self.mir.types.get(field.ty) {
-            Some(Type::Function(function)) => Some((field, function)),
-            _ => None,
+        let Some(Type::Function(function)) = self.mir.types.get(field.ty) else {
+            return None;
+        };
+        let is_nothing = |ty| self.mir.types.get(ty) == Some(&Type::UNDEFINED);
+        if let Some(Type::Class { name, .. }) = self.mir.types.get(receiver_ty)
+            && let level = self.nested_slot_level(*name, method).unwrap_or(*name)
+            && let Some(class) = crate::classes::find_class(self.mir, level)
+            && let Some(stored) = self.class_layout(class).field(method)
+            && let Some(Type::Function(slot)) = self.mir.types.get(stored.ty)
+            && is_nothing(slot.return_ty)
+            && let Some(own) = self.declared_method(*name, method)
+            && (own.is_async || !is_nothing(own.return_ty))
+        {
+            return None;
         }
+        Some((field, function))
     }
 
     /// Render a method call through a stored callable field when the receiver's
@@ -1055,7 +1076,7 @@ impl FunctionEmitter<'_> {
 /// the set from the tag keeps the subclass relation in the registry rather than
 /// hard-coded at this call site, and returns `None` for names that are not
 /// modeled host objects so the caller falls through to its class dispatch.
-fn host_instance_markers(class_name: &str) -> Option<Vec<&'static str>> {
+pub(super) fn host_instance_markers(class_name: &str) -> Option<Vec<&'static str>> {
     let markers = smelt_stdlib::HOST_OBJECTS
         .iter()
         .filter(|entry| entry.class_name == class_name || entry.to_string_tag == class_name)

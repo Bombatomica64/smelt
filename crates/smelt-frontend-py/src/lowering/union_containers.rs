@@ -160,6 +160,9 @@ impl ModuleBuilder<'_> {
     /// they are one object where both are of the same type and that object. `None`
     /// for any other pair.
     fn union_identity(&mut self, op: CmpOp, (one, other): AskedPair, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if let Some(told) = self.optional_union_identity(op, (one, other), span, body)? {
+            return Ok(Some(told));
+        }
         let (split, beside) = if self.is_one_of_containers(Self::expr_ty(body, one)) { (one, other) } else { (other, one) };
         let beside_ty = Self::expr_ty(body, beside);
         if !self.is_one_of_containers(Self::expr_ty(body, split)) || matches!(self.ctx.krate.types.get(beside_ty), Some(Type::None(_) | Type::Optional(..) | Type::PyValue)) {
@@ -194,6 +197,44 @@ impl ModuleBuilder<'_> {
             Ok(if op == CmpOp::Is { both } else { inner.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: both }, ty: bool_ty, span }) })
         })?;
         Self::block_result(Some(block), same, body).map(Some)
+    }
+
+    /// [`Self::union_identity`] where `one`, `other` or both may be `None`: both are, or
+    /// neither is and the two are one object. `None` for any other pair.
+    fn optional_union_identity(&mut self, op: CmpOp, (one, other): AskedPair, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let types = [one, other].map(|side| Self::expr_ty(body, side));
+        let present = types.map(|ty| match self.ctx.krate.types.get(ty) {
+            Some(&Type::Optional(inner, _)) => inner,
+            _ => ty,
+        });
+        let is_open = present.into_iter().any(|ty| matches!(self.ctx.krate.types.get(ty), Some(Type::None(_) | Type::Optional(..) | Type::PyValue)));
+        if types == present || is_open || !present.into_iter().any(|ty| self.is_one_of_containers(ty)) {
+            return Ok(None);
+        }
+        let bool_ty = self.intern_type(Type::Bool);
+        let none_ty = self.intern_type(Type::UNDEFINED);
+        let block = body.push_block(span);
+        let sides = [one, other].map(|side| self.bind_temporary(side, span, body, block));
+        // Whether each side is `None`, asked where it is needed: no place reads a test that another branch made.
+        let is_none = |this: &mut Self, side: usize, inner: &mut Body| {
+            let read = inner.push_expr(HirExpr { kind: ExprKind::Local(sides[side]), ty: types[side], span });
+            let none = inner.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
+            this.compare_pair(CmpOp::Is, read, none, span, inner)
+        };
+        let choose = |(cond, then_expr, else_expr), inner: &mut Body| inner.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr, else_expr }, ty: bool_ty, span });
+        let read = |this: &mut Self, side: usize, inner: &mut Body| this.narrowed_local_read(sides[side], present[side], span, inner);
+        let operands = (read(self, 0, body), read(self, 1, body));
+        let mut same = self.compare_values(CmpOp::Is, operands, span, body)?;
+        if types[1] != present[1] {
+            let no = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span });
+            same = choose((is_none(self, 1, body)?, no, same), body);
+        }
+        if types[0] != present[0] {
+            let both = if types[1] == present[1] { body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span }) } else { is_none(self, 1, body)? };
+            same = choose((is_none(self, 0, body)?, both, same), body);
+        }
+        let told = if op == CmpOp::Is { same } else { body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: same }, ty: bool_ty, span }) };
+        Self::block_result(Some(block), told, body).map(Some)
     }
 
     /// The type that the container `ty` keeps the value of `c[k] = value` at.

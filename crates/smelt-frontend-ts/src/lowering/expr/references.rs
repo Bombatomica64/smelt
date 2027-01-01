@@ -15,8 +15,8 @@ use oxc::span::GetSpan;
 use oxc::syntax::operator::{BinaryOperator, LogicalOperator};
 use smelt_hir::{
     AsyncOp, Body, ConstItem, ErasureReason, Expr, ExprKind, FileId, Function, FunctionOwner,
-    FunctionType, Item, Literal, LocalDecl, NumericPredicateOp, Param, PrimitiveCastOp, Span, Stmt,
-    Type,
+    FunctionType, Item, Literal, LocalDecl, NumericPredicateOp, Param, PrimitiveCastOp, Span, Step,
+    Stmt, Type,
 };
 
 impl ModuleBuilder<'_> {
@@ -783,6 +783,36 @@ impl ModuleBuilder<'_> {
         receiver
     }
 
+    /// The array that `receiver`, the receiver of a list method, was proved to be
+    /// (`Array.isArray(value)`) where the local it reads is of a type parameter, or
+    /// is erased and may be absent. The local is read at its own type and then as
+    /// the array, as an erased local that is always there is.
+    pub(in crate::lowering) fn proved_array(
+        &self,
+        receiver: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &self.ctx.krate.types;
+        let Some((local, ty, span)) = body.expr_at(receiver).and_then(|expr| match expr.kind {
+            ExprKind::Local(local) => Some((local, expr.ty, expr.span)),
+            _ => None,
+        }) else {
+            return receiver;
+        };
+        let held = Self::local_ty(body, local);
+        let present = smelt_hir::type_normalize::peel_optional(types, held).0;
+        let is_proved = matches!(types.get(ty), Some(Type::List(_)))
+            && matches!(
+                types.get(present),
+                Some(Type::Unknown | Type::TypeParam { .. })
+            );
+        if is_proved {
+            Self::projected_optional_arm(local, present, ty, span, body)
+        } else {
+            receiver
+        }
+    }
+
     /// The receiver `object` of a builtin list or string method, without the
     /// absent cases its declared type still has.
     ///
@@ -798,6 +828,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let receiver = self.expression(object, body)?;
         let receiver = self.narrowed_receiver(receiver, body);
+        let receiver = self.proved_array(receiver, body);
         let ty = Self::expr_ty(body, receiver);
         let present_ty = self.optional_receiver_inner_type(ty);
         if present_ty == ty
@@ -862,28 +893,25 @@ impl ModuleBuilder<'_> {
     /// nullish arm. An item of a list, set, map or record may be absent
     /// (`Set<number | null> | number`).
     fn union_payload_is_concrete(&self, ty: smelt_hir::TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(
-                Type::Unknown
-                | Type::Mapped(_)
-                | Type::IndexedAccess { .. }
-                | Type::Never
-                | Type::None(_)
-                | Type::Optional(..),
-            )
-            | None => false,
-            Some(container @ (Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::JsMap(..))) => {
-                container.children().all(|part| {
-                    let (present, _, _) =
-                        smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, part);
-                    matches!(self.ctx.krate.types.get(present), Some(Type::None(_)))
-                        || self.union_payload_is_concrete(present)
-                })
+        let types = &self.ctx.krate.types;
+        !types.search(ty, |_, kind| match kind {
+            Type::Unknown
+            | Type::Mapped(_)
+            | Type::IndexedAccess { .. }
+            | Type::Never
+            | Type::None(_)
+            | Type::Optional(..) => Step::Found,
+            Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::JsMap(..) => {
+                let present =
+                    |part| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, part).0;
+                let held = kind.children().map(present);
+                Step::Each(
+                    held.filter(|held| !matches!(types.get(*held), Some(Type::None(_))))
+                        .collect(),
+                )
             }
-            Some(other) => other
-                .children()
-                .all(|part| self.union_payload_is_concrete(part)),
-        }
+            _ => Step::Into,
+        })
     }
 
     /// The list an `Array.prototype` method reads: the [`Self::narrowed_receiver`],

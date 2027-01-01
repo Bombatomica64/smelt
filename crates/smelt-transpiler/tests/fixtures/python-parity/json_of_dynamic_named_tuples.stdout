@@ -1,0 +1,8 @@
+[1, "x"] [[1, "x"]] {"k": [2, "y"]} [1, 2] [1]
+[[1, "z"], [1, 2]] [[1, "z"], [1, 2]] 1
+[
+  1,
+  "x"
+]
+TypeError Object of type set is not JSON serializable
+TypeError Object of type range is not JSON serializable

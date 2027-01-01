@@ -165,8 +165,12 @@ fn method_sig_text(krate: &Crate, method: &crate::item::MethodSig) -> String {
     )
 }
 
-/// Formats a type reference as text.
+/// Formats a type reference as text: a type that is part of itself by the name it is
+/// declared with.
 pub(super) fn type_ref(krate: &Crate, ty: TypeId) -> String {
+    if let Some(name) = krate.types.recursion_name(ty) {
+        return krate.symbols.get(name).unwrap_or("<unknown>").to_owned();
+    }
     let Some(ty_value) = krate.types.get(ty) else {
         return format!("t{}", ty.0);
     };

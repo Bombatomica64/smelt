@@ -45,12 +45,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         match self.mir.types.get(init_ty) {
             // Another `Headers`: copy its pairs into a fresh list.
-            Some(Type::Class { .. }) if self.is_headers_class_type(init_ty)? => {
-                Ok(RustExpr::atom(format!(
-                    "SmeltHeaders::from_pairs({init_text}.entries_sorted())",
-                    init_text = init_text.tight()
-                )))
-            }
+            Some(Type::Class { .. }) if self.is_headers_class_type(init_ty)? => Ok(RustExpr::atom(
+                format!("{init_text}.copied()", init_text = init_text.tight()),
+            )),
             // `Record<string, string>`: each own entry is one header.
             Some(&Type::Dict(key, value))
                 if matches!(self.mir.types.get(key), Some(Type::String | Type::PyStr))

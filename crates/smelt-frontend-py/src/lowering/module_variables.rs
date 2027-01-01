@@ -118,6 +118,9 @@ impl ModuleBuilder<'_> {
         }
         self.module_rebound = Self::rebound_names(&stores, &module.body);
         let puts = puts_of(&module.body);
+        // A name the module body gives another value is another variable from there on.
+        let is_kept = |put: &Put| !matches!(put, Put::Whole(_));
+        self.scope.puts = puts.iter().map(|(name, all)| (name.clone(), all.iter().filter(|put| is_kept(put)).cloned().collect())).collect();
         // Candidates in source order: the first plain binding of each name.
         let mut candidates: Vec<(&str, TypeId, &Expr, Option<Literal>, TextRange)> = Vec::new();
         for stmt in &module.body {
@@ -145,7 +148,7 @@ impl ModuleBuilder<'_> {
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },
-                None => match self.refilled_display_type(value, puts.get(name)).or_else(|| self.literal_value_type(value)).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)).or_else(|| self.empty_container_type(value, puts.get(name))) {
+                None => match self.refilled_display_type(value, puts.get(name).map(Vec::as_slice)).or_else(|| self.literal_value_type(value)).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)).or_else(|| self.empty_container_type(value, puts.get(name))) {
                     Some(ty) => {
                         let kept = match stmt {
                             Stmt::Assign(assign) => assign.targets.first().and_then(|target| self.kept_binding(target.range(), ty).ok()),

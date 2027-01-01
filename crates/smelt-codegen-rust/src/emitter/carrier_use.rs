@@ -508,7 +508,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::GeneratorStarted { .. }
             | Rvalue::GeneratorYield { .. }
             | Rvalue::GeneratorCollect { .. }
-            | Rvalue::GeneratorDelegate { .. }
                 if is_python =>
             {
                 self.generator_moves(value, slot)?
@@ -650,6 +649,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ErasedPatternCall { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::EventEmitterOp { .. }
+            | Rvalue::ErrorNew { .. }
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::FastCheckNamespace
             | Rvalue::FastCheckRun { .. }
@@ -658,7 +658,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::FunctionTableLookup { .. }
             | Rvalue::GeneratorCollect { .. }
             | Rvalue::GeneratorCompleted { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorFromProtocol { .. }
             | Rvalue::GeneratorNext { .. }

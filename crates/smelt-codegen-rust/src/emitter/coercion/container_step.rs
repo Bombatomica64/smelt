@@ -836,13 +836,20 @@ impl FunctionEmitter<'_> {
         is_held: bool,
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
-        let erase = self.element_erasure_closure(ty, "smelt_value")?;
+        // The conversion that the type has itself copies a list, so one that stays the
+        // array it is read from is written out.
+        let holds_link = self
+            .find_component(ty, |part| {
+                matches!(part, Type::List(item) if self.has_erased_array_link(*item)).then_some(())
+            })
+            .is_some();
+        let erase = self
+            .element_erasure_closure(ty, "smelt_value")?
+            .or_else(|| holds_link.then(|| SHARED_ERASURE.to_owned()));
         if is_held {
             return Ok(match erase {
                 Some(own) => format!("({own}, {})", self.element_restores(&[ty], scope)?),
-                None => "(SmeltSharedErasure::smelt_shared_erasure, \
-                         SmeltFromUnknown::smelt_from_unknown)"
-                    .to_owned(),
+                None => format!("({SHARED_ERASURE}, SmeltFromUnknown::smelt_from_unknown)"),
             });
         }
         let seen = self.rust_type(ty, false, &scope.substitution())?;
@@ -855,6 +862,9 @@ impl FunctionEmitter<'_> {
         })
     }
 }
+
+/// The erasure that a type has itself: a view of what the value shares.
+const SHARED_ERASURE: &str = "SmeltSharedErasure::smelt_shared_erasure";
 
 /// `parts` as a tuple.
 pub(in crate::emitter) fn tuple_of(parts: &[RustExpr]) -> RustExpr {

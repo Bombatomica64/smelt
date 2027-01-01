@@ -544,48 +544,10 @@ impl FunctionEmitter<'_> {
         };
         if rendered.spells_erased() {
             Typedness::Erased
-        } else if self.type_mentions_param(ty, 0) {
+        } else if self.mir.types.mentions_type_param(ty) {
             Typedness::Generic
         } else {
             Typedness::Concrete
-        }
-    }
-
-    /// Whether `ty` mentions a type parameter anywhere (bounded depth).
-    pub(super) fn type_mentions_param(&self, ty: TypeId, depth: usize) -> bool {
-        /// Interned types are trees, but cap the walk defensively.
-        const MAX_DEPTH: usize = 64;
-        if depth > MAX_DEPTH {
-            return false;
-        }
-        let next = depth.saturating_add(1);
-        let any = |items: &[TypeId]| {
-            items
-                .iter()
-                .any(|item| self.type_mentions_param(*item, next))
-        };
-        match self.mir.types.get(ty) {
-            Some(Type::TypeParam { .. }) => true,
-            Some(
-                Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),
-            ) => self.type_mentions_param(*item, next),
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => any(&[*key, *value]),
-            Some(Type::Tuple(items) | Type::Union(items)) => any(items),
-            Some(Type::Class { args, .. }) => any(args),
-            Some(Type::Function(function)) => {
-                any(&function.params) || self.type_mentions_param(function.return_ty, next)
-            }
-            Some(Type::Generator {
-                yield_ty,
-                return_ty,
-                next_ty,
-                ..
-            }) => any(&[*yield_ty, *return_ty, *next_ty]),
-            Some(Type::GeneratorResult {
-                yield_ty,
-                return_ty,
-            }) => any(&[*yield_ty, *return_ty]),
-            _ => false,
         }
     }
 }

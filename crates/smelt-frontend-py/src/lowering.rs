@@ -30,7 +30,7 @@ use smelt_hir::{
     FunctionType, Import, Item, ItemId, Language, ListCallbackOp, Literal, LocalDecl, MatchArm,
     MethodSig, Module, ModuleId, NumericExtremaOp, NumericPredicateOp, NumericRoundOp,
     NumericUnaryFuncOp, Param, ParamSig, Pattern as HirPattern, PrimitiveCastOp, PropertyLookup,
-    PyInstanceTarget, PyNumericOp, PythonDivisionOp, SetProjectionOp, SourceFile, Span,
+    PyInstanceTarget, PyNumericOp, PythonDivisionOp, SetProjectionOp, SourceFile, Span, Step,
     Stmt as HirStmt, StringAffixOp, StringCaseOp, StringPredicateOp, StringReplaceOp,
     StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, TypedDictMethods, UnaryOp,
     Visibility,
@@ -1252,4 +1252,6 @@ include!("lowering/type_helpers.rs");
 // Validation and module visibility helpers.
 include!("lowering/validate.rs");
 // `functools`: `reduce`, `partial`, `lru_cache` / `cache`.
+include!("lowering/attribute_puts.rs");
+include!("lowering/from_keys.rs");
 include!("lowering/functools.rs");

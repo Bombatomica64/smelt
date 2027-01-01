@@ -271,6 +271,9 @@ impl FunctionEmitter<'_> {
         {
             return Ok(Conversion::Same);
         }
+        if let Some(conversion) = self.error_step(source, target) {
+            return Ok(conversion);
+        }
         if let Some(layers) = self.layers_over_own_value(source, target) {
             return Ok(Conversion::Present { layers });
         }
@@ -466,6 +469,27 @@ impl FunctionEmitter<'_> {
             return Ok(Conversion::ThroughErased);
         }
         Ok(Conversion::Same)
+    }
+
+    /// Between an error and a class, an object type or a dictionary. The value of
+    /// an error is the object it is everywhere else, an instance of a class of the
+    /// program among them, so it is asked of that object. `None` when neither type
+    /// is an error, or the other one is no object with properties.
+    pub(super) fn error_step(&self, source: TypeId, target: TypeId) -> Option<Conversion> {
+        let (from, into) = (self.is_error_type(source), self.is_error_type(target));
+        if from && into {
+            return Some(Conversion::Same);
+        }
+        let other = match (from, into) {
+            (true, false) => target,
+            (false, true) => source,
+            _ => return None,
+        };
+        let has_properties = matches!(
+            self.mir.types.get(other),
+            Some(Type::Class { .. } | Type::Dict(..))
+        );
+        (has_properties && !self.is_erased_class_type(other)).then_some(Conversion::ThroughErased)
     }
 
     /// Whether `source` and `target` are two sets or two maps of one Rust type,
@@ -760,6 +784,15 @@ impl FunctionEmitter<'_> {
             Conversion::Host(step) => self.write_host_step(step, value, ends, scope),
             Conversion::Container(step) => self.write_container_step(step, value, ends, scope),
             Conversion::Optional(step) => self.write_optional_step(step, value, ends, scope),
+            // Each holds the other again in its arms.
+            Conversion::Union(step)
+                if [source, target].map(|end| self.mir.types.is_part_of_itself(end))
+                    == [true, true] =>
+            {
+                self.hoisted_conversion(&value.cloned_value(), ends, |held, module| {
+                    self.write_union_step(&step, held, ends, module)
+                })
+            }
             Conversion::Union(step) => self.write_union_step(&step, value, ends, scope),
             Conversion::HeldContainer => self
                 .container_from_instance(value, ends, scope)?

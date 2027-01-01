@@ -105,6 +105,11 @@ pub enum StdlibClass {
     /// (a shared, mutable parsed URL whose `searchParams` is a live
     /// `SmeltUrlSearchParams` view of its query).
     Url,
+    /// JavaScript `Error` and the other error classes of the language, backed by
+    /// the generated concrete `SmeltError` runtime type: a handle on the one
+    /// object an error is, so an instance of a program's own subclass kept as an
+    /// `Error` is still that instance. Which class it is belongs to the value.
+    Error,
     /// `WebCrypto` `CryptoKey`, backed by the generated concrete `SmeltCryptoKey`
     /// runtime type (the algorithm, its hash, the raw key bytes, and the
     /// extractable/usages state `importKey` fixed).
@@ -307,6 +312,7 @@ impl StdlibClass {
                 | Self::CryptoKey
                 | Self::ReadableStream
                 | Self::HostConstructor
+                | Self::Error
         )
     }
 
@@ -348,6 +354,7 @@ impl StdlibClass {
                     | Self::TypedArray
                     | Self::ArrayBuffer
                     | Self::DataView
+                    | Self::Error
             )
     }
 
@@ -482,6 +489,7 @@ impl StdlibClass {
             Self::UrlSearchParams => ClassRuntime::UrlSearchParams,
             Self::Date => ClassRuntime::Date,
             Self::Url => ClassRuntime::Url,
+            Self::Error => ClassRuntime::Error,
             Self::CryptoKey => ClassRuntime::CryptoKey,
             Self::HostConstructor => ClassRuntime::HostConstructor,
             Self::FormData => ClassRuntime::FormData,
@@ -728,6 +736,7 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         "ArrayBuffer" | "SharedArrayBuffer" => Some(StdlibClass::ArrayBuffer),
         "DataView" => Some(StdlibClass::DataView),
         "CryptoKey" => Some(StdlibClass::CryptoKey),
+        _ if crate::is_error_class_name(name) => Some(StdlibClass::Error),
         "Blob" => Some(StdlibClass::Blob),
         "File" => Some(StdlibClass::File),
         _ => py_library_class_of_symbol(name).map(|row| StdlibClass::PyLibrary(row.class)),
@@ -920,6 +929,8 @@ pub enum ClassRuntime {
     Date,
     /// WHATWG `URL`.
     Url,
+    /// The error classes of the language.
+    Error,
     /// Web Crypto `CryptoKey`.
     CryptoKey,
     /// A host constructor value.
@@ -993,7 +1004,8 @@ pub fn host_data_property(class: StdlibClass, member: &str) -> Option<HostDataPr
         (StdlibClass::Request, "url") => (String, "url"),
         (StdlibClass::Request, "method") => (String, "method"),
         (StdlibClass::ReadableStream, "locked") => (Bool, "locked"),
-        (StdlibClass::HostConstructor, "name") => (String, "name"),
+        (StdlibClass::HostConstructor | StdlibClass::Error, "name") => (String, "name"),
+        (StdlibClass::Error, "message") => (String, "message"),
         _ => return None,
     };
     Some(HostDataProperty { ty, accessor })

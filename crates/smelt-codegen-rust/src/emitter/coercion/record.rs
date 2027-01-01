@@ -5,7 +5,7 @@ use crate::emitter::SMELT_CALL;
 use crate::rust::RustExpr;
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Step, Type, TypeId};
 use smelt_mir::Mir;
 
 use crate::emitter::{EmitContext, FunctionEmitter, taken_arguments};
@@ -417,7 +417,7 @@ enum Recovery<'functions> {
 }
 
 /// Whether the storage of a class this program does not generate implements
-/// `SmeltFromUnknown`: the carrier itself (a class no table knows, `Error`),
+/// `SmeltFromUnknown`: the carrier itself (a class no table knows),
 /// and the modeled host values an object literal or a class instance holds.
 /// The list is closed so a host type added later opts in.
 fn host_class_recovers(mir: &Mir, name: smelt_hir::Symbol) -> bool {
@@ -439,35 +439,37 @@ fn host_class_recovers(mir: &Mir, name: smelt_hir::Symbol) -> bool {
                 | StdlibClass::TypedArray
                 | StdlibClass::ArrayBuffer
                 | StdlibClass::DataView
+                | StdlibClass::Error
         )
     )
 }
 
-/// The one recursion behind [`type_supports_from_unknown`],
+/// The one question behind [`type_supports_from_unknown`],
 /// [`type_round_trips_unknown`] and [`field_recovers_from_unknown`].
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Recovery<'_>) -> bool {
-    let recurse = |inner: TypeId| rebuilds_from_unknown(mir, context, inner, mode);
-    match mir.types.get(ty) {
-        Some(
-            Type::Bool
-            | Type::Int
-            | Type::FixedInt(smelt_hir::IntWidth::I32)
-            | Type::Float
-            | Type::Variants(_)
-            | Type::String
-            | Type::PyStr
-            | Type::Unknown
-            | Type::TypeParam { .. },
-        ) => true,
-        Some(Type::Symbol | Type::BigInt | Type::PyInt) => mode != Recovery::Plain,
+    let cannot = |part: TypeId, kind: &Type| match kind {
+        Type::Bool
+        | Type::Int
+        | Type::FixedInt(smelt_hir::IntWidth::I32)
+        | Type::Float
+        | Type::Variants(_)
+        | Type::String
+        | Type::PyStr
+        | Type::Unknown
+        | Type::TypeParam { .. } => Step::Past,
+        Type::Symbol | Type::BigInt | Type::PyInt => Step::found(mode == Recovery::Plain),
         // An erased promise is the same promise, seen at its own type.
-        Some(Type::Future(settled)) => {
-            mode != Recovery::Plain
-                && (matches!(mir.types.get(*settled), Some(Type::None(_))) || recurse(*settled))
+        Type::Future(_) if mode == Recovery::Plain => Step::Found,
+        Type::Future(settled) if matches!(mir.types.get(*settled), Some(Type::None(_))) => {
+            Step::Past
         }
-        Some(Type::Function(_)) => {
-            matches!(mode, Recovery::RoundTrip(functions) if functions.contains(&ty))
-        }
+        Type::Function(_) => Step::found(
+            !matches!(mode, Recovery::RoundTrip(functions) if functions.contains(&part)),
+        ),
         // A class is recoverable only when *this* program generates it, because
         // that is what emits `SmeltFromUnknown`. `Type::Class` also names
         // runtime builtins, which this program does not generate, so they are
@@ -480,24 +482,32 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
         // the generated `SmeltFromUnknown` type-parameter bound. This whitelist
         // still leaves it out: it decides where the EMITTER reaches for the
         // impl (record fields, prototype-method parameters).
-        Some(Type::Class { name, args }) => {
+        Type::Class { name, .. } => {
             let name = *name;
             let generated = mir.has_class(name) || mir.has_interface(name);
             // Stored as the carrier itself (`Function`, `Error`): nothing to
             // convert either way.
             if mode != Recovery::Plain && crate::classes::class_name_renders_erased(mir, name) {
-                true
+                Step::Past
             } else if context.is_reference_class(name) {
-                mode != Recovery::Plain && generated && args.iter().all(|arg| recurse(*arg))
+                Step::found_or_into(mode == Recovery::Plain || !generated)
             } else {
-                generated || (mode != Recovery::Plain && host_class_recovers(mir, name))
+                Step::found(
+                    !generated && (mode == Recovery::Plain || !host_class_recovers(mir, name)),
+                )
             }
         }
-        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => recurse(*item),
-        Some(Type::Dict(key, value) | Type::JsMap(key, value)) => recurse(*key) && recurse(*value),
-        Some(Type::Tuple(items) | Type::Union(items)) => items.iter().all(|item| recurse(*item)),
-        _ => false,
-    }
+        Type::Future(_)
+        | Type::List(_)
+        | Type::Set(_)
+        | Type::Optional(..)
+        | Type::Dict(..)
+        | Type::JsMap(..)
+        | Type::Tuple(_)
+        | Type::Union(_) => Step::Into,
+        _ => Step::Found,
+    };
+    !mir.types.search(ty, cannot)
 }
 
 /// Write, in the `SmeltFromUnknown` impl of a type without `undefined`, that converting it
@@ -1081,21 +1091,19 @@ pub(crate) fn emit_function_field(
 
 /// Whether converting a value of `ty` may convert a record this program
 /// generates, and so whether its conversion is worth a step on the error path.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub(crate) fn type_holds_generated_record(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::Class { name, .. }) => mir.has_class(*name) || mir.has_interface(*name),
-        Some(
-            Type::List(item)
-            | Type::Optional(item, _)
-            | Type::Set(item)
-            | Type::Dict(_, item)
-            | Type::JsMap(_, item),
-        ) => type_holds_generated_record(mir, *item),
-        Some(Type::Tuple(items) | Type::Union(items)) => items
-            .iter()
-            .any(|item| type_holds_generated_record(mir, *item)),
-        _ => false,
-    }
+    mir.types.search(ty, |_, kind| match kind {
+        Type::Class { name, .. } => Step::found(mir.has_class(*name) || mir.has_interface(*name)),
+        Type::Dict(_, item) | Type::JsMap(_, item) => Step::Each(vec![*item]),
+        Type::List(_) | Type::Optional(..) | Type::Set(_) | Type::Tuple(_) | Type::Union(_) => {
+            Step::Into
+        }
+        _ => Step::Past,
+    })
 }
 
 /// Whether a property of type `ty` holds an `int32`, absent or not: the error

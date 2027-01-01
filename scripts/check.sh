@@ -16,9 +16,18 @@ flags=(--workspace --lib)
 case "${1:-}" in
   "") ;;
   --ts)
-    # `smelt-py-types` always depends on ty, so it has to be excluded by name.
-    flags+=(--exclude smelt-py-types --exclude smelt-frontend-py
-      --no-default-features)
+    # `smelt-py-types` always depends on ty, so it has to be left out by name. corgi has
+    # no `--exclude`: name the others.
+    flags=(--lib --no-default-features)
+    while read -r package; do
+      flags+=(-p "$package")
+    done < <(cargo metadata --no-deps --format-version 1 | python3 -c '
+import json, sys
+for package in json.load(sys.stdin)["packages"]:
+    if package["name"] not in ("smelt-py-types", "smelt-frontend-py"):
+        if any("lib" in target["kind"] for target in package["targets"]):
+            print(package["name"])')
+    [ "${#flags[@]}" -gt 2 ] || exit 1
     ;;
   --full)
     messages=$(mktemp)

@@ -375,25 +375,20 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `ty` answers every one of `operators` itself.
     /// One that does not takes a copy of the function.
     fn answers(&self, ty: TypeId, operators: &BoundOperators) -> bool {
-        let is_answered = |parts: &[TypeId]| parts.iter().all(|part| self.answers(*part, operators));
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::PyInt | Type::PyStr | Type::Bool) => true,
-            // A set of a type parameter takes no `float`.
-            Some(Type::Float) => !operators.contains_key("__hash__"),
-            Some(Type::List(item) | Type::Set(item)) => is_answered(&[*item]),
-            Some(Type::Dict(key, value)) => is_answered(&[*key, *value]),
-            Some(Type::Tuple(items)) => is_answered(items),
-            // What it holds when it runs answers, or raises Python's `TypeError`.
-            Some(Type::PyValue | Type::None(_)) => !operators.contains_key("__hash__"),
-            Some(Type::Union(members)) => !operators.contains_key("__hash__") && is_answered(members),
-            Some(Type::Optional(inner, _)) => !operators.contains_key("__hash__") && is_answered(&[*inner]),
-            Some(Type::TypeParam { .. }) => {
-                let own = self.operators_of(ty);
-                self.value_bound(ty).is_some() || operators.keys().all(|operator| own.contains_key(operator))
+        let is_hashed = operators.contains_key("__hash__");
+        let lacks_one = self.ctx.krate.types.search(ty, |part, kind| match kind {
+            Type::PyInt | Type::PyStr | Type::Bool => Step::Past,
+            Type::Float | Type::PyValue | Type::None(_) => Step::found(is_hashed),
+            Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_) => Step::Into,
+            Type::Union(_) | Type::Optional(..) => Step::found_or_into(is_hashed),
+            Type::TypeParam { .. } => {
+                let own = self.operators_of(part);
+                Step::found(self.value_bound(part).is_none() && !operators.keys().all(|operator| own.contains_key(operator)))
             }
-            Some(&Type::Class { name, ref args }) => args.is_empty() && self.class_answers(name, operators),
-            _ => false,
-        }
+            Type::Class { name, args } => Step::found(!args.is_empty() || !self.class_answers(*name, operators)),
+            _ => Step::Found,
+        });
+        !lacks_one
     }
 
     /// Whether the class `name` of the program answers every one of `operators`

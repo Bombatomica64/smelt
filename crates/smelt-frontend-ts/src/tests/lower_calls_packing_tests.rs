@@ -482,7 +482,7 @@ function mark(): Error {
     let _module = module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_signature(&ctx, "mark", "mark() -> Error")?;
-    ensure_exprs!(&ctx, DictAssign);
+    ensure_exprs!(&ctx, ErrorNew, DictAssign);
     Ok(())
 }
 
@@ -2123,7 +2123,7 @@ function fail(message: unknown): void {
     let _module = module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_signature(&ctx, "fail", "fail(message: Unknown) -> None")?;
-    ensure_exprs!(&ctx, UnknownCast, DictLit);
+    ensure_exprs!(&ctx, TypeAssert, ErrorNew);
     Ok(())
 }
 

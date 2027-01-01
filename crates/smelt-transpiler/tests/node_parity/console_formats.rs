@@ -97,3 +97,10 @@ fn console_blobs() -> TestResult {
         "a blob is drawn at its own type",
     )
 }
+
+/// `Headers`, `URLSearchParams`, `FormData`, `Request` and `Response` print
+/// what they hold, and a header keeps the name it was written with.
+#[test]
+fn console_host_objects() -> TestResult {
+    verified_program("console_host_objects", &[]).map(drop)
+}

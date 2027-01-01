@@ -5,6 +5,9 @@
 //! program does not declare: an intersection or a type literal that names no
 //! class and no interface has no Rust type of its own, and is held erased. The
 //! rule is the one the backend renders by (`class_name_renders_erased`).
+//!
+//! A value of the type `Error` is what the program says is one (`(thrown as
+//! Error).message`), so it may be absent too, or have a `message` that is no text.
 
 use std::collections::HashSet;
 
@@ -15,7 +18,7 @@ use crate::Mir;
 /// The types of one program whose values are held erased.
 #[derive(Debug, Default)]
 pub(super) struct ErasedReceivers {
-    /// The names of the object types without a declaration.
+    /// The names of the object types without a declaration, and of the error classes.
     undeclared: HashSet<Symbol>,
 }
 
@@ -66,7 +69,10 @@ impl ErasedReceivers {
                 !symbols
                     .get(*name)
                     .and_then(smelt_stdlib::typescript_stdlib_class)
-                    .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type)
+                    .is_some_and(|class| {
+                        class.has_concrete_runtime_type()
+                            && class != smelt_stdlib::StdlibClass::Error
+                    })
             })
             .collect();
         Self { undeclared }

@@ -54,7 +54,7 @@ use oxc::ast::ast::{
 };
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType};
-use smelt_hir::{ErasureReason, Type, TypeId};
+use smelt_hir::{ErasureReason, Relation, Type, TypeId};
 use smelt_ts_model::model::{
     TsDeferredKind, TsObjectType, TsProperty, TsSignature, TsSymbolRef, TsTupleElement,
     TsTupleElementKind, TsType,
@@ -940,6 +940,24 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether the value spelled at `span` can be a generator or an instance of
+    /// a class the program declares. `false` without facts.
+    pub(in crate::lowering) fn checker_gives_generator_or_instance(
+        &mut self,
+        span: oxc::span::Span,
+    ) -> bool {
+        let lowered = self
+            .ts_facts
+            .and_then(|facts| facts.type_id_at(&self.path, span.start, span.end))
+            .and_then(|id| self.checker_type_spelled(id));
+        lowered.is_some_and(|ty| {
+            self.flatten_union_member_types(ty).into_iter().any(|arm| {
+                matches!(self.ctx.krate.types.get(arm), Some(Type::Generator { .. }))
+                    || self.declared_class_type(arm)
+            })
+        })
+    }
+
     /// The type TypeScript evolved for an unannotated `= []` variable whose
     /// declaration name spans `start..end`, lowered as if the source had
     /// written it as the annotation.
@@ -1104,6 +1122,12 @@ impl ModuleBuilder<'_> {
             || checker_type_joins_null_and_undefined(facts, return_type, 0)
         {
             return None;
+        }
+        // `() => h()` answers what `h` does.
+        if facts.reads_void_results()
+            && matches!(facts.types.get(return_type)?.kind, TsTypeKind::Void)
+        {
+            return Some(self.erase(ErasureReason::SourceUnknown));
         }
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self
@@ -1279,13 +1303,10 @@ impl ModuleBuilder<'_> {
     /// where `n` is the element of an empty array) describes a branch no value
     /// reaches; as a closure's return it would ask the body to build a `never`.
     pub(in crate::lowering) fn type_mentions_never(&self, ty: TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Never) => true,
-            Some(other) => other
-                .children()
-                .any(|child| self.type_mentions_never(child)),
-            None => false,
-        }
+        self.ctx
+            .krate
+            .types
+            .holds(ty, |kind| matches!(kind, Type::Never))
     }
 
     /// The type TypeScript inferred for an unannotated variable whose
@@ -2860,9 +2881,19 @@ impl ModuleBuilder<'_> {
 
     /// Whether every value of `narrow` is a value of `wide`, position by position.
     pub(in crate::lowering) fn type_accepts_all_of(&self, wide: TypeId, narrow: TypeId) -> bool {
-        if wide == narrow {
-            return true;
-        }
+        self.accepts_all_within(wide, narrow, &mut Relation::default())
+    }
+
+    /// [`Self::type_accepts_all_of`] inside the question `asked`.
+    fn accepts_all_within(&self, wide: TypeId, narrow: TypeId, asked: &mut Relation) -> bool {
+        wide == narrow
+            || asked.ask(&self.ctx.krate.types, (wide, narrow), |asked| {
+                self.accepts_by_shape(wide, narrow, asked)
+            })
+    }
+
+    /// The rule of [`Self::type_accepts_all_of`] for two different types.
+    fn accepts_by_shape(&self, wide: TypeId, narrow: TypeId, asked: &mut Relation) -> bool {
         let (Some(wide_ty), Some(narrow_ty)) = (
             self.ctx.krate.types.get(wide),
             self.ctx.krate.types.get(narrow),
@@ -2874,37 +2905,37 @@ impl ModuleBuilder<'_> {
             (Type::Unknown, _) => true,
             (Type::Optional(..), Type::None(_)) => true,
             (Type::Optional(wide_item, _), Type::Optional(narrow_item, _)) => {
-                self.type_accepts_all_of(*wide_item, *narrow_item)
+                self.accepts_all_within(*wide_item, *narrow_item, asked)
             }
-            (Type::Optional(wide_item, _), _) => self.type_accepts_all_of(*wide_item, narrow),
+            (Type::Optional(wide_item, _), _) => self.accepts_all_within(*wide_item, narrow, asked),
             (_, Type::Union(members)) => members
                 .iter()
-                .all(|member| self.type_accepts_all_of(wide, *member)),
+                .all(|member| self.accepts_all_within(wide, *member, asked)),
             (Type::Union(members), _) => members
                 .iter()
-                .any(|member| self.type_accepts_all_of(*member, narrow)),
+                .any(|member| self.accepts_all_within(*member, narrow, asked)),
             (Type::List(wide_item), Type::List(narrow_item))
             | (Type::Set(wide_item), Type::Set(narrow_item))
             | (Type::Future(wide_item), Type::Future(narrow_item)) => {
-                self.type_accepts_all_of(*wide_item, *narrow_item)
+                self.accepts_all_within(*wide_item, *narrow_item, asked)
             }
             (Type::Dict(wide_key, wide_value), Type::Dict(narrow_key, narrow_value))
             | (Type::JsMap(wide_key, wide_value), Type::JsMap(narrow_key, narrow_value)) => {
-                self.type_accepts_all_of(*wide_key, *narrow_key)
-                    && self.type_accepts_all_of(*wide_value, *narrow_value)
+                self.accepts_all_within(*wide_key, *narrow_key, asked)
+                    && self.accepts_all_within(*wide_value, *narrow_value, asked)
             }
             (Type::Function(wide_fn), Type::Function(narrow_fn)) => {
                 wide_fn.params == narrow_fn.params
                     && wide_fn.rest == narrow_fn.rest
                     && wide_fn.is_async == narrow_fn.is_async
-                    && self.type_accepts_all_of(wide_fn.return_ty, narrow_fn.return_ty)
+                    && self.accepts_all_within(wide_fn.return_ty, narrow_fn.return_ty, asked)
             }
             (Type::Tuple(wide_items), Type::Tuple(narrow_items)) => {
                 wide_items.len() == narrow_items.len()
                     && wide_items
                         .iter()
                         .zip(narrow_items)
-                        .all(|(wide, narrow)| self.type_accepts_all_of(*wide, *narrow))
+                        .all(|(own, other)| self.accepts_all_within(*own, *other, asked))
             }
             (
                 Type::Class {
@@ -2921,7 +2952,7 @@ impl ModuleBuilder<'_> {
                     && wide_args
                         .iter()
                         .zip(narrow_args)
-                        .all(|(wide, narrow)| self.type_accepts_all_of(*wide, *narrow))
+                        .all(|(own, other)| self.accepts_all_within(*own, *other, asked))
             }
             _ => false,
         }
@@ -3693,7 +3724,16 @@ impl Respeller<'_, '_> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        let result = self.respell(signature.return_type, depth)?;
+        // As the annotation is lowered (`ModuleBuilder::answered_type`).
+        let is_void = matches!(
+            self.facts.types.get(signature.return_type)?.kind,
+            TsTypeKind::Void
+        );
+        let result = if is_void && self.facts.reads_void_results() {
+            "unknown".to_owned()
+        } else {
+            self.respell(signature.return_type, depth)?
+        };
         Some(format!("({prefix}({}) => {result})", parameters.join(", ")))
     }
 }

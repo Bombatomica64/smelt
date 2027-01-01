@@ -67,11 +67,14 @@ pub(crate) fn keyed(mir: &Mir) -> Keyed {
         .iter()
         .filter_map(|ty| {
             if let Type::Dict(key, _) | Type::Set(key) = ty {
-                Some(*key)
-            } else {
-                None
+                return Some(*key);
             }
+            let Type::Class { name, args } = ty else {
+                return None;
+            };
+            crate::map_key_params::python_key(mir, *name, args)
         })
+        .chain(crate::emitter::map_key_bounds::plan(mir).arguments)
         .collect();
     let mut keyed = Keyed::default();
     while let Some(ty) = pending.pop() {
@@ -139,6 +142,9 @@ fn python_key_is_typed(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> boo
             | Type::PyValue
             | Type::None(_)
             | Type::Function(_)
+            // One that is a Rust generic is bounded by `SmeltKey`. Whether it is one
+            // is asked once the generics are decided (`emitter::carrier_use`).
+            | Type::TypeParam { .. }
             // A container is the object it is, and says that it has no hash.
             | Type::List(_)
             | Type::Dict(..)
@@ -400,10 +406,7 @@ pub(crate) fn hashes_dynamic_values(mir: &Mir) -> bool {
 
 /// Whether a value of type `ty` holds a Python value of no static type.
 fn holds_dynamic_value(mir: &Mir, ty: TypeId) -> bool {
-    mir.types.get(ty).is_some_and(|kind| {
-        matches!(kind, Type::PyValue)
-            || kind.children().any(|child| holds_dynamic_value(mir, child))
-    })
+    mir.types.holds(ty, |kind| matches!(kind, Type::PyValue))
 }
 
 /// The function by which an instance of exactly `class`, held as a Python value

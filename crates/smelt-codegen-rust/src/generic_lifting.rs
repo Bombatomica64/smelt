@@ -25,19 +25,15 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Step, Symbol, Type, TypeId};
 use smelt_mir::{
     BasicBlock, FuncId, LocalDecl, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
     Terminator,
 };
 
 use crate::{
-    EmitError,
-    bound_traits::BoundTraitPlan,
-    generic_bindings,
-    generic_elision::TypeParamElision,
-    id_index,
-    record_keys::{KEY_BOUNDS, RecordKeys},
+    EmitError, bound_traits::BoundTraitPlan, generic_bindings, generic_elision::TypeParamElision,
+    id_index, record_keys::RecordKeys,
 };
 
 /// What the lifting asks of the whole program.
@@ -319,39 +315,41 @@ fn holds_a_union_of(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
 
 /// Whether `ty` has a container whose items are, or hold, a union that mentions
 /// `name`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn is_in_a_held_union(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
     let mentions_in_union = |held: TypeId| {
         let is_union = matches!(mir.types.get(held_type(mir, held)), Some(Type::Union(_)));
         is_union && generic_bindings::type_param_occurs(mir, held, name)
     };
-    match mir.types.get(ty) {
-        Some(kind @ (Type::List(_) | Type::Set(_) | Type::Dict(..))) => kind
-            .children()
-            .any(|held| mentions_in_union(held) || is_in_a_held_union(mir, held, name)),
-        // A callable is no container: what it takes and gives is converted at
-        // each of its calls.
-        Some(Type::Function(_)) | None => false,
-        Some(kind) => kind
-            .children()
-            .any(|part| is_in_a_held_union(mir, part, name)),
-    }
+    mir.types.search(ty, |_, kind| match kind {
+        Type::List(_) | Type::Set(_) | Type::Dict(..) => {
+            Step::found_or_into(kind.children().any(mentions_in_union))
+        }
+        Type::Function(_) => Step::Past,
+        _ => Step::Into,
+    })
 }
 
 /// Whether the Rust type of a value of type `ty` spells the type parameter
 /// `name`. The callable that takes any arguments is one Rust type, which says
 /// nothing of what it returns.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn is_spelled_in(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::TypeParam { name: found }) => *found == name,
-        Some(Type::Function(function))
+    mir.types.search(ty, |_, kind| match kind {
+        Type::Function(function)
             if !function.may_throw
                 && crate::emitter::is_erased_unknown_rest_function_in(&mir.types, function) =>
         {
-            false
+            Step::Past
         }
-        Some(kind) => kind.children().any(|child| is_spelled_in(mir, child, name)),
-        None => false,
-    }
+        _ => Step::found_or_into(kind.param() == Some(name)),
+    })
 }
 
 /// The type parameters of `function` that every call has to name
@@ -1040,16 +1038,15 @@ fn type_param_preserved_in_returned_value(
 /// positions Rust can *infer* from. Here the walk is a *demotion* trigger, so
 /// being deliberately wide (it descends unions, tuples, class arguments and
 /// generator shapes) is the conservative direction.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub(crate) fn type_param_in_callback(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
-    match mir.types.get(ty) {
-        Some(function @ Type::Function(_)) => function
-            .children()
-            .any(|child| generic_bindings::type_param_occurs(mir, child, name)),
-        Some(other) => other
-            .children()
-            .any(|child| type_param_in_callback(mir, child, name)),
-        None => false,
-    }
+    mir.types.search(ty, |part, kind| match kind {
+        Type::Function(_) => Step::found(generic_bindings::type_param_occurs(mir, part, name)),
+        _ => Step::Into,
+    })
 }
 
 /// Return the parameter index of the callback that lets Rust infer `name`, if
@@ -1610,7 +1607,7 @@ pub(crate) fn function_impl_generics_list(
                     .map_or_default(|planned| format!("{} + ", planned.trait_name))
             };
             let key_bound = if facts.record_keys.contains(param.name) {
-                format!("{KEY_BOUNDS} + ")
+                format!("{} + ", facts.record_keys.bounds())
             } else if key_bounds.contains(&(function.id, param.name)) {
                 "SmeltKey + ".to_owned()
             } else {

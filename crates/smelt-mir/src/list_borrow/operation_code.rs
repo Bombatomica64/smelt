@@ -62,7 +62,6 @@ impl<'v> Runs<'v> {
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::Await(_)
             | Rvalue::GeneratorYield { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::AccessorSet { .. }
             | Rvalue::KeyedAccessorSet { .. }
             | Rvalue::Construct { .. }
@@ -258,6 +257,7 @@ impl<'v> Runs<'v> {
             | Rvalue::AbortSignalOp { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::FormDataNew
+            | Rvalue::ErrorNew { .. }
             | Rvalue::FormDataOp { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::ProcessEnvRead { .. }

@@ -291,7 +291,7 @@ impl FunctionEmitter<'_> {
         // slot (2 of the router slice's errors). A `match` puts the call in the
         // enclosing function's own body, where `?` propagates as it does for
         // every other call to the same method.
-        let throwing_suffix = self.optional_method_throwing_suffix(inner_ty, method)?;
+        let throwing_suffix = self.optional_method_throwing_suffix(inner_ty, method);
         let flattens = self.optional_method_returns_optional(inner_ty, method, dest_ty)?;
         if !throwing_suffix.is_empty() {
             let call = format!("{method_name}({args_text}){throwing_suffix}");
@@ -347,28 +347,12 @@ impl FunctionEmitter<'_> {
     /// [`Self::method_return_type`] resolves the return type, so the optional
     /// chain and an ordinary call to the same method agree about whether it
     /// returns a `Result`.
-    fn optional_method_throwing_suffix(
-        &self,
-        receiver_ty: TypeId,
-        method: Symbol,
-    ) -> Result<&'static str, EmitError> {
+    fn optional_method_throwing_suffix(&self, receiver_ty: TypeId, method: Symbol) -> &'static str {
         let Some(Type::Class { name, .. }) = self.mir.types.get(receiver_ty) else {
-            return Ok("");
+            return "";
         };
-        let Some(class) = crate::classes::find_class(self.mir, *name) else {
-            return Ok("");
-        };
-        for method_id in &class.methods {
-            let function = self
-                .mir
-                .functions
-                .get(id_index(method_id.0, "method index does not fit usize")?)
-                .ok_or_else(|| EmitError::new("class method references an unknown function"))?;
-            if function.name == method {
-                return Ok(self.throwing_call_suffix(function));
-            }
-        }
-        Ok("")
+        self.declared_method(*name, method)
+            .map_or("", |function| self.throwing_call_suffix(function))
     }
 
     /// Return whether optional method chaining should flatten the method result.
@@ -399,18 +383,11 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(receiver_ty) else {
             return Ok(None);
         };
-        if let Some(class) = crate::classes::find_class(self.mir, *name) {
-            for method_id in &class.methods {
-                let function = self
-                    .mir
-                    .functions
-                    .get(id_index(method_id.0, "method index does not fit usize")?)
-                    .ok_or_else(|| EmitError::new("class method references an unknown function"))?;
-                if function.name == method {
-                    return Ok(Some(function.return_ty));
-                }
-            }
-            return Ok(None);
+        if crate::classes::find_class(self.mir, *name).is_some() {
+            return Ok(self.declared_method(*name, method).map(|declared| {
+                crate::classes::substituted_inherited_member(self.mir, declared, *name)
+                    .map_or(declared.return_ty, |inherited| inherited.return_ty)
+            }));
         }
         if let Some(interface) = self
             .mir
@@ -452,6 +429,10 @@ impl FunctionEmitter<'_> {
                 base,
                 true,
             ));
+        }
+        // Whatever a program asserted to be an error may be absent: `(thrown as Error)?.message`.
+        if self.is_error_type(receiver_ty) {
+            return Ok((receiver_text.postfix(".present()"), receiver_ty, true));
         }
         // `?.` on a `T | null | undefined` (`Option<Option<T>>`) reads `T`
         // when present at both layers: the two absences are one `None` here.

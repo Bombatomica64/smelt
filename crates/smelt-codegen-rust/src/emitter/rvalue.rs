@@ -341,6 +341,19 @@ impl FunctionEmitter<'_> {
                 "{}()",
                 crate::thrown::GLOBAL_OBJECT_FN
             ))),
+            Rvalue::ErrorNew {
+                class_name,
+                message,
+                names,
+                values,
+            } => {
+                let made = self.error_new_expr(class_name, message, names, values)?;
+                Ok(if self.is_error_type(dest_ty) {
+                    made
+                } else {
+                    made.postfix(".into_smelt_unknown()")
+                })
+            }
             Rvalue::FormDataNew => Ok(RustExpr::atom("SmeltFormData::new()")),
             Rvalue::FormDataOp { op, form, args } => {
                 self.form_data_op_expr(*op, form, args, dest_ty)
@@ -527,7 +540,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::GeneratorNext { builtin: false, .. }
             | Rvalue::GeneratorCollect { builtin: false, .. }
             | Rvalue::GeneratorTake { builtin: false, .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ListRemove { .. }
             | Rvalue::PythonListRead { .. }
             | Rvalue::PythonUnpack { .. }

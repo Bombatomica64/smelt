@@ -300,6 +300,10 @@ pub trait SmeltFromUnknown {
     const REFUSES_UNDEFINED: bool = false;
     // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self;
+    //~ A `number` keeps that it is missing, in the number hole, as the element
+    //~ that a read past the end of a list answers does (`smelt_missing`).
+    /// What a generic function answers for an `undefined` it says is a value of this type.
+    fn smelt_undefined() -> Self where Self: Sized { Self::smelt_from_unknown(SmeltUnknown::Undefined) }
     // @smelt:if int32_values
     //~ An `int32` has no value for a fraction, so its conversion throws, and
     //~ the error of a record's property names the property.
@@ -404,6 +408,7 @@ impl SmeltFromUnknown for f64 {
     // @smelt:if list_links
     const LIST_ITEM_KIND: &'static str = "number";
     // @smelt:end
+    fn smelt_undefined() -> Self { smelt_number_hole() }
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match smelt_not_null(value, "number") { SmeltUnknown::Number(value) => value, SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN }, /*@if bigint*/SmeltUnknown::BigInt(value) => smelt_bigint_to_number(&value), /*@end*//*@if py_value*/SmeltUnknown::Python(value) => value.to_js_number(), /*@end*/SmeltUnknown::String(value) => smelt_js_string_to_number(&value), SmeltUnknown::Bool(value) => if value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }
     }

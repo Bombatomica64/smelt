@@ -22,7 +22,7 @@
 //! every other position is rewritten.
 
 use crate::{HirOrigin, Mir};
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Rewrite, Symbol, Type, TypeId, rewritten_once};
 use std::collections::HashMap;
 
 /// Rewrite every use of a member-less abstract class type to the union of
@@ -110,48 +110,32 @@ fn descends_from(mir: &Mir, class: Symbol, ancestor: Symbol) -> bool {
 
 /// `ty` with every member-less abstract class replaced by its descendants'
 /// union, at any depth.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn rewrite(
     types: &mut smelt_hir::TypeInterner,
     ty: TypeId,
     replacements: &HashMap<Symbol, Vec<Symbol>>,
     cache: &mut HashMap<TypeId, TypeId>,
 ) -> TypeId {
-    if let Some(done) = cache.get(&ty) {
-        return *done;
-    }
-    let Some(kind) = types.get(ty).cloned() else {
-        return ty;
-    };
-    let replaced = if let Type::Class { name, args } = &kind
-        && args.is_empty()
-    {
-        replacements.get(name)
-    } else {
-        None
-    };
-    let rewritten = match replaced {
-        Some(descendants) => {
-            let members = descendants
-                .iter()
-                .map(|member| {
-                    types.intern(Type::Class {
-                        name: *member,
-                        args: Vec::new(),
-                    })
+    let rewritten = rewritten_once(types, ty, cache, |own, _, kind| {
+        let below = match kind {
+            Type::Class { name, args } if args.is_empty() => replacements.get(name),
+            _ => None,
+        };
+        Rewrite::to_or_parts(below.map(|descendants| {
+            let members = descendants.iter().map(|member| {
+                own.intern(Type::Class {
+                    name: *member,
+                    args: Vec::new(),
                 })
-                .collect::<Vec<_>>();
-            match members.as_slice() {
-                [only] => *only,
-                _ => types.intern(Type::Union(members)),
-            }
-        }
-        None => {
-            match kind.try_map_children(|child| Some(rewrite(types, child, replacements, cache))) {
-                Some(mapped) if mapped != kind => types.intern(mapped),
-                _ => ty,
-            }
-        }
-    };
-    cache.insert(ty, rewritten);
-    rewritten
+            });
+            // A union of one is that one.
+            let arms = members.collect();
+            own.intern(Type::Union(arms))
+        }))
+    });
+    rewritten.unwrap_or(ty)
 }

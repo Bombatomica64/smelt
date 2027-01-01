@@ -4,7 +4,7 @@
 //! frontend, codegen and report pipelines.
 
 use std::{
-    io,
+    fs, io,
     io::Write as _,
     path::{Path, PathBuf},
 };
@@ -46,6 +46,15 @@ fn run_command(args: Args) -> CliResult<()> {
     );
     match args.command {
         Command::Serve => serve::serve(run_command)?,
+        Command::RuntimeByNeed { folder } => {
+            fs::create_dir_all(&folder)?;
+            for (need, text) in smelt_codegen_rust::runtimes_by_need() {
+                let file = Path::new(&folder).join(format!("{need}.rs"));
+                if fs::read_to_string(&file).ok().as_ref() != Some(&text) {
+                    fs::write(file, text)?;
+                }
+            }
+        }
         Command::DumpSchema => {
             let schema = schemars::schema_for!(Config);
             let mut stdout = io::stdout().lock();

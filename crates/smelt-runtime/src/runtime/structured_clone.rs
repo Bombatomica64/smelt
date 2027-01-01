@@ -39,7 +39,7 @@ trait SmeltStructuredClone: Sized {
 /// `structuredClone(value)` for a typed value.
 fn smelt_structured_clone_value<T: SmeltStructuredClone>(value: &T) -> Result<T, SmeltDataCloneError> { value.smelt_clone_in(&mut SmeltCloneMemo::default()) }
 macro_rules! smelt_clone_by_value { ($($ty:ty),*) => { $(impl SmeltStructuredClone for $ty { fn smelt_clone_in(&self, _memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { Ok(self.clone()) } })* }; }
-smelt_clone_by_value!(f64, bool, i64, (), JsString, String);
+smelt_clone_by_value!(f64, bool, i64, (), /*@if js_string*/JsString, /*@end*/String);
 // @smelt:if int32_values
 smelt_clone_by_value!(i32);
 // @smelt:end
@@ -230,6 +230,12 @@ impl<K: SmeltStructuredClone + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey
         for (entry_key, value) in self.iter() { let entry_key = entry_key.smelt_clone_in(memo)?; let value = value.smelt_clone_in(memo)?; copy.insert(entry_key, value); }
         Ok(copy)
     }
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltStructuredClone_for_SmeltError when structured_clone_typed & error
+impl SmeltStructuredClone for SmeltError {
+    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { smelt_clone_erased(self.value(), memo).map(Self::smelt_from_unknown) }
 }
 // @smelt:item-end
 

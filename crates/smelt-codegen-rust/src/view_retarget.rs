@@ -40,7 +40,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Absence, Symbol, Type, TypeId};
+use smelt_hir::{Absence, Step, Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField};
 
 use crate::{
@@ -248,25 +248,22 @@ pub(crate) fn handed_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, TypeI
 /// Whether an object of `target` may hold another one, through the properties that a
 /// wrapper is handed the conversions of: those then have themselves inside.
 pub(crate) fn holds_itself(mir: &Mir, target: Symbol) -> bool {
-    let mut pending: Vec<TypeId> = Vec::new();
-    let open = |record: Symbol, found: &mut Vec<TypeId>| {
-        found.extend(handed_properties(mir, record).into_iter().map(|(_, ty)| ty));
-    };
-    open(target, &mut pending);
-    let mut seen = HashSet::new();
-    while let Some(ty) = pending.pop() {
-        let Some(kind) = mir.types.get(ty).filter(|_| seen.insert(ty)) else {
-            continue;
-        };
-        if let Type::Class { name, .. } = kind {
+    let handed = |record| handed_properties(mir, record).into_iter().map(|(_, ty)| ty);
+    let mut opened = HashSet::new();
+    handed(target).any(|ty| {
+        mir.types.search(ty, |_, kind| {
+            let Type::Class { name, .. } = kind else {
+                return Step::Into;
+            };
             if *name == target {
-                return true;
+                Step::Found
+            } else if opened.insert(*name) {
+                Step::Each(handed(*name).chain(kind.children()).collect())
+            } else {
+                Step::Into
             }
-            open(*name, &mut pending);
-        }
-        pending.extend(kind.children());
-    }
-    false
+        })
+    })
 }
 
 /// Leave in `targets` only those whose further views can be given from a

@@ -8,7 +8,7 @@ use crate::lowering::{Literal, ModuleBuilder, Span, StringPadOp};
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    BinOp, Body, ErasureReason, Expr, ExprKind, GlobalPatternMethod, PrimitiveCastOp,
+    BinOp, Body, ErasureReason, Expr, ExprKind, GlobalPatternMethod, PrimitiveCastOp, Step,
     StringAffixOp, StringCaseOp, StringNormalizeForm, StringReplaceOp, StringSearchOp,
     StringTrimSide, TextCodeKind, Type,
 };
@@ -1240,42 +1240,34 @@ impl ModuleBuilder<'_> {
         &self,
         item_ty: smelt_hir::TypeId,
     ) -> bool {
-        match self
-            .ctx
-            .krate
-            .types
-            .get(self.type_param_constraint_or_self(item_ty))
-        {
-            Some(
-                Type::Bool
-                | Type::String
-                | Type::Int
-                | Type::FixedInt(_)
-                | Type::Float
-                | Type::Unknown
-                | Type::TypeParam { .. }
-                | Type::Mapped(_),
-            ) => true,
-            Some(Type::Optional(item, _)) => self.array_join_item_type_supported(*item),
-            // A `symbol` arm of a union (`PropertyKey[]`) joins like the
-            // erased value it is; a list of nothing but symbols always throws
-            // in JavaScript and stays rejected.
-            Some(Type::Union(items)) => items.iter().copied().all(|item| {
-                self.ctx.krate.types.get(item) == Some(&Type::Symbol)
-                    || self.array_join_item_type_supported(item)
-            }),
-            // A nested array joins its own elements (`[[1, 2], [3]].join()` is
-            // `1,2,3`); a tuple likewise.
-            Some(Type::List(item)) => self.array_join_item_type_supported(*item),
-            Some(Type::Tuple(items)) => items
-                .iter()
-                .all(|item| self.array_join_item_type_supported(*item)),
-            // A set, a map and an object stringify as their tags. (An object
-            // that converts itself is converted before the join, or by the
-            // erased rule inside a union.)
-            Some(Type::Set(_) | Type::JsMap(_, _) | Type::Dict(_, _) | Type::Class { .. }) => true,
-            _ => false,
-        }
+        let types = &self.ctx.krate.types;
+        !types.search(item_ty, |part, _| {
+            match types.get(self.type_param_constraint_or_self(part)) {
+                Some(
+                    Type::Bool
+                    | Type::String
+                    | Type::Int
+                    | Type::FixedInt(_)
+                    | Type::Float
+                    | Type::Unknown
+                    | Type::TypeParam { .. }
+                    | Type::Mapped(_)
+                    | Type::Set(_)
+                    | Type::JsMap(_, _)
+                    | Type::Dict(_, _)
+                    | Type::Class { .. },
+                ) => Step::Past,
+                Some(Type::Union(items)) => Step::each(
+                    items
+                        .iter()
+                        .filter(|item| types.get(**item) != Some(&Type::Symbol)),
+                ),
+                Some(kind @ (Type::Optional(..) | Type::List(_) | Type::Tuple(_))) => {
+                    Step::Each(kind.children().collect())
+                }
+                _ => Step::Found,
+            }
+        })
     }
 
     /// Whether `ty` is a source class that inherits `Error.prototype.toString`:

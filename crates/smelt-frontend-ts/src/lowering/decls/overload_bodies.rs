@@ -66,8 +66,8 @@ use smelt_hir::instances::{
 };
 use smelt_hir::missing_answers::{asks_a_missing_answer, puts_missing_element};
 use smelt_hir::{
-    BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Span, Symbol, Type, TypeId,
-    TypeParamDef, static_calls,
+    BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Span, Step, Symbol, Type,
+    TypeId, TypeParamDef, static_calls,
 };
 
 /// Whose body is being lowered.
@@ -1246,10 +1246,10 @@ impl ModuleBuilder<'_> {
     /// type where the place says a type parameter: a `number` in a `T`. An
     /// absent value is not, which a narrowed local still has in its type.
     fn puts_another_type_in_a_param(&self, slot: TypeId, held: TypeId) -> bool {
-        if slot == held {
+        let types = &self.ctx.krate.types;
+        if slot == held || types.is_closed_recursion(slot) {
             return false;
         }
-        let types = &self.ctx.krate.types;
         match (types.get(slot), types.get(held)) {
             (_, Some(Type::None(_)) | None) | (None, _) => false,
             (_, Some(Type::Optional(present, _))) => {
@@ -1399,25 +1399,20 @@ impl ModuleBuilder<'_> {
     /// Whether `ty` holds a part that renders erased
     /// ([`Self::type_holds_erased_part`]) anywhere but in the type `admitted`.
     fn holds_erased_part_beside(&self, ty: TypeId, admitted: Option<TypeId>) -> bool {
-        if admitted.is_some_and(|admitted| static_calls::is_part_of(&self.ctx.krate, ty, admitted))
-        {
-            return false;
-        }
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Unknown | Type::Never) | None => true,
-            // What `next(..)` is given, the caller has typed.
-            Some(Type::Generator {
+        let is_admitted = |part| {
+            admitted
+                .is_some_and(|admitted| static_calls::is_part_of(&self.ctx.krate, part, admitted))
+        };
+        self.ctx.krate.types.search(ty, |part, kind| match kind {
+            _ if is_admitted(part) => Step::Past,
+            Type::Unknown | Type::Never => Step::Found,
+            Type::Generator {
                 yield_ty,
                 return_ty,
                 ..
-            }) => [*yield_ty, *return_ty]
-                .into_iter()
-                .any(|part| self.holds_erased_part_beside(part, admitted)),
-            Some(_) if self.is_undeclared(ty) => true,
-            Some(other) => other
-                .children()
-                .any(|child| self.holds_erased_part_beside(child, admitted)),
-        }
+            } => Step::Each(vec![*yield_ty, *return_ty]),
+            _ => Step::found_or_into(self.is_undeclared(part)),
+        })
     }
 
     /// Whether `ty` is a type name nothing in the program declares.
@@ -1431,11 +1426,10 @@ impl ModuleBuilder<'_> {
     /// body caught has no type to lose; this one had one, so a value of it is
     /// never excused as caught.
     fn holds_undeclared_part(&self, ty: TypeId) -> bool {
-        self.is_undeclared(ty)
-            || self.ctx.krate.types.get(ty).is_some_and(|held| {
-                held.children()
-                    .any(|child| self.holds_undeclared_part(child))
-            })
+        self.ctx
+            .krate
+            .types
+            .search(ty, |part, _| Step::found_or_into(self.is_undeclared(part)))
     }
 
     /// Whether Rust infers each type parameter of the overload body `function`
@@ -1544,10 +1538,10 @@ impl ModuleBuilder<'_> {
     /// Whether a part of `ty` settles as `true` under `settles`, which answers
     /// `None` for a part to look inside.
     fn any_part(&self, ty: TypeId, settles: &dyn Fn(&Type) -> Option<bool>) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|part| {
-            settles(part)
-                .unwrap_or_else(|| part.children().any(|child| self.any_part(child, settles)))
-        })
+        self.ctx
+            .krate
+            .types
+            .search(ty, |_, part| settles(part).map_or(Step::Into, Step::found))
     }
 
     /// Whether `ty` mentions the type parameter `name` anywhere.

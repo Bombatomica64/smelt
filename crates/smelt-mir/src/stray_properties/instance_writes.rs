@@ -33,8 +33,8 @@ use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Language, Symbol, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
 
 use super::{
-    Property, PropertyKey, Record, Seen, changed_property, mentions_param, receiver_types, records,
-    seen_as, written_property,
+    Property, PropertyKey, Record, Seen, changed_property, receiver_types, records, seen_as,
+    written_property,
 };
 use crate::int_bools::operand_ty;
 use crate::opt::shared_locals::SharedLocals;
@@ -119,6 +119,10 @@ fn instance(types: &TypeInterner, ty: TypeId) -> Option<Instance> {
 
 /// How many types are around the innermost one of `ty`.
 fn nesting(types: &TypeInterner, ty: TypeId) -> usize {
+    // One that is part of itself is as deep however often it is written out.
+    if types.is_part_of_itself(ty) {
+        return 0;
+    }
     types
         .get(ty)
         .and_then(|found| found.children().map(|child| nesting(types, child)).max())
@@ -174,9 +178,7 @@ fn has_untyped(mir: &Mir) -> bool {
 
 /// Whether a value of type `ty` is, or holds, one of no known type.
 fn is_untyped(types: &TypeInterner, ty: TypeId) -> bool {
-    types.get(ty).is_none_or(|found| {
-        *found == Type::Unknown || found.children().any(|child| is_untyped(types, child))
-    })
+    types.holds(ty, |found| *found == Type::Unknown)
 }
 
 /// Whether no value is of both types. A `Holder<number>` is no `Holder<string>`, so in
@@ -379,7 +381,7 @@ impl<'mir> Search<'mir, '_> {
         let calls = Calls::of(self.mir);
         let mut seen: HashSet<Write<'mir>> = pending.iter().copied().collect();
         while let Some(write) = pending.pop() {
-            if !mentions_param(self.types, write.through) {
+            if !self.types.mentions_type_param(write.through) {
                 let keys = found.said.entry(write.through).or_default();
                 keys.insert(write.key);
                 continue;
@@ -453,7 +455,7 @@ impl<'mir> Search<'mir, '_> {
                 .filter(|(class, _)| *class == own.class)
                 .map(|(_, key)| *key)
                 .peekable();
-            if keys.peek().is_some() && !mentions_param(self.types, through) {
+            if keys.peek().is_some() && !self.types.mentions_type_param(through) {
                 found.entry(through).or_default().extend(keys);
             }
         }
@@ -524,9 +526,8 @@ fn type_ids(types: &TypeInterner) -> impl Iterator<Item = TypeId> + use<> {
 
 /// Whether every type parameter in `ty` is one that `at` says the type of.
 fn names_only(types: &TypeInterner, ty: TypeId, at: &Bindings) -> bool {
-    types.get(ty).is_none_or(|found| {
-        !matches!(found, Type::TypeParam { name } if !at.contains_key(name))
-            && found.children().all(|child| names_only(types, child, at))
+    !types.holds(ty, |found| {
+        found.param().is_some_and(|name| !at.contains_key(&name))
     })
 }
 
@@ -538,6 +539,7 @@ pub fn instance_writes(mir: &Mir, types: &mut TypeInterner) -> Vec<InstanceWrite
         return Vec::new();
     }
     let is_typed = !has_untyped(mir);
+    types.absorb_late();
     let mut search = Search {
         mir,
         types,
@@ -552,7 +554,7 @@ pub fn instance_writes(mir: &Mir, types: &mut TypeInterner) -> Vec<InstanceWrite
     let instances: Vec<TypeId> = type_ids(search.types)
         .filter(|ty| {
             instance(search.types, *ty).is_some_and(|found| mir.has_class(found.class))
-                && !mentions_param(search.types, *ty)
+                && !search.types.mentions_type_param(*ty)
         })
         .collect();
     let declared = records(mir, search.types);

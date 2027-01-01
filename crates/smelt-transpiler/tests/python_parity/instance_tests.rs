@@ -90,6 +90,16 @@ fn an_exception_keeps_its_class_until_it_is_caught() -> TestResult {
     verify_python_parity("caught_classes")
 }
 
+/// Behaviour, against `CPython`: an exception whose class JavaScript has too
+/// (`TypeError`, `SyntaxError`) is a Python one wherever its type says so: in a
+/// parameter, a field, a list, a dictionary and an `except`; so is a class of the
+/// program with such a name (`EvalError`).
+#[test]
+fn exceptions_named_as_in_javascript() -> TestResult {
+    verified_program("exceptions_named_as_in_javascript")?;
+    Ok(())
+}
+
 /// Behaviour, against `CPython`: a caught exception, a parameter, a list item
 /// and an `Any` asked whether they are of an exception class below their static
 /// type, of the program and builtin, alone and in a tuple, with `isinstance`

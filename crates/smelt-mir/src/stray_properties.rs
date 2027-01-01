@@ -750,7 +750,7 @@ fn fits(
             false
         }
         (Some(own), Some(seen)) => {
-            mentions_param(types, wanted)
+            types.mentions_type_param(wanted)
                 && std::mem::discriminant(own) == std::mem::discriminant(seen)
                 && own.children().count() == seen.children().count()
                 && own
@@ -762,15 +762,6 @@ fn fits(
     }
 }
 
-/// Whether `ty` mentions a type parameter.
-#[must_use]
-pub fn mentions_param(types: &TypeInterner, ty: TypeId) -> bool {
-    types.get(ty).is_some_and(|found| {
-        matches!(found, Type::TypeParam { .. })
-            || found.children().any(|child| mentions_param(types, child))
-    })
-}
-
 /// Whether a value written at type `wide` can be one a property of type `held`
 /// does not have.
 fn leaves_stray(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
@@ -778,7 +769,7 @@ fn leaves_stray(types: &TypeInterner, held: TypeId, wide: TypeId) -> bool {
         // `next: Link` over `next: Cell`: a `Link` that is no `Cell`.
         || may_hold_records_seen(types, held, wide)
         // `v?: T` over `v: number`: the absence, whatever `T` is.
-        || matches!(types.get(wide), Some(Type::Optional(inner, _)) if mentions_param(types, *inner))
+        || matches!(types.get(wide), Some(Type::Optional(inner, _)) if types.mentions_type_param(*inner))
             && !matches!(types.get(held), Some(Type::Optional(..) | Type::Unknown))
 }
 
@@ -826,6 +817,8 @@ impl StrayProperties {
                 .collect(),
             shared: shared_dictionaries(&mir.types),
         };
+        // One that only a call states is a view too.
+        found.types.absorb_late();
         let records = records(mir, &mut found.types);
         found.computed = records
             .iter()
