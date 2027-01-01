@@ -1,0 +1,17 @@
+[
+  Box {
+    wait: Promise { 1 },
+    none: Promise { undefined },
+    run: Object [Generator] {}
+  }
+] [
+  Box {
+    wait: Promise { 1 },
+    none: Promise { undefined },
+    run: Object [Generator] {}
+  }
+]
+1 undefined { value: 1, done: false } { value: 'end', done: true }
+1 undefined [ 1 ]
+1 object true
+[{"wait":{},"none":{},"run":{}}]

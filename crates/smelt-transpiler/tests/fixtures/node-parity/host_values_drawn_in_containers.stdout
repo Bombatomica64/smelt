@@ -1,0 +1,113 @@
+/a\/b/gi Uint8Array(2) [ 1, 2 ] URL {
+  href: 'http://a:b@x.org:81/p/q?z=1#h',
+  origin: 'http://x.org:81',
+  protocol: 'http:',
+  username: 'a',
+  password: 'b',
+  host: 'x.org:81',
+  hostname: 'x.org',
+  port: '81',
+  pathname: '/p/q',
+  search: '?z=1',
+  searchParams: URLSearchParams { 'z' => '1' },
+  hash: '#h'
+}
+Promise { [ 1, 2 ] }
+Promise { 1 }
+Object [Generator] {}
+Object [AsyncGenerator] {}
+WeakMap { <items unknown> } WeakSet { <items unknown> }
+[ /a\/b/gi ] [ Uint8Array(2) [ 1, 2 ] ] [ Promise { [ 1, 2 ] } ] [ Object [Generator] {} ] [ Object [AsyncGenerator] {} ] [ WeakMap { <items unknown> } ] [ WeakSet { <items unknown> } ] [
+  URL {
+    href: 'http://a:b@x.org:81/p/q?z=1#h',
+    origin: 'http://x.org:81',
+    protocol: 'http:',
+    username: 'a',
+    password: 'b',
+    host: 'x.org:81',
+    hostname: 'x.org',
+    port: '81',
+    pathname: '/p/q',
+    search: '?z=1',
+    searchParams: URLSearchParams { 'z' => '1' },
+    hash: '#h'
+  }
+]
+{ r: /a\/b/gi } { t: Uint8Array(2) [ 1, 2 ] } { p: Promise { [ 1, 2 ] } } { g: Object [Generator] {} } { w: WeakMap { <items unknown> } } { ws: WeakSet { <items unknown> } }
+Map(1) { 'r' => /a\/b/gi } Map(1) { 'p' => Promise { [ 1, 2 ] } } Set(1) { /a\/b/gi } Map(1) { 'g' => Object [Generator] {} }
+[ /a\/b/gi, 1 ] [ [ /a\/b/gi ] ] [ [ Uint8Array(2) [ 1, 2 ] ] ] [ [ Promise { [Array] } ] ]
+/a\/b/gi
+[ /a\/b/gi ]
+Promise { [ 1, 2 ] }
+{ a: [ 1, { b: /a\/b/gi } ] } [ { a: [ 1, [Object] ] } ]
+[ Promise { <pending> } ] Promise { <pending> }
+[ Promise { <rejected> 'no' } ]
+{ a: { b: { c: [Object] } } } {
+  a: {
+    b: {
+      r: /a\/b/gi,
+      p: [Promise],
+      t: [Uint8Array],
+      g: Object [Generator] {},
+      w: [WeakMap]
+    }
+  }
+}
+[ Float64Array(2) [ 1.5, -0 ] ] [ BigInt64Array(2) [ 0n, 0n ] ] [
+  Uint8Array(8) [
+    0, 0, 0, 0,
+    0, 0, 0, 0
+  ]
+] [
+  Int8Array(7) [
+    -1, 100, 3, 4,
+     5,   6, 7
+  ]
+]
+[
+  Uint8Array(120) [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0,
+    ... 20 more items
+  ]
+] Uint8Array(0) [] [ Uint8Array(0) [] ]
+[
+  Promise {
+    'a long text that is long enough to break the line, a long text that is long'
+  }
+]
+x [ 1, [length]: 1 ] {"r":1}
+Box { at: /x/, wait: Promise { 1 } } [ Box { at: /x/, wait: Promise { 1 } } ]
+10n
+{
+  a: {
+    b: URL {
+      href: 'http://a:b@x.org:81/p/q?z=1#h',
+      origin: 'http://x.org:81',
+      protocol: 'http:',
+      username: 'a',
+      password: 'b',
+      host: 'x.org:81',
+      hostname: 'x.org',
+      port: '81',
+      pathname: '/p/q',
+      search: '?z=1',
+      searchParams: URLSearchParams { 'z' => '1' },
+      hash: '#h'
+    }
+  }
+} { a: { b: { c: URL {} } } }
+[ <Buffer 01 02> ] <Buffer >
+Symbol(q) [ Symbol(q) ] Set(1) { Symbol(q) } Map(1) { Symbol(q) => 1 }
+[
+  1, 'a', 2, 'b', 3, 'c',
+  4, 'd', 5, 'e', 6, 'f',
+  7
+]

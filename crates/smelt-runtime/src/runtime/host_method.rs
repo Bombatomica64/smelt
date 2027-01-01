@@ -82,7 +82,7 @@ fn smelt_erased_collection_iterator(value: &SmeltUnknown, shown: impl Fn(SmeltUn
 fn smelt_erased_live_iterator(step: impl FnMut() -> Option<SmeltUnknown> + 'static) -> SmeltUnknown {
     let step = ::std::rc::Rc::new(::std::cell::RefCell::new(step));
     let done = ::std::rc::Rc::new(::std::cell::Cell::new(false));
-    let object = SmeltObject::new(Vec::from([("__smelt_method:__smelt_generator".to_owned(), SmeltUnknown::Bool(true))]));
+    let object = SmeltObject::new(Vec::from([("__smelt_method:__smelt_generator".to_owned(), SmeltUnknown::Bool(false))]));
     object.insert("__smelt_method:next", SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| {
         let value = if done.get() { None } else { (step.borrow_mut())() };
         if value.is_none() { done.set(true); }

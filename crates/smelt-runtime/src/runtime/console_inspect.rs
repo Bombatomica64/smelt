@@ -56,6 +56,11 @@ impl SmeltInspectContext {
 // @smelt:if inspect_styles
     //~ The deepest level a container is drawn at (`ctx.depth`).
     const fn deepest(&self) -> usize { match self.style { SmeltInspectStyle::Console => 2, SmeltInspectStyle::Shallow => 0, _ => 4 } }
+// @smelt:else
+//=     //~ The deepest level a container is drawn at (`ctx.depth`).
+//=     const fn deepest(&self) -> usize { 2 }
+// @smelt:end
+// @smelt:if inspect_styles
     //~ Whether an object converts by its own `method` here.
     fn calls(&mut self, method: &str, depth: usize) -> bool {
         match (self.style, method) {
@@ -414,7 +419,10 @@ fn smelt_inspect_more(remaining: usize) -> String {
 //~
 //~ `identity` is the object id a container found inside itself is told by, here
 //~ and in the functions below; `None` for a value that cannot hold itself.
-fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, entries: &[&dyn SmeltInspect]) -> String {
+fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, entries: &[&dyn SmeltInspect]) -> String { smelt_inspect_items(ctx, depth, identity, "", entries) }
+
+/// The elements of an array, or of a typed array of class `class`.
+fn smelt_inspect_items(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, class: &str, entries: &[&dyn SmeltInspect]) -> String {
 // @smelt:if inspect_styles
     if ctx.style.converts() { return smelt_convert_array(ctx, identity, entries); }
 // @smelt:end
@@ -425,14 +433,10 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Op
 // @smelt:if inspect_styles
         if ctx.style == SmeltInspectStyle::Hidden { return "[ [length]: 0 ]".to_owned(); }
 // @smelt:end
-        return "[]".to_owned();
+        return if class.is_empty() { "[]".to_owned() } else { format!("{class}(0) []") };
     }
-// @smelt:if inspect_styles
     if depth > ctx.deepest() {
-// @smelt:else
-//=     if depth > 2 {
-// @smelt:end
-        return "[Array]".to_owned();
+        return format!("[{}]", if class.is_empty() { "Array" } else { class });
     }
     let depth = depth + 1;
     ctx.open(identity, depth);
@@ -463,7 +467,8 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Op
     if ctx.style == SmeltInspectStyle::Hidden { output.push(format!("[length]: {}", entries.len())); }
 // @smelt:end
     let reference = ctx.close(identity);
-    smelt_inspect_reduce(ctx, output, &reference, "[", "]", depth, Some(numbers), remaining > 0)
+    let open = if class.is_empty() { "[".to_owned() } else { format!("{class}({}) [", entries.len()) };
+    smelt_inspect_reduce(ctx, output, &reference, &open, "]", depth, Some(numbers), remaining > 0)
 }
 
 /// `formatRaw` over an object's own enumerable properties.
@@ -481,11 +486,7 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: O
     if entries.is_empty() {
         return format!("{open}}}");
     }
-// @smelt:if inspect_styles
     if depth > ctx.deepest() {
-// @smelt:else
-//=     if depth > 2 {
-// @smelt:end
         return format!("[{}]", if constructor.is_empty() { "Object" } else { constructor });
     }
     /*@if symbol*/let entries = &smelt_symbols_last(entries);/*@end*/
@@ -559,11 +560,7 @@ fn smelt_inspect_contents(ctx: &mut SmeltInspectContext, depth: usize, identity:
 // @smelt:end
         return format!("{open}}}");
     }
-// @smelt:if inspect_styles
     if depth > ctx.deepest() {
-// @smelt:else
-//=     if depth > 2 {
-// @smelt:end
         return format!("[{kind}]");
     }
     let depth = depth + 1;
@@ -835,11 +832,9 @@ impl SmeltInspect for SmeltBlob {
         let class = if self.is_file() { "File" } else { "Blob" };
 // @smelt:if inspect_styles
         if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { "{}".to_owned() } else { format!("[object {class}]") }; }
+// @smelt:end
         if depth > ctx.deepest() { return format!("[{class}]"); }
         if ctx.deepest() == 0 { return format!("{class} [Object]"); }
-// @smelt:else
-//=         if depth > 2 { return format!("[{class}]"); }
-// @smelt:end
         let (size, kind, name, modified) = (self.size(), self.blob_type(), self.file_name(), self.last_modified());
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = vec![("size", &size), ("type", &kind)];
         if self.is_file() { entries.push(("name", &name)); entries.push(("lastModified", &modified)); }
@@ -895,10 +890,8 @@ impl SmeltInspect for SmeltUrlSearchParams {
             SmeltInspectStyle::Text | SmeltInspectStyle::Shallow => return self.to_text(),
             SmeltInspectStyle::Console | SmeltInspectStyle::Hidden => {}
         }
-        if depth > ctx.deepest() { return "[Object]".to_owned(); }
-// @smelt:else
-//=         if depth > 2 { return "[Object]".to_owned(); }
 // @smelt:end
+        if depth > ctx.deepest() { return "[Object]".to_owned(); }
         let indentation = ::std::mem::take(&mut ctx.indentation);
         let pairs = self.entries_in_order().iter().map(|(name, value)| format!("{} => {}", name.smelt_inspect(ctx, 0), value.smelt_inspect(ctx, 0))).collect::<Vec<_>>();
         ctx.indentation = indentation;
@@ -974,8 +967,7 @@ impl SmeltInspect for SmeltResponse {
 struct SmeltInspectSignal(bool);
 
 impl SmeltInspect for SmeltInspectSignal {
-    #[allow(unused_variables)]
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { /*@if inspect_styles*/if depth > ctx.deepest() { return "[AbortSignal]".to_owned(); } /*@end*/format!("AbortSignal {{ aborted: {} }}", self.0) }
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { if depth > ctx.deepest() { return "[AbortSignal]".to_owned(); } format!("AbortSignal {{ aborted: {} }}", self.0) }
 }
 
 impl SmeltInspect for SmeltRequest {
@@ -1060,6 +1052,7 @@ impl<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone> SmeltInspect f
 /// A `Map`, each key and value drawn by `inspect_key`/`inspect_value`; one that is of
 /// another type is drawn as what it is.
 fn smelt_inspect_map_with<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, ctx: &mut SmeltInspectContext, depth: usize, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
+    if map.is_weak() { return smelt_inspect_held(ctx, depth, None, "WeakMap", "<items unknown>", None); }
     /*@if live_containers*/if let Some(seen) = map.seen_dict() { let mut held = seen.entries.iter().collect::<SmeltJsMap<_, _>>(); held.id = map.id; return smelt_inspect_map_with(&held, ctx, depth, &SmeltUnknown::smelt_inspect, &SmeltUnknown::smelt_inspect); } /*@end*/
     let pairs = map.iter().collect::<Vec<_>>();
     let drawn = pairs.iter().map(|(key, value)| (SmeltInspectWith { value: key, inspect: inspect_key }, SmeltInspectWith { value, inspect: inspect_value })).collect::<Vec<_>>();
@@ -1073,6 +1066,7 @@ impl<T: SmeltInspect + Clone> SmeltInspect for SmeltJsSet<T> {
 
 /// A `Set` of non-primitives, each member drawn by `inspect`.
 fn smelt_inspect_set_with<T: SmeltInspect + Clone>(set: &SmeltJsSet<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+    if set.is_weak() { return smelt_inspect_held(ctx, depth, None, "WeakSet", "<items unknown>", None); }
     /*@if live_containers*/if let Some(seen) = set.seen_set() { let mut held = seen.members.iter().collect::<SmeltJsSet<_>>(); held.id = set.id; return smelt_inspect_set_with(&held, ctx, depth, &SmeltUnknown::smelt_inspect); } /*@end*/
     let members = set.into_iter().collect::<Vec<_>>();
     let drawn = members.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
@@ -1148,7 +1142,11 @@ impl SmeltInspect for SmeltUnknown {
 // @smelt:if request
             Self::Object(object) if object.contains_key("__smelt_request") => SmeltRequest::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
 // @smelt:end
+// @smelt:if url
+            Self::Object(object) if object.contains_key("__smelt_url") => smelt_inspect_url(&SmeltUrl::smelt_from_unknown(self.clone()), ctx, depth),
+// @smelt:end
             Self::Object(object) => {
+                if let Some(text) = smelt_inspect_host(self, object, ctx, depth) { return text; }
                 if object.contains_key("__smelt_error")/*@if inspect_styles*/ && !ctx.style.converts()/*@end*/ { return smelt_inspect_error(object, ctx, depth); }
                 if object.contains_key("__smelt_abortsignal") { return smelt_inspect_object(ctx, depth, Some(object.id), "AbortSignal", &[("aborted", &object.get("aborted").unwrap_or(Self::Undefined) as &dyn SmeltInspect)]); }
                 if object.contains_key("__smelt_abortcontroller") { return smelt_inspect_object(ctx, depth, Some(object.id), "AbortController", &[("signal", &object.get("signal").unwrap_or(Self::Undefined) as &dyn SmeltInspect)]); }
@@ -1196,7 +1194,12 @@ impl SmeltInspect for SmeltUnknown {
                 /*@if class_tags*/let constructor = smelt_inspect_prefix(&constructor, "", &tag);/*@end*/
                 smelt_inspect_object(ctx, depth, Some(object.id), &constructor, &entries)
             }
-            Self::Symbol(_) | Self::Function(_) | Self::Promise(_) => self.to_string(),
+            Self::Promise(promise) => match promise.smelt_settled() {
+                None => smelt_inspect_held(ctx, depth, None, "Promise", "<pending>", None),
+                Some(Ok(value)) => smelt_inspect_held(ctx, depth, Some(promise.id), "Promise", "", Some(&value)),
+                Some(Err(reason)) => smelt_inspect_held(ctx, depth, Some(promise.id), "Promise", "<rejected> ", Some(&reason)),
+            },
+            Self::Symbol(_) | Self::Function(_) => self.to_string(),
         }
     }
     fn smelt_inspect_is_number(&self) -> bool { matches!(self, Self::Number(_)/*@if bigint*/ | Self::BigInt(_)/*@end*/) }
@@ -1206,6 +1209,82 @@ impl SmeltInspect for SmeltUnknown {
             _ => self.smelt_inspect(&mut SmeltInspectContext::default(), 0),
         }
     }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_inspect_held when unknown
+/// An object that shows one entry without a key: `note`, then the value it holds.
+fn smelt_inspect_held(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, class: &str, note: &str, held: Option<&SmeltUnknown>) -> String {
+    if let Some(circular) = ctx.circular_text(identity) { return circular; }
+    if depth > ctx.deepest() { return format!("[{class}]"); }
+    let depth = depth + 1;
+    ctx.open(identity, depth);
+    ctx.indentation += 2;
+    let text = held.map_or_else(String::new, |value| value.smelt_inspect(ctx, depth));
+    ctx.indentation -= 2;
+    let reference = ctx.close(identity);
+    smelt_inspect_reduce(ctx, vec![format!("{note}{text}")], &reference, &format!("{class} {{"), "}", depth, None, false)
+}
+// @smelt:item-end
+
+// @smelt:item smelt_inspect_host when unknown
+/// A text drawn as it stands, and whether it is that of a number.
+struct SmeltInspectText { text: String, number: bool }
+
+impl SmeltInspect for SmeltInspectText {
+    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { self.text.clone() }
+    fn smelt_inspect_is_number(&self) -> bool { self.number }
+}
+
+/// The first `most` of `bytes` as Node lists them (`00 ff ... 2 more bytes`).
+fn smelt_inspect_bytes(bytes: &[SmeltUnknown], most: usize) -> String {
+    let mut shown = (0..bytes.len().min(most)).map(|index| format!("{:02x}", smelt_host_buffer_raw_byte(bytes, index))).collect::<Vec<_>>().join(" ");
+    let hidden = bytes.len().saturating_sub(most);
+    if hidden > 0 { shown.push_str(&format!(" ... {hidden} more byte{}", if hidden > 1 { "s" } else { "" })); }
+    shown
+}
+
+/// An object of a library that shows other than its own properties: a regular
+/// expression, a generator, bytes, a weak container. `None` for any other.
+fn smelt_inspect_host(value: &SmeltUnknown, object: &SmeltObject, ctx: &mut SmeltInspectContext, depth: usize) -> Option<String> {
+    let text = |name: &str| match object.get(name) { Some(SmeltUnknown::String(text)) => text.to_string_lossy(), _ => String::new() };
+    if object.contains_key("__smelt_regexp") { return Some(format!("/{}/{}", text("source"), text("flags"))); }
+    if matches!(object.get("__smelt_method:__smelt_generator"), Some(SmeltUnknown::Bool(true))) {
+        return Some(format!("Object [{}Generator] {{}}", if object.contains_key("__smelt_symbol_async_iterator") { "Async" } else { "" }));
+    }
+    if let Some(class) = [("__smelt_weakmap", "WeakMap"), ("__smelt_weakset", "WeakSet")].into_iter().find_map(|(marker, class)| object.contains_key(marker).then_some(class)) {
+        return Some(smelt_inspect_held(ctx, depth, None, class, "<items unknown>", None));
+    }
+    let bytes = smelt_host_buffer_raw_bytes(value)?;
+    let class = smelt_marker_constructor_class(object)?;
+    if class == "Buffer" { return Some(format!("<Buffer {}>", smelt_inspect_bytes(&bytes, 50))); }
+    let number = |value: f64| SmeltInspectText { text: smelt_console_number(value), number: true };
+    let Some((kind, _)) = smelt_host_buffer_marker(object).and_then(smelt_host_buffer_element_kind) else {
+        if depth > ctx.deepest() { return Some(format!("[{class}]")); }
+        let (length, offset) = (number(bytes.len() as f64), object.get("byteOffset").unwrap_or(SmeltUnknown::Undefined));
+        let (contents, storage) = (SmeltInspectText { text: format!("<{}>", smelt_inspect_bytes(&bytes, 100)), number: false }, object.get("buffer").unwrap_or(SmeltUnknown::Undefined));
+        let entries: Vec<(String, &dyn SmeltInspect)> = if class == "DataView" { vec![("[byteLength]".to_owned(), &length), ("[byteOffset]".to_owned(), &offset), ("[buffer]".to_owned(), &storage)] } else { vec![("[Uint8Contents]".to_owned(), &contents), ("[byteLength]".to_owned(), &length)] };
+        return Some(smelt_inspect_entries(ctx, depth, Some(object.id), &format!("{class} {{"), &entries));
+    };
+    //~ A 64-bit element is a bigint, which a number does not hold exactly.
+    let wide = |index: usize| -> [u8; 8] { ::std::array::from_fn(|byte| smelt_host_buffer_raw_byte(&bytes, index * 8 + byte)) };
+    let drawn = smelt_host_buffer_elements(value)?.iter().enumerate().map(|(index, element)| match kind {
+        "bigint64" => SmeltInspectText { text: format!("{}n", i64::from_le_bytes(wide(index))), number: true },
+        "biguint64" => SmeltInspectText { text: format!("{}n", u64::from_le_bytes(wide(index))), number: true },
+        _ => number(smelt_unknown_to_number(element)),
+    }).collect::<Vec<_>>();
+    Some(smelt_inspect_items(ctx, depth, Some(object.id), class, &drawn.iter().map(|element| element as &dyn SmeltInspect).collect::<Vec<_>>()))
+}
+// @smelt:item-end
+
+// @smelt:item smelt_inspect_url when url & unknown
+/// A `URL`, by the parts its getters answer.
+fn smelt_inspect_url(url: &SmeltUrl, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+    if depth > ctx.deepest() { return "URL {}".to_owned(); }
+    smelt_inspect_listed(ctx, "URL", "", &[
+        ("href", &url.href()), ("origin", &url.origin()), ("protocol", &url.protocol()), ("username", &url.username()), ("password", &url.password()), ("host", &url.host()), ("hostname", &url.hostname()),
+        ("port", &url.port()), ("pathname", &url.pathname()), ("search", &url.search()), ("searchParams", &url.search_params()), ("hash", &url.hash()),
+    ])
 }
 // @smelt:item-end
 
@@ -1234,11 +1313,7 @@ fn smelt_inspect_error(error: &SmeltObject, ctx: &mut SmeltInspectContext, depth
     if !stack[after..].contains("\n    at") { stack = format!("[{stack}]"); }
     stack = stack.replace('\n', &format!("\n{}", " ".repeat(ctx.indentation)));
     if entries.is_empty() { return stack; }
-// @smelt:if inspect_styles
     if depth > ctx.deepest() { return format!("[{class}]"); }
-// @smelt:else
-//=     if depth > 2 { return format!("[{class}]"); }
-// @smelt:end
     let entries = entries.iter().map(|(key, value)| (key.clone(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
     smelt_inspect_entries(ctx, depth, Some(error.id), &format!("{stack} {{"), &entries)
 }

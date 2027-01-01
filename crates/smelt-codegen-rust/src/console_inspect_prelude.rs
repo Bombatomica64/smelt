@@ -63,13 +63,9 @@
 //!
 //! # Known gaps (documented, not silently wrong)
 //!
-//! * A shape the emitter cannot prove inspectable — a record
-//!   holding a function, a `HashMap`-backed `Record` whose iteration order is
-//!   not JavaScript's — keeps the previous rendering; see
-//!   `FunctionEmitter::type_is_console_inspectable`.
-//! * An erased object carrying runtime markers (`__smelt_*`, a `Map`/`Set`/
-//!   `Error` view, a class view with prototype methods) or a function prints
-//!   through `Display for SmeltUnknown` as before.
+//! * A host object the runtime has no drawing for (an event emitter, a text
+//!   encoder) and the iterator of a collection (`[1].values()`) print
+//!   `[object Object]`.
 //! * `T | null` and `T | undefined` share one Rust `Option`, whose impl prints
 //!   `undefined`. The type tells them apart (`TypeInterner::absent_is_null`),
 //!   and the emitter hands a `T | null` position its own inspector

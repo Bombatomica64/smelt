@@ -102,6 +102,37 @@ pub(crate) fn wrapped_records(mir: &Mir) -> HashSet<Symbol> {
     records
 }
 
+/// The generic classes whose objects can be seen at other type arguments
+/// ([`crate::class_widening`]) with all they hold seen in place, `records` being those
+/// that can be wrapped. Asked before the reference classes are known, so a class that
+/// turns out to be no reference is among them too.
+pub(crate) fn classes_seen_whole(mir: &Mir, records: &HashSet<Symbol>) -> HashSet<Symbol> {
+    let mut classes: HashSet<Symbol> = mir
+        .classes
+        .iter()
+        .filter(|class| class.statics_of.is_none() && !class.type_params.is_empty())
+        .map(|class| class.name)
+        .collect();
+    retain_settled(&mut classes, |whole, class| {
+        crate::classify::record_fields(mir, class)
+            .iter()
+            .all(|field| {
+                is_seen_in_place(mir, field.ty, &|held| {
+                    records.contains(&held) || whole.contains(&held)
+                })
+            })
+    });
+    classes
+}
+
+/// Whether each property of `record` whose type names a type parameter is a value of that
+/// parameter: no container of them would be copied with it.
+pub(crate) fn holds_bare_parameters(mir: &Mir, record: Symbol) -> bool {
+    crate::classify::record_fields(mir, record)
+        .iter()
+        .all(|field| !matches!(access(mir, field.ty), Access::Handed))
+}
+
 /// Whether each property a wrapper of `record` is handed the conversions of has a type at
 /// other type arguments. A union over one of its parameters does not: with that arm
 /// replaced it would be another enum, which no phase planned

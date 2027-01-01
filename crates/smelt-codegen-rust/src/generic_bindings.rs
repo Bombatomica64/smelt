@@ -636,7 +636,9 @@ impl Table for Unpacked<'_> {
 /// [`Unpacked`], where `moved_union` answers for a union of substituted arms: no enum is
 /// generated for one the program does not name.
 struct OutsideUnions<'a> {
+    /// The types being rewritten.
     table: Unpacked<'a>,
+    /// The type that stands for a union of substituted arms.
     moved_union: &'a dyn Fn(TypeId) -> Option<TypeId>,
 }
 

@@ -42,6 +42,7 @@ mod collection_walks;
 mod compared_functions;
 mod console_formats;
 mod console_streams;
+mod console_values;
 mod const_objects;
 mod constructor_calls;
 mod container_classes;

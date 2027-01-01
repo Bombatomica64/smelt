@@ -92,11 +92,9 @@ pub(crate) const SETTER_PREFIX: &str = "__smelt_set_";
 
 /// Whether `ty` can be produced from an erased `SmeltUnknown` result.
 ///
-/// The outbound mirror of [`type_supports_from_unknown`]. `Never`, futures,
-/// generators and bare function handles have no faithful erased rendering —
-/// [`record_field_unknown_expr`] answers `SmeltUnknown::Null` for them, which
-/// would fabricate a value rather than report one — so a method returning one
-/// is not eligible. `None` (a `void` method) IS eligible: JavaScript answers
+/// The outbound mirror of [`type_supports_from_unknown`]. `Never` and bare
+/// function handles have no faithful erased rendering, so a method returning
+/// one is not eligible. `None` (a `void` method) IS eligible: JavaScript answers
 /// `undefined`, which the carrier spells exactly.
 fn return_type_is_erasable(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {

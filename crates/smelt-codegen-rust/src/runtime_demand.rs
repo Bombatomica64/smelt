@@ -1222,7 +1222,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::EventEmitter,
         &[Need::Unknown, Need::ObjectIds, Need::HostOrigins],
     ),
-    (Need::Url, &[Need::UrlSearchParams, Need::HostOrigins]),
+    (
+        Need::Url,
+        &[Need::UrlSearchParams, Need::HostOrigins, Need::ListedHost],
+    ),
     (Need::Abort, &[Need::Unknown, Need::ObjectIds]),
     (Need::Error, &[Need::Unknown, Need::ObjectIds, Need::Typeof]),
     (
@@ -1669,10 +1672,11 @@ impl RuntimeDemand {
     pub(crate) fn of_with(
         mir: &Mir,
         reference_classes: &std::collections::HashSet<smelt_hir::Symbol>,
-        crate::stray_storage::PlannedViews { views, strays }: &crate::stray_storage::PlannedViews,
+        planned: &crate::stray_storage::PlannedViews,
         known: Self,
     ) -> Self {
         let mut demand = known;
+        let crate::stray_storage::PlannedViews { views, strays } = planned;
         if mir.objects_convert_themselves {
             demand.add(Need::ObjectToPrimitive);
         }
@@ -1946,11 +1950,11 @@ impl RuntimeDemand {
             demand.add(Need::Unknown);
         }
         // So is a list read through a view of a generic class's instance.
-        if crate::class_widening::program_views_lists(mir, reference_classes, strays) {
+        if crate::class_widening::program_views_lists(mir, reference_classes, planned) {
             demand.add(Need::ViewedLists);
         }
         // A list of one at a slot of the other is the same array there.
-        if flows.links_lists {
+        if flows.links_lists || crate::list_links::program_retargets_lists(mir, views) {
             demand.add(Need::RecordListLinks);
         }
         // A deep `==` over reference records reads them through their views
@@ -2997,6 +3001,14 @@ impl RuntimeDemand {
                     self.add(Need::ThisChannel);
                 }
             });
+            if let Rvalue::OptionalField { receiver, field } = value
+                && receiver
+                    .local()
+                    .is_some_and(|base| may_hold_a_builtin(mir, locals, base))
+                && names_a_prototype_method(mir, *field)
+            {
+                self.add(Need::ThisChannel);
+            }
         }
         // The keys an untyped value has, or one of them, include the ones its kind
         // hides (`smelt_own_property_keys`).
@@ -3126,36 +3138,59 @@ fn has_number_by_text(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
     }
 }
 
-/// Whether `operand` reads a member off an ERASED local that can be a
-/// prototype method: by a modeled method name (`Array`/`String`/`Number`),
-/// as `call`/`apply`/`bind`, or by a key only known at run time.
+/// Whether `operand` reads a member off a local that can be a prototype method: by a
+/// modeled method name, as `call`/`apply`/`bind`, or by a key only known at run time.
 fn operand_may_read_prototype_method(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
     let (Operand::Copy(place) | Operand::Move(place)) = operand else {
         return false;
     };
-    let erased = |base: &LocalId| {
-        usize::try_from(base.0)
-            .ok()
-            .and_then(|index| locals.get(index))
-            .is_some_and(|local| matches!(mir.types.get(local.ty), Some(Type::Unknown)))
-    };
     match place {
         Place::Field { base, field } => {
-            erased(base)
-                && mir
-                    .names
-                    .get(*field)
-                    .or_else(|| mir.symbols.get(*field))
-                    .is_some_and(|name| {
-                        matches!(name, "call" | "apply" | "bind")
-                            || smelt_stdlib::erased_array_prototype_method(name).is_some()
-                            || smelt_stdlib::erased_string_prototype_method(name).is_some()
-                            || smelt_stdlib::erased_number_prototype_method(name).is_some()
-                    })
+            may_hold_a_builtin(mir, locals, *base) && names_a_prototype_method(mir, *field)
         }
-        Place::Index { base, index, .. } => erased(base) && !matches!(**index, Operand::Const(_)),
+        Place::Index { base, index, .. } => {
+            // The key given for a type parameter's value names a member the program wrote.
+            matches!(
+                present_type(mir, locals, *base),
+                Some(Type::Unknown | Type::Union(_))
+            ) && !matches!(**index, Operand::Const(_))
+        }
         Place::Local(_) | Place::Global { .. } => false,
     }
+}
+
+/// Whether `local` can hold a value whose kind only the program's run tells, where it is
+/// present: a method read off it is the one of that kind's prototype.
+fn may_hold_a_builtin(mir: &Mir, locals: &[LocalDecl], local: LocalId) -> bool {
+    matches!(
+        present_type(mir, locals, local),
+        Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+    )
+}
+
+/// The type of `local` where it is present.
+fn present_type<'a>(mir: &'a Mir, locals: &[LocalDecl], local: LocalId) -> Option<&'a Type> {
+    let declared = locals.get(usize::try_from(local.0).ok()?)?;
+    let held = mir.types.get(declared.ty)?;
+    if let Type::Optional(present, _) = held {
+        mir.types.get(*present)
+    } else {
+        Some(held)
+    }
+}
+
+/// Whether `field` names a method of a builtin prototype, or of every function.
+fn names_a_prototype_method(mir: &Mir, field: smelt_hir::Symbol) -> bool {
+    mir.names
+        .get(field)
+        .or_else(|| mir.symbols.get(field))
+        .is_some_and(|name| {
+            matches!(name, "call" | "apply" | "bind")
+                || smelt_stdlib::erased_array_prototype_method(name).is_some()
+                || smelt_stdlib::erased_string_prototype_method(name).is_some()
+                || smelt_stdlib::erased_number_prototype_method(name).is_some()
+                || smelt_stdlib::ERASED_OBJECT_PROTOTYPE_METHODS.contains(&name)
+        })
 }
 
 /// Whether `operand` reads `prototype` off an erased value (`C.prototype`
