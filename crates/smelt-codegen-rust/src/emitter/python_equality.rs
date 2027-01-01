@@ -12,7 +12,7 @@ use smelt_mir::{Mir, MirClassProtocol, Operand};
 use super::object_equality::{
     ObjectEquality, is_builtin_value, named_tuple_fields, object_equality,
 };
-use super::operators::Side;
+use super::operators::{Identity, Side};
 use super::{EmitError, FunctionEmitter};
 use crate::deep_equality::Scope;
 use crate::rust::RustExpr;
@@ -30,6 +30,8 @@ pub(super) enum ContainerEquality {
     Native,
     /// Two handles of related classes, which may be one object.
     SameObject,
+    /// Two objects that `is` tells apart, each by the identity read where it says.
+    Identity(Identity, Identity),
     /// Two values of which only the objects can say, by the `__eq__` each one has:
     /// an instance whose class writes one, or two values of one kind of the library.
     Objects,
@@ -89,6 +91,9 @@ enum Place {
     Bare,
     /// They are items of two containers.
     Inside,
+    /// They are what `is` compares: the operands, or what those hold as an optional or
+    /// a union. Two objects are told apart, and any other pair compares by contents.
+    Same,
 }
 
 /// A number, or a text, beside one of another type.
@@ -111,6 +116,11 @@ pub(super) enum Number {
 }
 
 impl Number {
+    /// Whether it is a number of a type of its own: no object is of two of those.
+    const fn is_plain_number(self) -> bool {
+        matches!(self, Self::Bool | Self::Int | Self::Float)
+    }
+
     /// Whether it is a text.
     const fn is_text(self) -> bool {
         matches!(self, Self::Text | Self::TextMember(_) | Self::Variant)
@@ -137,7 +147,15 @@ impl FunctionEmitter<'_> {
         left: TypeId,
         right: TypeId,
     ) -> Option<ContainerEquality> {
-        if !matches!(op, BinOp::Eq | BinOp::NotEq) || self.function.language != Language::Python {
+        if self.function.language != Language::Python {
+            return None;
+        }
+        if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
+            return (self.holds_member(left) || self.holds_member(right))
+                .then(|| self.python_equality(left, right, Place::Same))
+                .flatten();
+        }
+        if !matches!(op, BinOp::Eq | BinOp::NotEq) {
             return None;
         }
         if left == right {
@@ -158,6 +176,23 @@ impl FunctionEmitter<'_> {
                             | ContainerEquality::Tuples(_)
                     )
             })
+    }
+
+    /// Whether `ty` is a union, or an optional of one.
+    fn holds_member(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Union(_)) => true,
+            Some(Type::Optional(held, _)) => self.holds_member(*held),
+            _ => false,
+        }
+    }
+
+    /// How `is` compares a value of type `left` with one of type `right` where both are
+    /// objects with an identity; `None` for any other pair.
+    fn identity_rule(&self, left: TypeId, right: TypeId) -> Option<ContainerEquality> {
+        self.identity_beside(left, right)
+            .zip(self.identity_beside(right, left))
+            .map(|(one, other)| ContainerEquality::Identity(one, other))
     }
 
     /// How two values of the one type `ty` compare.
@@ -277,7 +312,20 @@ impl FunctionEmitter<'_> {
         if is_function(left) && is_function(right) {
             return Some(ContainerEquality::SameFunction(left, right));
         }
-        if left == right {
+        let is_wrapped = |ty| {
+            matches!(
+                self.mir.types.get(ty),
+                Some(Type::Union(_) | Type::Optional(..))
+            )
+        };
+        let asks_member = place == Place::Same && (is_wrapped(left) || is_wrapped(right));
+        if place == Place::Same
+            && !asks_member
+            && let Some(rule) = self.identity_rule(left, right)
+        {
+            return Some(rule);
+        }
+        if left == right && !asks_member {
             if self.holds_lifted_type_param(left) {
                 return None;
             }
@@ -296,7 +344,9 @@ impl FunctionEmitter<'_> {
             return is_comparable.then_some(ContainerEquality::Dynamic);
         }
         if let (Some(one), Some(other)) = (self.number_of(left), self.number_of(right)) {
-            return Some(if one.is_text() == other.is_text() {
+            let is_one_kind = one.is_text() == other.is_text()
+                && !(place == Place::Same && one.is_plain_number() && other.is_plain_number());
+            return Some(if is_one_kind {
                 ContainerEquality::Numbers(one, other)
             } else {
                 ContainerEquality::Never
@@ -536,6 +586,47 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// Python's `item in tuple`, where the items of the tuple are not all of the type of
+    /// `item`: the two values of each pair compare as items of containers do. `None` for
+    /// any other tuple, and where only a class knows.
+    pub(super) fn python_tuple_contains(
+        &self,
+        (tuple, items): (&Operand, &[TypeId]),
+        item: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let sought = self.operand_ty(item)?;
+        let is_uniform = !items.is_empty() && items.iter().all(|held| *held == sought);
+        if self.function.language != Language::Python || is_uniform {
+            return Ok(None);
+        }
+        let Some(rules) = items
+            .iter()
+            .map(|held| self.python_equality(*held, sought, Place::Inside))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(None);
+        };
+        let pairs = rules
+            .iter()
+            .enumerate()
+            .filter(|(_, rule)| **rule != ContainerEquality::Never)
+            .map(|(at, rule)| {
+                let held = format!("(&smelt_tuple.{at})");
+                let equal = self.write_container_equality(rule, &held, "smelt_sought", 0)?;
+                Ok(format!("({equal})"))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        if pairs.is_empty() {
+            return Ok(Some(RustExpr::path("false")));
+        }
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let smelt_tuple = {}; let smelt_sought = {}; {} }}",
+            self.operand_borrow_expr(tuple)?.looked_at().delimited(),
+            self.operand_borrow_expr(item)?.looked_at().delimited(),
+            pairs.join(" || "),
+        ))))
+    }
+
     /// `left == right` of the values two references are to, `depth` bindings deep.
     fn write_container_equality(
         &self,
@@ -554,6 +645,12 @@ impl FunctionEmitter<'_> {
                 "SmeltPyTyped::into_py_value({left}.clone()) == SmeltPyTyped::into_py_value({right}.clone())"
             ),
             ContainerEquality::SameObject => same_object_text(left, right),
+            ContainerEquality::Identity(one_identity, other_identity) => self
+                .write_same_identity(
+                    (&RustExpr::path(left), one_identity),
+                    (&RustExpr::path(right), other_identity),
+                )?
+                .as_binary_operand(),
             ContainerEquality::Objects => format!(
                 "SmeltPyTyped::into_py_value({left}.clone()).py_eq(&SmeltPyTyped::into_py_value({right}.clone()))"
             ),

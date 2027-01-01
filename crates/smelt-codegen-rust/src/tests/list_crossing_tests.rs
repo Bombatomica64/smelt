@@ -240,5 +240,8 @@ fn lists_of_one_kind_are_not_linked() {
     // The array of a rest parameter is new at each call.
     let rest = "function run(f: (...args: unknown[]) => unknown): unknown { return f(1, 2); }\nconst sizes: number[] = [1];\nexport function add(): unknown { return run((a: unknown) => { sizes.push(2); return a; }); }\n";
     assert!(!is_linked(rest));
+    // Also where the function that takes it declares typed items.
+    let typed_rest = "const count = (...sizes: number[]): number => sizes.length;\nconst held: unknown = count;\nconsole.log((held as (...sizes: unknown[]) => unknown)(1, 2));\n";
+    assert!(!is_linked(typed_rest));
     assert!(!is_linked(erased));
 }

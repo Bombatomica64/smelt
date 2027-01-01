@@ -2792,13 +2792,17 @@ impl ModuleBuilder<'_> {
         None
     }
 
-    /// Whether a value of type `ty` is a list, dict, set or container of
-    /// `collections`, or `None`: a mutable object whose `is` comparison reads its
-    /// identity rather than its contents.
-    fn is_identity_container(&self, ty: TypeId) -> bool {
+    /// Whether a value of type `ty` may be a list, dict, set, container of
+    /// `collections` or instance: an object whose `is` comparison reads its identity
+    /// rather than its contents. A member of an `Enum` equals no other object.
+    fn may_be_an_object(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::List(_) | Type::Dict(_, _) | Type::Set(_)) => true,
-            Some(Type::Optional(present, _)) => self.is_identity_container(*present),
+            Some(Type::Optional(present, _)) => self.may_be_an_object(*present),
+            Some(Type::Union(members)) => members.iter().any(|member| self.may_be_an_object(*member)),
+            Some(Type::Class { name, .. }) if self.class_item_named(*name).is_some() => {
+                self.ctx.krate.symbols.get(*name).is_none_or(|spelled| self.enum_class_named(spelled).is_none())
+            }
             _ => self.py_collection_item_type(ty).is_some(),
         }
     }
@@ -2988,15 +2992,14 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
-        // `is` asks for identity. For a list, dict or set — mutable objects
-        // with an identity of their own — that is the object-identity
-        // comparison (`JsStrictEq`, which reads each container's id), not
-        // value equality: `set(a) is a` is False although the two are equal.
+        // `is` asks for identity. For a list, dict, set or instance that is the
+        // object-identity comparison (`JsStrictEq`), not value equality:
+        // `set(a) is a` is False although the two are equal.
         // For `None` and the immutable scalars `==` gives the same answer.
         let compared_op = match op {
             CmpOp::Is | CmpOp::IsNot
-                if self.is_identity_container(Self::expr_ty(body, lhs))
-                    && self.is_identity_container(Self::expr_ty(body, rhs)) =>
+                if self.may_be_an_object(Self::expr_ty(body, lhs))
+                    && self.may_be_an_object(Self::expr_ty(body, rhs)) =>
             {
                 if matches!(op, CmpOp::Is) { BinOp::JsStrictEq } else { BinOp::JsStrictNotEq }
             }
@@ -3069,8 +3072,11 @@ impl ModuleBuilder<'_> {
         let text = self.member_text(searched, body);
         let is_text = self.ctx.krate.types.get(Self::expr_ty(body, text)) == Some(&Type::PyStr);
         let wanted = if is_text { self.member_text(asked, body) } else { asked };
-        // A tuple with items of the type asked for compares those.
-        let is_among = matches!(self.ctx.krate.types.get(Self::expr_ty(body, text)), Some(Type::Tuple(items)) if items.contains(&Self::expr_ty(body, wanted)));
+        // The items of a tuple are compared where they are, unless only the running
+        // program knows how: one of a type parameter, or an item of type `Any`.
+        let (tuple_ty, wanted_ty) = (Self::expr_ty(body, text), Self::expr_ty(body, wanted));
+        let is_among = matches!(self.ctx.krate.types.get(tuple_ty), Some(Type::Tuple(items))
+            if items.contains(&wanted_ty) || !self.is_python_value(wanted_ty) && !self.holds_type_param(tuple_ty) && !self.holds_type_param(wanted_ty));
         let listed = if is_among { text } else { self.listed_tuple(text, body) };
         let searched_ty = Self::expr_ty(body, listed);
         let sought = match self.ctx.krate.types.get(searched_ty) {
@@ -3104,7 +3110,7 @@ impl ModuleBuilder<'_> {
                 set: haystack,
                 item: needle,
             },
-            Some(Type::Tuple(items)) if items.iter().any(|item_ty| *item_ty == needle_ty) => {
+            Some(Type::Tuple(items)) if items.contains(&needle_ty) || !self.is_python_value(needle_ty) => {
                 ExprKind::TupleContains {
                     tuple: haystack,
                     item: needle,

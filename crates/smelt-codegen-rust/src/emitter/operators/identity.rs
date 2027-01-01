@@ -170,7 +170,11 @@ impl FunctionEmitter<'_> {
     /// read by the container it holds. Two records of which one may stand in for
     /// another object (`crate::stray_storage::records`) are read by the object
     /// they are.
-    pub(super) fn identity_beside(&self, ty: TypeId, other: TypeId) -> Option<Identity> {
+    pub(in crate::emitter) fn identity_beside(
+        &self,
+        ty: TypeId,
+        other: TypeId,
+    ) -> Option<Identity> {
         let record = match self.mir.types.get(ty) {
             Some(Type::Class { name, .. }) if self.context.is_reference_class(*name) => Some(*name),
             _ => None,
@@ -271,7 +275,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether two values, each with where its identity is read, are one object.
-    pub(super) fn write_same_identity(
+    pub(in crate::emitter) fn write_same_identity(
         &self,
         (left, left_identity): (&RustExpr, &Identity),
         (right, right_identity): (&RustExpr, &Identity),

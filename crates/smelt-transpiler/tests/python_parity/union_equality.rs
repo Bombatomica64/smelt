@@ -104,3 +104,22 @@ fn members_of_two_unions_are_compared_as_their_objects_say() -> TestResult {
 fn object_looked_for_among_classes_below() -> TestResult {
     verified_program("object_looked_for_among_classes_below").map(drop)
 }
+
+/// `is` tells two equal instances apart, also of a named tuple and where one is held in
+/// an optional or a union.
+///
+/// Type preservation: the members of two unions are compared at their types.
+#[test]
+fn objects_told_apart_by_is() -> TestResult {
+    let program = verified_program("objects_told_apart_by_is")?;
+    ensure(
+        !program.contains("into_smelt_unknown"),
+        "two members are compared erased",
+    )
+}
+
+/// `in` compares each item of a tuple by its own type, as items of containers compare.
+#[test]
+fn items_of_mixed_tuples() -> TestResult {
+    verified_program("items_of_mixed_tuples").map(drop)
+}
