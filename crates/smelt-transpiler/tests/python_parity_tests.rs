@@ -1050,6 +1050,17 @@ fn record_columns() -> TestResult {
     Ok(())
 }
 
+/// Lists, sets and dictionaries of more than 16 constants: each evaluation builds a new one, and a key listed twice keeps its first place and its last value.
+#[test]
+fn large_literals() -> TestResult {
+    let source = verified_program("large_literals")?;
+    let arrays = source.matches("static SMELT_ENTRIES: [").count();
+    ensure(
+        arrays == 7,
+        format!("{arrays} literals are an array, and not 7"),
+    )
+}
+
 /// `itertools` adapters are lazy and typed: `chain`, `islice` (pulling a
 /// shared source only as far as `CPython` does), infinite `count`/`cycle`/
 /// `repeat` ended by `islice`, `zip` or `break`, `accumulate` with and

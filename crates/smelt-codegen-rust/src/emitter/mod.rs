@@ -155,6 +155,7 @@ mod blob;
 mod callable_moves;
 mod console_format;
 mod console_inspect;
+mod constant_literal;
 mod construct;
 mod container_moves;
 mod container_view;

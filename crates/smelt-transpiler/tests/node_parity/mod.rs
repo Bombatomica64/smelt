@@ -95,6 +95,7 @@ mod joined_kinds;
 mod json_records;
 mod kept_properties;
 mod keyof_records;
+mod large_literals;
 mod later_types;
 mod left_over_receivers;
 mod list_arguments;

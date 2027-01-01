@@ -1,0 +1,16 @@
+23 ['amber', 'birch', 'cedar', 'dune', 'elm', 'fern', 'grove', 'heath', 'iris', 'juniper', 'kelp', 'larch', 'maple', 'nettle', 'oak', 'pine', 'quince', 'reed', 'sage', 'thyme', 'amber', 'café "quoted"', '']
+[3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, -2, 0, 9223372036854775807] 9223372036854775873
+[3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, -2, 0, 9223372036854775808]
+[0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5]
+20 ['amber', 'birch', 'cedar', 'dune', 'elm', 'fern', 'grove', 'heath', 'iris', 'juniper', 'kelp', 'larch', 'maple', 'nettle', 'oak', 'pine', 'quince', 'reed', 'sage', 'thyme']
+20 {'amber': 100, 'birch': 1, 'cedar': 2, 'dune': 3, 'elm': 4, 'fern': 5, 'grove': 6, 'heath': 7, 'iris': 8, 'juniper': 9, 'kelp': 10, 'larch': 11, 'maple': 12, 'nettle': 13, 'oak': 14, 'pine': 15, 'quince': 16, 'reed': 17, 'sage': 18, 'thyme': 19}
+{200: 'last', 213: 'birch', 206: 'cedar', 219: 'dune', 212: 'elm', 205: 'fern', 218: 'grove', 211: 'heath', 204: 'iris', 217: 'juniper', 210: 'kelp', 203: 'larch', 216: 'maple', 209: 'nettle', 202: 'oak', 215: 'pine', 208: 'quince', 201: 'reed', 214: 'sage', 207: 'thyme'}
+{'amber': True, 'birch': False, 'cedar': False, 'dune': True, 'elm': False, 'fern': False, 'grove': True, 'heath': False, 'iris': False, 'juniper': True, 'kelp': False, 'larch': False, 'maple': True, 'nettle': False, 'oak': False, 'pine': True, 'quince': False, 'reed': False, 'sage': True, 'thyme': False}
+23 ['amber', 'birch', 'cedar', 'dune', 'elm', 'fern', 'grove', 'heath', 'iris', 'juniper', 'kelp', 'larch', 'maple', 'nettle', 'oak', 'pine', 'quince', 'reed', 'sage', 'thyme', 'amber', 'café "quoted"', '']
+[3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, -2, 0, 9223372036854775807] 9223372036854775873
+[3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, -2, 0, 9223372036854775808]
+[0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5]
+20 ['amber', 'birch', 'cedar', 'dune', 'elm', 'fern', 'grove', 'heath', 'iris', 'juniper', 'kelp', 'larch', 'maple', 'nettle', 'oak', 'pine', 'quince', 'reed', 'sage', 'thyme']
+20 {'amber': 100, 'birch': 1, 'cedar': 2, 'dune': 3, 'elm': 4, 'fern': 5, 'grove': 6, 'heath': 7, 'iris': 8, 'juniper': 9, 'kelp': 10, 'larch': 11, 'maple': 12, 'nettle': 13, 'oak': 14, 'pine': 15, 'quince': 16, 'reed': 17, 'sage': 18, 'thyme': 19}
+{200: 'last', 213: 'birch', 206: 'cedar', 219: 'dune', 212: 'elm', 205: 'fern', 218: 'grove', 211: 'heath', 204: 'iris', 217: 'juniper', 210: 'kelp', 203: 'larch', 216: 'maple', 209: 'nettle', 202: 'oak', 215: 'pine', 208: 'quince', 201: 'reed', 214: 'sage', 207: 'thyme'}
+{'amber': True, 'birch': False, 'cedar': False, 'dune': True, 'elm': False, 'fern': False, 'grove': True, 'heath': False, 'iris': False, 'juniper': True, 'kelp': False, 'larch': False, 'maple': True, 'nettle': False, 'oak': False, 'pine': True, 'quince': False, 'reed': False, 'sage': True, 'thyme': False}
