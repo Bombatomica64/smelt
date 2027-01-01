@@ -1688,7 +1688,7 @@ export function run(): void {
         })
         .unwrap_or_default();
     assert!(
-        run_body.contains("invariant("),
+        run_body.contains("invariant_at_0(false, "),
         "the assertion call must be emitted, not folded away:\n{generated}"
     );
 }

@@ -1079,7 +1079,14 @@ impl ModuleBuilder<'_> {
             HostConstructor::DomException => {
                 self.domexception_object_constructor_expression(new_expr, body)
             }
-            HostConstructor::Error => self.error_object_constructor_expression(new_expr, body),
+            HostConstructor::Error => {
+                // The base class for a callee that is no bare name.
+                let class_name = match &new_expr.callee {
+                    Expression::Identifier(callee) => callee.name.as_str(),
+                    _ => "Error",
+                };
+                self.error_construction(class_name, &new_expr.arguments, new_expr.span, body)
+            }
             HostConstructor::Url => self.url_constructor_expression(new_expr, body),
         }
     }

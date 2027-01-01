@@ -177,7 +177,7 @@ impl FunctionEmitter<'_> {
             return Ok(self.string_field_read(&RustExpr::loose(""), field)?.1);
         }
         // `place::field_place_expr` reads it through its accessor.
-        if self.host_data_property(base_ty, field)?.is_some() {
+        if self.host_data_property(base_ty, field)?.is_some() || self.is_error_type(base_ty) {
             return self.field_access_type(base_ty, field);
         }
         // A GENERATED union receiver whose every arm declares the field

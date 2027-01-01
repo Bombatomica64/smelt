@@ -647,6 +647,16 @@ impl GuardedBody<'_> {
             .is_some_and(|decl| self.erased.member_read_can_throw(self.types, decl.ty))
     }
 
+    /// Whether `place` is a property of an error that its type says is a text.
+    fn is_error_text(&self, place: &Place) -> bool {
+        let Place::Field { base, field } = place else {
+            return false;
+        };
+        self.locals
+            .get(base.index())
+            .is_some_and(|held| is_error_text(self.types, self.names.symbols, held.ty, *field))
+    }
+
     /// Takes each throwing read of `position` into a temporary of its own, read
     /// before it under `handler`.
     fn guard_reads(
@@ -757,10 +767,13 @@ impl GuardedBody<'_> {
             });
             return Ok(());
         }
+        let is_text = self.is_error_text(place);
         let (Place::Field { base, .. } | Place::Index { base, .. }) = place else {
             return Ok(());
         };
-        let ty = if self.is_erased(*base) {
+        let ty = if is_text {
+            self.types.intern(Type::String)
+        } else if self.is_erased(*base) {
             self.types.intern(Type::Unknown)
         } else if let Some(value) = self.computed_values(*base) {
             value
@@ -795,6 +808,19 @@ const fn suspends(value: &Rvalue) -> bool {
         value,
         Rvalue::GeneratorYield { .. } | Rvalue::GeneratorDelegate { .. } | Rvalue::Await(_)
     )
+}
+
+/// Whether the property `field` of an object of type `object` is one of the texts of an
+/// error class of the language, whose properties no declaration lists.
+pub(super) fn is_error_text(
+    types: &TypeInterner,
+    symbols: &SymbolInterner,
+    object: TypeId,
+    field: Symbol,
+) -> bool {
+    matches!(types.get(object), Some(Type::Class { name, .. })
+        if symbols.get(*name).is_some_and(smelt_stdlib::is_error_class_name))
+        && matches!(symbols.get(field), Some("name" | "message"))
 }
 
 #[cfg(test)]

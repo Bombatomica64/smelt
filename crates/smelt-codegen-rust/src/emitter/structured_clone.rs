@@ -625,7 +625,7 @@ impl FunctionEmitter<'_> {
                 let text = rendered()?;
                 if matches!(
                     text.as_str(),
-                    "SmeltDate" | "SmeltRegExp" | "SmeltTypedArray"
+                    "SmeltDate" | "SmeltRegExp" | "SmeltTypedArray" | "SmeltError"
                 ) {
                     return Ok(true);
                 }

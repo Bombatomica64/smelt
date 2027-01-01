@@ -595,6 +595,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "blob" => Need::Blob,
         "url_search_params" => Need::UrlSearchParams,
         "url" => Need::Url,
+        "error" => Need::Error,
         "url_throwing" => Need::UrlThrowing,
         "guarded_write" => Need::GuardedWrite,
         "class_sides" => Need::ClassSides,

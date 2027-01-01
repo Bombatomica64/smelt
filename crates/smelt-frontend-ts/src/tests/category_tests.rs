@@ -1388,63 +1388,52 @@ fn object_prototype_to_string_call_lowers_to_tag_probe() -> Result<(), String> {
     Ok(())
 }
 
-/// `new Error(message, { cause })` (ES2022 options) retains the `cause` on the
-/// error record alongside the `__smelt_error` marker and `message`, and
-/// `new AggregateError(errors, message, options?)` retains the leading
-/// `errors` list, instead of rejecting the options argument.
+/// The names of the further properties an error of the class `class` is made with.
+fn made_error_names(source: &'static str, class: &str) -> Result<Vec<String>, String> {
+    let mut ctx = HirCtx::new();
+    let module_id = lower_ok(source, &mut ctx)?;
+    let body = module_body(&ctx, module(&ctx, module_id)?)?;
+    body.exprs
+        .iter()
+        .find_map(|expr| match &expr.kind {
+            ExprKind::ErrorNew {
+                class_name, names, ..
+            } if class_name == class => Some(names.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| format!("no `{class}` is made"))
+}
+
+/// `new Error(message, { cause })` (ES2022 options) keeps the `cause`, and
+/// `new AggregateError(errors, message, options?)` keeps the leading `errors` list.
 #[test]
 fn error_options_constructor_retains_cause_and_aggregate_errors() -> Result<(), String> {
-    let mut ctx = HirCtx::new();
-    let module_id = lower_ok(
-        ts!("const e = new Error('boom', { cause: 'root' });"),
-        &mut ctx,
-    )?;
-    let error_module = module(&ctx, module_id)?;
-    let error_body = module_body(&ctx, error_module)?;
-    for key in ["__smelt_error", "cause"] {
-        ensure!(
-            error_body.exprs.iter().any(|expr| matches!(
-                &expr.kind,
-                ExprKind::Literal(Literal::String(text)) if text == key
-            )),
-            "expected `new Error(msg, {{ cause }})` to store the `{key}` key",
-        );
-    }
-
-    let mut aggregate_ctx = HirCtx::new();
-    let aggregate_module_id = lower_ok(
-        ts!("const e = new AggregateError([new Error('a')], 'many', { cause: 'root' });"),
-        &mut aggregate_ctx,
-    )?;
-    let aggregate_module = module(&aggregate_ctx, aggregate_module_id)?;
-    let aggregate_body = module_body(&aggregate_ctx, aggregate_module)?;
-    for key in ["__smelt_error", "cause", "errors"] {
-        ensure!(
-            aggregate_body.exprs.iter().any(|expr| matches!(
-                &expr.kind,
-                ExprKind::Literal(Literal::String(text)) if text == key
-            )),
-            "expected `new AggregateError(errors, msg, {{ cause }})` to store the `{key}` key",
-        );
-    }
+    ensure_eq!(
+        made_error_names(
+            ts!("const e = new Error('boom', { cause: 'root' });"),
+            "Error"
+        )?,
+        ["cause"]
+    );
+    ensure_eq!(
+        made_error_names(
+            ts!("const e = new AggregateError([new Error('a')], 'many', { cause: 'root' });"),
+            "AggregateError"
+        )?,
+        ["cause", "errors"]
+    );
     Ok(())
 }
 
-/// A non-literal Error options argument stays an honest blocker: whether a
-/// `cause` is attached depends on `"cause" in options`, which a general static
-/// rule can only answer for a literal spelling.
+/// Options that are no literal are read for their `cause`; before, they were refused.
 #[test]
-fn error_options_non_literal_argument_stays_a_blocker() -> Result<(), String> {
-    let mut ctx = HirCtx::new();
-    let errors = lowering_errors(
-        ts!("const opts = { cause: 'root' }; const e = new Error('boom', opts);"),
-        &mut ctx,
-    )?;
-    ensure!(
-        errors.iter().any(|error| error
-            .message
-            .contains("Error constructor options must be an object literal")),
-        "expected a clear blocker for non-literal Error options, got {errors:?}",
+fn error_options_may_be_any_value() -> Result<(), String> {
+    ensure_eq!(
+        made_error_names(
+            ts!("const opts = { cause: 'root' }; const e = new Error('boom', opts);"),
+            "Error"
+        )?,
+        ["cause"]
     );
     Ok(())
 }

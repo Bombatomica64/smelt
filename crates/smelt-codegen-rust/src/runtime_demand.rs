@@ -269,6 +269,8 @@ declare_needs! {
     UrlSearchParams,
     /// `URL`.
     Url,
+    /// A value typed `Error`.
+    Error,
     /// A throwing `new URL(..)` or `href` write.
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
@@ -1193,6 +1195,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ObjectIds, Need::HostOrigins],
     ),
     (Need::Url, &[Need::UrlSearchParams, Need::HostOrigins]),
+    (Need::Error, &[Need::Unknown, Need::ObjectIds, Need::Typeof]),
     (
         Need::UrlSearchParams,
         &[Need::ObjectIds, Need::HostOrigins, Need::DepUrl],
@@ -2245,8 +2248,9 @@ impl RuntimeDemand {
             }
             // A typed structured clone of a record that keeps undeclared JSON
             // properties copies those erased values with the erased helper. So does one of a
-            // dictionary that has a value of another type.
+            // dictionary that has a value of another type, and an error.
             if (self.has(Need::JsonExtras)
+                || self.has(Need::Error)
                 || self.has(Need::Strays)
                 || self.has(Need::MixedEntries))
                 && self.has(Need::StructuredCloneTyped)
@@ -2581,6 +2585,7 @@ impl RuntimeDemand {
             ClassRuntime::UrlSearchParams => self.add(Need::UrlSearchParams),
             ClassRuntime::Date => self.add(Need::Date),
             ClassRuntime::Url => self.add(Need::Url),
+            ClassRuntime::Error => self.add(Need::Error),
             ClassRuntime::CryptoKey => self.add(Need::CryptoKey),
             ClassRuntime::HostConstructor => self.add(Need::HostConstructor),
             ClassRuntime::FormData => self.add(Need::FormData),

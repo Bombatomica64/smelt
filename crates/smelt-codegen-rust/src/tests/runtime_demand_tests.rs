@@ -268,6 +268,24 @@ console.log(box.get() + first([1, 2]));
     );
 }
 
+/// An error the runtime raises itself (`"a".repeat(-1)`), caught without looking
+/// at it, does not pull the erased carrier in: only a program that holds an error
+/// value carries what stores one.
+#[test]
+fn an_error_nobody_holds_carries_no_carrier() {
+    let caught = |binding: &str, body: &str| {
+        source_for(&format!(
+            "function pad(s: string, n: number): string {{ return s.repeat(n); }}\n\
+             try {{ console.log(pad(\"a\", -1)); }} catch {binding} {{ {body} }}\n"
+        ))
+    };
+    let unseen = caught("", "console.log(\"caught\");");
+    assert!(!unseen.contains("enum SmeltUnknown"), "{unseen}");
+    assert!(!unseen.contains("struct SmeltError"), "{unseen}");
+    let held = caught("(e)", "if (e instanceof Error) console.log(e.message);");
+    assert!(held.contains("struct SmeltError"), "{held}");
+}
+
 /// A generic body that does convert a `T` (`console.log` of it), or asks an
 /// erased copy of it a question (`typeof`), needs the carrier, and its
 /// parameters have the full set of bounds.

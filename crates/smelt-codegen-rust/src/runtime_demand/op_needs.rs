@@ -205,6 +205,9 @@ impl RuntimeDemand {
                     self.add(Need::DepUuid);
                 }
             }
+            Rvalue::ErrorNew { .. } => {
+                self.add(Need::Error);
+            }
             Rvalue::FormDataNew => {
                 self.add(Need::FormData);
             }

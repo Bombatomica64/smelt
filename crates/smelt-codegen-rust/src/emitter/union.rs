@@ -1592,6 +1592,17 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
             return None;
         };
+        // An error says itself that it is one.
+        if self.is_error_type(member) {
+            return self
+                .single_absence_instance_of_expr(
+                    &RustExpr::bound(binder),
+                    self.type_id(Type::Unknown).ok()?,
+                    *name,
+                )
+                .ok()
+                .map(RustExpr::into_string);
+        }
         if let Some(interface) = self.mir.interface_named(*name) {
             return self.interface_member_structural_guard(interface, &siblings, binder);
         }
@@ -3259,6 +3270,9 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(ty) {
             Some(Type::String | Type::PyStr | Type::List(_) | Type::Tuple(_)) => field == "length",
             Some(Type::Dict(_, _)) => true,
+            Some(_) if self.is_error_type(ty) => {
+                matches!(field, "name" | "message" | "stack" | "cause")
+            }
             Some(Type::Class { name, .. }) => self.mir.classes.iter().any(|class| {
                 class.name == *name
                     && class

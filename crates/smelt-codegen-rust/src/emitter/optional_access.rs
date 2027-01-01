@@ -453,6 +453,10 @@ impl FunctionEmitter<'_> {
                 true,
             ));
         }
+        // Whatever a program asserted to be an error may be absent: `(thrown as Error)?.message`.
+        if self.is_error_type(receiver_ty) {
+            return Ok((receiver_text.postfix(".present()"), receiver_ty, true));
+        }
         // `?.` on a `T | null | undefined` (`Option<Option<T>>`) reads `T`
         // when present at both layers: the two absences are one `None` here.
         if let Some(&Type::Optional(inner, _)) = self.mir.types.get(receiver_ty)

@@ -163,6 +163,8 @@ const fn host_type(class: StdlibClass) -> Option<&'static str> {
         StdlibClass::PyLibrary(library) => library.row().rust,
         StdlibClass::UrlSearchParams => "SmeltUrlSearchParams",
         StdlibClass::Url => "SmeltUrl",
+        // One type for every error class: the value says which it is.
+        StdlibClass::Error => "SmeltError",
         StdlibClass::FormData => "SmeltFormData",
         StdlibClass::Response => "SmeltResponse",
         // The modeled `ReadableStream` is the generated body handle and

@@ -38,11 +38,12 @@ impl ModuleBuilder<'_> {
         callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if smelt_stdlib::is_error_class_name(callee_ident.name.as_str()) {
-            return self.error_function_call(call, body);
-        }
         if self.scope.is_bound(callee_ident.name.as_str()) {
             return self.bound_local_call(call, callee_ident, body);
+        }
+        let name = callee_ident.name.as_str();
+        if smelt_stdlib::is_error_class_name(name) && self.names_host(name, name) {
+            return self.error_construction(name, &call.arguments, call.span, body);
         }
         let Some(item) = self.items.get(callee_ident.name.as_str()).copied() else {
             return self.unresolved_callee_call(call, callee_ident, body);

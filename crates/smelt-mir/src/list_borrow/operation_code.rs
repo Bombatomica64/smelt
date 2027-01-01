@@ -258,6 +258,7 @@ impl<'v> Runs<'v> {
             | Rvalue::AbortSignalOp { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::FormDataNew
+            | Rvalue::ErrorNew { .. }
             | Rvalue::FormDataOp { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::ProcessEnvRead { .. }

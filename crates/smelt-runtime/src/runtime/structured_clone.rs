@@ -233,6 +233,12 @@ impl<K: SmeltStructuredClone + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey
 }
 // @smelt:item-end
 
+// @smelt:item impl_SmeltStructuredClone_for_SmeltError when structured_clone_typed & error
+impl SmeltStructuredClone for SmeltError {
+    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { smelt_clone_erased(self.value(), memo).map(Self::smelt_from_unknown) }
+}
+// @smelt:item-end
+
 // @smelt:item impl_SmeltStructuredClone_for_SmeltDate when structured_clone_typed & date
 //~ A `Date` clones to a new `Date` at the same time value.
 impl SmeltStructuredClone for SmeltDate {

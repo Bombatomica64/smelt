@@ -1634,8 +1634,12 @@ impl Uses<'_> {
         match operand.place()? {
             Place::Local(local) => self.local_type(*local),
             Place::Field { base, field } => {
-                let (ty, binding) =
-                    self.field_type(self.local_type(*base)?, |own| own == *field)?;
+                let object = self.local_type(*base)?;
+                let Some((ty, binding)) = self.field_type(object, |own| own == *field) else {
+                    let (types, symbols) = (&self.mir.types, &self.mir.symbols);
+                    return super::erased_reads::is_error_text(types, symbols, object, *field)
+                        .then(|| types.lookup(&Type::String))?;
+                };
                 self.instance(ty, Some(&binding))
             }
             Place::Index { .. } | Place::Global { .. } => None,
