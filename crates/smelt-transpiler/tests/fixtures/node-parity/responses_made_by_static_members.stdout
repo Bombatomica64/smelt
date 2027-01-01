@@ -21,6 +21,7 @@ TypeError immutable
 ok
 a=1; b=2; c [ [ 'cookie', 'a=1; b=2; c' ], [ 'x', '1, 2' ] ] Headers { cookie: 'a=1; b=2; c', x: '1, 2' }
 [ 200, 200 ]
+5 http://a/
 { a: 1 } default Response {
   status: 200,
   statusText: '',

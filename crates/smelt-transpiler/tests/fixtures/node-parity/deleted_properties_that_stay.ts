@@ -9,3 +9,6 @@ tried(() => delete o.a); tried(() => delete o.b); console.log(o);
 tried(() => Reflect.deleteProperty(s, 0)); tried(() => Reflect.deleteProperty(xs, "length")); tried(() => Reflect.deleteProperty(xs, 1));
 const p: any = new Proxy({ k: 1 } as Record<string, number>, { deleteProperty: (t, k) => k === "k" && delete t[k as string] });
 tried(() => delete p.z); tried(() => Reflect.deleteProperty(p, "z")); tried(() => delete p.k);
+const word: any = new String("cd"); let caught = "nothing";
+try { delete word[0]; } catch (error) { caught = (error as Error).name; }
+console.log(caught, word.length);

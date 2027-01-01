@@ -45,3 +45,10 @@ async function read(): Promise<void> {
 }
 console.log(["a", "b"].map((x) => Response.json(x).status));
 read();
+const sealed = Response.redirect("http://a").headers; let kept = 0;
+try { sealed.set("a", "b"); } catch { kept += 1; }
+try { sealed.append("a", "b"); } catch { kept += 1; }
+try { sealed.delete("location"); } catch { kept += 1; }
+try { Response.redirect("/rel"); } catch { kept += 1; }
+try { new Response("x", { status: 1 }); } catch { kept += 1; }
+console.log(kept, sealed.get("location"));
