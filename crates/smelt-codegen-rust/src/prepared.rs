@@ -452,8 +452,8 @@ impl Kept {
             if is_waiting && erases_more(mir, &planned, &mut erased).is_ok_and(|more| more) {
                 continue;
             }
-            let strays = planned.strays;
-            let strays = (!strays.is_empty() || strays.has_undeclared()).then_some(strays);
+            let strays =
+                Some(planned.strays).filter(|strays| !strays.is_empty() || strays.has_undeclared());
             if is_waiting
                 && strays.is_some()
                 && let Ok(read) =

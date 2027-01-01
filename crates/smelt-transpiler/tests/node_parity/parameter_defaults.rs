@@ -47,3 +47,23 @@ fn defaults_of_a_type_parameter() -> TestResult {
 fn a_default_reads_the_variables_around() -> TestResult {
     verified_program("defaults_that_read_outer_variables", &[]).map(drop)
 }
+
+/// Behaviour: a default that reads a variable of the function around, beside names of
+/// its own (`(late = (x: number) => n)`), and a function's defaults inside another function.
+///
+/// Type preservation, on the same source: such a parameter has the type TypeScript gives it.
+#[test]
+fn a_default_is_typed_by_the_variables_around() -> TestResult {
+    let program = verified_program("defaults_typed_by_outer_variables", &[])?;
+    let late = "Option<::std::rc::Rc<dyn Fn(f64) -> JsString>>";
+    let direct = generated_fn(&program, "direct")?;
+    ensure(
+        direct.matches(late).count() == 3,
+        format!("a default is not typed by the variable around:\n{direct}"),
+    )?;
+    let own = generated_fn(&program, "own")?;
+    ensure(
+        own.matches("k_1: SmeltList<JsString>").count() == 2,
+        format!("a list made by a default is not one of text:\n{own}"),
+    )
+}

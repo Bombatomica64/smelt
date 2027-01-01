@@ -517,19 +517,21 @@ impl<'mir> FunctionEmitter<'mir> {
             // The field is the nearest property then, whatever a base declares.
             return (!instance_storage_shadows).then_some((class.name, index));
         }
-        // A field the class declares hides the accessor of a base.
-        if class.fields.iter().any(shadows) {
-            return None;
-        }
         // The bases in order (the base chain under single inheritance). A
         // base no interned type names is not searched, as when the search
         // went through the base's type.
-        class.program_bases().into_iter().find_map(|base| {
+        let (owner, index) = class.program_bases().into_iter().find_map(|base| {
             if !self.context.is_class_type_name(self.mir, base) {
                 return None;
             }
             self.descriptor_slot(base, field)
-        })
+        })?;
+        // A field the class declares hides the accessor of a base, but for a Python
+        // property, which stands in front of what an instance keeps.
+        let is_property = crate::classes::find_class(self.mir, owner)
+            .and_then(|found| found.descriptors.get(index))
+            .is_some_and(|descriptor| descriptor.data_descriptor);
+        (is_property || !class.fields.iter().any(shadows)).then_some((owner, index))
     }
 
     /// Constructs concrete static descriptor state as a Rust value.

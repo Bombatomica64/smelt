@@ -27,6 +27,9 @@ use crate::generic_bindings::{
 /// and of the slot, but for those the plan has a crossing for.
 #[derive(Debug, Default)]
 pub(super) struct ParamSlots {
+    /// The records that can be seen at other type arguments
+    /// ([`crate::view_retarget::wrapped_records`]).
+    wrapped: HashSet<Symbol>,
     /// The slots.
     waiting: HashSet<(TypeId, TypeId)>,
     /// The types of the slots that a record crosses into, their erased parameters as the
@@ -35,6 +38,14 @@ pub(super) struct ParamSlots {
 }
 
 impl ParamSlots {
+    /// None yet, for a program with these records `wrapped`.
+    pub(super) fn of(wrapped: HashSet<Symbol>) -> Self {
+        Self {
+            wrapped,
+            ..Self::default()
+        }
+    }
+
     /// Whether the record of type `held` crosses to other type arguments in `slot` with
     /// the parameters `erased`; one that does not is kept.
     pub(super) fn crosses(
@@ -108,7 +119,7 @@ impl ParamSlots {
             && self.waiting.iter().any(|(held, slot)| {
                 crosses(mir, (*held, *slot), erased)
                     && matches!(mir.types.get(*slot), Some(Type::Class { name, .. })
-                        if crate::view_retarget::wraps_all_it_holds(mir, *name))
+                        if self.wrapped.contains(name))
             })
     }
 }

@@ -764,17 +764,8 @@ impl ModuleBuilder<'_> {
                         let name = this.intern_source_name(binding.name.as_str());
                         let ty = if let Some(annotation) = &param.type_annotation {
                             this.ts_type_to_hir(&annotation.type_annotation)?
-                        } else if this.declaring_class()
-                            && let Some(default) = &param.initializer
-                        {
-                            this.declared_initializer_type(default, binding.span)?
                         } else if let Some(default) = &param.initializer {
-                            let mut initializer_body = Body::new(
-                                None,
-                                this.span(default.span().start, default.span().end),
-                            );
-                            let value = this.expression(default, &mut initializer_body)?;
-                            Self::expr_ty(&initializer_body, value)
+                            this.declared_initializer_type(default, binding.span)?
                         } else {
                             this.erase(ErasureReason::MissingAnnotation)
                         };

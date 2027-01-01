@@ -39,14 +39,22 @@ fn an_element_given_alone_costs_no_parameter() -> TestResult {
     )
 }
 
-/// Rule: a record that holds others in a list is not wrapped for an erased function: the
+/// Rule: the records in a list of a record given to an erased function are the caller's.
+///
+/// Behaviour, against Node: the function writes to an item and puts it in another property.
+#[test]
+fn records_in_a_list_of_a_given_record_are_the_callers() -> TestResult {
+    verified_program("records_in_a_list_of_a_given_record", &[]).map(drop)
+}
+
+/// Rule: a record that holds others in a map is not wrapped for an erased function: the
 /// function would write to copies of them.
 ///
 /// Such a call does not compile yet, so there is no output to compare. A program that
 /// printed the old values would be worse.
 #[test]
-fn records_in_a_list_are_not_copied_without_a_word() -> TestResult {
-    let program = generated_program("records_in_a_list_of_a_given_record")?;
+fn records_in_a_map_are_not_copied_without_a_word() -> TestResult {
+    let program = generated_program("records_in_a_map_of_a_given_record")?;
     ensure(
         !program.contains("Page::<SmeltUnknown>::smelt_retarget"),
         format!("the page is wrapped in:\n{program}"),
