@@ -1491,9 +1491,6 @@ const UPDATE_EXAMPLE_RUST_VAR: &str = "SMELT_UPDATE_EXAMPLE_RUST";
 /// names, so `cargo test`'s own name filter cannot select a fixture.
 const EXAMPLE_ONLY_VAR: &str = "SMELT_EXAMPLE_ONLY";
 
-/// What the temp project's own directory is written as in a golden.
-const EXAMPLE_PROJECT_PLACEHOLDER: &str = "<example>";
-
 /// Whether this run rewrites the generated-Rust goldens instead of asserting.
 ///
 /// Only the exact value `1` blesses (what `scripts/regen-example-rust.sh`
@@ -1530,15 +1527,7 @@ pub(crate) fn example_is_selected(name: &str) -> bool {
 /// split did not move when this replaced the `main.rs`-only comparison. Each
 /// later section is introduced by `// ==== <file>`, which is a Rust comment, so
 /// the golden as a whole still reads as Rust.
-///
-/// `project_root` is redacted out of the text. A split module carries a
-/// `// source: <path>` provenance comment naming the file it was lowered from,
-/// and under this harness that path is the temp project's — a directory whose
-/// name holds the test process's PID and a nanosecond timestamp, so leaving it
-/// in would make every golden differ from itself on the next run. The
-/// placeholder is the test's own scratch location standing in for itself and
-/// nothing else; every other byte is the emitter's.
-fn generated_rust_sections(dist_src: &Path, project_root: &Path) -> TestResult<String> {
+fn generated_rust_sections(dist_src: &Path) -> TestResult<String> {
     let mut names = Vec::new();
     for entry in fs::read_dir(dist_src)? {
         let path = entry?.path();
@@ -1563,8 +1552,7 @@ fn generated_rust_sections(dist_src: &Path, project_root: &Path) -> TestResult<S
         }
         sections.push_str(&fs::read_to_string(dist_src.join(name))?);
     }
-    let root = utf8_path(project_root)?;
-    Ok(sections.replace(&root, EXAMPLE_PROJECT_PLACEHOLDER))
+    Ok(sections)
 }
 
 /// Verifies the compiled output for a single end-to-end example fixture.
@@ -1619,7 +1607,7 @@ avx2 = false
     // which is why a feature could change its own emitted Rust with every
     // golden still passing.
     let golden_path = example.join("expected.rs");
-    let actual_rs = generated_rust_sections(&project_path.join("dist/src"), project_path)?;
+    let actual_rs = generated_rust_sections(&project_path.join("dist/src"))?;
     let text = if update_example_rust() {
         fs::write(&golden_path, &actual_rs)?;
         Ok(())

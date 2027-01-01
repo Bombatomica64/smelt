@@ -28,11 +28,9 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use smelt_frontend_ts::project_relative;
 
-use crate::{
-    lowering::LoweredSources,
-    source_files::{exclusion_base, manifest_relative_path, path_matches_glob},
-};
+use crate::{lowering::LoweredSources, source_files::path_matches_glob};
 
 /// Which kind of file a source is.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -64,14 +62,12 @@ pub(crate) fn source_files(
     sources: &LoweredSources,
     manifest_dir: &Path,
 ) -> SourceFiles {
-    let base = exclusion_base(manifest_dir);
     krate
         .modules
         .iter()
         .map(|module| {
-            let relative = manifest_relative_path(Path::new(&module.source.path), &base);
             (
-                display_relative(&relative),
+                project_relative(manifest_dir, Path::new(&module.source.path)),
                 sources.kind(module.source.file),
             )
         })
