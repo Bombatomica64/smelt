@@ -1,0 +1,14 @@
+True True
+/in/one.txt
+[11]
+asks for three.txt
+path three.txt one
+asks for in
+text /in/one.txt
+True /four.txt
+asks for five.txt
+asks for six.txt
+asks for one.txt
+six.txt one.txt
+/seven /eight
+Destination path '/in/one.txt' already exists

@@ -961,7 +961,6 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::PySystem,
             Need::PyPath,
             Need::PyOsError,
-            Need::PyValue,
             Need::PyRepr,
             Need::PrimSet,
         ],

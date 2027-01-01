@@ -73,7 +73,8 @@ pub struct PyLibraryRow {
     ///
     /// * `StrPath` takes a text or a path, and passes it as it is.
     /// * `GivenPath` does too, and is the answer's type where the call answers
-    ///   what it was given.
+    ///   what it was given. With the answer `str | GivenPath` the runtime's
+    ///   function gives the text, or `None` where the answer is that path.
     /// * `Utf8` takes `None` or a name of UTF-8 written in the call, and passes
     ///   nothing: the function is the one for UTF-8.
     /// * `OpenTextMode` and `OpenBinaryMode` take a mode of `open` written in

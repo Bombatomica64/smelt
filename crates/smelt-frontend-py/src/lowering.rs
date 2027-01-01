@@ -436,6 +436,8 @@ struct FnScope {
     check_before_call: Option<smelt_hir::BlockId>,
     /// The calls whose arguments are let go (`lowering/let_go.rs`).
     letting_go: LettingGo,
+    /// The call whose answer the statement being lowered leaves unused.
+    unused_call: Option<TextRange>,
 }
 
 /// What the `break`s of a loop being lowered tell the code after it.

@@ -259,6 +259,7 @@ impl ModuleBuilder<'_> {
                 if let Expr::Yield(yield_expr) = s.value.as_ref() {
                     return self.yield_statement(yield_expr, body, block);
                 }
+                self.scope.unused_call = s.value.is_call_expr().then(|| s.value.range());
                 let expr_id = self.expression(&s.value, body)?;
                 body.push_stmt_to_block(block, HirStmt::Expr(expr_id));
                 Ok(())
