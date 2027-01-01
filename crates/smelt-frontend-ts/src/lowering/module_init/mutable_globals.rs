@@ -423,7 +423,7 @@ impl ModuleBuilder<'_> {
                     .as_ref()
                     .is_some_and(|annotation| {
                         self.ts_type_to_hir(&annotation.type_annotation)
-                            .is_ok_and(|declared| self.type_holds_erasure(declared, 0))
+                            .is_ok_and(|declared| self.type_holds_erasure(declared))
                     });
             let ty = reserved_ty
                 .or_else(|| self.module_globals.get(name).copied())

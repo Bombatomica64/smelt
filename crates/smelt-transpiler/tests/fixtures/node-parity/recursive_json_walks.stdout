@@ -1,0 +1,22 @@
+{ b: [ 1, 2, { c: null } ], a: 'x', n: -1500 } -1496
+true false true
+{ b: [ [ 2 ], 2, { c: null }, 'new' ], a: { deep: { er: [Array] } } } false
+{
+  "b": [
+    [
+      2
+    ],
+    2,
+    {
+      "c": null
+    },
+    "new"
+  ],
+  "a": {
+    "deep": {
+      "er": [
+        true
+      ]
+    }
+  }
+}

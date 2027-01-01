@@ -566,10 +566,15 @@ impl ModuleBuilder<'_> {
         if left == right && renaming.is_empty() {
             return true;
         }
-        let (Some(left_ty), Some(right_ty)) = (
-            self.ctx.krate.types.get(left),
-            self.ctx.krate.types.get(right),
-        ) else {
+        let types = &self.ctx.krate.types;
+        // Two unions that are part of themselves stand for each other inside themselves.
+        if types.is_part_of_itself(left) && types.is_part_of_itself(right) {
+            if let Some(mapped) = renaming.get(&left) {
+                return *mapped == right;
+            }
+            renaming.insert(left, right);
+        }
+        let (Some(left_ty), Some(right_ty)) = (types.get(left), types.get(right)) else {
             return false;
         };
         match (left_ty, right_ty) {
@@ -1232,6 +1237,10 @@ impl ModuleBuilder<'_> {
         actual: smelt_hir::TypeId,
         substitutions: &mut HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
     ) {
+        // A type that is part of itself names no parameter of the callee.
+        if self.ctx.krate.types.is_part_of_itself(expected) {
+            return;
+        }
         let (Some(expected_ty), Some(actual_ty)) = (
             self.ctx.krate.types.get(expected).cloned(),
             self.ctx.krate.types.get(actual).cloned(),
@@ -1467,6 +1476,8 @@ impl ModuleBuilder<'_> {
             Some(Type::Never) => true,
             Some(Type::Mapped(base)) => self.has_no_value(base, judging),
             Some(Type::Tuple(items)) => items.iter().any(|item| self.has_no_value(*item, judging)),
+            // Finitely many of its values do not hold another.
+            Some(Type::Union(_)) if self.ctx.krate.types.is_part_of_itself(ty) => false,
             Some(Type::Union(arms)) => arms.iter().all(|arm| self.has_no_value(*arm, judging)),
             // A class instance is made by its constructor, whatever it declares.
             Some(Type::Class { name, args }) if self.class_by_symbol(name).is_none() => {

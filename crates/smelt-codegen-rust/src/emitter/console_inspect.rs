@@ -910,7 +910,9 @@ impl FunctionEmitter<'_> {
                         .any(|member| matches!(self.mir.types.get(*member), Some(Type::Union(_))));
                 Step::found_or_into(!is_printed)
             }
-            Type::Class { .. } if self.py_collection_has_repr(part, params) => Step::Past,
+            Type::Class { .. } if let Some(parts) = self.py_collection_repr_parts(part) => {
+                Step::Each(parts)
+            }
             Type::Class { name, .. }
                 if py_text_protocol::class_has_python_repr(self.mir, self.context, *name) =>
             {

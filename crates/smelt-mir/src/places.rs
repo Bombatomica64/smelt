@@ -136,6 +136,8 @@ struct Node {
     ty: TypeId,
     /// Whose type parameters that names.
     scope: Scope,
+    /// The place it was made as a part of.
+    part_of: Option<PlaceId>,
     /// A place it is one with. The last of the chain stands for all.
     next: Option<PlaceId>,
     /// Its parts, by position in [`Type::children`]. Only the last of a chain has them.
@@ -364,6 +366,7 @@ impl<'mir> Places<'mir> {
         self.graph.nodes.push(Node {
             ty,
             scope,
+            part_of: None,
             next: None,
             parts: Vec::new(),
             open: false,
@@ -443,14 +446,23 @@ impl<'mir> Places<'mir> {
         }
         let (kind, scope) = (self.kind(root)?, self.node(root).scope);
         let ty = kind.children().nth(position)?;
-        let made = self.add(ty, scope);
+        let made = self.holder_of_itself(root, ty).unwrap_or_else(|| {
+            let own = self.add(ty, scope);
+            self.graph.node_mut(own).part_of.get_or_insert(root);
+            own
+        });
         self.graph.node_mut(root).parts.push((position, made));
-        // The keys of an object are strings to all that lists them, and a text beside
-        // other values is no enum.
+        // The keys of an object are strings to all that lists them. A text beside other
+        // values is no enum, nor is one below a union that is part of itself: that is one
+        // type wherever it stands.
         let stays_text = match kind {
-            Type::Dict(..) => position == 0,
-            Type::Union(_) => self.follow == Follow::Whole && self.is_text(made),
-            _ => false,
+            Type::Dict(..) if position == 0 => true,
+            _ => {
+                self.follow == Follow::Whole
+                    && self.is_text(made)
+                    && (matches!(kind, Type::Union(_))
+                        || self.holders(root).any(|own| self.holds_itself(own)))
+            }
         };
         if stays_text || self.node(root).open {
             self.open(made);
@@ -462,6 +474,30 @@ impl<'mir> Places<'mir> {
             self.instances.push((declared, made));
         }
         Some(made)
+    }
+
+    /// The place that `place` is in the end a part of and whose type is `ty`, a union that is
+    /// part of itself: a `Json` and every `Json` in it are one place.
+    fn holder_of_itself(&self, place: PlaceId, ty: TypeId) -> Option<PlaceId> {
+        let held = peel_optional(&self.mir.types, ty).0;
+        if !self.mir.types.is_part_of_itself(held) {
+            return None;
+        }
+        self.holders(place).find(|own| self.node(*own).ty == held)
+    }
+
+    /// `place`, and those it is in the end a part of.
+    fn holders(&self, place: PlaceId) -> impl Iterator<Item = PlaceId> + '_ {
+        // Each was made before its parts, except a parameter, which starts a chain.
+        std::iter::successors(Some(place), |own| {
+            self.node(*own).part_of.filter(|holder| holder.0 < own.0)
+        })
+    }
+
+    /// Whether the values in `place` are of a union that is part of itself.
+    fn holds_itself(&self, place: PlaceId) -> bool {
+        let held = peel_optional(&self.mir.types, self.node(place).ty).0;
+        self.mir.types.is_part_of_itself(held)
     }
 
     /// `seen` as the place it is here: a type parameter is what it is bound to.
@@ -637,7 +673,8 @@ impl<'mir> Places<'mir> {
         let is_bound = from.bound.is_some() || to.bound.is_some();
         // Two that are not made one are met again where they are parts of themselves.
         let both = (self.use_of(&from), self.use_of(&to));
-        if is_bound && !self.meeting.insert(both) {
+        let comes_back = is_bound || self.holds_itself(source) && self.holds_itself(target);
+        if comes_back && !self.meeting.insert(both) {
             return;
         }
         match (held, wanted) {
@@ -710,7 +747,7 @@ impl<'mir> Places<'mir> {
             }
             _ => self.lose(way, source, target),
         }
-        if is_bound {
+        if comes_back {
             self.meeting.remove(&both);
         }
     }

@@ -544,6 +544,9 @@ impl ModuleBuilder<'_> {
         actual: TypeId,
         bindings: &mut HashMap<smelt_hir::Symbol, TypeId>,
     ) {
+        if self.ctx.krate.types.is_closed_recursion(declared) {
+            return;
+        }
         let (Some(declared_ty), Some(actual_ty)) = (
             self.ctx.krate.types.get(declared).cloned(),
             self.ctx.krate.types.get(actual).cloned(),

@@ -212,6 +212,9 @@ impl<'a, T: Table> Stated<'a, T> {
         if let Type::TypeParam { name } = kind {
             return Some(self.given.get(name).copied().unwrap_or(ty));
         }
+        if self.table.types().is_closed_recursion(ty) {
+            return Some(ty);
+        }
         let kind = kind.clone();
         let outer = kind.given_inside(self.given);
         let stated = if let Some(outer) = outer {

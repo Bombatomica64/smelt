@@ -346,7 +346,7 @@ mod tests {
     fn tree() -> (TypeInterner, TypeId, TypeId) {
         let mut types = TypeInterner::default();
         let number = types.intern(Type::Float);
-        let tree = types.reserve_union();
+        let tree = types.reserve_union(Symbol(0));
         let list = types.intern(Type::List(tree));
         types.define_union(tree, vec![number, list]);
         (types, tree, list)

@@ -478,12 +478,19 @@ impl ModuleBuilder<'_> {
             _ => Vec::new(),
         };
         self.collect_alias_params(value, &mut param_names);
-        let params = param_names.iter().map(|param| self.intern_name(param)).collect();
+        let params: Vec<_> = param_names.iter().map(|param| self.intern_name(param)).collect();
         // The alias's parameters are its own while its right-hand side lowers.
         let enclosing = std::mem::replace(&mut self.function_type_params, ScopedParams::of(param_names));
         let aliased = self.annotation_to_hir(value);
         self.function_type_params = enclosing;
-        if let Ok(ty) = aliased {
+        if let Ok(mut ty) = aliased {
+            if params.is_empty() {
+                let own = self.intern_name(&name);
+                ty = self.ctx.krate.types.close_recursion(own, ty);
+                if self.ctx.krate.types.recursive_alias(ty) == Some(own) {
+                    self.declare_recursive_alias(own, ty, self.span(stmt.range()));
+                }
+            }
             let mut texts = self.stated_texts(value);
             if let Some(union) = &mut texts.own {
                 union.name.get_or_insert_with(|| name.clone());
@@ -491,6 +498,23 @@ impl ModuleBuilder<'_> {
             self.type_aliases.insert(name, TypeAliasDef { ty, params, texts });
         }
         true
+    }
+
+    /// Declares the alias `name` of the type `ty` that names itself, once: a stub spells the
+    /// type by this name.
+    fn declare_recursive_alias(&mut self, name: Symbol, ty: TypeId, span: Span) {
+        let is_declared = |item: &Item| matches!(item, Item::TypeAlias(alias) if alias.name == name && alias.ty == ty);
+        if self.ctx.krate.items.iter().any(is_declared) {
+            return;
+        }
+        let item = self.ctx.krate.push_item(Item::TypeAlias(smelt_hir::TypeAlias {
+            name,
+            type_params: Vec::new(),
+            ty,
+            span,
+            decode_facts: None,
+        }));
+        self.pending_module_items.push(item);
     }
 
     /// Collect the type-parameter names an alias's right-hand side mentions, in
@@ -627,6 +651,10 @@ impl ModuleBuilder<'_> {
     /// `ty` with the instances of the classes `beside` kept in each `str` and `float` of
     /// it, also in the items of a container.
     fn kept_type(&mut self, ty: TypeId, beside: &[String], span: Span) -> Result<TypeId, SmeltError> {
+        if let Some((name, opened)) = self.ctx.krate.types.opened_union(ty) {
+            let kept = self.kept_type(opened, beside, span)?;
+            return Ok(if kept == opened { ty } else { self.ctx.krate.types.closed_at(name, kept) });
+        }
         let Some(shape) = self.ctx.krate.types.get(ty).cloned() else { return Ok(ty) };
         if matches!(shape, Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_) | Type::Generator { .. }) {
             let widened = shape.try_map_children(|item| self.kept_type(item, beside, span).ok());

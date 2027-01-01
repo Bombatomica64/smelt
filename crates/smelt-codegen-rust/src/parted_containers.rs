@@ -447,36 +447,38 @@ impl Kept<'_> {
     /// Whether at one place of two types of a container one has the class and the other
     /// only the type it is made of.
     fn differs(self, one: TypeId, other: TypeId) -> bool {
-        if one == other {
-            return false;
-        }
         let of_int = self.class == "int";
         let base = if of_int { Type::Float } else { Type::PyStr };
         let is_class = |ty: &Type| {
             matches!(ty, Type::PyInt if of_int)
                 || matches!(ty, Type::Class { name, .. } if self.mir.symbols.get(*name) == Some(self.class))
         };
-        let (first, second) = (arms_of(self.mir, one), arms_of(self.mir, other));
         let has = |arms: &[TypeId], is_wanted: &dyn Fn(&Type) -> bool| {
             let mut found = arms.iter().filter_map(|arm| self.mir.types.get(*arm));
             found.any(is_wanted)
         };
         let is_base = |ty: &Type| *ty == base;
-        let is_one_sided = has(&first, &is_class) != has(&second, &is_class);
-        if is_one_sided && has(&first, &is_base) && has(&second, &is_base) {
-            return true;
-        }
-        let mut pairs = first
-            .iter()
-            .flat_map(|from| second.iter().map(move |to| (*from, *to)));
-        pairs.any(|(from, to)| self.is_same_kind(from, to) && self.differs_within(from, to))
-    }
-
-    /// [`Self::differs`] for the types that two of one kind are made of.
-    fn differs_within(self, one: TypeId, other: TypeId) -> bool {
         let parts = |ty| self.mir.types.get(ty).into_iter().flat_map(Type::children);
-        let mut both = parts(one).zip(parts(other));
-        both.any(|(from, to)| self.differs(from, to))
+        let types = &self.mir.types;
+        types.search_pairs((one, other), |(from, to), _, _| {
+            if from == to {
+                return Step::Past;
+            }
+            let (first, second) = (arms_of(self.mir, from), arms_of(self.mir, to));
+            let is_one_sided = has(&first, &is_class) != has(&second, &is_class);
+            if is_one_sided && has(&first, &is_base) && has(&second, &is_base) {
+                return Step::Found;
+            }
+            let pairs = first
+                .iter()
+                .flat_map(|arm| second.iter().map(move |known| (*arm, *known)))
+                .filter(|(arm, known)| self.is_same_kind(*arm, *known));
+            Step::Each(
+                pairs
+                    .flat_map(|(arm, known)| parts(arm).zip(parts(known)))
+                    .collect(),
+            )
+        })
     }
 }
 

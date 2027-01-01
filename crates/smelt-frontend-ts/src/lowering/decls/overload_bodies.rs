@@ -1246,10 +1246,10 @@ impl ModuleBuilder<'_> {
     /// type where the place says a type parameter: a `number` in a `T`. An
     /// absent value is not, which a narrowed local still has in its type.
     fn puts_another_type_in_a_param(&self, slot: TypeId, held: TypeId) -> bool {
-        if slot == held {
+        let types = &self.ctx.krate.types;
+        if slot == held || types.is_closed_recursion(slot) {
             return false;
         }
-        let types = &self.ctx.krate.types;
         match (types.get(slot), types.get(held)) {
             (_, Some(Type::None(_)) | None) | (None, _) => false,
             (_, Some(Type::Optional(present, _))) => {

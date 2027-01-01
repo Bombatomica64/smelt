@@ -10,7 +10,7 @@
 //! land on one path (`a.ts` and `a.mts` both declare `a.d.ts`) are refused
 //! before anything is written.
 
-use smelt_hir::{Crate, Function, Item, ModuleId, Type};
+use smelt_hir::{Crate, Function, Item, ModuleId, Step, Type};
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::{
@@ -643,7 +643,7 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                 format_args!(
                     "export type {name}{} = {};\n",
                     ts_type_params(krate, &alias.type_params),
-                    ts_type(krate, alias.ty)
+                    ts_type_body(krate, alias.ty)
                 ),
             ),
             Item::Const(constant) => {
@@ -828,7 +828,10 @@ fn python_declaration(krate: &Crate, module_id: ModuleId) -> String {
             Item::TypeAlias(alias) => {
                 push_fmt(
                     &mut out,
-                    format_args!("{name}: typing.TypeAlias = {}\n", py_type(krate, alias.ty)),
+                    format_args!(
+                        "{name}: typing.TypeAlias = {}\n",
+                        py_type_body(krate, alias.ty, PyDetail::Loose)
+                    ),
                 );
             }
             Item::Interface(_) => {}
@@ -941,6 +944,44 @@ fn frozen_set_item(
 
 /// Render a HIR type as TypeScript.
 fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
+    match recursion(krate, ty) {
+        Some(Recursion::Named(name)) => name.to_owned(),
+        Some(Recursion::Unnamed) => "unknown".to_owned(),
+        None => ts_type_body(krate, ty),
+    }
+}
+
+/// A type that no text without a name can write out.
+enum Recursion<'krate> {
+    /// The declaration of this name, which mentions itself.
+    Named(&'krate str),
+    /// A union that mentions itself and not the declaration it is in: the one in
+    /// `type A = (number | A)[] | string`.
+    Unnamed,
+}
+
+/// How the type `ty` mentions itself, if it does.
+fn recursion(krate: &Crate, ty: smelt_hir::TypeId) -> Option<Recursion<'_>> {
+    let types = &krate.types;
+    if let Some(name) = types.recursive_alias(ty) {
+        return Some(Recursion::Named(symbol_name(krate, name)));
+    }
+    let holds_itself = |part: &smelt_hir::TypeId| {
+        types.search(*part, |found, _| {
+            if types.recursive_alias(found).is_some() {
+                Step::Past
+            } else {
+                Step::found_or_into(found == ty)
+            }
+        })
+    };
+    let is_unnamed = types.is_part_of_itself(ty)
+        && matches!(types.get(ty), Some(Type::Union(arms)) if arms.iter().any(holds_itself));
+    is_unnamed.then_some(Recursion::Unnamed)
+}
+
+/// [`ts_type`] as the declaration of a name says it.
+fn ts_type_body(krate: &Crate, ty: smelt_hir::TypeId) -> String {
     match krate.types.get(ty) {
         // A mapped type is stored as its base, which is what a stub declares.
         Some(Type::Mapped(base)) => ts_type(krate, *base),
@@ -1081,6 +1122,16 @@ enum PyDetail {
 
 /// [`py_type`] with the detail `detail`.
 fn py_type_as(krate: &Crate, ty: smelt_hir::TypeId, detail: PyDetail) -> String {
+    match recursion(krate, ty) {
+        Some(Recursion::Unnamed) => "typing.Any".to_owned(),
+        // The name is not declared yet where its own declaration mentions it.
+        Some(Recursion::Named(name)) => format!("{name:?}"),
+        None => py_type_body(krate, ty, detail),
+    }
+}
+
+/// [`py_type_as`] as the declaration of a name says it.
+fn py_type_body(krate: &Crate, ty: smelt_hir::TypeId, detail: PyDetail) -> String {
     let listed = |types: &[smelt_hir::TypeId]| {
         types
             .iter()

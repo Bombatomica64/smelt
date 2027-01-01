@@ -618,7 +618,10 @@ impl EmitContext {
         let stored = self
             .union_instance(mir, ty)
             .map_or(ty, |instance| instance.generic);
-        format!("SmeltUnion{}", stored.0)
+        self.names().recursive_union(stored).map_or_else(
+            || format!("SmeltUnion{}", stored.0),
+            |name| name.as_str().to_owned(),
+        )
     }
 
     /// The flattened field layout of `class` in `mir` (the MIR this context

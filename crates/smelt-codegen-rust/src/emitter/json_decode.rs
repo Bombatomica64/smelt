@@ -922,6 +922,10 @@ fn smelt_decode_throw(issue: SmeltDecodeIssue) -> Box<dyn ::std::error::Error> {
 
 /// Describe `ty` the way TypeScript spells it, for `expected …` messages.
 pub(crate) fn ts_type_text(mir: &Mir, ty: TypeId) -> String {
+    let declared = mir.types.recursion_name(ty);
+    if let Some(name) = declared.and_then(|name| mir.symbols.get(name)) {
+        return name.to_owned();
+    }
     match mir.types.get(ty) {
         Some(Type::Bool) => "boolean".to_owned(),
         Some(Type::Int) => "integer".to_owned(),

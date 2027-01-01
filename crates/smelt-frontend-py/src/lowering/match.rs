@@ -308,6 +308,8 @@ impl ModuleBuilder<'_> {
         body.push_stmt_to_block(block, HirStmt::Let { pat: matched_pat, ty: bool_ty, value: Some(unmatched) });
         let whole = PatternSubject { local: subject, local_ty: subject_ty, steps: Vec::new() };
         let known = self.literal_case_facts(match_stmt, body);
+        // What the cases before left of the subject (`case bool():`, then `case int():`).
+        let mut left: Vec<(NarrowKey, Fact)> = Vec::new();
         for (case, keyed) in match_stmt.cases.iter().zip(known) {
             let case_span = self.span(case.range);
             let ways = self.compile_pattern(&case.pattern, &whole, body)?;
@@ -354,8 +356,16 @@ impl ModuleBuilder<'_> {
             let flag_target = body.push_expr(HirExpr { kind: ExprKind::Local(matched), ty: bool_ty, span: case_span });
             let flag_set = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(true)), ty: bool_ty, span: case_span });
             body.push_stmt_to_block(run_block, HirStmt::Assign { target: flag_target, value: flag_set });
+            let case_facts = self.with_narrowings(&left, |this| this.case_facts(&match_stmt.subject, &case.pattern, body));
             let mut facts = keyed;
-            facts.extend(self.case_facts(&match_stmt.subject, &case.pattern, body));
+            facts.extend(left.iter().copied());
+            facts.extend(case_facts.then_facts);
+            match &case.guard {
+                // The guard may say no to a subject the pattern takes.
+                Some(guard) if self.runs_program_code(guard) => left.iter_mut().for_each(|(_, fact)| fact.is_doubtful = true),
+                Some(_) => {}
+                None => left.extend(case_facts.else_facts),
+            }
             // The guard comes first: the body reads what it names and proves.
             let mut proved = Vec::new();
             let guard_cond = if let Some(guard) = case.guard.as_deref() {
@@ -407,13 +417,23 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
-    /// What the subject of a `match` is known to be where `pattern` matched it: an
-    /// instance of the class the pattern names.
-    fn case_facts(&mut self, subject: &Expr, pattern: &RuffPattern, body: &Body) -> Vec<(NarrowKey, Fact)> {
+    /// What the subject of a `match` is known to be where `pattern` matched it, an
+    /// instance of the class the pattern names, and where it did not.
+    fn case_facts(&mut self, subject: &Expr, pattern: &RuffPattern, body: &Body) -> NarrowingFacts {
         match pattern {
             RuffPattern::MatchAs(PatternMatchAs { pattern: Some(inner), .. }) => self.case_facts(subject, inner, body),
-            RuffPattern::MatchClass(class) => self.instance_facts(subject, &class.cls, self.span(class.range), body).map_or_default(|facts| facts.then_facts),
-            _ => Vec::new(),
+            RuffPattern::MatchClass(class) => {
+                let mut facts = self.instance_facts(subject, &class.cls, self.span(class.range), body).unwrap_or_default();
+                // An instance whose parts do not match is left to the next case.
+                if !class.arguments.patterns.is_empty() || !class.arguments.keywords.is_empty() {
+                    facts.else_facts.clear();
+                }
+                facts
+            }
+            RuffPattern::MatchSingleton(single) if single.value == Singleton::None => {
+                NarrowingFacts { then_facts: Vec::new(), else_facts: self.present_facts(subject, body).unwrap_or_default() }
+            }
+            _ => NarrowingFacts::default(),
         }
     }
 

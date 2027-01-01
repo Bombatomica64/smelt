@@ -22,11 +22,11 @@ impl ModuleBuilder<'_> {
         binding: &BindingIdentifier<'_>,
         init: &Expression<'_>,
     ) -> TypeId {
-        if !self.type_holds_erasure(inferred, 0) {
+        if !self.type_holds_erasure(inferred) {
             return inferred;
         }
         self.checker_record_type(binding.span.start, binding.span.end)
-            .filter(|checked| !self.type_holds_erasure(*checked, 0))
+            .filter(|checked| !self.type_holds_erasure(*checked))
             .filter(|checked| self.type_stores_literal(*checked, init))
             .unwrap_or(inferred)
     }
@@ -85,7 +85,7 @@ impl ModuleBuilder<'_> {
                                 .map(|global| global.ty)
                                 .or_else(|| self.module_globals.get(&read.name).copied())
                         })
-                        .is_none_or(|source| !self.type_holds_erasure(source, 0))
+                        .is_none_or(|source| !self.type_holds_erasure(source))
             }
         }
     }

@@ -804,11 +804,28 @@ impl ModuleBuilder<'_> {
                 UNION_WITH_NONE,
             ));
         }
+        let asked = self.whole_local(value, body);
         Ok(InstanceTest::Dynamic(body.push_expr(HirExpr {
-            kind: ExprKind::UnionArmTest { value, arms: passing },
+            kind: ExprKind::UnionArmTest { value: asked, arms: passing },
             ty: bool_ty,
             span,
         })))
+    }
+
+    /// The local that `value` reads the payload of, optional as it is, where an earlier test
+    /// left several members of it (`elif isinstance(...)`): the next test asks the place as
+    /// that one did, and takes nothing out of it.
+    fn whole_local(&self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let Some(&HirExpr { kind: ExprKind::Local(local), ty, span }) = usize::try_from(value.0).ok().and_then(|index| body.exprs.get(index)) else {
+            return value;
+        };
+        let is_partly_known = self
+            .scope
+            .narrowed
+            .get(NarrowKey::Local(local))
+            .is_some_and(|proved| proved != ty && matches!(self.ctx.krate.types.get(proved), Some(Type::Union(_))));
+        let stored = Self::local_ty(body, local);
+        if is_partly_known && stored != ty { body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: stored, span }) } else { value }
     }
 
     /// Whether `ty` is `int`, whose values may be members of an `Enum`.
@@ -1286,10 +1303,23 @@ impl ModuleBuilder<'_> {
     /// optional type, is present: it holds the optional's payload.
     fn present_facts(&mut self, tested: &Expr, body: &Body) -> Option<Vec<(NarrowKey, Fact)>> {
         let (key, tested_ty) = self.tested_place(tested, body)?;
-        let &Type::Optional(inner, _) = self.ctx.krate.types.get(tested_ty)? else {
-            return None;
+        // An earlier test may have proved more than that (`isinstance(value, list) and value`).
+        let known_ty = self.scope.narrowed.sure(key).unwrap_or(tested_ty);
+        let present = match self.ctx.krate.types.get(known_ty)? {
+            Type::Optional(inner, _) => *inner,
+            // `None` beside what a test of some members left.
+            Type::Union(_) => {
+                let mut left = self.flattened_members(known_ty);
+                let all = left.len();
+                left.retain(|member| !matches!(self.ctx.krate.types.get(*member), Some(Type::None(_))));
+                if left.len() == all {
+                    return None;
+                }
+                self.narrowed_member_type(known_ty, &left)?
+            }
+            _ => return None,
         };
-        Some(vec![(key, Fact::sure(inner))])
+        Some(vec![(key, Fact::sure(present))])
     }
 
     /// The facts of `isinstance(tested, T)` on a local, a module variable or an
@@ -1604,8 +1634,8 @@ impl ModuleBuilder<'_> {
     /// The type a local of `base_ty` is known to have when it holds one of
     /// `members`: a single member, an optional's payload when `members` are
     /// all its present members, else the union of `members`. That last fact
-    /// only feeds later tests (`elif`); a read narrows to a single member or a
-    /// payload only (see `identifier_expression`). `None` when nothing is
+    /// feeds later tests (`elif`); a read takes no more from it than that the
+    /// value is present (see [`Self::readable_narrowing`]). `None` when nothing is
     /// ruled out.
     fn narrowed_member_type(&mut self, base_ty: TypeId, members: &[TypeId]) -> Option<TypeId> {
         if let [only] = members {
@@ -1623,13 +1653,19 @@ impl ModuleBuilder<'_> {
         Some(self.intern_type(Type::Union(members.to_vec())))
     }
 
-    /// The narrowed type a read of `local` takes, if any: a fact that is
-    /// still a union of several members leaves the read at its own type,
-    /// unless that union is the whole payload of the local's optional.
+    /// The narrowed type a read of `local` takes, if any. A fact that is still a union of
+    /// several members only rules out the `None` of the local's optional, unless it is one
+    /// of them: the read is the whole payload. A local without one is read at its own type.
     fn readable_narrowing(&self, local: smelt_hir::LocalId, body: &Body) -> Option<TypeId> {
+        let types = &self.ctx.krate.types;
         let narrowed = self.scope.narrowed.get(NarrowKey::Local(local))?;
-        let payload = matches!(self.ctx.krate.types.get(Self::local_ty(body, local)), Some(&Type::Optional(inner, _)) if inner == narrowed);
-        (payload || !matches!(self.ctx.krate.types.get(narrowed), Some(Type::Union(_)))).then_some(narrowed)
+        let Some(Type::Union(left)) = types.get(narrowed) else {
+            return Some(narrowed);
+        };
+        match types.get(Self::local_ty(body, local)) {
+            Some(&Type::Optional(present, _)) if !left.iter().any(|member| matches!(types.get(*member), Some(Type::None(_)))) => Some(present),
+            _ => None,
+        }
     }
 
     /// A read of a narrowed local: the local at its optional's payload type

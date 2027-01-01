@@ -767,6 +767,10 @@ impl ModuleBuilder<'_> {
         if expected == actual {
             return true;
         }
+        let types = &self.ctx.krate.types;
+        if types.is_closed_recursion(expected) && types.is_closed_recursion(actual) {
+            return self.type_assignable_to(actual, expected);
+        }
         // A mapped type over `T` (`Partial<T>`) binds `T` as `T` itself does:
         // TypeScript infers `T` through a homomorphic mapped type, and its
         // values are stored as `T`'s.

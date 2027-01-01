@@ -10,7 +10,7 @@ use super::super::{AssertionNarrowing, ModuleBuilder, RestParam};
 use crate::{CloserResults, OverloadSignature, SmeltError};
 use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
 use oxc::span::GetSpan;
-use smelt_hir::{ErasureReason, Function, FunctionOwner, FunctionType, Item, Param, Type};
+use smelt_hir::{ErasureReason, Function, FunctionOwner, FunctionType, Item, Param, Step, Type};
 use smelt_ts_model::TsTypeKind;
 use smelt_ts_model::model::TsDeferredKind;
 use std::collections::HashSet;
@@ -556,27 +556,16 @@ impl ModuleBuilder<'_> {
 
     /// Whether a value of type `ty` may be or hold an object with properties.
     fn type_holds_object(&self, ty: smelt_hir::TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::List(_) | Type::Tuple(_) | Type::Optional(..) | Type::Union(_)) => {
-                let mut parts = self
-                    .ctx
-                    .krate
-                    .types
-                    .get(ty)
-                    .into_iter()
-                    .flat_map(Type::children);
-                parts.any(|part| self.type_holds_object(part))
-            }
-            Some(
-                Type::Bool
-                | Type::Float
-                | Type::BigInt
-                | Type::String
-                | Type::Symbol
-                | Type::None(_),
-            ) => false,
-            _ => true,
-        }
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::List(_) | Type::Tuple(_) | Type::Optional(..) | Type::Union(_) => Step::Into,
+            Type::Bool
+            | Type::Float
+            | Type::BigInt
+            | Type::String
+            | Type::Symbol
+            | Type::None(_) => Step::Past,
+            _ => Step::Found,
+        })
     }
 
     /// Reserve HIR item slots for hoisted top-level function declarations.

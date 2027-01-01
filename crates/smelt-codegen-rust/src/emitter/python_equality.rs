@@ -20,8 +20,8 @@ use crate::rust::RustExpr;
 /// How two containers of different Python types compare, item by item.
 ///
 /// The tree is finite: it follows both types only as deep as they differ, and
-/// two types that name themselves are one Rust type or have an `__eq__` of
-/// their own.
+/// two classes that name themselves are one Rust type or have an `__eq__` of
+/// their own. Two unions that are part of themselves compare as Python values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ContainerEquality {
     /// No value of the one type equals one of the other.
@@ -291,7 +291,10 @@ impl FunctionEmitter<'_> {
             self.find_component(ty, |found| matches!(found, Type::Function(_)).then_some(()))
                 .is_some()
         };
-        if place == Place::Inside && (is_any(left) || is_any(right)) {
+        let is_recursive = |ty| self.mir.types.is_part_of_itself(ty);
+        if place == Place::Inside && (is_any(left) || is_any(right))
+            || is_recursive(left) && is_recursive(right)
+        {
             let is_comparable = !holds_function(left) && !holds_function(right);
             return is_comparable.then_some(ContainerEquality::Dynamic);
         }

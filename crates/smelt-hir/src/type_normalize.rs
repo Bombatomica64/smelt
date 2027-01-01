@@ -165,6 +165,10 @@ pub fn rebuild_optional(
 
 /// Return the non-nullish part of an optional or `None`-containing union.
 pub fn non_nullish_type(types: &mut TypeInterner, ty: TypeId) -> Option<TypeId> {
+    // Its absences are outside it.
+    if types.is_part_of_itself(ty) {
+        return Some(ty);
+    }
     match types.get(ty).cloned() {
         Some(Type::Optional(..)) => {
             let (base, _, _) = peel_optional(types, ty);

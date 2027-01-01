@@ -472,9 +472,22 @@ impl ModuleBuilder<'_> {
     /// `b: Base = Leaf()`). A union is one when each of its arms is, with the
     /// representation the arm already has.
     pub(crate) fn is_value_of(&mut self, value: TypeId, target: TypeId) -> bool {
-        if value == target {
+        if value == target || self.conforming.contains(&(target, value)) {
             return true;
         }
+        let types = &self.ctx.krate.types;
+        // A union that is part of itself asks this again.
+        if types.is_part_of_itself(value) && types.is_part_of_itself(target) {
+            self.conforming.push((target, value));
+            let is_value = self.is_value_by_shape(value, target);
+            self.conforming.pop();
+            return is_value;
+        }
+        self.is_value_by_shape(value, target)
+    }
+
+    /// The rule of [`Self::is_value_of`] for two different types.
+    fn is_value_by_shape(&mut self, value: TypeId, target: TypeId) -> bool {
         let types = &self.ctx.krate.types;
         let (Some(target_ty), Some(value_ty)) = (types.get(target).cloned(), types.get(value).cloned()) else {
             return false;
@@ -584,18 +597,23 @@ impl ModuleBuilder<'_> {
     /// Whether a container of type `given` is one of type `slot` but for the parts that
     /// either says nothing of.
     fn is_shared_at(&self, given: TypeId, slot: TypeId) -> bool {
+        self.is_shared_within(given, slot, &mut smelt_hir::Relation::default())
+    }
+
+    /// [`Self::is_shared_at`] inside the question `asked`.
+    fn is_shared_within(&self, given: TypeId, slot: TypeId, asked: &mut smelt_hir::Relation) -> bool {
         let types = &self.ctx.krate.types;
         given == slot
-            || match (types.get(given), types.get(slot)) {
+            || asked.ask(types, (given, slot), |inside| match (types.get(given), types.get(slot)) {
                 (Some(Type::PyValue), _) | (_, Some(Type::PyValue)) => true,
-                (Some(Type::List(item)), Some(Type::List(wanted))) | (Some(Type::Set(item)), Some(Type::Set(wanted))) => self.is_shared_at(*item, *wanted),
-                (Some(Type::Dict(key, item)), Some(Type::Dict(wanted_key, wanted))) => self.is_shared_at(*key, *wanted_key) && self.is_shared_at(*item, *wanted),
-                (Some(Type::Union(arms)), _) => arms.iter().all(|arm| self.is_shared_at(*arm, slot)),
-                (_, Some(Type::Union(arms))) => arms.iter().any(|arm| self.is_shared_at(given, *arm)),
-                (Some(Type::Optional(item, _)), Some(Type::Optional(wanted, _))) => self.is_shared_at(*item, *wanted),
-                (_, Some(Type::Optional(wanted, _))) => self.is_shared_at(given, *wanted),
+                (Some(Type::List(item)), Some(Type::List(wanted))) | (Some(Type::Set(item)), Some(Type::Set(wanted))) => self.is_shared_within(*item, *wanted, inside),
+                (Some(Type::Dict(key, item)), Some(Type::Dict(wanted_key, wanted))) => self.is_shared_within(*key, *wanted_key, inside) && self.is_shared_within(*item, *wanted, inside),
+                (Some(Type::Union(arms)), _) => arms.iter().all(|arm| self.is_shared_within(*arm, slot, inside)),
+                (_, Some(Type::Union(arms))) => arms.iter().any(|arm| self.is_shared_within(given, *arm, inside)),
+                (Some(Type::Optional(item, _)), Some(Type::Optional(wanted, _))) => self.is_shared_within(*item, *wanted, inside),
+                (_, Some(Type::Optional(wanted, _))) => self.is_shared_within(given, *wanted, inside),
                 _ => false,
-            }
+            })
     }
 
     /// `value` at the type `target` it is a value of, or whose items its items are;

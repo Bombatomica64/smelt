@@ -427,6 +427,22 @@ impl FunctionEmitter<'_> {
         source: TypeId,
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        self.hoisted_conversion(value_text, (source, target), |value, scope| {
+            let step = self
+                .record_step(source, target, scope)?
+                .ok_or_else(|| EmitError::new("internal: a copy between no two records"))?;
+            self.write_record_step(step, value, (source, target), scope)
+        })
+    }
+
+    /// The conversion of `value_text` between `ends` by a function of the module,
+    /// whose body `write` writes on first use.
+    pub(super) fn hoisted_conversion(
+        &self,
+        value_text: &RustExpr,
+        (source, target): (TypeId, TypeId),
+        write: impl FnOnce(&RustExpr, &RenderScope) -> Result<RustExpr, EmitError>,
+    ) -> Result<RustExpr, EmitError> {
         let (Some(held), Some(wanted)) =
             (self.module_spelling(source)?, self.module_spelling(target)?)
         else {
@@ -442,16 +458,7 @@ impl FunctionEmitter<'_> {
                 // The expansions in progress at this call are not the function's.
                 let _suspended =
                     helper_reservation::suspend(&self.conversions.type_expansion_stack);
-                let module_scope = self.render_scope();
-                let step = self
-                    .record_step(source, target, &module_scope)?
-                    .ok_or_else(|| EmitError::new("internal: a copy between no two records"))?;
-                self.write_record_step(
-                    step,
-                    &RustExpr::bound("smelt_value"),
-                    (source, target),
-                    &module_scope,
-                )
+                write(&RustExpr::bound("smelt_value"), &self.render_scope())
             },
         )?;
         Ok(RustExpr::from(format!(

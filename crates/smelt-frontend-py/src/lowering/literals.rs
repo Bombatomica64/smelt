@@ -2048,6 +2048,10 @@ impl ModuleBuilder<'_> {
         let local = body.push_local(self.synthetic_local(name, ty, false, span));
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
+        // It holds the same value, so the same members of a union.
+        if let Some(proved) = self.proved_type(value, body) {
+            self.scope.narrowed.prove(&[(NarrowKey::Local(local), Fact::sure(proved))]);
+        }
         local
     }
 
@@ -2577,7 +2581,7 @@ impl ModuleBuilder<'_> {
         let mut proven: Vec<(NarrowKey, Fact)> = Vec::new();
         let mut previous = first;
         for value in rest {
-            let facts = self.narrowing_facts(previous, body);
+            let facts = self.with_narrowings(&proven, |this| this.narrowing_facts(previous, body));
             if self.runs_program_code(previous) {
                 for (_, fact) in &mut proven {
                     fact.is_doubtful = true;
