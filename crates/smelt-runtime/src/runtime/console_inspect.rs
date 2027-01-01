@@ -488,6 +488,7 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: O
 // @smelt:end
         return format!("[{}]", if constructor.is_empty() { "Object" } else { constructor });
     }
+    /*@if symbol*/let entries = &smelt_symbols_last(entries);/*@end*/
     let entries = entries.iter().map(|(key, value)| (smelt_inspect_key(key), *value)).collect::<Vec<_>>();
     smelt_inspect_entries(ctx, depth, identity, &open, &entries)
 }
@@ -497,7 +498,6 @@ fn smelt_inspect_entries(ctx: &mut SmeltInspectContext, depth: usize, identity: 
     let depth = depth + 1;
     ctx.open(identity, depth);
     let mut output = Vec::with_capacity(entries.len());
-    /*@if symbol*/let entries = &smelt_symbols_last(entries);/*@end*/
     for (key, value) in entries {
         ctx.indentation += 2;
         let text = value.smelt_inspect(ctx, depth);

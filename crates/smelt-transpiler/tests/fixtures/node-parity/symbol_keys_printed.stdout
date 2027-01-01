@@ -1,0 +1,19 @@
+{ Symbol(s): 1 }
+{ a: 1, b: 2, Symbol(s): { Symbol(t): [ 1, 'x' ] } }
+[ { Symbol(s): 1 } ] { deep: { Symbol(s): 1 } } Map(1) { 'k' => { Symbol(s): 1 } } Set(1) { { Symbol(s): 1 } }
+{ a: 1, Symbol(s): 2, Symbol(): 'q' }
+{ Symbol(in place): 1 } { Symbol(reg): 1 } { Symbol(Symbol.iterator): 1 }
+{ z: 1, Symbol(Symbol.toStringTag): 'Tagged' }
+C { x: 1, Symbol(s): 5 }
+D [Dee] { y: 2 }
+E { y: 2, Symbol(Symbol.toStringTag): 'Own' }
+{ v: 1, Symbol(t): 2 }
+{ Symbol(s): 'later' } 0 {}
+{ Symbol(s): 1 }|{ Symbol(s): 1 }|{ Symbol(s): 1 }|{}
+[ 1, 2, Symbol(s): 3 ]
+{ Symbol(s): 1, Symbol(t): 2 }
+{ n: 1, Symbol(s): 4 }
+{ f: { g: { h: [Object] } } } { c: 1, Symbol(s): 1 } { Symbol(s): 1 }
+1 { x: 2, c: 1, Symbol(s): 1 }
+7 { name: 'n', Symbol(s): 7 } 1 {"name":"n"}
+undefined { name: 'n' }

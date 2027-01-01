@@ -104,3 +104,12 @@ fn console_blobs() -> TestResult {
 fn console_host_objects() -> TestResult {
     verified_program("console_host_objects", &[]).map(drop)
 }
+
+/// Behaviour, against Node: what is stored under a symbol is printed after the other
+/// properties, in a literal, a typed record, an instance, a list and inside another
+/// object, and not where it is hidden. A symbol that an untyped view adds to a typed
+/// object is the object's: another view reads it, and a merge keeps it.
+#[test]
+fn symbol_keys_printed() -> TestResult {
+    verified_program("symbol_keys_printed", &[]).map(drop)
+}

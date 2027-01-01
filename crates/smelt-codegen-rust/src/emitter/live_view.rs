@@ -832,12 +832,6 @@ impl FunctionEmitter<'_> {
         } else {
             ("key.units()", "key.to_js_string()", "smelt_key")
         };
-        // The symbols among the properties are the object's, not a view's.
-        let owned_symbols = if symbols {
-            "    fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix(\"__smelt_symbol\") }\n"
-        } else {
-            ""
-        };
         Ok(Some(OpenPartText {
             read: format!(
                 "{{ {open} let smelt_held = smelt_open.get({lent}); if let Some(smelt_held) = smelt_held {{ smelt_object_entries.push((\"\", {})); }} }}",
@@ -850,7 +844,7 @@ impl FunctionEmitter<'_> {
             remove: format!("{open} smelt_open.remove({lent}).is_some()"),
             part: part.into_string(),
             entries: format!(
-                "    #[allow(unused_mut)]\n    fn smelt_open_entries(&self) -> Vec<(JsString, SmeltUnknown)> {{ {open} smelt_open.iter().into_iter().map(|(smelt_key, smelt_held)| ({spelled}, {})).collect() }}\n    fn smelt_has_open_part(&self) -> bool {{ true }}\n{owned_symbols}",
+                "    #[allow(unused_mut)]\n    fn smelt_open_entries(&self) -> Vec<(JsString, SmeltUnknown)> {{ {open} smelt_open.iter().into_iter().map(|(smelt_key, smelt_held)| ({spelled}, {})).collect() }}\n    fn smelt_has_open_part(&self) -> bool {{ true }}\n",
                 erased.delimited()
             ),
         }))
