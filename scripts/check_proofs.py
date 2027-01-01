@@ -1023,9 +1023,14 @@ def render_keys(case):
 
 
 def render_names(case):
-    """The AnTT type of one case of names.json: which records' objects can have a name without a type?"""
-    only_keys(case, ("name", "records", "meets", "untyped", "marked"))
-    numbers = {record: number for number, record in enumerate(case["records"])}
+    """The AnTT type of one case of names.json: which records' objects can have a name without a type?
+
+    With `containers`: which of these types of a `Map` or a `Set` are not the only name of their objects?
+    """
+    containers = case.get("containers", [])
+    asked = ("containers", "wider") if containers else ()
+    only_keys(case, ("name", "records", "meets", "untyped", "marked", *asked))
+    numbers = {name: number for number, name in enumerate([*case["records"], *containers])}
     properties = [name for held in case["records"].values() for name in held]
     keys = {name: number for number, name in enumerate(dict.fromkeys(properties))}
     if set(case["marked"]) - set(numbers):
@@ -1038,8 +1043,13 @@ def render_names(case):
     held = many([f"({numbers[record]}, ({keys[name]}, {numbers[inner]}))"
                  for record, found in case["records"].items() for name, inner in found.items()])
     untyped = many([str(numbers[record]) for record in case["untyped"]])
-    answers = many([f"marked {len(numbers)} {meets} {held} {untyped} {number}" for number in numbers.values()])
-    wanted = many([str(record in case["marked"]).lower() for record in numbers])
+    rows = [(f"marked {len(numbers)} {meets} {held} {untyped} {numbers[record]}", record in case["marked"])
+            for record in case["records"]]
+    every = many([str(number) for number in numbers.values()])
+    rows += [(f"wider {len(numbers)} {meets} {held} {untyped} {every} {numbers[container]}", container in case["wider"])
+             for container in containers]
+    answers = many([answer for answer, _ in rows])
+    wanted = many([str(expected).lower() for _, expected in rows])
     return f"{answers} ≡ {wanted}"
 
 
@@ -1131,7 +1141,7 @@ use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
 use smelt.Loan
-from smelt.Names use marked
+from smelt.Names use marked, wider
 use smelt.Names
 use smelt.Objects
 use smelt.Open

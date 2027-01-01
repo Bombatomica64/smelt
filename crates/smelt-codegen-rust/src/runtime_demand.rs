@@ -1067,12 +1067,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An untyped container becomes a live view of the typed one.
     (
         Need::ArgumentAliases,
-        &[
-            Need::Unknown,
-            Need::LiveArrays,
-            Need::LiveContainers,
-            Need::LiveDicts,
-        ],
+        &[Need::Unknown, Need::LiveArrays, Need::LiveDicts],
     ),
     // The two element types are a live record and its dictionary view.
     (Need::RecordListLinks, &[Need::Unknown, Need::LinkedLists]),
@@ -1658,6 +1653,9 @@ impl RuntimeDemand {
         }
         if views.has_wider_names() {
             demand.add(Need::PyWide);
+        }
+        if views.other_names().sees_containers_wider {
+            demand.add(Need::LiveContainers);
         }
         // A list read through a wrapped view of its object.
         if views.wraps_a_list(mir) {
@@ -2420,8 +2418,6 @@ impl RuntimeDemand {
                     }
                 }
                 Type::Set(item) => {
-                    // An erased Set is a live view of the typed one.
-                    self.add(Need::LiveContainers);
                     // A `Set` of non-primitives is `SmeltJsSet`, whose membership
                     // asks each one's `SmeltKey`. In JavaScript only a
                     // function has one that its erasure does not decide.
@@ -2437,13 +2433,8 @@ impl RuntimeDemand {
                         self.add(Need::Unknown);
                     }
                 }
-                // `SmeltJsMap` and `SmeltFuture` live in the carrier's block;
-                // an erased Map is a live view of the typed one.
-                Type::JsMap(_, _) => {
-                    self.add(Need::Unknown);
-                    self.add(Need::LiveContainers);
-                }
-                Type::Future(_) => self.add(Need::Unknown),
+                // `SmeltJsMap` and `SmeltFuture` live in the carrier's block.
+                Type::JsMap(_, _) | Type::Future(_) => self.add(Need::Unknown),
                 Type::List(item) => {
                     self.add(Need::SmeltList);
                     // An erased array is a live view of the typed one.

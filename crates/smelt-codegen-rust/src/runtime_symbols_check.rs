@@ -56,7 +56,12 @@ pub(crate) fn undefined_runtime_symbols<'a>(
             }
             let mut ahead = tokens.clone();
             let next = ahead.next();
-            if binds_a_name(previous, next, ahead.next()) {
+            let binds = if is_constant(name) {
+                matches!(previous, Some(Token::Ident("const" | "static")))
+            } else {
+                binds_a_name(previous, next, ahead.next())
+            };
+            if binds {
                 defined.insert(name);
             } else if is_a_use(name, previous, next) {
                 used.insert(name);
@@ -106,6 +111,12 @@ fn is_runtime_symbol(name: &str) -> bool {
 /// The runtime types whose names carry no emitter prefix.
 const UNPREFIXED_RUNTIME_TYPES: &[&str] = &["JsString", "JsStr", "JsNull"];
 
+/// Whether the runtime symbol `name` is a constant or a static: a name alone in
+/// parentheses is a use of one, where another may be a pattern's.
+fn is_constant(name: &str) -> bool {
+    name.trim_start_matches('_').starts_with("SMELT")
+}
+
 /// Whether an identifier in this position introduces a name.
 fn binds_a_name(
     previous: Option<Token<'_>>,
@@ -137,13 +148,14 @@ fn binds_a_name(
 /// A `smelt_*` name is checked where it is called: bare, it can be a local a
 /// lowered body bound in a shape this lexer does not model. A `Smelt*` name, and
 /// an [`UNPREFIXED_RUNTIME_TYPES`] name, is a type, trait or constructor wherever
-/// it stands. A name after `.` or `::` is a
+/// it stands, and a `SMELT_*` name a constant or a static. A name after `.` or `::` is a
 /// member of something else.
 fn is_a_use(name: &str, previous: Option<Token<'_>>, next: Option<Token<'_>>) -> bool {
     if matches!(previous, Some(Token::Punct('.' | ':'))) {
         return false;
     }
     name.starts_with("Smelt")
+        || is_constant(name)
         || UNPREFIXED_RUNTIME_TYPES.contains(&name)
         || next == Some(Token::Punct('('))
 }
@@ -352,6 +364,19 @@ mod tests {
             missing,
             ["SmeltGenerator"],
             "the undefined type must be named"
+        );
+    }
+
+    /// A constant stands alone in the parentheses of a call, as a pattern's name does.
+    #[test]
+    fn a_named_constant_without_a_definition_is_reported() {
+        let missing = undefined_runtime_symbols([
+            "const SMELT_HELD: u8 = 1; fn f() { g(SMELT_HELD); g(SMELT_LIVE); }",
+        ]);
+        assert_eq!(
+            missing,
+            ["SMELT_LIVE"],
+            "the undefined constant must be named"
         );
     }
 

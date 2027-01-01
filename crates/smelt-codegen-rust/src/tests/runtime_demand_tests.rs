@@ -399,3 +399,36 @@ console.log(shown, rows[0]);
         assert!(source.contains("struct SmeltErasure"), "{erased}");
     }
 }
+
+/// A `Map` and a `Set` that keep their own type carry nothing for another one, in a
+/// program that has the erased carrier for other reasons.
+#[test]
+fn only_a_container_seen_at_another_type_carries_its_views() {
+    // The class of `examples/typescript/end-to-end/208_promise_stored_then_returned`.
+    let example = r"
+class Memo {
+  private readonly entries: Map<string, Promise<number>> = new Map();
+  get(key: string): Promise<number> {
+    const known = this.entries.get(key);
+    if (known !== undefined) { return known; }
+    const fresh = Promise.resolve(key.length);
+    this.entries.set(key, fresh);
+    return fresh;
+  }
+}
+const memo = new Memo();
+const seen = new Set<number>([1, 2]);
+console.log(memo.get('abc') === memo.get('abc'), seen.size);
+";
+    let demand = demand_of(example);
+    assert!(demand.has(Need::Unknown), "the program has the carrier");
+    assert!(!demand.has(Need::LiveContainers), "nothing views its `Map`");
+    let source = source_for(example);
+    assert!(source.contains("struct SmeltJsMap<"), "it has a `Map`");
+    for view in ["seen_dict", "seen_set", "smelt_live_container"] {
+        assert!(!source.contains(view), "it carries `{view}`");
+    }
+
+    let viewed = format!("{example}\nconst wider: Set<unknown> = seen;\nwider.clear();\n");
+    assert!(demand_of(&viewed).has(Need::LiveContainers));
+}
