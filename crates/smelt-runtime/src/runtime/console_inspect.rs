@@ -151,6 +151,7 @@ fn smelt_convert_object(ctx: &mut SmeltInspectContext, identity: Option<usize>, 
     ctx.open(identity, 0);
     let mut out = "{".to_owned();
     for (key, entry) in entries {
+        /*@if symbol*/if key.starts_with("__smelt_symbol") { continue; }/*@end*/
         (ctx.key, ctx.answered) = ((*key).to_owned(), false);
         let text = entry.smelt_inspect(ctx, 1);
         if text.is_empty() { continue; }
@@ -277,14 +278,35 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:item-end
 // @smelt:item smelt_inspect_key
 
-/// A property key: bare when it is an identifier (`/^[a-zA-Z_][a-zA-Z_0-9]*$/`), quoted otherwise.
+/// A property key: bare when it is an identifier (`/^[a-zA-Z_][a-zA-Z_0-9]*$/`) or a
+/// symbol, quoted otherwise.
 fn smelt_inspect_key(key: &str) -> String {
+    /*@if symbol*/if let Some(symbol) = smelt_inspect_symbol_key(key) { return symbol; }/*@end*/
     let mut chars = key.chars();
     let identifier = chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
         && chars.all(|rest| rest.is_ascii_alphanumeric() || rest == '_');
     if identifier { key.to_owned() } else { smelt_inspect_quote(key) }
 }
 
+/// Whether `key` is one the program gave its object, and no marker of the runtime's.
+fn smelt_is_shown_key(key: &JsString) -> bool { !key.eq_str_prefix("__smelt")/*@if symbol*/ || smelt_inspect_symbol_key(&key.to_string_lossy()).is_some()/*@end*/ }
+
+// @smelt:if symbol
+/// `Symbol(s)`, when `key` is the key a symbol is stored under.
+fn smelt_inspect_symbol_key(key: &str) -> Option<String> {
+    if !key.starts_with("__smelt_symbol") { return None; }
+    let Some(SmeltUnknown::Symbol(symbol)) = smelt_key_symbol_value_text(key) else { return None };
+    Some(smelt_symbol_to_string(&symbol))
+}
+
+/// The entries of an object in the order of its keys: the symbols are the last.
+fn smelt_symbols_last<'a>(entries: &[(&'a str, &'a dyn SmeltInspect)]) -> Vec<(&'a str, &'a dyn SmeltInspect)> {
+    let (symbols, mut ordered): (Vec<_>, Vec<_>) = entries.iter().copied().partition(|(key, _)| key.starts_with("__smelt_symbol"));
+    ordered.extend(symbols);
+    ordered
+}
+
+// @smelt:end
 /// `padStart`/`padEnd` to a JavaScript length.
 fn smelt_inspect_pad(text: &str, width: usize, start: bool) -> String {
     let pad = " ".repeat(width.saturating_sub(smelt_inspect_len(text)));
@@ -469,6 +491,7 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: O
     let depth = depth + 1;
     ctx.open(identity, depth);
     let mut output = Vec::with_capacity(entries.len());
+    /*@if symbol*/let entries = &smelt_symbols_last(entries);/*@end*/
     for (key, value) in entries {
         ctx.indentation += 2;
         let text = value.smelt_inspect(ctx, depth);
@@ -558,7 +581,7 @@ fn smelt_inspect_contents(ctx: &mut SmeltInspectContext, depth: usize, identity:
         output.push(smelt_inspect_more(remaining));
     }
 // @smelt:if container_classes
-    for (key, value) in instance.properties {
+    for (key, value) in /*@if symbol*/&smelt_symbols_last(/*@end*/instance.properties/*@if symbol*/)/*@end*/ {
         ctx.indentation += 2;
         let text = value.smelt_inspect(ctx, depth);
         ctx.indentation -= 2;
@@ -977,12 +1000,12 @@ fn smelt_inspect_record_with<V: SmeltInspect + Clone>(record: &SmeltRecord<JsStr
 // @smelt:end
 // @smelt:if strays
     //~ A value a view left in the object is drawn as the value it is.
-    let pairs = record.smelt_carried().filter(|(key, _)| !key.eq_str_prefix("__smelt")/*@if define_properties*/ && !smelt_is_hidden_property(record.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
+    let pairs = record.smelt_carried().filter(|(key, _)| smelt_is_shown_key(key)/*@if define_properties*/ && !smelt_is_hidden_property(record.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
     let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
     let values = pairs.iter().map(|(_, seen)| match seen { Ok(value) => Ok(SmeltInspectWith { value, inspect }), Err(value) => Err(value) }).collect::<Vec<_>>();
     let entries = values.iter().zip(&key_texts).map(|(seen, key)| (key.as_str(), match seen { Ok(value) => value as &dyn SmeltInspect, Err(value) => *value as &dyn SmeltInspect })).collect::<Vec<_>>();
 // @smelt:else
-//=     let pairs = record.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt")/*@if define_properties*/ && !smelt_is_hidden_property(record.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
+//=     let pairs = record.iter().filter(|(key, _)| smelt_is_shown_key(key)/*@if define_properties*/ && !smelt_is_hidden_property(record.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
 //=     let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
 //=     let values = pairs.iter().map(|(_, value)| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
 //=     let entries = values.iter().zip(&key_texts).map(|(value, key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
@@ -1138,14 +1161,15 @@ impl SmeltInspect for SmeltUnknown {
                 //~ its class tag names the constructor, and its prototype
                 //~ members (`__smelt_method:`/`__smelt_proto:` entries) are not
                 //~ own properties. Any other internal marker (a host object, a
-                //~ hidden field) or an own function keeps the opaque rendering.
+                //~ hidden field) or an own function keeps the opaque rendering, and so
+                //~ does an iterator method, which the runtime gives its iterators.
                 let constructor = match object.get("__smelt_class") { Some(Self::String(tag)) => tag.to_string(), _ => String::new() };
                 /*@if shared_class_names*/let constructor = smelt_class_display_name(&constructor).to_owned();/*@end*/
                 let pairs = object.iter()/*@if define_properties*/.filter(|(key, _)| !smelt_is_hidden_property(object.id, key.as_js_str()))/*@end*/.filter(|(key, _)| !key.eq_str("__smelt_call") && !(!constructor.is_empty() && (key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:")))).collect::<Vec<_>>();
                 /*@if class_tags*/let tag = smelt_class_tag(object);/*@end*/
                 /*@if function_names*/let constructor = match object.get("__smelt_call") { Some(Self::Function(call)) => smelt_function_text(&*call), _ => constructor };/*@end*/
                 /*@if function_names*/if pairs.is_empty() && constructor.starts_with('[') { return constructor; }/*@end*/
-                if pairs.iter().any(|pair| pair.0.eq_str_prefix("__smelt")/*@if !function_names*/ || matches!(pair.1, Self::Function(_))/*@end*/) {
+                if pairs.iter().any(|pair| !smelt_is_shown_key(&pair.0) || matches!(pair.1, Self::Function(_)) && (pair.0.eq_str("__smelt_symbol_iterator") || pair.0.eq_str("__smelt_symbol_async_iterator"))/*@if !function_names*/ || matches!(pair.1, Self::Function(_))/*@end*/) {
                     return self.to_string();
                 }
                 let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
@@ -1186,7 +1210,7 @@ fn smelt_inspect_class(object: &SmeltObject, ctx: &mut SmeltInspectContext, dept
     /*@if shared_class_names*/let base = smelt_class_display_name(base);/*@end*/
     let name = match object.get("name") { Some(SmeltUnknown::String(name)) if !name.is_empty() => name.to_string(), _ => "(anonymous)".to_owned() };
     let class = if base.is_empty() { format!("[class {name}]") } else { format!("[class {name} extends {base}]") };
-    let own = smelt_object_dict_view(object).iter().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();
+    let own = smelt_object_dict_view(object).iter().filter(|(key, value)| !key.eq_str_prefix("__smelt") || smelt_is_shown_key(key) && !matches!(value, SmeltUnknown::Function(_))).collect::<Vec<_>>();
     if own.is_empty() { return Some(class); }
     let key_texts = own.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();
     let entries = own.iter().zip(&key_texts).map(|((_, value), key)| (key.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
