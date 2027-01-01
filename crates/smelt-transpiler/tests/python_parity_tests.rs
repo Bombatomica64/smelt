@@ -1060,3 +1060,10 @@ fn itertools_basics() -> TestResult {
 fn generator_expressions_lazy() -> TestResult {
     verify_python_parity("generator_expressions_lazy")
 }
+
+/// `sum` over a generator expression or a list comprehension of integers adds them as
+/// they come; over floats, and over a list that is used again, it does not.
+#[test]
+fn sums_without_a_list() -> TestResult {
+    verify_python_parity("sums_without_a_list")
+}

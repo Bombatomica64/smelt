@@ -484,16 +484,19 @@ impl FunctionEmitter<'_> {
         // callback with the hole, which reads as `undefined` text and as NaN in
         // arithmetic (a known limit: such a result has no hole to keep).
         let keeps_holes = self.mir.types.get(*dest_item_ty) == Some(&Type::Float);
-        let mapped_text =
-            if self.hole_skip(element_ty, list_iteration.is_given).is_empty() || !keeps_holes {
-                value_text
-            } else {
-                RustExpr::atom(format!(
-                    "if smelt_is_number_hole(*smelt_item) {{ {hole} }} else {{ {value} }}",
-                    hole = self.element_missing_value(*dest_item_ty)?.delimited(),
-                    value = value_text.delimited()
-                ))
-            };
+        let mapped_text = if self
+            .hole_skip(element_ty, list_iteration.is_given)
+            .is_empty()
+            || !keeps_holes
+        {
+            value_text
+        } else {
+            RustExpr::atom(format!(
+                "if smelt_is_number_hole(*smelt_item) {{ {hole} }} else {{ {value} }}",
+                hole = self.element_missing_value(*dest_item_ty)?.delimited(),
+                value = value_text.delimited()
+            ))
+        };
         Ok(RustExpr::from(iteration_block(
             &format!(
                 "let smelt_callback = {closure_expr}; {}",

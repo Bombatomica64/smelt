@@ -368,7 +368,9 @@ impl<'a> Footprints<'a> {
             // What it reads is told by its operand. Between two types the value is
             // converted, which a scalar takes without a complaint.
             Rvalue::Use(operand) => {
-                let slot = dest.and_then(|local| body.local_decl(local)).map(|it| it.ty);
+                let slot = dest
+                    .and_then(|local| body.local_decl(local))
+                    .map(|it| it.ty);
                 let names_one = |ty| matches!(self.mir.types.get(ty), Some(Type::Variants(_)));
                 if slot == self.operand_type(body, operand)
                     || (self.is_scalar(body, operand) && !slot.is_some_and(names_one))
@@ -378,9 +380,7 @@ impl<'a> Footprints<'a> {
                     Footprint::anything()
                 }
             }
-            Rvalue::ListCallback { list, callback, .. } => {
-                self.walk(body, list, callback, &[])
-            }
+            Rvalue::ListCallback { list, callback, .. } => self.walk(body, list, callback, &[]),
             Rvalue::ListReduce {
                 list,
                 initial,
@@ -563,10 +563,9 @@ impl<'a> Footprints<'a> {
                 _ => Footprint::anything(),
             },
             // A part of a tuple never moves, but the tuple may be a list's buffer.
-            Place::Local(_)
-            | Place::Field { .. }
-            | Place::Index { .. }
-            | Place::Global { .. } => Footprint::anything(),
+            Place::Local(_) | Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
+                Footprint::anything()
+            }
         }
     }
 
@@ -578,8 +577,9 @@ impl<'a> Footprints<'a> {
         dest: LocalId,
         entries: &[(Operand, Operand)],
     ) -> bool {
-        let Some(Type::Class { name, args }) =
-            body.local_decl(dest).and_then(|decl| self.mir.types.get(decl.ty))
+        let Some(Type::Class { name, args }) = body
+            .local_decl(dest)
+            .and_then(|decl| self.mir.types.get(decl.ty))
         else {
             return false;
         };
@@ -627,9 +627,11 @@ impl<'a> Footprints<'a> {
 
     /// Whether `operand` is a list of scalars.
     fn holds_scalars(&self, body: MirBody<'a>, operand: &Operand) -> bool {
-        self.type_is(body, operand, |ty| {
-            matches!(ty, Type::List(item) if self.mir.types.get(*item).is_some_and(is_scalar))
-        })
+        self.type_is(
+            body,
+            operand,
+            |ty| matches!(ty, Type::List(item) if self.mir.types.get(*item).is_some_and(is_scalar)),
+        )
     }
 
     /// Whether the type of `operand` is as `wanted` says.
@@ -722,7 +724,10 @@ fn has_loop(body: MirBody<'_>) -> bool {
     let positions = body.positions();
     // Blocks are taken away once all that lead to them are; a cycle stays.
     let edges = |at: usize| {
-        let terminator = body.blocks.get(at).and_then(|block| block.terminator.as_ref());
+        let terminator = body
+            .blocks
+            .get(at)
+            .and_then(|block| block.terminator.as_ref());
         let targets = terminator.map(Terminator::successors).unwrap_or_default();
         targets
             .into_iter()

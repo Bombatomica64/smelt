@@ -88,7 +88,9 @@ impl FunctionEmitter<'_> {
             ..
         }) = self.assigned_to(local).next()
         else {
-            return Err(EmitError::new("a list handed on is not made by a list method"));
+            return Err(EmitError::new(
+                "a list handed on is not made by a list method",
+            ));
         };
         let dest_ty = self.local_decl(local)?.ty;
         self.chain_through(*op, before, callback, dest_ty).map(Some)
@@ -137,8 +139,7 @@ impl FunctionEmitter<'_> {
         let arguments = self.item_arguments(function_ty, item_ty, is_given)?;
         let call = self.callback_answer(&name, function_ty, &arguments);
         let takes_index = function_ty.params.len() > 1;
-        let has_holes =
-            self.indexes_utf16() && self.mir.types.get(item_ty) == Some(&Type::Float);
+        let has_holes = self.indexes_utf16() && self.mir.types.get(item_ty) == Some(&Type::Float);
         let items = &before.items;
         let (step, is_lent) = match op {
             ListCallbackOp::Filter => {
@@ -169,7 +170,11 @@ impl FunctionEmitter<'_> {
                     let answer = if keeps_holes {
                         format!(
                             "if smelt_is_number_hole({item}) {{ {hole} }} else {{ {value} }}",
-                            item = if is_given { "smelt_item" } else { "*smelt_item" },
+                            item = if is_given {
+                                "smelt_item"
+                            } else {
+                                "*smelt_item"
+                            },
                             hole = self.element_missing_value(dest_item_ty)?.delimited(),
                             value = value.delimited()
                         )
@@ -178,12 +183,13 @@ impl FunctionEmitter<'_> {
                     };
                     ("map", answer)
                 } else {
-                    ("flat_map", self.flattened_answer(call, function_ty, dest_item_ty)?)
+                    (
+                        "flat_map",
+                        self.flattened_answer(call, function_ty, dest_item_ty)?,
+                    )
                 };
                 let step = if takes_index {
-                    format!(
-                        ".enumerate().{method}(|(smelt_index, smelt_item)| {{ {answer} }})"
-                    )
+                    format!(".enumerate().{method}(|(smelt_index, smelt_item)| {{ {answer} }})")
                 } else {
                     format!(".{method}(|smelt_item| {{ {answer} }})")
                 };
@@ -232,7 +238,7 @@ impl FunctionEmitter<'_> {
 
     /// The arguments for a callback that takes an item and maybe its index: of the item
     /// `smelt_item` itself if it `is_given`, of a reference to one otherwise.
-    fn item_arguments(
+    pub(super) fn item_arguments(
         &self,
         function_ty: &FunctionType,
         item_ty: TypeId,
@@ -243,7 +249,12 @@ impl FunctionEmitter<'_> {
             let item = RustExpr::path("smelt_item");
             let by_reference = self.callback_param_is_shared_reference(function_ty, 0, param_ty);
             arguments.push(if by_reference && item_ty == param_ty {
-                if is_given { "&smelt_item" } else { "smelt_item" }.to_owned()
+                if is_given {
+                    "&smelt_item"
+                } else {
+                    "smelt_item"
+                }
+                .to_owned()
             } else {
                 let value = if is_given { item } else { item.cloned_value() };
                 let argument =
@@ -294,7 +305,10 @@ impl FunctionEmitter<'_> {
 
     /// The item that the loop over `list` just bound, if `list` is not made: the
     /// reference to it, or the item.
-    pub(super) fn walked_chain_item(&self, list: LocalId) -> Result<Option<(RustExpr, bool)>, EmitError> {
+    pub(super) fn walked_chain_item(
+        &self,
+        list: LocalId,
+    ) -> Result<Option<(RustExpr, bool)>, EmitError> {
         if self.walk_of_chain(list).is_none() {
             return Ok(None);
         }

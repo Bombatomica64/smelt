@@ -1,8 +1,8 @@
 //! Strings emission helpers.
 
 use super::*;
-use crate::runtime_demand::Need;
 use crate::emitter::list_chain::ListChain;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 /// The local a string slice binds its receiver's length to, read by both bounds.
@@ -2356,7 +2356,11 @@ impl FunctionEmitter<'_> {
         let texts = if is_text {
             chain.items.clone()
         } else {
-            let lent = if chain.is_lent { "" } else { "let smelt_item = &smelt_item; " };
+            let lent = if chain.is_lent {
+                ""
+            } else {
+                "let smelt_item = &smelt_item; "
+            };
             let text = self.join_item_text(item_ty, 0)?;
             format!("{}.map(|smelt_item| {{ {lent}{text} }})", chain.items)
         };
@@ -2364,7 +2368,11 @@ impl FunctionEmitter<'_> {
             let converts = if is_text { "" } else { ".map(JsString::from)" };
             format!("JsString::join({texts}{converts}, {separator})")
         } else {
-            let copies = if is_text && chain.is_lent { ".cloned()" } else { "" };
+            let copies = if is_text && chain.is_lent {
+                ".cloned()"
+            } else {
+                ""
+            };
             format!("{texts}{copies}.collect::<Vec<_>>().join({separator})")
         }))
     }

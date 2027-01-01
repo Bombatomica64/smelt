@@ -5,10 +5,10 @@ use serde_json::Value;
 use smelt_hir::{Symbol, SymbolInterner};
 
 use super::{ListChains, one_loop};
+use crate::BodyOwner;
 use crate::footprint::Footprint;
 use crate::list_borrow::ListBorrowFacts;
 use crate::test_programs::mir_of;
-use crate::BodyOwner;
 
 /// The cases, as `AnTT` reads them.
 const CASES: &str = include_str!(concat!(
@@ -48,7 +48,10 @@ fn the_shared_cases() -> Result<(), String> {
             .iter()
             .map(|piece| footprint(piece, &mut symbols))
             .collect();
-        let stops = case.get("stops").and_then(Value::as_bool).ok_or("no stops")?;
+        let stops = case
+            .get("stops")
+            .and_then(Value::as_bool)
+            .ok_or("no stops")?;
         let pieces: Vec<&Footprint> = pieces.iter().collect();
         assert_eq!(
             Some(one_loop(&pieces, stops)),
@@ -62,7 +65,9 @@ fn the_shared_cases() -> Result<(), String> {
 /// How many lists of `f`, given by its parameters, its answer and its body, need not
 /// exist, and how many loops walk one of them.
 fn saved(signature: &str, body: &str) -> Result<(usize, usize), String> {
-    let mir = mir_of(&format!("{PRELUDE}export function f{signature} {{ {body} }}"))?;
+    let mir = mir_of(&format!(
+        "{PRELUDE}export function f{signature} {{ {body} }}"
+    ))?;
     let (_, writes) = ListBorrowFacts::with_writes(&mir);
     let chains = ListChains::of(&mir, &writes);
     let function = mir
@@ -86,65 +91,189 @@ fn check(programs: &[(&str, &str, (usize, usize))]) -> Result<(), String> {
 #[test]
 fn callbacks_that_only_answer_are_one_loop() -> Result<(), String> {
     check(&[
-        ("(xs: number[]): number", "return xs.filter((x) => x > 2).map((x) => x * 2).reduce((a, x) => a + x, 0);", (2, 0)),
-        ("(xs: Row[]): string", "return xs.filter((r) => r.qty > 2).map((r) => r.name).join(',');", (2, 0)),
-        ("(xs: Row[]): number", "return xs.filter((r) => r.qty > 2).length;", (1, 0)),
-        ("(xs: Row[]): boolean", "return xs.filter((r) => r.qty > 2).length > 0;", (1, 0)),
-        ("(xs: Row[]): boolean", "return xs.map((r) => r.qty).some((q) => q > 2);", (1, 0)),
-        ("(xs: Row[]): boolean", "return xs.map((r) => r.qty).every((q) => q > 2);", (1, 0)),
-        ("(xs: Row[]): number", "return xs.map((r) => r.qty).find((q) => q > 2) ?? 0;", (1, 0)),
-        ("(xs: Row[]): number", "return xs.map((r) => r.qty).findIndex((q) => q > 2);", (1, 0)),
-        ("(xs: Row[]): number", "return Math.max(...xs.map((r) => r.qty));", (1, 0)),
-        ("(xs: number[][]): number[]", "return xs.flatMap((x) => x).filter((x) => x > 1);", (1, 0)),
-        ("(xs: number[], least: number): number[]", "return xs.filter((x, i) => i > least).map((x) => x + least);", (1, 0)),
+        (
+            "(xs: number[]): number",
+            "return xs.filter((x) => x > 2).map((x) => x * 2).reduce((a, x) => a + x, 0);",
+            (2, 0),
+        ),
+        (
+            "(xs: Row[]): string",
+            "return xs.filter((r) => r.qty > 2).map((r) => r.name).join(',');",
+            (2, 0),
+        ),
+        (
+            "(xs: Row[]): number",
+            "return xs.filter((r) => r.qty > 2).length;",
+            (1, 0),
+        ),
+        (
+            "(xs: Row[]): boolean",
+            "return xs.filter((r) => r.qty > 2).length > 0;",
+            (1, 0),
+        ),
+        (
+            "(xs: Row[]): boolean",
+            "return xs.map((r) => r.qty).some((q) => q > 2);",
+            (1, 0),
+        ),
+        (
+            "(xs: Row[]): boolean",
+            "return xs.map((r) => r.qty).every((q) => q > 2);",
+            (1, 0),
+        ),
+        (
+            "(xs: Row[]): number",
+            "return xs.map((r) => r.qty).find((q) => q > 2) ?? 0;",
+            (1, 0),
+        ),
+        (
+            "(xs: Row[]): number",
+            "return xs.map((r) => r.qty).findIndex((q) => q > 2);",
+            (1, 0),
+        ),
+        (
+            "(xs: Row[]): number",
+            "return Math.max(...xs.map((r) => r.qty));",
+            (1, 0),
+        ),
+        (
+            "(xs: number[][]): number[]",
+            "return xs.flatMap((x) => x).filter((x) => x > 1);",
+            (1, 0),
+        ),
+        (
+            "(xs: number[], least: number): number[]",
+            "return xs.filter((x, i) => i > least).map((x) => x + least);",
+            (1, 0),
+        ),
     ])
 }
 
 #[test]
 fn a_loop_takes_the_items_as_they_come() -> Result<(), String> {
     check(&[
-        ("(xs: Row[]): number", "let t = 0; for (const q of xs.map((r) => r.qty)) { if (q > 50) break; t += q; } return t;", (1, 1)),
-        ("(xs: Row[], out: string[]): void", "xs.filter((r) => r.qty > 2).forEach((r) => { out.push(r.name); });", (1, 1)),
+        (
+            "(xs: Row[]): number",
+            "let t = 0; for (const q of xs.map((r) => r.qty)) { if (q > 50) break; t += q; } return t;",
+            (1, 1),
+        ),
+        (
+            "(xs: Row[], out: string[]): void",
+            "xs.filter((r) => r.qty > 2).forEach((r) => { out.push(r.name); });",
+            (1, 1),
+        ),
         // The callback reads what the loop writes.
-        ("(xs: Row[]): number", "let t = 0; for (const q of xs.filter((r) => r.qty > t)) { t += q.qty; } return t;", (0, 0)),
-        ("(xs: Row[]): void", "for (const r of xs.filter((r) => r.qty > 2)) { r.qty = 0; }", (0, 0)),
+        (
+            "(xs: Row[]): number",
+            "let t = 0; for (const q of xs.filter((r) => r.qty > t)) { t += q.qty; } return t;",
+            (0, 0),
+        ),
+        (
+            "(xs: Row[]): void",
+            "for (const r of xs.filter((r) => r.qty > 2)) { r.qty = 0; }",
+            (0, 0),
+        ),
         // The loop adds to the list walked.
-        ("(xs: Row[]): void", "for (const r of xs.filter((r) => r.id > 2)) { xs.push(r); }", (0, 0)),
+        (
+            "(xs: Row[]): void",
+            "for (const r of xs.filter((r) => r.id > 2)) { xs.push(r); }",
+            (0, 0),
+        ),
     ])
 }
 
 #[test]
 fn one_callback_may_do_more() -> Result<(), String> {
     check(&[
-        ("(xs: Row[]): number[]", "return xs.filter((r) => r.qty > 2).map((r) => log(r));", (1, 0)),
-        ("(xs: Row[]): number", "return xs.map((r) => log(r)).filter((x) => x > 1).length;", (2, 0)),
-        ("(xs: Row[]): string", "return xs.filter((r) => check(r)).map((r) => r.name).join('-');", (2, 0)),
+        (
+            "(xs: Row[]): number[]",
+            "return xs.filter((r) => r.qty > 2).map((r) => log(r));",
+            (1, 0),
+        ),
+        (
+            "(xs: Row[]): number",
+            "return xs.map((r) => log(r)).filter((x) => x > 1).length;",
+            (2, 0),
+        ),
+        (
+            "(xs: Row[]): string",
+            "return xs.filter((r) => check(r)).map((r) => r.name).join('-');",
+            (2, 0),
+        ),
         // Two that print would take turns.
-        ("(xs: Row[]): boolean[]", "return xs.map((r) => log(r)).map((x) => { console.log(x); return true; });", (0, 0)),
+        (
+            "(xs: Row[]): boolean[]",
+            "return xs.map((r) => log(r)).map((x) => { console.log(x); return true; });",
+            (0, 0),
+        ),
         // `some` stops, and the rows after it would not be printed.
-        ("(xs: Row[]): boolean", "return xs.map((r) => log(r)).some((x) => x > 1);", (0, 0)),
+        (
+            "(xs: Row[]): boolean",
+            "return xs.map((r) => log(r)).some((x) => x > 1);",
+            (0, 0),
+        ),
         // The separator is read after the loop that writes it.
-        ("(xs: Row[]): string", "let s = ''; return xs.map((r) => { s = r.name; return r.name; }).join(s);", (0, 0)),
+        (
+            "(xs: Row[]): string",
+            "let s = ''; return xs.map((r) => { s = r.name; return r.name; }).join(s);",
+            (0, 0),
+        ),
     ])
 }
 
 #[test]
 fn what_one_writes_no_other_may_read() -> Result<(), String> {
     check(&[
-        ("(xs: Row[]): number[]", "return xs.filter((r) => r.qty > 2).map((r) => { r.qty = 9; return r.id; });", (0, 0)),
-        ("(xs: Row[]): number[]", "return xs.filter((r) => r.id > 2).map((r) => { r.qty = 9; return r.id; });", (1, 0)),
-        ("(xs: Row[]): number[]", "let n = 0; return xs.filter((r) => r.id > n).map((r) => { n = r.id; return r.id; });", (0, 0)),
-        ("(xs: number[]): number[]", "return xs.filter((x) => x > 2).map((x) => { xs.push(x); return x; });", (0, 0)),
-        ("(xs: Row[]): number[]", "return xs.filter((r) => r.id > seen).map((r) => { seen += 1; return r.id; });", (0, 0)),
+        (
+            "(xs: Row[]): number[]",
+            "return xs.filter((r) => r.qty > 2).map((r) => { r.qty = 9; return r.id; });",
+            (0, 0),
+        ),
+        (
+            "(xs: Row[]): number[]",
+            "return xs.filter((r) => r.id > 2).map((r) => { r.qty = 9; return r.id; });",
+            (1, 0),
+        ),
+        (
+            "(xs: Row[]): number[]",
+            "let n = 0; return xs.filter((r) => r.id > n).map((r) => { n = r.id; return r.id; });",
+            (0, 0),
+        ),
+        (
+            "(xs: number[]): number[]",
+            "return xs.filter((x) => x > 2).map((x) => { xs.push(x); return x; });",
+            (0, 0),
+        ),
+        (
+            "(xs: Row[]): number[]",
+            "return xs.filter((r) => r.id > seen).map((r) => { seen += 1; return r.id; });",
+            (0, 0),
+        ),
     ])
 }
 
 #[test]
 fn a_list_that_is_seen_is_made() -> Result<(), String> {
     check(&[
-        ("(xs: number[]): number", "return xs.filter((x) => x > 2).map((x, i, all) => x + all.length).length;", (1, 0)),
-        ("(xs: number[]): number[]", "const ys = xs.filter((x) => x > 2); return ys.map((y) => y + ys.length);", (0, 0)),
-        ("(xs: number[]): number[][]", "const ys = xs.filter((x) => x > 2); return [ys, ys.map((y) => y + 1)];", (0, 0)),
-        ("(xs: number[], g: (x: number) => number): number", "return xs.map(g).filter((x) => x > 1).length;", (1, 0)),
+        (
+            "(xs: number[]): number",
+            "return xs.filter((x) => x > 2).map((x, i, all) => x + all.length).length;",
+            (1, 0),
+        ),
+        (
+            "(xs: number[]): number[]",
+            "const ys = xs.filter((x) => x > 2); return ys.map((y) => y + ys.length);",
+            (0, 0),
+        ),
+        (
+            "(xs: number[]): number[][]",
+            "const ys = xs.filter((x) => x > 2); return [ys, ys.map((y) => y + 1)];",
+            (0, 0),
+        ),
+        (
+            "(xs: number[], g: (x: number) => number): number",
+            "return xs.map(g).filter((x) => x > 1).length;",
+            (1, 0),
+        ),
     ])
 }

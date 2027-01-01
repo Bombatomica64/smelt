@@ -179,9 +179,8 @@ impl Analysis<'_> {
                 }
             };
             if let Some(found) = statement {
-                if let Some(
-                    Rvalue::ListCallback { list, .. } | Rvalue::ListReduce { list, .. },
-                ) = found.value()
+                if let Some(Rvalue::ListCallback { list, .. } | Rvalue::ListReduce { list, .. }) =
+                    found.value()
                 {
                     walked.extend(list.local().filter(|local| self.is_list(body, *local)));
                 }

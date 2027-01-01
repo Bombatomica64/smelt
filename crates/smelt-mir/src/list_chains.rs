@@ -280,7 +280,10 @@ impl ListChains {
 
     /// The loops of `body` over such a list.
     pub fn walks_of(&self, body: BodyOwner) -> impl Iterator<Item = &ChainWalk> {
-        let of_body = self.walks.iter().filter(move |((owner, _), _)| *owner == body);
+        let of_body = self
+            .walks
+            .iter()
+            .filter(move |((owner, _), _)| *owner == body);
         of_body.map(|(_, walk)| walk)
     }
 }
@@ -387,8 +390,7 @@ impl<'a> Finder<'a> {
         let held = callback.local()?;
         let id = closure_in(self.body, held)?;
         let closure = self.mir.closure(id)?;
-        let Some(Type::Function(called)) =
-            self.mir.types.get(self.body.local_decl(held)?.ty)
+        let Some(Type::Function(called)) = self.mir.types.get(self.body.local_decl(held)?.ty)
         else {
             return None;
         };
