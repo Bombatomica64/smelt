@@ -1921,10 +1921,7 @@ impl ModuleBuilder<'_> {
     /// including those of the protocols it extends, each with the protocol
     /// that writes it; `None` when `name` is not an interface.
     fn protocol_members(&self, name: Symbol) -> Option<ProtocolMembers> {
-        let interface = self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Interface(interface) if interface.name == name => Some(interface),
-            _ => None,
-        })?;
+        let interface = self.protocol_item_named(name)?;
         let mut methods = interface.methods.iter().map(|method| (name, method.clone())).collect::<Vec<_>>();
         let mut attributes = interface
             .fields

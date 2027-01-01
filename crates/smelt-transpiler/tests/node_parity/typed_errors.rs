@@ -2,9 +2,11 @@
 
 use std::fs;
 
+use smelt_specialize::prereq::missing_prerequisite;
+
 use crate::common::{
-    TestResult, ensure, ensure_eq, node_runs_typescript, node_typescript_stdout_in_zone,
-    workspace_root,
+    NODE_ORACLE, TestResult, ensure, ensure_eq, node_runs_typescript,
+    node_typescript_stdout_in_zone, workspace_root,
 };
 use crate::{build_fixture, run_in_zone, verified_program};
 
@@ -79,7 +81,7 @@ fn printed_errors() -> TestResult {
         &expected,
     )?;
     if !node_runs_typescript() {
-        return Ok(());
+        return missing_prerequisite(name, NODE_ORACLE);
     }
     let borrowed: Vec<(&str, &str)> = files
         .iter()

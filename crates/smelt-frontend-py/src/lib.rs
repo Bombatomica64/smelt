@@ -42,10 +42,6 @@
     reason = "lowering helpers keep Result signatures to match adjacent fallible helpers"
 )]
 #![expect(
-    clippy::manual_contains,
-    reason = "type membership checks are kept uniform with other iterator predicates"
-)]
-#![expect(
     clippy::match_same_arms,
     reason = "separate Python AST variants are kept visible in match statements"
 )]

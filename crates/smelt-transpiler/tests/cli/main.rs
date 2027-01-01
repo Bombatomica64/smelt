@@ -20,10 +20,12 @@ mod common;
 
 mod array_copy_cli_tests;
 mod assertion_parity_tests;
+mod build_profile_cli_tests;
 mod call_attribution_cli_tests;
 mod check_cli_tests;
 mod class_hierarchy_cli_tests;
 mod class_members_cli_tests;
+mod columns_cli_tests;
 mod deferred_index_cli_tests;
 mod dynamic_semantics_cli_tests;
 mod erasure_cli_tests;

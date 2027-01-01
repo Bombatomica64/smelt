@@ -30,6 +30,7 @@ use super::body_analyses::BodyAnalyses;
 use super::call_decision::{self, CallDecisions};
 use super::carrier_use;
 use super::generic_decision::{GenericCandidates, GenericDecision};
+use crate::columns::{ListStorage, RefusedColumns};
 use crate::list_links::{self, SettledLinks};
 use crate::prepared::PreparedProgram;
 use crate::runtime_demand::{self, Need, RuntimeDemand};
@@ -67,6 +68,8 @@ pub(crate) struct RepresentationPlan {
     /// The parameters taken as a `&T`, and the locals that are views of an
     /// element.
     references: Rc<References>,
+    /// How lists of records are stored.
+    columns: Rc<ListStorage>,
     /// What each call decided under that set.
     calls: Rc<CallDecisions>,
     /// The type parameters told which absent value their `None` is.
@@ -74,6 +77,11 @@ pub(crate) struct RepresentationPlan {
 }
 
 impl RepresentationPlan {
+    /// The types marked `@columns` whose lists stay rows.
+    pub(crate) fn refused_columns(&self) -> &[RefusedColumns] {
+        self.columns.refused()
+    }
+
     /// Decide the plan of `mir`, a settled program with these `views` and
     /// [`references`]: once, in the order one answer needs another.
     ///
@@ -91,9 +99,11 @@ impl RepresentationPlan {
         mir: &Mir,
         views: &PlannedViews,
         (references, facts): (References, Facts),
+        kind: CrateKind,
     ) -> Result<Self, EmitError> {
         let mut undecided = EmitContext::new_with(mir, RuntimeDemand::default(), views)?;
         undecided.body_analyses = Rc::new(BodyAnalyses::with(facts));
+        undecided.columns = Rc::new(ListStorage::decide(mir, &undecided, kind));
         undecided.decide_generics(mir)?;
         let has_generics = runtime_demand::has_type_parameters(mir);
         if has_generics {
@@ -108,6 +118,7 @@ impl RepresentationPlan {
             carrying.generics = undecided.generics;
             carrying.generic_candidates = undecided.generic_candidates;
             carrying.body_analyses = undecided.body_analyses;
+            carrying.columns = Rc::new(ListStorage::decide(mir, &carrying, kind));
             carrying
         };
         let is_carried = context.demand.has(Need::Unknown);
@@ -224,6 +235,7 @@ impl RepresentationPlan {
             stored_shapes,
             body_analyses: context.body_analyses,
             references: Rc::default(),
+            columns: context.columns,
         })
     }
 
@@ -340,6 +352,7 @@ impl PlannedContext {
         context.generic_candidates = Rc::clone(&plan.candidates);
         context.body_analyses = Rc::clone(&plan.body_analyses);
         context.references = Rc::clone(&plan.references);
+        context.columns = Rc::clone(&plan.columns);
         context.demand = context.demand.union(plan.settled_needs());
         context
             .linked_functions

@@ -854,7 +854,7 @@ fn main() {
     let mut row: Vec<f64>;
     let mut i_1: usize;
     let mut len_1: usize;
-    let mut total: f64;
+    let mut total: usize;
     let mut k: usize;
     let mut j: usize;
     let mut x: JsString;
@@ -921,7 +921,7 @@ fn main() {
     }
     _smelt_tmp_29 = JsString::join(out.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_29)); };
-    total = 0.0;
+    total = 0;
     k = 0;
     loop {
     _smelt_tmp_31 = k < 3;
@@ -934,8 +934,7 @@ fn main() {
     _smelt_tmp_34 = k + 1;
     _smelt_tmp_35 = j < _smelt_tmp_34;
     if !(_smelt_tmp_35) { break; }
-    _smelt_tmp_63 = j as f64;
-    total = total + _smelt_tmp_63;
+    total = total + j;
     j = j + 1;
     }
     } else {
@@ -943,7 +942,8 @@ fn main() {
     k = k + 1;
     continue;
     }
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(total))); };
+    _smelt_tmp_63 = total as f64;
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_63))); };
     x = smelt_text!("outer").clone();
     x_1 = smelt_text!("inner").clone();
     let _ = { smelt_console_log(format_args!("{}", x_1)); };

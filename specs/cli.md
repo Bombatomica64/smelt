@@ -28,6 +28,7 @@ All commands accept `--manifest-path <path>` (defaults to `./Smelt.toml`).
 |--------------------------|------------------------------------------------------|--------------|
 | `smelt new <name>`       | Scaffold a new project                               | ✅ done       |
 | `smelt build`            | Run check, then HIR → MIR → codegen → emit Rust      | partial      |
+| `smelt tune`             | Build a program tuned to a recorded run              | ✅ done       |
 | `smelt check`            | Run the check pipeline; do not emit                  | partial      |
 | `smelt dump-hir <file>`  | Print HIR for a single source file                   | ✅ done       |
 | `smelt dump-mir <file>`  | Print MIR for a single source file                   | ✅ done       |
@@ -81,11 +82,25 @@ Run the check pipeline only on `<file>` (ignoring entries), produce its HIR, pre
 
 Same as above but lowers to MIR and pretty-prints.
 
+### `smelt tune [-- <args>]`
+
+Profile-guided optimization with rustc's own tools. Only for a program, not a library.
+
+1. Build the project as `smelt build` does.
+2. Build the generated crate in release mode so that it counts which code runs.
+3. Run it with `<args>`, or run the shell command of `--run`, which starts the program `$SMELT_PROGRAM` names. Use `--run` for a server and the load it gets: a program stopped by a signal keeps its counts too. The run, or the command, must end with status 0.
+4. Merge the counts with `llvm-profdata` into `<crate name>.profdata` beside `Smelt.toml` (`--recording <path>` for another place).
+5. Build the crate again from that file and print the program's path on stderr.
+
+`--recorded` skips steps 2 to 4 and builds from the file of an earlier run: commit it, and CI needs neither the run nor `llvm-profdata`. An old recording is safe. The compiler matches functions by name and shape: changed ones are built as usual, and a file it cannot read is a warning.
+
+`llvm-profdata` comes with `rustup component add llvm-tools`; the command says so when it is missing. Plain `cargo build` does not use the recording.
+
 ### `smelt clean`
 
 Remove `output.target` recursively. Prompt for confirmation if it contains files not produced by smelt (heuristic: files without the smelt-generated header). Skip prompt with `--force`.
 
-Produced by smelt: `.rs` files starting with the `@generated` header, `Cargo.toml`, `Cargo.lock`, `smelt-erasure.json` and `smelt-typedness.json` at the top of the target, and Cargo's `target/` inside it. Without a terminal there is no prompt: foreign files make the command fail and name `--force`. A target that is the project directory, or contains it, is refused even with `--force`.
+Produced by smelt: `.rs` files and `.cargo/config.toml` starting with the `@generated` header, `Cargo.toml`, `Cargo.lock`, `smelt-erasure.json` and `smelt-typedness.json` at the top of the target, and Cargo's `target/` inside it. Without a terminal there is no prompt: foreign files make the command fail and name `--force`. A target that is the project directory, or contains it, is refused even with `--force`.
 
 ## Manifest Loading
 

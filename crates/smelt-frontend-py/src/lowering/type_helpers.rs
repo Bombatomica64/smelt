@@ -66,33 +66,26 @@ impl ModuleBuilder<'_> {
         {
             return Some((*owner, attribute.ty));
         }
-        self.ctx.krate.items.iter().find_map(|item| {
-            let Item::Class(class) = item else {
-                return None;
-            };
-            if class.name != class_name {
-                return None;
-            }
-            class
-                .descriptors
-                .iter()
-                .find(|descriptor| descriptor.name == field)
-                .map(|descriptor| descriptor.read_ty)
-                .or_else(|| {
-                    class
-                        .fields
-                        .iter()
-                        .find(|class_field| class_field.name == field)
-                        .map(|class_field| class_field.ty)
-                })
-                .map(|ty| (class_name, ty))
-                .or_else(|| {
-                    class
-                        .program_bases()
-                        .into_iter()
-                        .find_map(|base| self.declared_field(base, field))
-                })
-        })
+        let class = self.class_item_named(class_name)?;
+        class
+            .descriptors
+            .iter()
+            .find(|descriptor| descriptor.name == field)
+            .map(|descriptor| descriptor.read_ty)
+            .or_else(|| {
+                class
+                    .fields
+                    .iter()
+                    .find(|class_field| class_field.name == field)
+                    .map(|class_field| class_field.ty)
+            })
+            .map(|ty| (class_name, ty))
+            .or_else(|| {
+                class
+                    .program_bases()
+                    .into_iter()
+                    .find_map(|base| self.declared_field(base, field))
+            })
     }
 
     /// Infer the element type of an index access on `receiver_ty`.

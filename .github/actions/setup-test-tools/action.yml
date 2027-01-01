@@ -39,3 +39,8 @@ runs:
         # must not fail the job.
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
         npm install --global "typescript@${{ steps.pins.outputs.typescript }}"
+
+    # `smelt tune` merges what a run recorded with the toolchain's llvm-profdata.
+    - name: Install llvm-profdata
+      shell: bash
+      run: rustup component add llvm-tools
