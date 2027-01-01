@@ -641,6 +641,14 @@ impl FunctionEmitter<'_> {
                 // a slot a nested base level stores keeps that level's
                 // declared ABI (`record_slot_abi`).
                 let default_ty = self.default_field_type(dest_ty, &field);
+                let is_absent = matches!(self.mir.types.get(default_ty), Some(Type::Optional(..)));
+                if is_absent
+                    && crate::presence_storage::is_presence_field(self.mir, class, field.name)
+                    && crate::presence_storage::omits_empty(self.mir, class, &field)
+                {
+                    parts.push(format!("{name}: {}", crate::presence_storage::ABSENT));
+                    continue;
+                }
                 let default =
                     if matches!(self.mir.types.get(field.ty), Some(Type::Generator { .. })) {
                         // The constructor stores the generator; until then the slot
@@ -654,11 +662,18 @@ impl FunctionEmitter<'_> {
                         )?
                         .into_string()
                     };
-                let at_slot_abi = self.record_field_value_at_slot_abi(default, dest_ty, &field)?;
+                let at_slot_abi =
+                    self.record_field_value_at_slot_abi(default.clone(), dest_ty, &field)?;
                 let stored = if default_ty == field.ty {
                     self.field_value_at_storage(at_slot_abi, dest_ty, &field)?
                 } else {
                     at_slot_abi
+                };
+                // The field says what an absent value would be of.
+                let stored = if is_absent && stored.as_str() == default {
+                    RustExpr::path("None")
+                } else {
+                    stored
                 };
                 let value = self.constructed_field(class, &field, stored);
                 parts.push(FieldInit::new(name, value.delimited()));

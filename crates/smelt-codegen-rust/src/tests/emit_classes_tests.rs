@@ -1245,7 +1245,7 @@ const failure = new ParseFailure('bad input');
         rust_items(&source, &["impl ParseFailure {"]),
         r#"impl ParseFailure {
 fn new(message: JsString) -> Self {
-let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: None::<SmeltUnknown> };
+let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None, cause: None };
 this.name = smelt_text!("TypeError").clone();
 this.message = message;
 this.stack = Some(smelt_text!("").clone());

@@ -283,7 +283,7 @@ pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 70] = [
+const BOUNDARY_MARKERS: [&str; 72] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -669,7 +669,13 @@ const BOUNDARY_MARKERS: [&str; 70] = [
     // never remove (the injected slot in each constructor's `this`
     // literal), which kept `Error` subclasses out of the zero-erasure
     // examples corpus.
+    //
+    // An error owns a `cause` only where its options gave one, so the field of
+    // an error class is stored as an optional one. These two markers are that
+    // declaration, its whole type included.
     boundary::ERROR_CAUSE_FIELD,
+    boundary::OPTIONAL_ERROR_CAUSE_FIELD,
+    boundary::KEPT_ERROR_CAUSE_FIELD,
     // Handing a value to the JSON serializer. `JSON.stringify` is specified
     // by ECMA-262, not by serde: an integral number has no fraction, a
     // non-finite number is `null`, an `undefined`/function/symbol property
