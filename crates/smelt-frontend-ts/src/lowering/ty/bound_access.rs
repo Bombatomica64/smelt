@@ -17,10 +17,16 @@
 //! Where a signature names `T[K]` nowhere, as `total<T, K extends keyof T>(rows: T[], key:
 //! K): number` does, the read is of any property.
 
-use oxc::ast::ast::{TSIndexedAccessType, TSType, TSTypeName};
-use oxc::span::Span;
+use std::collections::HashMap;
+
+use oxc::ast::ast::{
+    BindingPattern, ComputedMemberExpression, Expression, FormalParameter, Function,
+    TSIndexedAccessType, TSType, TSTypeName,
+};
+use oxc::span::{GetSpan, Span};
 use smelt_hir::{Type, TypeId};
 use smelt_ts_model::TsTypeKind;
+use smelt_ts_model::model::TsDeferredKind;
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::support::source_spelling;
@@ -142,6 +148,62 @@ impl ModuleBuilder<'_> {
             }
         };
         self.bound_access(name(object)?, name(key)?)
+    }
+
+    /// The parameters of `function` typed as the keys of one of its type parameters,
+    /// `key: keyof T` and `key: K` for `K extends keyof T`, each with the name of that.
+    pub(in crate::lowering) fn keys_among_parameters(
+        &self,
+        function: &Function<'_>,
+    ) -> HashMap<String, String> {
+        let Some(facts) = self.ts_facts else {
+            return HashMap::new();
+        };
+        let kind = |id| facts.types.get(id).map(|ty| &ty.kind);
+        let named = |parameter: &FormalParameter<'_>| {
+            let BindingPattern::BindingIdentifier(name) = &parameter.pattern else {
+                return None;
+            };
+            let written = parameter.type_annotation.as_ref()?.type_annotation.span();
+            let own = facts.type_node_id_at(&self.path, written.start, written.end)?;
+            let keys = match kind(own)? {
+                TsTypeKind::TypeParameter { constraint, .. } => kind((*constraint)?)?,
+                keys => keys,
+            };
+            let TsTypeKind::Deferred(TsDeferredKind::Index(object)) = keys else {
+                return None;
+            };
+            let TsTypeKind::TypeParameter { name: object, .. } = kind(*object)? else {
+                return None;
+            };
+            Some((name.name.to_string(), object.clone()))
+        };
+        function.params.items.iter().filter_map(named).collect()
+    }
+
+    /// Whether `member` is `row[key]` for a `row` of a type parameter `T` and a parameter
+    /// `key` that is a key of `T`, in the body made for one `T`.
+    ///
+    /// Each call of that body gives the name of a property that `T` declares, or goes
+    /// elsewhere (`smelt-mir/src/lower/passes/tested_keys.rs`). So the access is typed also
+    /// where an object may own other properties (`HirCtx::closed_records`).
+    pub(in crate::lowering) fn is_by_key_parameter(
+        &self,
+        member: &ComputedMemberExpression<'_>,
+    ) -> bool {
+        let Expression::Identifier(key) = member.expression.get_inner_expression() else {
+            return false;
+        };
+        let (Some(of), Some(facts)) = (self.key_parameters.get(key.name.as_str()), self.ts_facts)
+        else {
+            return false;
+        };
+        let object = member.object.span();
+        let ty = facts.type_id_at(&self.path, object.start, object.end);
+        let ty = ty.and_then(|id| facts.types.get(id));
+        ty.is_some_and(
+            |own| matches!(&own.kind, TsTypeKind::TypeParameter { name, .. } if name == of),
+        )
     }
 
     /// The names of the properties of a record of type `record` that a key of the type

@@ -2250,6 +2250,10 @@ impl RuntimeDemand {
                 if class_read_with_a_runtime_key(mir, locals, place) {
                     self.add(Need::Unknown);
                 }
+                // The key may be that of a property the type does not declare.
+                if mir.reads_open_records && class_with_a_text_key(mir, locals, place) {
+                    self.add(Need::KeptKeys);
+                }
                 // An erased value may be a function, whose closure records its
                 // own `length` and `name`. A program that never reads one pays
                 // nothing.

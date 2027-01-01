@@ -811,6 +811,7 @@ impl ModuleBuilder<'_> {
             self.note_instance_texts(function, &made.function, bodies);
         }
         self.named_accesses.clear();
+        self.key_parameters.clear();
         self.pop_type_parameter_scope();
         // A kept body holds no erased value, so what lowering it recorded
         // erased is not in the program.
@@ -862,6 +863,7 @@ impl ModuleBuilder<'_> {
             })
         });
         self.named_accesses = accesses.collect();
+        self.key_parameters = self.keys_among_parameters(function);
         // The caller's own, which no name of the declaration means.
         for param in &signature.type_params {
             let ty = self

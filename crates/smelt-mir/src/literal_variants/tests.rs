@@ -851,6 +851,102 @@ fn written(case: &Case) -> String {
     )
 }
 
+/// What the tests of `T[K]` start with: a generic reader, and two records with an `id` each.
+const COLUMN: &str = "interface Sale { id: number; name: string; qty: number }
+interface Town { name: string; id: string; people: number }
+function column<T, K extends keyof T>(rows: T[], key: K): T[K][] { return rows.map((row) => row[key]); }
+";
+
+/// The types of the parameter `key` in the bodies of `body` after [`COLUMN`], each once.
+fn column_keys(body: &str) -> BTreeSet<String> {
+    answers(&program(&format!("{COLUMN}{body}")), "key")
+        .into_iter()
+        .collect()
+}
+
+/// A body made for one type of record has its own names, though all are written at one
+/// place of the source.
+#[test]
+fn each_body_of_a_generic_function_has_its_own_names() {
+    let found = column_keys(
+        "export function f(sales: Sale[], towns: Town[]): void {
+  console.log(column(sales, 'qty'), column(sales, 'name'), column(towns, 'name'), column(towns, 'people'));
+}",
+    );
+    for names in ["id|qty", "name", "id|name", "people"] {
+        assert!(found.contains(names), "no key is `{names}`: {found:?}");
+    }
+}
+
+/// A list of names is a list of their enum.
+#[test]
+fn a_list_of_keys_is_one_of_an_enum() {
+    check(
+        "export function f(row: { id: number; name: string }): void {
+  const keys: (keyof typeof row)[] = ['id', 'name'];
+  for (const key of keys) console.log(row[key]);
+}",
+        "keys",
+        "[id|name]",
+    );
+}
+
+/// How many calls of a body of the function `name` there are in `mir`: of those whose last
+/// parameter is an enum, and of the others.
+fn calls_by_key(mir: &Mir, name: &str) -> (usize, usize) {
+    let settled = settled(mir);
+    let (mut typed, mut other) = (0, 0);
+    for block in settled.bodies().flat_map(|body| body.blocks) {
+        let Some(crate::Terminator::Call {
+            callee: crate::Callee::Static(function, _),
+            ..
+        }) = &block.terminator
+        else {
+            continue;
+        };
+        let Some(called) = settled.function(*function) else {
+            continue;
+        };
+        let is_named = settled
+            .symbols
+            .get(called.name)
+            .is_some_and(|own| own.starts_with(name));
+        if !is_named {
+            continue;
+        }
+        let key = called
+            .params
+            .last()
+            .and_then(|key| called.locals.get(key.index()));
+        if key.is_some_and(|own| matches!(settled.types.get(own.ty), Some(Type::Variants(_)))) {
+            typed += 1;
+        } else {
+            other += 1;
+        }
+    }
+    (typed, other)
+}
+
+/// A key that may be any text is tested at the call: the typed body keeps its enum, and a
+/// text that names no field of the type goes to the other one. A key that is shown to be a
+/// name is not tested.
+#[test]
+fn a_key_from_outside_is_tested_at_the_call() {
+    let named = program(&format!(
+        "{COLUMN}export function f(sales: Sale[], all: boolean): void {{
+  const key = all ? 'id' : 'qty';
+  console.log(column(sales, key));
+}}"
+    ));
+    assert_eq!(calls_by_key(&named, "column"), (1, 0));
+    let outside = program(&format!(
+        "{COLUMN}export function f(sales: Sale[], text: string): void {{
+  console.log(column(sales, 'id'), column(sales, JSON.parse(text) as 'qty'));
+}}"
+    ));
+    assert_eq!(calls_by_key(&outside, "column"), (2, 1));
+}
+
 /// The shared cases of `proofs/cases/variants.json`, which `AnTT` runs on the model that
 /// `proofs/src/Variants.antt` proves.
 #[test]

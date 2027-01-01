@@ -2320,6 +2320,9 @@ struct ModuleBuilder<'ctx> {
     instance_wants: Option<decls::overload_bodies::Wanted>,
     /// What each `T[K]` is in the body being lowered (`ty/bound_access.rs`).
     named_accesses: Vec<ty::bound_access::NamedAccess>,
+    /// The parameters of that body that are keys of a type parameter, with its name
+    /// (`ty/bound_access.rs`).
+    key_parameters: HashMap<String, String>,
     /// Whose body is being lowered.
     lowered: decls::overload_bodies::LoweredBody,
     /// The items a function expression was lifted to: each belongs to the body

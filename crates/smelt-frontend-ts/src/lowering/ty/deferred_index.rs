@@ -456,7 +456,18 @@ impl ModuleBuilder<'_> {
         if self.is_open_record(object) {
             return None;
         }
+        self.named_record_read_type(object, key)
+    }
+
+    /// [`Self::keyof_record_read_type`] where `key` is known to name a property that the
+    /// type declares, whatever others the object owns ([`Self::is_by_key_parameter`]).
+    pub(in crate::lowering) fn named_record_read_type(
+        &mut self,
+        object: TypeId,
+        key: TypeId,
+    ) -> Option<TypeId> {
         let read = self.declared_properties_type(object, key)?;
+        self.ctx.krate.reads_open_records |= self.is_open_record(object);
         let entry = (object, read);
         if !self.ctx.krate.keyed_record_reads.contains(&entry) {
             self.ctx.krate.keyed_record_reads.push(entry);

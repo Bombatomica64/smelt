@@ -35,8 +35,8 @@
 //! property, and the read answers what the object holds. A key that still names no
 //! field here answers `undefined` where the read type has room for it, and throws a
 //! `TypeError` with the key where it has none. Where the program writes a record at a
-//! text key (`Need::KeptKeys`), a live object may have kept a property under it, and the
-//! read asks the object first.
+//! text key, or reads an open one here at such a key (`Need::KeptKeys`), a live object
+//! may hold a property under it, and the read asks the object first.
 //!
 //! # A key that is an enum
 //!

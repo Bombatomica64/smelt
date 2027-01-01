@@ -114,6 +114,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             settled_slots: HashMap::new(),
             instance_wants: None,
             named_accesses: Vec::new(),
+            key_parameters: HashMap::new(),
             lowered: crate::lowering::decls::overload_bodies::LoweredBody::Declaration,
             lifted_functions: HashSet::new(),
             unsettled_calls: (Vec::new(), 0..0),
