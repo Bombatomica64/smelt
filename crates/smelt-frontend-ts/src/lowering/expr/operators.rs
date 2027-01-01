@@ -1184,7 +1184,17 @@ impl ModuleBuilder<'_> {
                 })
             }
         };
-        Ok(self.delete_key_of((dict, key), true, span, body))
+        let throws = self.delete_throws(source_span);
+        Ok(self.delete_key_of((dict, key), throws, span, body))
+    }
+
+    /// Whether the `delete` at `span` throws for a property that stays, as strict
+    /// code does.
+    pub(in crate::lowering) fn delete_throws(&self, span: oxc::span::Span) -> bool {
+        self.ctx
+            .module_graph
+            .module(&self.module_key)
+            .is_none_or(|module| module.is_strict_at(span))
     }
 
     /// Remove `key` from `dict`, both evaluated. With `throws`, a property that stays

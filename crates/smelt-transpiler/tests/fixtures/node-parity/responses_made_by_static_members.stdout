@@ -22,6 +22,12 @@ ok
 a=1; b=2; c [ [ 'cookie', 'a=1; b=2; c' ], [ 'x', '1, 2' ] ] Headers { cookie: 'a=1; b=2; c', x: '1, 2' }
 [ 200, 200 ]
 5 http://a/
+TypeError
+RangeError
+RangeError
+201
+TypeError
+RangeError
 { a: 1 } default Response {
   status: 200,
   statusText: '',

@@ -52,3 +52,8 @@ try { sealed.delete("location"); } catch { kept += 1; }
 try { Response.redirect("/rel"); } catch { kept += 1; }
 try { new Response("x", { status: 1 }); } catch { kept += 1; }
 console.log(kept, sealed.get("location"));
+for (const status of [204, 99, 600, 201]) {
+  try { console.log(new Response("x", { status }).status); } catch (error) { console.log((error as Error).name); }
+}
+try { new Response("x", { status: 204 }); } catch (error) { console.log((error as Error).name); }
+try { new Response("x", { status: 42 }); } catch (error) { console.log((error as Error).name); }

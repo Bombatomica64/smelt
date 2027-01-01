@@ -74,6 +74,7 @@ mod prototype_members;
 mod recursive_aliases;
 mod reflect_calls;
 mod replaced_classes;
+mod strict_code;
 #[doc(hidden)]
 pub mod test_support;
 mod type_declarations;

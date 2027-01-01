@@ -84,3 +84,10 @@ fn a_removed_property_is_gone_from_every_view() -> TestResult {
 fn deleting_a_property_that_stays_throws() -> TestResult {
     verify_node_parity("deleted_properties_that_stay")
 }
+
+/// A file without an `import` or an `export` is a script: only its class bodies and
+/// its `"use strict"` functions are strict.
+#[test]
+fn a_script_deletes_strictly_where_it_says_so() -> TestResult {
+    verify_node_parity("strict_code_of_a_script")
+}

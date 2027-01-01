@@ -475,6 +475,7 @@ const response = new Response("hello", { status: 201, statusText: "Created" });
                 status,
                 status_text,
                 headers,
+                ..
             } => Some((
                 body.is_some(),
                 status.is_some(),

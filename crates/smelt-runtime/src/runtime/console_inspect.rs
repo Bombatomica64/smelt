@@ -293,8 +293,10 @@ fn smelt_inspect_key(key: &str) -> String {
     if identifier { key.to_owned() } else { smelt_inspect_quote(key) }
 }
 
+// @smelt:if js_string
 /// Whether `key` is one the program gave its object, and no marker of the runtime's.
 fn smelt_is_shown_key(key: &JsString) -> bool { !key.eq_str_prefix("__smelt")/*@if symbol*/ || smelt_inspect_symbol_key(&key.to_string_lossy()).is_some()/*@end*/ }
+// @smelt:end
 
 // @smelt:if symbol
 /// `Symbol(s)`, when `key` is the key a symbol is stored under.

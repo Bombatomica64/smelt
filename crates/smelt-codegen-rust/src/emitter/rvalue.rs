@@ -651,6 +651,7 @@ impl FunctionEmitter<'_> {
                 status,
                 status_text,
                 headers,
+                ..
             } => self.response_new_expr(
                 *op,
                 body.as_ref(),

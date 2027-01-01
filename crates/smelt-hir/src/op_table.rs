@@ -1429,6 +1429,8 @@ macro_rules! op_group_transcribed {
             ResponseNew {
                 // Which of them the source writes.
                 op: [$crate::ResponseMaking],
+                // Whether making it can throw: what it is given may be refused.
+                throws: [bool],
                 // The body argument, when the source passed one.
                 body: opt,
                 // `init.status`, when the init literal set it.
@@ -1438,7 +1440,7 @@ macro_rules! op_group_transcribed {
                 // `init.headers`, when the init literal set it.
                 headers: opt,
             }
-                fallible(status.is_some() || matches!(op, $crate::ResponseMaking::Json | $crate::ResponseMaking::Redirect))
+                fallible(*throws)
                 call(format!("@response_{op}"))
                 => (
                     {
@@ -1454,6 +1456,9 @@ macro_rules! op_group_transcribed {
                         }
                         if let Some(headers) = headers {
                             parts.push(format!("headers={headers}"));
+                        }
+                        if *throws {
+                            parts.push("throws".to_owned());
                         }
                         if parts.is_empty() {
                             format!("response_{op}")

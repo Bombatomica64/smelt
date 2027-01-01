@@ -86,6 +86,31 @@ impl InitFields {
     }
 }
 
+/// Whether `status` is written as a number a `Response` can be made with, given
+/// `content`: 200 to 599, and a body for none of 204, 205 and 304.
+fn is_allowed_status(
+    body: &Body,
+    status: smelt_hir::ExprId,
+    content: Option<smelt_hir::ExprId>,
+) -> bool {
+    let literal = |id: smelt_hir::ExprId| match &body.exprs.get(id.0 as usize)?.kind {
+        ExprKind::Literal(literal) => Some(literal),
+        _ => None,
+    };
+    let Some(&smelt_hir::Literal::Float(code)) = literal(status) else {
+        return false;
+    };
+    let has_body = content.is_some_and(|content| {
+        !matches!(
+            literal(content),
+            Some(smelt_hir::Literal::None | smelt_hir::Literal::Undefined)
+        )
+    });
+    (200.0..600.0).contains(&code)
+        && code.fract() == 0.0
+        && !(has_body && [204.0, 205.0, 304.0].contains(&code))
+}
+
 /// The global name that rebinding in source hides modeled class `class`, or `None`
 /// when no source declaration can stand for the class.
 const fn modeled_class_global(class: smelt_stdlib::StdlibClass) -> Option<&'static str> {
@@ -319,9 +344,9 @@ impl ModuleBuilder<'_> {
             span: self.span(call.span.start, call.span.end),
         });
         Ok(Some(match op {
-            smelt_hir::UrlSearchParamsOp::Keys
-            | smelt_hir::UrlSearchParamsOp::Values
-            | smelt_hir::UrlSearchParamsOp::Entries => self.snapshot_iterator(answered, body),
+            UrlSearchParamsOp::Keys | UrlSearchParamsOp::Values | UrlSearchParamsOp::Entries => {
+                self.snapshot_iterator(answered, body)
+            }
             _ => answered,
         }))
     }
@@ -683,11 +708,15 @@ impl ModuleBuilder<'_> {
             )?;
         }
         let ty = self.response_type();
+        let status = fields.take("status");
+        let throws = op == ResponseMaking::Json
+            || status.is_some_and(|status| !is_allowed_status(body, status, content));
         Ok(body.push_expr(Expr {
             kind: ExprKind::ResponseNew {
                 op,
+                throws,
                 body: content,
-                status: fields.take("status"),
+                status,
                 status_text: fields.take("statusText"),
                 headers: fields.take("headers"),
             },
@@ -724,6 +753,7 @@ impl ModuleBuilder<'_> {
                 body.push_expr(Expr {
                     kind: ExprKind::ResponseNew {
                         op: ResponseMaking::Redirect,
+                        throws: true,
                         body: Some(url),
                         status,
                         status_text: None,

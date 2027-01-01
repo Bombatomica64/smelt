@@ -175,7 +175,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::DictRemoveKey {
                 dict,
                 key,
-                throws: true,
+                throws: self.delete_throws(unary.span),
             },
             ty: bool_ty,
             span,
