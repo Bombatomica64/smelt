@@ -6,6 +6,13 @@
 //! a `"use strict"` directive begins
 //! (<https://tc39.es/ecma262/#sec-strict-mode-code>).
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "parsing a module calls it; `pub` here would be an unreachable_pub"
+)]
+
+use std::path::Path;
+
 use oxc::ast::ast::{ArrowFunctionExpression, Class, Function};
 use oxc::ast_visit::{Visit, walk};
 use oxc::parser::ParserReturn;
@@ -21,7 +28,9 @@ impl StrictCode {
     pub(crate) fn of(parsed: &ParserReturn<'_>, path: &str) -> Self {
         let program = &parsed.program;
         if parsed.module_record.has_module_syntax
-            || path.ends_with(".mts")
+            || Path::new(path)
+                .extension()
+                .is_some_and(|extension| extension == "mts")
             || program.has_use_strict_directive()
         {
             return Self(Vec::from([program.span]));

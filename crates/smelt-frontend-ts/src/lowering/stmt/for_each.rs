@@ -58,10 +58,9 @@ impl ModuleBuilder<'_> {
             ty: Self::local_ty(body, source),
             span,
         });
-        let iter = match self.host_items(op, collection, span, body) {
-            Some(items) => items,
-            None => self.collection_iterator(op, collection, span, body),
-        };
+        let iter = self
+            .host_items(op, collection, span, body)
+            .unwrap_or_else(|| self.collection_iterator(op, collection, span, body));
         let item = body.push_local(LocalDecl {
             name: Some(item_name),
             ty: item_ty,

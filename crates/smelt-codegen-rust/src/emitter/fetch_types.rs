@@ -799,7 +799,7 @@ impl FunctionEmitter<'_> {
             );
             let value = self.operand_expr(text)?;
             let body_text = if is_optional {
-                value.delimited().to_string()
+                value.delimited().to_owned()
             } else {
                 format!("Some({})", value.delimited())
             };
