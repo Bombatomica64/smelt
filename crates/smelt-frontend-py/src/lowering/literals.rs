@@ -2458,7 +2458,11 @@ impl ModuleBuilder<'_> {
             ExprKind::PythonDictRead { dict, key } => match self.ctx.krate.types.get(Self::expr_ty(body, dict)) {
                 Some(&Type::Dict(key_ty, _)) => {
                     let given = self.tuple_at_slot(key, key_ty, body)?;
-                    (dict, self.numbers_at_slot(given, key_ty, body)?)
+                    let number = self.numbers_at_slot(given, key_ty, body)?;
+                    // A key of no static type goes in as any value does: it is one of
+                    // the dict's type, or raises.
+                    let is_untyped = self.holds_python_value(Self::expr_ty(body, number));
+                    (dict, if is_untyped { self.at_dynamic_slot(number, key_ty, body)? } else { number })
                 }
                 _ => (dict, key),
             },
@@ -2485,7 +2489,8 @@ impl ModuleBuilder<'_> {
             return read;
         };
         let given_ty = Self::expr_ty(body, key);
-        if !self.holds_float(slot) || !self.has_int_at_float(given_ty, slot) {
+        let is_converted = (self.holds_float(slot) && self.has_int_at_float(given_ty, slot)) || (given_ty != slot && self.holds_python_value(given_ty));
+        if !is_converted {
             return read;
         }
         let dict_name = self.bind_temporary(dict, span, body, block);

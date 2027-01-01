@@ -621,7 +621,7 @@ impl ModuleBuilder<'_> {
                     && !members.iter().any(|member| matches!(types.get(*member), Some(Type::Union(_))));
                 Step::found_or_into(!is_printed)
             }
-            Type::Tuple(items) => Step::found_or_into(items.len() > 6),
+            Type::Tuple(items) => Step::found_or_into(items.len() > 12),
             Type::Class { .. } if self.py_collection_item_type(part).is_some() || self.is_read_as_items(part) => Step::Into,
             Type::Class { name, .. } if self.repr_being_written == Some(*name) => Step::Past,
             Type::Class { .. } if self.is_protocol_value(part) || self.library_class_of(part).is_some() => Step::Past,

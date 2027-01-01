@@ -697,11 +697,31 @@ impl FunctionEmitter<'_> {
         if operand_ty == key_ty {
             return self.value_at_type(key, key_ty);
         }
-        if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
-            let key_text = self.operand_expr(key)?;
-            return self.property_key_to_string_expr(&key_text, operand_ty);
+        self.stored_key_expr(key, key_ty)
+    }
+
+    /// Whether a key of type `source` is stored in a dictionary keyed by `key_ty` as the
+    /// text JavaScript names a property by.
+    ///
+    /// Python has no such text: a value is a key at the type the dictionary declares, or
+    /// it raises `TypeError` there, as in every other typed slot.
+    pub(super) fn key_is_property_text(&self, source: TypeId, key_ty: TypeId) -> bool {
+        self.mir.types.get(key_ty).is_some_and(Type::is_text)
+            && (source == key_ty || self.function.language != Language::Python)
+    }
+
+    /// The key `key` as a dictionary keyed by `key_ty` stores it.
+    pub(super) fn stored_key_expr(
+        &self,
+        key: &Operand,
+        key_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let source = self.operand_ty(key)?;
+        if self.key_is_property_text(source, key_ty) {
+            self.property_key_to_string_expr(&self.operand_expr(key)?, source)
+        } else {
+            self.value_at_type(key, key_ty)
         }
-        self.value_at_type(key, key_ty)
     }
 
     /// Render a dictionary key for an argument position spelled `&K`.

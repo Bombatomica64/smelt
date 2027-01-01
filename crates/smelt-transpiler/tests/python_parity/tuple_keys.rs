@@ -49,3 +49,10 @@ fn empty_tuples() -> TestResult {
         "`tuple[()]` should not be the type of `None`",
     )
 }
+
+/// Behaviour, against `CPython`: tuples of seven to twelve items printed, held in an
+/// `Any`, written as JSON and used as keys, which was Rust that did not compile.
+#[test]
+fn long_tuples() -> TestResult {
+    verified_program("long_tuples").map(drop)
+}

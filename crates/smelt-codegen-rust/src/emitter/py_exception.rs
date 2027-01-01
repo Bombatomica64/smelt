@@ -164,7 +164,7 @@ impl FunctionEmitter<'_> {
             | Type::PyValue
             | Type::None(_) => Step::Past,
             Type::Optional(..) | Type::List(_) => Step::Into,
-            Type::Tuple(items) => Step::found_or_into(items.len() > 6),
+            Type::Tuple(items) => Step::found_or_into(items.len() > 12),
             Type::Union(_) => self
                 .concrete_union_members(part)
                 .filter(|_| self.context.demand().has(Need::PyJsonDumps))

@@ -231,9 +231,18 @@ impl ModuleBuilder<'_> {
         let span = self.span(iterable.range());
         // What says its own type is any iterable of the items, not a list of them.
         let says_its_type = matches!(iterable, Expr::Name(_) | Expr::Attribute(_) | Expr::StringLiteral(_) | Expr::FString(_));
-        let hint = item.filter(|_| !says_its_type).map(|element| self.intern_type(Type::List(element)));
-        let written = self.expression_with_hint(iterable, body, hint)?;
-        let value = self.iterable_as_list(written, body);
+        // Each item that a generator or a call gives is read, not the whole of them.
+        let gives_untyped = iterable.is_call_expr()
+            && self.empty_container(iterable).is_none()
+            && self.display_item_type(iterable).is_none_or(|ty| self.holds_python_value(ty));
+        let written = if iterable.is_generator_expr() || gives_untyped {
+            self.drained_iterable(iterable, body)?
+        } else {
+            let hint = item.filter(|_| !says_its_type).map(|element| self.intern_type(Type::List(element)));
+            self.expression_with_hint(iterable, body, hint)?
+        };
+        let steps = self.iterable_as_list(written, body);
+        let value = self.generator_as_list(steps, body).unwrap_or(steps);
         let value_ty = Self::expr_ty(body, value);
         let list = match self.ctx.krate.types.get(value_ty).cloned() {
             Some(Type::List(_)) => value,

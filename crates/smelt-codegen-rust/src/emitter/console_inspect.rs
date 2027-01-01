@@ -929,7 +929,7 @@ impl FunctionEmitter<'_> {
             Type::PyInt | Type::PyValue => Step::Past,
             scalar if is_printed_scalar(scalar) => Step::Past,
             Type::Optional(..) | Type::List(_) | Type::Set(_) | Type::Dict(..) => Step::Into,
-            Type::Tuple(items) => Step::found_or_into(items.len() > 6),
+            Type::Tuple(items) => Step::found_or_into(items.len() > 12),
             Type::Union(members) => {
                 let is_printed = self.concrete_union_members(part).is_some()
                     && (crate::stdlib::is_python(self.mir)

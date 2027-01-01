@@ -1578,6 +1578,14 @@ smelt_py_typed_tuple!(3: A smelt_a, B smelt_b, C smelt_c);
 smelt_py_typed_tuple!(4: A smelt_a, B smelt_b, C smelt_c, D smelt_d);
 smelt_py_typed_tuple!(5: A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e);
 smelt_py_typed_tuple!(6: A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f);
+// @smelt:if long_tuple
+smelt_py_typed_tuple!(7: A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g);
+smelt_py_typed_tuple!(8: A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h);
+smelt_py_typed_tuple!(9: A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i);
+smelt_py_typed_tuple!(10: A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j);
+smelt_py_typed_tuple!(11: A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j, K smelt_k);
+smelt_py_typed_tuple!(12: A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j, K smelt_k, L smelt_l);
+// @smelt:end
 
 //~ A function read back at its own callable type is itself. At another one
 //~ (`Callable` does not say that a function raises) it is called through its

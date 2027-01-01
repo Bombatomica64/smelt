@@ -106,6 +106,7 @@ mod union_type_arguments;
 mod unset_attributes;
 mod untyped_instances;
 mod untyped_items;
+mod untyped_keys;
 mod value_positions;
 mod walked_objects;
 mod wider_names;

@@ -132,17 +132,18 @@ pub fn dict_key_uses_js_key_map(types: &TypeInterner, key_ty: TypeId) -> bool {
             | Type::Function(_)
             | Type::Generator { .. }
             | Type::GeneratorResult { .. }
-            | Type::Class { .. },
+            | Type::Class { .. }
+            | Type::None(_),
         )
         | None => true,
-        Some(Type::None(_)) => false,
     }
 }
 
-/// Whether `ty` is an `int` or a `str` of a Python program, whose dicts are all
-/// shared by their aliases: one keyed by `int | str` or `str | None` too.
+/// Whether `ty` is an `int`, a `str` or a `bool` of a Python program, whose dicts are all
+/// shared by their aliases: one keyed by `int | str` or `bool | None` too. No JavaScript
+/// object has a key of type `boolean | undefined`.
 fn is_python_scalar(types: &TypeInterner, ty: TypeId) -> bool {
-    matches!(types.get(ty), Some(Type::PyInt | Type::PyStr))
+    matches!(types.get(ty), Some(Type::PyInt | Type::PyStr | Type::Bool))
 }
 
 /// Whether a value of type `ty` is or holds one only a Python program has.

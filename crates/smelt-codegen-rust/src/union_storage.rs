@@ -62,17 +62,11 @@ fn arm_step(mir: &Mir, kind: &Type, is_generic_arm: &dyn Fn(Symbol) -> bool) -> 
         | Type::Tuple(_)
         | Type::Function(_)
         | Type::GeneratorResult { .. }) => {
-            // A key type of only `None` is what a `{}` that nothing fills has, and
-            // no Rust type says which dictionary that is.
-            let is_never_filled = matches!(container, Type::Dict(key, _) if matches!(mir.types.get(*key), Some(Type::None(_))));
             let may_be_absent = crate::stdlib::is_python(mir)
                 || matches!(
                     container,
                     Type::List(_) | Type::Set(_) | Type::Dict(_, _) | Type::JsMap(_, _)
                 );
-            if is_never_filled {
-                return Step::Found;
-            }
             concrete_parts(mir, container.children(), may_be_absent)
         }
         Type::Generator {

@@ -128,6 +128,9 @@ declare_needs! {
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
     /// elements, which only a program with such a tuple type needs.
     WideTuple,
+    /// What Python asks of every value (`repr`, `json`, a place in an `Any`) for tuples
+    /// of seven to twelve elements.
+    LongTuple,
     /// JavaScript `symbol` values and property-key records (`SmeltSymbol`,
     /// `SmeltPropKey`).
     Symbol,
@@ -2533,7 +2536,12 @@ impl RuntimeDemand {
                 Type::PyValue => self.add(Need::PyValue),
                 // A JavaScript string is a `JsString` wherever it is spelled.
                 Type::String => self.add(Need::JsString),
-                Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),
+                Type::Tuple(items) if items.len() >= 3 => {
+                    self.add(Need::WideTuple);
+                    if items.len() > 6 {
+                        self.add(Need::LongTuple);
+                    }
+                }
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
                 Type::Variants(_) => self.add(Need::Variants),
                 Type::Dict(key, _) if record_keys.use_smelt_record(&mir.types, *key) => {
