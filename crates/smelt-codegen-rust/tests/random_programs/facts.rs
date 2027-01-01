@@ -38,6 +38,16 @@ use crate::pipeline::{Built, Source, check, lower, optimized, optimized_up_to, p
 /// What a program prints in front of a fact that does not hold.
 pub(crate) const BROKEN: &str = "broken fact: ";
 
+/// What a program prints where a fact does not hold: ours, and what Rust says itself of
+/// an index, of a loan and of a value taken for present.
+const SIGNS: [&str; 5] = [
+    BROKEN,
+    "index out of bounds",
+    "already borrowed",
+    "already mutably borrowed",
+    "absent after narrowing",
+];
+
 /// How many fixtures are compiled at once.
 const FIXTURES: usize = 32;
 
@@ -85,8 +95,8 @@ pub(crate) fn forwarding_checked_at(mir: &Mir, number: usize) -> Result<Mir, Str
 }
 
 /// Runs the Node parity fixtures of one file with both kinds of check, `count` of them
-/// from the one at `first` on, and answers an error that names each broken fact and each
-/// other output than Node's.
+/// from the one at `first` on, and answers an error that names each broken fact. The
+/// output is the parity tests' to compare.
 pub(crate) fn hold_in_fixtures(first: u64, count: u64) -> Result<(), String> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../smelt-transpiler/tests/fixtures/node-parity");
@@ -153,28 +163,12 @@ pub(crate) fn hold_in_fixtures(first: u64, count: u64) -> Result<(), String> {
             }
             ran = ran.saturating_add(1);
             let output = printed(&built, name);
-            let wanted = Path::new(path)
-                .file_stem()
-                .map_or_else(String::new, |name| {
-                    std::fs::read_to_string(folder.join(name).with_extension("stdout"))
-                        .unwrap_or_default()
-                });
-            if output.starts_with(&wanted) && !output.contains(BROKEN) {
-                continue;
-            }
             let facts: BTreeSet<&str> = output
                 .lines()
-                .filter(|line| line.contains(BROKEN))
+                .filter(|line| SIGNS.iter().any(|sign| line.contains(sign)))
                 .collect();
-            for line in &facts {
+            for line in facts {
                 let _ = writeln!(broken, "{path} ({name}): {line}");
-            }
-            if facts.is_empty() {
-                let mut lines = wanted.lines().zip(output.lines().chain([""]));
-                let (node, smelt) = lines
-                    .find(|(node, smelt)| node != smelt)
-                    .unwrap_or_default();
-                let _ = writeln!(broken, "{path} ({name}): Node {node}, Smelt {smelt}");
             }
         }
     }
