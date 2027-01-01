@@ -188,7 +188,7 @@ fn smelt_date_from_parts(parts: [f64; 7]) -> i64 {
     let [year, month, day, hour, minute, second, milli] = parts.map(f64::trunc);
     let year = if (0.0..=99.0).contains(&year) { 1900.0 + year } else { year };
     if year.abs() > 1e6 || month.abs() > 1e7 { return i64::MIN; }
-    let days = smelt_date_days((year + (month / 12.0).floor()) as i64, month.rem_euclid(12.0) as i64 + 1) as f64;
+    let days = i32::try_from(smelt_date_days((year + (month / 12.0).floor()) as i64, month.rem_euclid(12.0) as i64 + 1)).map_or(f64::NAN, f64::from);
     let units = [(days + day - 1.0, 86_400_000.0), (hour, 3_600_000.0), (minute, 60_000.0), (second, 1_000.0), (milli, 1.0)];
     let time = units.map(|(count, unit)| count * unit).iter().sum::<f64>();
     if time.abs() <= 8.64e15 { time as i64 } else { i64::MIN }

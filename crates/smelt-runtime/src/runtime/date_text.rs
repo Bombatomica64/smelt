@@ -51,6 +51,43 @@ impl SmeltDateNumbers<4> {
     const fn expects(&self, number: i64) -> bool { matches!((self.count, number), (1 | 2, 0..=59) | (3, 0..=999)) }
 }
 
+/// What V8's older rules have read: the numbers, and what the words and signs say.
+struct SmeltDateParts {
+    day: SmeltDateNumbers<3>,
+    time: SmeltDateNumbers<4>,
+    month_name: Option<i64>,
+    half_day: Option<i64>,
+    sign: Option<i64>,
+    zone_hour: Option<i64>,
+    zone_minute: Option<i64>,
+}
+
+impl SmeltDateParts {
+    //~ The date the parts make, in the order V8 gives them.
+    fn time_value(mut self) -> Option<f64> {
+        if self.day.count == 0 { return None; }
+        let in_month = |number| (1..=31).contains(&number);
+        let [first, second, third] = self.day.numbers;
+        let (year, month, date) = match self.month_name {
+            None if in_month(first) => (third, first, second),
+            None => (first, second, third),
+            Some(month) if in_month(first) => (second, month, first),
+            Some(month) => (first, month, second),
+        };
+        let year = match year { 0..=49 => year + 2000, 50..=99 => year + 1900, _ => year };
+        if !(1..=12).contains(&month) || !in_month(date) { return None; }
+        if let Some(half_day) = self.half_day {
+            if self.time.numbers[0] > 12 { return None; }
+            self.time.numbers[0] = self.time.numbers[0] % 12 + half_day;
+        }
+        if !matches!(self.time.numbers, [0..=23, 0..=59, 0..=59, 0..=999] | [24, 0, 0, 0]) { return None; }
+        //~ V8 counts these seconds in 32 bits, wrapping, and refuses the upper half.
+        let seconds = (self.zone_hour.unwrap_or(0) * 3600 + self.zone_minute.unwrap_or(0) * 60) & 0xFFFF_FFFF;
+        if self.sign.is_some() && seconds > i64::from(i32::MAX) { return None; }
+        smelt_date_time_value([year, month, date], self.time.numbers, self.sign.map(|sign| sign * seconds))
+    }
+}
+
 /// The part of a date text that is still to be read.
 struct SmeltDateText<'a>(&'a [u16]);
 
@@ -107,48 +144,46 @@ impl SmeltDateText<'_> {
     }
 
     //~ The rest of the text by V8's older rules, after the numbers in `day`.
-    fn other_form(mut self, mut day: SmeltDateNumbers<3>) -> Option<f64> {
-        let mut time = SmeltDateNumbers::<4>::new(0);
-        let (mut month_name, mut half_day) = (None, None);
-        let (mut sign, mut zone_hour, mut zone_minute) = (None, None, None);
-        let mut after_number = day.count > 0;
+    fn other_form(mut self, day: SmeltDateNumbers<3>) -> Option<f64> {
+        let mut read = SmeltDateParts { day, time: SmeltDateNumbers::new(0), month_name: None, half_day: None, sign: None, zone_hour: None, zone_minute: None };
+        let mut after_number = read.day.count > 0;
         while let Some(&unit) = self.0.first() {
             let symbol = u8::try_from(unit).unwrap_or(b'A');
             if let Some((number, _)) = self.number() {
                 after_number = true;
                 if self.skip(':') {
                     if self.skip(':') {
-                        if time.count > 0 { return None; }
-                        time.add(number)?;
-                        time.add(0)?;
+                        if read.time.count > 0 { return None; }
+                        read.time.add(number)?;
+                        read.time.add(0)?;
                     } else {
-                        time.add(number)?;
+                        read.time.add(number)?;
                         self.skip('.');
                     }
-                } else if self.skip('.') && time.expects(number) {
-                    time.add(number)?;
+                } else if self.skip('.') && read.time.expects(number) {
+                    read.time.add(number)?;
                     let (number, length) = self.number()?;
                     //~ A fifth number is dropped.
-                    let _ = time.add(smelt_date_milliseconds(number, length));
-                    time.count = 4;
-                } else if zone_hour.is_some() && zone_minute.is_none() && number <= 59 {
-                    zone_minute = Some(number);
-                } else if time.expects(number) {
-                    time.add(number)?;
-                    time.count = 4;
+                    let _ = read.time.add(smelt_date_milliseconds(number, length));
+                    read.time.count = 4;
+                } else if read.zone_hour.is_some() && read.zone_minute.is_none() && number <= 59 {
+                    read.zone_minute = Some(number);
+                } else if read.time.expects(number) {
+                    read.time.add(number)?;
+                    read.time.count = 4;
                     let ends = self.0.first().is_none_or(|unit| (js_is_white_space(*unit) && !smelt_date_word_unit(*unit)) || [u16::from(b'+'), u16::from(b'-')].contains(unit));
                     let zulu = matches!(self.0, [unit, rest @ ..] if unit | 0x20 == u16::from(b'z') && !rest.first().copied().is_some_and(smelt_date_word_unit));
                     if !ends && !zulu { return None; }
                 } else {
-                    day.add(number)?;
+                    read.day.add(number)?;
                     self.skip('-');
                 }
-            } else if matches!(symbol, b'+' | b'-') && (time.count > 0 || (zone_hour, zone_minute) == (Some(0), Some(0))) {
+            } else if matches!(symbol, b'+' | b'-') && (read.time.count > 0 || (read.zone_hour, read.zone_minute) == (Some(0), Some(0))) {
                 self.0 = &self.0[1..];
-                sign = Some(if symbol == b'-' { -1 } else { 1 });
+                read.sign = Some(if symbol == b'-' { -1 } else { 1 });
                 after_number = true;
                 let (number, length) = self.number().unwrap_or((0, 0));
-                (zone_hour, zone_minute) = match length {
+                (read.zone_hour, read.zone_minute) = match length {
                     _ if self.0.first() == Some(&u16::from(b':')) => (Some(number), None),
                     1 | 2 => (Some(number), Some(0)),
                     3 | 4 => (Some(number / 100), Some(number % 100)),
@@ -159,53 +194,40 @@ impl SmeltDateText<'_> {
             } else if symbol == b'(' {
                 self.skip_parentheses();
             } else if smelt_date_word_unit(unit) {
-                let (word, length) = self.word();
-                let month = [b"jan", b"feb", b"mar", b"apr", b"may", b"jun", b"jul", b"aug", b"sep", b"oct", b"nov", b"dec"].iter().position(|name| **name == word);
-                let zone = match &word {
-                    _ if length > 3 || !after_number => None,
-                    b"ut\0" | b"utc" | b"z\0\0" | b"gmt" => Some(0),
-                    b"edt" => Some(-4),
-                    b"est" | b"cdt" => Some(-5),
-                    b"cst" | b"mdt" => Some(-6),
-                    b"mst" | b"pdt" => Some(-7),
-                    b"pst" => Some(-8),
-                    _ => None,
-                };
-                if time.count > 0 && matches!(&word, b"am\0" | b"pm\0") {
-                    half_day = Some(if word[0] == b'p' { 12 } else { 0 });
-                } else if let Some(month) = month {
-                    month_name = Some(month as i64 + 1);
-                    self.skip('-');
-                } else if let Some(hours) = zone {
-                    sign = Some(if hours < 0 { -1_i64 } else { 1 });
-                    (zone_hour, zone_minute) = (Some(i64::abs(hours)), Some(0));
-                } else if after_number || self.0.first().is_some_and(|unit| (0x30..=0x39).contains(unit)) {
-                    return None;
-                }
+                self.other_word(&mut read, after_number)?;
             } else {
                 self.0 = &self.0[1..];
             }
         }
-        if day.count == 0 { return None; }
-        let in_month = |number| (1..=31).contains(&number);
-        let [first, second, third] = day.numbers;
-        let (year, month, date) = match month_name {
-            None if in_month(first) => (third, first, second),
-            None => (first, second, third),
-            Some(month) if in_month(first) => (second, month, first),
-            Some(month) => (first, month, second),
+        read.time_value()
+    }
+
+    //~ Takes a word: a month, a zone, `AM` or `PM`, or one before the first number.
+    fn other_word(&mut self, read: &mut SmeltDateParts, after_number: bool) -> Option<()> {
+        let (word, length) = self.word();
+        let month = (1..).zip([b"jan", b"feb", b"mar", b"apr", b"may", b"jun", b"jul", b"aug", b"sep", b"oct", b"nov", b"dec"]).find(|(_, name)| **name == word);
+        let zone = match &word {
+            _ if length > 3 || !after_number => None,
+            b"ut\0" | b"utc" | b"z\0\0" | b"gmt" => Some(0),
+            b"edt" => Some(-4),
+            b"est" | b"cdt" => Some(-5),
+            b"cst" | b"mdt" => Some(-6),
+            b"mst" | b"pdt" => Some(-7),
+            b"pst" => Some(-8),
+            _ => None,
         };
-        let year = match year { 0..=49 => year + 2000, 50..=99 => year + 1900, _ => year };
-        if !(1..=12).contains(&month) || !in_month(date) { return None; }
-        if let Some(half_day) = half_day {
-            if time.numbers[0] > 12 { return None; }
-            time.numbers[0] = time.numbers[0] % 12 + half_day;
+        if read.time.count > 0 && matches!(&word, b"am\0" | b"pm\0") {
+            read.half_day = Some(if word[0] == b'p' { 12 } else { 0 });
+        } else if let Some((month, _)) = month {
+            read.month_name = Some(month);
+            self.skip('-');
+        } else if let Some(hours) = zone {
+            read.sign = Some(if hours < 0 { -1_i64 } else { 1 });
+            (read.zone_hour, read.zone_minute) = (Some(i64::abs(hours)), Some(0));
+        } else if after_number || self.0.first().is_some_and(|unit| (0x30..=0x39).contains(unit)) {
+            return None;
         }
-        if !matches!(time.numbers, [0..=23, 0..=59, 0..=59, 0..=999] | [24, 0, 0, 0]) { return None; }
-        //~ V8 counts these seconds in 32 bits, wrapping, and refuses the upper half.
-        let seconds = (zone_hour.unwrap_or(0) * 3600 + zone_minute.unwrap_or(0) * 60) & 0xFFFF_FFFF;
-        if sign.is_some() && seconds > i64::from(i32::MAX) { return None; }
-        smelt_date_time_value([year, month, date], time.numbers, sign.map(|sign| sign * seconds))
+        Some(())
     }
 
     //~ Takes `symbol` when it is next.
@@ -260,7 +282,7 @@ const fn smelt_date_word_unit(unit: u16) -> bool { unit >= 0x41 && (!js_is_white
 
 /// The milliseconds the `length` digits after a decimal point mean: the first three.
 const fn smelt_date_milliseconds(number: i64, length: usize) -> i64 {
-    match length { 1 => number * 100, 2 => number * 10, 3 => number, 4..=8 => number / 10_i64.pow(length as u32 - 3), _ => number / 1_000_000 }
+    match length { 1 => number * 100, 2 => number * 10, 3 => number, 4..=8 => number / [10, 100, 1_000, 10_000, 100_000][length - 4], _ => number / 1_000_000 }
 }
 
 /// `MakeDate` and `TimeClip` of a year, a month from 1 and a day, a time of day
