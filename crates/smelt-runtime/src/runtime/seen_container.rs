@@ -168,9 +168,11 @@ impl<K, V> SmeltJsMap<K, V> {
     /// Whether the entries of this map are held at another type than its own.
     #[inline]
     fn holds_elsewhere(&self) -> bool { matches!(self.store.borrow().index, SmeltMapIndex::Elsewhere) }
+    // @smelt:if held_entries
     /// What this map has for `key` where its entries are held at another type: the value as it is.
     #[inline]
     fn held_elsewhere(&self, key: &K) -> Option<SmeltUnknown> { self.when_seen(|wide| wide.entries.get(&(wide.key.widen)(key)).unwrap_or(SmeltUnknown::Undefined)) }
+    // @smelt:end
     fn seen_dict(&self) -> Option<SmeltSeenDict<K, V>> { self.store.borrow().seen.as_deref().cloned() }
 }
 impl<K: SmeltKey + Clone + 'static, V: Clone + 'static> SmeltJsMap<K, V> {

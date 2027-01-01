@@ -526,6 +526,7 @@ impl FunctionEmitter<'_> {
         if !self.may_hold_elsewhere(held_ty) {
             return Ok(RustExpr::atom("false"));
         }
+        self.context.note_emitted_need(Need::HeldEntries);
         let receiver = self.operand_borrow_expr(container)?;
         Ok(RustExpr::chain(if undefined || null {
             format!(
@@ -568,6 +569,7 @@ impl FunctionEmitter<'_> {
         if !self.may_hold_elsewhere(held_ty) || self.is_untyped_key_of(key, *key_ty)? {
             return Ok(Some(looked_up));
         }
+        self.context.note_emitted_need(Need::HeldEntries);
         let held = self.held_entry_at(dest_ty, held_ty, &scope)?;
         let receiver = self.operand_borrow_expr(container)?;
         // The lookup takes the key after this one looked at it.

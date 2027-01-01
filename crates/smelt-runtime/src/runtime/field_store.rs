@@ -662,7 +662,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     }
 }
 // @smelt:end
-// @smelt:if live_views
+// @smelt:if live_views & held_entries
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltRecord<K, V> {
     /// Whether this dictionary sees another object.
     #[inline]
@@ -670,6 +670,8 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltRecord<K, V> {
     /// What the object this dictionary sees has for `key`, as it is, if it sees one.
     fn held_elsewhere<Q: SmeltPropertyKey + ?Sized>(&self, key: &Q) -> Option<SmeltUnknown> { let (object, name) = self.store.live_target(key)?; Some(smelt_live_get(&object, name).unwrap_or(SmeltUnknown::Undefined)) }
 }
+// @smelt:end
+// @smelt:if live_views
 
 //~ The same for a view over the erased vocabulary: one key is the record's
 //~ own, so none needs the whole view refreshed first.
