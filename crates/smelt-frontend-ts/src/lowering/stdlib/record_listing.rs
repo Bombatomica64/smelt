@@ -13,9 +13,9 @@
 //! The list is right for an object that owns the declared properties and no others. TypeScript
 //! does not promise that: an object of a wider type is a `Totals` too, and `Object.values`
 //! gives all it has. Which records have only objects of their own is known of the lowered
-//! program alone (`smelt_codegen_rust::open_records`), so a record listed here is named in
+//! program alone (`smelt_codegen_rust::OpenRecords`), so a record listed here is named in
 //! [`smelt_hir::Crate::listed_records`], and where one turns out to be open the source is
-//! lowered again with the call as the untyped one (`HirCtx::closed_records`).
+//! lowered again with the call as the untyped one (`HirCtx::asked_records`).
 //!
 //! The values are listed only where the checker types them too: it calls those of an
 //! interface `any`, and what the source does with an `any` is not checked against a type.
@@ -99,6 +99,8 @@ impl ModuleBuilder<'_> {
             || self.record_declares_methods(record)
             || self.type_is_callable_interface(ty)
             || self.is_open_record(ty)
+            || (self.ctx.krate.symbols.get(record))
+                .is_some_and(|own| self.ctx.asked_records.contains(own))
         {
             return Ok(None);
         }
@@ -200,7 +202,7 @@ impl ModuleBuilder<'_> {
         }
         let later = items.split_off(certain);
         let first = items.into_iter().map(|(_, item)| item).collect();
-        let push = |body: &mut Body, kind, ty| body.push_expr(Expr { kind, ty, span });
+        let push = |into: &mut Body, kind, ty| into.push_expr(Expr { kind, ty, span });
         let first = push(body, ExprKind::ListLit(first), list_ty);
         if later.is_empty() {
             return first;

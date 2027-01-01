@@ -143,6 +143,12 @@ impl SeededLowering {
         self
     }
 
+    /// Tell which records are asked what they own where their properties are listed.
+    pub(super) fn with_asked_records(mut self, records: &BTreeSet<String>) -> Self {
+        self.ts.asked_records.clone_from(records);
+        self
+    }
+
     /// Erase the type parameters `endless` in every type of what declares them.
     pub(super) fn with_endless_params(mut self, endless: &EndlessParams) -> Self {
         endless.erase_in(&mut self.ts.krate);

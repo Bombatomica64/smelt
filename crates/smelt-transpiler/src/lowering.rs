@@ -16,7 +16,7 @@ use std::{
 };
 
 use serde::Serialize;
-use smelt_codegen_rust::PlannedMir;
+use smelt_codegen_rust::{OpenRecords, PlannedMir};
 use smelt_frontend_ts::{DeclaredTypeName, ModuleKey, ScannedTypeNames};
 use smelt_hir::endless_params::EndlessParams;
 use smelt_hir::{FileId, ModuleId};
@@ -465,14 +465,24 @@ struct Learned {
     /// The records whose objects own what their type declares and no more, once a record
     /// that is read at a computed key is not one of them.
     closed_records: Option<BTreeSet<String>>,
+    /// The records `Object.keys`, `values` and `entries` have to ask what they own.
+    asked_records: BTreeSet<String>,
     /// The type parameters without an end of instances.
     endless_params: EndlessParams,
 }
 
 impl Learned {
+    /// Take in the open records of `krate`. Answers whether one of them was not known.
+    fn open(&mut self, krate: &smelt_hir::Crate, open: OpenRecords) -> bool {
+        let known = self.asked_records.len();
+        self.asked_records.extend(open.listed);
+        let asks_more = self.asked_records.len() > known;
+        (!open.read.is_empty() && self.take_from_closed(krate, &open.read)) || asks_more
+    }
+
     /// Take `open`, records of `krate`, from those that are closed. Answers whether one of
     /// them was.
-    fn open(&mut self, krate: &smelt_hir::Crate, open: &BTreeSet<String>) -> bool {
+    fn take_from_closed(&mut self, krate: &smelt_hir::Crate, open: &BTreeSet<String>) -> bool {
         let Some(closed) = &mut self.closed_records else {
             let mut closed = record_names(krate);
             closed.retain(|record| !open.contains(record));
@@ -499,6 +509,7 @@ fn prepare_run<'run>(
         .in_project(&run.project_dir)
         .leaving_out(&learned.left_out)
         .with_closed_records(learned.closed_records.as_ref())
+        .with_asked_records(&learned.asked_records)
         .with_endless_params(&learned.endless_params)
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
@@ -535,7 +546,10 @@ fn lower_run(
 /// (`smelt_hir::endless_params`), and is erased. This is asked first, since a program with
 /// one cannot be made into MIR.
 ///
-/// Each time adds a class or a type parameter, or takes a record from those that are closed,
+/// A record listed by its declared properties is asked what it owns instead, where an object
+/// of it may own something else (`smelt_codegen_rust::OpenRecords::listed`).
+///
+/// Each time adds a class, a type parameter or a record that is asked, or takes a record from those that are closed,
 /// of which a program has so many.
 fn lower_agreeing(
     run: &ManifestLowering<'_>,
@@ -575,8 +589,8 @@ fn lower_agreeing(
             None => kept,
         };
         let opened = match &lowered {
-            Ok(whole) if !open_records.is_empty() => learned.open(&whole.krate, &open_records),
-            _ => false,
+            Ok(whole) => learned.open(&whole.krate, open_records),
+            Err(_) => false,
         };
         if parted.is_empty() && !opened {
             if let Ok(whole) = &mut lowered {
@@ -606,7 +620,7 @@ fn record_names(krate: &smelt_hir::Crate) -> BTreeSet<String> {
 }
 
 /// [`smelt_codegen_rust::open_records`], timed.
-fn open_records_of(mir: &smelt_mir::Mir) -> BTreeSet<String> {
+fn open_records_of(mir: &smelt_mir::Mir) -> OpenRecords {
     let start = std::time::Instant::now();
     let found = smelt_codegen_rust::open_records(mir);
     timing::report("mir.open_records", start.elapsed());

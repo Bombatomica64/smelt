@@ -811,6 +811,9 @@ pub struct HirCtx {
     /// answers what is there (`deferred_index::open_record_read`). Only the lowered
     /// program tells, so this is `None` the first time, when all are taken for closed.
     pub closed_records: Option<HashSet<String>>,
+    /// The records, by name, that `Object.keys`, `values` and `entries` have to ask what they
+    /// own (`smelt_codegen_rust::OpenRecords::listed`). None the first time, as above.
+    pub asked_records: BTreeSet<String>,
     /// The type parameters without an end of instances (`smelt_hir::endless_params`), by the
     /// name of what declares them: `unknown` in every use of the type. Only the lowered
     /// declarations tell, so this is empty the first time.
@@ -1168,6 +1171,7 @@ impl HirCtx {
             sets_integrity_levels: false,
             makes_iterators: false,
             closed_records: None,
+            asked_records: BTreeSet::new(),
             endless_params: smelt_hir::endless_params::EndlessParams::default(),
             named_process_members: HashSet::new(),
             project_sources_outside_crate: HashSet::new(),
