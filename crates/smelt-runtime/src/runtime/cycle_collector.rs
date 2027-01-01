@@ -1040,6 +1040,25 @@ mod cycle_collector_tests {
         assert_ne!(slot(&third), slot(&kept));
     }
 
+    /// Two objects that exchange their content, as a converted record does with the one already
+    /// lent, keep their own slots: each is found where it is, and freed once nothing holds it.
+    #[test]
+    fn swapped_objects_keep_their_slots() {
+        let (held, other) = (node(), node());
+        adopt(&held, node());
+        other.0.borrow_mut().parent = Some(other.clone());
+        let slots = (slot(&held), slot(&other));
+        held.0.swap(&other.0);
+        assert_eq!((slot(&held), slot(&other)), slots);
+        let probes = [Rc::downgrade(&held.0), Rc::downgrade(&other.0)];
+        drop(other);
+        smelt_cc_collect();
+        assert!(probes.iter().all(|probe| probe.upgrade().is_some()), "`held` has the parent field, which leads to `other`");
+        drop(held);
+        smelt_cc_collect();
+        assert!(probes.iter().all(|probe| probe.upgrade().is_none()), "the child still named `held` as its parent");
+    }
+
     /// A collection that starts while an object is being made keeps it, and keeps what the frame
     /// holds for it.
     #[test]

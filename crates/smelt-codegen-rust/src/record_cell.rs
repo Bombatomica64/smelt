@@ -351,6 +351,7 @@ pub(crate) fn literal(
         .filter_map(|part| part.split_once(':'))
         .map(|(field, value)| format!("{field}: ::std::cell::Cell::new({})", value.trim()))
         .collect();
+    // No slot: the handle of a class with subclasses is opaque to the cycle collector.
     if cells.nests(record) {
         let copied = nested_cells(mir, context, levels, &fields);
         return format!("{name}Shared {{ {CELLS}: {copied}, {REST}: {rest} }}");

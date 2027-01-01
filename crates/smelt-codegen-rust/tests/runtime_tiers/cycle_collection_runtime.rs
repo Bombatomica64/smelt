@@ -493,6 +493,38 @@ const REGISTERED_ROWS: &str = r#"
         assert!(slots <= 10_100, "{slots} slots for 10,000 live objects: one given back is used again");
 "#;
 
+/// Records made from erased objects that lead back to themselves: the record already lent and the
+/// finished one exchange their content (`swap`), and each keeps its own slot.
+const SWAPPED: &str = r#"
+import { test, expect } from "vitest";
+
+interface Ring { id: number; label: string; next: Ring | null }
+function both(ring: Ring): number {
+  const next = ring.next;
+  if (next === null) return ring.id;
+  ring.next = next;
+  return ring.id + next.id + (next.next === ring ? 1 : 0);
+}
+export function fromUntyped(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const first: any = { id: i, label: "first", next: null };
+    const second: any = { id: i + 1, label: "second", next: first };
+    first.next = second;
+    const ring: Ring = first;
+    total += both(ring);
+  }
+  return total;
+}
+
+test("every shape computes its value", () => { expect(fromUntyped(10)).toBe(110); });
+"#;
+
+/// The rows [`PROBE`] runs for [`SWAPPED`].
+const SWAPPED_ROWS: &str = r#"
+        stays_flat("records that exchanged their content", &|n| total(from_untyped(n)));
+"#;
+
 /// [`PROBE`] with `rows` in place of its own shapes.
 fn probe_of(rows: &str) -> String {
     let (head, _) = PROBE
@@ -528,6 +560,16 @@ fn generated_programs_register_their_objects_once() {
         REGISTERED,
         "cycle_registered_runtime",
         &probe_of(REGISTERED_ROWS),
+    );
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn generated_programs_collect_objects_that_exchanged_their_content() {
+    run_fixture(
+        SWAPPED,
+        "cycle_swapped_runtime",
+        &probe_of(SWAPPED_ROWS),
     );
 }
 
