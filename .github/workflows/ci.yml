@@ -11,7 +11,7 @@ permissions:
 #   feature sets) compiles in check mode beside it, off the critical path.
 #   `corpus-gen` regenerates every library corpus with this change's smelt and
 #   `corpus-identity` fails a change to their output that lacks the
-#   `run-regressions` label. Nothing else compiles the workspace.
+#   `run-regressions` label or its green FULL run. Nothing else compiles the workspace.
 # * FULL (push to main, the nightly schedule, workflow_dispatch, or a pull
 #   request labelled `run-regressions`): the same, plus every slow gate below,
 #   each consuming `build`'s archive or smelt binary rather than rebuilding.
@@ -786,10 +786,11 @@ jobs:
   # The verdict over corpus-gen's legs: which corpora this change regenerates
   # differently from main, in the job summary and in one pull request comment
   # (created when a corpus differs, kept up to date after). It FAILS when a
-  # corpus differs and the run is QUICK, that is, the pull request lacks the
-  # `run-regressions` label: a change to generated output never merges
-  # without the corpus compile-and-run jobs. A leg that failed to generate
-  # fails it too.
+  # corpus differs and no corpus compile-and-run job checks the change: the run
+  # is QUICK, and the pull request has no `run-regressions` label now, or no
+  # green FULL run on this head. It asks GitHub for both when it runs, because
+  # a rerun replays an event that may be older than the label; no answer fails
+  # it. A leg that failed to generate fails it too.
   corpus-identity:
     needs: [ build, corpus-gen ]
     if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
@@ -810,13 +811,14 @@ jobs:
           merge-multiple: true
           path: corpus-diff
 
-      - name: Report (fails an unlabelled change to generated output)
+      - name: Report (fails an unchecked change to generated output)
         env:
           GH_TOKEN: ${{ github.token }}
           SMELT: ${{ needs.build.outputs.smelt }}
           BUILD: ${{ needs.build.result }}
-          LABELLED: ${{ needs.build.outputs.full }}
+          FULL: ${{ needs.build.outputs.full }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           skip=()
           if [ "$SMELT" != "true" ]; then
@@ -832,7 +834,7 @@ jobs:
             export PR_NUMBER
           fi
           mkdir -p corpus-diff
-          python3 scripts/ci_corpus.py report corpus-diff --labelled "${LABELLED:-false}" --comment "${skip[@]}"
+          python3 scripts/ci_corpus.py report corpus-diff --full "${FULL:-false}" --comment "${skip[@]}"
 
   application-regression:
     needs: build
@@ -927,7 +929,7 @@ jobs:
         # (blocker-logs/globals-suite-failures.md section C). The pin fails on
         # any failure and on a change to the total.
         run: |
-          cargo test --manifest-path target/compat-repos/remeda/dist-smelt/Cargo.toml \
+          RUSTFLAGS=-Ctarget-cpu=x86-64-v3 cargo test --manifest-path target/compat-repos/remeda/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee remeda-tests.log || true
           grep -F "test result: ok. 1789 passed; 0 failed;" remeda-tests.log
 
@@ -1029,7 +1031,7 @@ jobs:
 
       - name: Compile and run generated Radash tests (regression gate)
         run: |
-          RUSTFLAGS=-Awarnings cargo test \
+          RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" cargo test \
             --manifest-path target/compat-repos/radash/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee radash-tests.log || true
           # Pinned-failure ratchet: rises as the failures real assertions exposed are
@@ -1098,7 +1100,7 @@ jobs:
 
       - name: Compile and run generated ts-pattern tests (regression gate)
         run: |
-          RUSTFLAGS=-Awarnings cargo test \
+          RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" cargo test \
             --manifest-path target/compat-repos/ts-pattern/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee ts-pattern-tests.log || true
           # A compile error prints no `test result` line, so it fails the pin too.
@@ -1150,7 +1152,7 @@ jobs:
 
       - name: Compile and run generated date-fns tests (regression gate)
         run: |
-          RUSTFLAGS=-Awarnings cargo test \
+          RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" cargo test \
             --manifest-path target/compat-repos/date-fns/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee date-fns-tests.log || true
           # A compile error prints no `test result` line, so it fails the pin too.
@@ -1208,7 +1210,7 @@ jobs:
         # (blocker-logs/hono-current.md), same bar as radash/remeda.
         run: |
           python3 scripts/ci_corpus.py generate hono
-          cargo check --manifest-path target/compat-repos/hono/dist-smelt/Cargo.toml
+          RUSTFLAGS=-Ctarget-cpu=x86-64-v3 cargo check --manifest-path target/compat-repos/hono/dist-smelt/Cargo.toml
 
       - name: Generated Hono test build (pinned error count)
         # The time limit keeps a slow test build (the test crate is ~90 MB of
@@ -1216,7 +1218,7 @@ jobs:
         timeout-minutes: 45
         run: |
           set +e
-          cargo test --manifest-path target/compat-repos/hono/dist-smelt/Cargo.toml \
+          RUSTFLAGS=-Ctarget-cpu=x86-64-v3 cargo test --manifest-path target/compat-repos/hono/dist-smelt/Cargo.toml \
             --no-fail-fast 2>&1 | tee hono-tests.log
           echo "cargo test exit status: ${PIPESTATUS[0]}"
           set -e
@@ -1340,7 +1342,7 @@ jobs:
       - name: Generated library compiles (cargo check, errors == 0)
         run: |
           set -o pipefail
-          CARGO_TERM_COLOR=never RUSTFLAGS=-Awarnings cargo check --message-format short \
+          CARGO_TERM_COLOR=never RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" cargo check --message-format short \
             --manifest-path target/compat-repos/es-toolkit/dist-smelt/Cargo.toml \
             2>&1 | tee /tmp/es-toolkit-libcheck.log
 
@@ -1350,7 +1352,7 @@ jobs:
       - name: Generated tests compile (cargo test --no-run, errors == 0)
         run: |
           set -o pipefail
-          CARGO_TERM_COLOR=never RUSTFLAGS=-Awarnings timeout 20m cargo test --no-run --message-format short \
+          CARGO_TERM_COLOR=never RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" timeout 20m cargo test --no-run --message-format short \
             --manifest-path target/compat-repos/es-toolkit/dist-smelt/Cargo.toml \
             2>&1 | tee /tmp/es-toolkit-testcheck.log
 
@@ -1359,7 +1361,7 @@ jobs:
       - name: Runtime ratchet (blocking)
         run: |
           set +e
-          RUSTFLAGS=-Awarnings timeout --signal=KILL 20m \
+          RUSTFLAGS="-Awarnings -Ctarget-cpu=x86-64-v3" timeout --signal=KILL 20m \
             cargo test \
             --manifest-path target/compat-repos/es-toolkit/dist-smelt/Cargo.toml \
             --no-fail-fast -- --test-threads=4 2>&1 | tee runtime-tests.log

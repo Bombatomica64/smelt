@@ -1,0 +1,34 @@
+10 4
+n0 1
+10 5 n0
+10 4
+n0,n3,n1,n4,n2
+10 5 n0
+10 4
+n0 n1
+10 4 n1
+10 4
+true false
+3 undefined
+10 5 n0
+10 4
+9 true
+n0 1
+7 3 n3
+10 4
+n4 2
+2 2 n0
+10
+n3 undefined
+58 5 n0
+10
+n4 undefined 2
+10 5 n0
+10
+n0 0
+n4 3
+undefined -1
+10 5 n0
+10
+7 n1 true
+110 5 n0

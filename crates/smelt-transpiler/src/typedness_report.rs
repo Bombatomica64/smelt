@@ -69,15 +69,15 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use smelt_codegen_rust::{KindCounts, TypednessCounts};
+use smelt_frontend_ts::project_relative;
 
 use crate::{
     CliResult,
     config::Config,
     config_parser,
-    file_sections::{FileKind, Groups, SourceFiles, display_relative, source_files},
+    file_sections::{FileKind, Groups, SourceFiles, source_files},
     lowering::{self, LoweredCrate},
     report::{self, GatedOutcome, ReportFormat, Schema, SchemaVersion, push_fmt},
-    source_files::{exclusion_base, manifest_relative_path},
 };
 
 /// File name of the sidecar `smelt build` writes next to the generated `src/`.
@@ -507,12 +507,16 @@ pub(crate) fn programs_of(
     measurement: &smelt_codegen_rust::TypednessMeasurement,
     manifest_dir: &Path,
 ) -> Programs {
-    let base = exclusion_base(manifest_dir);
     let mut programs = Programs::new();
     for (file, counts) in &measurement.files {
-        let relative = manifest_relative_path(Path::new(file), &base);
+        // What no source wrote has a name in angle brackets and no path.
+        let name = if file.starts_with('<') {
+            file.clone()
+        } else {
+            project_relative(manifest_dir, Path::new(file))
+        };
         programs
-            .entry(ProgramKey::new(&display_relative(&relative)))
+            .entry(ProgramKey::new(&name))
             .or_default()
             .merge(*counts);
     }

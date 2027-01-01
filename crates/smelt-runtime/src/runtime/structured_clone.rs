@@ -43,15 +43,18 @@ smelt_clone_by_value!(f64, bool, i64, (), /*@if js_string*/JsString, /*@end*/Str
 // @smelt:if int32_values
 smelt_clone_by_value!(i32);
 // @smelt:end
+// @smelt:if js_null
+smelt_clone_by_value!(JsNull);
+// @smelt:end
+// @smelt:if accessors
+//~ The platform copies what a getter answers, as a plain property.
+impl<T: SmeltStructuredClone + Clone> SmeltStructuredClone for SmeltAccessor<T> {
+    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { Ok(if let Self::Absent(value) = self { Self::Absent(value.clone()) } else { Self::constant(self.get().smelt_clone_in(memo)?) }) }
+}
+// @smelt:end
 impl<T: SmeltStructuredClone> SmeltStructuredClone for Option<T> {
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { self.as_ref().map(|value| value.smelt_clone_in(memo)).transpose() }
 }
-// @smelt:if accessors
-//~ The copy of a property with a getter holds the value it gives.
-impl<T: SmeltStructuredClone + Clone> SmeltStructuredClone for SmeltAccessor<T> {
-    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { let copy = self.get().smelt_clone_in(memo)?; Ok(if matches!(self, Self::Absent(_)) { Self::Absent(copy) } else { Self::Value(copy) }) }
-}
-// @smelt:end
 //~ A function is not serializable: `DataCloneError`.
 impl<F: ?Sized> SmeltStructuredClone for ::std::rc::Rc<F> {
     fn smelt_clone_in(&self, _memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { Err(SmeltDataCloneError("function could not be cloned.".to_owned())) }

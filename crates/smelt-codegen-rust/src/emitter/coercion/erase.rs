@@ -531,7 +531,11 @@ impl FunctionEmitter<'_> {
         &self,
         value: &RenderedValue,
     ) -> Result<RustExpr, EmitError> {
-        Ok(value.expr().converted_to(self.erased_text(value)?))
+        let erased = match self.columns_as_rows(value) {
+            Some(rows) => self.erased_text(&rows)?,
+            None => self.erased_text(value)?,
+        };
+        Ok(value.expr().converted_to(erased))
     }
 
     /// The text of [`Self::erase_value`].
@@ -1059,6 +1063,14 @@ impl FunctionEmitter<'_> {
                     target,
                     field,
                 )?));
+            }
+            if self.context.cell_fields().holds(*name, field) {
+                return Ok(RustExpr::chain(self.stored_field_read(
+                    target,
+                    "smelt_object_value.0",
+                    field,
+                ))
+                .owned());
             }
             let place = field_base.postfix(format!(".{field_name}"));
             Ok(if gives_fields_up {

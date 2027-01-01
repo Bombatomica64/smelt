@@ -294,7 +294,7 @@ function readEra(): number {
     );
     assert_eq!(
         rust_items(&source, &["struct Flags", "sig set_era"]),
-        r"struct Flags(::std::rc::Rc<::std::cell::RefCell<FlagsInner>>);
+        r"struct Flags(::std::rc::Rc<FlagsShared>);
 
 fn set_era(flags: &Flags, value: f64) -> ()"
     );

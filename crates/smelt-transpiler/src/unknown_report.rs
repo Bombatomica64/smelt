@@ -225,8 +225,19 @@ pub(crate) fn unknown_report(options: &UnknownReportOptions<'_>) -> CliResult<Ga
     let files = discover_rust_files(options.roots)?;
     let mut scan = scan_files(&files)?;
     let sidecars = discover_erasure_sidecars(options.roots, options.erasure_sidecars)?;
-    let sections =
-        crate::erasure_sections::divide(&sidecars, &file_occurrences(&scan), options.groups)?;
+    let sections = match &scan.unnamed_module {
+        None => {
+            crate::erasure_sections::divide(&sidecars, &file_occurrences(&scan), options.groups)?
+        }
+        Some(_) if options.groups.is_empty() => None,
+        Some(module) => {
+            return Err(format!(
+                "--group needs to know the source of each module, which `{module}` does not name; \
+                 build the crate with `--source-comments true`"
+            )
+            .into());
+        }
+    };
     if !sidecars.is_empty() {
         let mut breakdown = crate::erasure::breakdown(&sidecars);
         breakdown.sections = sections;

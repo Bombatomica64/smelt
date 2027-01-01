@@ -173,6 +173,23 @@ fn every_name_the_generated_crate_spells_is_reserved() {
     );
 }
 
+/// Whether `target` is what a handle `struct Name(..)` of `program` points to: its
+/// `NameShared` cell, or the `NameCells` and the `NameInner` record in that
+/// (`crate::record_cell`, `crate::class_polymorphism`). Source methods are defined on the handle, never there,
+/// and a source type of that name is renamed.
+fn is_storage(program: &str, target: &str) -> bool {
+    let name = target.split('<').next().unwrap_or(target);
+    ["Shared", "Cells", "Inner"]
+        .iter()
+        .filter_map(|suffix| name.strip_suffix(suffix))
+        .any(|handle| {
+            program
+                .lines()
+                .filter_map(|line| line.split_once("struct ")?.1.strip_prefix(handle))
+                .any(|rest| rest.starts_with('(') || rest.starts_with('<') && rest.contains(">("))
+        })
+}
+
 /// The trait of every `impl <Trait> for` a committed example crate writes after
 /// its prelude, with its generic arguments and path stripped: the last token
 /// before ` for `, which an impl's own generic list never reaches.
@@ -186,16 +203,8 @@ fn implemented_traits(texts: &[String]) -> BTreeSet<String> {
             let Some((head, target)) = line.split_once(" for ") else {
                 continue;
             };
-            // A polymorphic hierarchy's cell traits are implemented for the
-            // shared `RefCell<NameInner>` and `Deref` for the nested inner
-            // record (`crate::class_polymorphism`): types no source method is
-            // defined on (those live on the handle), so no name can collide.
             let target_type = target.split([' ', '{']).next().unwrap_or(target);
-            if target_type.starts_with("::std::cell::RefCell<")
-                || target_type
-                    .split('<')
-                    .next()
-                    .is_some_and(|name| name.ends_with("Inner"))
+            if target_type.starts_with("::std::cell::RefCell<") || is_storage(program, target_type)
             {
                 continue;
             }

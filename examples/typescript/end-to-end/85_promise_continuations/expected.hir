@@ -25,9 +25,9 @@ interned types
   t2 = async fn(String) -> Future<String>
   t3 = async fn() -> Future<String>
   t4 = Bool
-  t5 = Unknown
-  t6 = Dict<String, Unknown>
-  t7 = async fn(String) -> Future<String>
+  t5 = Error
+  t6 = async fn(String) -> Future<String>
+  t7 = Unknown
   t8 = fn(Unknown) -> Unknown
   t9 = fn() -> String
   t10 = fn(String) -> Unknown

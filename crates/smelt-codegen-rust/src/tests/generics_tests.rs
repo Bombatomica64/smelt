@@ -42,7 +42,7 @@ class Container<T> {
                 "sig set"
             ]
         ),
-        r"struct Container<T>(::std::rc::Rc<::std::cell::RefCell<ContainerInner<T>>>);
+        r"struct Container<T>(::std::rc::Rc<ContainerShared<T>>);
 
 struct ContainerInner<T> {
 value: T,
@@ -292,12 +292,12 @@ fn legs(&self) -> f64;
 
 impl AnimalLike for Animal {
 fn speak(&self) -> JsString { let smelt_callable = self.0.borrow().speak.clone(); (smelt_callable)() }
-fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
+fn legs(&self) -> f64 { self.0.smelt_cells().legs.get() }
 }
 
 impl AnimalLike for Dog {
 fn speak(&self) -> JsString { let smelt_callable = self.0.borrow().speak.clone(); (smelt_callable)() }
-fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
+fn legs(&self) -> f64 { self.0.smelt_cells().legs.get() }
 }"
     );
 }
@@ -1945,7 +1945,7 @@ export function useSink(): number {
 
     assert_eq!(
         rust_items(&source, &["struct Sink<T>"]),
-        r"struct Sink<T>(::std::rc::Rc<::std::cell::RefCell<SinkInner<T>>>);"
+        r"struct Sink<T>(::std::rc::Rc<SinkShared<T>>);"
     );
 }
 

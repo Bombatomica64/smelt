@@ -114,12 +114,13 @@ fn main (FuncId(3)) -> None throws
     %63 temp: URL
     %64 temp: None
     %65 temp: Bool
-    %66 temp: None
-    %67 temp: String
-    %68 temp: None
-    %69 temp: Bool
-    %70 temp: String
-    %71 temp: None
+    %66 temp: TypeError
+    %67 temp: None
+    %68 temp: String
+    %69 temp: None
+    %70 temp: Bool
+    %71 temp: String
+    %72 temp: None
   bb0:
     %4 = call @url_new("https://user:pw@example.com:8080/a/b/?x=1&y=2#frag") -> bb1
   bb1:
@@ -216,21 +217,22 @@ fn main (FuncId(3)) -> None throws
   bb26:
     goto bb23
   bb27:
-    %66 = call @console_log("TypeError", copy %2.field18) -> bb29
+    %66 = unknown_cast move %2 as t16
+    %67 = call @console_log("TypeError", copy %66.field18) -> bb29
   bb28:
     goto bb23
   bb29:
     goto bb28
   bb30:
-    %67 = call @url_set_href(copy %0, "::") -> bb33 unwind bb32
+    %68 = call @url_set_href(copy %0, "::") -> bb33 unwind bb32
   bb31:
     return undefined
   bb32:
-    %69 = instanceof move %3, class17
-    %70 = url_Get(Pathname) move %0
-    %71 = call @console_log(move %69, move %70) -> bb35
+    %70 = instanceof move %3, class17
+    %71 = url_Get(Pathname) move %0
+    %72 = call @console_log(move %70, move %71) -> bb35
   bb33:
-    %68 = call @console_log("assigned") -> bb34 unwind bb32
+    %69 = call @console_log("assigned") -> bb34 unwind bb32
   bb34:
     goto bb31
   bb35:

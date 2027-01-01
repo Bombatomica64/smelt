@@ -111,6 +111,12 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self.local_expr(*local)?.vec_into_smelt_list());
         }
+        // A second name of an element of columns has a copy of the record.
+        if let Some(Place::Local(local)) = operand.place()
+            && let Some(row) = self.row_value(*local)?
+        {
+            return self.row_record(&row, self.local_decl(*local)?.ty);
+        }
         // Reading a variable of a `Copy` type leaves the value in it, so every
         // read has a value of its own.
         if let Operand::Copy(place @ Place::Local(local))
@@ -201,6 +207,7 @@ impl FunctionEmitter<'_> {
         Ok(self.place_reads_through_shared_capture(place)
             || self.place_reads_element_view(place)
             || self.place_reads_named_field(place)
+            || self.place_reads_row(place)?
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
     }
@@ -418,19 +425,7 @@ impl FunctionEmitter<'_> {
     /// Whether a value of `ty` lowers to a `Copy` Rust type: a number, a boolean,
     /// `null` or `undefined`, and an optional or a tuple of such values.
     pub(super) fn is_copy_type(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::Float
-                | Type::FixedInt(_)
-                | Type::Variants(_)
-                | Type::None(_),
-            ) => true,
-            Some(Type::Optional(item, _)) => self.is_copy_type(*item),
-            Some(Type::Tuple(items)) => items.iter().all(|item| self.is_copy_type(*item)),
-            _ => false,
-        }
+        crate::record_cell::is_copy(self.mir, ty)
     }
 
     /// Whether a place reads a scalar that lowers to a `Copy` Rust type.

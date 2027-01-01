@@ -1,6 +1,7 @@
 //! Assignment statements: a value written to a place, per place shape.
 
 use super::*;
+use crate::emitter::local_binding::PlaceTarget;
 use smelt_hir::AccessorHalf;
 
 impl FunctionEmitter<'_> {
@@ -158,7 +159,6 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         let target = self.assignment_place_target(place)?;
-        let assignment = target.text();
         // The target's guard is taken after the value is evaluated, so a value
         // that holds its own guard on the same cell has to finish first. A
         // value that reads the very local it is stored into, also through a
@@ -202,21 +202,20 @@ impl FunctionEmitter<'_> {
             }
             Place::Index { .. } | Place::Global { .. } => false,
         };
-        if reads_target
+        let has_own_cell = matches!(target, PlaceTarget::OwnCell { .. });
+        if reads_target && !has_own_cell
             || target
                 .guarded_cell()
                 .is_some_and(|cell| value_mut_borrows.contains(&cell.cell))
         {
             out.push_str(&format!(
-                "    {{ let smelt_next_value = {rendered_value}; {assignment} = smelt_next_value; }}\n", rendered_value = rendered_value.delimited(), assignment = assignment.delimited()
+                "    {{ let smelt_next_value = {rendered_value}; {}; }}\n",
+                target.assign(&RustExpr::path("smelt_next_value")),
+                rendered_value = rendered_value.delimited()
             ));
             return Ok(());
         }
-        out.push_str(&format!(
-            "    {assignment} = {rendered_value};\n",
-            assignment = assignment.delimited(),
-            rendered_value = rendered_value.delimited()
-        ));
+        out.push_str(&format!("    {};\n", target.assign(&rendered_value)));
         Ok(())
     }
 
@@ -449,9 +448,9 @@ impl FunctionEmitter<'_> {
             let stored_value = self.own_value_at_stored_type(&rendered_value, narrow, stored)?;
             let target = self.assignment_place_target(&place)?;
             out.push_str(&format!(
-                "    {{ let smelt_next_value = {stored_value}; {assignment} = smelt_next_value; }}\n",
-                stored_value = stored_value.delimited(),
-                assignment = target.text().delimited()
+                "    {{ let smelt_next_value = {stored_value}; {}; }}\n",
+                target.assign(&RustExpr::path("smelt_next_value")),
+                stored_value = stored_value.delimited()
             ));
             return Ok(true);
         }
