@@ -29,15 +29,18 @@ impl FunctionEmitter<'_> {
             let value = if self.symbol_name(field.name)? == SMELT_CALL {
                 slot.to_string()
             } else {
-                RustExpr::chain(crate::record_cell::read_place(
+                let held = RustExpr::chain(crate::record_cell::read_place(
                     self.mir,
                     self.context,
                     *name,
                     "smelt_bound_object.0",
                     field.name,
-                ))
-                .cloned_value()
-                .into_string()
+                ));
+                if self.context.cell_fields().holds(*name, field.name) {
+                    held.into_string()
+                } else {
+                    held.cloned_value().into_string()
+                }
             };
             members.push(FieldInit::new(member, value));
         }

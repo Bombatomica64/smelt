@@ -2323,6 +2323,12 @@ fn cell_fields_order() -> TestResult {
     verify_node_parity("cell_fields_order")
 }
 
+/// A function with properties, also as the copy that a call with a `this` is made on.
+#[test]
+fn cell_fields_of_callables() -> TestResult {
+    verify_node_parity("cell_fields_of_callables")
+}
+
 /// The same written through a wider type of the object, which may leave a value of
 /// another type there: a wider instance of a generic class, a union, an interface and
 /// a base class. Every read that takes any value finds it, also where the field is not
