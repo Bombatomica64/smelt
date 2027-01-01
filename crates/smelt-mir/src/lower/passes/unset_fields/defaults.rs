@@ -102,9 +102,9 @@ impl RecordDefaults {
                     self.walk_default(mir, *item, visit);
                 }
             }
-            Some(Type::Union(arms)) => {
-                if let Some(first) = arms.first() {
-                    self.walk_default(mir, *first, visit);
+            Some(Type::Union(_)) => {
+                if let Some(arm) = mir.types.default_arm(ty) {
+                    self.walk_default(mir, arm, visit);
                 }
             }
             Some(Type::Future(item) | Type::Mapped(item)) => self.walk_default(mir, *item, visit),

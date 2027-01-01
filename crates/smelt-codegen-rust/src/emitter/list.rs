@@ -1768,12 +1768,12 @@ impl FunctionEmitter<'_> {
         }
         if let Some(members) = self.concrete_union_members(ty) {
             let arm_types = members.to_vec();
-            let union = self.union_name(ty);
             let mut arms = String::new();
             for (index, member) in arm_types.iter().enumerate() {
                 let name = fresh();
                 let inner = self.flat_into(&name, *member, level, fixed, dest_item_ty, names)?;
-                arms.push_str(&format!("{union}::M{index}({name}) => {{ {inner} }} "));
+                arms.push_str(&self.taken_arm(ty, index, &name, &format!("{{ {inner} }}")));
+                arms.push(' ');
             }
             return Ok(format!("match {value}.clone() {{ {arms}}}"));
         }

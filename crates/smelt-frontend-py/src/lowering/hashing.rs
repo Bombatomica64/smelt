@@ -180,6 +180,8 @@ impl ModuleBuilder<'_> {
             Some(Type::None(_)) => Ok(self.none_hash(span, body)),
             Some(Type::Float) => Ok(self.py_numeric_call(PyNumericOp::HashFloat, vec![value], span, body)),
             Some(Type::PyStr) => Ok(self.py_numeric_call(PyNumericOp::HashText, vec![value], span, body)),
+            // A tuple of it holds another: written out, its hash would have no end.
+            Some(Type::Union(arms)) if arms.iter().any(|arm| self.ctx.krate.types.arm_holds_union(ty, *arm)) => self.dynamic_hash(value, span, body),
             Some(Type::Union(_)) => self.union_member_dispatch(value, span, body, |this, member, inner| this.python_hash(member, span, inner)),
             Some(Type::Optional(inner, _)) => {
                 let block = body.push_block(span);

@@ -108,3 +108,30 @@ fn a_test_starts_from_what_the_ones_before_left() -> TestResult {
         format!("{asked} tests of `three` ask the place itself:\n{program}"),
     )
 }
+
+/// Behaviour, against `CPython`: aliases that hold themselves in a tuple of a fixed length, in a
+/// list and in a dictionary, with no union around it.
+#[test]
+fn an_alias_holds_itself_in_a_tuple_of_a_fixed_length() -> TestResult {
+    let program = verified_program("recursive_alias_tuples")?;
+    ["Link", "Tree", "Nest", "Book"]
+        .iter()
+        .try_for_each(|name| ensure_enum(&program, name))
+}
+
+/// Behaviour, against `CPython`: aliases that name each other, through a tuple, a list, a
+/// dictionary, an optional and a field of a dataclass.
+#[test]
+fn aliases_hold_each_other() -> TestResult {
+    let program = verified_program("recursive_alias_each_other")?;
+    ensure(
+        !program.contains("(SmeltUnknown") && program.contains("pub enum Left {"),
+        format!("an alias is untyped:\n{program}"),
+    )
+}
+
+/// Behaviour, against `CPython`: a chain of 5,000 tuples is built, walked and freed.
+#[test]
+fn a_chain_of_tuples_is_walked_and_freed() -> TestResult {
+    ensure_enum(&verified_program("recursive_alias_long_tuples")?, "Link")
+}

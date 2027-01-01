@@ -907,17 +907,13 @@ impl FunctionEmitter<'_> {
                 self.absent_value_at(target, absence)?.delimited()
             )
         } else {
-            let name = self.union_name(ty);
             self.concrete_union_members(ty)
                 .unwrap_or_default()
                 .iter()
                 .enumerate()
                 .map(|(index, member)| {
                     let settled = self.settled_at(&held, *member, target)?;
-                    Ok(format!(
-                        "{name}::M{index}(smelt_settled) => {}",
-                        settled.delimited()
-                    ))
+                    Ok(self.taken_arm(ty, index, "smelt_settled", settled.delimited()))
                 })
                 .collect::<Result<Vec<_>, EmitError>>()?
                 .join(", ")

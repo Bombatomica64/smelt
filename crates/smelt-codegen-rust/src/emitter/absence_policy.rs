@@ -470,7 +470,6 @@ impl FunctionEmitter<'_> {
 
     /// The erasure of `value`, a union stored in an enum, arm by arm.
     fn erased_arms(&self, ty: TypeId, value: &RustExpr) -> Result<RustExpr, EmitError> {
-        let name = self.union_name(ty);
         let arms = self
             .concrete_union_members(ty)
             .ok_or_else(|| EmitError::new("erased union is not stored in an enum"))?
@@ -478,10 +477,7 @@ impl FunctionEmitter<'_> {
             .enumerate()
             .map(|(index, member)| {
                 let erased = self.erase_rendered(&RustExpr::path("smelt_arm"), *member)?;
-                Ok(format!(
-                    "{name}::M{index}(smelt_arm) => {}",
-                    erased.delimited()
-                ))
+                Ok(self.taken_arm(ty, index, "smelt_arm", erased.delimited()))
             })
             .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");

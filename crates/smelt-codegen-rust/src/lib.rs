@@ -156,6 +156,7 @@ mod runtime_symbols_check;
 pub mod rust;
 pub(crate) mod self_holding;
 pub(crate) mod startup;
+pub(crate) mod shared_arms;
 pub(crate) mod static_receiver;
 pub(crate) mod stdlib;
 mod stored_callables;

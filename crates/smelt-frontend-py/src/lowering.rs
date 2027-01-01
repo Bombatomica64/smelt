@@ -270,6 +270,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     type_var_facts: HashMap<String, TypeParamFacts>,
     /// Module-level type aliases (`Result: TypeAlias = Ok | Err`) by source name.
     type_aliases: HashMap<String, TypeAliasDef>,
+    /// The aliases of this module that name themselves, alone or through each other.
+    recursive_aliases: HashMap<String, AliasCircle>,
     /// The names some function of this module declares `global` or `nonlocal`:
     /// calling it may bind them again.
     names_bound_from_inside: HashSet<String>,
@@ -726,6 +728,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             class_param_facts: HashMap::new(),
             type_var_facts: HashMap::new(),
             type_aliases: HashMap::new(),
+            recursive_aliases: HashMap::new(),
             type_param_names: Vec::new(),
             module_namespaces,
             import_aliases: HashMap::new(),
@@ -884,6 +887,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.alias_imported_classes(&import_statements(&parsed.body));
         // An annotation of a global may name an alias; pass 1 records each alias
         // again, where every class it names is known.
+        self.recursive_aliases = alias_circles(&module.body);
         for stmt in &module.body {
             self.register_type_alias_statement(stmt);
         }
@@ -1071,6 +1075,7 @@ impl ModuleBuilder<'_> {
 include!("lowering/module_imports.rs");
 // Top-level bindings as module globals.
 include!("lowering/module_variables.rs");
+include!("lowering/recursive_aliases.rs");
 // Default parameter values, applied by the callee.
 include!("lowering/default_params.rs");
 // Host-runtime specialization manifest consumption.

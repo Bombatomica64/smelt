@@ -46,6 +46,8 @@ const REVIEWED: &[(&str, &str)] = &[
     // the case of a view holds.
     ("cases.rs", "&*self"),
     ("cases.rs", "&**smelt_viewed"),
+    // The `Rc` in a union's arm that holds the union itself, borrowed as what it holds.
+    ("shared_arms.rs", "&**{bound}"),
     // An `Rc<dyn Fn ..>` callback handle, borrowed as `&dyn Fn`.
     ("function_adapter.rs", "&*{}"),
     ("function_adapter.rs", "&*({})"),

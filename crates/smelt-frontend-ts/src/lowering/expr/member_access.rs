@@ -2122,23 +2122,35 @@ impl ModuleBuilder<'_> {
         // otherwise, while a plain `x[i]` is the source asserting presence
         // (`tsc` accepted it only because it believed `x` present; Smelt knows
         // more, e.g. `(m[a] || m[b]) as Tuple`), so it narrows and projects.
-        let receiver = if optional_access
-            && matches!(
-                self.ctx.krate.types.get(receiver_ty),
-                Some(Type::Optional(..))
-            )
-            && matches!(
-                self.ctx.krate.types.get(access_receiver_ty),
-                Some(Type::Tuple(_))
-            ) {
-            let present = body.push_expr(Expr {
+        // So is a declaration that names itself and is nothing but a tuple or a list.
+        let only_arm = self.ctx.krate.types.only_arm(access_receiver_ty);
+        let arm_ty = only_arm.unwrap_or(access_receiver_ty);
+        let (receiver, access_receiver_ty) = if optional_access
+            && access_receiver_ty != receiver_ty
+            && (only_arm.is_some()
+                || matches!(self.ctx.krate.types.get(arm_ty), Some(Type::Tuple(_))))
+        {
+            let held = body.push_expr(Expr {
                 kind: ExprKind::TypeAssert { value: receiver },
                 ty: access_receiver_ty,
                 span: self.span(member.object.span().start, member.object.span().end),
             });
+            let present = self.at_only_arm(held, body);
+            if tests_object && let Some(Type::List(_)) = self.ctx.krate.types.get(arm_ty) {
+                let value_ty = self.index_type(arm_ty)?;
+                let read = body.push_expr(Expr {
+                    kind: ExprKind::OptionalIndex {
+                        receiver: present,
+                        index,
+                        from_end: false,
+                    },
+                    ty: self.optional_chain_result_type(value_ty),
+                    span: self.span(member.span.start, member.span.end),
+                });
+                return Ok(self.wrap_optional_receiver_method(receiver, read, member.span, body));
+            }
             if tests_object
-                && let Some(Type::Tuple(items)) =
-                    self.ctx.krate.types.get(access_receiver_ty).cloned()
+                && let Some(Type::Tuple(items)) = self.ctx.krate.types.get(arm_ty).cloned()
             {
                 let tuple_index = self.static_tuple_index(index, body, items.len(), member.span)?;
                 let ty = items.get(tuple_index).copied().ok_or_else(|| {
@@ -2157,9 +2169,9 @@ impl ModuleBuilder<'_> {
                 });
                 return Ok(self.wrap_optional_receiver_method(receiver, read, member.span, body));
             }
-            present
+            (present, arm_ty)
         } else {
-            receiver
+            (receiver, access_receiver_ty)
         };
         let optional_access = optional_access && Self::expr_ty(body, receiver) == receiver_ty;
         // `o?.[key]` of a declared record is the read of the present record,

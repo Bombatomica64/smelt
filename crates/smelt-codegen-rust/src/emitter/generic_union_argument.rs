@@ -465,7 +465,6 @@ impl FunctionEmitter<'_> {
         if source == parameter.union_ty && own == Some(parameter.arms.as_slice()) {
             return Ok(value.to_owned());
         }
-        let enum_name = self.union_name(parameter.union_ty);
         let wrapped = |held: &RustExpr, held_ty: TypeId| {
             let (index, arm) = self.arm_entered(parameter, held_ty).ok_or_else(|| {
                 EmitError::new("an argument enters no arm of its callee's generic union")
@@ -482,12 +481,11 @@ impl FunctionEmitter<'_> {
                 }
                 _ => at_arm,
             };
-            Ok::<_, EmitError>(format!("{enum_name}::M{index}({})", converted.delimited()))
+            Ok::<_, EmitError>(self.in_arm(parameter.union_ty, index, converted.delimited()))
         };
         if self.arm_entered(parameter, source).is_some() {
             return wrapped(value, source).map(RustExpr::opaque);
         }
-        let source_name = self.union_name(source);
         let arms = self
             .concrete_union_members(source)
             .unwrap_or_default()
@@ -495,7 +493,7 @@ impl FunctionEmitter<'_> {
             .enumerate()
             .map(|(index, member)| {
                 let converted = wrapped(&RustExpr::path("value"), *member)?;
-                Ok(format!("{source_name}::M{index}(value) => {converted}"))
+                Ok(self.taken_arm(source, index, "value", &converted))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
         Ok(RustExpr::atom(format!(

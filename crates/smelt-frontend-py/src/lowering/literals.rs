@@ -2140,6 +2140,11 @@ impl ModuleBuilder<'_> {
         if members.iter().any(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::None(_) | Type::Union(_)))) {
             return Err(SmeltError::unsupported(span, "an operation on a union with a `None` member is not supported; test for `None` first"));
         }
+        // `type Tree = tuple[int, list[Tree]]` is always the tuple: there is nothing to ask.
+        if let [only] = members.as_slice() {
+            let held = body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value, target: *only }, ty: *only, span });
+            return lower(self, held, body);
+        }
         let block = body.push_block(span);
         let split = self.bind_temporary(value, span, body, block);
         let mut branches = Vec::with_capacity(members.len());
