@@ -1712,6 +1712,9 @@ mod js_string_family {
         assert_eq!(JsString::from("ab").replace_all("", JsString::from("-")), "-a-b-", "an empty pattern");
         assert_eq!(text.replace_all(",", JsString::from(";")), "a;b;;c", "replaceAll");
         assert_eq!(text.replace_first(",", JsString::from(";")), "a;b,,c", "replace");
+        for same in [text.replace_all("x", JsString::from("-")), text.replace_first("x", JsString::from("-"))] {
+            assert!(::std::rc::Rc::ptr_eq(&same.0, &text.0), "a text with no occurrence is given back, not copied");
+        }
         assert_eq!(JsString::from("\u{FEFF}\u{a0} x \n").trim(), "x", "ZWNBSP and NBSP are white space");
         assert_eq!(JsString::from("\u{85}x").trim(), "\u{85}x", "NEL is not JavaScript white space");
         assert_eq!(JsString::from("ab").repeat(3), "ababab", "repeat");
