@@ -161,7 +161,7 @@ fn is_linked_item(mir: &Mir, ty: TypeId, is_wrapped: &dyn Fn(Symbol) -> bool) ->
 
 /// Whether a value of type `ty` is its erased value at any type arguments: a type
 /// parameter, or a type that names none.
-fn is_plain_entry(mir: &Mir, ty: TypeId) -> bool {
+pub(crate) fn is_plain_entry(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
         Some(Type::TypeParam { .. }) => true,
         Some(Type::Optional(held, _)) => is_plain_entry(mir, *held),

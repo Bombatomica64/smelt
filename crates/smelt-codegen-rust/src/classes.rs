@@ -33,7 +33,7 @@ use crate::{EmitError, emitter::EmitContext, generic_bindings};
 /// appended by the caller, not added here: `SmeltKey` for a parameter used
 /// as a map key (see [`map_key_bounds`]) and the generated
 /// `F{n}: Fn(..) + ?Sized` callback bounds are both of that kind.
-const GENERATED_TYPE_PARAM_BOUNDS: &str =
+pub(crate) const GENERATED_TYPE_PARAM_BOUNDS: &str =
     "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
 
 /// The same set in a program without the erased carrier: the erasure traits

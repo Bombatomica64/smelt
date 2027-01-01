@@ -3,9 +3,42 @@ interface Box<V> { value: V }
 interface Page<V> { boxes: Box<V>[]; top?: Box<V> }
 interface Lens<V> { own: V; map(x: V): V; each?(x: V[]): void }
 
+// What its functions give: a record, a list, a list of records and its own kind.
+interface Giver<V> {
+  own: V;
+  box: () => Box<V>;
+  maybe: () => Box<V> | undefined;
+  list: () => V[];
+  boxes: () => Box<V>[];
+  next?: () => Giver<V>;
+}
+
 class Store<V> {
   page?: Page<V>;
   lens?: Lens<V>;
+  giver?: Giver<V>;
+}
+
+// Each is the object the function gives, and not a copy of it.
+function give(store: Store<unknown>): void {
+  const giver = store.giver!;
+  giver.box().value = "box";
+  giver.maybe()!.value = "maybe";
+  giver.list().push("list");
+  giver.boxes()[0]!.value = "item";
+  giver.boxes().push({ value: "pushed" });
+  const next = giver.next!();
+  next.own = "next";
+  next.next!().own = "last";
+  console.log(giver.box() === giver.box(), giver.list() === giver.list(), next === giver.next!());
+}
+
+function makeGiver(own: string, next?: () => Giver<string>): Giver<string> {
+  const box: Box<string> = { value: own };
+  const maybe: Box<string> = { value: own };
+  const list = [own];
+  const boxes: Box<string>[] = [{ value: own }];
+  return { own, box: () => box, maybe: () => maybe, list: () => list, boxes: () => boxes, next };
 }
 
 // The record's functions take and give the values of the class's own type.
@@ -34,3 +67,11 @@ store.page = { boxes: [{ value: "first" }, { value: "second" }], top: { value: "
 through(store);
 read(store);
 console.log(lens.own, given.join(), store.lens === lens, lens.map("w"));
+
+const last = makeGiver("c");
+const middle = makeGiver("b", () => last);
+const giver = makeGiver("a", () => middle);
+store.giver = giver;
+give(store);
+console.log(giver.box().value, giver.maybe()!.value, giver.list().join(), JSON.stringify(giver.boxes()));
+console.log(giver.own, middle.own, last.own, store.giver === giver);
